@@ -27,8 +27,7 @@ MODALITY_SOURCES: dict[str, str] = {
         "``capabilities.supports.vision``)"
     ),
     "codex_direct_model_list": (
-        "the Codex backend's live account model list (``GET /backend-api/codex/models``, "
-        "``ModelInfo.input_modalities``)"
+        "the Codex backend's live account model list (``ModelInfo.input_modalities``)"
     ),
     "codex_direct_input_file": (
         "historical native PDF canaries on 2026-09-26 against gpt-6-sol and gpt-5.5; "

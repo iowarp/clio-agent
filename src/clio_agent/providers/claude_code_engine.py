@@ -31,6 +31,7 @@ import asyncio
 import importlib.util
 import json
 import logging
+import os
 import re
 import threading
 import uuid
@@ -128,9 +129,6 @@ _PROTOCOL_LINES = re.compile(r"(?:[ \t]*(?:_[a-z][a-z0-9_]*)?[ \t]*\r?\n)+")
 _SYSTEM_MESSAGE_KEYS = frozenset({"type", "subtype", "session_id", "uuid"})
 
 
-_REMOTE_CLAUDE_REVOCATION_WIRED: set[int] = set()
-
-
 class AsyncClaudeCodeEngine:
     """Async Claude Code engine (see the module docstring)."""
 
@@ -186,26 +184,25 @@ class AsyncClaudeCodeEngine:
         if importlib.util.find_spec("claude_agent_sdk") is None:
             logger.info("Preparing Claude Code support (waiting for install if in progress)...")
         await asyncio.to_thread(require_claude_agent_sdk)
-        from clio_agent.grants.errors import GrantError  # noqa: PLC0415
-        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
-            get_active_remote_grant_session,
+        from clio_schemas.vault import (  # noqa: PLC0415
+            CredentialExpired,
+            CredentialMissing,
         )
 
-        remote = get_active_remote_grant_session()
-        if remote is not None and remote.covers_provider("claude_code"):
-            rid = id(remote)
-            if rid not in _REMOTE_CLAUDE_REVOCATION_WIRED:
-                _REMOTE_CLAUDE_REVOCATION_WIRED.add(rid)
+        from clio_agent.vault import get_vault  # noqa: PLC0415
 
-                def _teardown(_push: Any) -> None:
-                    _STREAM_CLIENT_POOL.release_all_nonblocking()
-
-                remote.on_revoked(_teardown)
-            try:
-                await asyncio.to_thread(remote.acquire_provider_credential, "claude_code")
-            except GrantError:
+        vault_cred = None
+        site_vault = bool(os.environ.get("CLIO_VAULT_DIR", "").strip())
+        try:
+            vault_cred = await asyncio.to_thread(get_vault().get, "claude_code")
+        except CredentialExpired:
+            _STREAM_CLIENT_POOL.release_all_nonblocking()
+            raise
+        except CredentialMissing:
+            if site_vault:
                 _STREAM_CLIENT_POOL.release_all_nonblocking()
                 raise
+            vault_cred = None
         gact_session = _active_gact_session_id()
         # One-shot calls run on the session's side client: never on an agent's conversation.
         pool_key = gact_session if kept else side_key(gact_session)
@@ -323,8 +320,15 @@ class AsyncClaudeCodeEngine:
                     entry, "provider_truncated" if turn.provider_compacted else "provider_error"
                 )
             raise
-        except BaseException:
+        except BaseException as exc:
             _reset(entry, send)
+            if vault_cred is not None and (
+                getattr(exc, "status_code", None) == 401
+                or getattr(exc, "status", None) == 401
+                or type(exc).__name__ in {"ClaudeCodeAuthError", "AuthenticationError"}
+            ):
+                await asyncio.to_thread(get_vault().rejected, vault_cred)
+                _STREAM_CLIENT_POOL.release_all_nonblocking()
             raise
         finally:
             emit_call_usage(

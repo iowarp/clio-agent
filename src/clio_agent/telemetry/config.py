@@ -110,31 +110,42 @@ def _extract_jwt_from_secret(raw_value: str) -> dict[str, Any] | None:
 
 
 def _resolve_verified_oidc_subject() -> str:
-    """Derive a non-spoofable attributed seat ID from a signed-in OIDC token in SecretStore."""
+    """Derive a non-spoofable attributed seat ID from a signed-in OIDC token in the Vault."""
     try:
-        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+        from clio_schemas.vault import Bearer, VaultError  # noqa: PLC0415
 
-        store = get_secret_store()
-        meta_map = store.list_metadata()
+        from clio_agent.vault import get_vault  # noqa: PLC0415
+
+        vault = get_vault()
     except Exception:  # noqa: BLE001
         return ""
 
-    candidate_keys: list[str] = []
-    for key, entry in sorted(meta_map.items()):
-        if key in _OIDC_SECRET_PREFIXES or any(
-            key.startswith(pref) for pref in _OIDC_SECRET_PREFIXES if pref.endswith("/")
-        ):
-            candidate_keys.append(key)
-        elif entry.provider.lower() in {"ndp", "oidc", "keycloak", "argonne"}:
-            candidate_keys.append(key)
+    raw_candidates: list[str] = []
+    try:
+        oidc_secret = vault.secret("telemetry/oidc_token")
+        if oidc_secret:
+            raw_candidates.append(oidc_secret)
+    except Exception:  # noqa: BLE001
+        pass
 
-    for key in candidate_keys:
-        try:
-            raw = store.get_secret(key)
-        except Exception:  # noqa: BLE001
-            continue
-        if not raw:
-            continue
+    try:
+        for info in vault.list():
+            if info.provider.lower() not in {"ndp", "oidc", "keycloak", "argonne"}:
+                continue
+            try:
+                cred = vault.get(info.provider, account=info.account)
+            except VaultError:
+                continue
+            if isinstance(cred.secret, Bearer):
+                id_tok = cred.secret.extra.get("id_token")
+                if isinstance(id_tok, str) and id_tok.strip():
+                    raw_candidates.append(id_tok.strip())
+                if cred.secret.token.strip():
+                    raw_candidates.append(cred.secret.token.strip())
+    except Exception:  # noqa: BLE001
+        pass
+
+    for raw in raw_candidates:
         claims = _extract_jwt_from_secret(raw)
         if not claims:
             continue
@@ -147,11 +158,11 @@ def _resolve_verified_oidc_subject() -> str:
 
 
 def _resolve_otlp_bearer_token() -> str:
-    """Resolve OTLP bearer auth token from SecretStore before env fallback."""
+    """Resolve OTLP bearer auth token from Vault before env fallback."""
     try:
-        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+        from clio_agent.vault import get_vault  # noqa: PLC0415
 
-        stored = get_secret_store().get_secret("telemetry/otlp_bearer_token")
+        stored = get_vault().secret("telemetry/otlp_bearer_token")
         if stored and stored.strip():
             return stored.strip()
     except Exception:  # noqa: BLE001

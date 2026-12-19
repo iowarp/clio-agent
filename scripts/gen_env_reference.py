@@ -98,7 +98,16 @@ _SKIP_FILES = {"conf.py"}
 # so a ``conf.resolve`` here would recurse or read a not-yet-loaded layer.
 # (``CLIO_ENV_FILE_LOADED`` is deliberately absent: the dotenv loader only
 # *writes* it as a marker; the agent never reads it, so it is not a knob.)
-BOOTSTRAP_VARS: frozenset[str] = frozenset({"CLIO_USER_DIR", "CLIO_ENV_FILE"})
+BOOTSTRAP_VARS: frozenset[str] = frozenset(
+    {
+        "CLIO_USER_DIR",
+        "CLIO_ENV_FILE",
+        "CLIO_VAULT_DIR",
+        "CLIO_VAULT_STORE",
+        "CLIO_AGENT_HOME",
+        "CLIO_AGENT_CONFIG_DIR",
+    }
+)
 
 # Secret tier: never written to a shared config file; env-only by policy.
 SECRET_VARS: frozenset[str] = frozenset(
@@ -107,6 +116,8 @@ SECRET_VARS: frozenset[str] = frozenset(
         "CLIO_ARGONNE_TOKEN",
         "ALCF_INFERENCE_TOKEN",
         "CLIO_AUTH_TOKEN",
+        "CLIO_VAULT_PASSPHRASE",
+        "CLIO_VAULT_PASSPHRASE_FD",
     }
 )
 SECRET_PREFIXES: tuple[str, ...] = ("CLIO_CRED_",)

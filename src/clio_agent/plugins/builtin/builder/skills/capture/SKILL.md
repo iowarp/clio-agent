@@ -25,7 +25,19 @@ included, to a file and returns the paths with a summary. Read the files in
 - `run_python` written more than once for the same computation;
 - the corrections and refusals the person gave, and the questions you asked them;
 - the subagents and flows that ran (`children`), the connections and sources used;
-- what was produced (files, figures, answers).
+- what was produced (files, figures, answers);
+- how the person rated your answers (`ratings`: each answer they gave a thumb or a
+  comment, with its prompt). A thumbs-down, with its comment, is their objection to how
+  that answer was reached, and what led to it is not carried over; a thumbs-up marks a
+  way of working they accepted. Their ratings outweigh your own reading of the session;
+- what the session itself marked as not good enough: what your own answers reported as
+  not checked, as a shortcut or as done another way than a loaded skill or a tool's
+  refusal said ("I did not...", "ran it on the login node", "the skill calls for..."),
+  and what the person objected to.
+
+A session is a record of what happened, not of what should happen again. A step the
+session flagged that way is evidence of a gap, and writing it into a skill teaches the
+next conversation the shortcut.
 
 If the session used a plugin the person owns (its `.agent.json` lists the plugins its
 agent carried; a `private-local` one is theirs), say so and offer `/optimize` for that
@@ -34,9 +46,11 @@ plugin before proposing a new one.
 ## 2. Say what you found
 
 Before any question, show the procedure you saw as a `clio.steps.v1` view (one step per
-thing that was done, in order), then two short lists: what looks general (would be
-done the same way next time) and what looks like a one-off. Ask questions only for
-what the record cannot answer.
+thing that was done, in order), then three short lists: what looks general (would be
+done the same way next time), what looks like a one-off, and what will not be carried
+over because the session itself flagged it, each with the way it should be done instead
+when a loaded skill, a refusal or the person said one. Ask questions only for what the
+record cannot answer.
 
 ## 3. Separate constants from variables
 
@@ -75,7 +89,12 @@ that kind of part, and below it the kinds you chose not to use and why. Use a
 - Never write an MCP server for something a `@tool` does, and never one for a service
   that already has a saved connection.
 - Require installed plugins (`workspace`, `hdf5`, `slurm`...) instead of copying their
-  parts.
+  parts. Before proposing a skill, read the skills this conversation already lists
+  (their names and descriptions are in your instructions) and name each one that
+  covers a step of the procedure. The new skill sends the agent to that skill for the
+  step, by name, and adds only what the session learned that it lacks; a description
+  that repeats an installed skill's trigger words takes its place in every later
+  conversation.
 - Facts about the person (their name, their preferences in general) are not a plugin:
   they belong to long-term memory. Say so if the session has them.
 
@@ -104,8 +123,11 @@ a diagnostic. When the name is refused:
 
 ## 7. Review
 
-Start the `capture-reviewer` subagent with the plugin's name and every file's text, and
-not the session. It reports what a stranger would get wrong. Fix what it reports with
+Start the `capture-reviewer` subagent with the plugin's name and the names and
+descriptions of the skills this conversation lists, and not the session. It reads every
+file itself with `plugin_files`, scripts included, so do not retell them: a retelling is
+your reading of the plugin, and the review is for what your reading missed. A review that
+comes back saying it could not read the files is not a review: say so to the person. It reports what a stranger would get wrong. Fix what it reports with
 `make_plugin` again (same name: a new version), and tell the person in one line what
 changed because of the review.
 

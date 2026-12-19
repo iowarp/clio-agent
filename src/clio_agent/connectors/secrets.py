@@ -1,9 +1,7 @@
-"""Connector secrets (CN8): kept in CLIO's connection credential store.
+"""Connector secrets (CN8): kept in CLIO's token vault.
 
-The store is ``<user config>/mcp_oauth_tokens.json`` (owner-only), the file that
-already holds each saved connection's sign-in tokens
-(:class:`~clio_agent.tools.mcp_oauth_storage.DurableFileTokenStorage`). A
-connector's secrets sit in their own entry of that file, keyed by the connector.
+Stored via :class:`~clio_agent.tools.mcp_durable_oauth.VaultTokenStorage`.
+A connector's secrets sit under its own entry, keyed by the connector.
 They are read only when a server is started or connected (:func:`fill`), are
 never returned to the UI (a row says only whether one is set), and are written
 into the person's ``mcp.yaml`` only as ``${need.<key>}`` placeholders.
@@ -15,14 +13,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.connectors.entries import PLACEHOLDER
-from clio_agent.tools.mcp_oauth_storage import DurableFileTokenStorage
+from clio_agent.tools.mcp_durable_oauth import VaultTokenStorage
 
 #: The store entry's server key: not a URL, so it never collides with a sign-in.
 _SERVER_KEY = "clio-connector-secrets"
 
 
-def _store(connector_id: str) -> DurableFileTokenStorage:
-    return DurableFileTokenStorage(_SERVER_KEY, connection_id=connector_id)
+def _store(connector_id: str) -> VaultTokenStorage:
+    return VaultTokenStorage(_SERVER_KEY, connection_id=connector_id)
 
 
 def values(connector_id: str) -> dict[str, str]:

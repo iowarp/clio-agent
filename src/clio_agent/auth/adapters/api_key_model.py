@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
+import os
+from datetime import UTC, datetime
 from typing import Any
+
+from clio_schemas.vault import (
+    ApiKey,
+    Credential,
+    SignedInOrigin,
+    Upkeep,
+    VaultError,
+)
 
 from clio_agent.auth.adapter import (
     AuthProviderAdapter,
@@ -20,10 +30,9 @@ from clio_agent.auth.types import (
     ProbeOutcome,
     StoredCredentialBundle,
 )
-from clio_agent.providers.api_key_store import ProviderApiKeyStore
 from clio_agent.providers.catalog_types import Provider
 from clio_agent.providers.model_discovery import resolve_cloud_api_key
-from clio_agent.secrets import SecretStore
+from clio_agent.vault import Vault
 
 
 class ApiKeyModelAdapter(AuthProviderAdapter):
@@ -31,13 +40,13 @@ class ApiKeyModelAdapter(AuthProviderAdapter):
 
     def __init__(self, provider: Provider) -> None:
         self._provider = provider
-        self._secret_key = f"provider-key/{provider.id}"
+        self._secret_key = f"{provider.id}/default"
         self._spec = AuthAdapterSpec(
             domain="model",
             provider_id=provider.id,
             display_name=provider.label,
             methods=("api_key",),
-            secret_key_prefix=self._secret_key,
+            secret_key_prefix=f"{provider.id}/",
             export_class="never",
             dependent_targets=(provider.id,),
             requires_data_access_guard=False,
@@ -57,37 +66,60 @@ class ApiKeyModelAdapter(AuthProviderAdapter):
     def spec(self) -> AuthAdapterSpec:
         return self._spec
 
+    def _account(self, key: AuthSubjectKey) -> str:
+        return key.account_key or "default"
+
+    def _cred_id(self, key: AuthSubjectKey) -> str:
+        return f"{self._provider.id}/{self._account(key)}"
+
     def load_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any
+        self, key: AuthSubjectKey, store: Vault, app: Any
     ) -> StoredCredentialBundle | None:
-        del key, app
-        saved = store.get_secret(self._secret_key)
-        if saved:
+        del app
+        account = self._account(key)
+        try:
+            cred = store.get(self._provider.id, account=account)
+        except VaultError:
+            cred = None
+        if cred is not None and isinstance(cred.secret, ApiKey) and cred.secret.key:
             return StoredCredentialBundle(
-                secret_key=self._secret_key,
-                payload={"api_key": saved},
-                access_token=saved,
+                secret_key=cred.id,
+                payload={"api_key": cred.secret.key},
+                access_token=cred.secret.key,
                 account_label="Saved API key",
             )
-        env_key = resolve_cloud_api_key(self._provider.id)
-        if env_key:
-            return StoredCredentialBundle(
-                secret_key=self._secret_key,
-                payload={"api_key_source": "env"},
-                account_label=f"Environment ({self._provider.api_key_env or 'API key'})",
-            )
+        if not os.environ.get("CLIO_VAULT_DIR", "").strip():
+            env_key = resolve_cloud_api_key(self._provider.id)
+            if env_key:
+                return StoredCredentialBundle(
+                    secret_key=self._cred_id(key),
+                    payload={"api_key_source": "env"},
+                    account_label=f"Environment ({self._provider.api_key_env or 'API key'})",
+                )
         return None
 
     def save_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any, bundle: StoredCredentialBundle
+        self, key: AuthSubjectKey, store: Vault, app: Any, bundle: StoredCredentialBundle
     ) -> None:
-        del key, store, app
+        del app
         api_key = str(bundle.payload.get("api_key") or bundle.access_token or "").strip()
-        ProviderApiKeyStore().save(self._provider.id, api_key)
+        account = self._account(key)
+        store.put(
+            Credential(
+                id=self._cred_id(key),
+                provider=self._provider.id,
+                account=account,
+                kind="api_key",
+                secret=ApiKey(key=api_key),
+                upkeep=Upkeep.NOTHING,
+                origin=SignedInOrigin(),
+                updated_at=datetime.now(UTC),
+            )
+        )
 
-    def delete_credential(self, key: AuthSubjectKey, store: SecretStore, app: Any) -> None:
-        del key, store, app
-        ProviderApiKeyStore().clear(self._provider.id)
+    def delete_credential(self, key: AuthSubjectKey, store: Vault, app: Any) -> None:
+        del app
+        store.sign_out(self._cred_id(key))
 
     def begin_flow(self, ctx: FlowBeginContext) -> BegunFlow:
         del ctx
@@ -111,7 +143,7 @@ class ApiKeyModelAdapter(AuthProviderAdapter):
                 error_code="invalid_request",
             )
         return StoredCredentialBundle(
-            secret_key=self._secret_key,
+            secret_key=self._cred_id(ctx.key),
             payload={"api_key": api_key},
             access_token=api_key,
             account_label="Saved API key",

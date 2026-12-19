@@ -13,13 +13,24 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 from clio_schemas.connected_resources import ConnectedSource, ResourceOwner, SourceCapabilities
-from clio_schemas.secret_storage import CredentialLocationInfo
+from clio_schemas.secret_storage import CredentialLocationInfo, RevocationOutcome
+from clio_schemas.vault import (
+    Bearer,
+    Credential,
+    CredentialExpired,
+    CredentialMissing,
+    Renewal,
+    SignedInOrigin,
+    Upkeep,
+    VaultError,
+)
 
 from clio_agent import paths
 from clio_agent.gact.storage import github_oauth, ndp_oauth, oauth_application, pending_store
@@ -42,24 +53,38 @@ from clio_agent.gact.storage.globus_consent import TRANSFER_SCOPE, collection_sc
 from clio_agent.gact.storage.models import SftpCredentials, SourceRecord
 from clio_agent.gact.storage.oauth_application import OAuthApplication, PendingSignIn, application
 from clio_agent.gact.storage.oauth_return import StorageOAuthReturn
-from clio_agent.secrets import (
-    RevocationOutcome,
-    SecretStore,
+from clio_agent.vault import (
+    STORAGE_BINDINGS_FILE,
     SecretStoreBlockedError,
     SecretVaultLockedError,
-    get_secret_store,
-    migrate_legacy_secrets,
-    revoke_provider_tokens,
+    Vault,
+    get_vault,
+    migrate_to_vault,
+    revoke_credential,
 )
+from clio_agent.vault.paths_internal import atomic_write_text
 
 #: Lifetime reported for a grant with no expiry (a GitHub OAuth ``gho_`` token). It
 #: must stay well above any consumer's minimum (the Copilot runtime requires more
 #: than an hour) while still making a consumer re-read the vault periodically.
 NON_EXPIRING_TOKEN_LIFETIME_S = 8 * 3600
 
-_OAUTH_PREFIX = "storage-oauth/"
 _BINDING_PREFIX = "storage-binding/"
 _SFTP_PREFIX = "storage-sftp/"
+_STORAGE_OAUTH_PROVIDERS: tuple[str, ...] = (
+    "github",
+    "globus",
+    "gdrive",
+    "ndp",
+    "dropbox",
+    "box",
+    "onedrive",
+)
+_CANON_TO_STORAGE_PROVIDER: dict[str, str] = {"gdrive": "google_drive"}
+
+
+def _storage_provider_name(canonical_provider: str) -> str:
+    return _CANON_TO_STORAGE_PROVIDER.get(canonical_provider, canonical_provider)
 
 
 def _is_account_entry(key: str, entry: dict[str, Any]) -> bool:
@@ -84,14 +109,149 @@ def _entry_expires_at(entry: dict[str, Any]) -> float | None:
     return float(exp) if isinstance(exp, (int, float)) else None
 
 
+def _credential_to_entry(cred: Credential) -> tuple[str, dict[str, Any]] | None:
+    """Reconstruct a ``StorageAuth`` account entry dict from a vault :class:`Credential`."""
+    if not isinstance(cred.secret, Bearer):
+        return None
+    storage_prov = _storage_provider_name(cred.provider)
+    raw_entry = cred.secret.extra.get("storage_entry_json")
+    entry: dict[str, Any]
+    if raw_entry:
+        try:
+            loaded = json.loads(raw_entry)
+            entry = loaded if isinstance(loaded, dict) else {}
+        except ValueError:
+            entry = {}
+    else:
+        entry = {}
+
+    tokens_obj = entry.get("tokens")
+    tokens: dict[str, Any] = dict(tokens_obj) if isinstance(tokens_obj, dict) else {}
+    tokens["access_token"] = cred.secret.token
+    if cred.renewal is not None and cred.renewal.refresh_token:
+        tokens["refresh_token"] = cred.renewal.refresh_token
+        if cred.renewal.client_id:
+            tokens.setdefault("client_id", cred.renewal.client_id)
+    if cred.expires_at is not None:
+        tokens["expires_at"] = cred.expires_at.timestamp()
+        tokens.pop("non_expiring", None)
+    elif "expires_at" not in tokens:
+        tokens["non_expiring"] = True
+    if cred.secret.extra.get("username"):
+        tokens.setdefault("username", cred.secret.extra["username"])
+    if cred.secret.extra.get("id_token"):
+        tokens.setdefault("id_token", cred.secret.extra["id_token"])
+
+    entry.setdefault("kind", "account")
+    entry["provider"] = str(entry.get("provider") or storage_prov)
+    entry["tokens"] = tokens
+    for field in ("principal", "clio_id", "host_id", "root", "mode"):
+        if not entry.get(field) and cred.metadata.get(field):
+            entry[field] = cred.metadata[field]
+    if cred.rejected_at is not None or cred.metadata.get("invalid") == "true":
+        entry["invalid"] = True
+    if cred.scopes and "declared_scopes" not in entry:
+        entry["declared_scopes"] = list(cred.scopes)
+    entry_key = cred.metadata.get("storage_entry_key") or cred.account
+    return entry_key, entry
+
+
+def _entry_to_credential(vault: Vault, entry_key: str, entry: dict[str, Any]) -> Credential | None:
+    """Convert one ``StorageAuth`` account entry dict into a vault :class:`Credential`."""
+    raw_provider = str(entry.get("provider") or "").strip().lower()
+    if not raw_provider:
+        return None
+    canon = vault.catalog.canonical_id(raw_provider)
+    spec = vault.catalog.get(canon)
+    if spec is None:
+        return None
+    tokens = entry.get("tokens")
+    if not isinstance(tokens, dict):
+        tokens = entry
+    access_token = str(tokens.get("access_token") or "").strip()
+    if not access_token:
+        return None
+    refresh_token = str(tokens.get("refresh_token") or "").strip()
+    token_url = ""
+    client_id = str(tokens.get("client_id") or "")
+    client_secret: str | None = None
+    try:
+        oauth_app = application(raw_provider)
+        token_url = oauth_app.token_url
+        if not client_id:
+            client_id = oauth_app.client_id
+        client_secret = oauth_app.client_secret or None
+    except Exception:  # noqa: BLE001
+        pass
+
+    kind = "oauth"
+    if canon == "github":
+        kind = "github_app" if refresh_token else "pat"
+    renewal: Renewal | None = None
+    if refresh_token and token_url:
+        renewal = Renewal(
+            refresh_token=refresh_token,
+            token_endpoint=token_url,
+            client_id=client_id or canon,
+            client_secret=client_secret,
+            single_use=(canon in {"github", "box", "ndp", "onedrive"}),
+            refresh_ends_old_secret=(canon == "github"),
+            renew_margin_s=900 if canon in {"globus", "github"} else 300,
+            renewer=(
+                "globus_oauth"
+                if canon == "globus"
+                else "github_app_oauth"
+                if canon == "github"
+                else "oauth_refresh"
+            ),
+        )
+    exp_ts = _entry_expires_at(entry)
+    expires_at = (
+        datetime.fromtimestamp(exp_ts, tz=UTC) if exp_ts is not None and exp_ts > 0 else None
+    )
+    scopes_raw = entry.get("declared_scopes") or entry.get("scopes") or []
+    scopes = [str(s) for s in scopes_raw] if isinstance(scopes_raw, list) else []
+    extra: dict[str, str] = {
+        "storage_entry_json": json.dumps(entry, separators=(",", ":"), sort_keys=True),
+    }
+    if tokens.get("username"):
+        extra["username"] = str(tokens["username"])
+    if tokens.get("id_token"):
+        extra["id_token"] = str(tokens["id_token"])
+    metadata: dict[str, str] = {
+        "storage_entry_key": entry_key,
+        "principal": str(entry.get("principal") or ""),
+        "clio_id": str(entry.get("clio_id") or ""),
+        "host_id": str(entry.get("host_id") or ""),
+        "root": str(entry.get("root") or ""),
+        "mode": str(entry.get("mode") or ""),
+        "invalid": "true" if entry.get("invalid") else "false",
+    }
+    return Credential(
+        id=f"{canon}/{entry_key}",
+        provider=canon,
+        kind=kind,
+        account=entry_key,
+        secret=Bearer(token=access_token, extra=extra),
+        renewal=renewal,
+        upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
+        expires_at=expires_at,
+        origin=SignedInOrigin(),
+        rejected_at=datetime.now(UTC) if entry.get("invalid") else None,
+        updated_at=datetime.now(UTC),
+        scopes=scopes,
+        metadata=metadata,
+    )
+
+
 class StorageAuth:
-    """Browser-flow owner with sanitized status and a separate private ``SecretStore``."""
+    """Browser-flow owner with sanitized status backed by :class:`clio_agent.vault.Vault`."""
 
     def __init__(self, path: Path) -> None:
         self.private_root = path.parent
         self._legacy_path = path
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self._isolated_store: SecretStore | None = None
+        self._isolated_vault: Vault | None = None
         self._pending: dict[str, PendingSignIn] = {}
         self._exchanging: dict[str, PendingSignIn] = {}
         self._sftp_credentials: dict[str, tuple[dict[str, object], SftpCredentials]] = {}
@@ -100,24 +260,68 @@ class StorageAuth:
         #: only hand work off. The account grant files (HS4) follow it.
         self.on_change: Callable[[], None] | None = None
 
-    def secret_store(self) -> SecretStore:
-        """Return the active :class:`SecretStore` for this ``StorageAuth`` instance."""
-        try:
-            default_dir = paths.secret_store_dir().resolve()
-        except paths.HomeDirectoryUnavailable:
-            default_dir = None
-        if default_dir is not None and self.private_root.resolve() == default_dir:
-            store = get_secret_store()
+    def vault(self) -> Vault:
+        """Return the active :class:`Vault` for this ``StorageAuth`` instance."""
+        default_dirs: set[Path] = set()
+        for fn in (paths.secret_store_dir, paths.active_vault_dir):
+            try:
+                default_dirs.add(fn().resolve())
+            except paths.HomeDirectoryUnavailable:
+                pass
+        if self.private_root.resolve() in default_dirs:
+            v = get_vault()
+            if self._legacy_path.is_file() or (self.private_root / "index.json").is_file():
+                migrate_to_vault(v, config_dir=self.private_root.parent)
         else:
-            if self._isolated_store is None:
-                self._isolated_store = SecretStore(
-                    secret_dir=self.private_root,
-                    override="file",
+            if self._isolated_vault is None:
+                isolated_env = {
+                    **os.environ,
+                    "CLIO_AGENT_CONFIG_DIR": str(self.private_root.parent),
+                }
+                isolated_env.pop("CLIO_VAULT_DIR", None)
+                self._isolated_vault = Vault.open(
+                    self.private_root.parent / "vault",
+                    role="home",
+                    env=isolated_env,
                 )
-            store = self._isolated_store
-        if self._legacy_path.is_file():
-            migrate_legacy_secrets(store, config_dir=self.private_root.parent)
-        return store
+            v = self._isolated_vault
+            if self._legacy_path.is_file() or (self.private_root / "index.json").is_file():
+                migrate_to_vault(
+                    v,
+                    config_dir=self.private_root.parent,
+                    delete_legacy=False,
+                )
+        return v
+
+    def _bindings_path(self, vault: Vault) -> Path:
+        return vault.directory / STORAGE_BINDINGS_FILE
+
+    def _read_bindings(self, vault: Vault) -> dict[str, dict[str, Any]]:
+        path = self._bindings_path(vault)
+        if not path.is_file():
+            return {}
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(loaded, dict):
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        for key, value in loaded.items():
+            if not isinstance(key, str) or not isinstance(value, dict):
+                continue
+            entry_key = key[len(_BINDING_PREFIX) :] if key.startswith(_BINDING_PREFIX) else key
+            if entry_key:
+                out[entry_key] = dict(value)
+        return out
+
+    def _write_bindings(self, vault: Vault, bindings: dict[str, dict[str, Any]]) -> None:
+        path = self._bindings_path(vault)
+        if not bindings:
+            path.unlink(missing_ok=True)
+            return
+        payload = {f"{_BINDING_PREFIX}{k}": v for k, v in bindings.items()}
+        atomic_write_text(path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
     def _read_entries_raw(
         self,
@@ -125,100 +329,67 @@ class StorageAuth:
         min_ttl_s: int = 0,
         resource_server: str | None = None,
     ) -> Entries:
-        store = self.secret_store()
-        entries: Entries = {}
-        for scope_key, meta in store.list_metadata(_BINDING_PREFIX).items():
-            entry_key = scope_key[len(_BINDING_PREFIX) :]
-            if entry_key and isinstance(meta.extra, dict):
-                binding = dict(meta.extra)
-                if meta.provider and "provider" not in binding:
-                    binding["provider"] = meta.provider
-                if meta.account_id and "account_id" not in binding:
-                    binding["account_id"] = meta.account_id
-                entries[entry_key] = binding
-        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
-
-        issuer = get_local_issuer(store)
-        for scope_key in store.list_metadata(_OAUTH_PREFIX):
-            parts = scope_key.split("/", 2)
-            provider = parts[1] if len(parts) >= 2 and parts[1] else "unknown"
-            entry_key = parts[2] if len(parts) == 3 else scope_key[len(_OAUTH_PREFIX) :]
-            catalog_id = provider if issuer.catalog.has(provider) else "mcp"
+        del resource_server
+        vault = self.vault()
+        entries: Entries = dict(self._read_bindings(vault))
+        min_life = timedelta(seconds=max(0, int(min_ttl_s)))
+        for canon in _STORAGE_OAUTH_PROVIDERS:
             try:
-                raw = issuer.acquire_local_secret(
-                    catalog_id,
-                    secret_key=scope_key,
-                    resource=f"{provider}:{entry_key}",
-                    min_ttl_s=min_ttl_s,
-                    resource_server=resource_server,
-                )
+                infos = vault.list(provider=canon)
             except (SecretStoreBlockedError, SecretVaultLockedError):
                 continue
-            if not raw:
-                continue
-            try:
-                loaded = json.loads(raw)
-            except ValueError:
-                continue
-            if isinstance(loaded, dict):
-                entries[entry_key] = loaded
+            for info in infos:
+                cred: Credential | None = None
+                if min_ttl_s > 0:
+                    try:
+                        cred = vault.get(canon, account=info.account, min_life=min_life)
+                    except (VaultError, SecretStoreBlockedError, SecretVaultLockedError):
+                        cred = None
+                if cred is None:
+                    try:
+                        raw = vault.store.get_entry_raw(info.id)
+                    except (SecretStoreBlockedError, SecretVaultLockedError):
+                        continue
+                    if raw:
+                        try:
+                            cred = Credential.model_validate_json(raw)
+                        except ValueError:
+                            continue
+                if cred is None:
+                    continue
+                converted = _credential_to_entry(cred)
+                if converted is not None:
+                    entry_key, entry = converted
+                    entries[entry_key] = entry
         return entries
 
     def _write_entries(self, entries: Entries) -> None:
-        store = self.secret_store()
-        existing_oauth = set(store.list_metadata(_OAUTH_PREFIX).keys())
-        existing_bindings = set(store.list_metadata(_BINDING_PREFIX).keys())
-        written_oauth: set[str] = set()
-        written_bindings: set[str] = set()
+        vault = self.vault()
+        existing_ids: set[str] = set()
+        for canon in _STORAGE_OAUTH_PROVIDERS:
+            try:
+                for info in vault.list(provider=canon):
+                    existing_ids.add(info.id)
+            except (SecretStoreBlockedError, SecretVaultLockedError):
+                pass
+
+        written_ids: set[str] = set()
+        bindings: dict[str, dict[str, Any]] = {}
 
         for entry_key, entry in entries.items():
             if not isinstance(entry, dict):
                 continue
             if _is_account_entry(entry_key, entry):
-                provider = str(entry.get("provider") or "unknown")
-                scope_key = f"{_OAUTH_PREFIX}{provider}/{entry_key}"
-                written_oauth.add(scope_key)
-                payload = json.dumps(entry, separators=(",", ":"), sort_keys=True)
-                scopes_raw = entry.get("declared_scopes") or entry.get("scopes") or []
-                scopes = [str(s) for s in scopes_raw] if isinstance(scopes_raw, list) else []
-                store.set_secret(
-                    scope_key,
-                    payload,
-                    metadata={
-                        "provider": provider,
-                        "account_id": entry_key if entry_key.startswith("account_") else "",
-                        "source_id": "" if entry_key.startswith("account_") else entry_key,
-                        "export_class": "access_token_only",
-                        "expires_at": _entry_expires_at(entry),
-                        "scopes": scopes,
-                        "label": f"{provider} ({entry_key})",
-                        "extra": {
-                            "principal": str(entry.get("principal") or ""),
-                            "clio_id": str(entry.get("clio_id") or ""),
-                            "host_id": str(entry.get("host_id") or ""),
-                            "root": str(entry.get("root") or ""),
-                            "mode": str(entry.get("mode") or ""),
-                            "invalid": bool(entry.get("invalid", False)),
-                        },
-                    },
-                )
+                cred = _entry_to_credential(vault, entry_key, entry)
+                if cred is not None:
+                    written_ids.add(cred.id)
+                    vault.put(cred)
             else:
-                scope_key = f"{_BINDING_PREFIX}{entry_key}"
-                written_bindings.add(scope_key)
-                store.set_metadata(
-                    scope_key,
-                    {
-                        "provider": str(entry.get("provider") or ""),
-                        "source_id": entry_key,
-                        "account_id": str(entry.get("account_id") or ""),
-                        "extra": dict(entry),
-                    },
-                )
+                bindings[entry_key] = dict(entry)
 
-        for stale in existing_oauth - written_oauth:
-            store.delete_secret(stale)
-        for stale in existing_bindings - written_bindings:
-            store.delete_metadata(stale)
+        for stale_id in existing_ids - written_ids:
+            vault.store.delete_entry_raw(stale_id)
+        self._write_bindings(vault, bindings)
 
     def _changed(self) -> None:
         callback = self.on_change
@@ -228,21 +399,24 @@ class StorageAuth:
             except RuntimeError as exc:  # the listener's event loop has closed
                 logging.getLogger(__name__).debug("storage auth listener closed: %s", exc)
 
-    @staticmethod
-    def _remote_session(provider: str) -> Any | None:
-        from clio_agent.grants import get_active_remote_grant_session  # noqa: PLC0415
-
-        session = get_active_remote_grant_session()
-        if session is not None and session.covers_provider(provider):
-            return session
-        return None
+    def _site_vault_has_provider(self, provider: str) -> bool:
+        vault = self.vault()
+        if vault.identity.role != "site":
+            return False
+        if vault.catalog.get(provider) is None:
+            return False
+        return bool(vault.list(provider=provider))
 
     def connected(self, record: SourceRecord) -> bool:
         """Report usable account access and any source-specific consent still needed."""
         if record.source.provider in {"local", "obsidian"}:
             return record.connected
-        if (remote := self._remote_session(record.source.provider)) is not None:
-            return not remote.revoked
+        if self._site_vault_has_provider(record.source.provider):
+            try:
+                self.vault().get(record.source.provider)
+                return True
+            except VaultError:
+                return False
         if record.source.provider == "sftp":
             with self._lock:
                 sftp_entry = self._sftp_credentials.get(record.source.id)
@@ -307,8 +481,12 @@ class StorageAuth:
         self, principal: str, clio_id: str, provider: str, host_id: str = "local"
     ) -> bool:
         """Expose account status across workspaces without exposing account credentials."""
-        if (remote := self._remote_session(provider)) is not None:
-            return not remote.revoked
+        if self._site_vault_has_provider(provider):
+            try:
+                self.vault().get(provider)
+                return True
+            except VaultError:
+                return False
         with self._lock:
             return any(
                 entry.get("kind") == "account"
@@ -319,16 +497,24 @@ class StorageAuth:
             )
 
     def _revoke_entry(self, provider: str, tokens: dict[str, Any]) -> RevocationOutcome:
+        vault = self.vault()
+        canon = vault.catalog.canonical_id(provider)
+        spec = vault.catalog.get(canon)
+        manage_url = spec.manage_url if spec is not None else None
+        access_token = str(tokens.get("access_token") or "").strip()
+        refresh_token = str(tokens.get("refresh_token") or "").strip()
+
+        metadata: dict[str, str] = {}
+        client_id = str(tokens.get("client_id") or "")
+        client_secret: str | None = None
         if provider == "ndp":
             issuer = str(tokens.get("issuer") or "")
-            client_id = str(tokens.get("client_id") or "")
             if (issuer, client_id) != ndp_oauth.configuration():
                 return RevocationOutcome(
                     provider="ndp",
                     status="local_purged_public_client",
                     detail="NDP realm or client changed; local tokens purged",
                 )
-            revocation_endpoint = ""
             try:
                 endpoints = ndp_oauth.discovery(issuer, int(time.time() // 300))
                 revocation_endpoint = str(endpoints.get("revocation_endpoint") or "")
@@ -339,23 +525,43 @@ class StorageAuth:
                     status="network_failed_local_purged",
                     detail="NDP discovery failed; local tokens purged",
                 )
-            return revoke_provider_tokens(
-                "ndp",
-                tokens,
+            if revocation_endpoint:
+                metadata["revocation_endpoint"] = revocation_endpoint
+        else:
+            app: OAuthApplication | None = None
+            try:
+                app = application(provider)
+            except Exception:  # noqa: BLE001
+                app = None
+            if app is not None:
+                if not client_id:
+                    client_id = app.client_id
+                client_secret = app.client_secret or None
+
+        renewal = (
+            Renewal(
+                refresh_token=refresh_token,
+                token_endpoint="",
                 client_id=client_id,
-                revocation_endpoint=revocation_endpoint,
+                client_secret=client_secret,
             )
-        app: OAuthApplication | None = None
-        try:
-            app = application(provider)
-        except Exception:  # noqa: BLE001
-            app = None
-        return revoke_provider_tokens(
-            provider,
-            tokens,
-            client_id=app.client_id if app else "",
-            client_secret=(app.client_secret or None) if app else None,
+            if refresh_token
+            else None
         )
+        cred = Credential(
+            id=f"{canon}/signout",
+            provider=canon,
+            kind="oauth",
+            account="signout",
+            secret=Bearer(token=access_token),
+            renewal=renewal,
+            upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
+            origin=SignedInOrigin(),
+            updated_at=datetime.now(UTC),
+            metadata=metadata,
+        )
+        revoker_name = spec.kinds[0].revoker if (spec is not None and spec.kinds) else None
+        return revoke_credential(cred, revoker_name=revoker_name, manage_url=manage_url)
 
     def sign_out(
         self, principal: str, clio_id: str, provider: str, host_id: str = "local"
@@ -394,7 +600,7 @@ class StorageAuth:
                 ):
                     self._remove_pending(key)
             pending_store.purge(
-                self.secret_store(),
+                self.vault(),
                 owner=(principal, clio_id, host_id, provider),
             )
             self._exchanging = {
@@ -408,14 +614,6 @@ class StorageAuth:
         if provider == "github":
             github_cli_account.remove_account()
         account_grants.remove_grants_for_provider(provider)
-        try:
-            from clio_agent.grants import get_local_issuer  # noqa: PLC0415
-
-            get_local_issuer(self.secret_store()).revoke_all_for_provider(
-                provider, reason="provider_sign_out"
-            )
-        except Exception:  # noqa: BLE001
-            pass
         self._changed()
         return outcomes
 
@@ -431,7 +629,7 @@ class StorageAuth:
         expires_at: float | None = None,
         client_id: str | None = None,
     ) -> str:
-        """Seed a provider account grant directly into ``SecretStore`` (for CI/test homes)."""
+        """Seed a provider account grant directly into the token vault (for CI/test homes)."""
         if not access_token or not access_token.strip():
             raise ValueError("access_token must be non-empty")
         record = self.account_login(principal, clio_id, provider)
@@ -469,18 +667,89 @@ class StorageAuth:
         self._changed()
         return account_id
 
+    def _location_for(
+        self,
+        scope: str,
+        *,
+        provider: str | None = None,
+        kind: str | None = None,
+        signed_in: bool = False,
+    ) -> CredentialLocationInfo:
+        vault = self.vault()
+        posture = vault.posture()
+        swarm = (
+            vault.credential_swarm_info(provider, kind=kind, signed_in=signed_in)
+            if provider
+            else None
+        )
+        return CredentialLocationInfo(
+            backend=posture.active_backend,
+            store_label=posture.store_label,
+            scope=scope,
+            locked=posture.locked,
+            policy_locked=posture.policy_locked,
+            detail=posture.host_reason if posture.active_backend == "policy_blocked" else "",
+            swarm=swarm,
+        )
+
+    def _location_for_or_env(
+        self,
+        scope: str,
+        *,
+        env_var: str,
+        provider: str | None = None,
+        kind: str | None = None,
+    ) -> CredentialLocationInfo:
+        vault = self.vault()
+        posture = vault.posture()
+        if env_var and vault.settings.policy.allow_env_credential_seeding:
+            swarm = (
+                vault.credential_swarm_info(provider, kind=kind, signed_in=True)
+                if provider
+                else None
+            )
+            return CredentialLocationInfo(
+                backend="environment",
+                store_label=f"Environment ({env_var})",
+                scope=env_var,
+                locked=False,
+                policy_locked=posture.policy_locked,
+                swarm=swarm,
+            )
+        detail = (
+            f"Environment credential {env_var} is disabled by policy"
+            if env_var and not vault.settings.policy.allow_env_credential_seeding
+            else (posture.host_reason if posture.active_backend == "policy_blocked" else "")
+        )
+        return CredentialLocationInfo(
+            backend=posture.active_backend,
+            store_label=posture.store_label,
+            scope=scope,
+            locked=posture.locked,
+            policy_locked=posture.policy_locked,
+            detail=detail,
+            swarm=None,
+        )
+
     def credential_location(self, record: SourceRecord) -> CredentialLocationInfo | None:
         """Return non-secret provenance describing where ``record``'s credential lives."""
         provider = record.source.provider
         if provider == "sftp":
+            scope = f"{_SFTP_PREFIX}{record.source.id}"
             with self._lock:
                 if record.source.id in self._sftp_credentials:
                     return CredentialLocationInfo(
                         backend="memory",
                         store_label="Memory only (not persisted)",
-                        scope=f"{_SFTP_PREFIX}{record.source.id}",
+                        scope=scope,
+                        swarm=self.vault().credential_swarm_info("sftp", signed_in=True),
                     )
-            return self.secret_store().location_for(f"{_SFTP_PREFIX}{record.source.id}")
+            has_persisted = False
+            try:
+                has_persisted = self.vault().secret(scope) is not None
+            except Exception:  # noqa: BLE001
+                has_persisted = False
+            return self._location_for(scope, provider="sftp", signed_in=has_persisted)
         if provider == "s3":
             from clio_agent.gact.storage import s3_keys  # noqa: PLC0415
 
@@ -497,23 +766,22 @@ class StorageAuth:
 
     def account_location(self, provider: str) -> CredentialLocationInfo:
         """Return non-secret provenance describing where ``provider``'s active credential lives."""
-        if (remote := self._remote_session(provider)) is not None:
-            return remote.location_for(provider)
-        store = self.secret_store()
-        posture = store.posture()
+        vault = self.vault()
+        canon = vault.catalog.canonical_id(provider)
+        posture = vault.posture()
         store_usable = not posture.locked and posture.active_backend != "policy_blocked"
-        prefix = f"{_OAUTH_PREFIX}{provider}/"
-        metadata = store.list_metadata(prefix)
-        keys = sorted(metadata.keys())
-        active_keys = [k for k in keys if not metadata[k].extra.get("invalid")]
-        if store_usable and active_keys:
-            return store.location_for(active_keys[-1])
-        scope_key = keys[-1] if keys else f"{prefix}default"
+        infos = vault.list(provider=canon)
+        active = [info for info in infos if info.rejected_at is None]
+        if store_usable and active and active[-1].location is not None:
+            return active[-1].location
+        scope_key = infos[-1].id if infos else f"{canon}/default"
         if provider == "github":
             raw_env_var = self._github_env_var()
             if raw_env_var:
-                return store.location_for_or_env(scope_key, env_var=raw_env_var)
-        return store.location_for(scope_key)
+                return self._location_for_or_env(
+                    scope_key, env_var=raw_env_var, provider="github", kind="gh_cli"
+                )
+        return self._location_for(scope_key, provider=canon, signed_in=bool(active))
 
     def account_credential_status(
         self, principal: str, clio_id: str, provider: str, host_id: str = "local"
@@ -524,22 +792,23 @@ class StorageAuth:
         credential supplies the provider; False when policy blocks environment
         credentials or no usable credential exists.
         """
-        if (remote := self._remote_session(provider)) is not None:
-            return (not remote.revoked), remote.location_for(provider)
-        store = self.secret_store()
-        prefix = f"{_OAUTH_PREFIX}{provider}/"
-        metadata = store.list_metadata(prefix)
-        keys = sorted(metadata.keys())
-        active_keys = [k for k in keys if not metadata[k].extra.get("invalid")]
-        scope_key = keys[-1] if keys else f"{prefix}default"
+        vault = self.vault()
+        canon = vault.catalog.canonical_id(provider)
+        infos = vault.list(provider=canon)
+        active = [info for info in infos if info.rejected_at is None]
+        scope_key = infos[-1].id if infos else f"{canon}/default"
         if self.account_connected(principal, clio_id, provider, host_id):
-            return True, store.location_for(active_keys[-1] if active_keys else scope_key)
+            if active and active[-1].location is not None:
+                return True, active[-1].location
+            return True, self._location_for(scope_key, provider=canon, signed_in=True)
         if provider == "github":
             raw_env_var = self._github_env_var()
             if raw_env_var:
-                loc = store.location_for_or_env(scope_key, env_var=raw_env_var)
+                loc = self._location_for_or_env(
+                    scope_key, env_var=raw_env_var, provider="github", kind="gh_cli"
+                )
                 return loc.backend == "environment", loc
-        return False, store.location_for(scope_key)
+        return False, self._location_for(scope_key, provider=canon, signed_in=False)
 
     def reset_source(self, source_id: str) -> None:
         """Clear only source consent and account selection when its setup changes."""
@@ -570,15 +839,9 @@ class StorageAuth:
     def _load_persisted_sftp(
         self, source_id: str
     ) -> tuple[dict[str, object], SftpCredentials] | None:
-        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
-
-        store = self.secret_store()
+        vault = self.vault()
         try:
-            raw = get_local_issuer(store).acquire_local_secret(
-                "sftp",
-                secret_key=f"{_SFTP_PREFIX}{source_id}",
-                resource=f"sftp:{source_id}",
-            )
+            raw = vault.secret(f"{_SFTP_PREFIX}{source_id}")
         except (SecretStoreBlockedError, SecretVaultLockedError):
             return None
         if not raw:
@@ -606,7 +869,7 @@ class StorageAuth:
         *,
         remember: bool = False,
     ) -> None:
-        """Store SFTP credentials in memory by default, or in ``SecretStore`` when ``remember=True``."""
+        """Store SFTP credentials in memory by default, or in the token vault when ``remember=True``."""
         if record.source.provider != "sftp":
             raise ValueError("SFTP credentials require an SFTP source")
         if record.configuration.ssh_authentication == "password" and not credentials.password:
@@ -632,24 +895,17 @@ class StorageAuth:
                     creds_payload["private_key"] = credentials.private_key.get_secret_value()
                 if credentials.passphrase is not None:
                     creds_payload["passphrase"] = credentials.passphrase.get_secret_value()
-                self.secret_store().set_secret(
+                self.vault().set_secret(
                     f"{_SFTP_PREFIX}{source.id}",
                     json.dumps(
                         {"binding": binding, "credentials": creds_payload},
                         separators=(",", ":"),
                         sort_keys=True,
                     ),
-                    metadata={
-                        "provider": "sftp",
-                        "source_id": source.id,
-                        "export_class": "static_secret",
-                        "label": f"SFTP credentials ({source.id})",
-                        "extra": binding,
-                    },
                 )
             else:
                 self._sftp_credentials[source.id] = (binding, credentials)
-                self.secret_store().delete_secret(f"{_SFTP_PREFIX}{source.id}")
+                self.vault().delete_secret(f"{_SFTP_PREFIX}{source.id}")
 
     def sftp_credentials(self, record: SourceRecord) -> SftpCredentials | None:
         """Resolve this source's live credentials; configured-key sources need none."""
@@ -667,10 +923,10 @@ class StorageAuth:
     def require_globus_consent(self, record: SourceRecord, scopes: list[str]) -> None:
         """Retain credentials while requesting consent only for approved collections."""
         scopes = collection_scopes(record, scopes)
-        if self._remote_session("globus") is not None:
+        if self.vault().identity.role == "site":
             scope_list = ", ".join(scopes)
             raise PermissionError(
-                f"Additional Globus collection consent is required on the issuing CLIO for "
+                f"Additional Globus collection consent is required on the home CLIO for "
                 f"{record.configuration.collection_id}: {scope_list}"
             )
         with self._lock:
@@ -722,7 +978,7 @@ class StorageAuth:
         local_browser: bool = False,
     ) -> dict[str, Any]:
         """Create a bounded PKCE flow; return only the browser URL and opaque flow ID."""
-        if self.secret_store().posture().locked:
+        if self.vault().posture().locked:
             raise SecretVaultLockedError(
                 "Encrypted secret vault is locked. Unlock it in Security settings to sign in."
             )
@@ -780,7 +1036,7 @@ class StorageAuth:
                 if flow.expires_at <= now or flow.source_id == source.id:
                     self._remove_pending(key)
             persisted_live = pending_store.purge(
-                self.secret_store(),
+                self.vault(),
                 now=now,
                 source_id=source.id,
             )
@@ -795,7 +1051,7 @@ class StorageAuth:
                 pending.app = app
             self._pending[identifier] = pending
             if app.provider not in {"github", "ndp"}:
-                pending_store.save(self.secret_store(), identifier, pending)
+                pending_store.save(self.vault(), identifier, pending)
         if app.provider in {"github", "ndp"}:
             try:
                 device = (
@@ -812,7 +1068,7 @@ class StorageAuth:
                     raise PermissionError("Sign-in was cancelled; start again")
                 pending.device = device
                 pending.expires_at = device.expires_at
-                pending_store.save(self.secret_store(), identifier, pending)
+                pending_store.save(self.vault(), identifier, pending)
             return {
                 "flow_id": identifier,
                 "authorization_url": device.verification_uri,
@@ -855,7 +1111,7 @@ class StorageAuth:
         pending = self._pending.get(identifier)
         if pending is not None:
             return pending
-        restored = pending_store.load(self.secret_store(), identifier)
+        restored = pending_store.load(self.vault(), identifier)
         if restored is not None:
             self._pending[identifier] = restored
         return restored
@@ -864,7 +1120,7 @@ class StorageAuth:
         pending = self._pending.pop(identifier, None)
         if pending is not None and pending.receiver is not None:
             pending.receiver.close()
-        pending_store.delete(self.secret_store(), identifier)
+        pending_store.delete(self.vault(), identifier)
         return pending
 
     def complete(
@@ -876,7 +1132,7 @@ class StorageAuth:
         client: httpx.Client | None = None,
     ) -> bool:
         """Exchange a callback URL only for the source and user that initiated it."""
-        if self.secret_store().posture().locked:
+        if self.vault().posture().locked:
             raise SecretVaultLockedError(
                 "Encrypted secret vault is locked. Unlock it in Security settings to sign in."
             )
@@ -1022,7 +1278,7 @@ class StorageAuth:
             raise
         if tokens is None:
             if pending.device.interval != prior_interval:
-                pending_store.save(self.secret_store(), flow_id, pending)
+                pending_store.save(self.vault(), flow_id, pending)
             return False
         if self._pending.get(flow_id) is not pending:
             raise PermissionError("This sign-in was cancelled")
@@ -1131,16 +1387,16 @@ class StorageAuth:
 
         The credential is refreshed when it expires within ``refresh_within`` seconds.
         """
-        if (remote := self._remote_session(record.source.provider)) is not None:
-            resp = remote.acquire_provider_credential(
+        vault = self.vault()
+        if vault.identity.role == "site" and vault.catalog.get(record.source.provider) is not None:
+            cred = vault.get(
                 record.source.provider,
-                resource=f"{record.source.provider}:*",
-                resource_server=resource_server,
-                min_ttl_s=max(0, int(refresh_within)),
+                resource=resource_server,
+                min_life=timedelta(seconds=max(0, int(refresh_within))),
             )
-            if not resp.credential:
-                raise PermissionError("Remote grant issuer returned empty credential material")
-            return resp.credential
+            if not isinstance(cred.secret, Bearer) or not cred.secret.token.strip():
+                raise PermissionError("Site vault returned empty credential material")
+            return cred.secret.token.strip()
         with self._lock:
             entries = self._entries(
                 min_ttl_s=max(0, int(refresh_within)),
@@ -1223,21 +1479,22 @@ class StorageAuth:
         remaining life, so the consumer's own rejection is what the caller sees. A
         non-expiring grant reports :data:`NON_EXPIRING_TOKEN_LIFETIME_S`.
         """
-        if (remote := self._remote_session(provider)) is not None:
-            from clio_agent.grants import parse_utc_iso  # noqa: PLC0415
-
-            resp = remote.acquire_provider_credential(
-                provider,
-                resource=f"{provider}:*",
-                min_ttl_s=max(0, int(refresh_within)),
-            )
-            if resp.expires_at:
-                ttl = max(1, int(parse_utc_iso(resp.expires_at) - time.time()))
+        vault = self.vault()
+        if vault.identity.role == "site" and vault.catalog.get(provider) is not None:
+            try:
+                cred = vault.get(
+                    provider,
+                    min_life=timedelta(seconds=max(0, int(refresh_within))),
+                )
+            except (CredentialMissing, CredentialExpired, VaultError) as exc:
+                raise PermissionError(str(exc)) from exc
+            if not isinstance(cred.secret, Bearer) or not cred.secret.token.strip():
+                raise PermissionError("Site vault returned empty credential material")
+            if cred.expires_at is not None:
+                ttl = max(1, int(cred.expires_at.timestamp() - time.time()))
             else:
                 ttl = NON_EXPIRING_TOKEN_LIFETIME_S
-            if not resp.credential:
-                raise PermissionError("Remote grant issuer returned empty credential material")
-            return resp.credential, ttl
+            return cred.secret.token.strip(), ttl
         record = self.account_login(principal, clio_id, provider)
         with self._lock:
             if not self.connected(record):
@@ -1259,28 +1516,27 @@ class StorageAuth:
         One row per resource server the grant covers; refresh tokens are never included.
         Empty when the account is not connected or lacks a declared scope.
         """
-        if (remote := self._remote_session(provider)) is not None:
-            from clio_agent.grants import parse_utc_iso  # noqa: PLC0415
-
-            if remote.revoked:
-                return []
+        vault = self.vault()
+        if vault.identity.role == "site" and vault.catalog.get(provider) is not None:
             main_server = "transfer.api.globus.org" if provider == "globus" else ""
-            resp = remote.acquire_provider_credential(
-                provider,
-                resource=f"{provider}:*",
-                resource_server=main_server or None,
-                min_ttl_s=max(0, int(refresh_within)),
-            )
-            if not resp.credential:
+            try:
+                cred = vault.get(
+                    provider,
+                    resource=main_server or None,
+                    min_life=timedelta(seconds=max(0, int(refresh_within))),
+                )
+            except (CredentialMissing, CredentialExpired, VaultError):
                 return []
-            expires_at = parse_utc_iso(resp.expires_at) if resp.expires_at else 0.0
+            if not isinstance(cred.secret, Bearer) or not cred.secret.token.strip():
+                return []
+            expires_at = cred.expires_at.timestamp() if cred.expires_at is not None else 0.0
             return [
                 {
                     "provider": provider,
-                    "access_token": resp.credential,
+                    "access_token": cred.secret.token.strip(),
                     "resource_server": main_server,
                     "expires_at": expires_at,
-                    "non_expiring": not bool(resp.expires_at),
+                    "non_expiring": cred.expires_at is None,
                 }
             ]
         record = self.account_login(principal, clio_id, provider)
@@ -1331,14 +1587,14 @@ class StorageAuth:
         """Stop this source and its pending flows, retaining reusable browser accounts."""
         with self._lock:
             self._sftp_credentials.pop(source_id, None)
-            self.secret_store().delete_secret(f"{_SFTP_PREFIX}{source_id}")
+            self.vault().delete_secret(f"{_SFTP_PREFIX}{source_id}")
             from clio_agent.gact.storage import s3_keys  # noqa: PLC0415
 
             s3_keys.forget(self, source_id)
             for key, value in list(self._pending.items()):
                 if value.source_id == source_id:
                     self._remove_pending(key)
-            pending_store.purge(self.secret_store(), source_id=source_id)
+            pending_store.purge(self.vault(), source_id=source_id)
             self._exchanging = {
                 key: value
                 for key, value in self._exchanging.items()

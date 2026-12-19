@@ -80,8 +80,8 @@ class LocalServerEntry:
     preset_id: str
     label: str
     address: str
-    #: The secret-store id of a managed deployment's key (``""`` for none):
-    #: requests to this server resolve that key (see ``providers.api_key_store``).
+    #: The vault reference of a managed deployment's key (``""`` for none):
+    #: requests to this server resolve that key through ``clio_agent.vault``.
     credential_ref: str = ""
 
     @property

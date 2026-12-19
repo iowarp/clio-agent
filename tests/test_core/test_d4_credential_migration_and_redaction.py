@@ -1,4 +1,4 @@
-"""Boundary contracts for Deliverable 4: migration, redaction, MCP headers, and sign-out revocation."""
+"""Boundary contracts for Deliverable 4: Vault migration, redaction, MCP headers, and sign-out revocation."""
 
 from __future__ import annotations
 
@@ -7,22 +7,22 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from clio_schemas.vault import Bearer
 
 from clio_agent.gact.storage.auth import StorageAuth
-from clio_agent.providers.api_key_store import ProviderApiKeyStore
-from clio_agent.providers.codex.credentials import CodexCredentialStore
+from clio_agent.providers.model_discovery.overlay import stored_vault_api_key
 from clio_agent.runtime.report_redaction import redactor_for_this_computer, stored_secrets
-from clio_agent.secrets import SecretStore, migrate_legacy_secrets, reset_secret_store
 from clio_agent.tools import mcp_secrets
+from clio_agent.vault import get_vault, migrate_to_vault, reset_vault
 
 
 def test_legacy_migration_and_report_redaction_without_json_files(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """Legacy JSON vaults migrate into SecretStore, disappear from disk, and stay redacted."""
+    """Legacy JSON files migrate into Vault, disappear from disk, and stay redacted."""
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CLIO_SECRET_STORE", "file")
-    reset_secret_store()
+    reset_vault()
     try:
         from clio_agent import paths
 
@@ -85,21 +85,26 @@ def test_legacy_migration_and_report_redaction_without_json_files(
             encoding="utf-8",
         )
 
-        store = SecretStore(secret_dir=sdir, override="file")
-        report = migrate_legacy_secrets(store, config_dir=cfg)
+        vault = get_vault()
+        report = migrate_to_vault(vault, config_dir=cfg)
         assert report.status == "migrated"
         assert not storage_creds.exists()
         assert not (sdir / "provider_api_keys.json").exists()
         assert not (sdir / "codex_credential.json").exists()
 
-        # Rewired stores read the migrated values seamlessly.
-        assert ProviderApiKeyStore().load("openai") == api_key
-        loaded_codex = CodexCredentialStore().load()
-        assert loaded_codex is not None
-        assert loaded_codex.access_token == codex_tok
+        # Rewired consumers read the migrated Vault entries seamlessly.
+        assert stored_vault_api_key("openai") == api_key
+        loaded_codex = vault.get("codex")
+        assert isinstance(loaded_codex.secret, Bearer)
+        assert loaded_codex.secret.token == codex_tok
         assert StorageAuth(storage_creds).account_connected("os-owner:alice", "clio_1", "github")
 
-        # Problem-report redaction catches every token even with zero legacy JSONs left on disk.
+        # Problem-report redaction catches every token via get_vault().secret_strings().
+        vault_secrets = get_vault().secret_strings()
+        assert gh_token in vault_secrets
+        assert api_key in vault_secrets
+        assert codex_tok in vault_secrets
+
         secrets_found = stored_secrets(cfg)
         assert gh_token in secrets_found
         assert api_key in secrets_found
@@ -108,14 +113,14 @@ def test_legacy_migration_and_report_redaction_without_json_files(
         assert gh_token not in redacted
         assert api_key not in redacted
     finally:
-        reset_secret_store()
+        reset_vault()
 
 
 def test_mcp_move_out_extracts_all_non_exempt_headers(tmp_path: Path, monkeypatch) -> None:
     """Custom HTTP auth headers move to ${secret.*}; Accept/Content-Type/User-Agent stay inline."""
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CLIO_SECRET_STORE", "file")
-    reset_secret_store()
+    reset_vault()
     try:
         spec = {
             "transport": "http",
@@ -141,14 +146,14 @@ def test_mcp_move_out_extracts_all_non_exempt_headers(tmp_path: Path, monkeypatc
         assert filled["X-API-Key"] == "custom-secret-key-value-12345"
         assert filled["X-Tenant-Auth"] == "tenant-secret-token-67890"
     finally:
-        reset_secret_store()
+        reset_vault()
 
 
 def test_sign_out_revokes_upstream_and_clears_local_artifacts(tmp_path: Path, monkeypatch) -> None:
-    """Signing out invokes RFC 7009 revocation and removes SecretStore entry + hosts.yml + grants."""
+    """Signing out invokes RFC 7009 revocation and removes Vault entry + hosts.yml + grants."""
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CLIO_SECRET_STORE", "file")
-    reset_secret_store()
+    reset_vault()
     try:
         from clio_agent import paths
         from clio_agent.plugins import account_grants
@@ -196,4 +201,4 @@ def test_sign_out_revokes_upstream_and_clears_local_artifacts(tmp_path: Path, mo
         assert not (github_cli_account.account_config_dir() / "hosts.yml").exists()
         assert not auth.account_connected("os-owner:alice", "clio_1", "github")
     finally:
-        reset_secret_store()
+        reset_vault()

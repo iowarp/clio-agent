@@ -343,7 +343,7 @@ def ensure_dspy_preloaded() -> Any:
     ``dspy/__init__.py`` eagerly executes ``from dspy import lm15 as lm15``
     while holding Python's ``_ModuleLock('dspy')``. When another boot worker
     concurrently imports a submodule directly (such as
-    ``from dspy.lm15 import ...`` in ``providers.codex.credentials`` during
+    ``from dspy.lm15 import ...`` in ``providers.codex.sse_wire`` during
     startup provider discovery), Python acquires ``_ModuleLock('dspy.lm15')``
     before importing the parent ``dspy`` package, inverting lock order and
     raising ``_DeadlockError: deadlock detected by _ModuleLock('dspy.lm15')``.

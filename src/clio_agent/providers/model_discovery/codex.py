@@ -1,16 +1,13 @@
-"""Codex Direct model discovery: the backend's LIVE account model list.
+"""Codex model discovery: the account's live model list from ``GET /v1/models``.
 
-The Direct transport's models come from the Codex backend itself
-(:func:`clio_agent.providers.codex.model_list.fetch_direct_models`, the same
-``GET /backend-api/codex/models`` the official Codex CLI reads), asked with
-CLIO's own Codex credential. There is no compiled-in or maintained model list
-behind it: a model the account cannot use never appears, and a new model
-appears as soon as the backend lists it for the Codex version CLIO ships.
+Models come from :func:`clio_agent.providers.codex.model_list.fetch_direct_models`
+(``GET https://api.openai.com/v1/models``) authenticated via the token vault.
+There is no compiled-in or maintained model list behind it: a model the account
+cannot use never appears.
 
-Each row carries only what the backend reported (id, name, context window,
-input modalities, reasoning efforts). Historical PDF canaries on other models
-do not establish native PDF preparation for every model or current backend.
-The output-token limit is not reported by the list and stays unknown.
+Each row carries only what the API reported (id, name, context window,
+input modalities, reasoning efforts). The output-token limit is not reported by
+the list and stays unknown.
 
 The result is recorded by the refresh overlay (the ONE model-catalog cache:
 TTL, kept last-good list, typed staleness), exactly like every other provider's
@@ -21,13 +18,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from clio_agent.providers.codex.credentials import CodexCredentialStore, direct_signed_in
 from clio_agent.providers.codex.errors import CODEX_AUTHENTICATION_ERROR_MESSAGE
 from clio_agent.providers.codex.model_list import (
     CodexModelListError,
     DirectModel,
     fetch_direct_models,
 )
+from clio_agent.providers.codex.oauth import direct_signed_in
 from clio_agent.providers.model_discovery.modality_evidence import modality_evidence
 from clio_agent.providers.model_discovery.overlay import CODEX_SOURCE, ProviderDiscoveryResult
 
@@ -57,33 +54,17 @@ def _discovered_row(model: DirectModel) -> dict[str, Any]:
         "name": model.name,
         "description": model.description,
         "context_window": model.context_window,
-        # Not reported by the backend's model list: a confirmed unknown, never
-        # a value from a community catalog guessing at this model id.
         "output_limit": None,
         "context_source": CODEX_SOURCE,
         **_capability_row(model),
-        # The field names the codex thinking dialect reads.
         "supported_reasoning_efforts": list(model.reasoning_efforts),
         "default_reasoning_effort": model.default_reasoning_effort,
     }
 
 
-def discover_codex(
-    *, credential_store: CodexCredentialStore | None = None
-) -> ProviderDiscoveryResult:
-    """Ask the Codex backend for this account's Direct-transport models.
-
-    Args:
-        credential_store: Injection seam for tests.
-
-    Returns:
-        A result whose ``failed_reason`` is a typed
-        :data:`~clio_agent.providers.codex.model_list.DIRECT_MODEL_LIST_REASONS`
-        code (or the shared sign-in message when no credential is stored).
-    """
-
-    store = credential_store or CodexCredentialStore()
-    if not direct_signed_in(store):
+def discover_codex() -> ProviderDiscoveryResult:
+    """Query OpenAI for this account's picker-visible Codex models."""
+    if not direct_signed_in():
         return ProviderDiscoveryResult(
             provider="codex",
             discovered=[],
@@ -91,7 +72,7 @@ def discover_codex(
             failed_reason=CODEX_AUTHENTICATION_ERROR_MESSAGE,
         )
     try:
-        listing = fetch_direct_models(store=store)
+        listing = fetch_direct_models()
     except CodexModelListError as exc:
         return ProviderDiscoveryResult(
             provider="codex", discovered=[], source=CODEX_SOURCE, failed_reason=str(exc)

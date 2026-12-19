@@ -1,19 +1,21 @@
-"""Boundary contract tests for Hub OTLP bearer auth, token stripping, and secret_store posture."""
+"""Boundary contract tests for Hub OTLP bearer auth, token stripping, and Vault posture."""
 
 from __future__ import annotations
 
 import base64
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
+from clio_schemas.vault import Bearer, Credential, SignedInOrigin, Upkeep
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from clio_agent.hub.ingest import ingest_otlp_metrics
 from clio_agent.hub.routes import register_hub_routes
 from clio_agent.hub.store import HubTelemetryStore
-from clio_agent.secrets import get_secret_store, reset_secret_store
 from clio_agent.telemetry.config import load_telemetry_config, resolve_seat_id
+from clio_agent.vault import get_vault, reset_vault
 
 
 def _make_jwt(payload: dict[str, str]) -> str:
@@ -32,7 +34,7 @@ def test_hub_otlp_ingest_and_policy_enforce_bearer_auth(
     monkeypatch.setenv("CLIO_HUB_INGEST_TOKEN", "ingest-secret-token-xyz")
     monkeypatch.setenv("CLIO_HUB_ENROLLMENT_TOKEN", "enroll-secret-token-xyz")
     monkeypatch.setenv("CLIO_SECRET_STORE", "memory")
-    reset_secret_store()
+    reset_vault()
 
     app = FastAPI()
     register_hub_routes(app)
@@ -60,7 +62,7 @@ def test_hub_otlp_ingest_and_policy_enforce_bearer_auth(
         headers={"Authorization": "Bearer enroll-secret-token-xyz"},
     )
     assert policy_resp.status_code == 200
-    reset_secret_store()
+    reset_vault()
 
 
 def test_hub_ingest_strips_secret_attrs_and_records_secret_store_posture(tmp_path: Path) -> None:
@@ -111,7 +113,7 @@ def test_hub_ingest_strips_secret_attrs_and_records_secret_store_posture(tmp_pat
     assert summary.degraded_hosts == 1
 
 
-def test_telemetry_config_reads_bearer_and_verified_oidc_sub_from_secret_store(
+def test_telemetry_config_reads_bearer_and_verified_oidc_sub_from_vault(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -122,17 +124,24 @@ def test_telemetry_config_reads_bearer_and_verified_oidc_sub_from_secret_store(
     monkeypatch.setenv("CLIO_TELEMETRY_IDENTITY_MODE", "attributed")
     monkeypatch.setenv("CLIO_TELEMETRY_SUBJECT_ID", "spoofed-config-user")
     monkeypatch.delenv("CLIO_TELEMETRY_AUTH_TOKEN", raising=False)
-    reset_secret_store()
+    reset_vault()
 
-    sec_store = get_secret_store()
-    sec_store.set_secret("telemetry/otlp_bearer_token", "otlp-secret-from-store")
+    vault = get_vault()
+    vault.set_secret("telemetry/otlp_bearer_token", "otlp-secret-from-store")
     jwt_val = _make_jwt({"iss": "https://auth.globus.org", "sub": "user-uuid-42"})
-    sec_store.set_secret(
-        "storage-oauth/ndp/default",
-        json.dumps({"id_token": jwt_val}),
-        metadata={"provider": "ndp"},
+    vault.put(
+        Credential(
+            id="ndp/default",
+            provider="ndp",
+            kind="oauth",
+            account="default",
+            secret=Bearer(token="ndp-access-token", extra={"id_token": jwt_val}),
+            upkeep=Upkeep.NOTHING,
+            origin=SignedInOrigin(),
+            updated_at=datetime.now(UTC),
+        )
     )
-    reset_secret_store()
+    reset_vault()
 
     cfg = load_telemetry_config()
     assert cfg.auth_token == "otlp-secret-from-store"
@@ -140,4 +149,4 @@ def test_telemetry_config_reads_bearer_and_verified_oidc_sub_from_secret_store(
     assert seat_id.startswith("oidc_")
     assert "spoofed-config-user" not in seat_id
     assert jwt_val not in seat_id
-    reset_secret_store()
+    reset_vault()

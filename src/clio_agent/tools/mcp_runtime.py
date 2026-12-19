@@ -71,8 +71,8 @@ def _oauth_provider_from_config(
 
     Invalid metadata is surfaced as a typed, credential-free transport error.
     The default storage is durable (#1285 C1-S5: closes the "re-auth every
-    restart" gap -- ``tools/mcp_oauth_storage.py::DurableFileTokenStorage``,
-    keyed by ``server_url``, persists to the user's config dir); callers that
+    restart" gap -- ``tools/mcp_durable_oauth.py::VaultTokenStorage``,
+    keyed by ``server_url``, persists to CLIO's token vault); callers that
     need a different backend (a secrets manager, an in-memory test double)
     provide an SDK ``TokenStorage`` implementation in the auth block, which
     always wins over the default.
@@ -85,12 +85,12 @@ def _oauth_provider_from_config(
     from pydantic import ValidationError  # noqa: PLC0415
 
     from clio_agent.tools.mcp_config import MCPTransportError  # noqa: PLC0415
-    from clio_agent.tools.mcp_durable_oauth import DurableOAuthProvider  # noqa: PLC0415
-    from clio_agent.tools.mcp_oauth_storage import DurableFileTokenStorage  # noqa: PLC0415
-
-    storage = config.storage or DurableFileTokenStorage(
-        server_url, connection_id=config.connection_id
+    from clio_agent.tools.mcp_durable_oauth import (  # noqa: PLC0415
+        DurableOAuthProvider,
+        VaultTokenStorage,
     )
+
+    storage = config.storage or VaultTokenStorage(server_url, connection_id=config.connection_id)
     # A connection with no saved sign-in still mounts: its first request raises the
     # typed ``MCPSignInNeeded`` (``DurableOAuthProvider``), and a connector's call waits
     # for its setup card before that (CN5).
@@ -107,7 +107,7 @@ def _oauth_provider_from_config(
             "callback_handler": config.callback_handler,
             "client_metadata_url": config.client_metadata_url,
         }
-        if isinstance(storage, DurableFileTokenStorage):
+        if isinstance(storage, VaultTokenStorage):
             return DurableOAuthProvider(
                 storage=storage,
                 sign_in_required=config.require_existing_tokens and config.redirect_handler is None,

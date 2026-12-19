@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from clio_agent.secrets.windows_acl import restrict_to_current_user
+from clio_agent.vault.store.windows_acl import restrict_to_current_user
 
 GRANT_FILE_VERSION = 1
 _TOKEN_FIELDS = ("resource_server", "access_token", "token_type", "expires_at", "scopes")
@@ -33,12 +33,6 @@ _TOKEN_FIELDS = ("resource_server", "access_token", "token_type", "expires_at", 
 
 def grants_root() -> Path:
     """The private directory holding every plugin's grant files."""
-
-    from clio_agent.grants.remote_broker import get_active_remote_grant_session  # noqa: PLC0415
-
-    remote = get_active_remote_grant_session()
-    if remote is not None:
-        return remote.materializer.root / remote.grant_id / "plugin-grants"
 
     from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
 
@@ -145,6 +139,45 @@ def read_grant(plugin: str, provider: str) -> dict[str, Any] | None:
         return None
 
 
+def sync_grant_from_vault(
+    plugin: str,
+    provider: str,
+    *,
+    account: str | None = None,
+    resource_server: str = "",
+) -> Path | None:
+    """Read an access token from the active Vault and write the mode-0600 handout file.
+
+    Only the access token is written — never renewal/refresh material. Removes the
+    handout file if the Vault has no usable credential for ``provider``.
+    """
+    from clio_schemas.vault import Bearer, VaultError  # noqa: PLC0415
+
+    from clio_agent.vault import get_vault  # noqa: PLC0415
+
+    try:
+        cred = get_vault().get(provider, account=account)
+    except VaultError:
+        remove_grant(plugin, provider)
+        return None
+    if not isinstance(cred.secret, Bearer) or not cred.secret.token.strip():
+        remove_grant(plugin, provider)
+        return None
+    expires_at = (
+        cred.expires_at.astimezone(UTC).isoformat().replace("+00:00", "Z")
+        if cred.expires_at is not None
+        else ""
+    )
+    row: dict[str, Any] = {
+        "resource_server": resource_server or str(cred.resource or provider),
+        "access_token": cred.secret.token.strip(),
+        "token_type": "Bearer",
+        "expires_at": expires_at,
+        "scopes": list(cred.scopes),
+    }
+    return write_grant(plugin, provider, [row])
+
+
 __all__ = [
     "GRANT_FILE_VERSION",
     "grant_document",
@@ -153,5 +186,6 @@ __all__ = [
     "read_grant",
     "remove_grant",
     "remove_grants_for_provider",
+    "sync_grant_from_vault",
     "write_grant",
 ]

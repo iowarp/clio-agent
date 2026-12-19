@@ -1,8 +1,8 @@
-"""Stream-audit instrumentation for the Codex direct transport's WebSocket calls.
+"""Stream-audit instrumentation for the Codex Responses SSE calls.
 
 Emits the SAME ``provider.call_started`` / ``provider.call_usage`` /
 ``provider.raw_event`` rows the Claude Code provider does, labelled
-``codex_direct`` / ``websocket``, so ``scripts/analyze_turn_waterfall.py`` works
+``codex`` / ``sse``, so ``scripts/analyze_turn_waterfall.py`` works
 unchanged for Codex. The shared fingerprint + gact-id helpers are reused from
 :mod:`clio_agent.providers.claude_code_audit` (one owner, no duplication); only
 the provider label and the usage normalization differ.
@@ -22,8 +22,8 @@ from clio_agent.providers.claude_code_audit import (
 )
 from clio_agent.runtime.stream_audit import stream_audit, stream_audit_enabled
 
-_PROVIDER = "codex_direct"
-_TRANSPORT = "websocket"
+_PROVIDER = "codex"
+_TRANSPORT = "sse"
 
 
 def usage_row(usage: Any) -> dict[str, int]:

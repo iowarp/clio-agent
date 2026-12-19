@@ -6,8 +6,11 @@ GitHub sign-in covers Sources, ``gh`` CLI, and GitHub Copilot simultaneously.
 
 from __future__ import annotations
 
+import os
 import secrets
 from typing import Any
+
+from clio_schemas.vault import Bearer, VaultError
 
 from clio_agent.auth.adapter import (
     AuthProviderAdapter,
@@ -26,7 +29,7 @@ from clio_agent.auth.types import (
     StoredCredentialBundle,
 )
 from clio_agent.providers.dependencies import ProviderDependencyInstallError, ensure_copilot_support
-from clio_agent.secrets import SecretStore
+from clio_agent.vault import Vault
 
 READY_FLOW_PREFIX = "github-account-ready:"
 
@@ -40,7 +43,7 @@ class CopilotAuthAdapter(AuthProviderAdapter):
             provider_id="copilot",
             display_name="GitHub Copilot",
             methods=("device_code",),
-            secret_key_prefix="storage-oauth/github/",
+            secret_key_prefix="github/",
             export_class="access_token_only",
             dependent_targets=dependent_targets,
             requires_data_access_guard=False,
@@ -64,15 +67,30 @@ class CopilotAuthAdapter(AuthProviderAdapter):
         return service
 
     def load_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any
+        self, key: AuthSubjectKey, store: Vault, app: Any
     ) -> StoredCredentialBundle | None:
         del key
+        for provider in ("copilot", "github"):
+            try:
+                cred = store.get(provider)
+            except VaultError:
+                cred = None
+            if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token:
+                return StoredCredentialBundle(
+                    secret_key=cred.id,
+                    payload={"source": "vault"},
+                    access_token=cred.secret.token,
+                    expires_at=cred.expires_at.timestamp() if cred.expires_at is not None else None,
+                    account_label="GitHub account",
+                )
+        if os.environ.get("CLIO_VAULT_DIR", "").strip():
+            return None
         from clio_agent.gact.routes.provider_auth_copilot import copilot_vault_connected  # noqa: PLC0415
         from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
 
         if copilot_vault_connected(app):
             return StoredCredentialBundle(
-                secret_key="storage-oauth/github/",
+                secret_key="github/default",
                 payload={"source": "github_account"},
                 account_label="GitHub account",
             )
@@ -85,15 +103,16 @@ class CopilotAuthAdapter(AuthProviderAdapter):
         return None
 
     def save_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any, bundle: StoredCredentialBundle
+        self, key: AuthSubjectKey, store: Vault, app: Any, bundle: StoredCredentialBundle
     ) -> None:
         del key, store, bundle
         service = getattr(getattr(app, "state", None), "connected_storage", None)
         if service is not None:
             service.github.clear()
 
-    def delete_credential(self, key: AuthSubjectKey, store: SecretStore, app: Any) -> None:
-        del key, store, app
+    def delete_credential(self, key: AuthSubjectKey, store: Vault, app: Any) -> None:
+        del app
+        store.sign_out(f"copilot/{key.account_key or 'default'}")
 
     def begin_flow(self, ctx: FlowBeginContext) -> BegunFlow:
         try:

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 import globus_sdk
 import httpx
+from clio_schemas.vault import CredentialExpired, CredentialMissing, VaultError
 from globusfs import GlobusFileSystem
 from globusfs.credentials import AnonymousCredentials, CallableToken, GlobusCredentials
 from globusfs.transfer import TransferMetadata
@@ -21,7 +22,6 @@ from clio_agent.gact.storage.globus_consent import GlobusConsentRequired
 from clio_agent.gact.storage.models import FileEntry
 from clio_agent.gact.storage.names import resolve_remote
 from clio_agent.gact.storage.transfers import check_grant_active
-from clio_agent.grants import GrantError
 
 logger = logging.getLogger(__name__)
 
@@ -68,9 +68,7 @@ class GlobusDownload:
         try:
             self._token(self.collection)
             credentials = CallableToken(self._token)
-        except (GlobusConsentRequired, GrantError) as exc:
-            if isinstance(exc, GrantError) and exc.code != "provider_credential_unavailable":
-                raise
+        except (GlobusConsentRequired, CredentialMissing):
             if not self._supports_public_guest_https(endpoint, https_base):
                 raise
             self._anonymous_https = True
@@ -126,19 +124,13 @@ class GlobusDownload:
             raise PermissionError("The credential belongs to another collection")
         try:
             return self.auth.token(self.source.record, resource_server=collection)
-        except GrantError as exc:
-            if exc.code == "provider_credential_unavailable":
-                raise GrantError(
-                    "provider_credential_unavailable",
-                    f"The forwarded Globus grant does not include a collection HTTPS token for "
-                    f"{self.collection}; authorize scope {self.scopes[0]} on the issuing CLIO "
-                    "and grant again.",
-                    detail={
-                        **exc.detail,
-                        "collection_id": self.collection,
-                        "required_scope": self.scopes[0],
-                    },
-                ) from exc
+        except (CredentialMissing, CredentialExpired) as exc:
+            raise CredentialMissing(
+                "globus",
+                f"The Globus credential does not include a collection HTTPS token for "
+                f"{self.collection}; authorize scope {self.scopes[0]} and delegate again. ({exc})",
+            ) from exc
+        except VaultError:
             raise
         except PermissionError:
             raise GlobusConsentRequired(self.scopes) from None

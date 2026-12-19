@@ -1074,6 +1074,7 @@ clio_agent/gact/reasoning_extract.py
 clio_agent/gact/reasoning_timing.py
 clio_agent/gact/recall_digest.py
 clio_agent/gact/recall_index.py
+clio_agent/gact/relay_carrier.py
 clio_agent/gact/replanning.py
 clio_agent/gact/resident_ledgers.py
 clio_agent/gact/resident_reasons.py
@@ -1105,6 +1106,7 @@ clio_agent/gact/routes/artifact_table_preview.py
 clio_agent/gact/routes/artifact_table_query.py
 clio_agent/gact/routes/artifact_workspace.py
 clio_agent/gact/routes/artifacts.py
+clio_agent/gact/routes/auth_delegations.py
 clio_agent/gact/routes/catalog.py
 clio_agent/gact/routes/catalog_runtime_tools.py
 clio_agent/gact/routes/codex_readiness.py
@@ -1510,7 +1512,6 @@ clio_agent/prompts.py
 clio_agent/provenance_config.py
 clio_agent/providers/__init__.py
 clio_agent/providers/api_base.py
-clio_agent/providers/api_key_store.py
 clio_agent/providers/capabilities/__init__.py
 clio_agent/providers/capabilities/accepted_parameters.py
 clio_agent/providers/capabilities/accessor.py
@@ -1548,7 +1549,6 @@ clio_agent/providers/claude_code_plan_limit.py
 clio_agent/providers/claude_code_safety_refusal.py
 clio_agent/providers/codex/__init__.py
 clio_agent/providers/codex/constants.py
-clio_agent/providers/codex/credentials.py
 clio_agent/providers/codex/errors.py
 clio_agent/providers/codex/login_flow.py
 clio_agent/providers/codex/model_list.py
@@ -1728,6 +1728,7 @@ clio_agent/tools/mcp_command_line.py
 clio_agent/tools/mcp_config.py
 clio_agent/tools/mcp_config_values.py
 clio_agent/tools/mcp_connection_era.py
+clio_agent/tools/mcp_durable_oauth.py
 clio_agent/tools/mcp_environment.py
 clio_agent/tools/mcp_environment_repair.py
 clio_agent/tools/mcp_errors.py
@@ -1736,7 +1737,6 @@ clio_agent/tools/mcp_extension_registry.py
 clio_agent/tools/mcp_handlers.py
 clio_agent/tools/mcp_inventory_snapshot.py
 clio_agent/tools/mcp_namespace_executor.py
-clio_agent/tools/mcp_oauth_storage.py
 clio_agent/tools/mcp_person_precedence.py
 clio_agent/tools/mcp_prepare.py
 clio_agent/tools/mcp_probe_hardening.py
@@ -1784,6 +1784,29 @@ clio_agent/ui/cli.py
 clio_agent/ui/cli_commands.py
 clio_agent/ui/doctor.py
 clio_agent/user_config_document.py
+clio_agent/vault/__init__.py
+clio_agent/vault/catalog.py
+clio_agent/vault/delegate.py
+clio_agent/vault/migrate.py
+clio_agent/vault/mint.py
+clio_agent/vault/paths_internal.py
+clio_agent/vault/probe.py
+clio_agent/vault/renew.py
+clio_agent/vault/revoke.py
+clio_agent/vault/signin/__init__.py
+clio_agent/vault/signin/device_code.py
+clio_agent/vault/signin/external.py
+clio_agent/vault/signin/loopback_pkce.py
+clio_agent/vault/signin/paste.py
+clio_agent/vault/store/__init__.py
+clio_agent/vault/store/chunking.py
+clio_agent/vault/store/encrypted_file.py
+clio_agent/vault/store/entry_files.py
+clio_agent/vault/store/memory.py
+clio_agent/vault/store/os_keyring.py
+clio_agent/vault/store/scoping.py
+clio_agent/vault/store/windows_acl.py
+clio_agent/vault/vault.py
 clio_cte_core_ext.cp314-win_amd64.pyd
 clio_schemas/__init__.py
 clio_schemas/a2ui/__init__.py

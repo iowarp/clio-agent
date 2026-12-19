@@ -184,27 +184,28 @@ class ArgonneHandshake(ProviderHandshake):
         code — a stored sign-in that fails to produce a token is reported (and
         logged) rather than collapsed into a bare ``None``.
         """
-        from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+        from clio_schemas.vault import Bearer, VaultError  # noqa: PLC0415
+
         from clio_agent.providers import argonne_auth  # noqa: PLC0415
-        from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
+        from clio_agent.vault import get_vault  # noqa: PLC0415
 
-        try:
-            remote_tok = argonne_auth.acquire_remote_argonne_token()
-        except GrantError as exc:
-            lookup = PassiveTokenLookup(
-                token=None,
-                reason="argonne_stored_token_unusable",
-                detail=exc.format_user_message(
-                    provider_label="ALCF Sophia",
-                    target_site=str(exc.detail.get("target_site") or ""),
-                ),
-            )
-            logger.warning("argonne remote grant lookup failed: %s", lookup.error)
-            return lookup
-        if remote_tok:
-            return PassiveTokenLookup(token=remote_tok)
+        vault = get_vault()
+        if vault.identity.role == "site":
+            try:
+                cred = vault.get("argonne")
+            except VaultError as exc:
+                lookup = PassiveTokenLookup(
+                    token=None,
+                    reason="argonne_stored_token_unusable",
+                    detail=str(exc),
+                )
+                logger.warning("argonne site vault lookup failed: %s", lookup.error)
+                return lookup
+            if isinstance(cred.secret, Bearer) and cred.secret.token.strip():
+                return PassiveTokenLookup(token=cred.secret.token.strip())
+            return PassiveTokenLookup(token=None, reason="argonne_stored_token_empty")
 
-        if env_credentials_allowed():
+        if vault.settings.policy.allow_env_credential_seeding:
             for var in _TOKEN_ENV_VARS:
                 value = os.environ.get(var)
                 if value and value.strip():

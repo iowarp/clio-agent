@@ -1,8 +1,11 @@
-"""Thin Codex Direct adapter for the unified AuthEngine."""
+"""Thin Codex adapter for the unified AuthEngine, backed by ``clio_agent.vault``."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
+
+from clio_schemas.vault import Bearer, Credential, VaultError
 
 from clio_agent.auth.adapter import (
     AuthProviderAdapter,
@@ -18,21 +21,29 @@ from clio_agent.auth.types import (
     BegunFlow,
     DevicePending,
     ProbeOutcome,
-    SignInMethod,
     StoredCredentialBundle,
 )
-from clio_agent.secrets import SecretStore
+from clio_agent.vault import get_vault
+
+
+def _parse_iso_timestamp(raw: str | None) -> float | None:
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 class CodexAuthAdapter(AuthProviderAdapter):
-    """Unified adapter for Codex Direct OAuth (browser loopback, paste, or device code)."""
+    """Unified adapter for Codex ChatGPT plan usage OAuth (browser loopback or paste)."""
 
     def __init__(self, dependent_targets: tuple[str, ...]) -> None:
         self._spec = AuthAdapterSpec(
             domain="model",
             provider_id="codex",
             display_name="Codex",
-            methods=("redirect_oauth", "device_code", "paste_code"),
+            methods=("redirect_oauth", "paste_code"),
             secret_key_prefix="provider-oauth/codex/",
             export_class="never",
             dependent_targets=dependent_targets,
@@ -45,63 +56,93 @@ class CodexAuthAdapter(AuthProviderAdapter):
         return self._spec
 
     def load_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any
+        self, key: AuthSubjectKey, store: Any = None, app: Any = None
     ) -> StoredCredentialBundle | None:
         del key, store, app
-        from clio_agent.providers.codex.credentials import CodexCredentialStore  # noqa: PLC0415
-
-        cred = CodexCredentialStore().load()
-        if cred is None:
+        vault = get_vault()
+        try:
+            entries = vault.list(provider="codex")
+        except VaultError:
             return None
+        if not entries:
+            return None
+        info = entries[0]
+        expires_at = _parse_iso_timestamp(info.expires_at)
+        access_token = ""
+        refresh_token = ""
+        try:
+            cred = vault.get("codex")
+            if isinstance(cred.secret, Bearer):
+                access_token = cred.secret.token
+                if cred.renewal is not None and cred.renewal.refresh_token:
+                    refresh_token = cred.renewal.refresh_token
+            if cred.expires_at is not None:
+                expires_at = cred.expires_at.timestamp()
+        except VaultError:
+            # Expired or rejected entries still surface their metadata & expires_at.
+            pass
         return StoredCredentialBundle(
             secret_key="provider-oauth/codex/default",
-            payload={"account_id": getattr(cred, "account_id", "") or "codex"},
-            access_token=str(getattr(cred, "access_token", "") or ""),
-            refresh_token=str(getattr(cred, "refresh_token", "") or ""),
-            expires_at=getattr(cred, "expires_at", None),
-            account_label=str(
-                getattr(cred, "email", "") or getattr(cred, "account_id", "") or "Codex"
-            ),
+            payload={
+                "account_id": info.account or "codex",
+                "credential_id": info.id,
+                "rejected_at": info.rejected_at,
+            },
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_at=expires_at,
+            account_label=info.account or "Codex",
         )
 
     def save_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any, bundle: StoredCredentialBundle
+        self,
+        key: AuthSubjectKey,
+        store: Any = None,
+        app: Any = None,
+        bundle: StoredCredentialBundle | None = None,
     ) -> None:
         del key, store, app
-        from clio_agent.providers.codex.credentials import CodexCredentialStore  # noqa: PLC0415
-
+        if bundle is None:
+            return
         cred = bundle.payload.get("credential")
-        if cred is not None:
-            CodexCredentialStore().save(cred)
+        if isinstance(cred, Credential):
+            get_vault().put(cred)
 
-    def delete_credential(self, key: AuthSubjectKey, store: SecretStore, app: Any) -> None:
+    def delete_credential(self, key: AuthSubjectKey, store: Any = None, app: Any = None) -> None:
         del key, store, app
-        from clio_agent.providers.codex.credentials import CodexCredentialStore  # noqa: PLC0415
-
-        CodexCredentialStore().logout()
+        vault = get_vault()
+        try:
+            entries = vault.list(provider="codex")
+        except VaultError:
+            return
+        for entry in entries:
+            try:
+                vault.sign_out(entry.id)
+            except VaultError:
+                continue
 
     def begin_flow(self, ctx: FlowBeginContext) -> BegunFlow:
         from clio_agent.providers.codex import login_flow  # noqa: PLC0415
         from clio_agent.providers.codex.oauth import OAuthError  # noqa: PLC0415
 
         method_in = (ctx.method or "browser").strip().lower()
-        codex_method = "device" if method_in in ("device", "device_code") else "browser"
+        if method_in in ("device", "device_code"):
+            raise AuthError(
+                "Device-code sign-in is not supported for Codex; use browser sign-in instead.",
+                status_code=400,
+                error_code="unsupported_method",
+            )
         try:
-            methods = login_flow.start_login(method=codex_method, force=ctx.force)
+            methods = login_flow.start_login(method="browser", force=ctx.force)
         except OAuthError as exc:
             raise AuthError(str(exc), status_code=502, error_code="codex_auth_failed") from exc
 
         browser = methods.browser or {}
-        device = methods.device or {}
-        chosen: SignInMethod = "device_code" if device else "redirect_oauth"
         return BegunFlow(
             flow_id=methods.flow_id,
-            method=chosen,
+            method="redirect_oauth",
             authorization_url=str(browser.get("authorization_url") or ""),
             loopback=bool(browser.get("loopback", False)),
-            user_code=str(device.get("user_code") or ""),
-            verification_url=str(device.get("verification_url") or ""),
-            interval_s=float(device.get("interval") or 5.0),
             instructions=str(methods.instructions or ""),
             secret_state={"codex_flow_id": methods.flow_id},
         )
@@ -140,13 +181,20 @@ class CodexAuthAdapter(AuthProviderAdapter):
                 status_code=502,
                 error_code="codex_auth_failed",
             )
+        access_token = credential.secret.token if isinstance(credential.secret, Bearer) else ""
+        refresh_token = (
+            credential.renewal.refresh_token or "" if credential.renewal is not None else ""
+        )
+        expires_at = (
+            credential.expires_at.timestamp() if credential.expires_at is not None else None
+        )
         return StoredCredentialBundle(
             secret_key="provider-oauth/codex/default",
-            payload={"credential": credential},
-            access_token=str(getattr(credential, "access_token", "") or ""),
-            refresh_token=str(getattr(credential, "refresh_token", "") or ""),
-            expires_at=getattr(credential, "expires_at", None),
-            account_label=str(getattr(credential, "email", "") or "Codex"),
+            payload={"credential": credential, "account_id": credential.account or "codex"},
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_at=expires_at,
+            account_label=credential.account or "Codex",
         )
 
     async def probe(self, ctx: ProbeContext) -> ProbeOutcome:

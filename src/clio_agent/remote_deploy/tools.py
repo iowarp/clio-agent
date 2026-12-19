@@ -12,7 +12,6 @@ from typing import Any
 
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.remote_deploy.orchestrator import (
-    DEFAULT_APPROVAL_WAIT_S,
     DEFAULT_TURN_TIMEOUT_S,
     DEFAULT_WALLTIME_S,
     RemoteDeployError,
@@ -31,14 +30,13 @@ async def deploy_remote_clio(
     providers: list[str],
     reason: str = "",
     ttl_s: int = 3600,
-    grant_id: str | None = None,
-    wait_for_approval_s: float = DEFAULT_APPROVAL_WAIT_S,
+    delegation_id: str | None = None,
     clio_python: str | None = None,
     workspace_dir: str | None = None,
     queue: str | None = None,
     walltime_s: int = DEFAULT_WALLTIME_S,
 ) -> dict[str, Any]:
-    """Deploy an ephemeral, tmpfs-isolated CLIO agent on ``site`` via ``clio-relay`` + JARVIS."""
+    """Deploy an ephemeral, site-vault-backed CLIO agent on ``site`` via ``clio-relay`` + JARVIS."""
     from clio_agent.gact import context  # noqa: PLC0415
 
     app = context.active_app()
@@ -54,8 +52,7 @@ async def deploy_remote_clio(
             providers=providers,
             ttl_s=ttl_s,
             reason=reason,
-            grant_id=grant_id,
-            wait_for_approval_s=wait_for_approval_s,
+            delegation_id=delegation_id,
             clio_python=clio_python,
             workspace_dir=workspace_dir,
             queue=queue,
@@ -93,10 +90,10 @@ async def run_remote_clio_turn(
 
 async def stop_remote_clio(
     deployment_id: str,
-    revoke_grant: bool = True,
+    recall_delegation: bool = True,
     reason: str = "Remote CLIO deployment stopped",
 ) -> dict[str, Any]:
-    """Stop a deployed remote CLIO agent, tear down its tmpfs root, and close its relay stream."""
+    """Stop a deployed remote CLIO agent, tear down its scratch root, and optionally recall its delegation."""
     from clio_agent.gact import context  # noqa: PLC0415
 
     app = context.active_app()
@@ -104,7 +101,7 @@ async def stop_remote_clio(
         return await get_remote_deploy_manager().stop_deployment(
             app,
             deployment_id=deployment_id,
-            revoke_grant=revoke_grant,
+            recall_delegation=recall_delegation,
             reason=reason,
         )
     except RemoteDeployError as exc:
@@ -134,30 +131,10 @@ def _present_deploy(args: Mapping[str, Any], result: Any, structured: Any) -> di
             "summary": str(row.get("message") or row["error"]),
             "blocks": blocks,
         }
-    status = str(row.get("status") or "ready")
     providers = row.get("providers") or args.get("providers") or []
     prov_text = (
         ", ".join(str(p) for p in providers) if isinstance(providers, list) else str(providers)
     )
-    if status == "awaiting_approval":
-        blocks.append(
-            {
-                "id": "approval",
-                "type": "text",
-                "label": "Awaiting grant approval",
-                "text": (
-                    f"Approve request {row.get('request_id', '')} in the CLIO UI for "
-                    f"{prov_text} on {site}."
-                ),
-            }
-        )
-        return {
-            "action": "Deploy CLIO",
-            "subject": site,
-            "status": "pending",
-            "summary": str(row.get("message") or f"Awaiting approval for {site}"),
-            "blocks": blocks,
-        }
     blocks.append(
         {
             "id": "endpoint",
@@ -165,7 +142,7 @@ def _present_deploy(args: Mapping[str, Any], result: Any, structured: Any) -> di
             "label": "Remote endpoint",
             "text": (
                 f"{row.get('remote_url', '')} (deployment {row.get('deployment_id', '')}, "
-                f"grant {row.get('grant_id', '')})"
+                f"delegation {row.get('delegation_id', '')})"
             ),
         }
     )
@@ -174,18 +151,18 @@ def _present_deploy(args: Mapping[str, Any], result: Any, structured: Any) -> di
             {
                 "id": "providers",
                 "type": "text",
-                "label": "Leased providers",
+                "label": "Delegated providers",
                 "text": prov_text,
             }
         )
-    placement = row.get("placement")
-    if isinstance(placement, Mapping) and placement:
-        lines = [f"{k}: {v}" for k, v in sorted(placement.items())]
+    upkeep = row.get("upkeep")
+    if isinstance(upkeep, Mapping) and upkeep:
+        lines = [f"{k}: {v}" for k, v in sorted(upkeep.items())]
         blocks.append(
             {
-                "id": "placement",
+                "id": "upkeep",
                 "type": "text",
-                "label": "Credential placement",
+                "label": "Credential upkeep",
                 "text": "\n".join(lines),
             }
         )
@@ -265,17 +242,25 @@ def _present_stop(args: Mapping[str, Any], result: Any, structured: Any) -> dict
                 }
             ],
         }
-    revoked_msg = "Grant revoked" if row.get("grant_revoked") else "Grant kept active"
+    recalled_msg = (
+        "Delegation taken back"
+        if row.get("delegation_recalled")
+        else (
+            "Delegation take-back pending (site unreachable)"
+            if row.get("pending_recall")
+            else "Delegation kept active"
+        )
+    )
     return {
         "action": "Stop remote CLIO",
         "subject": target,
-        "summary": f"Stopped {row.get('deployment_id', target)} ({revoked_msg}).",
+        "summary": f"Stopped {row.get('deployment_id', target)} ({recalled_msg}).",
         "blocks": [
             {
                 "id": "outcome",
                 "type": "text",
                 "label": "Teardown",
-                "text": f"Service stopped and relay stream closed on {target}. {revoked_msg}.",
+                "text": f"Service stopped on {target}. {recalled_msg}.",
             }
         ],
     }
@@ -289,11 +274,9 @@ def build_deploy_remote_clio_tool() -> Any:
         title="Deploy remote CLIO",
         outside=False,
         desc=(
-            "Deploy an ephemeral, tmpfs-isolated CLIO agent on any configured clio-relay "
-            "compute site (e.g. Ares, CHPC) via JARVIS with one unified user-approved "
-            "credential grant covering both inference (copilot, codex, claude_code, openai, "
-            "anthropic) and data (ndp, globus, github) providers. Long-lived API keys stay on "
-            "the workstation via gateway_proxy; zero secrets persist on the remote site."
+            "Deploy an ephemeral, scratch-isolated CLIO agent on any configured clio-relay "
+            "compute site (e.g. Ares, CHPC) via JARVIS, delegating requested inference and "
+            "data provider credentials into the site token vault (CLIO_VAULT_DIR)."
         ),
         args={
             "site": {
@@ -306,25 +289,21 @@ def build_deploy_remote_clio_tool() -> Any:
                 "type": "array",
                 "items": {"type": "string"},
                 "description": (
-                    "List of provider ids to lease in one unified grant approval "
-                    "(e.g. ['copilot', 'codex', 'claude_code', 'globus', 'ndp'])."
+                    "List of provider ids to delegate to the site vault "
+                    "(e.g. ['copilot', 'codex', 'openai', 'globus', 'ndp'])."
                 ),
             },
             "reason": {
                 "type": "string",
-                "description": "Short explanation shown in the user's grant approval sheet.",
+                "description": "Short explanation recorded for this deployment.",
             },
             "ttl_s": {
                 "type": "integer",
-                "description": "Grant lifetime in seconds (default 3600).",
+                "description": "Delegation lease lifetime in seconds (default 3600).",
             },
-            "grant_id": {
+            "delegation_id": {
                 "type": "string",
-                "description": "Optional already-approved grant_id to reuse.",
-            },
-            "wait_for_approval_s": {
-                "type": "number",
-                "description": "Seconds to wait for the person to approve the grant in the UI.",
+                "description": "Optional existing active delegation_id on this site to reuse.",
             },
             "clio_python": {
                 "type": "string",
@@ -360,7 +339,7 @@ def build_run_remote_clio_turn_tool() -> Any:
         outside=False,
         desc=(
             "Send a prompt to a running remote CLIO deployment (created by deploy_remote_clio), "
-            "optionally selecting a specific leased model provider (provider_id + model_id), "
+            "optionally selecting a specific delegated model provider (provider_id + model_id), "
             "and return the remote agent's answer or typed error."
         ),
         args={
@@ -374,13 +353,11 @@ def build_run_remote_clio_turn_tool() -> Any:
             },
             "provider_id": {
                 "type": "string",
-                "description": (
-                    "Optional model provider id (e.g. 'copilot', 'codex', 'claude_code', 'openai')."
-                ),
+                "description": ("Optional model provider id (e.g. 'copilot', 'codex', 'openai')."),
             },
             "model_id": {
                 "type": "string",
-                "description": "Optional model id for that provider (e.g. 'gpt-6.2-sol').",
+                "description": "Optional model id for that provider.",
             },
             "new_session": {
                 "type": "boolean",
@@ -403,21 +380,21 @@ def build_stop_remote_clio_tool() -> Any:
         title="Stop remote CLIO",
         outside=False,
         desc=(
-            "Stop a deployed remote CLIO JARVIS service, wipe its ephemeral tmpfs runtime, "
-            "close the clio-relay issuer stream, and optionally revoke its grant."
+            "Stop a deployed remote CLIO JARVIS service, wipe its ephemeral scratch runtime, "
+            "and optionally take back its site-vault delegation."
         ),
         args={
             "deployment_id": {
                 "type": "string",
                 "description": "Deployment id returned by deploy_remote_clio.",
             },
-            "revoke_grant": {
+            "recall_delegation": {
                 "type": "boolean",
-                "description": "Revoke the deployment's credential grant before stopping (default true).",
+                "description": "Take back the deployment's site-vault delegation when stopping (default true).",
             },
             "reason": {
                 "type": "string",
-                "description": "Audit reason recorded for grant revocation.",
+                "description": "Audit note for stopping the deployment.",
             },
         },
         presentation=_present_stop,
