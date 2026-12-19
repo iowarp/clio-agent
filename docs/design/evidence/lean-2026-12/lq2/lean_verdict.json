@@ -1,1 +1,29 @@
-null
+﻿{
+  "verdict": "proved",
+  "reasons": [],
+  "theorem": "two_mul_le_sum_sq",
+  "file": "Proofs/TwoMulLeSumSq.lean",
+  "module": "Proofs.TwoMulLeSumSq",
+  "project": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+  "toolchain": "leanprover/lean4:v4.38.0-rc1",
+  "kind": "theorem",
+  "statement": "two_mul_le_sum_sq (a b : ℝ) : 2 * a * b ≤ a ^ 2 + b ^ 2",
+  "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "axioms_beyond_standard": [],
+  "standard_axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "build": {
+    "command": "lake build Proofs.TwoMulLeSumSq",
+    "exit_code": 0
+  },
+  "errors": [],
+  "sorries": [],
+  "kernel_check_off": []
+}
