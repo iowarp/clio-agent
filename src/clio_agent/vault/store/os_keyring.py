@@ -277,7 +277,24 @@ class _KeyringRawAdapter:
             compound = self._compound_target(key)
             res = self._backend._read_credential(compound)
             if res is not None:
-                return str(res.value)
+                raw_val = str(res.value)
+                manifest = None
+                try:
+                    from clio_agent.vault.store.chunking import (
+                        chunk_key,
+                        parse_chunked_manifest,
+                    )
+
+                    manifest = parse_chunked_manifest(raw_val)
+                except Exception:  # noqa: BLE001
+                    manifest = None
+                if manifest is not None:
+                    first_chunk = self._compound_target(chunk_key(key, manifest[0], 0))
+                    if self._backend._read_credential(first_chunk) is None:
+                        migrated = self._migrate_bare_target(expected_key=key)
+                        if migrated is not None:
+                            return migrated[1]
+                return raw_val
             migrated = self._migrate_bare_target(expected_key=key)
             if migrated is not None:
                 return migrated[1]

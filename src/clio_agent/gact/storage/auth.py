@@ -270,7 +270,7 @@ class StorageAuth:
                 pass
         if self.private_root.resolve() in default_dirs:
             v = get_vault()
-            if self._legacy_path.is_file():
+            if self._legacy_path.is_file() or (self.private_root / "index.json").is_file():
                 migrate_to_vault(v, config_dir=self.private_root.parent)
         else:
             if self._isolated_vault is None:
@@ -285,7 +285,7 @@ class StorageAuth:
                     env=isolated_env,
                 )
             v = self._isolated_vault
-            if self._legacy_path.is_file():
+            if self._legacy_path.is_file() or (self.private_root / "index.json").is_file():
                 migrate_to_vault(
                     v,
                     config_dir=self.private_root.parent,

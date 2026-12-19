@@ -42,6 +42,113 @@ __all__ = [
 VAULT_MIGRATION_RECEIPT = "vault_migration_receipt.json"
 STORAGE_BINDINGS_FILE = "storage_bindings.json"
 LEGACY_CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
+_ALCF_AUTH_CLIENT_ID = "58fdd3bc-e1c3-4ce5-80ea-8d6b87cfb944"
+_ALCF_GATEWAY_RESOURCE = "681c10cc-f684-4540-bcd7-0b4df3bc26ef"
+_DEFAULT_STORAGE_OAUTH: dict[str, tuple[str, str, str | None]] = {
+    "globus": (
+        "https://auth.globus.org/v2/oauth2/token",
+        "ca844cdc-ddb1-4332-bb66-69f9479d99b5",
+        None,
+    ),
+    "github": (
+        "https://github.com/login/oauth/access_token",
+        "Iv23lieBkZ0yxGbLAIyE",
+        None,
+    ),
+    "gdrive": (
+        "https://oauth2.googleapis.com/token",
+        "209468117785-4uplk9getqe898gbvms8g0qiae62rmoo.apps.googleusercontent.com",
+        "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",
+    ),
+}
+
+
+def _storage_envelope_credential(
+    prov: str,
+    account: str,
+    parsed: dict[str, Any],
+    *,
+    now: datetime,
+) -> Credential | None:
+    """Convert a ``StorageAuth`` account-entry envelope (``{"tokens": {...}, ...}``) to ``Credential``."""
+    tokens = parsed.get("tokens")
+    if not isinstance(tokens, dict):
+        return None
+    tok = str(tokens.get("access_token") or tokens.get("token") or "").strip()
+    if not tok:
+        return None
+    rt = str(tokens.get("refresh_token") or "").strip()
+    default_endpoint, default_client_id, default_secret = _DEFAULT_STORAGE_OAUTH.get(
+        prov, ("", "", None)
+    )
+    endpoint = str(tokens.get("token_endpoint") or parsed.get("token_endpoint") or "").strip()
+    if not endpoint and tokens.get("issuer"):
+        endpoint = f"{str(tokens['issuer']).rstrip('/')}/protocol/openid-connect/token"
+    if not endpoint:
+        endpoint = default_endpoint
+    client_id = str(tokens.get("client_id") or parsed.get("client_id") or default_client_id).strip()
+    client_secret: str | None = (
+        str(tokens["client_secret"])
+        if tokens.get("client_secret")
+        else (str(parsed["client_secret"]) if parsed.get("client_secret") else default_secret)
+    )
+    kind = "oauth"
+    if prov == "github":
+        kind = "github_app" if rt else "pat"
+    renewal = (
+        Renewal(
+            refresh_token=rt,
+            token_endpoint=endpoint,
+            client_id=client_id or prov,
+            client_secret=client_secret,
+            single_use=(prov in {"github", "box", "ndp", "onedrive"}),
+            refresh_ends_old_secret=(prov == "github"),
+            renew_margin_s=900 if prov in {"globus", "github"} else 300,
+            renewer=(
+                "globus_oauth"
+                if prov == "globus"
+                else "github_app_oauth"
+                if prov == "github"
+                else "oauth_refresh"
+            ),
+        )
+        if rt and endpoint
+        else None
+    )
+    exp = None if tokens.get("non_expiring") else _parse_timestamp(tokens.get("expires_at"))
+    scopes_raw = parsed.get("declared_scopes") or parsed.get("scopes") or []
+    scopes = [str(s) for s in scopes_raw] if isinstance(scopes_raw, list) else []
+    extra: dict[str, str] = {
+        "storage_entry_json": json.dumps(parsed, separators=(",", ":"), sort_keys=True),
+    }
+    if tokens.get("username"):
+        extra["username"] = str(tokens["username"])
+    if tokens.get("id_token"):
+        extra["id_token"] = str(tokens["id_token"])
+    metadata: dict[str, str] = {
+        "storage_entry_key": account,
+        "principal": str(parsed.get("principal") or ""),
+        "clio_id": str(parsed.get("clio_id") or ""),
+        "host_id": str(parsed.get("host_id") or ""),
+        "root": str(parsed.get("root") or ""),
+        "mode": str(parsed.get("mode") or ""),
+        "invalid": "true" if parsed.get("invalid") else "false",
+    }
+    return Credential(
+        id=f"{prov}/{account}",
+        provider=prov,
+        kind=kind,
+        account=account,
+        secret=Bearer(token=tok, extra=extra),
+        renewal=renewal,
+        upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
+        expires_at=exp,
+        origin=SignedInOrigin(),
+        rejected_at=now if parsed.get("invalid") else None,
+        updated_at=now,
+        scopes=scopes,
+        metadata=metadata,
+    )
 
 
 @dataclass
@@ -182,22 +289,47 @@ def _convert_scope_entry(
 
     if scope_key.startswith("provider-oauth/argonne/"):
         parsed = _load_json_dict(raw_value) or {}
-        access_token = str(parsed.get("access_token") or raw_value).strip()
+        rs_map = (
+            parsed.get("by_resource_server")
+            if isinstance(parsed.get("by_resource_server"), dict)
+            else parsed
+        )
+        target_item: dict[str, Any] = {}
+        resource: str | None = None
+        if isinstance(rs_map, dict) and not parsed.get("access_token"):
+            cand = rs_map.get(_ALCF_GATEWAY_RESOURCE)
+            if isinstance(cand, dict) and cand.get("access_token"):
+                target_item = cand
+                resource = _ALCF_GATEWAY_RESOURCE
+            else:
+                for rs_key, rs_val in rs_map.items():
+                    if isinstance(rs_val, dict) and rs_val.get("access_token"):
+                        target_item = rs_val
+                        resource = str(rs_key)
+                        break
+        source_dict = target_item if target_item else parsed
+        access_token = str(source_dict.get("access_token") or ("" if parsed else raw_value)).strip()
         if not access_token:
             return [], [], None, False
         account = scope_key.split("/", 2)[2].strip() if scope_key.count("/") >= 2 else "default"
         account = account or "default"
-        refresh_token = str(parsed.get("refresh_token") or "").strip()
-        created = _parse_timestamp(parsed.get("created_at")) or now
+        refresh_token = str(source_dict.get("refresh_token") or "").strip()
+        created = _parse_timestamp(source_dict.get("created_at") or parsed.get("created_at")) or now
         renewal = (
             Renewal(
                 refresh_token=refresh_token,
                 token_endpoint=str(
-                    parsed.get("token_endpoint") or "https://auth.globus.org/v2/oauth2/token"
+                    source_dict.get("token_endpoint")
+                    or parsed.get("token_endpoint")
+                    or "https://auth.globus.org/v2/oauth2/token"
                 ),
-                client_id=str(parsed.get("client_id") or "alcf"),
+                client_id=str(
+                    source_dict.get("client_id") or parsed.get("client_id") or _ALCF_AUTH_CLIENT_ID
+                ),
                 client_secret=(
-                    str(parsed["client_secret"]) if parsed.get("client_secret") else None
+                    str(source_dict["client_secret"])
+                    if source_dict.get("client_secret")
+                    else (str(parsed["client_secret"]) if parsed.get("client_secret") else None)
                 ),
                 single_use=False,
                 renew_margin_s=7200,
@@ -211,10 +343,13 @@ def _convert_scope_entry(
             provider="argonne",
             kind="globus_oauth",
             account=account,
+            resource=resource,
             secret=Bearer(token=access_token),
             renewal=renewal,
             upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
-            expires_at=_parse_timestamp(parsed.get("expires_at")),
+            expires_at=_parse_timestamp(
+                source_dict.get("expires_at_seconds") or source_dict.get("expires_at")
+            ),
             renew_until=created + timedelta(days=30),
             origin=SignedInOrigin(),
             updated_at=now,
@@ -230,6 +365,9 @@ def _convert_scope_entry(
     if scope_key.startswith("storage-oauth/globus/"):
         parsed = _load_json_dict(raw_value) or {}
         account = scope_key.split("/", 2)[2].strip() or "default"
+        envelope_cred = _storage_envelope_credential("globus", account, parsed, now=now)
+        if envelope_cred is not None:
+            return [envelope_cred], [], None, False
         by_rs = parsed.get("by_resource_server") or parsed.get("tokens")
         creds: list[Credential] = []
         if isinstance(by_rs, dict):
@@ -248,7 +386,11 @@ def _convert_scope_entry(
                             or parsed.get("token_endpoint")
                             or "https://auth.globus.org/v2/oauth2/token"
                         ),
-                        client_id=str(item.get("client_id") or parsed.get("client_id") or "globus"),
+                        client_id=str(
+                            item.get("client_id")
+                            or parsed.get("client_id")
+                            or _DEFAULT_STORAGE_OAUTH["globus"][1]
+                        ),
                         single_use=False,
                         renew_margin_s=900,
                         renewer="globus_oauth",
@@ -284,7 +426,7 @@ def _convert_scope_entry(
                     token_endpoint=str(
                         parsed.get("token_endpoint") or "https://auth.globus.org/v2/oauth2/token"
                     ),
-                    client_id=str(parsed.get("client_id") or "globus"),
+                    client_id=str(parsed.get("client_id") or _DEFAULT_STORAGE_OAUTH["globus"][1]),
                     single_use=False,
                     renew_margin_s=900,
                     renewer="globus_oauth",
@@ -321,6 +463,9 @@ def _convert_scope_entry(
         prov = "gdrive" if raw_prov == "google_drive" else raw_prov
         account = parts[2].strip() or "default"
         parsed = _load_json_dict(raw_value) or {}
+        envelope_cred = _storage_envelope_credential(prov, account, parsed, now=now)
+        if envelope_cred is not None:
+            return [envelope_cred], [], None, False
 
         if prov == "s3" and parsed.get("access_key_id") and parsed.get("secret_access_key"):
             cred = Credential(
