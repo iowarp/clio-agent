@@ -1,97 +1,29 @@
 {
-  "row": "MQ4",
-  "decisions": [
-    "MR7"
-  ],
+  "session_id": "sess_f7e2dbbad4c0",
+  "workspace_id": "ws_7cefa967f2e3",
+  "commit": "768670082",
   "marketplace_commit": "893b4946",
   "provider": "copilot",
   "model": "gpt-6.2-sol",
-  "marimo_version": "0.26.1",
-  "workspace_id": "ws_f9d473b833ca",
-  "session_id": "sess_37c60ea2b91d",
   "prompt": "Add a bootstrap of the decay rate with enough resamples that it takes a few minutes.",
-  "background_task_id": "task_39d82c2d7f7e40d48d7af1970d5488b6",
-  "bootstrap_result": {
-    "schema": 1,
-    "source_sha256": "6cde9603746930c414a1e192e7327ad302379d3d096755b338772808325e8f98",
-    "method": "circular centered residual block bootstrap",
-    "block_size": 10,
-    "seed": 5682,
-    "count_per_setting": 2100,
-    "total_refits": 6300,
-    "elapsed_seconds": 250.94801810002537,
-    "produced_at": "2026-12-19T10:22:25+00:00",
-    "groups": {
-      "0.02": {
-        "interval": [
-          0.12339393681442772,
-          0.12676890393706236
-        ],
-        "draw_count": 2100,
-        "draw_head": [
-          0.12457672057271912,
-          0.12463406939120908,
-          0.12316648208558009,
-          0.1235689283181543,
-          0.12365838260663348
-        ]
-      },
-      "0.05": {
-        "interval": [
-          0.31169770311209816,
-          0.31837376429000636
-        ],
-        "draw_count": 2100,
-        "draw_head": [
-          0.3147916470621368,
-          0.31529515891869,
-          0.316160455182044,
-          0.31471423768198237,
-          0.315534697540948
-        ]
-      },
-      "0.1": {
-        "interval": [
-          0.6123096292673086,
-          0.6285923619180969
-        ],
-        "draw_count": 2100,
-        "draw_head": [
-          0.627442989654134,
-          0.6170489733508361,
-          0.6217357519828901,
-          0.6219932409009785,
-          0.6186176642148339
-        ]
-      }
-    }
+  "initial_run": {
+    "target_per_damping": 8800,
+    "total_refits": 26400,
+    "elapsed_s": 172.53,
+    "finished_at": "2026-12-19T12:51:17+00:00",
+    "result_path": "public/oscillator_bootstrap.json"
   },
-  "browser_reloads_after_task_start": 0,
-  "rerun_check": {
-    "during_running_status": {
-      "state": "running",
-      "done": 85,
-      "total": 720,
-      "updated_at": "2026-12-19T10:31:18+00:00"
-    },
-    "previous_result_shown_with_timestamp": "2026-12-19T10:22:25+00:00 (UTC)",
-    "live_updated_timestamp_no_reload": "2026-12-19T10:31:44+00:00 (UTC)"
+  "live_watch_rerun_zero_reloads": {
+    "mid_status": "running",
+    "mid_attempted": 227,
+    "mid_target": 800,
+    "mid_updated_at": "2026-12-19T12:58:24+00:00",
+    "completed_status": "complete",
+    "completed_finished_at": "2026-12-19T12:58:32+00:00",
+    "reloads": 0
   },
-  "ui_checks": {
-    "desktop_1440x900": {
-      "consoleErrors": [],
-      "failedRequests": []
-    },
-    "phone_390x844": {
-      "consoleErrors": [],
-      "failedRequests": []
-    }
-  },
-  "screenshots": [
-    "01-conversation-mq4-summary-1440x900.png",
-    "02-bootstrap-result-desktop-1440x900.png",
-    "03-rerun-shows-previous-result-and-progress-1440x900.png",
-    "04-rerun-live-updated-no-reload-1440x900.png",
-    "05-bootstrap-result-phone-390x844.png"
-  ]
+  "desktop_console_errors": [],
+  "desktop_failed_requests": [],
+  "phone_console_errors": [],
+  "phone_failed_requests": []
 }
