@@ -457,8 +457,9 @@ These deliberately bypass the config store (a shared file must not be able to re
 | Environment variable | Tier | Read in |
 | --- | --- | --- |
 | `ALCF_INFERENCE_TOKEN` | secret | `src/clio_agent/providers/credentials.py` |
+| `CLIO_AGENT_CONFIG_DIR` | bootstrap | `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/store/scoping.py` |
 | `CLIO_AGENT_DATA_DIR` | unmigrated | `src/clio_agent/paths.py` |
-| `CLIO_AGENT_HOME` | unmigrated | `src/clio_agent/arc/clio_core_effective_runtime.py` |
+| `CLIO_AGENT_HOME` | bootstrap | `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/store/scoping.py` |
 | `CLIO_AGENT_PACKAGE_OVERLAY` | unmigrated | `src/clio_agent/runtime/package_overlay.py` |
 | `CLIO_AGENT_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
 | `CLIO_ARGONNE_TOKEN` | secret | `src/clio_agent/providers/credentials.py` |
@@ -517,7 +518,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_REMOTE_PYTHON` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
 | `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py` |
 | `CLIO_SANDBOX_MODE` | unmigrated | `src/clio_agent/gact/routes/boot_doctor_cache.py`, `src/clio_agent/gact/sandbox_setup.py` |
-| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/secrets/backends.py`, `src/clio_agent/secrets/protocol.py` |
+| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/secrets/backends.py`, `src/clio_agent/secrets/protocol.py`, `src/clio_agent/vault/store/__init__.py` |
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |
 | `CLIO_SEMANTIC_TRACE_BACKEND` | unmigrated | `src/clio_agent/provenance_config.py` |
 | `CLIO_SHUTDOWN_BUDGET_S` | unmigrated | `src/clio_agent/gact/shutdown_budget.py` |
@@ -532,8 +533,10 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_STORAGE_ROOT` | unmigrated | `src/clio_agent/gact/storage/cluster_resource_graph.py` |
 | `CLIO_TELEMETRY_AUTH_TOKEN` | unmigrated | `src/clio_agent/telemetry/config.py` |
 | `CLIO_UDP_EGRESS` | unmigrated | `src/clio_agent/runtime/net_udp_client.py` |
-| `CLIO_VAULT_PASSPHRASE` | unmigrated | `src/clio_agent/secrets/encrypted_vault.py` |
-| `CLIO_VAULT_PASSPHRASE_FD` | unmigrated | `src/clio_agent/secrets/encrypted_vault.py` |
+| `CLIO_USER_DIR` | bootstrap | `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/store/scoping.py` |
+| `CLIO_VAULT_DIR` | bootstrap | `src/clio_agent/vault/__main__.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/vault.py` |
+| `CLIO_VAULT_PASSPHRASE` | secret | `src/clio_agent/secrets/encrypted_vault.py`, `src/clio_agent/vault/store/encrypted_file.py` |
+| `CLIO_VAULT_PASSPHRASE_FD` | secret | `src/clio_agent/secrets/encrypted_vault.py`, `src/clio_agent/vault/store/encrypted_file.py` |
 | `CLIO_VLLM_ATTN_CONNECTOR` | unmigrated | `src/clio_agent/gact/infrastructure/native_vllm.py` |
 
 ## Owned elsewhere

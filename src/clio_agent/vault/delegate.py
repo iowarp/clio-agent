@@ -1,0 +1,551 @@
+"""Delegation carrier protocol, local-directory carrier, ledger, and background keeper."""
+
+from __future__ import annotations
+
+import asyncio
+import builtins
+import json
+import logging
+import os
+import secrets
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+from clio_schemas.vault import (
+    VAULT_DELEGATION_SCHEMA,
+    Bundle,
+    CredentialInfo,
+    DelegatedOrigin,
+    Delegation,
+    DelegationState,
+    ReceiveReport,
+    SignInRequired,
+    SiteTargetStatus,
+    Upkeep,
+    VaultError,
+)
+
+from .catalog import format_utc_iso
+from .mint import get_minter
+from .paths_internal import atomic_write_text
+from .store.windows_acl import ensure_private_dir
+
+if TYPE_CHECKING:
+    from .vault import Vault
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "Carrier",
+    "Keeper",
+    "Ledger",
+    "LocalDirCarrier",
+]
+
+
+class Carrier(Protocol):
+    """Transport connecting a home vault to target site vaults."""
+
+    def where(self, site_id: str) -> SiteTargetStatus: ...
+
+    def send(self, site_id: str, bundle: Bundle) -> ReceiveReport: ...
+
+    def remove(self, site_id: str, delegation_id: str) -> int: ...
+
+    def list_remote(self, site_id: str) -> list[CredentialInfo]: ...
+
+
+class LocalDirCarrier:
+    """In-process :class:`Carrier` targeting local site vault directories on disk."""
+
+    def __init__(
+        self,
+        site_dirs: dict[str, Path],
+        *,
+        site_labels: dict[str, str] | None = None,
+        probe_transport: Any = None,
+    ) -> None:
+        self._site_dirs = {k: Path(v) for k, v in site_dirs.items()}
+        self._site_labels = dict(site_labels or {})
+        self._probe_transport = probe_transport
+
+    def _open_site(self, site_id: str) -> Vault:
+        from .vault import Vault
+
+        if site_id not in self._site_dirs:
+            raise KeyError(f"Unknown local site: {site_id!r}")
+        label = self._site_labels.get(site_id, site_id)
+        return Vault.open(
+            self._site_dirs[site_id],
+            role="site",
+            label=label,
+            probe_transport=self._probe_transport,
+        )
+
+    def where(self, site_id: str) -> SiteTargetStatus:
+        label = self._site_labels.get(site_id, site_id)
+        if site_id not in self._site_dirs:
+            return SiteTargetStatus(
+                site_id=site_id,
+                site_label=label,
+                supported=False,
+                problem_code="unreachable",
+                problem=f"No vault directory is configured for site {label}.",
+            )
+        site_dir = self._site_dirs[site_id]
+        site = self._open_site(site_id)
+        posture = site.posture()
+        if posture.active_backend == "policy_blocked":
+            return SiteTargetStatus(
+                site_id=site_id,
+                site_label=label,
+                supported=False,
+                vault_dir=str(site_dir),
+                problem_code="policy_blocked",
+                problem=posture.host_reason or "Site vault is blocked by organization policy.",
+            )
+        store_kind: Literal["owner_file", "os_keyring"] = (
+            "os_keyring" if posture.active_backend == "os_keyring" else "owner_file"
+        )
+        return SiteTargetStatus(
+            site_id=site_id,
+            site_label=label,
+            supported=True,
+            vault_dir=str(site_dir),
+            store_kind=store_kind,
+        )
+
+    def send(self, site_id: str, bundle: Bundle) -> ReceiveReport:
+        site = self._open_site(site_id)
+        return site.receive(bundle)
+
+    def remove(self, site_id: str, delegation_id: str) -> int:
+        site = self._open_site(site_id)
+        return site.release(delegation_id)
+
+    def list_remote(self, site_id: str) -> list[CredentialInfo]:
+        site = self._open_site(site_id)
+        return site.list()
+
+
+class Ledger:
+    """Durable, non-secret per-delegation ledger stored in ``delegations/<id>.json``."""
+
+    def __init__(self, directory: Path) -> None:
+        self._dir = ensure_private_dir(directory / "delegations")
+
+    def _path(self, delegation_id: str) -> Path:
+        safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in delegation_id)
+        return self._dir / f"{safe}.json"
+
+    def save(self, delegation: Delegation) -> None:
+        payload = {
+            "schema": VAULT_DELEGATION_SCHEMA,
+            "delegation": delegation.model_dump(mode="json"),
+        }
+        atomic_write_text(self._path(delegation.id), json.dumps(payload, indent=2, sort_keys=True))
+
+    def get(self, delegation_id: str) -> Delegation | None:
+        path = self._path(delegation_id)
+        if not path.is_file():
+            return None
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        data = raw.get("delegation") if isinstance(raw, dict) and "delegation" in raw else raw
+        try:
+            return Delegation.model_validate(data)
+        except Exception:
+            return None
+
+    def list(self, *, include_ended: bool = True) -> list[Delegation]:
+        out: list[Delegation] = []
+        if not self._dir.is_dir():
+            return out
+        for path in sorted(self._dir.glob("*.json")):
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                data = (
+                    raw.get("delegation") if isinstance(raw, dict) and "delegation" in raw else raw
+                )
+                item = Delegation.model_validate(data)
+            except Exception:
+                continue
+            if not include_ended and item.state == "ended":
+                continue
+            out.append(item)
+        return out
+
+    def active_for_site_parent(self, site_id: str, credential_id: str) -> builtins.list[Delegation]:
+        matches: builtins.list[Delegation] = []
+        for item in self.list(include_ended=False):
+            if item.site_id != site_id or item.state in {"ended", "taking_back"}:
+                continue
+            if any(p.credential_id == credential_id for p in item.providers):
+                matches.append(item)
+        return matches
+
+
+def _parse_iso(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+    except ValueError:
+        return None
+
+
+class Keeper:
+    """Home-vault upkeep engine keeping active delegations fresh and retrying recalls."""
+
+    def __init__(
+        self,
+        vault: Vault,
+        carrier: Carrier,
+        *,
+        interval_s: float | None = None,
+        claim_timeout_s: float = 120.0,
+    ) -> None:
+        self._vault = vault
+        self._carrier = carrier
+        self._interval_s = (
+            float(interval_s) if interval_s is not None else float(vault.settings.keeper_interval_s)
+        )
+        self._claim_timeout_s = claim_timeout_s
+        self._task: asyncio.Task[None] | None = None
+        self._stop_event: asyncio.Event | None = None
+
+    @staticmethod
+    def _try_reap_stale_claim(claim_path: Path) -> bool:
+        reap_path = claim_path.with_name(f"{claim_path.name}.reap.{secrets.token_hex(8)}")
+        try:
+            os.rename(claim_path, reap_path)
+        except OSError:
+            return False
+        try:
+            reap_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return True
+
+    def _acquire_claim(self) -> Path | None:
+        claims_dir = ensure_private_dir(self._vault.directory / "claims")
+        claim_path = claims_dir / "_keeper.claim"
+        now = time.time()
+        for _ in range(2):
+            try:
+                fd = os.open(str(claim_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                try:
+                    os.write(fd, f"{os.getpid()} {now:.3f}\n".encode("ascii"))
+                finally:
+                    os.close(fd)
+                return claim_path
+            except FileExistsError:
+                try:
+                    age = now - claim_path.stat().st_mtime
+                except FileNotFoundError:
+                    continue
+                if age > self._claim_timeout_s:
+                    self._try_reap_stale_claim(claim_path)
+                    continue
+                return None
+        return None
+
+    @staticmethod
+    def _release_claim(claim_path: Path | None) -> None:
+        if claim_path is None:
+            return
+        try:
+            claim_path.unlink()
+        except FileNotFoundError:
+            pass
+
+    def _clean_stale_claims(self) -> int:
+        claims_dir = self._vault.directory / "claims"
+        if not claims_dir.is_dir():
+            return 0
+        removed = 0
+        now = time.time()
+        for p in claims_dir.glob("*.claim"):
+            if p.name == "_keeper.claim":
+                continue
+            try:
+                if now - p.stat().st_mtime > self._claim_timeout_s:
+                    if self._try_reap_stale_claim(p):
+                        removed += 1
+            except FileNotFoundError:
+                continue
+        return removed
+
+    def run_once(self) -> dict[str, Any]:
+        """Run one full upkeep pass across all delegations under ``claims/_keeper.claim``."""
+        claim = self._acquire_claim()
+        if claim is None:
+            return {"skipped": True, "reason": "keeper_claim_held"}
+        try:
+            summary: dict[str, Any] = {
+                "skipped": False,
+                "refreshed_delegations": 0,
+                "retried_recalls": 0,
+                "ended_expired": 0,
+                "needs_attention": 0,
+                "swept_leases": 0,
+                "cleaned_claims": self._clean_stale_claims(),
+            }
+            now = datetime.now(UTC)
+            if self._vault.identity.role == "site":
+                summary["swept_leases"] = self._vault.sweep()
+                return summary
+
+            for item in self._vault.delegations():
+                if item.state == "ended":
+                    continue
+
+                # Action 1: Retry taking_back delegations on previously unreachable sites.
+                if item.state == "taking_back":
+                    result = self._vault.recall(item.id, self._carrier)
+                    summary["retried_recalls"] += 1
+                    if not result.site_reached:
+                        summary["needs_attention"] += 1
+                    continue
+
+                # Action 2: End expired leases and clean up sites / minted children.
+                lease_dt = _parse_iso(item.lease_until)
+                if not item.until_recalled and lease_dt is not None and lease_dt <= now:
+                    self._vault.recall(item.id, self._carrier)
+                    summary["ended_expired"] += 1
+                    continue
+
+                # Action 3 & 4: Renew source-upkeep credentials nearing expiry and push updates.
+                refresh_entries = []
+                updated_providers = list(item.providers)
+                new_state: DelegationState = "working"
+                attention_provider: str | None = None
+                last_error_code = ""
+                last_error = ""
+                nearest_deadline: datetime | None = None
+
+                for idx, prov in enumerate(item.providers):
+                    if prov.upkeep != Upkeep.SOURCE:
+                        continue
+                    exp_dt = _parse_iso(prov.expires_at)
+                    spec = self._vault.catalog.require(prov.provider)
+                    margin = max(
+                        timedelta(seconds=self._interval_s * 2),
+                        spec.kind_spec().renew_margin,
+                    )
+                    needs_push = exp_dt is None or (exp_dt - now) <= margin
+                    if not needs_push:
+                        if exp_dt is not None and (
+                            nearest_deadline is None or exp_dt < nearest_deadline
+                        ):
+                            nearest_deadline = exp_dt
+                        continue
+                    try:
+                        fresh = self._vault.get(
+                            prov.provider,
+                            account=prov.account,
+                            min_life=margin,
+                        )
+                    except SignInRequired as exc:
+                        new_state = "needs_provider_signin"
+                        attention_provider = prov.provider
+                        last_error_code = exc.code
+                        last_error = str(exc)
+                        break
+                    except VaultError as exc:
+                        new_state = "needs_home"
+                        attention_provider = prov.provider
+                        last_error_code = exc.code
+                        last_error = str(exc)
+                        break
+
+                    # Never copy a single-use refresh token to a site.
+                    site_copy = fresh.model_copy(
+                        update={
+                            "renewal": None,
+                            "upkeep": Upkeep.SOURCE,
+                        }
+                    )
+                    refresh_entries.append((idx, site_copy))
+                    if fresh.expires_at is not None and (
+                        nearest_deadline is None or fresh.expires_at < nearest_deadline
+                    ):
+                        nearest_deadline = fresh.expires_at
+
+                # Action 5 & 6: Verify renew_until deadlines and heal rejected itself-upkeep site entries.
+                if new_state == "working" and any(
+                    p.upkeep == Upkeep.ITSELF for p in item.providers
+                ):
+                    remote_by_id: dict[str, CredentialInfo] = {}
+                    try:
+                        for rinfo in self._carrier.list_remote(item.site_id):
+                            remote_by_id[rinfo.id] = rinfo
+                    except Exception:
+                        remote_by_id = {}
+
+                    for idx, prov in enumerate(item.providers):
+                        if prov.upkeep != Upkeep.ITSELF:
+                            continue
+                        info_list = self._vault.list(provider=prov.provider)
+                        for info in info_list:
+                            if info.id == prov.credential_id and info.renew_until:
+                                ru = _parse_iso(info.renew_until)
+                                if ru is not None and ru <= now:
+                                    new_state = "needs_provider_signin"
+                                    attention_provider = prov.provider
+                                    last_error_code = "sign_in_required"
+                                    last_error = (
+                                        f"Sign-in renewal window ended for {prov.provider}."
+                                    )
+                                    break
+                        if new_state != "working":
+                            break
+
+                        remote_entry = remote_by_id.get(prov.credential_id)
+                        if remote_entry is not None and remote_entry.rejected_at:
+                            spec = self._vault.catalog.require(prov.provider)
+                            try:
+                                fresh_parent = self._vault.get(
+                                    prov.provider,
+                                    account=prov.account,
+                                    min_life=spec.kind_spec().renew_margin,
+                                )
+                            except SignInRequired as exc:
+                                new_state = "needs_provider_signin"
+                                attention_provider = prov.provider
+                                last_error_code = exc.code
+                                last_error = str(exc)
+                                break
+                            except VaultError as exc:
+                                new_state = "needs_home"
+                                attention_provider = prov.provider
+                                last_error_code = exc.code
+                                last_error = str(exc)
+                                break
+
+                            ks = spec.kind_spec(fresh_parent.kind)
+                            if ks.minter:
+                                if ks.minter == "chatgpt_sessions":
+                                    new_state = "needs_provider_signin"
+                                    attention_provider = prov.provider
+                                    last_error_code = "sign_in_required"
+                                    last_error = (
+                                        f"Site session for {spec.title} was invalidated and needs "
+                                        "a replacement session."
+                                    )
+                                    break
+                                try:
+                                    replacement = get_minter(ks.minter).mint(
+                                        fresh_parent,
+                                        site_id=item.site_id,
+                                        label=f"clio-{item.site_label}",
+                                        expires_at=lease_dt,
+                                        host_id=f"{self._vault.host_id}-{item.site_id}",
+                                    )
+                                    refresh_entries.append((idx, replacement))
+                                except VaultError as exc:
+                                    new_state = "needs_home"
+                                    attention_provider = prov.provider
+                                    last_error_code = exc.code
+                                    last_error = str(exc)
+                                    break
+                            elif ks.refresh == "reusable":
+                                replacement = fresh_parent.model_copy(
+                                    update={
+                                        "upkeep": Upkeep.ITSELF,
+                                        "origin": DelegatedOrigin(
+                                            vault_id=self._vault.identity.id,
+                                            vault_label=self._vault.identity.label,
+                                        ),
+                                        "rejected_at": None,
+                                    }
+                                )
+                                refresh_entries.append((idx, replacement))
+
+                if refresh_entries and new_state == "working":
+                    bundle = Bundle(
+                        delegation_id=item.id,
+                        from_vault=self._vault.identity,
+                        lease_until=lease_dt,
+                        until_recalled=item.until_recalled,
+                        entries=[entry for _, entry in refresh_entries],
+                    )
+                    try:
+                        report = self._carrier.send(item.site_id, bundle)
+                        by_id = {e.id: e for e in report.entries}
+                        for idx, entry in refresh_entries:
+                            rep = by_id.get(entry.id)
+                            updated_providers[idx] = updated_providers[idx].model_copy(
+                                update={
+                                    "expires_at": (
+                                        rep.expires_at
+                                        if rep and rep.expires_at
+                                        else format_utc_iso(entry.expires_at)
+                                    ),
+                                    "probe": rep.probe if rep else "ok",
+                                }
+                            )
+                        summary["refreshed_delegations"] += 1
+                    except Exception as exc:
+                        new_state = "needs_home"
+                        attention_provider = refresh_entries[0][1].provider
+                        last_error_code = "unreachable"
+                        last_error = (
+                            f"Could not deliver refreshed credential to {item.site_label}: {exc}"
+                        )
+
+                updated = item.model_copy(
+                    update={
+                        "providers": updated_providers,
+                        "state": new_state,
+                        "needs_home_by": format_utc_iso(nearest_deadline),
+                        "attention_provider": attention_provider,
+                        "last_error_code": last_error_code,
+                        "last_error": last_error,
+                        "updated_at": format_utc_iso(now) or item.updated_at,
+                    }
+                )
+                if updated != item:
+                    self._vault.ledger.save(updated)
+                if new_state != "working":
+                    summary["needs_attention"] += 1
+
+            return summary
+        finally:
+            self._release_claim(claim)
+
+    async def start(self) -> None:
+        """Start the periodic background upkeep loop."""
+        if self._task is not None and not self._task.done():
+            return
+        self._stop_event = asyncio.Event()
+
+        async def _loop() -> None:
+            assert self._stop_event is not None
+            while not self._stop_event.is_set():
+                try:
+                    await asyncio.to_thread(self.run_once)
+                except Exception:
+                    logger.exception("vault keeper upkeep tick failed")
+                try:
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=self._interval_s)
+                except TimeoutError:
+                    continue
+
+        self._task = asyncio.create_task(_loop(), name="clio-vault-keeper")
+
+    async def stop(self) -> None:
+        """Stop the periodic background upkeep loop."""
+        if self._stop_event is not None:
+            self._stop_event.set()
+        if self._task is not None:
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None

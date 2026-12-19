@@ -1,0 +1,674 @@
+"""One-time idempotent migration from legacy CLIO secret stores into the token vault."""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from clio_schemas.vault import (
+    ApiKey,
+    Bearer,
+    Credential,
+    KeyPair,
+    Password,
+    Renewal,
+    SignedInOrigin,
+    Upkeep,
+)
+from filelock import FileLock
+
+from .catalog import format_utc_iso
+from .paths_internal import atomic_write_text, default_user_config_dir
+from .store.encrypted_file import EncryptedFileStore
+from .store.os_keyring import OSKeyringStore
+
+if TYPE_CHECKING:
+    from .vault import Vault
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "LEGACY_CODEX_CLIENT_ID",
+    "STORAGE_BINDINGS_FILE",
+    "VAULT_MIGRATION_RECEIPT",
+    "MigrationReport",
+    "migrate_to_vault",
+]
+
+VAULT_MIGRATION_RECEIPT = "vault_migration_receipt.json"
+STORAGE_BINDINGS_FILE = "storage_bindings.json"
+LEGACY_CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
+
+
+@dataclass
+class MigrationReport:
+    """Summary of one-time migration into the token vault."""
+
+    already_migrated: bool = False
+    migrated_credentials: list[str] = field(default_factory=list)
+    migrated_named_secrets: list[str] = field(default_factory=list)
+    retired_codex_keys: list[str] = field(default_factory=list)
+    preserved_storage_bindings: list[str] = field(default_factory=list)
+    skipped_keys: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "already_migrated": self.already_migrated,
+            "migrated_credentials": list(self.migrated_credentials),
+            "migrated_named_secrets": list(self.migrated_named_secrets),
+            "retired_codex_keys": list(self.retired_codex_keys),
+            "preserved_storage_bindings": list(self.preserved_storage_bindings),
+            "skipped_keys": list(self.skipped_keys),
+            "errors": list(self.errors),
+        }
+
+
+def _parse_timestamp(value: Any) -> datetime | None:
+    if isinstance(value, (int, float)) and value > 0:
+        return datetime.fromtimestamp(float(value), tz=UTC)
+    if isinstance(value, str) and value.strip():
+        text = value.strip()
+        if text.isdigit():
+            return datetime.fromtimestamp(float(int(text)), tz=UTC)
+        try:
+            dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+        except ValueError:
+            return None
+    return None
+
+
+def _is_legacy_codex_payload(data: dict[str, Any]) -> bool:
+    client_id = str(data.get("client_id") or "").strip()
+    if client_id == LEGACY_CODEX_CLIENT_ID:
+        return True
+    for field_name in ("token_endpoint", "issuer", "api_base", "base_url", "backend_url"):
+        val = str(data.get(field_name) or "").lower()
+        if "chatgpt.com/backend-api" in val:
+            return True
+    # Legacy Codex CLI tokens without ChatGPT plan issued_client_id / resource.invoke scope
+    if not data.get("issued_client_id") and "resource.invoke" not in str(data.get("scope") or ""):
+        return True
+    return False
+
+
+def _load_json_dict(text: str) -> dict[str, Any] | None:
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _convert_scope_entry(
+    scope_key: str,
+    raw_value: str,
+    *,
+    now: datetime,
+) -> tuple[list[Credential], list[str], dict[str, Any] | None, bool]:
+    """Convert one legacy scope key/value into vault credentials, codex retirements, or bindings.
+
+    Returns ``(credentials, retired_keys, storage_binding_record, store_as_named_secret)``.
+    """
+    if scope_key.startswith("provider-key/"):
+        provider = scope_key.split("/", 1)[1].strip().lower()
+        if not provider or not raw_value.strip():
+            return [], [], None, False
+        key_val = raw_value.strip()
+        parsed = _load_json_dict(raw_value)
+        if parsed and isinstance(parsed.get("api_key"), str) and parsed["api_key"].strip():
+            key_val = parsed["api_key"].strip()
+        cred = Credential(
+            id=f"{provider}/default",
+            provider=provider,
+            kind="api_key",
+            account="default",
+            secret=ApiKey(key=key_val),
+            upkeep=Upkeep.NOTHING,
+            origin=SignedInOrigin(),
+            updated_at=now,
+        )
+        return [cred], [], None, False
+
+    if scope_key.startswith("provider-oauth/codex/"):
+        parsed = _load_json_dict(raw_value) or {}
+        if _is_legacy_codex_payload(parsed):
+            return [], [scope_key], None, False
+        access_token = str(parsed.get("access_token") or "").strip()
+        if not access_token:
+            return [], [scope_key], None, False
+        account = (
+            str(parsed.get("account") or parsed.get("email") or "default").strip() or "default"
+        )
+        refresh_token = str(parsed.get("refresh_token") or "").strip()
+        client_id = str(parsed.get("issued_client_id") or parsed.get("client_id") or "").strip()
+        renewal = (
+            Renewal(
+                refresh_token=refresh_token,
+                token_endpoint=str(
+                    parsed.get("token_endpoint")
+                    or "https://auth.openai.com/api/accounts/oauth/token"
+                ),
+                client_id=client_id or "dynamic_agent_client",
+                single_use=True,
+                renew_margin_s=600,
+                renewer="codex_oauth",
+            )
+            if refresh_token
+            else None
+        )
+        extra = {}
+        if isinstance(parsed.get("id_token"), str) and parsed["id_token"].strip():
+            extra["id_token"] = parsed["id_token"].strip()
+        cred = Credential(
+            id=f"codex/{account}",
+            provider="codex",
+            kind="chatgpt_plan",
+            account=account,
+            secret=Bearer(token=access_token, extra=extra),
+            renewal=renewal,
+            upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
+            expires_at=_parse_timestamp(parsed.get("expires_at")),
+            origin=SignedInOrigin(),
+            updated_at=now,
+            metadata={"issued_client_id": client_id} if client_id else {},
+        )
+        return [cred], [], None, False
+
+    if scope_key.startswith("provider-oauth/argonne/"):
+        parsed = _load_json_dict(raw_value) or {}
+        access_token = str(parsed.get("access_token") or raw_value).strip()
+        if not access_token:
+            return [], [], None, False
+        account = scope_key.split("/", 2)[2].strip() if scope_key.count("/") >= 2 else "default"
+        account = account or "default"
+        refresh_token = str(parsed.get("refresh_token") or "").strip()
+        created = _parse_timestamp(parsed.get("created_at")) or now
+        renewal = (
+            Renewal(
+                refresh_token=refresh_token,
+                token_endpoint=str(
+                    parsed.get("token_endpoint") or "https://auth.globus.org/v2/oauth2/token"
+                ),
+                client_id=str(parsed.get("client_id") or "alcf"),
+                client_secret=(
+                    str(parsed["client_secret"]) if parsed.get("client_secret") else None
+                ),
+                single_use=False,
+                renew_margin_s=7200,
+                renewer="globus_oauth",
+            )
+            if refresh_token
+            else None
+        )
+        cred = Credential(
+            id=f"argonne/{account}",
+            provider="argonne",
+            kind="globus_oauth",
+            account=account,
+            secret=Bearer(token=access_token),
+            renewal=renewal,
+            upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
+            expires_at=_parse_timestamp(parsed.get("expires_at")),
+            renew_until=created + timedelta(days=30),
+            origin=SignedInOrigin(),
+            updated_at=now,
+        )
+        return [cred], [], None, False
+
+    if scope_key.startswith("storage-binding/"):
+        parsed = _load_json_dict(raw_value)
+        if parsed is not None:
+            return [], [], {scope_key: parsed}, False
+        return [], [], {scope_key: {"raw": raw_value}}, False
+
+    if scope_key.startswith("storage-oauth/globus/"):
+        parsed = _load_json_dict(raw_value) or {}
+        account = scope_key.split("/", 2)[2].strip() or "default"
+        by_rs = parsed.get("by_resource_server") or parsed.get("tokens")
+        creds: list[Credential] = []
+        if isinstance(by_rs, dict):
+            for rs, item in by_rs.items():
+                if not isinstance(item, dict):
+                    continue
+                tok = str(item.get("access_token") or "").strip()
+                if not tok:
+                    continue
+                rt = str(item.get("refresh_token") or "").strip()
+                renewal = (
+                    Renewal(
+                        refresh_token=rt,
+                        token_endpoint=str(
+                            item.get("token_endpoint")
+                            or parsed.get("token_endpoint")
+                            or "https://auth.globus.org/v2/oauth2/token"
+                        ),
+                        client_id=str(item.get("client_id") or parsed.get("client_id") or "globus"),
+                        single_use=False,
+                        renew_margin_s=900,
+                        renewer="globus_oauth",
+                    )
+                    if rt
+                    else None
+                )
+                creds.append(
+                    Credential(
+                        id=f"globus/{account}/{rs}",
+                        provider="globus",
+                        kind="oauth",
+                        account=account,
+                        resource=str(rs),
+                        secret=Bearer(token=tok),
+                        renewal=renewal,
+                        upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
+                        expires_at=_parse_timestamp(
+                            item.get("expires_at_seconds") or item.get("expires_at")
+                        ),
+                        origin=SignedInOrigin(),
+                        updated_at=now,
+                    )
+                )
+            if creds:
+                return creds, [], None, False
+        tok = str(parsed.get("access_token") or "").strip()
+        if tok:
+            rt = str(parsed.get("refresh_token") or "").strip()
+            renewal = (
+                Renewal(
+                    refresh_token=rt,
+                    token_endpoint=str(
+                        parsed.get("token_endpoint") or "https://auth.globus.org/v2/oauth2/token"
+                    ),
+                    client_id=str(parsed.get("client_id") or "globus"),
+                    single_use=False,
+                    renew_margin_s=900,
+                    renewer="globus_oauth",
+                )
+                if rt
+                else None
+            )
+            return (
+                [
+                    Credential(
+                        id=f"globus/{account}",
+                        provider="globus",
+                        kind="oauth",
+                        account=account,
+                        secret=Bearer(token=tok),
+                        renewal=renewal,
+                        upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
+                        expires_at=_parse_timestamp(parsed.get("expires_at")),
+                        origin=SignedInOrigin(),
+                        updated_at=now,
+                    )
+                ],
+                [],
+                None,
+                False,
+            )
+        return [], [], None, False
+
+    if scope_key.startswith("storage-oauth/"):
+        parts = scope_key.split("/", 2)
+        if len(parts) < 3:
+            return [], [], None, True
+        raw_prov = parts[1].strip().lower()
+        prov = "gdrive" if raw_prov == "google_drive" else raw_prov
+        account = parts[2].strip() or "default"
+        parsed = _load_json_dict(raw_value) or {}
+
+        if prov == "s3" and parsed.get("access_key_id") and parsed.get("secret_access_key"):
+            cred = Credential(
+                id=f"s3/{account}",
+                provider="s3",
+                kind="key_pair",
+                account=account,
+                secret=KeyPair(
+                    access_key_id=str(parsed["access_key_id"]),
+                    secret_access_key=str(parsed["secret_access_key"]),
+                    session_token=(
+                        str(parsed["session_token"]) if parsed.get("session_token") else None
+                    ),
+                    region=(str(parsed["region"]) if parsed.get("region") else None),
+                    endpoint_url=(
+                        str(parsed["endpoint_url"]) if parsed.get("endpoint_url") else None
+                    ),
+                ),
+                upkeep=Upkeep.NOTHING,
+                origin=SignedInOrigin(),
+                updated_at=now,
+            )
+            return [cred], [], None, False
+
+        if prov == "sftp" and parsed.get("username") and parsed.get("password"):
+            cred = Credential(
+                id=f"sftp/{account}",
+                provider="sftp",
+                kind="password",
+                account=account,
+                secret=Password(
+                    username=str(parsed["username"]),
+                    password=str(parsed["password"]),
+                    host=(str(parsed["host"]) if parsed.get("host") else None),
+                    port=(int(parsed["port"]) if parsed.get("port") else None),
+                ),
+                upkeep=Upkeep.NOTHING,
+                origin=SignedInOrigin(),
+                updated_at=now,
+            )
+            return [cred], [], None, False
+
+        tok = str(parsed.get("access_token") or parsed.get("token") or raw_value).strip()
+        if not tok:
+            return [], [], None, False
+        rt = str(parsed.get("refresh_token") or "").strip()
+        kind = "oauth"
+        if prov == "github":
+            kind = "github_app" if rt else "pat"
+        renewal = (
+            Renewal(
+                refresh_token=rt,
+                token_endpoint=str(parsed.get("token_endpoint") or ""),
+                client_id=str(parsed.get("client_id") or prov),
+                client_secret=(
+                    str(parsed["client_secret"]) if parsed.get("client_secret") else None
+                ),
+                single_use=(prov in {"github", "box", "ndp", "onedrive"}),
+                refresh_ends_old_secret=(prov == "github"),
+                renewer=("github_app_oauth" if prov == "github" else "oauth_refresh"),
+            )
+            if rt and str(parsed.get("token_endpoint") or "").strip()
+            else None
+        )
+        cred = Credential(
+            id=f"{prov}/{account}",
+            provider=prov,
+            kind=kind,
+            account=account,
+            secret=Bearer(token=tok),
+            renewal=renewal,
+            upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
+            expires_at=_parse_timestamp(parsed.get("expires_at")),
+            origin=SignedInOrigin(),
+            updated_at=now,
+        )
+        return [cred], [], None, False
+
+    if scope_key.startswith("mcp-oauth/"):
+        account = scope_key.split("/", 1)[1].strip() or "default"
+        parsed = _load_json_dict(raw_value) or {}
+        tok = str(parsed.get("access_token") or raw_value).strip()
+        if not tok:
+            return [], [], None, False
+        rt = str(parsed.get("refresh_token") or "").strip()
+        endpoint = str(parsed.get("token_endpoint") or "").strip()
+        renewal = (
+            Renewal(
+                refresh_token=rt,
+                token_endpoint=endpoint,
+                client_id=str(parsed.get("client_id") or "mcp"),
+                client_secret=(
+                    str(parsed["client_secret"]) if parsed.get("client_secret") else None
+                ),
+                single_use=True,
+                renewer="oauth_refresh",
+            )
+            if rt and endpoint
+            else None
+        )
+        cred = Credential(
+            id=f"mcp/{account}",
+            provider="mcp",
+            kind="oauth",
+            account=account,
+            secret=Bearer(token=tok),
+            renewal=renewal,
+            upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
+            expires_at=_parse_timestamp(parsed.get("expires_at")),
+            origin=SignedInOrigin(),
+            updated_at=now,
+        )
+        return [cred], [], None, False
+
+    return [], [], None, True
+
+
+def _collect_legacy_entries(
+    vault: Vault,
+    config_dir: Path,
+) -> tuple[dict[str, str], list[Path], list[str]]:
+    """Gather all legacy scope entries from v1 index, vault.v2.json, keyring, encrypted store, and pre-v2 JSON files."""
+    entries: dict[str, str] = {}
+    legacy_files: list[Path] = []
+    legacy_store_keys: list[str] = []
+
+    # 1. Legacy v1 index.json ({"version": 1, "keys": [...]})
+    index_path = vault.directory / "index.json"
+    v1_keys: list[str] = []
+    if index_path.is_file():
+        try:
+            raw_idx = json.loads(index_path.read_text(encoding="utf-8"))
+            if (
+                isinstance(raw_idx, dict)
+                and raw_idx.get("version") == 1
+                and isinstance(raw_idx.get("keys"), list)
+            ):
+                v1_keys = [str(k) for k in raw_idx["keys"] if isinstance(k, str)]
+        except (OSError, ValueError):
+            pass
+
+    # 2. Legacy vault.v2.json (OwnerOnlyFileBackend)
+    v2_json = vault.directory / "vault.v2.json"
+    if v2_json.is_file():
+        try:
+            raw_v2 = json.loads(v2_json.read_text(encoding="utf-8"))
+            if isinstance(raw_v2, dict):
+                raw_entries = (
+                    raw_v2.get("entries") if isinstance(raw_v2.get("entries"), dict) else raw_v2
+                )
+                if isinstance(raw_entries, dict):
+                    for k, v in raw_entries.items():
+                        if isinstance(k, str) and isinstance(v, str):
+                            entries[k] = v
+                    legacy_files.append(v2_json)
+        except (OSError, ValueError):
+            pass
+
+    # 3. Legacy raw keys in OSKeyringStore or EncryptedFileStore
+    store = vault.store
+    if isinstance(store, OSKeyringStore):
+        for k in v1_keys:
+            if k in entries:
+                continue
+            val = store.get_legacy_raw(k)
+            if val is not None:
+                entries[k] = val
+                legacy_store_keys.append(k)
+    elif isinstance(store, EncryptedFileStore) and not store.is_locked:
+        for k in store.list_legacy_keys():
+            if k in entries:
+                continue
+            val = store.get_legacy_raw(k)
+            if val is not None:
+                entries[k] = val
+                legacy_store_keys.append(k)
+
+    # 4. Pre-v2 JSON files in config_dir and vault.directory
+    search_dirs = [config_dir, vault.directory]
+    for base in search_dirs:
+        if not base.is_dir():
+            continue
+        pkeys = base / "provider-api-keys.json"
+        if pkeys.is_file():
+            try:
+                raw = json.loads(pkeys.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    for prov, val in raw.items():
+                        if isinstance(prov, str) and isinstance(val, str) and val.strip():
+                            entries.setdefault(f"provider-key/{prov}", val.strip())
+                    legacy_files.append(pkeys)
+            except (OSError, ValueError):
+                pass
+
+        argonne = base / "argonne-tokens.json"
+        if argonne.is_file():
+            try:
+                text = argonne.read_text(encoding="utf-8")
+                if text.strip():
+                    entries.setdefault("provider-oauth/argonne/default", text)
+                    legacy_files.append(argonne)
+            except OSError:
+                pass
+
+        mcp_oauth = base / "mcp-oauth-tokens.json"
+        if mcp_oauth.is_file():
+            try:
+                raw = json.loads(mcp_oauth.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    for name, val in raw.items():
+                        if isinstance(name, str):
+                            entries.setdefault(
+                                f"mcp-oauth/{name}",
+                                json.dumps(val) if not isinstance(val, str) else val,
+                            )
+                    legacy_files.append(mcp_oauth)
+            except (OSError, ValueError):
+                pass
+
+        storage_creds = base / "storage-credentials.json"
+        if storage_creds.is_file():
+            try:
+                raw = json.loads(storage_creds.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    for prov, val in raw.items():
+                        if isinstance(prov, str):
+                            entries.setdefault(
+                                f"storage-oauth/{prov}/default",
+                                json.dumps(val) if not isinstance(val, str) else val,
+                            )
+                    legacy_files.append(storage_creds)
+            except (OSError, ValueError):
+                pass
+
+    return entries, legacy_files, legacy_store_keys
+
+
+def migrate_to_vault(
+    vault: Vault,
+    *,
+    config_dir: Path | None = None,
+    force: bool = False,
+) -> MigrationReport:
+    """Perform one-time idempotent migration of legacy secrets into ``vault``."""
+    receipt_path = vault.directory / VAULT_MIGRATION_RECEIPT
+    lock = FileLock(str(vault.directory / ".vault-migrate.lock"))
+    with lock:
+        if receipt_path.is_file() and not force:
+            return MigrationReport(already_migrated=True)
+
+        report = MigrationReport()
+        cfg = config_dir or default_user_config_dir()
+        now = datetime.now(UTC)
+
+        legacy_entries, legacy_files, legacy_store_keys = _collect_legacy_entries(vault, cfg)
+        bindings_to_preserve: dict[str, Any] = {}
+        verified_keys: set[str] = set()
+
+        for scope_key, raw_val in sorted(legacy_entries.items()):
+            try:
+                creds, retired, binding, as_named = _convert_scope_entry(
+                    scope_key, raw_val, now=now
+                )
+            except Exception as exc:
+                report.errors.append(f"{scope_key}: {exc}")
+                continue
+
+            if retired:
+                report.retired_codex_keys.extend(retired)
+                verified_keys.add(scope_key)
+                continue
+
+            if binding is not None:
+                bindings_to_preserve.update(binding)
+                report.preserved_storage_bindings.append(scope_key)
+                verified_keys.add(scope_key)
+                continue
+
+            if creds:
+                all_verified = True
+                for cred in creds:
+                    vault.put(cred)
+                    # Byte-verify read-back before permitting deletion of legacy source.
+                    raw_back = vault.store.get_entry_raw(cred.id)
+                    if raw_back is None:
+                        all_verified = False
+                        report.errors.append(f"Read-back verification failed for {cred.id}")
+                        break
+                    reloaded = Credential.model_validate_json(raw_back)
+                    if reloaded.secret_values() != cred.secret_values():
+                        all_verified = False
+                        report.errors.append(f"Secret mismatch after write for {cred.id}")
+                        break
+                    report.migrated_credentials.append(cred.id)
+                if all_verified:
+                    verified_keys.add(scope_key)
+                continue
+
+            if as_named:
+                vault.set_secret(scope_key, raw_val)
+                if vault.secret(scope_key) == raw_val:
+                    report.migrated_named_secrets.append(scope_key)
+                    verified_keys.add(scope_key)
+                else:
+                    report.errors.append(f"Named secret read-back failed for {scope_key}")
+            else:
+                report.skipped_keys.append(scope_key)
+
+        if bindings_to_preserve:
+            bindings_path = vault.directory / STORAGE_BINDINGS_FILE
+            existing_bindings: dict[str, Any] = {}
+            if bindings_path.is_file():
+                try:
+                    loaded = json.loads(bindings_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        existing_bindings.update(loaded)
+                except (OSError, ValueError):
+                    pass
+            existing_bindings.update(bindings_to_preserve)
+            atomic_write_text(
+                bindings_path,
+                json.dumps(existing_bindings, indent=2, sort_keys=True),
+            )
+
+        # Clean up legacy keys/files ONLY when migration completed without errors.
+        if not report.errors:
+            store = vault.store
+            if isinstance(store, (OSKeyringStore, EncryptedFileStore)):
+                for key in legacy_store_keys:
+                    if key in verified_keys:
+                        try:
+                            store.delete_legacy_raw(key)
+                        except Exception:
+                            logger.debug("Could not delete legacy key %s", key, exc_info=True)
+            for path in legacy_files:
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError as exc:
+                    logger.debug("Could not remove legacy file %s: %s", path, exc)
+
+        receipt = {
+            "schema": "clio.vault.migration_receipt/v1",
+            "migrated_at": format_utc_iso(now),
+            "codex_retired_for_chatgpt_plan": bool(report.retired_codex_keys),
+            **report.to_dict(),
+        }
+        if not report.errors:
+            atomic_write_text(receipt_path, json.dumps(receipt, indent=2, sort_keys=True))
+        return report
