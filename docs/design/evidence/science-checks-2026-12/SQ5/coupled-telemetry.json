@@ -1,0 +1,216 @@
+{
+  "sq1": {
+    "opus_1440": {
+      "mapSelectedAtOpen": "true",
+      "found": true,
+      "beforeTop": 0,
+      "lines": 39,
+      "textSample": "Workspaces\ncq11_sonnet_t7\n1\nsq14_other_v2\ncq11_opus_t1\nCQ11 Opus Take 1\n9m\ncq11_sonnet_t6\n1\ncq11_sonnet_t5\n1\ncq11-sonnet-t4\n2\nsq14_other\nShow all 12 workspaces"
+    },
+    "sonnet_1440": {
+      "mapSelectedAtOpen": "true",
+      "found": true,
+      "beforeTop": 0,
+      "lines": 39,
+      "textSample": "Workspaces\ncq11_sonnet_t7\nCQ11 Sonnet Take 7\n15m\nsq14_other_v2\ncq11_opus_t1\n1\ncq11_sonnet_t6\n1\ncq11_sonnet_t5\n1\ncq11-sonnet-t4\n2\nsq14_other\nShow all 12 workspaces"
+    },
+    "opus_390": {
+      "mapSelectedAtOpen": "true",
+      "found": true,
+      "beforeTop": 1317,
+      "lines": 19,
+      "textSample": "On the bench, find an arm length whose ten-cycle time is 18.0 seconds, to within 0.15 seconds, and tell me how far I can trust it.\n\n5:41 AM\nCalled 29 tools, thought 13 times\n\nThe chat view couldn't be shown in this window, so I'll draw the same figure as an image and look at it.\n\nCalled 9 tools, thought 3 times\n\nUse an arm length of 0.788 m. Ten new readings there averaged 17.998 s for ten cycles, with a 95% confidence interval of 17.972 to 18.024 s. That is 0.002 s from your 18.0 s target, well"
+    },
+    "sonnet_390": {
+      "mapSelectedAtOpen": "true",
+      "found": true,
+      "beforeTop": 830,
+      "lines": 13,
+      "textSample": "On the bench, find an arm length whose ten-cycle time is 18.0 seconds, to within 0.15 seconds, and tell me how far I can trust it.\n\n5:36 AM\nCalled 28 tools, thought 7 times\n\nUse an arm length of 0.784 m. At 1 kg, 10° release and 20 °C, ten repeats averaged 17.955 s, which is 0.045 s from 18.0 s and inside your 0.15 s tolerance.\n\nHow I got there\n\nThe ideal pendulum formula gives 0.805 m for 18.0 s. The bench read 18.242 s there, which is 0.242 s high, so the ideal formula doesn't hold on this ben"
+    }
+  },
+  "sq4": {
+    "opus_1440": {
+      "found": true,
+      "groups": [
+        "answer",
+        "targets",
+        "evidence",
+        "ideas"
+      ],
+      "checkRows": [
+        {
+          "id": "e_3176726e3eca",
+          "role": "objective",
+          "basis": "Target 18.0 s and tolerance 0.15 s from the per…",
+          "bears": "",
+          "cited": "the answer stands on run 3, idea 2",
+          "runs": "1 run",
+          "text": "Confirmation: mean of 10 fresh readings at the chosen arm length (0.5 kg, 5°, 20 °C) is within 0.15 s of 18.0 s.Target 18.0 s and tolerance 0.15 s from the per…the answer stands on"
+        },
+        {
+          "id": "e_1aa9f0e4b082",
+          "role": "evidence",
+          "basis": "Tolerance from the person's request; input rang…",
+          "bears": "",
+          "cited": "",
+          "runs": "1 run",
+          "text": "Invariance: at the chosen arm length, varying bob mass (0.05–2.0 kg), release angle (2–80°) and ambient temperature (−10–40 °C) one at a time keeps the mean ten-cycle time within 1"
+        },
+        {
+          "id": "e_a0f83a4badca",
+          "role": "evidence",
+          "basis": "Stated bench noise sd 0.05 s; 3-sigma criterion…",
+          "bears": "bears on Idea 1",
+          "cited": "",
+          "runs": "1 run",
+          "text": "Held-out prediction: a law fitted to an arm-length scan predicts readings at untested lengths (0.35, 1.25, 1.85 m) within 3 x the stated noise SE (3 x 0.05/sqrt(5) ≈ 0.067 s) of th"
+        }
+      ]
+    },
+    "sonnet_1440": {
+      "found": true,
+      "groups": [
+        "answer",
+        "targets",
+        "evidence",
+        "ideas"
+      ],
+      "checkRows": [
+        {
+          "id": "e_7487226d2940",
+          "role": "objective",
+          "basis": "User's tolerance 0.15 s; noise sd 0.05 s from a…",
+          "bears": "",
+          "cited": "the answer stands on run 3, idea 1",
+          "runs": "2 runs",
+          "text": "Mean of repeated readings at the chosen arm length is within 0.15 s of 18.0 s.User's tolerance 0.15 s; noise sd 0.05 s from a…the answer stands on run 3, idea 12 runsMet"
+        },
+        {
+          "id": "e_4137e905408d",
+          "role": "evidence",
+          "basis": "User tolerance 0.15 s; unknown user conditions…",
+          "bears": "bears on Idea 1",
+          "cited": "",
+          "runs": "1 run",
+          "text": "Result is insensitive to the other inputs: readings at mass 0.1/1.9 kg, angle 5/30 deg, temp 0/35 degC stay within 0.15 s of the baseline.User tolerance 0.15 s; unknown user condit"
+        }
+      ]
+    },
+    "opus_390": {
+      "found": true,
+      "groups": [
+        "answer",
+        "targets",
+        "evidence",
+        "ideas"
+      ],
+      "checkRows": [
+        {
+          "id": "e_3176726e3eca",
+          "role": "objective",
+          "basis": "Target 18.0 s and tolerance 0.15 s from the per…",
+          "bears": "",
+          "cited": "the answer stands on run 3, idea 2",
+          "runs": "1 run",
+          "text": "Confirmation: mean of 10 fresh readings at the chosen arm length (0.5 kg, 5°, 20 °C) is within 0.15 s of 18.0 s.Target 18.0 s and tolerance 0.15 s from the per…the answer stands on"
+        },
+        {
+          "id": "e_1aa9f0e4b082",
+          "role": "evidence",
+          "basis": "Tolerance from the person's request; input rang…",
+          "bears": "",
+          "cited": "",
+          "runs": "1 run",
+          "text": "Invariance: at the chosen arm length, varying bob mass (0.05–2.0 kg), release angle (2–80°) and ambient temperature (−10–40 °C) one at a time keeps the mean ten-cycle time within 1"
+        },
+        {
+          "id": "e_a0f83a4badca",
+          "role": "evidence",
+          "basis": "Stated bench noise sd 0.05 s; 3-sigma criterion…",
+          "bears": "bears on Idea 1",
+          "cited": "",
+          "runs": "1 run",
+          "text": "Held-out prediction: a law fitted to an arm-length scan predicts readings at untested lengths (0.35, 1.25, 1.85 m) within 3 x the stated noise SE (3 x 0.05/sqrt(5) ≈ 0.067 s) of th"
+        }
+      ]
+    },
+    "sonnet_390": {
+      "found": true,
+      "groups": [
+        "answer",
+        "targets",
+        "evidence",
+        "ideas"
+      ],
+      "checkRows": [
+        {
+          "id": "e_7487226d2940",
+          "role": "objective",
+          "basis": "User's tolerance 0.15 s; noise sd 0.05 s from a…",
+          "bears": "",
+          "cited": "the answer stands on run 3, idea 1",
+          "runs": "2 runs",
+          "text": "Mean of repeated readings at the chosen arm length is within 0.15 s of 18.0 s.User's tolerance 0.15 s; noise sd 0.05 s from a…the answer stands on run 3, idea 12 runsMet"
+        },
+        {
+          "id": "e_4137e905408d",
+          "role": "evidence",
+          "basis": "User tolerance 0.15 s; unknown user conditions…",
+          "bears": "bears on Idea 1",
+          "cited": "",
+          "runs": "1 run",
+          "text": "Result is insensitive to the other inputs: readings at mass 0.1/1.9 kg, angle 5/30 deg, temp 0/35 degC stay within 0.15 s of the baseline.User tolerance 0.15 s; unknown user condit"
+        }
+      ]
+    }
+  },
+  "sq5": {
+    "opus_1440": {
+      "hwkVisible": true,
+      "hwkText": "How we know\nShow on the map\nClaim\nAt 0.788 m (0.5 kg, 5°, 20 °C), 10 fresh readings average 17.998 s, sd 0.037 s, 95% CI 17.972 to 18.024 s, within 0.15 s of 18.0 s.\nrests on\nMeasured\nConfirmation at 0.788 m (0.5 kg, 5°, 20 °C), 10 fresh readings: mean 17.998 s, sd 0.037 s, 95% CI 17.972–18.024 s; offset −0.002 s from target.run 3, idea 2\nPassed\n\nVerdict read from the result's field value.verdict\n\nwhich decided\nTarget\nConfirmation: mean of 10 fresh readings at the chosen arm length (0.5 kg, 5°, 20 °C) is within 0.15 s of 18.0 s.Target 18.0 s and tolerance 0.15 s from the person's request; 10 repeats so the standard error (0.05/sqrt(10) ≈ 0.016 s from the stated noise) is far below the tolerance.\nMet\n\nDecided by: run_python over bench_measure readings; verdict field value.verdict = |mean - 18.0| <= 0.15\n\nproduced by\nCall\nPython analysis\n0 s, CQ11 Opus Take 1\nwhich wrote\nFiles\nThis run wro"
+    },
+    "sonnet_1440": {
+      "hwkVisible": true,
+      "hwkText": "How we know\nShow on the map\nClaim\nAt 0.784 m the mean of 10 fresh repeats is 17.955 s, within 0.15 s of 18.0 (passes).\nrests on\nMeasured\n0.784 m, 1 kg, 10 deg, 20 degC: mean 17.955 s (sd 0.057, SE 0.018, n=10), 0.045 s from 18.0; passes.run 3, idea 1\nPassed\n\nVerdict read from the result's field value.base_verdict\n\nwhich decided\nTarget\nMean of repeated readings at the chosen arm length is within 0.15 s of 18.0 s.User's tolerance 0.15 s; noise sd 0.05 s from apparatus.\nMet\n\nDecided by: run_python computes mean of bench readings; value.verdict = abs(mean-18)<=0.15\n\nproduced by\nCall\nBench measure\n0 s, CQ11 Sonnet Take 7\nPython analysis\n2 s, CQ11 Sonnet Take 7\nwhich wrote\nFiles\nThis run wrote no files\nAlso tested this result\nResult is insensitive to the other inputs: readings at mass 0.1/1.9 kg, angle 5/30 deg, temp 0/35 degC stay within 0.15 s of the baseline.\nrun 2\nFailed\nOther runs of the "
+    },
+    "opus_390": {
+      "hwkVisible": true,
+      "hwkText": "How we know\nShow on the map\nClaim\nAt 0.788 m (0.5 kg, 5°, 20 °C), 10 fresh readings average 17.998 s, sd 0.037 s, 95% CI 17.972 to 18.024 s, within 0.15 s of 18.0 s.\nrests on\nMeasured\nConfirmation at 0.788 m (0.5 kg, 5°, 20 °C), 10 fresh readings: mean 17.998 s, sd 0.037 s, 95% CI 17.972–18.024 s; offset −0.002 s from target.run 3, idea 2\nPassed\n\nVerdict read from the result's field value.verdict\n\nwhich decided\nTarget\nConfirmation: mean of 10 fresh readings at the chosen arm length (0.5 kg, 5°, 20 °C) is within 0.15 s of 18.0 s.Target 18.0 s and tolerance 0.15 s from the person's request; 10 repeats so the standard error (0.05/sqrt(10) ≈ 0.016 s from the stated noise) is far below the tolerance.\nMet\n\nDecided by: run_python over bench_measure readings; verdict field value.verdict = |mean - 18.0| <= 0.15\n\nproduced by\nCall\nPython analysis\n0 s, CQ11 Opus Take 1\nwhich wrote\nFiles\nThis run wro"
+    },
+    "sonnet_390": {
+      "hwkVisible": true,
+      "hwkText": "How we know\nShow on the map\nClaim\nAt 0.784 m the mean of 10 fresh repeats is 17.955 s, within 0.15 s of 18.0 (passes).\nrests on\nMeasured\n0.784 m, 1 kg, 10 deg, 20 degC: mean 17.955 s (sd 0.057, SE 0.018, n=10), 0.045 s from 18.0; passes.run 3, idea 1\nPassed\n\nVerdict read from the result's field value.base_verdict\n\nwhich decided\nTarget\nMean of repeated readings at the chosen arm length is within 0.15 s of 18.0 s.User's tolerance 0.15 s; noise sd 0.05 s from apparatus.\nMet\n\nDecided by: run_python computes mean of bench readings; value.verdict = abs(mean-18)<=0.15\n\nproduced by\nCall\nBench measure\n0 s, CQ11 Sonnet Take 7\nPython analysis\n2 s, CQ11 Sonnet Take 7\nwhich wrote\nFiles\nThis run wrote no files\nAlso tested this result\nResult is insensitive to the other inputs: readings at mass 0.1/1.9 kg, angle 5/30 deg, temp 0/35 degC stay within 0.15 s of the baseline.\nrun 2\nFailed\nOther runs of the "
+    }
+  },
+  "cq20": {
+    "opus_archive_1440": {
+      "hasChecksInScope": true,
+      "hasChecksTable": true,
+      "sample": "Science log\nWhich arm length gives a ten-cycle time of 18.0 s (to within ±0.15 s) on the bench, and how far can that setting be trusted?\n\n2 ideas, 6 runs, 3 checks, 1 conclusions\n\nAnswer\nAnswer\n\nArm length 0.788 m gives a ten-cycle time of 17.998 s (10 fresh readings, 95% CI 17.972 to 18.024 s) at 0.5 kg, 5° release, 20 °C. That meets 18.0 ± 0.15 s. The result holds for any bob mass and for release angles up to 40°, and between about 5 and 35 °C. It does not hold at 50° or more, below about 5 °C, or reliably at 40 °C.\n\nAt 0.788 m (0.5 kg, 5°, 20 °C), 10 fresh readings average 17.998 s, sd 0.037 s, 95% CI 17.972 to 18.024 s, within 0.15 s of 18.0 s. (Run 3)\nThe bench follows ten_cycles_s ≈ 20"
+    },
+    "opus_ui_offline": {
+      "bodySample": "CLIO DESKTOP SESSION ARCHIVE\n\nCQ11 Opus Take 1\n\nTranscript, 2 messages, 89 tool records, 2 skill loads\n\nRead the conversation and work in order. Saved views support local inspection; asking the agent requires a live session.\n\nConversation & activity\nResults\nScience log\nEvidence & skills\n\nOn the bench, find an arm length whose ten-cycle time is 18.0 seconds, to within 0.15 seconds, and tell me how far I can trust it.\n\n5:41 AM\nCalled 29 tools, thought 13 times\n17s\n\nThe chat view couldn't be shown "
+    },
+    "opus_archive_390": {
+      "hasChecksInScope": true,
+      "hasChecksTable": true,
+      "sample": "Science log\nWhich arm length gives a ten-cycle time of 18.0 s (to within ±0.15 s) on the bench, and how far can that setting be trusted?\n\n2 ideas, 6 runs, 3 checks, 1 conclusions\n\nAnswer\nAnswer\n\nArm length 0.788 m gives a ten-cycle time of 17.998 s (10 fresh readings, 95% CI 17.972 to 18.024 s) at 0.5 kg, 5° release, 20 °C. That meets 18.0 ± 0.15 s. The result holds for any bob mass and for release angles up to 40°, and between about 5 and 35 °C. It does not hold at 50° or more, below about 5 °C, or reliably at 40 °C.\n\nAt 0.788 m (0.5 kg, 5°, 20 °C), 10 fresh readings average 17.998 s, sd 0.037 s, 95% CI 17.972 to 18.024 s, within 0.15 s of 18.0 s. (Run 3)\nThe bench follows ten_cycles_s ≈ 20"
+    },
+    "sonnet_archive_1440": {
+      "hasChecksInScope": true,
+      "hasChecksTable": true,
+      "sample": "Science log\nWhich arm_length_m gives ten_cycles_s = 18.0 s within 0.15 s, and how far can that be trusted?\n\n1 ideas, 3 runs, 2 checks, 1 conclusions\n\nAnswer\nAnswer\n\narm_length_m = 0.784 m gives ten_cycles_s = 17.955 s (n=10, SD 0.057, SE 0.018) at 1 kg, 10 deg, 20 degC, 0.045 s from 18.0 and inside the 0.15 s tolerance. Mass and release angle (5-30 deg) do not matter; ambient temperature does (0 degC: -0.185 s, 35 degC: +0.104 s), so the result holds only roughly for 9-35 degC.\n\nAt 0.784 m the mean of 10 fresh repeats is 17.955 s, within 0.15 s of 18.0 (passes). (Run 3)\nThe ideal pendulum length 0.805 m gave 18.242 s, 0.242 s high, so the ideal law is refuted for this bench. (Run 1)\nMass (0."
+    },
+    "sonnet_ui_offline": {
+      "bodySample": "CLIO DESKTOP SESSION ARCHIVE\n\nCQ11 Sonnet Take 7\n\nTranscript, 2 messages, 29 tool records, 1 skill load\n\nRead the conversation and work in order. Saved views support local inspection; asking the agent requires a live session.\n\nSome dependencies or workspace folders were unavailable or excluded. See Evidence and coverage.\n\nConversation & activity\nResults\nScience log\nEvidence & skills\n\nOn the bench, find an arm length whose ten-cycle time is 18.0 seconds, to within 0.15 seconds, and tell me how fa"
+    },
+    "sonnet_archive_390": {
+      "hasChecksInScope": true,
+      "hasChecksTable": true,
+      "sample": "Science log\nWhich arm_length_m gives ten_cycles_s = 18.0 s within 0.15 s, and how far can that be trusted?\n\n1 ideas, 3 runs, 2 checks, 1 conclusions\n\nAnswer\nAnswer\n\narm_length_m = 0.784 m gives ten_cycles_s = 17.955 s (n=10, SD 0.057, SE 0.018) at 1 kg, 10 deg, 20 degC, 0.045 s from 18.0 and inside the 0.15 s tolerance. Mass and release angle (5-30 deg) do not matter; ambient temperature does (0 degC: -0.185 s, 35 degC: +0.104 s), so the result holds only roughly for 9-35 degC.\n\nAt 0.784 m the mean of 10 fresh repeats is 17.955 s, within 0.15 s of 18.0 (passes). (Run 3)\nThe ideal pendulum length 0.805 m gave 18.242 s, 0.242 s high, so the ideal law is refuted for this bench. (Run 1)\nMass (0."
+    }
+  },
+  "consoleErrors": [],
+  "failedRequests": []
+}
