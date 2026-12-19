@@ -268,7 +268,7 @@ _RelayMcpCaller = RelayMcpCaller
 
 def _relay_plugin_data_dir() -> Path | None:
     try:
-        from clio_agent.plugins.paths import plugin_data_dir  # noqa: PLC0415
+        from clio_agent.plugins.servers import plugin_data_dir  # noqa: PLC0415
 
         return plugin_data_dir(RELAY_PLUGIN_ID)
     except Exception:  # noqa: BLE001
@@ -319,12 +319,14 @@ def list_configured_relay_sites(app: Any = None) -> list[dict[str, Any]]:
     except (OSError, yaml.YAMLError):
         return []
 
-    if not isinstance(raw, dict):
+    if isinstance(raw, list):
+        entries: Any = raw
+    elif isinstance(raw, dict):
+        entries = raw.get("sites")
+        if entries is None:
+            entries = raw
+    else:
         return []
-
-    entries = raw.get("sites")
-    if entries is None:
-        entries = raw
 
     summaries: list[dict[str, Any]] = []
     if isinstance(entries, dict):
@@ -333,11 +335,15 @@ def list_configured_relay_sites(app: Any = None) -> list[dict[str, Any]]:
             if not site_id or not isinstance(cfg, dict):
                 continue
             label = str(cfg.get("label") or cfg.get("name") or site_id).strip() or site_id
+            sub_cfg = cfg.get("config") if isinstance(cfg.get("config"), dict) else {}
             host = str(
-                cfg.get("host")
+                cfg.get("address")
+                or cfg.get("host")
                 or cfg.get("hostname")
                 or cfg.get("ssh_host")
                 or cfg.get("login_host")
+                or sub_cfg.get("ssh_profile")
+                or sub_cfg.get("host")
                 or ""
             ).strip()
             adapter = str(cfg.get("adapter") or cfg.get("kind") or "").strip().lower()
@@ -350,11 +356,15 @@ def list_configured_relay_sites(app: Any = None) -> list[dict[str, Any]]:
             if not site_id:
                 continue
             label = str(cfg.get("label") or cfg.get("name") or site_id).strip() or site_id
+            sub_cfg = cfg.get("config") if isinstance(cfg.get("config"), dict) else {}
             host = str(
-                cfg.get("host")
+                cfg.get("address")
+                or cfg.get("host")
                 or cfg.get("hostname")
                 or cfg.get("ssh_host")
                 or cfg.get("login_host")
+                or sub_cfg.get("ssh_profile")
+                or sub_cfg.get("host")
                 or ""
             ).strip()
             adapter = str(cfg.get("adapter") or cfg.get("kind") or "").strip().lower()
