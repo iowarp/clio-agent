@@ -29,13 +29,27 @@ import { widgetUses } from '../src/data/widget-library.mjs';
 
 const SITE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = resolve(SITE, '..');
-const DOCS = join(SITE, 'src/content/docs/docs');
+const CONTENT_DOCS = join(SITE, 'src/content/docs');
+const DOCS = join(CONTENT_DOCS, 'docs');
 const ORIGIN = 'https://clio.iowarp.ai';
 const GUIDE = join(REPO, 'src/clio_agent/plugins/builtin/guide');
 const SKILL = join(GUIDE, 'skills/clio');
 /** The width the site serves a capture at in a page (its middle responsive width). */
 const CAPTURE_WIDTH = 800;
 const CAPTURE_QUALITY = 74;
+
+const FORBIDDEN_DEV_BUILD_PATTERNS = [
+	{ name: '<PreviewGuide>', pattern: /<PreviewGuide\b/ },
+	{ name: '<TasksPreview>', pattern: /<TasksPreview\b/ },
+	{
+		name: 'development/next-release aside title',
+		pattern: /title=["'](?:Development build|Development preview|Task development preview|Next-release interface)["']/i,
+	},
+	{ name: 'in development build prose', pattern: /\bin (?:the |CLIO's )?development builds?\b/i },
+	{ name: 'development-build phrase', pattern: /\bdevelopment-build\b/i },
+	{ name: 'development preview phrase', pattern: /\bdevelopment preview\b/i },
+	{ name: 'Extensions preview label', pattern: /\bExtensions preview\b/ },
+];
 
 // ---------------------------------------------------------------- arguments
 
@@ -266,12 +280,6 @@ class Page {
 			}
 			case 'GuideScreenshot':
 				return this.image(`public/media/${str('name')}.${str('format') || 'jpg'}`, str('alt'), str('caption'));
-			case 'PreviewGuide': {
-				const since = str('since');
-				return quote(`**Preview:** ${str('features')} ${since ? `(since ${since})` : '(in development builds)'}. Availability depends on your build.`);
-			}
-			case 'TasksPreview':
-				return quote('**Development preview:** these guides describe the task updates under review. Availability depends on your build.');
 			case 'WidgetDetail': {
 				const uses = widgetUses[str('name')] || '';
 				return `Component \`${str('name')}\`. ${uses}\n\nThe site shows a live example, its fields and the agent's skill for it.`;
@@ -439,7 +447,34 @@ function captureIndexPath(dir) {
 	return join(dir, 'sources.json');
 }
 
+function findForbiddenDevBuildHits(dir, extensions) {
+	const hits = [];
+	if (!existsSync(dir)) return hits;
+	for (const rel of listFiles(dir)) {
+		if (!extensions.test(rel)) continue;
+		const full = join(dir, rel);
+		const lines = readFileSync(full, 'utf8').replace(/\r\n/g, '\n').split('\n');
+		lines.forEach((line, index) => {
+			for (const { name, pattern } of FORBIDDEN_DEV_BUILD_PATTERNS) {
+				if (pattern.test(line)) {
+					hits.push(`${relative(REPO, full).replace(/\\/g, '/')}:${index + 1}: forbidden ${name}: ${line.trim()}`);
+				}
+			}
+		});
+	}
+	return hits;
+}
+
+function assertNoForbiddenDevBuildNotes(hits) {
+	if (!hits.length) return;
+	console.error(`Forbidden development-build or preview notes found (${hits.length}):`);
+	for (const hit of hits.slice(0, 40)) console.error(`  ${hit}`);
+	process.exit(1);
+}
+
 async function main() {
+	assertNoForbiddenDevBuildNotes(findForbiddenDevBuildHits(CONTENT_DOCS, /\.mdx?$/));
+
 	const all = pages();
 	const files = new Map(); // relative output path -> string | Buffer
 	const meta = new Map();
@@ -496,6 +531,7 @@ async function main() {
 			console.error('Run: node site/scripts/export-docs-markdown.mjs');
 			process.exit(1);
 		}
+		assertNoForbiddenDevBuildNotes(findForbiddenDevBuildHits(SKILL, /\.md$/));
 		console.log(`guide docs up to date: ${all.length} pages, ${captures.size} captures`);
 		return;
 	}
@@ -505,6 +541,7 @@ async function main() {
 	for (const name of Object.keys(previous)) if (!index[name]) rmSync(join(capDir, `${name}.webp`), { force: true });
 	for (const [name, buffer] of images) write(join(capDir, `${name}.webp`), buffer);
 	write(captureIndexPath(capDir), `${JSON.stringify(index, null, 2)}\n`);
+	assertNoForbiddenDevBuildNotes(findForbiddenDevBuildHits(SKILL, /\.md$/));
 	console.log(`guide: ${all.length} pages, ${captures.size} captures (${images.size} converted) -> ${relative(REPO, GUIDE)}`);
 }
 

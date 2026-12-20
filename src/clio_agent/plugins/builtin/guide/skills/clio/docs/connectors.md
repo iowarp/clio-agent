@@ -8,11 +8,6 @@ source: https://clio.iowarp.ai/docs/connectors/
 
 Find connectors and plugins, bring them into the conversations that need them, let the agent offer the one a request needs, and add your own MCP server.
 
-> **Note: Development build**
->
-> Connectors are in the development build. v0.9.6.6 does not have them. See
-> [Features and versions](docs/versions.md).
-
 CLIO gives the agent new abilities in two forms:
 
 - A **connector** is an MCP server packaged for CLIO: a molecule viewer, a PDF viewer,

@@ -8,11 +8,6 @@ source: https://clio.iowarp.ai/docs/credentials/
 
 How CLIO stores your API keys and account sign-ins in its vault, shares scoped copies with a cluster or cloud host, renews rotating tokens from this computer, and takes access back.
 
-> **Note: Development build**
->
-> The unified credential vault and sharing sign-ins with other machines are in the
-> development build. See [Features and versions](docs/versions.md).
-
 When you save an API key or sign in to a model provider or data source, CLIO keeps
 that secret in one vault on your computer. When your work moves to another machine
 configured on [the Compute page](docs/compute.md) — whether a single CLIO session on a
@@ -34,20 +29,19 @@ Under **Credential storage**:
 - **Active store** names where secrets live on this computer: **macOS Keychain** on
   macOS, **Windows Credential Manager** on Windows, or **Secret Service** on Linux
   desktops. When no system credential store is available — for example, on a headless
-  server without a keyring — CLIO falls back to an owner-only file (`0600` permissions,
-  readable only by your OS user) inside your
-  [user configuration folder](docs/configuration.md). Because an unencrypted file is less
-  secure, **Settings → Security** flags **Stored in an owner-only file** with the
-  warning **Sign-ins are saved in an unencrypted file** and offers **Use an encrypted
-  vault** so you can protect saved sign-ins with a passphrase instead.
+  server without a keyring — CLIO falls back to a file (`0600` permissions, readable only
+  by your OS user) inside your [user configuration folder](docs/configuration.md). Because
+  an unencrypted file is less secure, **Settings → Security** flags **Unencrypted file**
+  with the warning **Sign-ins are saved in an unencrypted file** and offers **Use an
+  encrypted vault** so you can protect saved sign-ins with a passphrase instead.
 - **Storage policy** defaults to **System credential store preferred**, using your OS
   credential store whenever available.
 - **Migrate saved credentials** under **Maintenance** imports keys and tokens left by
   earlier versions (such as `provider_api_keys.json` or `~/.codex/auth.json`) into the
   vault so they sit in one place.
 
-![Settings, Security when no OS keyring is available: Active store flagged Stored in an owner-only file, the Sign-ins are saved in an unencrypted file warning banner and card, and the Use an encrypted vault button](plugin-asset://guide/captures/security-file-fallback.webp)
-*When no system credential store is available, Settings → Security flags the owner-only file fallback as less secure and offers Use an encrypted vault.*
+![Settings, Security when no OS keyring is available: the Sign-ins are saved in an unencrypted file warning banner sits cleanly above the Settings window, Active store is flagged Unencrypted file, and the card offers the Use an encrypted vault button](plugin-asset://guide/captures/security-file-fallback.webp)
+*When no system credential store is available, Settings → Security flags the Unencrypted file fallback as less secure, shows the top warning banner cleanly above the Settings window, and offers Use an encrypted vault.*
 
 If an environment variable such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GH_TOKEN`
 is set when CLIO starts, CLIO uses it for local calls and marks that row **Read from

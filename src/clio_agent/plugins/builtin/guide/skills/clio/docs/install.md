@@ -173,8 +173,8 @@ environment variables and the full command list are in
 
 > **Caution: Upgrading from 0.9.5.1 or earlier**
 >
-> This release cannot open the conversations, memory and artifacts that CLIO 0.9.5.1, or an
-> earlier development build, saved. There is no converter. Files in your workspaces are
+> This release cannot open the conversations, memory and artifacts that CLIO 0.9.5.1 or
+> earlier saved. There is no converter. Files in your workspaces are
 > not affected.
 >
 > The install script checks before it changes anything. If your data was written by

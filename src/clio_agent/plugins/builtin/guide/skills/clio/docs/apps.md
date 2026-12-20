@@ -8,11 +8,6 @@ source: https://clio.iowarp.ai/docs/apps/
 
 See a connector's live view in the conversation, open it in a tab, show it to the agent, comment on it, link it to a table in a dashboard, and reopen it later.
 
-> **Note: Development build**
->
-> Apps in tabs, comments on apps and apps in dashboards are in the development build.
-> v0.9.6.6 does not have them. See [Features and versions](docs/versions.md).
-
 Some tools answer with a live view instead of text: stations on a globe you can turn,
 a paper you can page through, a ParaView scene you can rotate. CLIO calls these apps.
 An app comes from a [connector](docs/connectors.md), a plugin or another MCP server, and

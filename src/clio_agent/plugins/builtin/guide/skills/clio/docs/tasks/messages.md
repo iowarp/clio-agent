@@ -12,8 +12,6 @@ Give feedback while an agent works. The message can join its next model iteratio
 it does not have to wait for the whole answer to your original request. An
 authorized agent can use the same durable mailbox to coordinate with another session.
 
-> **Development preview:** these guides describe the task updates under review. Availability depends on your build.
-
 ## Busy, idle and paused recipients
 
 | Recipient | Message delivery |
@@ -136,8 +134,6 @@ messages staged for an iteration whose input has not committed. A full mailbox
 returns retryable backpressure for new peer messages. Accepted task results,
 human feedback and human controls continue to be admitted.
 
-Full native-replacement qualification remains incomplete. Recorded root and
-child demonstrations cover messaging, observation-only privacy, revocation and
-independent completion delivery. A later two-workflow run also passed busy-peer
-delivery and historical-handle reads. Provider, recovery and current lifecycle/UI
-gates remain. See [Session coordination](docs/tasks/session-coordination.md).
+See [Session coordination](docs/tasks/session-coordination.md) for authorized peer
+discovery, observation-only privacy, revocation, busy-peer delivery and
+independent completion notifications.

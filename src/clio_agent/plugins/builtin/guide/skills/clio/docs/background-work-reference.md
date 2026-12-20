@@ -23,8 +23,6 @@ from their owning conversation's work views.
 | Check a running job periodically | Loop | Monitor HPC job status and report when it finishes |
 | Act at a particular time | Schedule | At 3pm, inspect the latest results and prepare a report |
 
-> **Preview:** The continued-work controls pictured here (in development builds). Availability depends on your build.
-
 ## Start a goal
 
 A goal starts work immediately. Include the objective, useful instructions and

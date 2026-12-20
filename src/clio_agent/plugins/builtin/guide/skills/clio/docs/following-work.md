@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/following-work/
 
 See what is running, what is waiting for you and which results are ready to inspect.
 
-> **Preview:** The compact activity rows, current todos and child follow-ups shown here (in development builds). Availability depends on your build.
-
 While CLIO works, its latest activity group opens so you can follow its operations.
 A newer visible entry folds the earlier automatic group. Groups you open or close
 yourself keep that choice, including when you reopen a panel. Completed history
