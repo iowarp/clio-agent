@@ -1387,6 +1387,7 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
         empirical_calls_since,
         unconcluded_study_message,
         undecided_after_conclusion,
+        undecided_branch_experiments,
     )
 
     q = study.entry("question", {"statement": "Does drag stay under 12 N?"})["id"]
@@ -1405,6 +1406,37 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     unconcluded_before = unconcluded_study_message(list(study.entries().values()), study.sid)
     assert chk in unconcluded_before
     assert "no outcome" in unconcluded_before
+    assert exp in unconcluded_before
+    assert (
+        undecided_branch_experiments(list(study.entries().values()), study.sid, is_delegated=False)
+        == []
+    )
+    assert [
+        row["id"]
+        for row in undecided_branch_experiments(
+            list(study.entries().values()), study.sid, is_delegated=True
+        )
+    ] == [exp]
+    h3 = study.entry(
+        "hypothesis",
+        {"claim": "Ruled-out regime", "refuting_prediction": "Drag < 11 N"},
+        {"question": q},
+    )["id"]
+    exp3 = study.entry("experiment", {"method": "Measure ruled-out regime"}, {"hypothesis": h3})[
+        "id"
+    ]
+    assert study.tool("set_status", h3, "refuted", "9.4 N < 11 N")["accepted"]
+    assert [
+        row["id"]
+        for row in undecided_branch_experiments(
+            list(study.entries().values()), study.sid, is_delegated=False
+        )
+    ] == [exp3]
+    assert study.tool("set_status", exp3, "abandoned", "hypothesis refuted")["accepted"]
+    assert (
+        undecided_branch_experiments(list(study.entries().values()), study.sid, is_delegated=False)
+        == []
+    )
     run = study.call("run_python", {"status": "completed", "value": {"ok": True, "drag": 9.4}})
     obs = study.entry(
         "observation",

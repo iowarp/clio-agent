@@ -35,7 +35,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from clio_agent.gact.science_log.unsettled import said, unsettled
+from clio_agent.gact.science_log.unsettled import UNSETTLED, said, unsettled
 
 LOG_TOOLS = frozenset(
     {
@@ -160,6 +160,35 @@ def undecided_after_conclusion(entries: list[dict[str, Any]], branch: str) -> li
         for entry in concluded_entries
     )
     return unsettled(earlier, branch="" if spans_branches else branch)
+
+
+def undecided_branch_experiments(
+    entries: list[dict[str, Any]], branch: str, *, is_delegated: bool = False
+) -> list[dict[str, str]]:
+    """Open experiments on ``branch`` whose execution has structurally ended.
+
+    When a delegated branch ends its turn with no active task (``is_delegated=True``),
+    any ``planned`` or ``running`` experiment written by ``branch`` would become stale
+    without ``set_status``. On any branch, an experiment whose linked hypothesis is
+    already decided (``supported``, ``refuted``, ``superseded``) cannot stay ``planned``
+    or ``running``.
+    """
+    by_id = {str(entry["id"]): entry for entry in entries if entry.get("id")}
+    candidates: list[dict[str, Any]] = []
+    for entry in entries:
+        if entry.get("type") != "experiment" or entry.get("branch") != branch:
+            continue
+        if str(entry.get("status") or "") not in UNSETTLED["experiment"]:
+            continue
+        if is_delegated:
+            candidates.append(entry)
+            continue
+        hyp_ids = [hid for hid in _link_targets(entry, "hypothesis") if hid in by_id]
+        if hyp_ids and all(
+            str((by_id[hid]).get("status") or "") not in UNSETTLED["hypothesis"] for hid in hyp_ids
+        ):
+            candidates.append(entry)
+    return unsettled(candidates, branch=branch)
 
 
 def _part(part: Any, key: str) -> Any:
@@ -460,7 +489,10 @@ def unconcluded_study_message(
         and entry.get("status") == "open"
     ]
     checks = open_checks(entries)
-    if not open_questions and not checks:
+    open_experiments = unsettled(
+        [entry for entry in entries if entry.get("type") == "experiment"], branch=branch
+    )
+    if not open_questions and not checks and not open_experiments:
         return ""
     parts: list[str] = []
     if calls_after and since:
@@ -482,6 +514,16 @@ def unconcluded_study_message(
         )
     else:
         parts.append(f"This study's question{q_label} is still open with no recorded conclusion.")
+    if open_experiments:
+        exp_text = "; ".join(
+            f"{row['id']} ({row['status']})" + (f": {row['label']}" if row["label"] else "")
+            for row in open_experiments
+        )
+        parts.append(
+            f"Experiments in this branch still marked running or planned: {exp_text}. "
+            "Mark completed experiments done and dropped ones abandoned with set_status; "
+            "leave an experiment running only while further runs of it are still to come."
+        )
     parts.append(
         "If the study has reached an answer, record each check's outcome on an observation "
         "(links={experiment, check}, fields={from_calls, outcome={call, field}, result}), "
@@ -652,6 +694,16 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
     rows = undecided_after_conclusion(effective, session_id)
     if rows:
         return {"decision": "deny", "reason": said(rows), "state": "undecided_after_conclusion"}
+    is_delegated = bool(
+        session is not None and str(getattr(session, "parent_session_id", "") or "")
+    )
+    branch_exp_rows = undecided_branch_experiments(effective, session_id, is_delegated=is_delegated)
+    if branch_exp_rows:
+        return {
+            "decision": "deny",
+            "reason": said(branch_exp_rows),
+            "state": "undecided_branch_experiments",
+        }
     just_opened = held_before and _opened_in_current_redrive(
         app, session_id, session_messages, effective, study
     )
@@ -663,9 +715,6 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
     since = max(str(entry.get("created_at") or "") for entry in own)
     effective_since = max(since, watermark)
     calls, latest_call_at = _empirical_calls_and_latest(session_messages, effective_since, app=app)
-    is_delegated = bool(
-        session is not None and str(getattr(session, "parent_session_id", "") or "")
-    )
     if (
         not is_delegated
         and not _has_open_plan(app, session_id)
@@ -700,5 +749,6 @@ __all__ = [
     "study_not_opened_message",
     "unconcluded_study_message",
     "undecided_after_conclusion",
+    "undecided_branch_experiments",
     "work_message",
 ]
