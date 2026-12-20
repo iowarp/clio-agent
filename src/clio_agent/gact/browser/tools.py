@@ -80,7 +80,18 @@ def _record(page: str) -> tuple[Any, PageRecord]:
 
 
 def page_info(record: PageRecord) -> dict[str, Any]:
-    return {"id": record.id, "url": record.url(), "title": record.title, "host": record.host()}
+    current = record.url()
+    info: dict[str, Any] = {
+        "id": record.id,
+        "url": current,
+        "title": record.title,
+        "host": record.host(),
+    }
+    if record.launch_url and page_presentation.place(record.launch_url) == page_presentation.place(
+        current
+    ):
+        info["launch_url"] = record.launch_url
+    return info
 
 
 def _result(app: Any, record: PageRecord, **extra: Any) -> dict[str, Any]:
@@ -219,6 +230,7 @@ def browser_navigate(
         raise BrowserError("browser_argument_invalid", "goto needs a url")
     if action == "goto":
         url = _resolve_loopback_url(app, record.session_id, url)
+        record.launch_url = str(url or "")
 
     async def go(r: PageRecord) -> int | None:
         if action == "goto":

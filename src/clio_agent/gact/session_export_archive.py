@@ -18,6 +18,7 @@ from clio_agent.gact.artifacts.storage import (
     resolve_owned_artifact_path,
     resolve_workspace_state_artifact_path,
 )
+from clio_agent.gact.browser.redact import redact_export_urls, redact_text_urls
 from clio_agent.gact.routes.workspace_file_policy import is_internal_workspace_file_directory
 from clio_agent.gact.session_export_document_media import (
     DocumentRenderIndex,
@@ -183,12 +184,13 @@ def _write_file(
 ) -> dict[str, Any]:
     ext_source = Path(win_extended_path(source))
     before = ext_source.stat()
-    if (
+    scrub_renders = (
         render_index is not None
         and render_index.has_passage_index
-        and before.st_size <= 32 * 1024 * 1024
         and (try_scrub_utf8 or can_scrub_archive_text_file(source))
-    ):
+    )
+    scrub_urls = try_scrub_utf8 and expected_sha is None
+    if before.st_size <= 32 * 1024 * 1024 and (scrub_renders or scrub_urls):
         raw = ext_source.read_bytes()
         after = ext_source.stat()
         if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
@@ -196,9 +198,22 @@ def _write_file(
         raw_sha = hashlib.sha256(raw).hexdigest()
         if expected_sha and raw_sha != expected_sha:
             raise ValueError(f"recorded artifact bytes changed: {ext_source}")
-        out_bytes, redacted = scrub_binary_or_text_bytes(
-            raw, suffix=source.suffix, index=render_index
-        )
+        out_bytes = raw
+        redacted = False
+        if scrub_renders and render_index is not None:
+            out_bytes, redacted = scrub_binary_or_text_bytes(
+                out_bytes, suffix=source.suffix, index=render_index
+            )
+        if scrub_urls:
+            try:
+                decoded = out_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                decoded = ""
+            if decoded:
+                scrubbed = redact_text_urls(decoded, include_loopback=True)
+                if scrubbed != decoded:
+                    out_bytes = scrubbed.encode("utf-8")
+                    redacted = True
         archive.writestr(name, out_bytes)
         out_sha = hashlib.sha256(out_bytes).hexdigest() if redacted else raw_sha
         entry: dict[str, Any] = {"archive_path": name, "bytes": len(out_bytes), "sha256": out_sha}
@@ -710,8 +725,11 @@ def build_archive_with_summary(
                             wid=wid,
                             render_index=render_index,
                         )
+            export_transcript = redact_export_urls(transcript)
             for name, data in {
-                "transcript.json": json.dumps(transcript, ensure_ascii=False, indent=2).encode(),
+                "transcript.json": json.dumps(
+                    export_transcript, ensure_ascii=False, indent=2
+                ).encode(),
                 **{
                     f"traces/{_segment(row['session']['id'])}.semantic.jsonl": (
                         "".join(
@@ -719,7 +737,7 @@ def build_archive_with_summary(
                             for event in row["semantic_events"]
                         )
                     ).encode()
-                    for row in [transcript, *transcript["children"]]
+                    for row in [export_transcript, *export_transcript["children"]]
                 },
             }.items():
                 archive.writestr(name, data)
@@ -761,24 +779,20 @@ def build_archive_with_summary(
                 }
             )
             review_payload = visual_review
-            if (
-                render_index is not None
-                and isinstance(visual_review, dict)
-                and isinstance(visual_review.get("snapshot"), dict)
+            if isinstance(review_payload, dict) and isinstance(
+                review_payload.get("snapshot"), dict
             ):
-                review_payload = {
-                    **visual_review,
-                    "snapshot": scrub_snapshot_document_renders(
-                        visual_review["snapshot"], render_index, manifest
-                    ),
-                }
+                snapshot = review_payload["snapshot"]
+                if render_index is not None:
+                    snapshot = scrub_snapshot_document_renders(snapshot, render_index, manifest)
+                review_payload = {**review_payload, "snapshot": redact_export_urls(snapshot)}
             summary = (
                 render_index.document_omission_summary()
                 if render_index is not None
                 else empty_summary
             )
             manifest["document_omissions"] = summary
-            write_archive_review(archive, transcript, manifest, review_payload)
+            write_archive_review(archive, export_transcript, manifest, review_payload)
             archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         for wid, hashes in shas.items():
             register_export_gc_roots(app, wid, hashes)

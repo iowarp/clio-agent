@@ -494,19 +494,35 @@ def _on_page_change(kind: str, record: Any) -> None:
         _close_viewers(record.id)  # their last state says closed; nothing more will come
 
 
-def _open_for_person(svc: Any, session_id: str, url: str) -> Any:
+def _open_for_person(
+    svc: Any,
+    session_id: str,
+    url: str,
+    *,
+    label: str = "",
+    presentation: str | None = None,
+) -> Any:
     """The conversation's page already on ``url``, or a new one the person navigates there
     (their navigation: its host is granted for the conversation)."""
-    presentation = page_presentation.choose(None, url)  # a file is content, a site is a site
+    chosen = page_presentation.choose(presentation, url)  # a file is content, a site is a site
+    target = url.split("#", 1)[0]
     for record in svc.session_pages(session_id):
-        if record.url().split("#", 1)[0] == url.split("#", 1)[0]:
+        same_current = record.url().split("#", 1)[0] == target
+        same_launch = bool(
+            record.launch_url
+            and record.launch_url.split("#", 1)[0] == target
+            and page_presentation.place(record.url()) == page_presentation.place(record.launch_url)
+        )
+        if same_current or same_launch:
+            if label and not record.label:
+                record.label = label
             if url.lower().startswith("file:"):  # opened again: show the file as it is now
                 record.last_person_input = time.monotonic()
-                if record.presentation != presentation:  # the file, opened for them again
-                    page_presentation.present(record, presentation, url)
+                if record.presentation != chosen:  # the file, opened for them again
+                    page_presentation.present(record, chosen, url)
                 svc.submit(record.page.reload())
             return record
-    record = svc.wait(svc.open(session_id, "", presentation=presentation, url=url))
+    record = svc.wait(svc.open(session_id, label, presentation=chosen, url=url))
     record.last_person_input = time.monotonic()
     svc.submit(record.page.goto(url))
     return record
@@ -541,6 +557,13 @@ def register_browser_routes(app: Any) -> None:
     async def browser_open_for_person(session_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Open a link the person clicked in the conversation, as their own navigation."""
         url = str(body.get("url") or "")
+        label = str(body.get("label") or "").strip()
+        raw_presentation = str(body.get("presentation") or "").strip() or None
+        if raw_presentation and raw_presentation not in page_presentation.PRESENTATIONS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"presentation is one of {', '.join(page_presentation.PRESENTATIONS)}",
+            )
         if not url and (body.get("path") or body.get("artifact_id")):
             from clio_agent.gact.browser.file_pages import url_for  # noqa: PLC0415
 
@@ -569,10 +592,20 @@ def register_browser_routes(app: Any) -> None:
                     status_code=422,
                     detail=f"{reason}: the file is outside what this conversation may read",
                 )
+        else:
+            from clio_agent.gact.browser.tools import _resolve_loopback_url  # noqa: PLC0415
+
+            resolved_url = await asyncio.to_thread(_resolve_loopback_url, app, session_id, url)
+            if resolved_url:
+                url = resolved_url
         svc = service()
         svc.app = app
         try:
-            record = await asyncio.to_thread(_open_for_person, svc, session_id, url)
+            record = await asyncio.to_thread(
+                lambda: _open_for_person(
+                    svc, session_id, url, label=label, presentation=raw_presentation
+                )
+            )
         except BrowserError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"page": svc.state(record)}

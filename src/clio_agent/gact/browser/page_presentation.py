@@ -72,17 +72,21 @@ def present(record: PageRecord, presentation: str, url: str | None) -> None:
     address is in ``browser`` presentation whatever was asked.
     """
     home = place(url or "")
+    record.launch_url = str(url or "")
     record.presentation = APP if presentation == APP and home else BROWSER
     record.presented_place = home if record.presentation == APP else ""
 
 
 def navigated(service: BrowserService, record: PageRecord, url: str) -> None:
     """The page's main frame is now on ``url``: a page that left its place shows its address."""
-    if record.presentation != APP or url == "about:blank":
+    if url == "about:blank":
         return  # about:blank is the new tab a page starts as, before its address loads
-    if url.startswith(_ERROR_PAGE):
-        url = record.main_url  # the address that failed to load is where the page is
-    if place(url) == record.presented_place:
+    effective = record.main_url if url.startswith(_ERROR_PAGE) else url
+    if record.launch_url and place(effective) != place(record.launch_url):
+        record.launch_url = ""
+    if record.presentation != APP:
+        return
+    if place(effective) == record.presented_place:
         return
     _switch(service, record, reason="navigated")
 

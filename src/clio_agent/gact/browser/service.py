@@ -136,6 +136,9 @@ class PageRecord:
     #: (:mod:`page_presentation`).
     presentation: str = "browser"
     presented_place: str = ""
+    #: Initial URL that opened or navigated to this place (retains SPA query tokens
+    #: stripped by ``history.replaceState`` while the page stays on the same place).
+    launch_url: str = ""
 
     def host(self) -> str:
         return (urlsplit(self.url()).hostname or "").lower()
@@ -799,15 +802,25 @@ class BrowserService:
     def state(self, record: PageRecord) -> dict[str, Any]:
         """The page as the UI and the live view see it (on Chromium's error page, the address
         it could not load)."""
+        from clio_agent.gact.browser.redact import redact_url  # noqa: PLC0415
+
         profile = self.profiles.get(record.profile)
-        shown = record.main_url if record.url().startswith("chrome-error:") else record.url()
+        raw_shown = record.main_url if record.url().startswith("chrome-error:") else record.url()
+        shown = redact_url(raw_shown)
+        launch = (
+            redact_url(record.launch_url)
+            if record.launch_url
+            and page_presentation.place(record.launch_url) == page_presentation.place(raw_shown)
+            else ""
+        )
         return {
             "id": record.id,
             "session_id": record.session_id,
             "label": record.label,
             "presentation": record.presentation,
             "url": shown,
-            "host": (urlsplit(shown).hostname or "").lower(),
+            "launch_url": launch,
+            "host": (urlsplit(raw_shown).hostname or "").lower(),
             "title": record.title,
             "favicon": record.favicon,
             "loading": record.loading,

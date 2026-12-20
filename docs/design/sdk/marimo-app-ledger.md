@@ -50,12 +50,16 @@ its `checks/` folder and the fixture's generator in `fixture/`.
 
 ## Where this stands
 
-Updated 19 December 2026 (Altair chart legend contrast & major-only log gridlines in
-`clio_marimo_theme.py`, duplicate right-panel tab fix in `tools.py` + `use-browser-page-tabs.ts`,
-clean single-turn `MQ13` rerun on frozen skill prose `e7cd8cf`, built-in file-reader provenance
-fix in `clio-agent`, clean live rerun of `MQ1`–`MQ6`, `MQ9`, `MQ10`, `MQ12`, plugin-neutral
-CLIO theme bridge, SHA-256 evidence audit, persistent live stack, and recaptured site + `guide`
-plugin docs with zero `"Development build"` notes).
+Updated 20 December 2026 (shared transcript/browser UI fixes on `sess_7df399d96c4a` without
+adding turns — settled tool-group folding + background `shell_bash` completion, `4px` vertical
+spacing after `"Plugins changed"`, clickable plugin links to `Settings > Extensions`, shared
+30 px `ReplyChip` for opened browser tabs alongside file chips, and unified localhost app-token
+policy keeping loopback URLs unredacted locally for one-click opening while scrubbing shared
+HTML/ZIP exports — on top of Altair chart legend contrast & major-only log gridlines in
+`clio_marimo_theme.py`, duplicate right-panel tab fix, clean single-turn `MQ13` rerun on frozen
+skill prose `e7cd8cf`, built-in file-reader provenance fix, clean live rerun of `MQ1`–`MQ6`,
+`MQ9`, `MQ10`, `MQ12`, plugin-neutral CLIO theme bridge, and recaptured site + `guide` plugin
+docs).
 
 - **Submodule & branch commits tested on `claude/pensive-carson-bs4jtd-marimo`.**
   - `external/clio-agent-marketplace`: `c254386` (`clio_marimo_theme.py` registers and enables
@@ -66,19 +70,24 @@ plugin docs with zero `"Development build"` notes).
     swatches, transparent chart background, and CLIO typography & category palette across dark
     and light modes, picked up by existing running notebooks on page reload; skill `.md` prose
     untouched from `e7cd8cf`).
-  - `external/gact-tui`: `29a977c1e` (`use-browser-page-tabs.ts` prunes closed `browser`
-    workbench tabs once `useBrowserPages` settles so closed or failed pages never leave duplicate
-    globe-fallback tabs; `d43deaa40` / `79c3a7bd8` `HostThemePublisher` + `browser_screenshot`
-    `width=` showcase).
-  - `clio-agent`: `browser_open` in `src/clio_agent/gact/browser/tools.py` closes newly opened
-    `PageRecord`s when initial `goto` raises `BrowserError` (except
-    `browser_certificate_untrusted` and `browser_host_denied`), plus `c5f635462`
-    (`src/clio_agent/gact/artifacts/external_inputs.py`, `provenance/normalization.py`, and
-    `provenance/tiers.py` built-in file-reader contracts; `113348767` `runtime/theme_tokens.py`,
-    `gact/routes/host_theme.py` `/v1/host/theme`, `BrowserService` live
-    `emulate_media(color_scheme=...)`, `CLIO_THEME_FILE` injection into tool envs, `run_python`
-    fenced loopback resolution; and `768670082` Windows home-state overlay, merged `--no-ff`
-    with `origin/claude/pensive-carson-bs4jtd` `c58e7ffff`).
+  - `external/gact-tui`: `8219f171c` (folds settled `ConversationActivityLane` tool groups even
+    when legacy calls carry stale `running` state; matches `4px` spacing after
+    `PluginChangeInjection`; links each plugin name in `"Plugins changed"` to `/settings/plugins`
+    and waits for marketplace metadata so built-in plugins expand and open their detail page;
+    extracts shared 30 px `ReplyChip` for artifact and opened browser-tab attachments with
+    recorded-presentation and loopback origin/path matching; preserves loopback `launch_url` for
+    one-click local opening; plus `29a977c1e` closed browser-tab pruning and `d43deaa40` /
+    `79c3a7bd8` `HostThemePublisher` + `browser_screenshot` `width=` showcase).
+  - `clio-agent`: unified localhost app-token policy across `gact/browser/redact.py`,
+    `page_presentation.py`, `service.py`, `tools.py`, `live.py`, `presentation.py`,
+    `tool_result_presentation.py`, and `session_export_archive.py` (loopback URLs `127.0.0.1` /
+    `localhost` / `[::1]` stay unredacted inside local transcripts, `PageRecord.launch_url`, and
+    the Browser UI so the person opens their own local app in one click, while shared HTML and
+    ZIP exports scrub loopback query secrets via `redact_export_urls(..., include_loopback=True)`),
+    plus `e4f17b580` (`shell_bash(background=True)` settles tool rows on launch and drops the
+    oversized `MQ13/export.html` from git), `c5f635462` (built-in file-reader provenance),
+    `113348767` (plugin-neutral `/v1/host/theme` + `CLIO_THEME_FILE`), and `768670082` (Windows
+    home-state overlay).
 - **Plugin-neutral CLIO theme bridge (`MQ1`, `MQ2`, `MQ5`, `MQ6`, `MQ13`).**
   - `gact-tui` publishes resolved CLIO CSS design tokens (`mode`, `bg`, `surface`, `text`,
     `accent`, `--font-sans`, `--font-serif`, `--font-mono`, radii, borders) via

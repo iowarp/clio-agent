@@ -15,10 +15,11 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from clio_agent.gact.browser.redact import redact_url
+from clio_agent.gact.browser import page_presentation
+from clio_agent.gact.browser.redact import is_loopback_url, redact_url
 from clio_agent.gact.browser.targets import describe
 
-__all__ = ["presenter_for", "starting_for"]
+__all__ = ["legacy_browser_presentation", "presenter_for", "starting_for"]
 
 Presenter = Callable[[Mapping[str, Any], Any, Any], dict[str, Any]]
 _VALUE_CHARS = 4000
@@ -135,9 +136,40 @@ def _notes(row: Mapping[str, Any]) -> list[dict[str, Any]]:
     return blocks
 
 
-def _page_link(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _effective_link_url(page: Mapping[str, Any], args: Mapping[str, Any]) -> str:
+    raw_current = str(page.get("url") or "")
+    raw_launch = str(page.get("launch_url") or "")
+    if raw_launch and page_presentation.place(raw_launch) == page_presentation.place(raw_current):
+        return redact_url(raw_launch)
+    raw_arg = str(args.get("url") or "")
+    if raw_current and raw_arg and is_loopback_url(raw_current) and is_loopback_url(raw_arg):
+        from urllib.parse import urlsplit, urlunsplit  # noqa: PLC0415
+
+        cur_parts = urlsplit(raw_current)
+        arg_parts = urlsplit(raw_arg)
+        if (
+            not cur_parts.query
+            and arg_parts.query
+            and ((cur_parts.path or "/") == (arg_parts.path or "/"))
+        ):
+            merged = urlunsplit(
+                (
+                    cur_parts.scheme,
+                    cur_parts.netloc,
+                    cur_parts.path,
+                    arg_parts.query,
+                    cur_parts.fragment or arg_parts.fragment,
+                )
+            )
+            return redact_url(merged)
+    return redact_url(raw_current)
+
+
+def _page_link(
+    row: Mapping[str, Any], args: Mapping[str, Any] | None = None
+) -> list[dict[str, Any]]:
     page = _mapping(row.get("page"))
-    url = redact_url(str(page.get("url") or ""))
+    url = _effective_link_url(page, _mapping(args))
     if not url.startswith(("http://", "https://")):
         return []
     label = str(page.get("title") or url)
@@ -155,7 +187,7 @@ def _body(
     page = _mapping(row.get("page"))
     page_id = str(page.get("id") or args.get("page") or "")
     if name == "browser_open":
-        links = _page_link(row)
+        links = _page_link(row, args)
         # A page drawn as content has no address row, so the row says how it opened.
         if row.get("presentation") == "app":
             app_blocks: list[dict[str, Any]] = [
@@ -196,7 +228,7 @@ def _body(
         ]
     if name == "browser_navigate":
         status = row.get("status")
-        links = _page_link(row)
+        links = _page_link(row, args)
         nav_blocks = links or [
             {
                 "id": "navigated",
@@ -324,3 +356,60 @@ def starting_for(name: str) -> Callable[[Mapping[str, Any]], dict[str, Any]]:
 
     starting.__name__ = f"starting_{name}"
     return starting
+
+
+def legacy_browser_presentation(
+    part: Mapping[str, Any], args: Mapping[str, Any] | None = None
+) -> dict[str, Any] | None:
+    """Re-project persisted browser tool rows with the current loopback URL rule."""
+    name = str(part.get("tool_name") or "")
+    if not name.startswith("browser_"):
+        return None
+    part_type = str(part.get("type") or "")
+    raw_input = part.get("input")
+    call_args: Mapping[str, Any] = (
+        raw_input
+        if part_type == "tool_call" and isinstance(raw_input, Mapping)
+        else (args if isinstance(args, Mapping) else {})
+    )
+    if part.get("is_error"):
+        existing = part.get("presentation")
+        raw_url = str(call_args.get("url") or "")
+        if not isinstance(existing, Mapping) or not is_loopback_url(raw_url):
+            return None
+        old_subject = redact_url(raw_url, include_loopback=True)
+        new_subject = redact_url(raw_url, include_loopback=False)
+        if old_subject == new_subject:
+            return None
+        updated_blocks = []
+        for block in existing.get("blocks") or []:
+            if isinstance(block, Mapping) and block.get("id") == "subject":
+                updated_blocks.append(
+                    {
+                        **block,
+                        "text": str(block.get("text") or "").replace(old_subject, new_subject),
+                        "label": str(block.get("label") or "").replace(old_subject, new_subject),
+                    }
+                )
+            else:
+                updated_blocks.append(block)
+        return {**existing, "blocks": updated_blocks}
+    if part_type == "tool_call":
+        return starting_for(name)(call_args)
+    if part_type == "tool_result":
+        metadata = _mapping(part.get("metadata"))
+        structured = part.get("structured_content") or metadata.get("result")
+        raw_result = part.get("content") if part.get("content") is not None else part.get("text")
+        if isinstance(raw_result, list):
+            raw_result = next(
+                (
+                    block.get("text")
+                    for block in raw_result
+                    if isinstance(block, Mapping) and isinstance(block.get("text"), str)
+                ),
+                None,
+            )
+        if raw_result is None and structured is None:
+            return None
+        return presenter_for(name)(call_args, raw_result, structured)
+    return None
