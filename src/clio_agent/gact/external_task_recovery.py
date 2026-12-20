@@ -15,11 +15,17 @@ from fastmcp import Client
 
 from clio_agent.arc.task_types import TaskProgress, TaskSnapshot
 from clio_agent.gact.native_work import now
+from clio_agent.gact.task_interruption_messages import (
+    external_cut_off_message,
+    is_legacy_jargon_notice,
+    read_submission_arguments,
+)
 from clio_agent.runtime import net_refusals
 from clio_agent.tools import task_scope
 
 _UNCHANGED = (
-    "Nothing was resubmitted or cancelled; the work may still be running on the server's side."
+    "CLIO did not run or cancel it again; it may still be running on that server. "
+    "Check the server before retrying."
 )
 
 
@@ -81,8 +87,8 @@ def recovery_client(app: Any, task: TaskSnapshot) -> Client:
 
 
 ACCEPTANCE_UNKNOWN = (
-    "Acceptance identity is unknown. Inspect effects before deliberately retrying; "
-    "nothing was resubmitted."
+    "This tool call stopped when CLIO restarted before the server replied. "
+    "CLIO did not run it again; check whether its changes already took effect before retrying."
 )
 
 
@@ -97,7 +103,12 @@ def plain_call_cut_off(history: Any, handle: str) -> None:
         current = history.task_snapshot(handle)
         if current is None or current.terminal_at is not None:
             return
-        kept = current.status == "task_state_uncertain" and current.progress.message
+        kept = (
+            current.status == "task_state_uncertain"
+            and bool(current.progress.message)
+            and not is_legacy_jargon_notice(current.progress.message)
+        )
+        args = read_submission_arguments(history, current)
         stamp = now()
         history.record_snapshot(
             current.model_copy(
@@ -109,7 +120,9 @@ def plain_call_cut_off(history: Any, handle: str) -> None:
                     "terminal_at": stamp,
                     "updated_at": stamp,
                     "progress": TaskProgress(
-                        message=current.progress.message if kept else ACCEPTANCE_UNKNOWN
+                        message=current.progress.message
+                        if kept
+                        else external_cut_off_message(current, args)
                     ),
                     "supported_actions": (),
                 }

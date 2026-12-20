@@ -50,18 +50,18 @@ its `checks/` folder and the fixture's generator in `fixture/`.
 
 ## Where this stands
 
-Updated 20 December 2026 (HiDPI shared-browser rendering across every page at the viewer's
-`devicePixelRatio` — `BrowserLiveView` reports `scale` immediately on connect and on resize/DPI
-changes, `BrowserService` launches at `device_scale_factor = 2.0`, and `gact/browser/live.py`
-applies CDP `Emulation.setDeviceMetricsOverride`, streams smooth motion JPEGs up to `2560px` at
-quality `85`, and upgrades settled frames to full device-pixel lossless PNGs via
-`Page.captureScreenshot` with compositor-echo suppression — proven live at 100% panel width on
-`Exoplanet Explorer` at `2678 × 1620` physical pixels for a `1339 × 810` CSS view (`dpr: 2`), on
-top of shared transcript/browser UI fixes on `sess_7df399d96c4a` without adding turns, Altair
-chart legend contrast & major-only log gridlines in `clio_marimo_theme.py`, duplicate right-panel
-tab fix, clean single-turn `MQ13` rerun on frozen skill prose `e7cd8cf`, built-in file-reader
-provenance fix, clean live rerun of `MQ1`–`MQ6`, `MQ9`, `MQ10`, `MQ12`, plugin-neutral CLIO theme
-bridge, and recaptured site + `guide` plugin docs).
+Updated 20 December 2026 (plain-language, actionable interrupted-task and restart notices across
+`gact/task_interruption_messages.py`, `conversation_restart_hold.py`, `native_task_recovery.py`,
+`native_tools.py`, `external_task_recovery.py`, `external_tasks.py`, `task_publication.py`,
+`conversation_recovery.py`, `conversation_assignments.py`, `agents/context_repair.py`,
+`view_call_ledger.py`, and `task_access.py`, plus `424bfcbda` in `external/gact-tui` opening
+desktop `browser` / `browser-opening` tabs at `appTabShare` (`0.50` = `720 px` of `1440 px`);
+on top of `7223954bb` / `7c468aebc` 2× HiDPI shared-browser rendering across every page at the
+viewer's `devicePixelRatio`, shared transcript/browser UI fixes on `sess_7df399d96c4a` without
+adding turns, Altair chart legend contrast & major-only log gridlines in `clio_marimo_theme.py`,
+duplicate right-panel tab fix, clean single-turn `MQ13` rerun on frozen skill prose `e7cd8cf`,
+built-in file-reader provenance fix, clean live rerun of `MQ1`–`MQ6`, `MQ9`, `MQ10`, `MQ12`,
+plugin-neutral CLIO theme bridge, and recaptured site + `guide` plugin docs).
 
 - **Submodule & branch commits tested on `claude/pensive-carson-bs4jtd-marimo`.**
   - `external/clio-agent-marketplace`: `c254386` (`clio_marimo_theme.py` registers and enables
@@ -72,25 +72,23 @@ bridge, and recaptured site + `guide` plugin docs).
     swatches, transparent chart background, and CLIO typography & category palette across dark
     and light modes, picked up by existing running notebooks on page reload; skill `.md` prose
     untouched from `e7cd8cf`).
-  - `external/gact-tui`: `7c468aebc` (`BrowserLiveView` reports `window.devicePixelRatio` as
-    `scale` in `{ type: "resize", width, height, scale }` immediately on mount and on container
-    resize or `matchMedia("(resolution: ...dppx)")` DPI changes, and `openBrowserLive` queues
-    early messages sent during `WebSocket.CONNECTING`; on top of `8219f171c` settled
-    `ConversationActivityLane` folding, `4px` spacing after `PluginChangeInjection`, clickable
-    plugin links in `"Plugins changed"`, shared 30 px `ReplyChip` for opened browser tabs, and
-    loopback `launch_url` preservation; plus `29a977c1e` closed browser-tab pruning and
+  - `external/gact-tui`: `424bfcbda` (`useWorkbenchAppTabs` publishes `wideShown` so desktop
+    `browser` and `browser-opening` tabs open at `appTabShare` (`0.50`) until sized by the
+    person, while keeping the phone app dock scoped strictly to `mcp-app`; on top of `7c468aebc`
+    `BrowserLiveView` `scale` reporting and `openBrowserLive` early-message queueing, `8219f171c`
+    settled `ConversationActivityLane` folding, `4px` spacing after `PluginChangeInjection`,
+    clickable plugin links in `"Plugins changed"`, shared 30 px `ReplyChip` for opened browser
+    tabs, and loopback `launch_url` preservation; plus `29a977c1e` closed browser-tab pruning and
     `d43deaa40` / `79c3a7bd8` `HostThemePublisher` + `browser_screenshot` `width=` showcase).
-  - `clio-agent`: general HiDPI shared-browser rendering across `gact/browser/live.py`,
-    `service.py`, and `settings.py` (`browser.device_scale_factor = 2.0`,
-    `browser.frame_width = 2560`, `browser.frame_quality = 85`, per-page CDP
-    `Emulation.setDeviceMetricsOverride` matching the viewer's `scale` bounded to `4096px`,
-    `window` `'resize'` notification when `scale` changes so `<canvas>` charts re-rasterize, and
-    lossless full-DPR `Page.captureScreenshot` settle upgrade `140ms` after `page.screencast`
-    motion stops with byte-exact compositor readback echo suppression), on top of `d29bb41c1`
-    unified localhost app-token policy, `e4f17b580` (`shell_bash(background=True)` settles tool
-    rows on launch and drops the oversized `MQ13/export.html` from git), `c5f635462` (built-in
-    file-reader provenance), `113348767` (plugin-neutral `/v1/host/theme` + `CLIO_THEME_FILE`),
-    and `768670082` (Windows home-state overlay).
+  - `clio-agent`: plain-language interrupted/uncertain task notices in
+    `gact/task_interruption_messages.py` naming what was running, that it stopped when CLIO
+    restarted or lost contact, and what the person can do next (with legacy-jargon upgrade in
+    `conversation_restart_hold.py` and `TaskAccess.view`), on top of `7223954bb` general HiDPI
+    shared-browser rendering across `gact/browser/live.py`, `service.py`, and `settings.py`,
+    `d29bb41c1` unified localhost app-token policy, `e4f17b580` (`shell_bash(background=True)`
+    settles tool rows on launch and drops the oversized `MQ13/export.html` from git),
+    `c5f635462` (built-in file-reader provenance), `113348767` (plugin-neutral `/v1/host/theme`
+    + `CLIO_THEME_FILE`), and `768670082` (Windows home-state overlay).
 - **Plugin-neutral CLIO theme bridge (`MQ1`, `MQ2`, `MQ5`, `MQ6`, `MQ13`).**
   - `gact-tui` publishes resolved CLIO CSS design tokens (`mode`, `bg`, `surface`, `text`,
     `accent`, `--font-sans`, `--font-serif`, `--font-mono`, radii, borders) via
