@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/live-sources/
 
 Keep an eye on a job, an instrument or a device, with a dashboard that updates by itself while it is open.
 
-> **Preview:** Streams and live dashboards (since v0.9.6.1). Availability depends on your build.
-
 Ask CLIO to watch something that keeps changing, and it can show you how it is doing
 in a chart or table that updates on its own. You do not have to send another message
 for the view to change.

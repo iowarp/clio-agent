@@ -16,8 +16,6 @@ at the same task, then lets you or the model choose one.
 You can return to this workflow after [your first analysis](docs/examples/ground-motion.md).
 It is an optional way to improve a result, not a step required to use CLIO.
 
-> **Preview:** The independent draft tabs and evaluation controls (in development builds). Availability depends on your build.
-
 ## Compare three introductions
 
 The finding is already known: the station snapshots total 54 bikes, Hill loses

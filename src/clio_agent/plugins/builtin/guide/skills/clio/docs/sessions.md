@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/sessions/
 
 Ask a question, set the scope, review decisions and keep work in one conversation.
 
-> **Preview:** Message marks, response comments and updated conversation-family views (in development builds). Availability depends on your build.
-
 A **session** is one saved conversation. Its **workspace** is the project folder
 available to the connected CLIO service. On a lab service, that folder is on the
 lab host, even when you use Desktop on your own computer.
@@ -157,12 +155,12 @@ For repeated work with a finishing condition, delays and explicit limits, see
 
 For alternative answers, see [Best of N and refinement](docs/best-of-n.md).
 For a report that connects several outputs in the side panel, see
-[Dashboards](docs/dashboards.md). Both guides identify development-build behavior.
+[Dashboards](docs/dashboards.md).
 
 While the agent is working, a **Steer** button appears next to the composer. Type a message and choose it, and the message joins the active turn at the next safe boundary instead of waiting for it to finish.
 
 During a run the send button is labeled **Stop**. Choose it to interrupt the
-current response. In the [task development preview](docs/tasks/index.md), accepted
+current response. In [Background work](docs/tasks/index.md), accepted
 background work continues and a later result can wake the agent again. Use
 **Cancel task** to stop that work, or **Pause** to hold a subagent's model while
 its accepted tasks continue. See [Subagent controls](docs/tasks/subagents.md).

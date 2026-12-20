@@ -1,64 +1,97 @@
 ---
 title: Features and versions
-description: Understand why a guide can look different from your installed app and how to check what is available.
+description: Check which version of CLIO you are running, see what each release includes, and understand how features depend on your connection.
 ---
 
-CLIO's documentation covers the current development version as well as the
-published app. **Development build** means the feature is implemented in the
-source being prepared for a release. It does not mean your installed app has
-already received it.
+These guides describe the current CLIO release. If a control or capability is
+missing from your installation, check which version you are running and compare
+it with the release summaries below.
 
-## If a screenshot does not match your app
+## Check your installed version
 
-1. Check the app's version in its About or update information.
-2. Open **Settings → Desktop → App updates** to inspect available updates.
-3. Look for the **Version note** in the guide; it names the CLIO version the
-   pictured controls need.
-   Where an image names a UI revision and capture date, those identify the
-   pictured interface. An **Earlier demo** label identifies an older example;
-   the website's version does not change the version shown in that image.
-4. If you use a lab service, ask its administrator which Agent version is running.
-   Updating Desktop alone does not update a remote lab service.
+1. Check the app's version in its **About** or update information.
+2. Open **Settings → Desktop → App updates** to inspect and install available
+   stable updates.
+3. If you connect Desktop or Web to a remote lab service, ask its administrator
+   which Agent version is running. Updating Desktop alone does not update a
+   remote CLIO service.
 
-The current stable release is
-[v0.9.7.6](https://github.com/iowarp/clio-agent/releases/tag/v0.9.7.6), and these
-guides describe it. The previous stable release was
-[v0.9.7.5](https://github.com/iowarp/clio-agent/releases/tag/v0.9.7.5).
-App updates offer stable releases only; to try a beta, install it from its release
-page. Use the [release list](https://github.com/iowarp/clio-agent/releases) for
-subsequent releases. Draft releases are not available through normal app updates.
+Browse the full [release list](https://github.com/iowarp/clio-agent/releases)
+for release notes, checksums and installers. App updates offer stable releases;
+to try a beta release, install it directly from its release page.
 
-## Guides with newer controls
+## What each release includes
 
-These guides describe controls that v0.9.5.1 does not have. They need v0.9.6.1
-or later.
+### CLIO 0.9.7 and 0.9.7.x
 
-| Guide | What v0.9.5.1 lacks |
-| --- | --- |
-| [Use the browser with CLIO](/docs/browser/) | The browser panel the agent uses, signing in to sites yourself and choosing which sites it may load. |
-| [Commands and @ mentions](/docs/commands/) | Bringing a subagent, workflow, flow or tool server into the conversation with **@**. |
-| [Comment on results](/docs/comments/) | Marking part of a document, figure or web page and saying what to change. Comments on answers are in v0.9.5.1. |
-| [Write a paper](/docs/papers/) | LaTeX papers built beside their source, comments on either and their versions. |
-| [Scripts and background work](/docs/scripts/) | Scripts that call the agent's tools, their approval, and scripts that keep running in the background. |
-| [Watch something live](/docs/live-sources/) | Dashboards that update by themselves from a job, an instrument or a device. |
-| [Explore charts and dashboards](/docs/dashboards/) | Live sources for dashboards. |
-| [Follow work in progress](/docs/following-work/) | The session plan in the **Plan** section of **Work**. |
-| [Choose what CLIO may do](/docs/permissions/) | Default permissions for each tool and the approval of scripts. |
-| [Updates during a conversation](/docs/injections/) | The **Reminders** tab in **Settings → Prompts and commands**. |
-| [National Data Platform](/docs/files/ndp/) | The **NDP** agent. In v0.9.5.1 the standard agent searches NDP itself. |
-| [Build with the SDK](/docs/sdk/) | Script bindings, plugin server settings, per-tool permissions and `host_call`. v0.9.5.1 includes the rest of the SDK. |
+- **Built-in web and scholarly literature search**: `web_search`, `web_fetch`,
+  `literature_search` and `literature_lookup` query hosted web sources and
+  scholarly databases (OpenAlex, Crossref, arXiv, Europe PMC, OSTI.gov,
+  DataCite, OpenCitations and Semantic Scholar) with no local search server.
+- **Deep research reports**: multi-researcher deep research with an independent
+  critic, full citations and verified reports.
+- **Connectors and live MCP apps**: packaged [connectors](/docs/connectors/)
+  and interactive [apps](/docs/apps/) that open in tabs, accept comments and
+  link to tables in dashboards, plus relay compute endpoints on
+  [the Compute page](/docs/compute/).
+- **Credential vault and cross-machine sign-ins**: OS keyring storage with an
+  encrypted-vault option and an **Unencrypted file** fallback when no keyring
+  is available, plus time-limited sign-in sharing and token renewal across
+  clusters and cloud hosts ([Sign-ins and other machines](/docs/credentials/)).
+- **Helper model, tour and localization**: fast helper-model selection in
+  **Settings → Models**, a first-launch guided tour, and English, Spanish,
+  Japanese and Greek interface translations.
+- **0.9.7.5 to 0.9.7.8 updates**: scheduled-run APIs (`/v1/schedules`),
+  background marketplace updates with version compatibility floors,
+  [Compute](/docs/compute/) and plugin pages available before choosing a model,
+  a single GitHub sign-in shared across Copilot, data sources and `gh`,
+  `run_python` (replacing `run_code`), and install-local staging on Windows so
+  non-`C:` installs do not stage inside the system temporary folder.
 
-You can still use ordinary conversations, attach supported files and review the
-outputs your installation provides. Follow the labels you actually see; a missing
-preview feature is not evidence that your data or model is configured incorrectly.
+### CLIO 0.9.6
 
-## A feature may depend on the connection
+- **Notebook interface for Desktop and Web**: side-by-side tabs for files,
+  sources, artifacts, activity, terminal and browser, plus a conversation rail
+  showing context usage, goals, questions, todos and running work.
+- **Signed and notarized macOS app and faster installs**: prebuilt agent
+  runtimes across Windows, macOS and Linux, and an Apple-notarized macOS
+  desktop app that needs no Xcode Command Line Tools.
+- **Scripts and live data streams**: Python [scripts](/docs/scripts/) that call
+  the agent's tools (including background scripts), and live
+  [streams](/docs/live-sources/) that update dashboards automatically.
+- **Long-conversation controls**: editable session plans in **Work**,
+  deferred tool loading, and context recall after compaction.
+- **Papers, comments, data and storage**: the LaTeX [paper workspace](/docs/papers/),
+  [comments](/docs/comments/) on documents, figures and web pages, the
+  [NDP](/docs/files/ndp/) agent, the HDF5 slice viewer, and Google Drive sign-in.
+- **Default port and store upgrade**: default port moved from `8100` to
+  `17800`; upgrading from `0.9.5.1` or earlier moves the old store aside
+  (workspace files are untouched).
 
-The selected model, connected CLIO service and installed tools determine which
-features can run. For example, a local model connection does not automatically
-provide model-attention records, and a specialist agent can need an
-institutional service or credentials. Read its requirements before selecting it.
+### CLIO 0.9.5
 
-For a supported source build, your administrator can use
-[Server and terminal setup](/docs/server-setup/#from-source).
-You do not need to build CLIO from source to follow the basic introduction.
+- **Plugins and the Agent SDK**: the plugin, agent-class, [flow](/docs/flows/)
+  and workflow model built on the shared task layer.
+- **Subagents and conversation forking**: delegation with read-only roles and
+  conversation or workflow-step forking.
+- **Science log**: linked questions, hypotheses, experiments, observations and
+  conclusions tied to recorded evidence.
+- **Unified OS installer**: one installer per operating system with CLIO-owned
+  Python and `uv` runtimes (`0.9.5.1` froze the legacy terminal UI).
+
+## How features depend on your connection
+
+What you can run depends on three things:
+
+- **Selected model**: local and hosted models differ in tool calling, context
+  length and vision support.
+- **Connected CLIO service**: a remote or lab server determines the backend
+  version, available compute endpoints and sandbox policy.
+- **Installed plugins and connectors**: specialist capabilities such as
+  [National Data Platform](/docs/files/ndp/), [KiCad](/docs/kicad/),
+  [IBM Quantum](/docs/ibm-quantum/) or [Ocean and weather](/docs/ocean-and-weather/)
+  require their plugin or connector and any institutional account or credentials
+  they use.
+
+For a source installation, see [Server and terminal setup](/docs/server-setup/#from-source).
+

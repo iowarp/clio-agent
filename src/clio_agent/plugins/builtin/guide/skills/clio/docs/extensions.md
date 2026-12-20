@@ -8,14 +8,10 @@ source: https://clio.iowarp.ai/docs/extensions/
 
 Discover extensions, connect an MCP, inspect skill files, and combine them into a plugin you can reuse.
 
-> **Note: Development preview**
->
-> These controls are being qualified for the next release in [CLIO #1854](https://github.com/iowarp/clio-agent/pull/1854) and [GACT #681](https://github.com/iowarp/gact-tui/pull/681). The captures below show that development build.
-
 Open **Settings → Extensions**, or choose **Browse extensions** from the conversation's plugin menu.
 Choose **Marketplaces**, **MCP connections**, **Skills**, or **Plugins**. Each has its own Add actions. Marketplaces manages source trust and updates; the other views provide **Yours**, **Discover**, and search. MCP discovery searches the [MCP Registry](https://registry.modelcontextprotocol.io).
 
-In the development build, **Connectors** are listed first, and **Add by URL or command** replaces **Add MCP**. See [Connectors](docs/connectors.md).
+**Connectors** are listed first, and **Add by URL or command** adds custom servers. See [Connectors](docs/connectors.md).
 
 Browsing the directory starts no servers. A saved connection, a trusted source, and a plugin enabled in a conversation are separate choices.
 

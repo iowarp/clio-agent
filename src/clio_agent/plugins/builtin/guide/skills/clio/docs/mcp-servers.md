@@ -27,11 +27,9 @@ Whether a tool needs your approval depends on the [permissions](docs/permissions
 
 ## Add a server from the interface
 
-> **Note: Next-release interface**
->
-> The [Extensions preview](docs/extensions.md) shows the new shared library, custom MCP setup,
-> browser sign-in and skill/plugin composition, with captures from the development build.
-> The steps below describe the released interface.
+See [Extensions](docs/extensions.md) for the shared library, custom MCP setup,
+browser sign-in and skill/plugin composition, or [Connectors](docs/connectors.md) for
+packaged services.
 
 1. Open Settings and choose **MCP tools**.
 

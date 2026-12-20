@@ -8,6 +8,7 @@ Rules for every page on the public site: the overview, the docs, and the tutoria
 - Use concrete verbs and familiar nouns. One short paragraph per idea. Put details in commands, examples, and links.
 - Do not use superlatives, sales language, or invented outcomes. Avoid "revolutionary", "seamless(ly)", "cutting-edge", "world-class", "unlock", and "powerful".
 - Do not narrate development ("we recently", "now supports", "coming soon"). Describe how things work today.
+- The website publishes with releases. Never add "Development build", "Development preview", "Next-release", or "in the development build" asides or prose disclaimers on docs pages. Write in the present tense as released, and document per-release history only on `/docs/versions/`.
 - Do not use internal vocabulary. Say "the CLIO backend", not "gact server", "ARC keystone", "DSPy", "turn.py", or issue numbers. Say "workspace interface", not "GACT".
 - Use American English and sentence-case headings.
 - Do not use middots or similar characters as field separators. Use layout: lists, tables, or separate lines.

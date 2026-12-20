@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/long-running-work/
 
 Give CLIO a finishing condition, monitor a running job or schedule a future check, then inspect and stop that work.
 
-> **Preview:** The continued-work controls pictured here (in development builds). Availability depends on your build.
-
 Some work needs more than one response: preparing a comparison, waiting for a
 simulation, or checking for new results later. Tell CLIO what should happen,
 what counts as finished and when it should come back to you.

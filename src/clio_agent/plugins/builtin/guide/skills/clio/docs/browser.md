@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/browser/
 
 Watch and use the web pages CLIO opens, sign in to sites yourself, choose which sites it may load, and pick the browser it runs.
 
-> **Preview:** The browser panel and the settings on this page (since v0.9.6.1). Availability depends on your build.
-
 CLIO has a browser of its own. When the agent opens a web page, the page appears as a
 tab in the side panel. You see what the agent does there, and you can use the page
 yourself: click, type, scroll, or enter an address. The agent and you share the same

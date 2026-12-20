@@ -8,11 +8,6 @@ source: https://clio.iowarp.ai/docs/desktop-control/
 
 Let CLIO's agent open programs, read their windows, click and type on the computer CLIO runs on, and what it asks of you.
 
-> **Note: Development build**
->
-> Desktop control is in the development build. v0.9.6.6 does not have it. See
-> [Features and versions](docs/versions.md).
-
 CLIO's agent can operate desktop applications on the computer CLIO runs on: open a
 program, read what its windows show, click, type, and check the result. Use it for a step
 that no [connector](docs/connectors.md), file or command reaches, such as a menu with no

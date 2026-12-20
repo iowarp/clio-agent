@@ -10,10 +10,6 @@ Write a procedure in Python that calls tools, subagents and agents, in parallel 
 
 A flow is a procedure written in Python. It calls tools, subagents, other agents and other flows through `ctx`, and every call is a CLIO task. That gives every step of your procedure a handle you can follow, Stop and cancel that work, and recovery after a restart, without any code of your own.
 
-> **Caution: Development build**
->
-> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
-
 ## When to write a flow
 
 Choose the lightest form that expresses the work:

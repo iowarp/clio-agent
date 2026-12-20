@@ -5,7 +5,6 @@ description: Keep working while tools and subagents run, follow their progress, 
 
 import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import TasksGuideNav from '../../../../components/TasksGuideNav.astro';
-import TasksPreview from '../../../../components/TasksPreview.astro';
 import GuideScreenshot from '../../../../components/GuideScreenshot.astro';
 
 <TasksGuideNav active="overview" />
@@ -13,8 +12,6 @@ import GuideScreenshot from '../../../../components/GuideScreenshot.astro';
 Ask CLIO to start a long operation and continue with something else. When the
 operation accepts background execution, the agent receives a **task handle**
 immediately. That handle identifies the work while it runs and after it finishes.
-
-<TasksPreview />
 
 [Watch two agents work together](/docs/tasks/recorded-conversations/) in complete
 portable conversations: inspect a peer's work, exchange reviews, run a background

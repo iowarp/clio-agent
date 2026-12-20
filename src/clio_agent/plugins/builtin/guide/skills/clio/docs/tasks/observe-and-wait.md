@@ -13,8 +13,6 @@ when the next action depends on a result. Both accept the same task handles,
 including downloads, indexing, shell commands, MCP tasks, subagents and finite
 session runs.
 
-> **Development preview:** these guides describe the task updates under review. Availability depends on your build.
-
 ## Ask for the progress you need
 
 ```text

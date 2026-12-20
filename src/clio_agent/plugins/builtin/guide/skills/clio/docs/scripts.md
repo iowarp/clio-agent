@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/scripts/
 
 How the agent writes Python scripts that call its tools, how you approve them, and how a script keeps running in the background.
 
-> **Preview:** Scripts, background scripts and the controls on this page (since v0.9.6.1). Availability depends on your build.
-
 Some work needs many tool calls whose results the agent only filters, counts or joins:
 paging through a long listing, reading every file in a folder, querying several
 services. Instead of making those calls one at a time, the agent can write one short

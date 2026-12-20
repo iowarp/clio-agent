@@ -13,8 +13,6 @@ analysis. Shared task handles let authorized peers observe progress, wait for th
 required outcome, exchange feedback and continue without a human copying messages
 between them.
 
-> **Development preview:** these guides describe the task updates under review. Availability depends on your build.
-
 [Open the recorded workshop conversations](docs/tasks/recorded-conversations.md)
 to follow two independent agents discovering, inspecting and messaging each other
 from short user requests.
