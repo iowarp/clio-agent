@@ -87,7 +87,7 @@ and a merge step reads the folders of the steps it waited on.
 
 Isolation needs the operating system's write fence. Where the fence is not active,
 an isolated run is refused at start with that reason rather than run unconfined;
-[Permissions](docs/permissions.md) explains the fence.
+[Permissions](https://clio.iowarp.ai/docs/permissions/) explains the fence.
 
 ## Follow a run
 
@@ -131,6 +131,10 @@ A workflow asks about each step's untrusted flow before any step starts. A new v
 
 Under **Bypass checks**, a flow that CLIO wrote itself, with its files unchanged, runs without asking, and the run is recorded. A flow from anyone else asks in every approval mode.
 
+## Best-of-N and iterative refinement
+
+When a single answer is not enough — for example checking a derivation, tuning a numerical script, or comparing competing interpretations — ask CLIO to sample several candidate answers and score them (**Best of N**) or iteratively critique and improve one answer (**Refine**). Both strategies record every candidate attempt and the selection criteria in the session history so you can inspect rejected drafts alongside the winner.
+
 ## Have CLIO write a flow
 
 CLIO can write a flow for a pattern you describe, such as two takes on a question with a moderator. It writes a plugin into its own folder, checks it, and installs it untrusted. The first run asks you, as above. The plugin appears in Settings under **Plugins & marketplaces**, where you can review, update, or remove it.
@@ -141,6 +145,6 @@ To write a flow or a workflow yourself, see [Write a flow](docs/sdk/flows.md) an
 >
 > A flow runs with the agent's limits for background work: how many subagents may run at once and how deeply they may nest. Those limits are in Settings under **Execution & history**, in **Subagents**.
 
-- [Agents and plugins](docs/agents-and-plugins.md): Which plugins an agent carries, and how to add or remove them.
-- [Background work](docs/tasks/index.md): Follow, wait for, and cancel the work a conversation starts.
-- [Answer a question](docs/questions.md): How questions from the agent and its flows reach you.
+- [Plugins and connectors](docs/plugins-and-connectors.md): Which plugins an agent carries, and how to add or remove them.
+- [Automations and long runs](docs/automations-and-long-runs.md): Follow, schedule, and cancel background work.
+- [Commands and questions](docs/commands.md): Slash commands and how questions from agents reach you.

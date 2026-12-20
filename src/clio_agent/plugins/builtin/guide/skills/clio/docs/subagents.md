@@ -36,11 +36,17 @@ A read-only role cannot start subagents or workflows, and it does not ask you qu
 
 ## What a child starts with
 
-A child starts with only the task the agent writes for it. It does not see the parent conversation: not your messages, and not the agent's earlier work. The delegating agent is therefore asked to write a self-contained task, with the goal, the inputs and where they are, the constraints, and the report it wants back. [Inspect the assignment](docs/tasks/subagents.md#inspect-the-assignment) to read exactly what a child received.
+A child starts with only the task the agent writes for it. It does not see the parent conversation: not your messages, and not the agent's earlier work. The delegating agent writes a self-contained task with the goal, inputs, constraints, and the report it wants back. Open any **Subagent** link in the conversation to inspect the exact assignment, tool calls, and output.
 
 A child is told that no person reads its conversation, to stay inside its assignment, and to end with a report the delegating agent can act on: what it found or did, the evidence, and what remains open. It does not receive the guidance for presenting results to you.
 
 A child that is not read-only can still ask you a question. The question appears in the conversation that started the work, named after the child, and your answer goes back to the child.
+
+## Inspect, pause, or cancel subagents
+
+- **Inspect the assignment:** Open any subagent link in the transcript (or in **Activity**) to view the exact prompt, model, tool calls, and returned summary.
+- **Pause or cancel:** Stopping the parent's current turn does not automatically kill accepted background subagents. Use **Pause** to hold a subagent's model calls while its accepted tools finish, or **Cancel task** to stop the subagent cleanly.
+- **Concurrency and fork limits:** Under **Settings → Execution and history → Subagents**, set **Max concurrent subagents** and **Forks per task** (`0` means unlimited).
 
 ## Forks
 
@@ -50,12 +56,9 @@ decides when to fork. A fork runs on the same model as its source.
 
 | Where | What the fork is | Read more |
 |---|---|---|
-| A conversation | A new conversation with a copy of the history, listed under its source in the left panel as **Forked by the agent**. The note is its first message. | [Forks the agent makes](docs/branch-and-rewind.md#forks-the-agent-makes) |
-| A subagent | A copy of the child beside it under the same parent, named after it with `~1` added. The parent's wait covers both. | [Subagent controls](docs/tasks/subagents.md) |
+| A conversation | A new conversation with a copy of the history, listed under its source in the left panel as **Forked by the agent**. The note is its first message. | [Branch, rewind, and fork](docs/sessions.md#branch-rewind-and-fork) |
+| A subagent | A copy of the child beside it under the same parent, named after it with `~1` added. The parent's wait covers both. | Above |
 | A workflow step | A copy of the step drawn beside it, `b~1` for step `b`. The steps that waited on the step read both answers. Workflow approval and growth limits apply. | [Fork a step](docs/flows.md#fork-a-step) |
-
-**Forks per task** under Settings → **Execution & history** → **Subagents** limits how
-many forks one task, or one conversation, may have. Zero means unlimited.
 
 ## See them work
 
@@ -66,5 +69,5 @@ the agent chose to delegate:
 - [A skill review](https://clio.iowarp.ai/conversations/delegation/skill-review/): six `review` children checked every plugin's skills, and the agent merged their verdicts.
 
 [A branched study](docs/examples/branched-study.md) shows copies of the agent playing a
-study's games in parallel. [Real conversations](docs/tasks/recorded-conversations.md#delegation-and-forks)
+study's games in parallel.
 walks through the recordings, including an agent fork.

@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/search/
 
 Find matching conversation passages and files, or ask the read-only CLIO Search assistant.
 
-> **Preview:** Matching-passage navigation and the CLIO Search assistant (in development builds). Availability depends on your build.
-
 Open **Search** in the sidebar or press **Ctrl+K** (**⌘K** on macOS).
 Type a name or paste a sentence from a conversation. Matching text is
 highlighted, and session matches appear before files.

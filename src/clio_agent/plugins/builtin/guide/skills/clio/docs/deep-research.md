@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/deep-research/
 
 Ask a question in Deep research mode to get a sourced report whose claims an independent critic checked against the pages they quote.
 
-> **Preview:** Deep research with web and literature search (since v0.9.7). Availability depends on your build.
-
 Deep research answers a question that needs many sources: the state of a field, a
 comparison of methods, a literature review. CLIO plans the investigation, sends
 several researchers out at once, has an independent critic check what they found,
@@ -38,11 +36,11 @@ an hour, and makes hundreds of searches and page reads. Use an ordinary conversa
    ```
 
 4. Approve the search sources when CLIO asks. See
-   [Approve the first search](docs/web-search.md#approve-the-first-search).
+   [Approve the first search](docs/literature-and-web-search.md#approvals-and-settings).
 
 In Deep research mode, tools that write are refused, so the run searches and
 reads while CLIO saves its report. See
-[Choose what CLIO may do](docs/permissions.md).
+[Choose what CLIO may do](https://clio.iowarp.ai/docs/permissions/).
 
 ## How a run works
 
@@ -136,7 +134,7 @@ conversation, then ask again.
 
 ## Related
 
-- [Find papers and review the literature](docs/literature.md)
-- [Search the web](docs/web-search.md)
-- [Check answers and sources](docs/evidence.md)
+- [Find papers and review the literature](https://clio.iowarp.ai/docs/literature/)
+- [Search the web](https://clio.iowarp.ai/docs/web-search/)
+- [Check answers and sources](https://clio.iowarp.ai/docs/evidence/)
 - [Flows and workflows](docs/flows.md)

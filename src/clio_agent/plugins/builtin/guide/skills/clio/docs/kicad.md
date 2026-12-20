@@ -95,6 +95,6 @@ never in the chat. Choose **Not now** and the agent carries on with what it has;
 not ask again in that conversation. You can add or change the keys any time on the
 KiCad card in **Extensions**.
 
-- [Connectors](docs/connectors.md): Turn connectors on and give them what they need.
-- [Apps](docs/apps.md): Cards, tabs, dashboards and comments on a live view.
+- [Connectors](https://clio.iowarp.ai/docs/connectors/): Turn connectors on and give them what they need.
+- [Apps](https://clio.iowarp.ai/docs/apps/): Cards, tabs, dashboards and comments on a live view.
 - [Science log](docs/science-log.md): How the agent records placement passes as a study.

@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/workspace-panels/
 
 Find your files, open a result beside the conversation and keep track of work that needs you.
 
-> **Preview:** The compact Data/Work layouts pictured here (in development builds). Availability depends on your build.
-
 The conversation explains the work. The right-hand area lets you inspect its
 files, ongoing operations, context, and results without leaving the conversation.
 Start with the compact **Data** and **Work** summaries, then open full details
@@ -53,7 +51,7 @@ proof that no work occurred; some connected services provide less detail.
 *Choose Evidence to find registered outputs. Its navigation also opens Timeline, Gantt and Context. Expand Artifacts, search or filter the list, then select the file you want to inspect.*
 
 Open a file or artifact to read it in its own tab. Where available, **Lineage**
-shows declared input and output relationships. See [Check answers and sources](docs/evidence.md)
+shows declared input and output relationships. See [Check answers and sources](https://clio.iowarp.ai/docs/evidence/)
 for the difference between a recorded relationship and a verified conclusion.
 
 ![Gantt view showing the recorded timing of a conversation family](plugin-asset://guide/captures/docs-conversation-family-gantt.webp)
@@ -80,7 +78,7 @@ terminals can open as separate tabs when you select the corresponding item.
 The available tabs depend on the workspace and the connected service.
 
 Selecting a file opens a preview; it does not by itself attach that file to a
-new message. Use [attachments or references](docs/files/index.md) to give CLIO file
+new message. Use [attachments or references](https://clio.iowarp.ai/docs/files/) to give CLIO file
 context. Reading a tool result or switching detail views does not start a new
 agent operation.
 
@@ -88,5 +86,5 @@ agent operation.
 *Selecting morning-findings.md opens its preview in a new tab. Preview reads the document; Versions and Lineage inspect its history and declared relationships. The Work and Observability tabs remain available.*
 
 - [Follow work in progress](docs/following-work.md): Distinguish execution, checklist status, and returned evidence.
-- [Answering questions](docs/questions.md): Find and answer the questions still open in this conversation.
+- [Answering questions](docs/commands.md#answering-questions-from-the-agent): Find and answer the questions still open in this conversation.
 - [Open and edit documents](docs/working-with-files.md): Preview, edit, and reference documents in the workspace.

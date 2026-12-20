@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/examples/deep-research/
 
 Run one deep research question from start to finish, watch the researchers and their checks, and read the report knowing what each part was checked against.
 
-> **Preview:** Deep research with web and literature search (since v0.9.7). Availability depends on your build.
-
 This example follows one deep research run from the question to the report. The
 question is a real one from scientific data work: which lossy compressors can you
 use on HDF5 data today, and what do papers report about their error bounds and
@@ -173,5 +171,5 @@ To change how deep the run goes, see
 ## Related
 
 - [Run deep research](docs/deep-research.md)
-- [Find papers and review the literature](docs/literature.md)
-- [Check answers and sources](docs/evidence.md)
+- [Find papers and review the literature](https://clio.iowarp.ai/docs/literature/)
+- [Check answers and sources](https://clio.iowarp.ai/docs/evidence/)

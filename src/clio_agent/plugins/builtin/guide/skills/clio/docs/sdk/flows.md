@@ -12,7 +12,7 @@ A flow is a procedure written in Python. It calls tools, subagents, other agents
 
 > **Caution: Development build**
 >
-> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
+> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](https://clio.iowarp.ai/docs/versions/) for what v0.9.5.1 lacks.
 
 ## When to write a flow
 

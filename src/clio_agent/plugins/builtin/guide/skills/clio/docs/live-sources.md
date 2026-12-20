@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/live-sources/
 
 Keep an eye on a job, an instrument or a device, with a dashboard that updates by itself while it is open.
 
-> **Preview:** Streams and live dashboards (since v0.9.6.1). Availability depends on your build.
-
 Ask CLIO to watch something that keeps changing, and it can show you how it is doing
 in a chart or table that updates on its own. You do not have to send another message
 for the view to change.
@@ -27,7 +25,7 @@ What the agent typically does:
 
 1. Reads the status once to see which values answer "how is it doing", such as the
    state, progress and nozzle temperature.
-2. Starts a [background script](docs/scripts.md#background-scripts) that reads the
+2. Starts a [background script](docs/automations-and-long-runs.md#scripts-and-background-commands) that reads the
    status every few seconds and writes each reading to a **stream** named for it, for
    example `printer`.
 3. Builds a dashboard bound to that stream: a table of the latest reading and a chart
@@ -90,7 +88,7 @@ itself is what you want to keep.
 
 ## Export a live view
 
-When you [export a conversation](docs/exports.md), a view bound to a stream keeps the
+When you [export a conversation](docs/sessions.md#export-the-conversation), a view bound to a stream keeps the
 entries and state it had at that moment. Opened offline:
 
 - a closed stream reads "Closed at" with the time, showing its last entries;
@@ -103,5 +101,5 @@ the export under **Saved results**, each at its newest version with the data it 
 A dashboard's own **HTML dashboard** download, from the viewer's download menu, is a
 separate export; see [Explore charts and dashboards](docs/dashboards.md#a-report-your-colleague-can-explore).
 
-- [Scripts and background work](docs/scripts.md): How background scripts run, ask, message you and stop.
+- [Scripts and background work](https://clio.iowarp.ai/docs/scripts/): How background scripts run, ask, message you and stop.
 - [Explore charts and dashboards](docs/dashboards.md): Build, revise and export a dashboard.

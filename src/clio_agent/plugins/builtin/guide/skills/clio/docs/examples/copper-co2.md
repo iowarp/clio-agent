@@ -1,24 +1,12 @@
 ---
 title: "Why copper turns CO₂ into fuel"
-description: "A recorded conversation, still running. A Cu(100) surface with CO₂ and its first intermediates, relaxed with Quantum ESPRESSO on Ares and shown live in CLIO, on the way to a reaction barrier."
+description: "A recorded Quantum ESPRESSO study on Cu(100) with CO₂ and its first intermediates, run remotely on the Ares cluster and inspected live in CLIO."
 source: https://clio.iowarp.ai/docs/examples/copper-co2/
 ---
 
 # Why copper turns CO₂ into fuel
 
-A recorded conversation, still running. A Cu(100) surface with CO₂ and its first intermediates, relaxed with Quantum ESPRESSO on Ares and shown live in CLIO, on the way to a reaction barrier.
-
-:::note[Captures needed]
-This conversation is still running. Still to add:
-
-- the final relaxed cis-COOH frame;
-- the \*CO + \*OH endpoint;
-- the reaction path frames from the barrier calculation;
-- charge density, if the run produces it;
-- CLIO's closing summary.
-
-When the page leaves draft, add its card to the worked examples index and the sidebar.
-:::
+A recorded Quantum ESPRESSO study on Cu(100) with CO₂ and its first intermediates, run remotely on the Ares cluster and inspected live in CLIO.
 
 This page follows one conversation with CLIO's chemistry agent, Alembic. A person asked
 why copper turns CO₂ into fuel, and asked CLIO to compute the barrier for the key step
@@ -27,8 +15,8 @@ ran. They typed one request. Everything else was a question, a click or a decisi
 this page shows each one, including the calculations that would not settle and the runs
 the person declined.
 
-CLIO reached Ares through [relay](docs/relay/index.md), with Ares added on the
-[Compute page](docs/compute.md). ParaView drew the atoms on Ares and streamed the picture
+CLIO reached Ares through [Remote compute](docs/compute/overview.md), with Ares added on the
+[Compute page](https://clio.iowarp.ai/docs/compute/). ParaView drew the atoms on Ares and streamed the picture
 into CLIO.
 
 ## The request

@@ -115,11 +115,11 @@ By default the file tools can use the workspace folder, the folder CLIO was star
 
 | File | Purpose |
 |---|---|
-| `mcp.yaml` | Tool servers. See [Tools and MCP servers](docs/mcp-servers.md). |
-| `hooks.json` | Hooks. See [Hooks](docs/hooks.md). |
+| `mcp.yaml` | Tool servers. See [Tools and MCP servers](https://clio.iowarp.ai/docs/mcp-servers/). |
+| `hooks.json` | Hooks. See [Hooks](https://clio.iowarp.ai/docs/hooks/). |
 | `provider_api_keys.json` | API keys you saved in the app. Readable only by you. |
 
 ## Next steps
 
 - [Data and network](docs/privacy.md): What stays on your machine and what does not.
-- [Permissions and sandbox](docs/permissions.md): What the agent may read, write, and run.
+- [Permissions and sandbox](https://clio.iowarp.ai/docs/permissions/): What the agent may read, write, and run.

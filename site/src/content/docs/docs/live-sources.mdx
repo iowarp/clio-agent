@@ -3,10 +3,8 @@ title: "Watch something live"
 description: Keep an eye on a job, an instrument or a device, with a dashboard that updates by itself while it is open.
 ---
 
-import PreviewGuide from '../../../components/docs/PreviewGuide.astro';
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-<PreviewGuide features="Streams and live dashboards" since="v0.9.6.1" />
 
 Ask CLIO to watch something that keeps changing, and it can show you how it is doing
 in a chart or table that updates on its own. You do not have to send another message
@@ -25,7 +23,7 @@ What the agent typically does:
 
 1. Reads the status once to see which values answer "how is it doing", such as the
    state, progress and nozzle temperature.
-2. Starts a [background script](/docs/scripts/#background-scripts) that reads the
+2. Starts a [background script](/docs/automations-and-long-runs/#scripts-and-background-commands) that reads the
    status every few seconds and writes each reading to a **stream** named for it, for
    example `printer`.
 3. Builds a dashboard bound to that stream: a table of the latest reading and a chart
@@ -88,7 +86,7 @@ itself is what you want to keep.
 
 ## Export a live view
 
-When you [export a conversation](/docs/exports/), a view bound to a stream keeps the
+When you [export a conversation](/docs/sessions/#export-the-conversation), a view bound to a stream keeps the
 entries and state it had at that moment. Opened offline:
 
 - a closed stream reads "Closed at" with the time, showing its last entries;

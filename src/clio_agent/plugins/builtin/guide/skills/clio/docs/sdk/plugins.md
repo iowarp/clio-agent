@@ -12,7 +12,7 @@ A plugin is a folder in the [Agent Plugins 1.0.0](https://agent-plugins.org/spec
 
 > **Caution: Development build**
 >
-> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
+> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](https://clio.iowarp.ai/docs/versions/) for what v0.9.5.1 lacks.
 
 ```text
 pdf/
@@ -60,11 +60,11 @@ The manifest accepts only the format's ten fields: `$schema`, `name`, `version`,
 | `members` | A pack's members. Required for a pack. |
 | `model` | Model requirements: `tool_calling`, `vision`, `context_tokens`, `output_tokens`. |
 | `prefers` | Model preferences: `model`, `provider`, `effort`. They guide the choice and never block. |
-| `connections` | Saved MCP connections the plugin uses, mapping a tool namespace to a connection name on the CLIO host: `{"home": "home-assistant"}`. See [Extensions preview](docs/extensions.md). |
-| `follows` | A [connector](docs/connectors.md) id. While that connector is enabled, the plugin is offered under **Connectors** in a conversation's plugin picker and in the agent editor, and the person adds it where it is needed; enabling the connector adds it nowhere. A conversation that has it drops it, with the reason `connector_off`, while the connector is off. It must also bind the connector in `connections`: `{"paraview": "paraview"}`. See [Connectors and apps](docs/sdk/connectors.md#a-plugin-that-follows-a-connector). |
+| `connections` | Saved MCP connections the plugin uses, mapping a tool namespace to a connection name on the CLIO host: `{"home": "home-assistant"}`. See [Extensions preview](https://clio.iowarp.ai/docs/extensions/). |
+| `follows` | A [connector](https://clio.iowarp.ai/docs/connectors/) id. While that connector is enabled, the plugin is offered under **Connectors** in a conversation's plugin picker and in the agent editor, and the person adds it where it is needed; enabling the connector adds it nowhere. A conversation that has it drops it, with the reason `connector_off`, while the connector is off. It must also bind the connector in `connections`: `{"paraview": "paraview"}`. See [Connectors and apps](docs/sdk/connectors.md#a-plugin-that-follows-a-connector). |
 | `catalogs` | Ids of built-in interactive catalogs the plugin brings. |
 | `workflow_state` | The typed `workflow_state` vocabulary the plugin's agents and subagents return. At most one resolved plugin may declare one. |
-| `defer` | `true` or `false`: the default for every tool and server of the plugin that does not say otherwise. `true` lists them by name only until the agent loads them with `search_tools`. See [Tools loaded when needed](docs/scripts.md#tools-loaded-when-needed). |
+| `defer` | `true` or `false`: the default for every tool and server of the plugin that does not say otherwise. `true` lists them by name only until the agent loads them with `search_tools`. See [Tools loaded when needed](docs/automations-and-long-runs.md#scripts-and-background-commands). |
 | `servers` | Settings for the plugin's MCP servers, by server name. See [Server settings](#server-settings). |
 | `kernel_bindings` | Python bound into `run_code` scripts under a name. See [Script bindings](#script-bindings). |
 
@@ -129,7 +129,7 @@ def list_spectra(folder: str) -> list[str]:
     """List the spectrum files in a folder."""
 ```
 
-An unknown value fails the load. A deployment's `tools.callers` and `tools.permissions` settings override the plugin's, and a person can change each tool in the plugin's **Tools** tab; see [Choose what CLIO may do](docs/permissions.md#tool-settings-for-a-plugin).
+An unknown value fails the load. A deployment's `tools.callers` and `tools.permissions` settings override the plugin's, and a person can change each tool in the plugin's **Tools** tab; see [Choose what CLIO may do](docs/security-and-sandbox.md).
 
 Claiming a name CLIO does not have is an error (`native_tool_unknown`). Tool names are shared by every plugin in a conversation: two plugins that bring the same name cannot be used together (`tool_collision`). To use a built-in tool in your plugin, require the plugin that already brings it (`"requires": ["shell"]`) instead of claiming it again. [What's available](docs/sdk/available.md) lists which plugin brings each tool.
 
@@ -262,7 +262,7 @@ The function receives a `HookEvent` with `event`, `session_id`, `turn_id`, `cwd`
 
 Raising `PermissionError` denies with its message. Any other exception is reported as a hook failure, which refuses the action only with `fail_closed`. A hook has 30 seconds.
 
-A conversation's hooks run child to parent: the plugins an agent subclass or a person adds run before those its parent carried. `before` and `after` then adjust the order, and a cycle stops resolution (`hook_cycle`). Plugin hooks run before the hooks in your `hooks.json` files; see [Hooks and automation](docs/hooks.md).
+A conversation's hooks run child to parent: the plugins an agent subclass or a person adds run before those its parent carried. `before` and `after` then adjust the order, and a cycle stops resolution (`hook_cycle`). Plugin hooks run before the hooks in your `hooks.json` files; see [Hooks and automation](https://clio.iowarp.ai/docs/hooks/).
 
 ## Subagents
 
@@ -338,11 +338,11 @@ binding needs the trust step again.
 
 ## Trust and executable parts
 
-A plugin's executable parts are `mcp.json`, `.mcp.json`, `hooks/hooks.json`, every `.py` file under `ai.iowarp.clio/`, and the scripts an imported hook runs. Its text parts are everything else. A marketplace you add loads only text until you trust it, and an update that changes an executable part waits for the trust step again, while the version you trusted earlier stays in use. Text-only updates need no trust step. See [Trust and executable parts](docs/marketplaces/index.md#trust-and-executable-parts).
+A plugin's executable parts are `mcp.json`, `.mcp.json`, `hooks/hooks.json`, every `.py` file under `ai.iowarp.clio/`, and the scripts an imported hook runs. Its text parts are everything else. A marketplace you add loads only text until you trust it, and an update that changes an executable part waits for the trust step again, while the version you trusted earlier stays in use. Text-only updates need no trust step. See [Trust and executable parts](docs/extensions-catalog.md#trust-and-updates).
 
 ## Plugins from Claude Code
 
-CLIO installs Claude Code plugin marketplaces as they are. A plugin's `dependencies` become requirements, or a pack when it has no content of its own. `.mcp.json`, `skills/`, `hooks/hooks.json`, `agents/*.md` and `commands/*.md` become tool servers, skills, hooks, subagents and commands, and Claude Code's tool names map to CLIO's (`Read` to `fs_read_file`, `Bash` to `shell_bash`, and so on). See [Claude Code marketplaces](docs/marketplaces/index.md#claude-code-marketplaces).
+CLIO installs Claude Code plugin marketplaces as they are. A plugin's `dependencies` become requirements, or a pack when it has no content of its own. `.mcp.json`, `skills/`, `hooks/hooks.json`, `agents/*.md` and `commands/*.md` become tool servers, skills, hooks, subagents and commands, and Claude Code's tool names map to CLIO's (`Read` to `fs_read_file`, `Bash` to `shell_bash`, and so on). See [Claude Code marketplaces](docs/extensions-catalog.md).
 
 ## Checks
 

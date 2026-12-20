@@ -32,7 +32,7 @@ Write commit messages in conventional style, such as `feat:`, `fix:`, `docs:`, `
 
 ## Set up
 
-You need [uv](https://docs.astral.sh/uv/) and Python 3.13.
+You need [uv](https://docs.astral.sh/uv/) and Python 3.12 or newer (development targets Python 3.14).
 
 ```sh
 git clone --recurse-submodules https://github.com/iowarp/clio-agent
@@ -63,7 +63,7 @@ CLIO_ALLOWED_ROOTS="$TMPDIR:$PWD" uv run pytest tests/
 uv run clio-agent serve
 ```
 
-Then connect an interface to it. Run the backend on its default port, 8100, or pass `--port`.
+Then connect an interface to it. Run the backend on its default port, 17800 (or `gact.port` / `CLIO_PORT`), or pass `--port`.
 
 > **Note**
 >

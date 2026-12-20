@@ -12,11 +12,9 @@ A dashboard brings a finding, its figures, and the underlying records into one
 report beside your conversation. Use it when a colleague needs to explore an
 analysis rather than read a single answer.
 
-> **Preview:** The saved-dashboard and export controls (in development builds). Availability depends on your build.
-
 ## Build a report from a file
 
-1. [Attach your dataset](docs/files/attach.md) in a session. To follow this example,
+1. [Attach your dataset](https://clio.iowarp.ai/docs/files/attach/) in a session. To follow this example,
    use the [fictional station counts](https://clio.iowarp.ai/datasets/bike-stations.csv).
 
 2. Describe the question and the views that will help you answer it.
@@ -42,7 +40,7 @@ same station is highlighted across the connected views. Open **Every source
 snapshot** to inspect all six recorded times instead of just the first and last.
 
 Use **Reference this** to carry selected records into your next question, or
-**Capture labelled regions** to mark a visible area. Then ask for a specific
+**Capture labeled regions** to mark a visible area. Then ask for a specific
 revision: “Explain this station's decline,” or “Keep the main comparison visible
 and move the detailed table below it.” [See the reference controls in action](docs/widgets/interaction.md).
 
@@ -120,7 +118,7 @@ The saved report cannot call a live agent. External services and uncaptured medi
 do not become available merely because you export it. A chart bound to a live source
 keeps the rows its source had saved when you exported it, and does not update. If the recipient also
 needs your questions, the recorded work, and supporting files,
-[export the session](docs/exports.md) instead.
+[export the session](docs/sessions.md#export-the-conversation) instead.
 
 ## Check the report before sharing
 
@@ -135,5 +133,5 @@ and overlapping legends. Keep the source data intact, correct unclear views,
 and tell me which views you actually inspected.
 ```
 
-Continue with [Save and share your work](docs/exports.md) to send the investigation,
-or [Check answers and sources](docs/evidence.md) to follow its history.
+Continue with [Save and share your work](docs/sessions.md#export-the-conversation) to send the investigation,
+or [Check answers and sources](https://clio.iowarp.ai/docs/evidence/) to follow its history.

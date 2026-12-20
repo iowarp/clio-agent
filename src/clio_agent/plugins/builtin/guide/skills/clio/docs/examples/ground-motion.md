@@ -24,9 +24,9 @@ You need a computer where you can install the desktop app and a model you can co
 
    Choose the plus button at the top of the sidebar, then **New session**. Name the session, choose a workspace, and open the **Agent** list. Choose **EarthScope**. Then choose **Create session**.
 
-   EarthScope comes from the `clio` marketplace that ships with CLIO. If it is not in the list, open Settings, choose **Plugins & marketplaces**, and check that the `clio` marketplace is installed and has no problems. See [Agents and plugins](docs/agents-and-plugins.md).
+   EarthScope comes from the `clio` marketplace that ships with CLIO. If it is not in the list, open Settings, choose **Plugins & marketplaces**, and check that the `clio` marketplace is installed and has no problems. See [Agents and plugins](https://clio.iowarp.ai/docs/agents-and-plugins/).
 
-   Under the message box, leave **Execute** as the execution mode and **Ask first** as the confirmation policy. You may be asked to approve some actions as the run goes. Review each requested action. **Allow once** applies only to that action; **Allow for session** grants broader matching permission for this conversation. See [Permissions and sandbox](docs/permissions.md).
+   Under the message box, leave **Execute** as the execution mode and **Ask first** as the confirmation policy. You may be asked to approve some actions as the run goes. Review each requested action. **Allow once** applies only to that action; **Allow for session** grants broader matching permission for this conversation. See [Permissions and sandbox](https://clio.iowarp.ai/docs/permissions/).
 
 4. Ask the question.
 
@@ -60,7 +60,7 @@ You need a computer where you can install the desktop app and a model you can co
 
    Use **Evidence layout** in the session toolbar to show **Data** and **Work**. Data lists sources and outputs; Work lets you inspect tool results. Choose **Open full details** for the **Evidence**, **Timeline**, **Gantt** and **Context** tabs.
 
-   Open a generated artifact and choose **Lineage** to inspect recorded inputs and producing actions. An input only appears when the run recorded that relationship. See the [current evidence and lineage walkthrough](docs/evidence.md#follow-artifact-lineage).
+   Open a generated artifact and choose **Lineage** to inspect recorded inputs and producing actions. An input only appears when the run recorded that relationship. See the [current evidence and lineage walkthrough](docs/memory.md#checking-where-a-number-came-from).
 
 ## What to expect
 
@@ -71,5 +71,5 @@ If a tool fails to start, see [Troubleshooting](docs/troubleshooting.md).
 ## Next steps
 
 - Ask for a second station and compare the two charts.
-- Read how evidence, artifacts, and lineage work in [Check answers and sources](docs/evidence.md).
-- [Create a report or presentation](docs/examples/reports-and-slides.md) from findings you have reviewed.
+- Read how evidence, artifacts, and lineage work in [Check answers and sources](https://clio.iowarp.ai/docs/evidence/).
+- [Create a report or presentation](https://clio.iowarp.ai/docs/examples/reports-and-slides/) from findings you have reviewed.

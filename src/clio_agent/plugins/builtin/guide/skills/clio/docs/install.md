@@ -129,7 +129,7 @@ Installs the `.deb` with `apt`, the `.rpm` with `dnf` or `zypper`, or the Arch p
 On macOS and Linux the script then prepares the app's tools as you, the way the Windows
 installer does, so the first launch is quick. No connector or scientific tool server is
 downloaded then: when an agent needs one, the conversation asks before downloading it
-(see [Connectors](docs/connectors.md#when-an-agent-needs-what-is-not-enabled)). For a
+(see [Connectors](docs/plugins-and-connectors.md)). For a
 machine that will be offline, add `--prepare-tool-servers` (`-PrepareToolServers` on
 Windows) to prepare the installed agents' servers now. Add `--download-only DIR`
 (`-DownloadOnly DIR` on Windows) to keep the verified installer without installing it.
@@ -241,11 +241,11 @@ administrator gave you; or open that address in a browser. You need nothing else
 
 Installing CLIO does not install an AI model or provide a model account.
 [Choose a model](docs/connect-a-model.md) using an account, a local model, or a model
-your lab provides. Then follow [Your first analysis](docs/examples/check-a-dataset.md).
+your lab provides. Then follow [Your first analysis](https://clio.iowarp.ai/docs/examples/check-a-dataset/).
 
 > **Caution: Coming from a release before 0.9.5**
 >
-> This release replaces agent blueprints with plugins and does not carry over data from earlier releases: saved sessions, blueprint agents, settings, and installed marketplaces. Before installing it, uninstall the earlier release with `clio uninstall --purge` and delete the folders listed under [What stays behind](docs/uninstall.md#what-stays-behind), including each workspace's `.clio` folder. Then install as on a new machine. Export any conversation you want to keep first; see [Exports](docs/exports.md).
+> This release replaces agent blueprints with plugins and does not carry over data from earlier releases: saved sessions, blueprint agents, settings, and installed marketplaces. Before installing it, uninstall the earlier release with `clio uninstall --purge` and delete the folders listed under [What stays behind](docs/uninstall.md#what-stays-behind), including each workspace's `.clio` folder. Then install as on a new machine. Export any conversation you want to keep first; see [Exports](docs/sessions.md#export-the-conversation).
 
 The desktop app updates itself. Under **Settings → Desktop → App updates**, **Enable beta
 updates** also offers published beta releases. To remove CLIO, see

@@ -53,7 +53,7 @@ The desktop app checks GitHub releases for its own updates. That check is separa
 
 The agent's file tools can only use certain folders. By default these are the workspace folder, the folder CLIO was started in, and your system's temp folder. A path outside them fails with `outside_allowed_roots`. Symbolic links are not followed unless you turn that on, and there is a maximum file size.
 
-Change these with `CLIO_ALLOWED_ROOTS`, `CLIO_ALLOW_SYMLINKS`, and `CLIO_MAX_FILE_SIZE_BYTES`. See [Configuration](docs/configuration.md). For what the agent may write or run, and protected execution and source-access restrictions, see [Permissions and sandbox](docs/permissions.md).
+Change these with `CLIO_ALLOWED_ROOTS`, `CLIO_ALLOW_SYMLINKS`, and `CLIO_MAX_FILE_SIZE_BYTES`. See [Configuration](docs/configuration.md). For what the agent may write or run, and protected execution and source-access restrictions, see [Permissions and sandbox](https://clio.iowarp.ai/docs/permissions/).
 
 ## Browsers and other origins
 
@@ -72,4 +72,4 @@ Requests addressed to a host name other than `localhost`, `127.0.0.1`, or `[::1]
 ## Next steps
 
 - [Connect a model](docs/connect-a-model.md): Choose a provider that fits your data.
-- [Permissions and sandbox](docs/permissions.md): Control what the agent can write and run.
+- [Permissions and sandbox](https://clio.iowarp.ai/docs/permissions/): Control what the agent can write and run.

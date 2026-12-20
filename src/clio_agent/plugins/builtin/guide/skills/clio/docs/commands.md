@@ -93,7 +93,7 @@ Write a three-line standup: yesterday, today, blockers. Yesterday: $ARGUMENTS
 >
 > Plugins written for Claude Code install as they are: CLIO translates their commands,
 > skills, subagents and hooks ([what maps](#plugins-written-for-claude-code)). A hook can stop a command before it runs; the refusal shows the hook's
-> reason. See [Hooks](docs/hooks.md) and [Agents and plugins](docs/agents-and-plugins.md).
+> reason. See [Hooks](https://clio.iowarp.ai/docs/hooks/) and [Agents and plugins](https://clio.iowarp.ai/docs/agents-and-plugins/).
 
 ## Bring in a subagent, a workflow, a flow or a tool server with @
 
@@ -166,8 +166,15 @@ CLIO.
 | `model`, `allowed-tools`, `disable-model-invocation` in a command | read, not used | the menu says **Some fields ignored** |
 | `output-styles/`, `outputStyles`, `lspServers` | not used | `plugin check` warns |
 
+## Answering questions from the agent
+
+When an agent (or a running subagent or workflow) hits a choice that depends on your preference — units, a threshold, which branch to pursue, or whether to add a workflow step — it pauses and presents a structured question card in the conversation.
+
+- Choose one of the listed options or enter your own answer; the paused agent resumes with your exact reply.
+- Questions from a subagent are labeled with that subagent's name and still appear in the main conversation so you never have to hunt through child tabs.
+- While a question is waiting for your reply, the agent's turn timer is paused.
+
 ## Related
 
 - [Subagents](docs/subagents.md): what subagents are and how their work appears.
-- [Tool servers](docs/mcp-servers.md): connect the servers whose tools and prompts you use.
-- [Agents and plugins](docs/agents-and-plugins.md): where commands, skills and subagents come from.
+- [Plugins and connectors](docs/plugins-and-connectors.md): connect tool servers, plugins, and prompts.

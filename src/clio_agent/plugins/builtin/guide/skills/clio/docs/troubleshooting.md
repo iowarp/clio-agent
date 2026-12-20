@@ -13,12 +13,12 @@ You do not need to open a terminal for every problem.
 
 | What you see | First check |
 | --- | --- |
-| A control in a guide is missing | [Features and versions](docs/versions.md), then your Desktop and connected Agent versions. |
+| A control in a guide is missing | [Features and versions](https://clio.iowarp.ai/docs/versions/), then your Desktop and connected Agent versions. |
 | No model is selected or the model will not connect | [Choose a model](docs/connect-a-model.md): provider, sign-in, server address and model. |
 | A file is missing | The selected workspace, connected service and attachment chip. A lab service uses its host's files. |
 | CLIO is waiting | The pending question, permission request or **Work** view. Answer the specific request when ready. |
 | A tool failed | Expand its result to read the error. Ask CLIO to explain the failure and propose a different approach. |
-| The result looks wrong | Ask for the source values, units and assumptions, then [check the evidence](docs/evidence.md). |
+| The result looks wrong | Ask for the source values, units and assumptions, then [check the evidence](https://clio.iowarp.ai/docs/evidence/). |
 | Desktop cannot connect to its service | Use the connection/startup message and **Open logs** when offered; confirm whether you intended a local or lab service. |
 | A reply says "This reply didn't load" | Choose **Report this** on that line, then copy or download the report (see below). |
 
@@ -112,7 +112,7 @@ and restart CLIO if requested. For a command-line installation, use
 
 **Bypass checks** only skips action approvals. It does not disable the protection
 needed to keep connected-source credentials and restricted files out of tool
-processes. See [Choose what CLIO may do](docs/permissions.md#windows-setup-and-progress).
+processes. See [Choose what CLIO may do](docs/security-and-sandbox.md#os-level-write-confinement-sandbox).
 
 ## The Claude Code provider fails
 

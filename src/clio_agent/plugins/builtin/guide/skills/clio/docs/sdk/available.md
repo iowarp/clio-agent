@@ -12,7 +12,7 @@ Everything here can be required by your plugin, added to your agent, or called f
 
 > **Caution: Development build**
 >
-> The SDK is included from CLIO v0.9.5. This page lists the plugins built into v0.9.6.1 and those in the `clio` marketplace it installs; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
+> The SDK is included from CLIO v0.9.5. This page lists the plugins built into v0.9.6.1 and those in the `clio` marketplace it installs; see [Features and versions](https://clio.iowarp.ai/docs/versions/) for what v0.9.5.1 lacks.
 
 ## Built into CLIO
 
@@ -53,9 +53,9 @@ The `clio` marketplace is installed by default and trusted at install.
 | `shell` | A shell in the workspace, with CLIO's managed execution runtime. | |
 | `ssh` | Run commands on a configured remote host over SSH. | `shell` |
 | `slurm` | Submit Slurm batch jobs, record their ids, wait in bounded steps, and read a failed job's output before resubmitting (skill). | `shell` |
-| `web` | Search the web and read pages: `web_search`, `web_fetch` (built into CLIO). See [Search the web](docs/web-search.md). | |
-| `literature` | Find scholarly works and follow their references, citations and versions: `literature_search`, `literature_lookup` (built into CLIO). See [Find papers and review the literature](docs/literature.md). | |
-| `browser` | The shared browser: open, read and act on web pages from a script, shown to you in the side panel. See [Use the browser](docs/browser.md). | |
+| `web` | Search the web and read pages: `web_search`, `web_fetch` (built into CLIO). See [Search the web](https://clio.iowarp.ai/docs/web-search/). | |
+| `literature` | Find scholarly works and follow their references, citations and versions: `literature_search`, `literature_lookup` (built into CLIO). See [Find papers and review the literature](https://clio.iowarp.ai/docs/literature/). | |
+| `browser` | The shared browser: open, read and act on web pages from a script, shown to you in the side panel. See [Use the browser](https://clio.iowarp.ai/docs/browser/). | |
 | `marimo` | Start a marimo notebook, open it in the shared browser, and work in its live Python session. Not in any agent by default. | `shell` |
 | `delegation` | Start general subagents: any installed agent, or one of this agent's defined subagents, with a task prompt. | |
 | `visuals` | Interactive analysis, dashboards, diagrams, 3D geometry, and rendered visual review in the side panel. | |
@@ -127,7 +127,7 @@ These carry one agent's mission and are rarely useful elsewhere: `factorio` (wit
 | `clio/clio-search` | CLIO Search | `Agent` | `clio-search` |
 | `clio/spotter-ai` | SPOTTER | `Agent` | `spotter` |
 
-An agent in your own marketplace can carry any of these plugins by id. To start from one of these agents without writing a class, change a conversation's plugins and [save it as your own agent](docs/agents-and-plugins.md#save-your-own-agent).
+An agent in your own marketplace can carry any of these plugins by id. To start from one of these agents without writing a class, change a conversation's plugins and [save it as your own agent](docs/plugins-and-connectors.md).
 
 ## Tools by plugin
 

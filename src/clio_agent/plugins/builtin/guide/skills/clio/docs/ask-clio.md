@@ -41,4 +41,4 @@ agent and tools, and uses the documentation only to explain what each one does.
 
 The guide is the `guide` plugin, carried by every agent. Remove it from a conversation in
 its agent menu, or from your own agent, like any other plugin. See
-[Agents and plugins](docs/agents-and-plugins.md).
+[Agents and plugins](https://clio.iowarp.ai/docs/agents-and-plugins/).

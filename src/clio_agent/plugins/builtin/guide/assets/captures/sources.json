@@ -1,20 +1,4 @@
 {
-  "add-by-command": {
-    "source": "site/src/assets/captures/connectors/add-by-command.png",
-    "hash": "5e631442a72b3f2a"
-  },
-  "add-plugin-picker": {
-    "source": "site/src/assets/captures/connectors/add-plugin-picker.png",
-    "hash": "1f319b76897894ad"
-  },
-  "add-plugin-picker-plugins": {
-    "source": "site/src/assets/captures/connectors/add-plugin-picker-plugins.png",
-    "hash": "73a04af479699d28"
-  },
-  "agent-load-card": {
-    "source": "site/src/assets/captures/connectors/agent-load-card.png",
-    "hash": "8d9e2b0992a483a4"
-  },
   "alta-native-results": {
     "source": "site/src/assets/tutorials/ndp/alta-native-results.png",
     "hash": "d7af937884dc775b"
@@ -59,9 +43,17 @@
     "source": "site/src/assets/tutorials/hybrid-qml/boundary-answer.png",
     "hash": "5bcd3cd33837bc33"
   },
+  "browser-app-link-switches-to-address": {
+    "source": "site/src/assets/captures/browser/browser-app-link-switches-to-address.png",
+    "hash": "605a665efdd3fdac"
+  },
+  "browser-app-region-comment": {
+    "source": "site/src/assets/captures/browser/browser-app-region-comment.png",
+    "hash": "d52d2ffce1fb6acf"
+  },
   "browser-app-show-address": {
     "source": "site/src/assets/captures/browser/browser-app-show-address.png",
-    "hash": "7490f322dd164053"
+    "hash": "36691d153ebcb0f8"
   },
   "cad-plugin": {
     "source": "site/src/assets/tutorials/wing-airflow/cad-plugin.png",
@@ -71,14 +63,6 @@
     "source": "site/src/assets/tutorials/wing-airflow/cad-prompt.png",
     "hash": "62ba879b9f19b47a"
   },
-  "cad-region-comment": {
-    "source": "site/src/assets/captures/files/cad-region-comment.png",
-    "hash": "9df025778bca00f0"
-  },
-  "cad-step-assembly": {
-    "source": "site/src/assets/captures/files/cad-step-assembly.png",
-    "hash": "6f9613c0c7056049"
-  },
   "catalog-collapsed": {
     "source": "site/src/assets/tutorials/ndp/catalog-collapsed.png",
     "hash": "4353ac35627e89f5"
@@ -87,17 +71,9 @@
     "source": "site/src/assets/tutorials/ndp/catalog-expanded.png",
     "hash": "898fe811e4be7b5e"
   },
-  "chat-approval": {
-    "source": "site/src/assets/captures/search/chat-approval.png",
-    "hash": "a8b9466c4801098e"
-  },
   "chat-literature-results": {
     "source": "site/src/assets/captures/search/chat-literature-results.png",
     "hash": "8313a36c582aae03"
-  },
-  "chat-permission": {
-    "source": "site/src/assets/captures/search/chat-permission.png",
-    "hash": "7634c951cf80f4b8"
   },
   "chat-web-results": {
     "source": "site/src/assets/captures/search/chat-web-results.png",
@@ -139,49 +115,13 @@
     "source": "site/src/assets/captures/comments/comment-text-on-markdown-sent.png",
     "hash": "7a8fb5c592d71511"
   },
-  "connector-card": {
-    "source": "site/src/assets/captures/connectors/connector-card.png",
-    "hash": "0b1c0aa510f8c03a"
-  },
-  "convo-approve-files": {
-    "source": "site/src/assets/captures/relay/convo-approve-files.png",
-    "hash": "10fa0039f526b909"
-  },
-  "convo-approve-files-phone": {
-    "source": "site/src/assets/captures/relay/convo-approve-files-phone.png",
-    "hash": "63e52df4596a934c"
-  },
   "convo-approve-run": {
     "source": "site/src/assets/captures/relay/convo-approve-run.png",
     "hash": "a4ec7e34e478eb61"
   },
-  "convo-approve-run-phone": {
-    "source": "site/src/assets/captures/relay/convo-approve-run-phone.png",
-    "hash": "3a6ff28e2d217c15"
-  },
-  "convo-ares-describe": {
-    "source": "site/src/assets/captures/relay/convo-ares-describe.png",
-    "hash": "ad061e41e2911073"
-  },
-  "convo-ares-describe-phone": {
-    "source": "site/src/assets/captures/relay/convo-ares-describe-phone.png",
-    "hash": "d0ef5546f1304965"
-  },
   "convo-relay-offer": {
     "source": "site/src/assets/captures/relay/convo-relay-offer.png",
     "hash": "35d8753232bc795f"
-  },
-  "convo-relay-offer-phone": {
-    "source": "site/src/assets/captures/relay/convo-relay-offer-phone.png",
-    "hash": "09b4ffef475870f7"
-  },
-  "convo-run-result": {
-    "source": "site/src/assets/captures/relay/convo-run-result.png",
-    "hash": "2431eb5269ae399b"
-  },
-  "convo-run-result-phone": {
-    "source": "site/src/assets/captures/relay/convo-run-result-phone.png",
-    "hash": "965139b1174e5387"
   },
   "cruise-plan": {
     "source": "site/src/assets/captures/ocean-weather/cruise-plan.png",
@@ -190,14 +130,6 @@
   "current-dashboard": {
     "source": "site/src/assets/captures/current-dashboard.png",
     "hash": "3af5a6ac799ab952"
-  },
-  "current-data": {
-    "source": "site/src/assets/captures/current-data.png",
-    "hash": "616025cb80abe8aa"
-  },
-  "current-lineage": {
-    "source": "site/src/assets/captures/current-lineage.png",
-    "hash": "6b779cefbea1f242"
   },
   "current-report": {
     "source": "site/src/assets/captures/current-report.png",
@@ -235,26 +167,6 @@
     "source": "site/src/assets/tutorials/chemistry/dihedral-edit.png",
     "hash": "b41b35c447175773"
   },
-  "discover-catalog": {
-    "source": "site/src/assets/captures/connectors/discover-catalog.png",
-    "hash": "695210f6ca675e66"
-  },
-  "docs-agent-fork": {
-    "source": "site/src/assets/captures/docs-agent-fork.png",
-    "hash": "d7092521823c896f"
-  },
-  "docs-agent-plugins": {
-    "source": "site/src/assets/captures/docs-agent-plugins.png",
-    "hash": "d091b476dfbc7020"
-  },
-  "docs-answer-hook": {
-    "source": "site/src/assets/captures/docs-answer-hook.png",
-    "hash": "94f08ac879c13ffb"
-  },
-  "docs-best-of-n": {
-    "source": "site/src/assets/captures/docs-best-of-n.png",
-    "hash": "a2a7f351155ee558"
-  },
   "docs-browser-panel": {
     "source": "site/src/assets/captures/docs-browser-panel.png",
     "hash": "f90c591e618ec18e"
@@ -275,37 +187,9 @@
     "source": "site/src/assets/captures/docs-compact-work.png",
     "hash": "88f022c18f291b67"
   },
-  "docs-conversation-branch-control": {
-    "source": "site/src/assets/captures/docs-conversation-branch-control.png",
-    "hash": "0ef7e87a2e720bde"
-  },
-  "docs-conversation-branch-result": {
-    "source": "site/src/assets/captures/docs-conversation-branch-result.png",
-    "hash": "7cf678e28833006c"
-  },
   "docs-conversation-family-gantt": {
     "source": "site/src/assets/captures/docs-conversation-family-gantt.png",
     "hash": "5c838ffc8940b844"
-  },
-  "docs-conversation-menu": {
-    "source": "site/src/assets/captures/docs-conversation-menu.png",
-    "hash": "c5e710457b7de94e"
-  },
-  "docs-conversation-output-lineage": {
-    "source": "site/src/assets/captures/docs-conversation-output-lineage.png",
-    "hash": "c221cf0782e01f65"
-  },
-  "docs-conversation-relationships": {
-    "source": "site/src/assets/captures/docs-conversation-relationships.png",
-    "hash": "7f6a622eddef7646"
-  },
-  "docs-conversation-rewind-confirm": {
-    "source": "site/src/assets/captures/docs-conversation-rewind-confirm.png",
-    "hash": "721c079f2f4c89ea"
-  },
-  "docs-conversation-rewind-result": {
-    "source": "site/src/assets/captures/docs-conversation-rewind-result.png",
-    "hash": "79ff413b1163be54"
   },
   "docs-dashboard-export": {
     "source": "site/src/assets/captures/docs-dashboard-export.png",
@@ -314,10 +198,6 @@
   "docs-dashboard-export-menu": {
     "source": "site/src/assets/captures/docs-dashboard-export-menu.png",
     "hash": "e4c99c102f2a58de"
-  },
-  "docs-fleet-judges": {
-    "source": "site/src/assets/captures/docs-fleet-judges.png",
-    "hash": "5007c1b2fc6be341"
   },
   "docs-flow-council": {
     "source": "site/src/assets/captures/docs-flow-council.png",
@@ -331,69 +211,17 @@
     "source": "site/src/assets/captures/docs-flow-workflow.png",
     "hash": "a157b408d145ebea"
   },
-  "docs-fork-checkpoint": {
-    "source": "site/src/assets/captures/docs-fork-checkpoint.png",
-    "hash": "f64e0d22f2f8f910"
-  },
-  "docs-goal-completed": {
-    "source": "site/src/assets/captures/docs-goal-completed.png",
-    "hash": "04ae83840f95c410"
-  },
-  "docs-goal-injections": {
-    "source": "site/src/assets/captures/docs-goal-injections.png",
-    "hash": "5de975cbbfafdde7"
-  },
-  "docs-injection-collection": {
-    "source": "site/src/assets/captures/docs-injection-collection.png",
-    "hash": "0b8b0ff1e0a2e635"
-  },
-  "docs-injection-collection-open": {
-    "source": "site/src/assets/captures/docs-injection-collection-open.png",
-    "hash": "ee0adf74d5fe0857"
-  },
-  "docs-injection-goal": {
-    "source": "site/src/assets/captures/docs-injection-goal.png",
-    "hash": "f45210e20af052c1"
-  },
-  "docs-loop-injections": {
-    "source": "site/src/assets/captures/docs-loop-injections.png",
-    "hash": "ef29f73c49b465da"
-  },
   "docs-marked-messages": {
     "source": "site/src/assets/captures/docs-marked-messages.png",
     "hash": "c39d3e727e48e8d2"
-  },
-  "docs-mcp-saved": {
-    "source": "site/src/assets/captures/docs-mcp-saved.png",
-    "hash": "d7becab06eeca750"
-  },
-  "docs-memory-document": {
-    "source": "site/src/assets/captures/docs-memory-document.png",
-    "hash": "774f99d08f796cbe"
   },
   "docs-memory-documents": {
     "source": "site/src/assets/captures/docs-memory-documents.png",
     "hash": "3158d1cf582906ff"
   },
-  "docs-memory-history": {
-    "source": "site/src/assets/captures/docs-memory-history.png",
-    "hash": "9641728e8b4efe36"
-  },
-  "docs-memory-inbox": {
-    "source": "site/src/assets/captures/docs-memory-inbox.png",
-    "hash": "8cf154d500a95ba2"
-  },
   "docs-memory-notice": {
     "source": "site/src/assets/captures/docs-memory-notice.png",
     "hash": "1d5814504a743c67"
-  },
-  "docs-memory-off": {
-    "source": "site/src/assets/captures/docs-memory-off.png",
-    "hash": "bec44919c2ce7cb0"
-  },
-  "docs-memory-popover": {
-    "source": "site/src/assets/captures/docs-memory-popover.png",
-    "hash": "0312337ecd5a7875"
   },
   "docs-memory-search": {
     "source": "site/src/assets/captures/docs-memory-search.png",
@@ -403,10 +231,6 @@
     "source": "site/src/assets/captures/docs-message-preview.png",
     "hash": "1425e2c3dc5a9a5f"
   },
-  "docs-open-questions": {
-    "source": "site/src/assets/captures/docs-open-questions.png",
-    "hash": "1ea640cc0f9754a7"
-  },
   "docs-panel-evidence": {
     "source": "site/src/assets/captures/docs-panel-evidence.png",
     "hash": "c0885da0fe7fb73e"
@@ -414,10 +238,6 @@
   "docs-panel-file-preview": {
     "source": "site/src/assets/captures/docs-panel-file-preview.png",
     "hash": "56014b8470d401c0"
-  },
-  "docs-permissions-allow-dialog": {
-    "source": "site/src/assets/captures/docs-permissions-allow-dialog.png",
-    "hash": "ff4442a74dc9ab34"
   },
   "docs-permissions-allowed-folders": {
     "source": "site/src/assets/captures/docs-permissions-allowed-folders.png",
@@ -431,30 +251,6 @@
     "source": "site/src/assets/captures/docs-permissions-folder-card.png",
     "hash": "b84c508a482e99ec"
   },
-  "docs-plugin-command": {
-    "source": "site/src/assets/captures/docs-plugin-command.png",
-    "hash": "681078d7b266320d"
-  },
-  "docs-plugins-marketplaces": {
-    "source": "site/src/assets/captures/docs-plugins-marketplaces.png",
-    "hash": "4d21b33d32438d82"
-  },
-  "docs-question-comment-current": {
-    "source": "site/src/assets/captures/docs-question-comment-current.png",
-    "hash": "ad9954a82478f8e6"
-  },
-  "docs-question-different-answer-current": {
-    "source": "site/src/assets/captures/docs-question-different-answer-current.png",
-    "hash": "7c0d2feb888ad940"
-  },
-  "docs-refinement": {
-    "source": "site/src/assets/captures/docs-refinement.png",
-    "hash": "50c614a6bcda2673"
-  },
-  "docs-refinement-revised": {
-    "source": "site/src/assets/captures/docs-refinement-revised.png",
-    "hash": "f5c2214896f51532"
-  },
   "docs-response-rating-comment": {
     "source": "site/src/assets/captures/docs-response-rating-comment.png",
     "hash": "d274f4f0cb82e0cb"
@@ -462,10 +258,6 @@
   "docs-response-rating-menu": {
     "source": "site/src/assets/captures/docs-response-rating-menu.png",
     "hash": "c155e7e38452b1c7"
-  },
-  "docs-schedule-injection": {
-    "source": "site/src/assets/captures/docs-schedule-injection.png",
-    "hash": "598e930882331c91"
   },
   "docs-science-log-conflict": {
     "source": "site/src/assets/captures/docs-science-log-conflict.png",
@@ -507,18 +299,6 @@
     "source": "site/src/assets/captures/docs-search-results.png",
     "hash": "6b24738bf31ed307"
   },
-  "docs-session-export-menu": {
-    "source": "site/src/assets/captures/docs-session-export-menu.png",
-    "hash": "e1f334e8ead68d8c"
-  },
-  "docs-session-export-zip": {
-    "source": "site/src/assets/captures/docs-session-export-zip.png",
-    "hash": "7f4fe60d536d23dd"
-  },
-  "docs-session-review": {
-    "source": "site/src/assets/captures/docs-session-review.png",
-    "hash": "7d0062585241875b"
-  },
   "docs-subagents-explore": {
     "source": "site/src/assets/captures/docs-subagents-explore.png",
     "hash": "656f31f93294138e"
@@ -551,10 +331,6 @@
     "source": "site/src/assets/captures/docs-work-questions-todos.png",
     "hash": "edf050c88f0dd65b"
   },
-  "earthdata-results": {
-    "source": "site/src/assets/captures/connectors/earthdata-results.png",
-    "hash": "e0f6f5b6cfc54d03"
-  },
   "endpoint-ssh": {
     "source": "site/src/assets/tutorials/ndp/endpoint-ssh.png",
     "hash": "231f0259d6ac3929"
@@ -566,30 +342,6 @@
   "export-offline-recording": {
     "source": "site/src/assets/captures/helene/export-offline-recording.png",
     "hash": "e4fbe3ee355838e6"
-  },
-  "extensions-backup": {
-    "source": "site/src/assets/captures/extensions-backup.png",
-    "hash": "fef00e2f39366fbd"
-  },
-  "extensions-compose": {
-    "source": "site/src/assets/captures/extensions-compose.png",
-    "hash": "f07a48897ee75694"
-  },
-  "extensions-connect": {
-    "source": "site/src/assets/captures/extensions-connect.png",
-    "hash": "2c4b7059303b31e2"
-  },
-  "extensions-library": {
-    "source": "site/src/assets/captures/extensions-library.png",
-    "hash": "33301d4f17a20d0f"
-  },
-  "extensions-sign-in": {
-    "source": "site/src/assets/captures/extensions-sign-in.png",
-    "hash": "5d2e7b5e491db1c5"
-  },
-  "extensions-skill": {
-    "source": "site/src/assets/captures/extensions-skill.png",
-    "hash": "df178b2e06446c64"
   },
   "field-msl": {
     "source": "site/src/assets/captures/helene/field-msl.png",
@@ -603,117 +355,13 @@
     "source": "site/src/assets/tutorials/wing-airflow/flow-prompt.png",
     "hash": "15e73e618690440b"
   },
-  "geo-card-inline": {
-    "source": "site/src/assets/captures/apps/geo-card-inline.png",
-    "hash": "04955ac9c94a15ca"
-  },
-  "geo-dashboard-linked": {
-    "source": "site/src/assets/captures/apps/geo-dashboard-linked.png",
-    "hash": "3668e6adcbf1b61d"
-  },
-  "geo-in-tab": {
-    "source": "site/src/assets/captures/apps/geo-in-tab.png",
-    "hash": "d746c627e7d087fc"
-  },
-  "geo-look": {
-    "source": "site/src/assets/captures/apps/geo-look.png",
-    "hash": "2013b2968dbe29dd"
-  },
-  "geo-maximized": {
-    "source": "site/src/assets/captures/apps/geo-maximized.png",
-    "hash": "1bbdd7d85b33d54b"
-  },
-  "geo-reopened": {
-    "source": "site/src/assets/captures/apps/geo-reopened.png",
-    "hash": "dc1d81c52b23d55e"
-  },
-  "globus-show-polaris": {
-    "source": "site/src/assets/captures/relay/globus-show-polaris.png",
-    "hash": "eca8fa910715bac6"
-  },
-  "globus-show-polaris-phone": {
-    "source": "site/src/assets/captures/relay/globus-show-polaris-phone.png",
-    "hash": "94f85a6ccb972bc3"
-  },
   "grid-editor": {
     "source": "site/src/assets/captures/ocean-weather/grid-editor.png",
     "hash": "d21f4bcaf7c8e49a"
   },
-  "guide-connect": {
-    "source": "site/public/media/guide-connect.jpg",
-    "hash": "c28451dd8923448d"
-  },
-  "guide-context-menu": {
-    "source": "site/public/media/guide-context-menu.jpg",
-    "hash": "9a57558e4be538ad"
-  },
-  "guide-link-warning": {
-    "source": "site/public/media/guide-link-warning.jpg",
-    "hash": "63219f40d5769b10"
-  },
-  "guide-remove-source": {
-    "source": "site/public/media/guide-remove-source.jpg",
-    "hash": "2fb2bbef28dee5f1"
-  },
-  "guide-source-management": {
-    "source": "site/public/media/guide-source-management.jpg",
-    "hash": "2583dc6a9d754533"
-  },
   "imaginary-mode": {
     "source": "site/src/assets/tutorials/chemistry/imaginary-mode.png",
     "hash": "d68fb9a673c0eeb4"
-  },
-  "install-serve-help": {
-    "source": "site/src/assets/captures/relay/install-serve-help.png",
-    "hash": "5b5095dd2d34f38a"
-  },
-  "install-serve-help-phone": {
-    "source": "site/src/assets/captures/relay/install-serve-help-phone.png",
-    "hash": "d2d581628ec56afd"
-  },
-  "iri-skipped": {
-    "source": "site/src/assets/captures/relay/iri-skipped.png",
-    "hash": "ca41e0d70334142c"
-  },
-  "iri-skipped-phone": {
-    "source": "site/src/assets/captures/relay/iri-skipped-phone.png",
-    "hash": "cc20707e4cdf6fe2"
-  },
-  "knowledge-connect": {
-    "source": "site/public/media/knowledge-connect.jpg",
-    "hash": "6c5cecaca7ffd54a"
-  },
-  "knowledge-existing": {
-    "source": "site/public/media/knowledge-existing.jpg",
-    "hash": "26b6f09c5d478f8c"
-  },
-  "knowledge-files": {
-    "source": "site/public/media/knowledge-files.jpg",
-    "hash": "9f8003fa237d184c"
-  },
-  "knowledge-graph": {
-    "source": "site/public/media/knowledge-graph.jpg",
-    "hash": "8cb48b6aebb5bf3c"
-  },
-  "knowledge-overview": {
-    "source": "site/public/media/knowledge-overview.jpg",
-    "hash": "5fed3eedff9370d6"
-  },
-  "knowledge-settings": {
-    "source": "site/public/media/knowledge-settings.jpg",
-    "hash": "df074561a82c128b"
-  },
-  "knowledge-source-info": {
-    "source": "site/public/media/knowledge-source-info.jpg",
-    "hash": "9dc19ea00e742bb8"
-  },
-  "knowledge-sync": {
-    "source": "site/public/media/knowledge-sync.jpg",
-    "hash": "e0a650fdd5f0e63a"
-  },
-  "knowledge-tools": {
-    "source": "site/public/media/knowledge-tools.jpg",
-    "hash": "298f598b2f0f1ee9"
   },
   "konza-association": {
     "source": "site/src/assets/tutorials/ndp/konza-association.png",
@@ -791,33 +439,73 @@
     "source": "site/src/assets/captures/lean/lean-verified-verdict-phone.png",
     "hash": "074efd66e025126f"
   },
-  "local-add": {
-    "source": "site/src/assets/captures/relay/local-add.png",
-    "hash": "11cd0f9b1d55349f"
-  },
-  "local-add-phone": {
-    "source": "site/src/assets/captures/relay/local-add-phone.png",
-    "hash": "13dcb50db0ecce16"
-  },
   "magnetite-unit-cell": {
     "source": "site/src/assets/tutorials/chemistry/magnetite-unit-cell.png",
     "hash": "d698ff34a7fbf227"
   },
   "marimo-app-mode": {
     "source": "site/src/assets/captures/browser/marimo-app-mode.png",
-    "hash": "f0649c0b9b51d6e4"
+    "hash": "108e84a0efbd6ea3"
+  },
+  "marimo-bootstrap-progress": {
+    "source": "site/src/assets/captures/browser/marimo-bootstrap-progress.png",
+    "hash": "2d7759557712149c"
   },
   "marimo-bootstrap-watch": {
     "source": "site/src/assets/captures/browser/marimo-bootstrap-watch.png",
-    "hash": "5e7597d22a5658a9"
+    "hash": "29b68114813ae420"
+  },
+  "marimo-control-live-update": {
+    "source": "site/src/assets/captures/browser/marimo-control-live-update.png",
+    "hash": "7bbe4c69615420b0"
+  },
+  "marimo-edit-pairing": {
+    "source": "site/src/assets/captures/browser/marimo-edit-pairing.png",
+    "hash": "4e09eb2f61a47a41"
+  },
+  "marimo-exoplanet-compare": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-compare.png",
+    "hash": "318c4dbf8acaf218"
+  },
+  "marimo-exoplanet-overview": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-overview.png",
+    "hash": "845aff7cfde61c81"
+  },
+  "marimo-exoplanet-phone-overview": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-phone-overview.png",
+    "hash": "7d2d1b68ded76dec"
+  },
+  "marimo-exoplanet-phone-scatter": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-phone-scatter.png",
+    "hash": "bd175d72a07de6e9"
+  },
+  "marimo-exoplanet-relationships": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-relationships.png",
+    "hash": "c1570537d76908d8"
+  },
+  "marimo-exoplanet-systems-dark": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-systems-dark.png",
+    "hash": "7a89f6f6c4ceb0e6"
+  },
+  "marimo-exoplanet-systems-light": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-systems-light.png",
+    "hash": "253cba0a08bc91ef"
+  },
+  "marimo-offer-card": {
+    "source": "site/src/assets/captures/browser/marimo-offer-card.png",
+    "hash": "39f0be3f6d7ea2e5"
+  },
+  "marimo-pairing-watch-update": {
+    "source": "site/src/assets/captures/browser/marimo-pairing-watch-update.png",
+    "hash": "dae41baf02d1b548"
+  },
+  "marimo-single-file-export-disk": {
+    "source": "site/src/assets/captures/browser/marimo-single-file-export-disk.png",
+    "hash": "f8331ed148370377"
   },
   "marimo-wasm-export": {
     "source": "site/src/assets/captures/browser/marimo-wasm-export.png",
-    "hash": "d173424f231f2db5"
-  },
-  "marketplaces": {
-    "source": "site/src/assets/captures/connectors/marketplaces.png",
-    "hash": "94259691b674f4bc"
+    "hash": "9dd83e0b78dcc48c"
   },
   "mcp-prompt-sent": {
     "source": "site/src/assets/captures/commands/mcp-prompt-sent.png",
@@ -827,29 +515,9 @@
     "source": "site/src/assets/tutorials/copper-co2/mistaken-stop.png",
     "hash": "739cc3a38d1fa70a"
   },
-  "ndp-catalog": {
-    "source": "site/src/assets/tutorials/ndp/ndp-catalog.jpg",
-    "hash": "42f3fb9187cd52fb"
-  },
   "observations-inspected": {
     "source": "site/src/assets/tutorials/branched-study/observations-inspected.png",
     "hash": "d8600b0b6c64097b"
-  },
-  "offer-connector-geo": {
-    "source": "site/src/assets/captures/connectors/offer-connector-geo.png",
-    "hash": "728d9df934d0715f"
-  },
-  "offer-plugin": {
-    "source": "site/src/assets/captures/connectors/offer-plugin.png",
-    "hash": "87fcfa58fbdb9b08"
-  },
-  "offer-plugin-answered": {
-    "source": "site/src/assets/captures/connectors/offer-plugin-answered.png",
-    "hash": "9afc4095edecb112"
-  },
-  "offer-view-plugin": {
-    "source": "site/src/assets/captures/connectors/offer-view-plugin.png",
-    "hash": "a150186c5b530164"
   },
   "paper-card-in-reply": {
     "source": "site/src/assets/captures/papers/paper-card-in-reply.png",
@@ -915,26 +583,6 @@
     "source": "site/src/assets/captures/helene/paraview.png",
     "hash": "e199e56bca5f5651"
   },
-  "paraview-dashboard-time-linked": {
-    "source": "site/src/assets/captures/apps/paraview-dashboard-time-linked.png",
-    "hash": "cf3051d1a95b04e8"
-  },
-  "paraview-in-tab": {
-    "source": "site/src/assets/captures/apps/paraview-in-tab.png",
-    "hash": "35c8143b4ff2d9c6"
-  },
-  "paraview-region-comment": {
-    "source": "site/src/assets/captures/apps/paraview-region-comment.png",
-    "hash": "7117d589bcc6625a"
-  },
-  "paraview-region-comment-answer": {
-    "source": "site/src/assets/captures/apps/paraview-region-comment-answer.png",
-    "hash": "90bd10ca7c690e59"
-  },
-  "pdf-dashboard-table": {
-    "source": "site/src/assets/captures/apps/pdf-dashboard-table.png",
-    "hash": "174e6a7a80b48b4e"
-  },
   "pilot-comparison": {
     "source": "site/src/assets/tutorials/copper-co2/pilot-comparison.png",
     "hash": "c436154fed0dfbbb"
@@ -979,18 +627,6 @@
     "source": "site/src/assets/tutorials/copper-co2/prompt.png",
     "hash": "138cdb761f737025"
   },
-  "question-answer-phone": {
-    "source": "site/src/assets/captures/tasks/question-answer-phone.png",
-    "hash": "eeaecf5c3ffcf882"
-  },
-  "question-cancel-confirmation-desktop": {
-    "source": "site/src/assets/captures/tasks/question-cancel-confirmation-desktop.png",
-    "hash": "0121198f4d7647b1"
-  },
-  "question-wait-desktop": {
-    "source": "site/src/assets/captures/tasks/question-wait-desktop.png",
-    "hash": "170de5e88df56a5d"
-  },
   "results-view": {
     "source": "site/src/assets/tutorials/hybrid-qml/results-view.png",
     "hash": "740cfa542c329aa0"
@@ -1007,33 +643,9 @@
     "source": "site/src/assets/tutorials/hybrid-qml/selected-image.png",
     "hash": "40a4287663256329"
   },
-  "serve-rendezvous": {
-    "source": "site/src/assets/captures/relay/serve-rendezvous.png",
-    "hash": "7421cde050d5231c"
-  },
-  "serve-rendezvous-phone": {
-    "source": "site/src/assets/captures/relay/serve-rendezvous-phone.png",
-    "hash": "9faa71781a319869"
-  },
   "settings-literature": {
     "source": "site/src/assets/captures/search/settings-literature.png",
     "hash": "0bd20addfc38394a"
-  },
-  "settings-web": {
-    "source": "site/src/assets/captures/search/settings-web.png",
-    "hash": "a24ffb173e136443"
-  },
-  "settings-web-phone": {
-    "source": "site/src/assets/captures/search/settings-web-phone.png",
-    "hash": "33cdbf7f25fd32b0"
-  },
-  "skypilot-add": {
-    "source": "site/src/assets/captures/relay/skypilot-add.png",
-    "hash": "7fabab897a6d8db6"
-  },
-  "skypilot-add-phone": {
-    "source": "site/src/assets/captures/relay/skypilot-add-phone.png",
-    "hash": "522dd7788ac3eb59"
   },
   "slash-menu": {
     "source": "site/src/assets/captures/commands/slash-menu.png",
@@ -1047,14 +659,6 @@
     "source": "site/src/assets/captures/commands/slash-menu-same-name.png",
     "hash": "b22b123a55159bf8"
   },
-  "ssh-add-ares": {
-    "source": "site/src/assets/captures/relay/ssh-add-ares.png",
-    "hash": "ef0a9eb0b498115a"
-  },
-  "ssh-add-ares-phone": {
-    "source": "site/src/assets/captures/relay/ssh-add-ares-phone.png",
-    "hash": "329c88ee6e877f15"
-  },
   "starting-structure": {
     "source": "site/src/assets/tutorials/copper-co2/starting-structure.png",
     "hash": "b18c72b07d0e0fb8"
@@ -1062,14 +666,6 @@
   "stream-earthquake-map": {
     "source": "site/src/assets/tutorials/ndp/stream-earthquake-map.jpg",
     "hash": "191f1f26d91195c1"
-  },
-  "stream-sample-form": {
-    "source": "site/src/assets/tutorials/ndp/stream-sample-form.png",
-    "hash": "2d66ce2618b3d61b"
-  },
-  "stream-saved-result": {
-    "source": "site/src/assets/tutorials/ndp/stream-saved-result.png",
-    "hash": "36e8ea02cd3478dc"
   },
   "study-graph": {
     "source": "site/src/assets/tutorials/branched-study/study-graph.png",
@@ -1098,58 +694,6 @@
   "tahoe-native-area": {
     "source": "site/src/assets/tutorials/ndp/tahoe-native-area.png",
     "hash": "1b7e53d6c88966f9"
-  },
-  "tapis-add-stampede3": {
-    "source": "site/src/assets/captures/relay/tapis-add-stampede3.png",
-    "hash": "6d138426518dbb89"
-  },
-  "tapis-add-stampede3-phone": {
-    "source": "site/src/assets/captures/relay/tapis-add-stampede3-phone.png",
-    "hash": "92c788c251ee8cea"
-  },
-  "tasks-current-cancel-phone": {
-    "source": "site/public/media/tasks-current-cancel-phone.png",
-    "hash": "a86bff704156e63a"
-  },
-  "tasks-current-inspect-desktop": {
-    "source": "site/public/media/tasks-current-inspect-desktop.png",
-    "hash": "b1908515b1ca4350"
-  },
-  "tasks-current-inspect-phone": {
-    "source": "site/public/media/tasks-current-inspect-phone.png",
-    "hash": "2eeb0ffd6af470ec"
-  },
-  "tasks-current-paused-desktop": {
-    "source": "site/public/media/tasks-current-paused-desktop.png",
-    "hash": "06faa843f35dccc9"
-  },
-  "tasks-current-work-phone": {
-    "source": "site/public/media/tasks-current-work-phone.png",
-    "hash": "531951541bccb999"
-  },
-  "tasks-restart-confirmation-desktop": {
-    "source": "site/public/media/tasks-restart-confirmation-desktop.png",
-    "hash": "756caa2ab892dee1"
-  },
-  "tasks-session-access-current": {
-    "source": "site/public/media/tasks-session-access-current.jpg",
-    "hash": "caf681d228302ae1"
-  },
-  "tasks-session-grant-desktop-current": {
-    "source": "site/public/media/tasks-session-grant-desktop-current.jpg",
-    "hash": "23bea13dc439c7cf"
-  },
-  "tasks-session-revoke-phone-current": {
-    "source": "site/public/media/tasks-session-revoke-phone-current.jpg",
-    "hash": "42eb7cd8c89cfc54"
-  },
-  "tasks-session-runs-desktop": {
-    "source": "site/public/media/tasks-session-runs-desktop.jpg",
-    "hash": "0de311ba74f53b6d"
-  },
-  "tasks-workflow-work": {
-    "source": "site/public/media/tasks-workflow-work.png",
-    "hash": "6a610bf2d958fc0f"
   },
   "track-answer": {
     "source": "site/src/assets/captures/helene/track-answer.png",

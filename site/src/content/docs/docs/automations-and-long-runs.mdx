@@ -1,0 +1,60 @@
+---
+title: Automations and long runs
+description: Run multi-step background goals, scheduled check-ins, and unattended scripts, and monitor active work from the Activity view.
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import Capture from '../../../components/overview/Capture';
+import { captureImage } from '../../../lib/captures';
+import loopStatus from '../../../assets/captures/docs-work-goal.png';
+
+CLIO can keep working after you close the tab or move on to another conversation — running long simulations, checking back on a schedule, or executing approved scripts in the background.
+
+## Background runs and the Activity view
+
+Whenever a conversation starts a subagent, a multi-step workflow, a remote cluster job, or a scheduled task, it appears in **Activity** in the left rail.
+
+- **Active & waiting:** See every running job and any task paused on your approval or question across all workspaces.
+- **Pause, resume, or cancel:** Open any run from **Activity** or the conversation's right-panel **Activity** tab to inspect its steps, send a follow-up instruction, or stop it cleanly.
+- **Restart recovery:** Run state and step outputs are persisted on disk so you can inspect completed steps or resume after restarting CLIO.
+
+<Capture client:visible image={await captureImage(loopStatus)}
+  alt="Background goal status showing completed iterations, next check-in schedule, and controls to pause or stop"
+  caption="Follow multi-step background work and scheduled check-ins without blocking your active conversation." />
+
+## Scheduled automations
+
+Open **Settings → Automations** (or the **Automations** tab in the right rail) to schedule recurring runs in a workspace — for example checking new arXiv preprints each morning, polling a remote simulation queue, or regenerating a weekly summary dashboard.
+
+Each automation records:
+
+- its schedule (interval or calendar cadence),
+- the prompt and agent it runs with,
+- its run history and latest output, and
+- controls to run immediately, pause, or delete the schedule.
+
+## Scripts and background commands
+
+When an analysis needs a long-running local command (for example a solver sweep or data conversion), CLIO runs it as a background process under the workspace's [sandbox and confirmation policy](/docs/security-and-sandbox/).
+
+| Confirmation policy | How background scripts are handled |
+| --- | --- |
+| **Ask first** | Prompts before running the script, showing the exact command and working directory. |
+| **Workspace edits**, **AI review**, **SPOTTER review** | Runs once covered by the workspace approval rule. |
+| **Bypass checks** | Runs immediately inside the OS write fence. |
+
+You can watch stdout/stderr live in the **Terminal** tab, inspect exit codes, or terminate a runaway process at any time.
+
+## Execution limits
+
+To cap how far autonomous runs can go in a workspace, open **Settings → Execution and history**:
+
+- **Subagent concurrency & fork limits:** Cap parallel child sessions and forks per task (`0` = unlimited).
+- **Workflow growth limits:** Cap how many steps an editor/critic may add and how many editing rounds a workflow may take.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="Subagents and parallel work" description="Delegate tasks to specialist or read-only child agents." href="/docs/subagents/" />
+  <LinkCard title="Watch something live" description="Follow streaming instruments, logs, and live dashboards." href="/docs/live-sources/" />
+</CardGrid>

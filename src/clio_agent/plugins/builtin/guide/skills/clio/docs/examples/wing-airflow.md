@@ -13,8 +13,8 @@ a wing section in CAD, then to simulate the air flowing past it on the Ares clus
 show the flow live while the simulation ran. They typed two requests. Everything else
 was a click or a decision, and this page shows each one.
 
-CLIO reached Ares through [relay](docs/relay/index.md), with Ares added on the
-[Compute page](docs/compute.md). The simulation ran with Xcompact3d, and ParaView drew
+CLIO reached Ares through [relay](https://clio.iowarp.ai/docs/relay/), with Ares added on the
+[Compute page](https://clio.iowarp.ai/docs/compute/). The simulation ran with Xcompact3d, and ParaView drew
 it on Ares and streamed the picture into CLIO.
 
 ## The wing

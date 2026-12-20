@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/examples/hdf5-paraview/
 
 Use public ERA5 reanalysis of Hurricane Helene to inspect HDF5 files, track the storm, see its clouds in ParaView and share a time-linked dashboard.
 
-> **Preview:** The HDF5 file viewer, the ParaView plugin and time-linked dashboards (since v0.9.7). Availability depends on your build.
-
 Hurricane Helene crossed the Gulf of Mexico on 24–27 September 2024 and came ashore
 in Florida's Big Bend. This example works on ERA5 reanalysis of those days, stored as
 NetCDF-4/HDF5 files, the way a person would: reference a file, look at a field, ask
@@ -24,7 +22,7 @@ the data, word its answers and draw the 3D view in its own way.
   [model connection](docs/connect-a-model.md) that can use tools. The run shown here
   used Claude Sonnet.
 - ParaView 6.0 or later (`pvpython`) on your computer or on a machine you reach over
-  SSH. The [ParaView plugin](docs/connectors.md#paraview) explains the three optional
+  SSH. The [ParaView plugin](docs/simulation-and-chemistry.md#3d-visualization-with-paraview) explains the three optional
   settings, such as a **Command to run first** that puts `pvpython` on the path.
 - About 5 GB of disk for the data, and a folder to use as the workspace.
 
@@ -80,7 +78,7 @@ Each request is typed as a person would, without naming a tool or a step.
    What did the clouds around it look like on the 26th, before it came ashore? The
    cloud, rain and snow water for those days are in the era5 folder. Show it to me
    in ParaView from above, tilted a little, so I can see the spiral. Give the cloud
-   droplets, ice, rain and snow each their own strong colour, and hide the thin
+   droplets, ice, rain and snow each their own strong color, and hide the thin
    wisps so the shape of the storm stands out.
    ```
 
@@ -140,7 +138,7 @@ them as a 3D series and drew a surface for each kind of water in ParaView: cyan 
 droplets, magenta ice, blue rain and yellow snow, with thinner amounts hidden. The view
 opens beside the conversation and keeps its own controls, such as the time slider.
 
-![The agent's answer, with a table of each species' colour and threshold, What the render shows and What isn't good yet, beside a ParaView tab with coloured cloud surfaces around Helene on 26 September](plugin-asset://guide/captures/clouds-first-view.webp)
+![The agent's answer, with a table of each species' color and threshold, What the render shows and What isn't good yet, beside a ParaView tab with coloured cloud surfaces around Helene on 26 September](plugin-asset://guide/captures/clouds-first-view.webp)
 *The first view of the 26th. The answer says what still needs work, such as rain hidden under the ice and snow.*
 
 ### A dashboard to share
@@ -155,7 +153,7 @@ curve to the 3D view; this run did not confirm that direction.
 ![A dashboard titled Hurricane Helene, 24-27 Sep 2024: four headline numbers, the hourly track on a map with one point selected, and central pressure and sea-surface temperature curves with the same time highlighted](plugin-asset://guide/captures/dashboard.webp)
 *The shared dashboard. The highlighted point on the map and both curves is the time shown in the 3D view.*
 
-![The same dashboard scrolled to its ParaView view at time step 23 of 32, labelled time linked both ways, beside the dashboard's description of the clouds](plugin-asset://guide/captures/dashboard-3d-linked.webp)
+![The same dashboard scrolled to its ParaView view at time step 23 of 32, labeled time linked both ways, beside the dashboard's description of the clouds](plugin-asset://guide/captures/dashboard-3d-linked.webp)
 *The dashboard's live 3D view, at step 23 of 32 (26 Sep 18 UTC).*
 
 The 3D view on its own, from above and tilted, shows the spiral of ice and snow around
@@ -217,7 +215,7 @@ The picture below is the exported conversation opened from a file.
   was cropped to 5–45° N, 105–60° W with all variables and attributes kept. The agent
   noticed that the grid attribute still describes the global grid.
 - **The data's resolution limits the view.** At 0.25° the storm's inner core is
-  smoothed. Fine eyewall structure, as in kilometre-scale model output, is not in
+  smoothed. Fine eyewall structure, as in kilometer-scale model output, is not in
   these fields.
 
 > **Tip**
@@ -229,7 +227,7 @@ The picture below is the exported conversation opened from a file.
 
 ## Related
 
-- [Apps in a conversation](docs/apps.md)
-- [ParaView settings](docs/connectors.md#paraview)
+- [Apps in a conversation](https://clio.iowarp.ai/docs/apps/)
+- [ParaView settings](docs/simulation-and-chemistry.md#3d-visualization-with-paraview)
 - [Dashboards](docs/dashboards.md)
-- [Save and share your work](docs/exports.md)
+- [Save and share your work](docs/sessions.md#export-the-conversation)

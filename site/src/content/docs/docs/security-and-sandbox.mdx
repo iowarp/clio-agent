@@ -1,0 +1,70 @@
+---
+title: Security, permissions, and the OS sandbox
+description: Control what CLIO may read, write, execute, and reach on the network, backed by OS-level write confinement on Windows, Linux, and macOS.
+---
+
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import Capture from '../../../components/overview/Capture';
+import { captureImage } from '../../../lib/captures';
+import folderCard from '../../../assets/captures/docs-permissions-folder-card.png';
+import blockedNotice from '../../../assets/captures/docs-permissions-blocked-notice.png';
+import allowedFolders from '../../../assets/captures/docs-permissions-allowed-folders.png';
+
+CLIO enforces two layers of protection on every action: **approval policies** (deciding whether a write, command, or network request runs or asks you first) and an **OS-level write-confinement sandbox** that physically blocks agent-spawned commands from writing outside your workspace and approved folders.
+
+## Confirmation policies and decision order
+
+Provably read-only tools inside permitted folders run without interrupting you. Every write, command execution, or external call is checked in this order:
+
+1. **Execution mode:** In **Plan** and **Deep research**, write tools are refused (Plan mode may still write Markdown plan files).
+2. **Explicit rules:** Declarative `allow`, `deny`, or `ask` rules configured in **Settings → Permissions**. `deny` always wins.
+3. **Tool defaults:** A plugin or deployment can declare a default `deny` or `ask` on sensitive tools.
+4. **Confirmation policy:** Chosen in the composer per session:
+   - **Ask first** — Prompts before every write, command, or external action.
+   - **Workspace edits** — Allows edits inside the workspace folder without prompting; asks before shell commands and external access.
+   - **AI review / SPOTTER review** — Uses a reviewer to screen risky actions before running.
+   - **Bypass checks** — Runs approved tools immediately inside the OS sandbox (web/literature first-time provider consent and explicit `deny` rules still apply).
+
+When CLIO asks for approval, you can choose **Allow once**, **Deny** (optionally with a comment explaining what to do instead), **Allow for session**, or **Allow for workspace**. For file-scoped actions, **Allow for session / workspace** scopes the grant to that folder and its subfolders.
+
+<Capture client:visible image={await captureImage(folderCard)}
+  alt="Permission request card asking to allow access to a specific folder with Allow once, Allow for session, Allow for workspace, and Deny actions"
+  caption="Permission cards explain the exact action and folder scope before anything runs." />
+
+## OS-level write-confinement sandbox
+
+Every shell command and local script CLIO spawns runs inside an OS-enforced sandbox that confines writes to the active workspace, workspace scratch/cache directories, and folders you explicitly grant:
+
+| Platform | Sandbox backend | Setup |
+| --- | --- | --- |
+| **Linux** | Bubblewrap (`bwrap`) / Landlock | Automatic when `bwrap` or Linux Landlock is available |
+| **macOS** | Apple Seatbelt (`sandbox-exec`) | Automatic out of the box |
+| **Windows** | Windows restricted-token / AppContainer fence | One-time UAC setup via `clio sandbox setup` |
+
+Run `clio sandbox status` (or `clio-agent doctor`) to check which backend is active on your machine. On Windows, run `clio sandbox setup` once from an administrator prompt to provision the native write fence.
+
+### Read rules and stored-secret protection
+
+What tools and sandboxed commands may read is controlled by `fs_read` rules in **Settings → Permissions**:
+
+- **Read anywhere** (`*`) is allowed by default so scientific tools can inspect system libraries, Python environments, and datasets on your machine. Turn it off by adding a Block rule on `*` to restrict reads strictly to permitted workspace folders.
+- **Stored secrets are always blocked** (`:stored_secrets`): CLIO stores API keys, provider tokens, connected storage credentials, and MCP sign-in tokens inside its protected secret vault (`storage-auth`), and blocks agent-spawned commands and file tools from reading it.
+
+<Capture client:visible image={await captureImage(allowedFolders)}
+  alt="Settings Permissions showing allowed workspace folders and read/write access rules"
+  caption="Manage granted folders, read/write rules, and network permissions in Settings → Permissions." />
+
+<Capture client:visible image={await captureImage(blockedNotice)}
+  alt="Blocked action notice showing a write attempt outside permitted workspace roots stopped by the sandbox"
+  caption="Writes outside permitted folders are blocked and surfaced clearly with the reason." />
+
+## Network access and approvals
+
+Outbound web searches, page fetches, and browser navigation ask once per new host or search provider before sending data off your computer, and remember your choice for the session or workspace. Remote compute relays apply their own host-level network fence — see [Approvals, limits, and network fence](/docs/compute/approvals-and-limits/).
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="Approvals and limits on remote compute" description="How Secure vs Open profiles and spending limits work on clusters." href="/docs/compute/approvals-and-limits/" />
+  <LinkCard title="Hooks and context injections" description="Add deterministic pre-tool checks or custom policies." href="/docs/hooks-and-injections/" />
+</CardGrid>

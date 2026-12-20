@@ -12,7 +12,7 @@ Some questions are answered by experiment: running code, taking measurements, co
 
 ## Ask for a study
 
-Start a conversation with the **CLIO Science** agent, or with an agent built on it. See [Pick an agent for a conversation](docs/agents-and-plugins.md#pick-an-agent-for-a-conversation). To give another agent a science log, [add the `science-log` plugin](docs/agents-and-plugins.md#add-or-remove-plugins). It needs the `delegation` and `orchestration` plugins.
+Start a conversation with the **CLIO Science** agent, or with an agent built on it. See [Pick an agent for a conversation](https://clio.iowarp.ai/docs/agents-and-plugins/#pick-an-agent-for-a-conversation). To give another agent a science log, [add the `science-log` plugin](https://clio.iowarp.ai/docs/agents-and-plugins/#add-or-remove-plugins). It needs the `delegation` and `orchestration` plugins.
 
 Then ask your question in your own words. This study started from a plain request:
 
@@ -149,8 +149,8 @@ Answering no means the fork or step is not made, and the work that asked for it 
 
 ## Export a study
 
-Export the conversation from the session's **⋯** menu with **Export session**, as described in [Save and share your work](docs/exports.md#export-the-conversation). The saved review opens in a browser without CLIO and has a **Science log** section with the study's views, its tree, and each branch's entries.
+Export the conversation from the session's **⋯** menu with **Export session**, as described in [Save and share your work](https://clio.iowarp.ai/docs/exports/#export-the-conversation). The saved review opens in a browser without CLIO and has a **Science log** section with the study's views, its tree, and each branch's entries.
 
 - [Flows and workflows](docs/flows.md): How a study's workflow runs its steps, forks and editors.
 - [Subagents](docs/subagents.md): A copy of the agent, the read-only explore, planner and review roles, and forks.
-- [Try another approach](docs/branch-and-rewind.md): Branch a conversation yourself, and see the forks the agent makes.
+- [Try another approach](https://clio.iowarp.ai/docs/branch-and-rewind/): Branch a conversation yourself, and see the forks the agent makes.

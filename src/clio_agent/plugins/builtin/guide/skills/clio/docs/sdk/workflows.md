@@ -12,7 +12,7 @@ A workflow is a procedure written as data: a list of steps, each naming who runs
 
 > **Caution: Development build**
 >
-> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
+> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](https://clio.iowarp.ai/docs/versions/) for what v0.9.5.1 lacks.
 
 [Flows and workflows](docs/flows.md#workflows) describes workflows from the person's side: asking for one, approving edits, and following the run. This page is for writing them.
 

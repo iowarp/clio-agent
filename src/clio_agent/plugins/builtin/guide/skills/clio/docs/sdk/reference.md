@@ -12,7 +12,7 @@ Signatures as they are in the source, with a line on each. The guides explain ho
 
 > **Caution: Development build**
 >
-> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
+> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](https://clio.iowarp.ai/docs/versions/) for what v0.9.5.1 lacks.
 
 ```python
 from clio_agent.sdk import (

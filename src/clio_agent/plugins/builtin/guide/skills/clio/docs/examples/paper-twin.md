@@ -12,7 +12,7 @@ A paper twin is a reproducibility companion built from a paper's stated methods 
 inputs. Rather than writing code to match the paper's numbers after reading them, the
 **CLIO Science** agent with the **paper-twin** plugin separates reading the claims from
 reading the methods, declares every check in the [Science log](docs/science-log.md)
-before computing toward it, and opens a [marimo](docs/apps.md) companion where you can
+before computing toward it, and opens a [marimo](https://clio.iowarp.ai/docs/apps/) companion where you can
 explore what follows, what was unstated, and what could not be reproduced.
 
 This page walks through two recorded sessions started from plain requests:
@@ -190,6 +190,6 @@ server.
 ## Related
 
 - [Science log](docs/science-log.md)
-- [Apps in a conversation](docs/apps.md)
+- [Apps in a conversation](https://clio.iowarp.ai/docs/apps/)
 - [Comment on results](docs/comments.md)
-- [Save and share your work](docs/exports.md)
+- [Save and share your work](docs/sessions.md#export-the-conversation)

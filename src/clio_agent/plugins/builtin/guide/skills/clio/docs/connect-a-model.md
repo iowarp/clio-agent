@@ -19,7 +19,7 @@ Use the connection you already have:
 | You have | What to choose |
 | --- | --- |
 | A lab-provided model | Ask your administrator for its provider, address and model name. |
-| A supported subscription | Choose Codex or Claude Code and follow its sign-in flow. |
+| A supported subscription | Choose Codex, Claude Code, or GitHub Copilot and follow its sign-in flow. |
 | A cloud API account | Choose that provider and supply its API key. Provider charges and limits apply. |
 | A model running on your computer | Start its local server, then choose LM Studio, Ollama, llama.cpp or vLLM. |
 
@@ -73,6 +73,8 @@ Leave the model empty and CLIO uses the model the server reports as loaded. If y
 | AWS Bedrock | AWS credentials already set up on the machine, and a region (a profile name is optional) |
 | NVIDIA NIM | An API key (`NVIDIA_NIM_API_KEY`) |
 | OpenRouter | An API key (`OPENROUTER_API_KEY`) |
+| Inception | An API key (`INCEPTION_API_KEY`) |
+| AMSC MAG | An API key (`AMSC_MAG_API_KEY`) |
 
 For Vertex AI and Bedrock, CLIO uses the credentials your machine already has (Google Application Default Credentials and the AWS credential chain). You do not paste a key.
 
@@ -82,13 +84,20 @@ For Vertex AI and Bedrock, CLIO uses the credentials your machine already has (G
 |---|---|
 | Codex | Sign in with your ChatGPT or Codex account. Usage counts against your Codex plan. |
 | Claude Code | A Claude Code subscription, signed in once on this machine. CLIO can start the sign-in from the provider settings, or run `claude auth login` in a terminal. |
+| GitHub Copilot | Sign in with your GitHub account through the browser device flow in **Settings → Models**. |
 
-### Research computing
+### Research computing (ALCF)
 
 | Provider | What it needs |
 |---|---|
 | ALCF Sophia | A Globus sign-in with your ALCF or Argonne identity |
 | ALCF Metis | The same Globus sign-in as Sophia |
+| ALCF Minerva | The same Globus sign-in as Sophia |
+| ALCF Tara | The same Globus sign-in as Sophia |
+
+## Automatic context and capability discovery
+
+When you connect a model, CLIO performs a lightweight handshake against the provider to discover the model's real context window, maximum output tokens, tool-calling support, and vision support. Budgets for context compilation and compaction automatically adapt to the discovered limits rather than falling back to hardcoded defaults.
 
 ## Notes for specific providers
 
@@ -152,5 +161,5 @@ When you save a key in the app, CLIO writes it to `provider_api_keys.json` in yo
 
 ## Next steps
 
-- [Your first analysis](docs/examples/check-a-dataset.md): Try one small, checkable question with a fictional CSV.
+- [Your first analysis](https://clio.iowarp.ai/docs/examples/check-a-dataset/): Try one small, checkable question with a fictional CSV.
 - [Troubleshooting](docs/troubleshooting.md): Fix a provider that will not connect.

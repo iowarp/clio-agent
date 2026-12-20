@@ -39,7 +39,7 @@ Most sources need no account, and the agent uses them directly:
 
 - Argo floats, core and biogeochemical (oxygen, chlorophyll, nitrate).
 - Glider deployments in the IOOS Glider DAC.
-- NOAA's ERDDAP servers (ocean colour, sea surface temperature and more), NOAA OISST,
+- NOAA's ERDDAP servers (ocean color, sea surface temperature and more), NOAA OISST,
   NOAA tide gauges, hourly station observations (GHCN-hourly) and cyclone best tracks
   (IBTrACS).
 - ECMWF open data: the IFS and AIFS forecasts and the ensemble.
@@ -76,10 +76,10 @@ natural view arrives with it in the conversation:
   says what the move changes.
 
 Every map draws latitude and longitude lines with their values, a scale bar, and the names
-of a few labelled points, so a view of open ocean still says where it is and how far apart
+of a few labeled points, so a view of open ocean still says where it is and how far apart
 things are.
 
-![A profile stack of one year of Arabian Sea Argo floats: 90 temperature profiles against pressure to 1200 dbar, one picked and drawn in the accent colour with an Exclude button beside its name, the count reading 90 profiles, 1 excluded, and the excluded profile shown as a struck-through chip beside Include all](plugin-asset://guide/captures/profiles.webp)
+![A profile stack of one year of Arabian Sea Argo floats: 90 temperature profiles against pressure to 1200 dbar, one picked and drawn in the accent color with an Exclude button beside its name, the count reading 90 profiles, 1 excluded, and the excluded profile shown as a struck-through chip beside Include all](plugin-asset://guide/captures/profiles.webp)
 *Each Argo fetch arrived with its profile stack. Pick a curve to exclude it; excluded profiles come back with one click.*
 
 Views that show the same casts or stations are linked: select a cast on the section and
@@ -105,9 +105,9 @@ plugins install by themselves:
   when you allow it: on four CPU cores one CorrDiff sample took under five minutes. Their
   environment (about 3 GB) is built the first time one is used. ECMWF's own AI forecasts
   (AIFS) come from open data and need no GPU. Downscaled and coarse fields arrive together on
-  one map, as layers on one colour scale.
+  one map, as layers on one color scale.
 - **TempestExtremes**, which tracks blobs and cyclones in gridded fields, is built from
   source and pointed to with `TEMPESTEXTREMES_BIN`.
 
-- [Connectors](docs/connectors.md): Turn connectors on and give them accounts.
+- [Connectors](https://clio.iowarp.ai/docs/connectors/): Turn connectors on and give them accounts.
 - [Explore a hurricane in HDF5 data](docs/examples/hdf5-paraview.md): A worked example with ERA5 and ParaView.

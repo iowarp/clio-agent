@@ -11,7 +11,7 @@ State and prove mathematical claims in Lean 4 with Mathlib on your computer, che
 > **Note: Development build**
 >
 > The Lean connector and plugin are in the development build. See
-> [Features and versions](docs/versions.md).
+> [Features and versions](https://clio.iowarp.ai/docs/versions/).
 
 Lean 4 is a proof checker. A mathematical statement and its proof are written as code,
 and Lean's small trusted kernel either accepts the proof or rejects it. With the **Lean**
@@ -217,6 +217,6 @@ phone screen without clipping.
 
 ## Next steps
 
-- [Connectors](docs/connectors.md): Enable connectors, manage their settings, and bring them into conversations.
-- [Choose what CLIO may do](docs/permissions.md): Approve installations, shell commands, and tool calls.
-- [Agents and plugins](docs/agents-and-plugins.md): Add or remove plugins in a conversation and inspect what they bring.
+- [Connectors](https://clio.iowarp.ai/docs/connectors/): Enable connectors, manage their settings, and bring them into conversations.
+- [Choose what CLIO may do](https://clio.iowarp.ai/docs/permissions/): Approve installations, shell commands, and tool calls.
+- [Agents and plugins](https://clio.iowarp.ai/docs/agents-and-plugins/): Add or remove plugins in a conversation and inspect what they bring.

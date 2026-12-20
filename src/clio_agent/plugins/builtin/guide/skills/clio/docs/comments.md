@@ -12,8 +12,6 @@ A comment points at the exact part of a result you mean: a sentence in a report,
 chart in a PDF, a button on a web page or an area of a map. CLIO sends each comment
 with what lies under it, so you do not have to describe where it is.
 
-> **Preview:** Comments on documents, figures and web pages (since v0.9.6.1). Availability depends on your build.
-
 ## Comment on a file
 
 1. Open the file from **Files** or from its card in the conversation, and choose
@@ -30,13 +28,13 @@ with what lies under it, so you do not have to describe where it is.
 
 4. Choose **Send** (for example **Send 2 comments**) to send every comment at once.
 
-![A Markdown report with a selected sentence and the comment box open beside it, labelled S2](plugin-asset://guide/captures/comment-markdown-text-editor.webp)
+![A Markdown report with a selected sentence and the comment box open beside it, labeled S2](plugin-asset://guide/captures/comment-markdown-text-editor.webp)
 *A text comment on a report: the quote, the comment and Send to agent. The controls at the lower right show two marks ready to send.*
 
 You can mix modes on one file. Here two sentences and the chart on a PDF page are
 marked in one session:
 
-![A PDF page with a region drawn over its chart, labelled S2, and three comments listed at the lower right](plugin-asset://guide/captures/comment-pdf-three-marks.webp)
+![A PDF page with a region drawn over its chart, labeled S2, and three comments listed at the lower right](plugin-asset://guide/captures/comment-pdf-three-marks.webp)
 *Three comments on one PDF: two text marks and a region over the chart, sent together.*
 
 ## What CLIO receives

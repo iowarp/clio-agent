@@ -25,16 +25,16 @@ lab's administrator.
 3. Ask a specific question. Answer any clarification or permission request.
 4. Open the result, check the source and assumptions, then ask for a correction or save it.
 
-The [first analysis](docs/examples/check-a-dataset.md) gives you a small fictional
+The [first analysis](https://clio.iowarp.ai/docs/examples/check-a-dataset/) gives you a small fictional
 dataset and a request you can adapt. It explains what to check if your answer
 looks different from the example.
 
 ![A saved findings report in CLIO, with a conclusion, limitations and links to supporting tables](plugin-asset://guide/captures/current-report.webp)
 *A result should give you something to inspect: a finding, its limits and the supporting records. This example report was prepared in CLIO with fictional station counts.*
 
-For long operations, the [background work guides](docs/tasks/index.md) explain the
+For long operations, the [background work guides](https://clio.iowarp.ai/docs/tasks/) explain the
 development build's task handles, progress, automatic result delivery and
-subagent controls. [Session coordination](docs/tasks/session-coordination.md)
+subagent controls. [Session coordination](docs/subagents.md)
 covers messages, observations and waits between permitted sessions.
 
 For a question that needs experiments rather than reading, the CLIO Science agent
@@ -45,9 +45,9 @@ study](docs/examples/branched-study.md) follows a recorded one.
 ## Choose the guide that matches your work
 
 <nav aria-label="Choose a CLIO guide">
-- [Bring your data](docs/files/index.md): Add files and folders, connect a source, or refer to something already in CLIO.
+- [Bring your data](https://clio.iowarp.ai/docs/files/): Add files and folders, connect a source, or refer to something already in CLIO.
 - [Work with CLIO](docs/sessions.md): Ask a useful question, steer the work and respond when CLIO needs you.
-- [Check a result](docs/evidence.md): Inspect the source, recorded actions and saved versions behind an answer.
+- [Check a result](https://clio.iowarp.ai/docs/evidence/): Inspect the source, recorded actions and saved versions behind an answer.
 - [Follow a worked example](docs/examples/index.md): Explore data or notes, then create a report or presentation.
 </nav>
 
@@ -74,4 +74,4 @@ For consequential analyses, use your normal scientific validation procedures.
 
 CLIO is in beta. These guides include newer development features, marked where
 they occur. If a control is missing from your app, check
-[Features and versions](docs/versions.md) before spending time looking for it.
+[Features and versions](https://clio.iowarp.ai/docs/versions/) before spending time looking for it.
