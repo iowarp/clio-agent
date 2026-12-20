@@ -31,8 +31,8 @@ The optimized eclipsed structure has one imaginary frequency, 287.29i cm⁻¹. A
 *"Show me the spectrum and play the imaginary mode"*, the agent played the mode in the
 viewer.
 
-![CLIO 50% split view showing an ASE slab model, Quantum ESPRESSO input, and adsorption curve](plugin-asset://guide/captures/copper-co2-50.webp)
-*Structure generation, Quantum ESPRESSO input, and adsorption analysis in one workspace.*
+![CLIO 50% split view of Alembic computing GFN2-xTB methane combustion thermochemistry with per-species Gibbs energies and checks beside the workspace result](plugin-asset://guide/captures/chemistry-xtb-50.webp)
+*Alembic computing GFN2-xTB thermochemistry for CH₄ + 2 O₂ → CO₂ + 2 H₂O at 298 K alongside the live workbench output.*
 
 With a rectangle drawn over one methyl group (the viewer's **Region** button), the
 question was *"What is this motion?"*. The agent named the marked atoms, measured their
@@ -53,8 +53,8 @@ conformer. In the viewer's **Edit** mode, picking the O–C–C–O atoms shows 
 −178°. Typing 60 and choosing **Apply** writes the edited structure as a new file and
 reports it to the agent.
 
-![CLIO 100% full-screen adsorption energy curve from the ASE Cu(100) + CO2 height scan](plugin-asset://guide/captures/chemistry-curve-100.webp)
-*Full-screen plot of adsorption energy versus vertical height.*
+![CLIO 100% full-width table of per-species GFN2-xTB electronic energy, ZPE, enthalpy, entropy, Gibbs free energy, and maximum force for CH4, O2, CO2, and H2O](plugin-asset://guide/captures/chemistry-thermo-100.webp)
+*Full-width view of reaction_thermo.csv with per-species GFN2-xTB thermochemistry (multiplicity 3 for O₂, zero imaginary modes across all four species).*
 
 *"Re-optimize from this geometry and tell me which conformer is lower and by how
 much."* The agent started from the edited file, re-optimized with frequencies and found

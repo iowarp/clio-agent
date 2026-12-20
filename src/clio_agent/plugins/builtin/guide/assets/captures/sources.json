@@ -19,9 +19,13 @@
     "source": "site/src/assets/captures/cad-wing-mount-50.png",
     "hash": "e6298038bd4f6770"
   },
-  "chemistry-curve-100": {
-    "source": "site/src/assets/captures/chemistry-curve-100.png",
-    "hash": "263ec0faa47a1370"
+  "chemistry-thermo-100": {
+    "source": "site/src/assets/captures/chemistry-thermo-100.png",
+    "hash": "b3e83f59714539de"
+  },
+  "chemistry-xtb-50": {
+    "source": "site/src/assets/captures/chemistry-xtb-50.png",
+    "hash": "ada9338c6ba542eb"
   },
   "commands-50": {
     "source": "site/src/assets/captures/commands-50.png",
@@ -57,11 +61,11 @@
   },
   "copper-co2-50": {
     "source": "site/src/assets/captures/copper-co2-50.png",
-    "hash": "789d7042fa159718"
+    "hash": "14fdca6c270edf33"
   },
   "copper-co2-qe-100": {
     "source": "site/src/assets/captures/copper-co2-qe-100.png",
-    "hash": "8ddbd927a262be48"
+    "hash": "72a1500dae407349"
   },
   "dashboards-helene-100": {
     "source": "site/src/assets/captures/dashboards-helene-100.png",
@@ -166,6 +170,14 @@
   "hybrid-qml-50": {
     "source": "site/src/assets/captures/hybrid-qml-50.png",
     "hash": "dcaac741aa1b11bd"
+  },
+  "kicad-board-50": {
+    "source": "site/src/assets/captures/kicad-board-50.png",
+    "hash": "ab178a0c524b2708"
+  },
+  "kicad-drc-100": {
+    "source": "site/src/assets/captures/kicad-drc-100.png",
+    "hash": "51a2abc354ad5dd0"
   },
   "knowledge-vault-100": {
     "source": "site/src/assets/captures/knowledge-vault-100.png",

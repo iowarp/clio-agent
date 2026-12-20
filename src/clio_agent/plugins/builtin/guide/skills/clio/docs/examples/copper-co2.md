@@ -8,34 +8,41 @@ source: https://clio.iowarp.ai/docs/examples/copper-co2/
 
 A recorded Quantum ESPRESSO study on Cu(100) with CO₂ and its first intermediates, run remotely on the Ares cluster and inspected live in CLIO.
 
-This page follows one conversation with CLIO's chemistry agent, Alembic. A person asked
-why copper turns CO₂ into fuel, and asked CLIO to compute the barrier for the key step
-with Quantum ESPRESSO on the Ares cluster, showing the atoms live as the calculation
-ran. They typed one request. Everything else was a question, a click or a decision, and
-this page shows each one, including the calculations that would not settle and the runs
-the person declined.
+This page follows CLIO's chemistry agent, Alembic, running Quantum ESPRESSO on Cu(100)
+with CO₂ on the Ares cluster over [Remote compute](docs/compute/overview.md) (with Ares
+configured on the [Compute page](https://clio.iowarp.ai/docs/compute/)). The two screenshots below are from a
+real single-point `pw.x` SCF pilot on Ares (Slurm job `33229`, 3-layer 2×2 Cu(100) + CO₂
+slab, 20 MPI ranks), followed by the full recorded multi-node relaxation and NEB study.
 
-CLIO reached Ares through [Remote compute](docs/compute/overview.md), with Ares added on the
-[Compute page](https://clio.iowarp.ai/docs/compute/). ParaView drew the atoms on Ares and streamed the picture
-into CLIO.
+## Single-point SCF pilot on Ares
 
-## The request
+For a quick remote sanity check before launching multi-node relaxations, Alembic builds
+the 3-layer 2×2 Cu(100) + CO₂ slab (`cu100_co2.xyz` and `cu100_co2.cif`), opens the
+structure live in the Burette 3D viewer, downloads PBE PAW pseudopotentials, submits a
+real `pw.x` SCF pilot to Ares (`compute` partition, node `ares-comp-10`, 20 MPI ranks),
+and downloads `pw.out` into the workspace. The pilot converges in 12 SCF iterations to
+`−2658.47774244 Ry` (`−36170.432 eV`, Fermi energy `0.1618 eV`) in `46.02 s` wall time,
+and Alembic flags clearly that an unrelaxed single-point pilot is not an adsorption
+energy.
 
-The person switched a new conversation to **Plan** mode and sent:
+![CLIO 50% split view showing the Quantum ESPRESSO Ares pilot results table (Slurm job 33229, -2658.47774244 Ry, 12 SCF iterations) alongside the live Burette 3D viewer of the Cu(100) + CO2 slab](plugin-asset://guide/captures/copper-co2-50.webp)
+*Single-point pw.x SCF pilot on Ares (Slurm job 33229, 20 MPI ranks) with the live 3-layer 2×2 Cu(100) + CO₂ slab in Burette.*
+
+![CLIO 100% full-width workbench view of pw.out downloaded from Ares showing Fermi energy 0.1618 eV, converged total energy -2658.47774244 Ry, and 12 SCF iterations](plugin-asset://guide/captures/copper-co2-qe-100.webp)
+*Real pw.out downloaded from Ares and read by CLIO at 100% width: 12 SCF iterations, −2658.47774244 Ry, Fermi energy 0.1618 eV.*
+
+## Full recorded study: the request
+
+In the full multi-node study, a person switched a new conversation to **Plan** mode and
+sent:
 
 *"Why does copper turn CO2 into fuel? Build a Cu(100) surface with CO2 and the first
 intermediates (COOH, CO), pre-relax it with UMA here, then compute the real DFT barrier
 for the key step with Quantum ESPRESSO NEB on the Ares cluster. Show me the reaction
 path as frames while it runs, with charge density if you can."*
 
-![CLIO 50% split view showing the Cu(100) + CO2 slab setup, Quantum ESPRESSO SCF input, and adsorption scan](plugin-asset://guide/captures/copper-co2-50.webp)
-*Building the 4-layer 2x2 Cu(100) + CO2 slab with ASE and generating cu100_co2_scf.in.*
-
 Alembic offered to add chemistry plugins to the conversation. The person chose
 **Not now**.
-
-![CLIO 100% full-width workbench view of the generated Quantum ESPRESSO cu100_co2_scf.in input file](plugin-asset://guide/captures/copper-co2-qe-100.webp)
-*Inspecting the generated Quantum ESPRESSO SCF input at 100% width.*
 
 ## The answer, then the plan
 
@@ -58,9 +65,6 @@ be a barrier for this model, not a reaction rate.
   the speed.
 
 The person approved the plan.
-
-![CLIO 100% full-screen adsorption energy curve across vertical CO2 heights above Cu(100)](plugin-asset://guide/captures/chemistry-curve-100.webp)
-*Interactive height-scan energy curve from the workspace CSV.*
 
 ## Calculations that would not settle
 

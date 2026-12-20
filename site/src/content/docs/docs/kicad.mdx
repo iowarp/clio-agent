@@ -4,6 +4,10 @@ description: Turn on the KiCad connector, let the agent design a board from a br
 ---
 
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import Capture from '../../../components/overview/Capture';
+import { captureImage } from '../../../lib/captures';
+import kicadBoard50 from '../../../assets/captures/kicad-board-50.png';
+import kicadDrc100 from '../../../assets/captures/kicad-drc-100.png';
 
 The KiCad connector lets the agent design a printed circuit board in
 [KiCad](https://www.kicad.org/): choose parts, read their datasheets, draw the
@@ -49,6 +53,11 @@ the DXF, places and routes the board, and runs the design rule checks until they
 clean. It does not ask you to place or route anything. Preparing the release package for
 a board house is yours to approve.
 
+<Capture client:visible image={await captureImage(kicadBoard50)}
+  alt="Two-layer 45 by 32 mm I2C sensor breakout PCB rendered in the workbench beside CLIO's board summary, net list and exported files"
+  caption="A routed 45 × 32 mm two-layer I²C sensor breakout (F.Cu, B.Cu, F.SilkS, Edge.Cuts) opened in the workbench alongside CLIO's component, net and routing summary."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
 ## The views
 
 The agent opens the views as it works, each in a tab that follows every edit, whoever
@@ -70,6 +79,11 @@ At the start of a design the agent can open the **workbench**: the board, the BO
 the checks side by side, linked. Select a BOM row and its footprints light up on the
 board; select a violation and the board shows where it is; select a footprint and its
 BOM row is selected. A chart below follows the placement passes.
+
+<Capture client:visible image={await captureImage(kicadDrc100)}
+  alt="Full-width workbench view of drc_report.json from KiCad 10.0.9 showing empty unconnected_items and schematic_parity arrays"
+  caption="The JSON DRC report from kicad-cli expanded to full width: zero unconnected nets and clean schematic parity after CLIO finished routing."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Steer it
 

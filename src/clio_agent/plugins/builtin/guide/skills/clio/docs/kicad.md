@@ -50,6 +50,9 @@ the DXF, places and routes the board, and runs the design rule checks until they
 clean. It does not ask you to place or route anything. Preparing the release package for
 a board house is yours to approve.
 
+![Two-layer 45 by 32 mm I2C sensor breakout PCB rendered in the workbench beside CLIO's board summary, net list and exported files](plugin-asset://guide/captures/kicad-board-50.webp)
+*A routed 45 × 32 mm two-layer I²C sensor breakout (F.Cu, B.Cu, F.SilkS, Edge.Cuts) opened in the workbench alongside CLIO's component, net and routing summary.*
+
 ## The views
 
 The agent opens the views as it works, each in a tab that follows every edit, whoever
@@ -71,6 +74,9 @@ At the start of a design the agent can open the **workbench**: the board, the BO
 the checks side by side, linked. Select a BOM row and its footprints light up on the
 board; select a violation and the board shows where it is; select a footprint and its
 BOM row is selected. A chart below follows the placement passes.
+
+![Full-width workbench view of drc_report.json from KiCad 10.0.9 showing empty unconnected_items and schematic_parity arrays](plugin-asset://guide/captures/kicad-drc-100.webp)
+*The JSON DRC report from kicad-cli expanded to full width: zero unconnected nets and clean schematic parity after CLIO finished routing.*
 
 ## Steer it
 

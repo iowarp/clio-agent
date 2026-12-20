@@ -8,8 +8,8 @@ import { LinkCard } from '@astrojs/starlight/components';
 import Capture from '../../../../components/overview/Capture';
 import { captureImage } from '../../../../lib/captures';
 
-import chem50 from "../../../../assets/captures/copper-co2-50.png";
-import chemCurve100 from "../../../../assets/captures/chemistry-curve-100.png";
+import chem50 from "../../../../assets/captures/chemistry-xtb-50.png";
+import chemThermo100 from "../../../../assets/captures/chemistry-thermo-100.png";
 
 Alembic is CLIO's computational chemistry agent. It finds compounds in PubChem, builds
 and edits structures, computes energies, frequencies and thermochemistry with xTB, MACE
@@ -35,8 +35,8 @@ The optimized eclipsed structure has one imaginary frequency, 287.29i cm⁻¹. A
 viewer.
 
 <Capture client:visible image={await captureImage(chem50)}
-  alt="CLIO 50% split view showing an ASE slab model, Quantum ESPRESSO input, and adsorption curve"
-  caption="Structure generation, Quantum ESPRESSO input, and adsorption analysis in one workspace."
+  alt="CLIO 50% split view of Alembic computing GFN2-xTB methane combustion thermochemistry with per-species Gibbs energies and checks beside the workspace result"
+  caption="Alembic computing GFN2-xTB thermochemistry for CH₄ + 2 O₂ → CO₂ + 2 H₂O at 298 K alongside the live workbench output."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 With a rectangle drawn over one methyl group (the viewer's **Region** button), the
@@ -58,9 +58,9 @@ conformer. In the viewer's **Edit** mode, picking the O–C–C–O atoms shows 
 −178°. Typing 60 and choosing **Apply** writes the edited structure as a new file and
 reports it to the agent.
 
-<Capture client:visible image={await captureImage(chemCurve100)}
-  alt="CLIO 100% full-screen adsorption energy curve from the ASE Cu(100) + CO2 height scan"
-  caption="Full-screen plot of adsorption energy versus vertical height."
+<Capture client:visible image={await captureImage(chemThermo100)}
+  alt="CLIO 100% full-width table of per-species GFN2-xTB electronic energy, ZPE, enthalpy, entropy, Gibbs free energy, and maximum force for CH4, O2, CO2, and H2O"
+  caption="Full-width view of reaction_thermo.csv with per-species GFN2-xTB thermochemistry (multiplicity 3 for O₂, zero imaginary modes across all four species)."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 *"Re-optimize from this geometry and tell me which conformer is lower and by how

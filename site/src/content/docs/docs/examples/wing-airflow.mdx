@@ -43,17 +43,26 @@ CLIO had no CAD plugin yet, so it asked to add one. The person chose **Add**.
 
 CLIO modelled the wing in CadQuery and saved `naca0012_wing_mount.glb`, `.step`, and `.stl`: a watertight parametric NACA 0012 wing with a Pitot-static sensor mount and 3D viewport preview in the workbench.
 
+## Local panel-method sweep (XFOIL 6.99)
+
+Before taking a 3-D mesh to a cluster, you can run a fast 2-D aerodynamic check locally.
+The two screenshots below show a **2-D viscous XFOIL 6.99 panel-method sweep** of the
+NACA 0012 section (`Re = 2×10⁵`, free transition `Ncrit = 9`, angles of attack `0°`,
+`4°`, `8°`, and `12°`), giving peak efficiency `Cl/Cd = 45.5` at `4°` and `Cl = 1.134` at
+`12°`. XFOIL is a 2-D panel method, not 3-D CFD, so it does not model the finite span,
+the tip vortex, or the underside Pitot-static mount.
+
 <Capture client:visible image={await captureImage(cfd50)}
-  alt="CLIO 50% split view of the wing airflow CFD run and pressure field results"
-  caption="Reviewing the CFD airflow simulation results beside the session transcript."
+  alt="CLIO 50% split view showing the 2-D viscous XFOIL 6.99 panel-method dashboard for NACA 0012 at Re = 200,000, including lift-to-drag bars and the Cl vs Cd drag polar"
+  caption="2-D viscous XFOIL 6.99 panel-method sweep (Re = 2×10⁵, 0°–12° AoA) showing lift-to-drag ratio and drag polar beside the conversation."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 <Capture client:visible image={await captureImage(cfd100)}
-  alt="CLIO 100% full-width view of the wing airflow CFD contours and force summary"
-  caption="Full-width CFD pressure and velocity field output."
+  alt="CLIO 100% full-width dashboard of the 2-D viscous XFOIL 6.99 panel-method sweep for NACA 0012 at Re = 200,000 showing surface pressure coefficient Cp(x/c) across 0, 4, 8, and 12 degrees"
+  caption="Full-width XFOIL 6.99 panel-method dashboard: surface pressure coefficient Cp(x/c), lift/drag curves, and polar across 0°–12°."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
-## The flow, planned first
+## The 3-D flow on Ares, planned first
 
 The person switched the conversation to **Plan** mode and sent the second request:
 
