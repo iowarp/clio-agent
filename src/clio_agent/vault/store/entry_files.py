@@ -32,7 +32,7 @@ __all__ = [
     "entry_filename_hash",
 ]
 
-OWNER_FILE_LABEL = "Unencrypted File"
+OWNER_FILE_LABEL = "Unencrypted file"
 _READ_RETRY_ATTEMPTS = 5
 _ESTALE_ERRNO = getattr(errno, "ESTALE", 116)
 
