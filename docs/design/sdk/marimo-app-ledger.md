@@ -58,11 +58,13 @@ CLIO theme bridge, SHA-256 evidence audit, persistent live stack, and recaptured
 plugin docs with zero `"Development build"` notes).
 
 - **Submodule & branch commits tested on `claude/pensive-carson-bs4jtd-marimo`.**
-  - `external/clio-agent-marketplace`: `743e2df` (`clio_marimo_theme.py` registers and enables
+  - `external/clio-agent-marketplace`: `c254386` (`clio_marimo_theme.py` registers and enables
     Altair theme `"clio"` via a `marimo.kernel.lifespan` entry point in `marimo.toml`
-    `[runtime] pythonpath` — high-contrast legend swatches, major-decade-only log-axis
-    gridlines, transparent chart background, CLIO typography & category palette across dark and
-    light modes, picked up by existing running notebooks on page reload; skill `.md` prose
+    `[runtime] pythonpath` using declarative Vega-Lite theme `config` only — zero Altair
+    monkey-patching — with `axisQuantitative.tickCount = 5`, `axis.gridOpacity` conditioned on
+    non-empty tick labels, visible `0.40`-alpha midtone major gridlines, high-contrast legend
+    swatches, transparent chart background, and CLIO typography & category palette across dark
+    and light modes, picked up by existing running notebooks on page reload; skill `.md` prose
     untouched from `e7cd8cf`).
   - `external/gact-tui`: `29a977c1e` (`use-browser-page-tabs.ts` prunes closed `browser`
     workbench tabs once `useBrowserPages` settles so closed or failed pages never leave duplicate
