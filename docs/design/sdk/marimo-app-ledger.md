@@ -50,16 +50,18 @@ its `checks/` folder and the fixture's generator in `fixture/`.
 
 ## Where this stands
 
-Updated 20 December 2026 (shared transcript/browser UI fixes on `sess_7df399d96c4a` without
-adding turns — settled tool-group folding + background `shell_bash` completion, `4px` vertical
-spacing after `"Plugins changed"`, clickable plugin links to `Settings > Extensions`, shared
-30 px `ReplyChip` for opened browser tabs alongside file chips, and unified localhost app-token
-policy keeping loopback URLs unredacted locally for one-click opening while scrubbing shared
-HTML/ZIP exports — on top of Altair chart legend contrast & major-only log gridlines in
-`clio_marimo_theme.py`, duplicate right-panel tab fix, clean single-turn `MQ13` rerun on frozen
-skill prose `e7cd8cf`, built-in file-reader provenance fix, clean live rerun of `MQ1`–`MQ6`,
-`MQ9`, `MQ10`, `MQ12`, plugin-neutral CLIO theme bridge, and recaptured site + `guide` plugin
-docs).
+Updated 20 December 2026 (HiDPI shared-browser rendering across every page at the viewer's
+`devicePixelRatio` — `BrowserLiveView` reports `scale` immediately on connect and on resize/DPI
+changes, `BrowserService` launches at `device_scale_factor = 2.0`, and `gact/browser/live.py`
+applies CDP `Emulation.setDeviceMetricsOverride`, streams smooth motion JPEGs up to `2560px` at
+quality `85`, and upgrades settled frames to full device-pixel lossless PNGs via
+`Page.captureScreenshot` with compositor-echo suppression — proven live at 100% panel width on
+`Exoplanet Explorer` at `2678 × 1620` physical pixels for a `1339 × 810` CSS view (`dpr: 2`), on
+top of shared transcript/browser UI fixes on `sess_7df399d96c4a` without adding turns, Altair
+chart legend contrast & major-only log gridlines in `clio_marimo_theme.py`, duplicate right-panel
+tab fix, clean single-turn `MQ13` rerun on frozen skill prose `e7cd8cf`, built-in file-reader
+provenance fix, clean live rerun of `MQ1`–`MQ6`, `MQ9`, `MQ10`, `MQ12`, plugin-neutral CLIO theme
+bridge, and recaptured site + `guide` plugin docs).
 
 - **Submodule & branch commits tested on `claude/pensive-carson-bs4jtd-marimo`.**
   - `external/clio-agent-marketplace`: `c254386` (`clio_marimo_theme.py` registers and enables
@@ -70,24 +72,25 @@ docs).
     swatches, transparent chart background, and CLIO typography & category palette across dark
     and light modes, picked up by existing running notebooks on page reload; skill `.md` prose
     untouched from `e7cd8cf`).
-  - `external/gact-tui`: `8219f171c` (folds settled `ConversationActivityLane` tool groups even
-    when legacy calls carry stale `running` state; matches `4px` spacing after
-    `PluginChangeInjection`; links each plugin name in `"Plugins changed"` to `/settings/plugins`
-    and waits for marketplace metadata so built-in plugins expand and open their detail page;
-    extracts shared 30 px `ReplyChip` for artifact and opened browser-tab attachments with
-    recorded-presentation and loopback origin/path matching; preserves loopback `launch_url` for
-    one-click local opening; plus `29a977c1e` closed browser-tab pruning and `d43deaa40` /
-    `79c3a7bd8` `HostThemePublisher` + `browser_screenshot` `width=` showcase).
-  - `clio-agent`: unified localhost app-token policy across `gact/browser/redact.py`,
-    `page_presentation.py`, `service.py`, `tools.py`, `live.py`, `presentation.py`,
-    `tool_result_presentation.py`, and `session_export_archive.py` (loopback URLs `127.0.0.1` /
-    `localhost` / `[::1]` stay unredacted inside local transcripts, `PageRecord.launch_url`, and
-    the Browser UI so the person opens their own local app in one click, while shared HTML and
-    ZIP exports scrub loopback query secrets via `redact_export_urls(..., include_loopback=True)`),
-    plus `e4f17b580` (`shell_bash(background=True)` settles tool rows on launch and drops the
-    oversized `MQ13/export.html` from git), `c5f635462` (built-in file-reader provenance),
-    `113348767` (plugin-neutral `/v1/host/theme` + `CLIO_THEME_FILE`), and `768670082` (Windows
-    home-state overlay).
+  - `external/gact-tui`: `7c468aebc` (`BrowserLiveView` reports `window.devicePixelRatio` as
+    `scale` in `{ type: "resize", width, height, scale }` immediately on mount and on container
+    resize or `matchMedia("(resolution: ...dppx)")` DPI changes, and `openBrowserLive` queues
+    early messages sent during `WebSocket.CONNECTING`; on top of `8219f171c` settled
+    `ConversationActivityLane` folding, `4px` spacing after `PluginChangeInjection`, clickable
+    plugin links in `"Plugins changed"`, shared 30 px `ReplyChip` for opened browser tabs, and
+    loopback `launch_url` preservation; plus `29a977c1e` closed browser-tab pruning and
+    `d43deaa40` / `79c3a7bd8` `HostThemePublisher` + `browser_screenshot` `width=` showcase).
+  - `clio-agent`: general HiDPI shared-browser rendering across `gact/browser/live.py`,
+    `service.py`, and `settings.py` (`browser.device_scale_factor = 2.0`,
+    `browser.frame_width = 2560`, `browser.frame_quality = 85`, per-page CDP
+    `Emulation.setDeviceMetricsOverride` matching the viewer's `scale` bounded to `4096px`,
+    `window` `'resize'` notification when `scale` changes so `<canvas>` charts re-rasterize, and
+    lossless full-DPR `Page.captureScreenshot` settle upgrade `140ms` after `page.screencast`
+    motion stops with byte-exact compositor readback echo suppression), on top of `d29bb41c1`
+    unified localhost app-token policy, `e4f17b580` (`shell_bash(background=True)` settles tool
+    rows on launch and drops the oversized `MQ13/export.html` from git), `c5f635462` (built-in
+    file-reader provenance), `113348767` (plugin-neutral `/v1/host/theme` + `CLIO_THEME_FILE`),
+    and `768670082` (Windows home-state overlay).
 - **Plugin-neutral CLIO theme bridge (`MQ1`, `MQ2`, `MQ5`, `MQ6`, `MQ13`).**
   - `gact-tui` publishes resolved CLIO CSS design tokens (`mode`, `bg`, `surface`, `text`,
     `accent`, `--font-sans`, `--font-serif`, `--font-mono`, radii, borders) via

@@ -363,6 +363,7 @@ class BrowserService:
             "headless": True,
             "accept_downloads": True,
             "color_scheme": current_color_scheme(),
+            "device_scale_factor": settings.device_scale_factor(),
             "viewport": {"width": 1280, "height": 800},
             "env": _chromium_env(),
             # The certificates the person trusted, pinned to their keys (browser addendum B).
