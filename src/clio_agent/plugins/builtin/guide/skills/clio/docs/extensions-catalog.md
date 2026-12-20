@@ -10,6 +10,12 @@ Browse, install, update, and manage scientific plugins and third-party marketpla
 
 A **marketplace** is a catalog of CLIO plugins (and compatible Claude Code plugins) hosted in a Git repository or registry URL. CLIO ships with the official scientific marketplace preconfigured so you can install domain capabilities with one click.
 
+![Settings Extensions Discover catalog showing scientific plugins grouped by domain including ParaView, ASE, Avogadro, Burette, and FDMNES](plugin-asset://guide/captures/extensions-catalog-100.webp)
+*Browse and install scientific plugins by domain under Settings → Extensions and connectors → Discover.*
+
+![CLIO offering a suggested plugin inline in the conversation with a one-click install card](plugin-asset://guide/captures/plugins-discover-marimo-50.webp)
+*CLIO can also suggest and offer a matching plugin inline when a conversation needs it.*
+
 ## Browse and install plugins
 
 1. Open **Settings → Plugins & marketplaces** (or run `clio-agent plugin list` from the CLI).

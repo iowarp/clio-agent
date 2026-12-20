@@ -20,7 +20,10 @@ agent has.
 2. Keep typing to narrow it, use the arrow keys to choose, and press Enter. Words after
    the command are its arguments, for example `/component Button primary`.
 
-![The / menu groups commands, skills and a tool server's prompts.](plugin-asset://guide/captures/slash-menu.webp)
+![The / menu groups commands, skills and a tool server's prompts.](plugin-asset://guide/captures/commands-slash-menu-50.webp)
+
+![Structured multiple-choice question card in CLIO letting you pick an option or add a custom instruction before the agent continues](plugin-asset://guide/captures/commands-question-card-50.webp)
+*When a task has an important choice (such as solver selection or parameter bounds), CLIO presents a structured question card inline.*
 
 Each row says where it comes from (a plugin, this workspace or your own folder) and
 what it takes. A row that cannot run says why in words: **Reserved name**,

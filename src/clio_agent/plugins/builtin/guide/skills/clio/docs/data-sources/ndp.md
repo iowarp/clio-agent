@@ -29,6 +29,9 @@ For ordinary file-based data, start in **Datasets** — you do not need to conne
 3. Expand a dataset and pick only the resources you want (for example, the data CSV without preview PNGs).
 4. Choose **Continue**, then **Link** (read on demand while recording source IDs and content hashes) or **Download** (save a local copy for offline or derived analysis).
 
+![Settings Data sources showing Obsidian, Google Drive, Globus, GitHub, and National Data Platform accounts with remote access grants](plugin-asset://guide/captures/data-sources-100.webp)
+*Connect National Data Platform alongside Obsidian, Google Drive, Globus, and GitHub under Settings → Data sources.*
+
 ![National Data Platform catalog list showing collapsed dataset entries and organization filters](plugin-asset://guide/captures/catalog-collapsed.webp)
 *Browse datasets by keyword or organization, then expand a record to inspect its resources.*
 

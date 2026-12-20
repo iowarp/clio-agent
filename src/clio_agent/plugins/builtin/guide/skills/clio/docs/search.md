@@ -12,7 +12,7 @@ Open **Search** in the sidebar or press **Ctrl+K** (**⌘K** on macOS).
 Type a name or paste a sentence from a conversation. Matching text is
 highlighted, and session matches appear before files.
 
-![Search for rebalancing showing the conversation title first, matching message excerpts, and a workspace file, with the matched words highlighted](plugin-asset://guide/captures/docs-search-results.webp)
+![Search for rebalancing showing the conversation title first, matching message excerpts, and a workspace file, with the matched words highlighted](plugin-asset://guide/captures/search-modal-50.webp)
 *Session names, message passages and file paths show where your words matched. The message result also names its workspace and offers Open matching passage.*
 
 ## Return to a matching passage

@@ -6,11 +6,12 @@ description: Find your files, open a result beside the conversation and keep tra
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
-import compactWork from '../../../assets/captures/docs-compact-work.png';
-import evidence from '../../../assets/captures/docs-panel-evidence.png';
-import gantt from '../../../assets/captures/docs-conversation-family-gantt.png';
-import work from '../../../assets/captures/docs-work-questions-todos.png';
-import preview from '../../../assets/captures/docs-panel-file-preview.png';
+import modesSplit from '../../../assets/captures/workspace-modes-50.png';
+import workbenchFull from '../../../assets/captures/workspace-workbench-100.png';
+import pocketRef from '../../../assets/captures/workspace-pocket-open-ref.png';
+import evidence from '../../../assets/captures/first-session-50.png';
+import work from '../../../assets/captures/subagents-activity-50.png';
+import preview from '../../../assets/captures/first-session-100.png';
 
 
 The conversation explains the work. The right-hand area lets you inspect its
@@ -18,9 +19,14 @@ files, ongoing operations, context, and results without leaving the conversation
 Start with the compact **Data** and **Work** summaries, then open full details
 when you need more room.
 
-<Capture client:visible priority image={await captureImage(compactWork)}
-  alt="Compact Work summary with three open questions, three of five current todos and Show completed"
-  caption="The compact Work summary keeps unanswered questions and current todos beside the conversation. Use the open-view control in its header when you need the full Work tab."
+<Capture client:visible priority image={await captureImage(modesSplit)}
+  alt="CLIO workspace in 50% split view with left sidebar collapsed, showing the conversation and mode switcher beside the workbench"
+  caption="Collapse the left pocket to give your conversation and workbench the full width. Switch between Science and Chat modes from the top bar."
+/>
+
+<Capture client:visible image={await captureImage(workbenchFull)}
+  alt="CLIO workbench maximized to 100% canvas width displaying the Hurricane Helene 2024 dashboard"
+  caption="Maximize the workbench to 100% when reading dense dashboards, figures, or tables; restore the 50% split whenever you want to write a follow-up."
 />
 
 ## The compact summaries
@@ -63,9 +69,9 @@ Open a file or artifact to read it in its own tab. Where available, **Lineage**
 shows declared input and output relationships. See [Check answers and sources](/docs/evidence/)
 for the difference between a recorded relationship and a verified conclusion.
 
-<Capture client:visible image={await captureImage(gantt)}
-  alt="Gantt view showing the recorded timing of a conversation family"
-  caption="The Gantt view makes recorded timing and overlapping work easier to inspect. Open an item for its underlying detail."
+<Capture client:visible image={await captureImage(pocketRef)}
+  alt="CLIO left navigation pocket expanded showing workspaces, sessions, search, activity, infrastructure, and settings"
+  caption="Expand the left pocket whenever you need to switch workspaces, jump to another session, or open Infrastructure and Settings."
 />
 
 ## Work is a separate tab

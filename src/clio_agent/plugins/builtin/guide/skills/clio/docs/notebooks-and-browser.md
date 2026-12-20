@@ -14,8 +14,17 @@ The agent uses the browser for pages a plain download cannot read, such as pages
 need a sign-in, pages built by scripts, forms, and web apps running on your computer.
 For a public page it can read directly, it fetches the page instead.
 
-![A conversation where CLIO counted the rows of a dataset table, with the same page open in the Browser tab of the side panel, showing back, forward, reload and the address](plugin-asset://guide/captures/docs-browser-panel.webp)
-*The page the agent read, open in the side panel. You can click and type in it, or enter another address.*
+![A live NASA Exoplanet Archive Marimo app running in 50% split view beside the CLIO conversation, plotting 3,636 confirmed planets across the radius valley](plugin-asset://guide/captures/marimo-exoplanet-50.webp)
+*A reactive Marimo Python app running directly in the side panel beside the conversation (50% split view), built from a live NASA Exoplanet Archive query.*
+
+![The NASA Exoplanet Archive Marimo app maximized to 100% canvas width showing interactive Plotly scatter and radius histogram controls](plugin-asset://guide/captures/marimo-exoplanet-100.webp)
+*Maximize the workbench to 100% width when exploring interactive Marimo controls, scatter plots, and distributions.*
+
+![CLIO offering the Marimo plugin inline in the conversation with one-click Install and Discover controls](plugin-asset://guide/captures/plugins-discover-marimo-50.webp)
+*When a task calls for a reactive Python notebook, CLIO offers the Marimo plugin inline so you can install it with one click.*
+
+![Marimo edit-pairing mode in 50% split view showing live notebook source and cell execution alongside the CLIO conversation](plugin-asset://guide/captures/marimo-edit-pairing-50.webp)
+*Edit-pairing keeps your Marimo notebook cells and CLIO's edits synchronized live.*
 
 ## Use the shared page
 

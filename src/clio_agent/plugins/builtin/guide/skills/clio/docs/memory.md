@@ -24,7 +24,7 @@ Long-term memory stores concise one-sentence facts organized by subject under **
 
 To isolate a workspace from your account-wide memory, open its workspace menu, choose **Edit workspace**, and turn off **Use account memory**.
 
-![Memory settings listing account and workspace memory documents with fact counts and last-read timestamps](plugin-asset://guide/captures/docs-memory-documents.webp)
+![Memory settings listing account and workspace memory documents with fact counts and last-read timestamps](plugin-asset://guide/captures/memory-settings-100.webp)
 *Every remembered fact lives in a readable document you can edit or delete.*
 
 ### How facts are saved and corrected
@@ -33,7 +33,7 @@ To isolate a workspace from your account-wide memory, open its workspace menu, c
 - **In the background:** After a conversation is idle (30 minutes by default), CLIO proposes durable facts worth keeping. Cited facts apply automatically by default (`memory.auto_accept = "cited"`; set to `user_stated` or `none` in `config.yaml` to require manual review).
 - **Editing and forgetting:** Click **Edit in memory** on any **Updated memory** row to inspect, revise, or delete a fact. Forgetting removes the fact and its prior revisions so it is not re-learned from older transcripts.
 
-![Conversation turn showing an Updated memory row with the saved preference and an Edit in memory link](plugin-asset://guide/captures/docs-memory-notice.webp)
+![Conversation turn showing an Updated memory row with the saved preference and an Edit in memory link](plugin-asset://guide/captures/memory-used-50.webp)
 *When CLIO saves a preference during a turn, open the row to review or edit it.*
 
 ## Searching past sessions and checking sources
@@ -42,7 +42,7 @@ To isolate a workspace from your account-wide memory, open its workspace menu, c
 2. Enter a station name, variable, error, or decision from an earlier conversation.
 3. Enable **Include related sessions in this workspace** to search across sibling conversations, then click **Open** on any excerpt to jump straight to the original message.
 
-![Past-session search showing a matching excerpt linked back to its source message](plugin-asset://guide/captures/docs-memory-search.webp)
+![Past-session search showing a matching excerpt linked back to its source message](plugin-asset://guide/captures/memory-review-100.webp)
 *Jump from a past-session match directly to the original message and tool results.*
 
 ### Checking where a number came from

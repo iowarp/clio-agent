@@ -6,9 +6,9 @@ description: Control what CLIO may read, write, execute, and reach on the networ
 import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
-import folderCard from '../../../assets/captures/docs-permissions-folder-card.png';
-import blockedNotice from '../../../assets/captures/docs-permissions-blocked-notice.png';
-import allowedFolders from '../../../assets/captures/docs-permissions-allowed-folders.png';
+import folderCard from '../../../assets/captures/security-network-approval-50.png';
+import blockedNotice from '../../../assets/captures/permissions-sandbox-100.png';
+import allowedFolders from '../../../assets/captures/security-sandbox-100.png';
 
 CLIO enforces two layers of protection on every action: **approval policies** (deciding whether a write, command, or network request runs or asks you first) and an **OS-level write-confinement sandbox** that physically blocks agent-spawned commands from writing outside your workspace and approved folders.
 

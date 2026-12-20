@@ -25,8 +25,11 @@ New endpoints default to **Secure**. Use **Secure** on shared national-lab alloc
 
 `describe` is read-only and runs without interruption. Before the agent calls a tool that changes remote state (`exec`, `files`, `run`, or `serve`), CLIO shows an approval card with **Allow once**, **This session**, **This workspace**, or **Deny**, plus **Technical details** with the exact arguments.
 
-![Approval card asking to run a Slurm job on a remote cluster with Allow once, This session, This workspace, and Deny choices](plugin-asset://guide/captures/convo-approve-run.webp)
-*CLIO asks for confirmation before submitting remote jobs.*
+![Approval card asking to allow access to an external host with Allow once, This session, This workspace, and Deny choices](plugin-asset://guide/captures/security-network-approval-50.webp)
+*CLIO pauses and asks for explicit approval before reaching a new external host or running state-changing remote operations.*
+
+![Settings Permissions showing domain-scoped network and compute access rules with priority and allow status](plugin-asset://guide/captures/permissions-sandbox-100.webp)
+*Manage persistent domain and compute-site access rules under Settings → Permissions.*
 
 When an endpoint requires interactive sign-in (SSH MFA, Globus, TACC) or a package review, the prompt appears directly in the conversation or Compute dialog. Reviews are pinned to each package's file digest and stored under `guard/reviews/<endpoint>/` in the relay state directory; modifying a package invalidates the prior review.
 

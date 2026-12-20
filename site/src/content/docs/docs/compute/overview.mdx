@@ -6,6 +6,8 @@ description: Add clusters, supercomputers, cloud accounts, and lab workstations 
 import { Aside, CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 import Capture from '../../../../components/overview/Capture';
 import { captureImage } from '../../../../lib/captures';
+import aresSplit from '../../../../assets/captures/compute-ares-50.png';
+import infraFull from '../../../../assets/captures/compute-infrastructure-100.png';
 import relayOffer from '../../../../assets/captures/relay/convo-relay-offer.png';
 
 CLIO can run jobs, inspect files, and forward services on remote machines — lab workstations, campus Slurm clusters, national supercomputers, and cloud GPU nodes — through a lightweight **relay** (`clio-relay`).
@@ -24,9 +26,13 @@ The agent only uses the endpoints you configure on the **Compute** page. It neve
 
 Installing the plugin does not attach the relay to every conversation. When you ask about a remote machine, CLIO offers to add the relay (and the **Spack** plugin for cluster software lookup) to that conversation.
 
-<Capture client:visible image={await captureImage(relayOffer)}
-  alt="CLIO offering to add the relay plugin to the current conversation"
-  caption="CLIO offers the relay plugin when a conversation needs a remote machine." />
+<Capture client:visible image={await captureImage(aresSplit)}
+  alt="CLIO running a real Slurm batch job on the Ares cluster in 50% split view beside the conversation, showing partition status and convergence results"
+  caption="A real Slurm batch run on the Ares HPC cluster (Job 33204 on ares-comp-10), with partition status and convergence metrics beside the conversation." />
+
+<Capture client:visible image={await captureImage(infraFull)}
+  alt="CLIO Infrastructure Overview showing connected client, local CLIO host, active Claude Code model, computers, clusters, and storage"
+  caption="The Infrastructure overview maps your connected CLIO host, active inference providers, remote computers, clusters, and storage in one view." />
 
 You can also run `clio-relay` standalone as an MCP server from another client (`clio-relay serve`, or `clio-relay serve --http --port 8766`).
 

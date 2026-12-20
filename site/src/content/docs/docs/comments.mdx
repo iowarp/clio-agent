@@ -6,8 +6,8 @@ description: Mark the part of a document, figure, web page or answer you mean, a
 import { Aside, Steps } from "@astrojs/starlight/components";
 import Capture from "../../../components/overview/Capture";
 import { captureImage } from "../../../lib/captures";
-import textEditor from "../../../assets/captures/comments/comment-markdown-text-editor.png";
-import pdfMarks from "../../../assets/captures/comments/comment-pdf-three-marks.png";
+import paperRegion from "../../../assets/captures/comments-paper-region-50.png";
+import paperTwinFull from "../../../assets/captures/papers-twin-100.png";
 import sent from "../../../assets/captures/comments/comment-text-on-markdown-sent.png";
 import browserElement from "../../../assets/captures/comments/comment-browser-element-editor.png";
 import mapRegion from "../../../assets/captures/comments/comment-a2ui-map-region.png";
@@ -39,17 +39,16 @@ with what lies under it, so you do not have to describe where it is.
 
 </Steps>
 
-<Capture client:visible image={await captureImage(textEditor)}
-  alt="A Markdown report with a selected sentence and the comment box open beside it, labeled S2"
-  caption="A text comment on a report: the quote, the comment and Send to agent. The controls at the lower right show two marks ready to send."
+<Capture client:visible image={await captureImage(paperRegion)}
+  alt="A Gray-Scott Paper Twin in 50% split view with a highlighted passage labeled S1 and the inline comment editor open beside it"
+  caption="An inline comment on a rendered Paper Twin: the S1 badge sits cleanly in the margin beside the highlighted passage while you write your revision note."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
-You can mix modes on one file. Here two sentences and the chart on a PDF page are
-marked in one session:
+You can mix modes on one file and maximize the document to 100% width when reviewing dense figures or equations:
 
-<Capture client:visible image={await captureImage(pdfMarks)}
-  alt="A PDF page with a region drawn over its chart, labeled S2, and three comments listed at the lower right"
-  caption="Three comments on one PDF: two text marks and a region over the chart, sent together."
+<Capture client:visible image={await captureImage(paperTwinFull)}
+  alt="The Gray-Scott Paper Twin maximized to 100% canvas width showing two-column layout, MathML equations, and embedded figures"
+  caption="Full-width document view for reviewing layout, equations, and figures before sending your comments to the agent."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## What CLIO receives

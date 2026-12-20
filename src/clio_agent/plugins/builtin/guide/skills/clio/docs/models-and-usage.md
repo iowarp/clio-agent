@@ -10,6 +10,9 @@ See what each connected account has used and has left, let CLIO run parts of the
 
 Every provider you connect is an account, and its chat models form CLIO's fleet. You choose the model for a conversation. CLIO can choose a different model for work it delegates: a subagent, a flow member, or a workflow step. A council can run its members on a small model and its synthesis on a larger one.
 
+![Settings Models showing the active default model, reasoning effort selector, context size, and helper model configuration](plugin-asset://guide/captures/models-providers-100.webp)
+*Configure your default model, reasoning effort, context budget, and helper models under Settings → Models.*
+
 ## See what each account has used
 
 Open **Settings → Usage**. Each connected account shows:

@@ -20,8 +20,11 @@ The agent only uses the endpoints you configure on the **Compute** page. It neve
 
 Installing the plugin does not attach the relay to every conversation. When you ask about a remote machine, CLIO offers to add the relay (and the **Spack** plugin for cluster software lookup) to that conversation.
 
-![CLIO offering to add the relay plugin to the current conversation](plugin-asset://guide/captures/convo-relay-offer.webp)
-*CLIO offers the relay plugin when a conversation needs a remote machine.*
+![CLIO running a real Slurm batch job on the Ares cluster in 50% split view beside the conversation, showing partition status and convergence results](plugin-asset://guide/captures/compute-ares-50.webp)
+*A real Slurm batch run on the Ares HPC cluster (Job 33204 on ares-comp-10), with partition status and convergence metrics beside the conversation.*
+
+![CLIO Infrastructure Overview showing connected client, local CLIO host, active Claude Code model, computers, clusters, and storage](plugin-asset://guide/captures/compute-infrastructure-100.webp)
+*The Infrastructure overview maps your connected CLIO host, active inference providers, remote computers, clusters, and storage in one view.*
 
 You can also run `clio-relay` standalone as an MCP server from another client (`clio-relay serve`, or `clio-relay serve --http --port 8766`).
 

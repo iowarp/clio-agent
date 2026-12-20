@@ -7,6 +7,9 @@ lastUpdated: false
 import { Aside, LinkCard } from '@astrojs/starlight/components';
 import Capture from '../../../../components/overview/Capture';
 import { captureImage } from '../../../../lib/captures';
+import grayScottSplit from '../../../../assets/captures/papers-twin-50.png';
+import grayScottFull from '../../../../assets/captures/papers-twin-100.png';
+import grayScottCommentLive from '../../../../assets/captures/comments-paper-region-50.png';
 import opticsTwin from '../../../../assets/captures/paper-twin/paper-twin-optics-twin.png';
 import opticsValidation from '../../../../assets/captures/paper-twin/paper-twin-optics-validation.png';
 import grayScottValidation from '../../../../assets/captures/paper-twin/paper-twin-gray-scott-validation.png';
@@ -81,6 +84,18 @@ agent logged 22 evidence checks before running `rebuild.py`. From 16 lanes at
 as **3.941 pJ/bit** beside **3.9 pJ/bit**, and the annual growth rates implied by
 Figure 1's two-year multipliers (**73.2 %/yr** for a 3× two-year factor, beside the
 text's rounded "~75 %").
+
+<Capture client:visible image={await captureImage(grayScottSplit)}
+  alt="Two-column Gray-Scott reaction-diffusion Paper Twin in 50% split view beside the CLIO conversation"
+  caption="A Gray-Scott reaction-diffusion Paper Twin rendered in 50% split view beside the conversation, with MathML PDEs and 128x128 simulation figures." />
+
+<Capture client:visible image={await captureImage(grayScottFull)}
+  alt="Gray-Scott reaction-diffusion Paper Twin maximized to 100% canvas width showing two-column layout, equations, and figures"
+  caption="Maximized 100% manuscript view for inspecting equations, regime figures, and parameter tables." />
+
+<Capture client:visible image={await captureImage(grayScottCommentLive)}
+  alt="Inline S1 comment badge and editor attached to a highlighted passage on the Gray-Scott Paper Twin"
+  caption="Mark a passage or figure region directly on the Paper Twin (S1 sits cleanly in the margin) to request a targeted revision." />
 
 <Capture client:visible image={await captureImage(opticsTwin)}
   alt="Optical interface paper twin app showing scenario controls on the left and a table comparing what the paper reports against recomputed baseline values"

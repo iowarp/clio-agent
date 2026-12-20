@@ -18,7 +18,7 @@ Whenever a conversation starts a subagent, a multi-step workflow, a remote clust
 - **Pause, resume, or cancel:** Open any run from **Activity** or the conversation's right-panel **Activity** tab to inspect its steps, send a follow-up instruction, or stop it cleanly.
 - **Restart recovery:** Run state and step outputs are persisted on disk so you can inspect completed steps or resume after restarting CLIO.
 
-![Background goal status showing completed iterations, next check-in schedule, and controls to pause or stop](plugin-asset://guide/captures/docs-work-goal.webp)
+![Background goal status showing completed iterations, next check-in schedule, and controls to pause or stop](plugin-asset://guide/captures/automations-panel-50.webp)
 *Follow multi-step background work and scheduled check-ins without blocking your active conversation.*
 
 ## Scheduled automations

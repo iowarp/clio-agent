@@ -7,6 +7,7 @@ import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import NdpBrand from '../../../../components/NdpBrand.astro';
 import Capture from '../../../../components/overview/Capture';
 import { captureImage } from '../../../../lib/captures';
+import dataSourcesFull from '../../../../assets/captures/data-sources-100.png';
 import catalogList from '../../../../assets/tutorials/ndp/catalog-collapsed.png';
 import expandedDataset from '../../../../assets/tutorials/ndp/catalog-expanded.png';
 import endpointSsh from '../../../../assets/tutorials/ndp/endpoint-ssh.png';
@@ -39,6 +40,10 @@ For ordinary file-based data, start in **Datasets** — you do not need to conne
 4. Choose **Continue**, then **Link** (read on demand while recording source IDs and content hashes) or **Download** (save a local copy for offline or derived analysis).
 
 </Steps>
+
+<Capture client:visible image={await captureImage(dataSourcesFull)}
+  alt="Settings Data sources showing Obsidian, Google Drive, Globus, GitHub, and National Data Platform accounts with remote access grants"
+  caption="Connect National Data Platform alongside Obsidian, Google Drive, Globus, and GitHub under Settings → Data sources." />
 
 <Capture client:visible image={await captureImage(catalogList)}
   alt="National Data Platform catalog list showing collapsed dataset entries and organization filters"

@@ -28,14 +28,13 @@ with what lies under it, so you do not have to describe where it is.
 
 4. Choose **Send** (for example **Send 2 comments**) to send every comment at once.
 
-![A Markdown report with a selected sentence and the comment box open beside it, labeled S2](plugin-asset://guide/captures/comment-markdown-text-editor.webp)
-*A text comment on a report: the quote, the comment and Send to agent. The controls at the lower right show two marks ready to send.*
+![A Gray-Scott Paper Twin in 50% split view with a highlighted passage labeled S1 and the inline comment editor open beside it](plugin-asset://guide/captures/comments-paper-region-50.webp)
+*An inline comment on a rendered Paper Twin: the S1 badge sits cleanly in the margin beside the highlighted passage while you write your revision note.*
 
-You can mix modes on one file. Here two sentences and the chart on a PDF page are
-marked in one session:
+You can mix modes on one file and maximize the document to 100% width when reviewing dense figures or equations:
 
-![A PDF page with a region drawn over its chart, labeled S2, and three comments listed at the lower right](plugin-asset://guide/captures/comment-pdf-three-marks.webp)
-*Three comments on one PDF: two text marks and a region over the chart, sent together.*
+![The Gray-Scott Paper Twin maximized to 100% canvas width showing two-column layout, MathML equations, and embedded figures](plugin-asset://guide/captures/papers-twin-100.webp)
+*Full-width document view for reviewing layout, equations, and figures before sending your comments to the agent.*
 
 ## What CLIO receives
 

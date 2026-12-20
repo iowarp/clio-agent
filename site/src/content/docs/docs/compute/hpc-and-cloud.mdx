@@ -4,6 +4,10 @@ description: Configure SSH, Worker, DOE IRI, Tapis, Globus Compute, SkyPilot, an
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import Capture from '../../../../components/overview/Capture';
+import { captureImage } from '../../../../lib/captures';
+import aresSplit from '../../../../assets/captures/compute-ares-50.png';
+import aresFull from '../../../../assets/captures/compute-ares-100.png';
 
 Each endpoint on the **Compute** page uses one primary protocol (and can keep a second protocol ready under **Edit → Also reach it this way**). Protocols expose different capabilities to the agent:
 
@@ -26,6 +30,14 @@ SSH endpoints resolve `HostName`, `User`, `Port`, `ProxyJump`, and `IdentityFile
 3. Run **Test** to detect the scheduler (Slurm, PBS, LSF, or Flux), partitions, and default allocation.
 
 When SSH prompts for a password, passphrase, or one-time code during **Connect**, CLIO displays the prompt inside the Compute dialog and never stores the password.
+
+<Capture client:visible image={await captureImage(aresSplit)}
+  alt="Ares Slurm cluster run in 50% split view beside the conversation, showing sinfo partition counts and Job 33204 convergence results"
+  caption="An interactive SSH + Slurm session on Ares (50% split view): CLIO checked `sinfo`, submitted Job 33204 to `ares-comp-10`, and returned the convergence benchmark." />
+
+<Capture client:visible image={await captureImage(aresFull)}
+  alt="Maximized 100% Ares HPC Slurm dashboard showing second-order L2 convergence (slope 2.01), wall times, and live Slurm partition breakdown"
+  caption="Full-width 100% dashboard of Ares Job 33204: observed second-order convergence (2.01), per-grid wall times, and live `compute`, `datacrumbs`, and `debug` partition availability." />
 
 ## Worker protocol
 

@@ -7,10 +7,11 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 import Capture from "../../../components/overview/Capture";
 import WidgetRecording from "../../../components/WidgetRecording.astro";
 import { captureImage } from "../../../lib/captures";
-import dashboard from "../../../assets/captures/current-dashboard.png";
+import dashboardSplit from "../../../assets/captures/dashboards-helene-50.png";
+import dashboardFull from "../../../assets/captures/dashboards-helene-100.png";
 import exportMenu from "../../../assets/captures/docs-dashboard-export-menu.png";
 import exportedPng from "../../../assets/captures/docs-dashboard-export.png";
-import caseBrowser from "../../../assets/captures/docs-case-browser.png";
+import caseBrowser from "../../../assets/captures/wing-airflow-cfd-100.png";
 
 A dashboard brings a finding, its figures, and the underlying records into one
 report beside your conversation. Use it when a colleague needs to explore an
@@ -39,9 +40,14 @@ analysis rather than read a single answer.
 
 </Steps>
 
-<Capture client:visible image={await captureImage(dashboard)}
-  alt="Fictional bike-station dashboard with the finding, two charts, map, and five-station comparison visible"
-  caption="The complete report overview. Fernhill first reaches zero at 8:15 am; Hill loses 37 bikes while Downtown gains 37. The counts alone do not identify journeys."
+<Capture client:visible image={await captureImage(dashboardSplit)}
+  alt="Hurricane Helene 2024 dashboard in 50% split view beside the conversation, showing MapLibre storm track and NDBC Gulf buoy plots"
+  caption="A live Hurricane Helene (2024) dashboard in 50% split view beside the conversation, combining NOAA HURDAT2 track positions with NDBC buoy measurements."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
+<Capture client:visible image={await captureImage(dashboardFull)}
+  alt="Hurricane Helene 2024 interactive dashboard maximized to 100% width with linked MapLibre track map and ECharts pressure and wind-speed charts"
+  caption="Maximized to 100% canvas width for full inspection of the linked map, minimum sea-level pressure curve, and station wind gusts."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Explore and revise the same report

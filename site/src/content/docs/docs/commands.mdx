@@ -6,7 +6,8 @@ description: Run a command with /, bring in a subagent, workflow, flow or tool s
 import { Aside, Steps } from "@astrojs/starlight/components";
 import Capture from "../../../components/overview/Capture";
 import { captureImage } from "../../../lib/captures";
-import slashMenu from "../../../assets/captures/commands/slash-menu.png";
+import slashMenu from "../../../assets/captures/commands-slash-menu-50.png";
+import questionCard from "../../../assets/captures/commands-question-card-50.png";
 import prompts from "../../../assets/captures/commands/slash-menu-prompts.png";
 import ambiguous from "../../../assets/captures/commands/slash-menu-same-name.png";
 import atPopover from "../../../assets/captures/commands/at-popover.png";
@@ -36,6 +37,11 @@ agent has.
 
 <Capture client:visible image={await captureImage(slashMenu)}
   alt="The / menu groups commands, skills and a tool server's prompts."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
+<Capture client:visible image={await captureImage(questionCard)}
+  alt="Structured multiple-choice question card in CLIO letting you pick an option or add a custom instruction before the agent continues"
+  caption="When a task has an important choice (such as solver selection or parameter bounds), CLIO presents a structured question card inline."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 Each row says where it comes from (a plugin, this workspace or your own folder) and

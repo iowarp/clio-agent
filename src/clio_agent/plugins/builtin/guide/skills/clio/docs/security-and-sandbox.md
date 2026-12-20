@@ -25,7 +25,7 @@ Provably read-only tools inside permitted folders run without interrupting you. 
 
 When CLIO asks for approval, you can choose **Allow once**, **Deny** (optionally with a comment explaining what to do instead), **Allow for session**, or **Allow for workspace**. For file-scoped actions, **Allow for session / workspace** scopes the grant to that folder and its subfolders.
 
-![Permission request card asking to allow access to a specific folder with Allow once, Allow for session, Allow for workspace, and Deny actions](plugin-asset://guide/captures/docs-permissions-folder-card.webp)
+![Permission request card asking to allow access to a specific folder with Allow once, Allow for session, Allow for workspace, and Deny actions](plugin-asset://guide/captures/security-network-approval-50.webp)
 *Permission cards explain the exact action and folder scope before anything runs.*
 
 ## OS-level write-confinement sandbox
@@ -47,10 +47,10 @@ What tools and sandboxed commands may read is controlled by `fs_read` rules in *
 - **Read anywhere** (`*`) is allowed by default so scientific tools can inspect system libraries, Python environments, and datasets on your machine. Turn it off by adding a Block rule on `*` to restrict reads strictly to permitted workspace folders.
 - **Stored secrets are always blocked** (`:stored_secrets`): CLIO stores API keys, provider tokens, connected storage credentials, and MCP sign-in tokens inside its protected secret vault (`storage-auth`), and blocks agent-spawned commands and file tools from reading it.
 
-![Settings Permissions showing allowed workspace folders and read/write access rules](plugin-asset://guide/captures/docs-permissions-allowed-folders.webp)
+![Settings Permissions showing allowed workspace folders and read/write access rules](plugin-asset://guide/captures/security-sandbox-100.webp)
 *Manage granted folders, read/write rules, and network permissions in Settings → Permissions.*
 
-![Blocked action notice showing a write attempt outside permitted workspace roots stopped by the sandbox](plugin-asset://guide/captures/docs-permissions-blocked-notice.webp)
+![Blocked action notice showing a write attempt outside permitted workspace roots stopped by the sandbox](plugin-asset://guide/captures/permissions-sandbox-100.webp)
 *Writes outside permitted folders are blocked and surfaced clearly with the reason.*
 
 ## Network access and approvals

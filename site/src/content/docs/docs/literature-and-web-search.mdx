@@ -6,6 +6,8 @@ description: Search scholarly databases for papers, preprints, citations, and da
 import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
+import litSplit from '../../../assets/captures/literature-search-50.png';
+import litFull from '../../../assets/captures/literature-search-100.png';
 import webResults from '../../../assets/captures/search/chat-web-results.png';
 import litResults from '../../../assets/captures/search/chat-literature-results.png';
 import literatureSettings from '../../../assets/captures/search/settings-literature.png';
@@ -39,9 +41,13 @@ Every enabled scholarly source is queried together and deduplicated by DOI, arXi
 
 When one source is busy or hits its daily allowance, results from the other sources still return and the row notes which source was skipped and why.
 
-<Capture client:visible image={await captureImage(litResults)}
-  alt="Opened Search literature row showing matched papers with authors, venue, year, DOI, and source badges"
-  caption="Each literature search deduplicates matches across sources and keeps full abstracts with the conversation." />
+<Capture client:visible image={await captureImage(litSplit)}
+  alt="Solid-state electrolyte literature synthesis comparing 13 verified OpenAlex and arXiv papers in 50% split view beside the conversation"
+  caption="A real OpenAlex and arXiv literature synthesis on LLZO and Li6PS5Cl dendrite suppression in 50% split view, keeping methodological caveats beside the chart." />
+
+<Capture client:visible image={await captureImage(litFull)}
+  alt="Maximized 100% literature comparison dashboard plotting critical current density and ionic conductivity across 23 configurations from 13 verified papers"
+  caption="Maximized 100% dashboard comparing 23 configurations across 13 verified papers with explicit cross-study comparability warnings." />
 
 ## Web search and reading pages
 

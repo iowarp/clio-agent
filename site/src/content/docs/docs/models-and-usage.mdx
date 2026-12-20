@@ -3,7 +3,15 @@ title: Models and usage
 description: See what each connected account has used and has left, let CLIO run parts of the work on other models, and decide which accounts it may spend.
 ---
 
+import Capture from '../../../components/overview/Capture';
+import { captureImage } from '../../../lib/captures';
+import modelsFull from '../../../assets/captures/models-providers-100.png';
+
 Every provider you connect is an account, and its chat models form CLIO's fleet. You choose the model for a conversation. CLIO can choose a different model for work it delegates: a subagent, a flow member, or a workflow step. A council can run its members on a small model and its synthesis on a larger one.
+
+<Capture client:visible image={await captureImage(modelsFull)}
+  alt="Settings Models showing the active default model, reasoning effort selector, context size, and helper model configuration"
+  caption="Configure your default model, reasoning effort, context budget, and helper models under Settings → Models." />
 
 ## See what each account has used
 

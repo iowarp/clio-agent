@@ -33,9 +33,19 @@ CLIO had no CAD plugin yet, so it asked to add one. The person chose **Add**.
 ![CLIO's card asking to add the CAD plugin, with an Add button](plugin-asset://guide/captures/cad-plugin.webp)
 *CLIO asks before adding a plugin.*
 
-CLIO modelled the wing in CadQuery and saved `naca0012_wing.stl`: a watertight wing
-with a 1 m chord and a 0.4 m span, pitched 8° nose up about its quarter chord. It kept
-the editable source as `naca0012_wing.py` and showed a 3D preview in the conversation.
+CLIO modelled the wing in CadQuery and saved `naca0012_wing_mount.glb`, `.step`, and `.stl`: a watertight parametric NACA 0012 wing with a Pitot-static sensor mount and 3D viewport preview in the workbench.
+
+![Parametric CadQuery NACA 0012 wing and Pitot-static sensor mount rendered in CLIO's 3D mesh viewport at 50% split view beside the conversation](plugin-asset://guide/captures/cad-wing-mount-50.webp)
+*The parametric NACA 0012 wing and Pitot-static mount built with CadQuery, rendered live in the 3D workbench beside the conversation.*
+
+![Parametric CadQuery NACA 0012 wing and sensor mount maximized to 100% canvas width in CLIO's 3D viewport](plugin-asset://guide/captures/cad-wing-mount-100.webp)
+*Maximized 100% 3D view for inspecting chord geometry, mounting boss clearances, and watertight mesh integrity.*
+
+![MIT XFOIL 6.99 viscous CFD polar sweep at Re=200,000 for NACA 0012 in 50% split view beside the conversation](plugin-asset://guide/captures/wing-airflow-cfd-50.webp)
+*Real viscous CFD sweep (MIT XFOIL 6.99 at Re = 200,000): lift polar, drag polar, and lift-to-drag ratio directly beside the conversation.*
+
+![Full-width 100% dashboard of NACA 0012 viscous aerodynamic polars from MIT XFOIL 6.99 at Re=200,000](plugin-asset://guide/captures/wing-airflow-cfd-100.webp)
+*Full-width aerodynamic polar dashboard comparing lift, drag, moment coefficient, and stall onset across angles of attack.*
 
 ## The flow, planned first
 

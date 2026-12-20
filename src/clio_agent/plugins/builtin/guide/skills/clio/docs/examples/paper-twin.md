@@ -75,6 +75,15 @@ as **3.941 pJ/bit** beside **3.9 pJ/bit**, and the annual growth rates implied b
 Figure 1's two-year multipliers (**73.2 %/yr** for a 3× two-year factor, beside the
 text's rounded "~75 %").
 
+![Two-column Gray-Scott reaction-diffusion Paper Twin in 50% split view beside the CLIO conversation](plugin-asset://guide/captures/papers-twin-50.webp)
+*A Gray-Scott reaction-diffusion Paper Twin rendered in 50% split view beside the conversation, with MathML PDEs and 128x128 simulation figures.*
+
+![Gray-Scott reaction-diffusion Paper Twin maximized to 100% canvas width showing two-column layout, equations, and figures](plugin-asset://guide/captures/papers-twin-100.webp)
+*Maximized 100% manuscript view for inspecting equations, regime figures, and parameter tables.*
+
+![Inline S1 comment badge and editor attached to a highlighted passage on the Gray-Scott Paper Twin](plugin-asset://guide/captures/comments-paper-region-50.webp)
+*Mark a passage or figure region directly on the Paper Twin (S1 sits cleanly in the margin) to request a targeted revision.*
+
 ![Optical interface paper twin app showing scenario controls on the left and a table comparing what the paper reports against recomputed baseline values](plugin-asset://guide/captures/paper-twin-optics-twin.webp)
 *The optical interface twin's main view: reported values beside recomputed baseline figures, with scenario controls kept separate from baseline validation.*
 

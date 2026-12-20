@@ -4,8 +4,20 @@ description: Index project papers, protocols, lab notes, and manuals into a sear
 ---
 
 import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import Capture from '../../../components/overview/Capture';
+import { captureImage } from '../../../lib/captures';
+import vaultSplit from '../../../assets/captures/knowledge-vault-50.png';
+import vaultFull from '../../../assets/captures/knowledge-vault-100.png';
 
 A **knowledge base** turns a folder of PDFs, Markdown notes, protocols, or technical manuals into a searchable collection that CLIO queries alongside your live workspace files.
+
+<Capture client:visible image={await captureImage(vaultSplit)}
+  alt="A structured Markdown and BibTeX literature vault open in 50% split view beside the conversation, showing wiki links and verified DOIs"
+  caption="A Markdown + BibTeX literature vault (`index.md`, wiki links, and verified DOIs) rendered beside the conversation." />
+
+<Capture client:visible image={await captureImage(vaultFull)}
+  alt="The Markdown knowledge vault maximized to 100% width with document metadata, cross-linked notes, and citation keys"
+  caption="Maximized 100% view of the linked literature vault for reading full notes and navigating cross-references." />
 
 ## When to use a knowledge base
 

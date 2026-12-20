@@ -29,8 +29,11 @@ The [first analysis](https://clio.iowarp.ai/docs/examples/check-a-dataset/) give
 dataset and a request you can adapt. It explains what to check if your answer
 looks different from the example.
 
-![A saved findings report in CLIO, with a conclusion, limitations and links to supporting tables](plugin-asset://guide/captures/current-report.webp)
-*A result should give you something to inspect: a finding, its limits and the supporting records. This example report was prepared in CLIO with fictional station counts.*
+![A CLIO conversation inspecting Hurricane Helene 2024 Gulf buoy HDF5 data alongside the live workbench in 50% split view](plugin-asset://guide/captures/first-session-50.webp)
+*Conversation on the left, live HDF5 data and linked results on the right. Every claim stays next to the file that produced it.*
+
+![The Hurricane Helene 2024 HDF5 archive maximized to 100% canvas width in the CLIO workbench](plugin-asset://guide/captures/first-session-100.webp)
+*Maximize the workbench to 100% width when inspecting dense tables, HDF5 hierarchies, maps, or manuscripts.*
 
 For long operations, the [background work guides](https://clio.iowarp.ai/docs/tasks/) explain the
 development build's task handles, progress, automatic result delivery and

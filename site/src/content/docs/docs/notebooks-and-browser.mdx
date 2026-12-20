@@ -6,7 +6,11 @@ description: Build and interact with reactive Marimo Python notebooks, share liv
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
-import panel from '../../../assets/captures/docs-browser-panel.png';
+import marimoDiscover from '../../../assets/captures/plugins-discover-marimo-50.png';
+import marimoSplit from '../../../assets/captures/marimo-exoplanet-50.png';
+import marimoFull from '../../../assets/captures/marimo-exoplanet-100.png';
+import marimoPairingLive from '../../../assets/captures/marimo-edit-pairing-50.png';
+import panel from '../../../assets/captures/marimo-exoplanet-50.png';
 import appMenu from '../../../assets/captures/browser/browser-app-show-address.png';
 import appComment from '../../../assets/captures/browser/browser-app-region-comment.png';
 import appLinkSwitch from '../../../assets/captures/browser/browser-app-link-switches-to-address.png';
@@ -33,9 +37,24 @@ The agent uses the browser for pages a plain download cannot read, such as pages
 need a sign-in, pages built by scripts, forms, and web apps running on your computer.
 For a public page it can read directly, it fetches the page instead.
 
-<Capture client:visible image={await captureImage(panel)}
-  alt="A conversation where CLIO counted the rows of a dataset table, with the same page open in the Browser tab of the side panel, showing back, forward, reload and the address"
-  caption="The page the agent read, open in the side panel. You can click and type in it, or enter another address."
+<Capture client:visible image={await captureImage(marimoSplit)}
+  alt="A live NASA Exoplanet Archive Marimo app running in 50% split view beside the CLIO conversation, plotting 3,636 confirmed planets across the radius valley"
+  caption="A reactive Marimo Python app running directly in the side panel beside the conversation (50% split view), built from a live NASA Exoplanet Archive query."
+/>
+
+<Capture client:visible image={await captureImage(marimoFull)}
+  alt="The NASA Exoplanet Archive Marimo app maximized to 100% canvas width showing interactive Plotly scatter and radius histogram controls"
+  caption="Maximize the workbench to 100% width when exploring interactive Marimo controls, scatter plots, and distributions."
+/>
+
+<Capture client:visible image={await captureImage(marimoDiscover)}
+  alt="CLIO offering the Marimo plugin inline in the conversation with one-click Install and Discover controls"
+  caption="When a task calls for a reactive Python notebook, CLIO offers the Marimo plugin inline so you can install it with one click."
+/>
+
+<Capture client:visible image={await captureImage(marimoPairingLive)}
+  alt="Marimo edit-pairing mode in 50% split view showing live notebook source and cell execution alongside the CLIO conversation"
+  caption="Edit-pairing keeps your Marimo notebook cells and CLIO's edits synchronized live."
 />
 
 ## Use the shared page

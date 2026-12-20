@@ -10,6 +10,12 @@ Index project papers, protocols, lab notes, and manuals into a searchable worksp
 
 A **knowledge base** turns a folder of PDFs, Markdown notes, protocols, or technical manuals into a searchable collection that CLIO queries alongside your live workspace files.
 
+![A structured Markdown and BibTeX literature vault open in 50% split view beside the conversation, showing wiki links and verified DOIs](plugin-asset://guide/captures/knowledge-vault-50.webp)
+*A Markdown + BibTeX literature vault (`index.md`, wiki links, and verified DOIs) rendered beside the conversation.*
+
+![The Markdown knowledge vault maximized to 100% width with document metadata, cross-linked notes, and citation keys](plugin-asset://guide/captures/knowledge-vault-100.webp)
+*Maximized 100% view of the linked literature vault for reading full notes and navigating cross-references.*
+
 ## When to use a knowledge base
 
 - **Group literature & protocols:** Keep 50–500 PDFs, instrument manuals, and lab SOPs indexed so CLIO can cite exact sections without re-reading every file from scratch on each turn.

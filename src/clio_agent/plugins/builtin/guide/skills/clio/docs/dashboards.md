@@ -30,8 +30,11 @@ analysis rather than read a single answer.
    report needs more room. Start with its finding, then check the figures and
    source table.
 
-![Fictional bike-station dashboard with the finding, two charts, map, and five-station comparison visible](plugin-asset://guide/captures/current-dashboard.webp)
-*The complete report overview. Fernhill first reaches zero at 8:15 am; Hill loses 37 bikes while Downtown gains 37. The counts alone do not identify journeys.*
+![Hurricane Helene 2024 dashboard in 50% split view beside the conversation, showing MapLibre storm track and NDBC Gulf buoy plots](plugin-asset://guide/captures/dashboards-helene-50.webp)
+*A live Hurricane Helene (2024) dashboard in 50% split view beside the conversation, combining NOAA HURDAT2 track positions with NDBC buoy measurements.*
+
+![Hurricane Helene 2024 interactive dashboard maximized to 100% width with linked MapLibre track map and ECharts pressure and wind-speed charts](plugin-asset://guide/captures/dashboards-helene-100.webp)
+*Maximized to 100% canvas width for full inspection of the linked map, minimum sea-level pressure curve, and station wind gusts.*
 
 ## Explore and revise the same report
 
@@ -57,7 +60,7 @@ view of the selected design most of the page. See
 [Linked data](docs/widgets/linked-data.md#one-viewer-that-follows-the-selection) for
 how a viewer follows the selection.
 
-![Dashboard titled Topology optimization sweep: case browser, with a heatmap of surface area by volume fraction and filter radius, a table of cases, and a large 3D view of the selected design](plugin-asset://guide/captures/docs-case-browser.webp)
+![Dashboard titled Topology optimization sweep: case browser, with a heatmap of surface area by volume fraction and filter radius, a table of cases, and a large 3D view of the selected design](plugin-asset://guide/captures/wing-airflow-cfd-100.webp)
 *The agent's case browser for a 48-case sweep, asked for in plain words. The heatmap and the table select a case, and the 3D view shows its design; here case 12.*
 
 ## Live sources

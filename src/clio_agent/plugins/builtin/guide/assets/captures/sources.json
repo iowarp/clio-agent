@@ -35,6 +35,10 @@
     "source": "site/src/assets/captures/commands/at-popover-typed.png",
     "hash": "a7a5e95e230fe091"
   },
+  "automations-panel-50": {
+    "source": "site/src/assets/captures/automations-panel-50.png",
+    "hash": "651710b604bd2d11"
+  },
   "avogadro-stream": {
     "source": "site/src/assets/tutorials/chemistry/avogadro-stream.png",
     "hash": "0ec4add30b735552"
@@ -63,6 +67,14 @@
     "source": "site/src/assets/tutorials/wing-airflow/cad-prompt.png",
     "hash": "62ba879b9f19b47a"
   },
+  "cad-wing-mount-100": {
+    "source": "site/src/assets/captures/cad-wing-mount-100.png",
+    "hash": "6d02d7513b191f85"
+  },
+  "cad-wing-mount-50": {
+    "source": "site/src/assets/captures/cad-wing-mount-50.png",
+    "hash": "e6298038bd4f6770"
+  },
   "catalog-collapsed": {
     "source": "site/src/assets/tutorials/ndp/catalog-collapsed.png",
     "hash": "4353ac35627e89f5"
@@ -70,10 +82,6 @@
   "catalog-expanded": {
     "source": "site/src/assets/tutorials/ndp/catalog-expanded.png",
     "hash": "898fe811e4be7b5e"
-  },
-  "chat-literature-results": {
-    "source": "site/src/assets/captures/search/chat-literature-results.png",
-    "hash": "8313a36c582aae03"
   },
   "chat-web-results": {
     "source": "site/src/assets/captures/search/chat-web-results.png",
@@ -87,6 +95,14 @@
     "source": "site/src/assets/captures/helene/clouds-first-view.png",
     "hash": "6ba31415bde8c6d4"
   },
+  "commands-question-card-50": {
+    "source": "site/src/assets/captures/commands-question-card-50.png",
+    "hash": "e6298038bd4f6770"
+  },
+  "commands-slash-menu-50": {
+    "source": "site/src/assets/captures/commands-slash-menu-50.png",
+    "hash": "506e9fb1bad20f85"
+  },
   "comment-a2ui-map-region": {
     "source": "site/src/assets/captures/comments/comment-a2ui-map-region.png",
     "hash": "5cd27024fbd9fd2b"
@@ -99,14 +115,6 @@
     "source": "site/src/assets/captures/comments/comment-human-note.png",
     "hash": "980b5022ed1bb54c"
   },
-  "comment-markdown-text-editor": {
-    "source": "site/src/assets/captures/comments/comment-markdown-text-editor.png",
-    "hash": "f2cfe92d8c94bf30"
-  },
-  "comment-pdf-three-marks": {
-    "source": "site/src/assets/captures/comments/comment-pdf-three-marks.png",
-    "hash": "70d904ba2a21c663"
-  },
   "comment-phone-touch-region-editor": {
     "source": "site/src/assets/captures/comments/comment-phone-touch-region-editor.png",
     "hash": "b06cc9cd8a1afd1a"
@@ -115,25 +123,25 @@
     "source": "site/src/assets/captures/comments/comment-text-on-markdown-sent.png",
     "hash": "7a8fb5c592d71511"
   },
-  "convo-approve-run": {
-    "source": "site/src/assets/captures/relay/convo-approve-run.png",
-    "hash": "a4ec7e34e478eb61"
+  "comments-paper-region-50": {
+    "source": "site/src/assets/captures/comments-paper-region-50.png",
+    "hash": "2a140f5c2affc4ee"
   },
-  "convo-relay-offer": {
-    "source": "site/src/assets/captures/relay/convo-relay-offer.png",
-    "hash": "35d8753232bc795f"
+  "compute-ares-100": {
+    "source": "site/src/assets/captures/compute-ares-100.png",
+    "hash": "3b96dc4a169a21f8"
+  },
+  "compute-ares-50": {
+    "source": "site/src/assets/captures/compute-ares-50.png",
+    "hash": "1773ea7a230e088b"
+  },
+  "compute-infrastructure-100": {
+    "source": "site/src/assets/captures/compute-infrastructure-100.png",
+    "hash": "65ea3e6c8d3d2df3"
   },
   "cruise-plan": {
     "source": "site/src/assets/captures/ocean-weather/cruise-plan.png",
     "hash": "ce8ca57a737802ed"
-  },
-  "current-dashboard": {
-    "source": "site/src/assets/captures/current-dashboard.png",
-    "hash": "3af5a6ac799ab952"
-  },
-  "current-report": {
-    "source": "site/src/assets/captures/current-report.png",
-    "hash": "007d8aed26202ccf"
   },
   "dashboard": {
     "source": "site/src/assets/captures/helene/dashboard.png",
@@ -142,6 +150,18 @@
   "dashboard-3d-linked": {
     "source": "site/src/assets/captures/helene/dashboard-3d-linked.png",
     "hash": "48265f22b7fdee63"
+  },
+  "dashboards-helene-100": {
+    "source": "site/src/assets/captures/dashboards-helene-100.png",
+    "hash": "dab05ca74ccfe03e"
+  },
+  "dashboards-helene-50": {
+    "source": "site/src/assets/captures/dashboards-helene-50.png",
+    "hash": "4926567b1aea7e4c"
+  },
+  "data-sources-100": {
+    "source": "site/src/assets/captures/data-sources-100.png",
+    "hash": "875088ae55a92034"
   },
   "deep-delivered": {
     "source": "site/src/assets/captures/search/deep-delivered.png",
@@ -167,10 +187,6 @@
     "source": "site/src/assets/tutorials/chemistry/dihedral-edit.png",
     "hash": "b41b35c447175773"
   },
-  "docs-browser-panel": {
-    "source": "site/src/assets/captures/docs-browser-panel.png",
-    "hash": "f90c591e618ec18e"
-  },
   "docs-case-browser": {
     "source": "site/src/assets/captures/docs-case-browser.png",
     "hash": "d3f2dbf105b0ed50"
@@ -182,14 +198,6 @@
   "docs-child-tab": {
     "source": "site/src/assets/captures/docs-child-tab.png",
     "hash": "e59c0554b06d1ca2"
-  },
-  "docs-compact-work": {
-    "source": "site/src/assets/captures/docs-compact-work.png",
-    "hash": "88f022c18f291b67"
-  },
-  "docs-conversation-family-gantt": {
-    "source": "site/src/assets/captures/docs-conversation-family-gantt.png",
-    "hash": "5c838ffc8940b844"
   },
   "docs-dashboard-export": {
     "source": "site/src/assets/captures/docs-dashboard-export.png",
@@ -215,41 +223,13 @@
     "source": "site/src/assets/captures/docs-marked-messages.png",
     "hash": "c39d3e727e48e8d2"
   },
-  "docs-memory-documents": {
-    "source": "site/src/assets/captures/docs-memory-documents.png",
-    "hash": "3158d1cf582906ff"
-  },
-  "docs-memory-notice": {
-    "source": "site/src/assets/captures/docs-memory-notice.png",
-    "hash": "1d5814504a743c67"
-  },
-  "docs-memory-search": {
-    "source": "site/src/assets/captures/docs-memory-search.png",
-    "hash": "712f47aa824915be"
-  },
   "docs-message-preview": {
     "source": "site/src/assets/captures/docs-message-preview.png",
     "hash": "1425e2c3dc5a9a5f"
   },
-  "docs-panel-evidence": {
-    "source": "site/src/assets/captures/docs-panel-evidence.png",
-    "hash": "c0885da0fe7fb73e"
-  },
   "docs-panel-file-preview": {
     "source": "site/src/assets/captures/docs-panel-file-preview.png",
     "hash": "56014b8470d401c0"
-  },
-  "docs-permissions-allowed-folders": {
-    "source": "site/src/assets/captures/docs-permissions-allowed-folders.png",
-    "hash": "4bbbb4db7840a0c9"
-  },
-  "docs-permissions-blocked-notice": {
-    "source": "site/src/assets/captures/docs-permissions-blocked-notice.png",
-    "hash": "8a0a32f56a75394c"
-  },
-  "docs-permissions-folder-card": {
-    "source": "site/src/assets/captures/docs-permissions-folder-card.png",
-    "hash": "b84c508a482e99ec"
   },
   "docs-response-rating-comment": {
     "source": "site/src/assets/captures/docs-response-rating-comment.png",
@@ -295,10 +275,6 @@
     "source": "site/src/assets/captures/docs-search-phrase.png",
     "hash": "4f5bf11c95ba71ea"
   },
-  "docs-search-results": {
-    "source": "site/src/assets/captures/docs-search-results.png",
-    "hash": "6b24738bf31ed307"
-  },
   "docs-subagents-explore": {
     "source": "site/src/assets/captures/docs-subagents-explore.png",
     "hash": "656f31f93294138e"
@@ -323,14 +299,6 @@
     "source": "site/src/assets/captures/docs-wait-all-result.png",
     "hash": "a571b080dbb789e0"
   },
-  "docs-work-goal": {
-    "source": "site/src/assets/captures/docs-work-goal.png",
-    "hash": "b74a938b79004a43"
-  },
-  "docs-work-questions-todos": {
-    "source": "site/src/assets/captures/docs-work-questions-todos.png",
-    "hash": "edf050c88f0dd65b"
-  },
   "endpoint-ssh": {
     "source": "site/src/assets/tutorials/ndp/endpoint-ssh.png",
     "hash": "231f0259d6ac3929"
@@ -343,6 +311,10 @@
     "source": "site/src/assets/captures/helene/export-offline-recording.png",
     "hash": "e4fbe3ee355838e6"
   },
+  "extensions-catalog-100": {
+    "source": "site/src/assets/captures/extensions-catalog-100.png",
+    "hash": "08912daa7eaa2475"
+  },
   "field-msl": {
     "source": "site/src/assets/captures/helene/field-msl.png",
     "hash": "a513cde72f1c0f6a"
@@ -350,6 +322,14 @@
   "final-flow": {
     "source": "site/src/assets/tutorials/wing-airflow/final-flow.png",
     "hash": "45343ab805bbf0fd"
+  },
+  "first-session-100": {
+    "source": "site/src/assets/captures/first-session-100.png",
+    "hash": "2b5d09a8fb1ce97b"
+  },
+  "first-session-50": {
+    "source": "site/src/assets/captures/first-session-50.png",
+    "hash": "4926567b1aea7e4c"
   },
   "flow-prompt": {
     "source": "site/src/assets/tutorials/wing-airflow/flow-prompt.png",
@@ -362,6 +342,14 @@
   "imaginary-mode": {
     "source": "site/src/assets/tutorials/chemistry/imaginary-mode.png",
     "hash": "d68fb9a673c0eeb4"
+  },
+  "knowledge-vault-100": {
+    "source": "site/src/assets/captures/knowledge-vault-100.png",
+    "hash": "2066f304f7ee6e3e"
+  },
+  "knowledge-vault-50": {
+    "source": "site/src/assets/captures/knowledge-vault-50.png",
+    "hash": "403f1b837ce5150c"
   },
   "konza-association": {
     "source": "site/src/assets/tutorials/ndp/konza-association.png",
@@ -439,6 +427,14 @@
     "source": "site/src/assets/captures/lean/lean-verified-verdict-phone.png",
     "hash": "074efd66e025126f"
   },
+  "literature-search-100": {
+    "source": "site/src/assets/captures/literature-search-100.png",
+    "hash": "7265a576b6ddb24c"
+  },
+  "literature-search-50": {
+    "source": "site/src/assets/captures/literature-search-50.png",
+    "hash": "4260e70feb79fe9d"
+  },
   "magnetite-unit-cell": {
     "source": "site/src/assets/tutorials/chemistry/magnetite-unit-cell.png",
     "hash": "d698ff34a7fbf227"
@@ -462,6 +458,18 @@
   "marimo-edit-pairing": {
     "source": "site/src/assets/captures/browser/marimo-edit-pairing.png",
     "hash": "4e09eb2f61a47a41"
+  },
+  "marimo-edit-pairing-50": {
+    "source": "site/src/assets/captures/marimo-edit-pairing-50.png",
+    "hash": "9cc2a1734bd4325e"
+  },
+  "marimo-exoplanet-100": {
+    "source": "site/src/assets/captures/marimo-exoplanet-100.png",
+    "hash": "aebd9a42230c5d83"
+  },
+  "marimo-exoplanet-50": {
+    "source": "site/src/assets/captures/marimo-exoplanet-50.png",
+    "hash": "a62094dfac40254f"
   },
   "marimo-exoplanet-compare": {
     "source": "site/src/assets/captures/browser/marimo-exoplanet-compare.png",
@@ -511,9 +519,25 @@
     "source": "site/src/assets/captures/commands/mcp-prompt-sent.png",
     "hash": "b7654dee33cba17d"
   },
+  "memory-review-100": {
+    "source": "site/src/assets/captures/memory-review-100.png",
+    "hash": "86ebd6ce55735f6d"
+  },
+  "memory-settings-100": {
+    "source": "site/src/assets/captures/memory-settings-100.png",
+    "hash": "79e859f48375c05c"
+  },
+  "memory-used-50": {
+    "source": "site/src/assets/captures/memory-used-50.png",
+    "hash": "39121073fbb714db"
+  },
   "mistaken-stop": {
     "source": "site/src/assets/tutorials/copper-co2/mistaken-stop.png",
     "hash": "739cc3a38d1fa70a"
+  },
+  "models-providers-100": {
+    "source": "site/src/assets/captures/models-providers-100.png",
+    "hash": "ca49fb6416bceaf0"
   },
   "observations-inspected": {
     "source": "site/src/assets/tutorials/branched-study/observations-inspected.png",
@@ -579,9 +603,21 @@
     "source": "site/src/assets/captures/papers/paper-venue-checks.png",
     "hash": "71f3339436b69e08"
   },
+  "papers-twin-100": {
+    "source": "site/src/assets/captures/papers-twin-100.png",
+    "hash": "32437b3634151fd2"
+  },
+  "papers-twin-50": {
+    "source": "site/src/assets/captures/papers-twin-50.png",
+    "hash": "2862aa6859fba172"
+  },
   "paraview": {
     "source": "site/src/assets/captures/helene/paraview.png",
     "hash": "e199e56bca5f5651"
+  },
+  "permissions-sandbox-100": {
+    "source": "site/src/assets/captures/permissions-sandbox-100.png",
+    "hash": "312a2d6cdaa5193c"
   },
   "pilot-comparison": {
     "source": "site/src/assets/tutorials/copper-co2/pilot-comparison.png",
@@ -602,6 +638,10 @@
   "plugin-offer": {
     "source": "site/src/assets/tutorials/copper-co2/plugin-offer.png",
     "hash": "ec9b439197023356"
+  },
+  "plugins-discover-marimo-50": {
+    "source": "site/src/assets/captures/plugins-discover-marimo-50.png",
+    "hash": "cce0f897e9dc2cc6"
   },
   "production-card": {
     "source": "site/src/assets/tutorials/copper-co2/production-card.png",
@@ -635,9 +675,21 @@
     "source": "site/src/assets/tutorials/wing-airflow/retest.png",
     "hash": "5ee5657d21bbd3a6"
   },
+  "search-modal-50": {
+    "source": "site/src/assets/captures/search-modal-50.png",
+    "hash": "8d9bc6f63bf5f07e"
+  },
   "section-picked": {
     "source": "site/src/assets/captures/ocean-weather/section-picked.png",
     "hash": "8add3a7a46caf07c"
+  },
+  "security-network-approval-50": {
+    "source": "site/src/assets/captures/security-network-approval-50.png",
+    "hash": "ab57e11f43275a0f"
+  },
+  "security-sandbox-100": {
+    "source": "site/src/assets/captures/security-sandbox-100.png",
+    "hash": "11f187bded4edbdf"
   },
   "selected-image": {
     "source": "site/src/assets/tutorials/hybrid-qml/selected-image.png",
@@ -646,10 +698,6 @@
   "settings-literature": {
     "source": "site/src/assets/captures/search/settings-literature.png",
     "hash": "0bd20addfc38394a"
-  },
-  "slash-menu": {
-    "source": "site/src/assets/captures/commands/slash-menu.png",
-    "hash": "03ca8107c82d361d"
   },
   "slash-menu-prompts": {
     "source": "site/src/assets/captures/commands/slash-menu-prompts.png",
@@ -678,6 +726,10 @@
   "study-view-strategies": {
     "source": "site/src/assets/tutorials/branched-study/study-view-strategies.png",
     "hash": "cd8ca927a1f9942e"
+  },
+  "subagents-activity-50": {
+    "source": "site/src/assets/captures/subagents-activity-50.png",
+    "hash": "7e1aa9ee5ba81c19"
   },
   "summon-not-started": {
     "source": "site/src/assets/captures/commands/summon-not-started.png",
@@ -710,6 +762,26 @@
   "view-check": {
     "source": "site/src/assets/tutorials/wing-airflow/view-check.png",
     "hash": "1946ab2ef421a5aa"
+  },
+  "wing-airflow-cfd-100": {
+    "source": "site/src/assets/captures/wing-airflow-cfd-100.png",
+    "hash": "11e961327dbf1477"
+  },
+  "wing-airflow-cfd-50": {
+    "source": "site/src/assets/captures/wing-airflow-cfd-50.png",
+    "hash": "d72c8bb347b6cd80"
+  },
+  "workspace-modes-50": {
+    "source": "site/src/assets/captures/workspace-modes-50.png",
+    "hash": "adf5b7db088c2e81"
+  },
+  "workspace-pocket-open-ref": {
+    "source": "site/src/assets/captures/workspace-pocket-open-ref.png",
+    "hash": "2a647cdaf56e7a8d"
+  },
+  "workspace-workbench-100": {
+    "source": "site/src/assets/captures/workspace-workbench-100.png",
+    "hash": "2b5d09a8fb1ce97b"
   },
   "wtfp-commands": {
     "source": "site/src/assets/captures/papers/wtfp-commands.png",

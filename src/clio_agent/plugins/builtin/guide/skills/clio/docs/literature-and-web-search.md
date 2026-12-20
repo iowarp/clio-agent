@@ -37,8 +37,11 @@ Every enabled scholarly source is queried together and deduplicated by DOI, arXi
 
 When one source is busy or hits its daily allowance, results from the other sources still return and the row notes which source was skipped and why.
 
-![Opened Search literature row showing matched papers with authors, venue, year, DOI, and source badges](plugin-asset://guide/captures/chat-literature-results.webp)
-*Each literature search deduplicates matches across sources and keeps full abstracts with the conversation.*
+![Solid-state electrolyte literature synthesis comparing 13 verified OpenAlex and arXiv papers in 50% split view beside the conversation](plugin-asset://guide/captures/literature-search-50.webp)
+*A real OpenAlex and arXiv literature synthesis on LLZO and Li6PS5Cl dendrite suppression in 50% split view, keeping methodological caveats beside the chart.*
+
+![Maximized 100% literature comparison dashboard plotting critical current density and ionic conductivity across 23 configurations from 13 verified papers](plugin-asset://guide/captures/literature-search-100.webp)
+*Maximized 100% dashboard comparing 23 configurations across 13 verified papers with explicit cross-study comparability warnings.*
 
 ## Web search and reading pages
 

@@ -4,8 +4,20 @@ description: Browse, install, update, and manage scientific plugins and third-pa
 ---
 
 import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import Capture from '../../../components/overview/Capture';
+import { captureImage } from '../../../lib/captures';
+import discoverInline from '../../../assets/captures/plugins-discover-marimo-50.png';
+import catalogFull from '../../../assets/captures/extensions-catalog-100.png';
 
 A **marketplace** is a catalog of CLIO plugins (and compatible Claude Code plugins) hosted in a Git repository or registry URL. CLIO ships with the official scientific marketplace preconfigured so you can install domain capabilities with one click.
+
+<Capture client:visible image={await captureImage(catalogFull)}
+  alt="Settings Extensions Discover catalog showing scientific plugins grouped by domain including ParaView, ASE, Avogadro, Burette, and FDMNES"
+  caption="Browse and install scientific plugins by domain under Settings → Extensions and connectors → Discover." />
+
+<Capture client:visible image={await captureImage(discoverInline)}
+  alt="CLIO offering a suggested plugin inline in the conversation with a one-click install card"
+  caption="CLIO can also suggest and offer a matching plugin inline when a conversation needs it." />
 
 ## Browse and install plugins
 

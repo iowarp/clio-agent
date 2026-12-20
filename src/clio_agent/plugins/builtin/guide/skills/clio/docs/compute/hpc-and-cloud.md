@@ -30,6 +30,12 @@ SSH endpoints resolve `HostName`, `User`, `Port`, `ProxyJump`, and `IdentityFile
 
 When SSH prompts for a password, passphrase, or one-time code during **Connect**, CLIO displays the prompt inside the Compute dialog and never stores the password.
 
+![Ares Slurm cluster run in 50% split view beside the conversation, showing sinfo partition counts and Job 33204 convergence results](plugin-asset://guide/captures/compute-ares-50.webp)
+*An interactive SSH + Slurm session on Ares (50% split view): CLIO checked `sinfo`, submitted Job 33204 to `ares-comp-10`, and returned the convergence benchmark.*
+
+![Maximized 100% Ares HPC Slurm dashboard showing second-order L2 convergence (slope 2.01), wall times, and live Slurm partition breakdown](plugin-asset://guide/captures/compute-ares-100.webp)
+*Full-width 100% dashboard of Ares Job 33204: observed second-order convergence (2.01), per-grid wall times, and live `compute`, `datacrumbs`, and `debug` partition availability.*
+
 ## Worker protocol
 
 The **Worker** protocol places a lightweight worker process on the target host and holds an outbound link (over `ssh` by default, or via a configured rendezvous). Use it when you need persistent port forwarding or lower latency across many short operations on a login node.
