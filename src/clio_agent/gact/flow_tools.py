@@ -17,6 +17,7 @@ workflow's bounds, with approval when the workflow asks for it.
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 from clio_agent.gact import context
@@ -366,6 +367,13 @@ def build_run_workflow_tool() -> Any:
             return refused
 
         declared = ""
+        if isinstance(workflow, str) and workflow.lstrip().startswith("{"):
+            try:
+                parsed = json.loads(workflow)
+            except json.JSONDecodeError as exc:
+                return {"accepted": False, "reason": "workflow_invalid", "error": str(exc)}
+            if isinstance(parsed, dict):
+                workflow = parsed
         if isinstance(workflow, str):
             # A declared workflow by id: its steps with the inputs filled in.
             found = _declared(workflow, inputs)
