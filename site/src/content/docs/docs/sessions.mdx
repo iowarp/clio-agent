@@ -3,7 +3,6 @@ title: "Start and steer a conversation"
 description: Ask a question, set the scope, review decisions and keep work in one conversation.
 ---
 
-import PreviewGuide from '../../../components/docs/PreviewGuide.astro';
 import { Aside, Steps } from '@astrojs/starlight/components';
 import messagePreview from '../../../assets/captures/docs-message-preview.png';
 import markedMessages from '../../../assets/captures/docs-marked-messages.png';
@@ -11,8 +10,6 @@ import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
 import ratingMenu from '../../../assets/captures/docs-response-rating-menu.png';
 import ratingComment from '../../../assets/captures/docs-response-rating-comment.png';
-
-<PreviewGuide features="Message marks, response comments and updated conversation-family views" />
 
 A **session** is one saved conversation. Its **workspace** is the project folder
 available to the connected CLIO service. On a lab service, that folder is on the
@@ -171,12 +168,12 @@ For repeated work with a finishing condition, delays and explicit limits, see
 
 For alternative answers, see [Best of N and refinement](/docs/best-of-n/).
 For a report that connects several outputs in the side panel, see
-[Dashboards](/docs/dashboards/). Both guides identify development-build behavior.
+[Dashboards](/docs/dashboards/).
 
 While the agent is working, a **Steer** button appears next to the composer. Type a message and choose it, and the message joins the active turn at the next safe boundary instead of waiting for it to finish.
 
 During a run the send button is labeled **Stop**. Choose it to interrupt the
-current response. In the [task development preview](/docs/tasks/), accepted
+current response. In [Background work](/docs/tasks/), accepted
 background work continues and a later result can wake the agent again. Use
 **Cancel task** to stop that work, or **Pause** to hold a subagent's model while
 its accepted tasks continue. See [Subagent controls](/docs/tasks/subagents/).

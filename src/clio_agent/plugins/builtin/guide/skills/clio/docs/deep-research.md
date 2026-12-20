@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/deep-research/
 
 Ask a question in Deep research mode to get a sourced report whose claims an independent critic checked against the pages they quote.
 
-> **Preview:** Deep research with web and literature search (since v0.9.7). Availability depends on your build.
-
 Deep research answers a question that needs many sources: the state of a field, a
 comparison of methods, a literature review. CLIO plans the investigation, sends
 several researchers out at once, has an independent critic check what they found,

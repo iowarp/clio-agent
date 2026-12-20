@@ -5,15 +5,12 @@ description: Deliver feedback at the next model iteration, wake an idle recipien
 
 import { Steps } from '@astrojs/starlight/components';
 import TasksGuideNav from '../../../../components/TasksGuideNav.astro';
-import TasksPreview from '../../../../components/TasksPreview.astro';
 
 <TasksGuideNav active="messages" />
 
 Give feedback while an agent works. The message can join its next model iteration;
 it does not have to wait for the whole answer to your original request. An
 authorized agent can use the same durable mailbox to coordinate with another session.
-
-<TasksPreview />
 
 ## Busy, idle and paused recipients
 
@@ -141,8 +138,6 @@ messages staged for an iteration whose input has not committed. A full mailbox
 returns retryable backpressure for new peer messages. Accepted task results,
 human feedback and human controls continue to be admitted.
 
-Full native-replacement qualification remains incomplete. Recorded root and
-child demonstrations cover messaging, observation-only privacy, revocation and
-independent completion delivery. A later two-workflow run also passed busy-peer
-delivery and historical-handle reads. Provider, recovery and current lifecycle/UI
-gates remain. See [Session coordination](/docs/tasks/session-coordination/).
+See [Session coordination](/docs/tasks/session-coordination/) for authorized peer
+discovery, observation-only privacy, revocation, busy-peer delivery and
+independent completion notifications.

@@ -12,8 +12,6 @@ A comment points at the exact part of a result you mean: a sentence in a report,
 chart in a PDF, a button on a web page or an area of a map. CLIO sends each comment
 with what lies under it, so you do not have to describe where it is.
 
-> **Preview:** Comments on documents, figures and web pages (since v0.9.6.1). Availability depends on your build.
-
 ## Comment on a file
 
 1. Open the file from **Files** or from its card in the conversation, and choose

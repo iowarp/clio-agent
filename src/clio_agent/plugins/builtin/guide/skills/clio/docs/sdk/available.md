@@ -10,10 +10,6 @@ The plugins built into CLIO and in the clio marketplace, the flows you can run o
 
 Everything here can be required by your plugin, added to your agent, or called from your flows. Require a plugin by its id to get its tools, skills and subagents; never copy them.
 
-> **Caution: Development build**
->
-> The SDK is included from CLIO v0.9.5. This page lists the plugins built into v0.9.6.1 and those in the `clio` marketplace it installs; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
-
 ## Built into CLIO
 
 These plugins ship inside CLIO, in the `clio-builtin` marketplace, and are always trusted.

@@ -12,8 +12,6 @@ A task has one handle and one owner even when its progress arrives through a
 different transport. The agent uses shared controls to inspect and wait; the
 original tool or service remains responsible for executing and cancelling the work.
 
-> **Development preview:** these guides describe the task updates under review. Availability depends on your build.
-
 ## Which work becomes a task?
 
 | Kind | Acceptance and progress |

@@ -153,7 +153,7 @@ export const sidebar = [
 			{ label: 'Let CLIO operate desktop applications', slug: 'docs/desktop-control' },
 			{ label: 'Agents and plugins', slug: 'docs/agents-and-plugins' },
 			{ label: 'Turn your work into a plugin', slug: 'docs/capture' },
-			{ label: 'Extensions preview', slug: 'docs/extensions' },
+			{ label: 'Extensions', slug: 'docs/extensions' },
 			{ label: 'Plugin marketplaces', slug: 'docs/marketplaces' },
 			{ label: 'Add and manage marketplaces', slug: 'docs/marketplaces/manage' },
 			{ label: 'Connect tools and services', slug: 'docs/mcp-servers' },

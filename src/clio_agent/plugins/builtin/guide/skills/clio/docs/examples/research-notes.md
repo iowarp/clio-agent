@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/examples/research-notes/
 
 Use a fictional field notebook to find a calibration decision, inspect its source and bring it into a conversation.
 
-> **Preview:** The knowledge-source controls (in development builds). Availability depends on your build.
-
 Suppose you remember that your team discussed calibration before comparing two
 sets of measurements, but you do not remember where the decision was written.
 This example shows how to find the note and read the surrounding context.

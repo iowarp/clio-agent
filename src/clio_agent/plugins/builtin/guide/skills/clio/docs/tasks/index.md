@@ -12,8 +12,6 @@ Ask CLIO to start a long operation and continue with something else. When the
 operation accepts background execution, the agent receives a **task handle**
 immediately. That handle identifies the work while it runs and after it finishes.
 
-> **Development preview:** these guides describe the task updates under review. Availability depends on your build.
-
 [Watch two agents work together](docs/tasks/recorded-conversations.md) in complete
 portable conversations: inspect a peer's work, exchange reviews, run a background
 calculation and answer a Question after the agent becomes idle.

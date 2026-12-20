@@ -3,8 +3,7 @@ title: Answering CLIO's questions
 description: See the different question types, add context to a choice, and find questions that still need your answer.
 ---
 
-import TasksPreview from '../../../components/TasksPreview.astro';
-import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import QuestionGallery from '../../../components/docs/QuestionGallery';
 import { captureImage } from '../../../lib/captures';
@@ -22,8 +21,6 @@ import taskWait from "../../../assets/captures/tasks/question-wait-desktop.png";
 import taskAnswer from "../../../assets/captures/tasks/question-answer-phone.png";
 import taskCancel from "../../../assets/captures/tasks/question-cancel-confirmation-desktop.png";
 
-<TasksPreview />
-
 When CLIO needs your judgment, it can ask a question in the conversation. Your
 answer stays with that question and goes to the agent that asked it, including
 when a delegated agent needs your input.
@@ -32,7 +29,7 @@ when a delegated agent needs your input.
 
 Choose a tab or use the arrows to browse seven question types.
 
-<QuestionGallery client:visible version="Development preview · UI f3bac76f · 13 October 2026" examples={[
+<QuestionGallery client:visible examples={[
   {
     id: 'choice', label: 'Choice',
     explanation: 'Choose one offered option. Use its + to add a clarification or change to that choice, then Send response.',
@@ -106,7 +103,6 @@ option has a **+** at its right edge, including before you have selected it.
 3. Check the selected option and comment, then choose **Send response**.
 
 <Capture client:visible image={await captureImage(choiceComment)} previewHeight={475}
-  version="Development preview · UI f3bac76f · 13 October 2026"
   alt="Treatment groups selected with its comment open, a clarification about missing measurements, and a plus still available on Changes over time"
   caption="The choice and its comment are sent together. The minus folds the comment field; switching choices preserves each draft."
 />
@@ -133,7 +129,6 @@ write your answer in **Your response**. Here, the answer asks CLIO to inspect
 missing measurements before deciding which comparison to make.
 
 <Capture client:visible image={await captureImage(differentAnswer)} previewHeight={479}
-  version="Development preview · UI f3bac76f · 13 October 2026"
   alt="Something else selected with a written answer asking to inspect missing measurements before choosing a comparison"
   caption="This proposes a different next step. To keep an offered option and add a condition, use that option's + instead."
 />
@@ -177,13 +172,6 @@ Try the [choice picker](/docs/widgets/choice-picker/),
 finished view back to CLIO, see [Human-agent interaction](/docs/widgets/interaction/).
 
 ## Does CLIO wait for me?
-
-<Aside type="note" title="Task development preview">
-  The task-based question flow below is on the development branch. Its
-  screenshots show actual Codex/Luna and Claude/Haiku sessions with an isolated
-  CLIO service. They do not establish completion of the wider Tasks
-  qualification.
-</Aside>
 
 Asking a question leaves it open while CLIO can do independent work. When the
 agent needs the answer, it explicitly waits on the question's task handle. An

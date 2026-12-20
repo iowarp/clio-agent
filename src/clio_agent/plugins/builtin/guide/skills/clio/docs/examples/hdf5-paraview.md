@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/examples/hdf5-paraview/
 
 Use public ERA5 reanalysis of Hurricane Helene to inspect HDF5 files, track the storm, see its clouds in ParaView and share a time-linked dashboard.
 
-> **Preview:** The HDF5 file viewer, the ParaView plugin and time-linked dashboards (since v0.9.7). Availability depends on your build.
-
 Hurricane Helene crossed the Gulf of Mexico on 24–27 September 2024 and came ashore
 in Florida's Big Bend. This example works on ERA5 reanalysis of those days, stored as
 NetCDF-4/HDF5 files, the way a person would: reference a file, look at a field, ask
