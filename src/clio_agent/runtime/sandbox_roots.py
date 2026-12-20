@@ -402,6 +402,18 @@ def effective_write_roots(
 
         # Plugin servers keep PLUGIN_DATA in the store, which a deep home puts outside it.
         _add(plugin_store_root() / "data")
+        from clio_agent.runtime import session_scratch as _session_scratch  # noqa: PLC0415
+
+        # Fleet MCP servers (relay download, slicer3d open_view consuming and unlinking
+        # endpoint records, browser captures) exchange ephemeral handoffs in this host's
+        # session scratch folders without turning them into workspace artifacts.
+        machine_scratch = _session_scratch.machine_dir()
+        home_drive = paths.user_data_dir().drive.lower() if sys.platform == "win32" else ""
+        if not (
+            home_drive and machine_scratch.drive and machine_scratch.drive.lower() != home_drive
+        ):
+            _create_granted_root(machine_scratch)
+        _add(machine_scratch)
         for cache in _platform_tool_cache_dirs():
             _add(cache)
 
