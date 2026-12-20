@@ -50,22 +50,27 @@ its `checks/` folder and the fixture's generator in `fixture/`.
 
 ## Where this stands
 
-Updated 19 December 2026 (clean single-turn `MQ13` rerun on frozen `e7cd8cf`, built-in
-file-reader provenance fix in `clio-agent`, clean live rerun of `MQ1`–`MQ6`, `MQ9`, `MQ10`,
-`MQ12`, plugin-neutral CLIO theme bridge, SHA-256 evidence audit, persistent live stack, and
-recaptured site + `guide` plugin docs with zero `"Development build"` notes).
+Updated 19 December 2026 (Altair chart legend contrast & major-only log gridlines in
+`clio_marimo_theme.py`, duplicate right-panel tab fix in `tools.py` + `use-browser-page-tabs.ts`,
+clean single-turn `MQ13` rerun on frozen skill prose `e7cd8cf`, built-in file-reader provenance
+fix in `clio-agent`, clean live rerun of `MQ1`–`MQ6`, `MQ9`, `MQ10`, `MQ12`, plugin-neutral
+CLIO theme bridge, SHA-256 evidence audit, persistent live stack, and recaptured site + `guide`
+plugin docs with zero `"Development build"` notes).
 
 - **Submodule & branch commits tested on `claude/pensive-carson-bs4jtd-marimo`.**
-  - `external/clio-agent-marketplace`: `e7cd8cf` (`fde53c0` `build-marimo-app` narrow-panel
-    `mo.hstack(..., widths="equal")` guidance + `a665f21` inline-controls & exploration guide +
-    `clio_marimo_theme.py` helper in `use-marimo`, merged `--no-ff` with
-    `origin/claude/pensive-carson-bs4jtd` `b035b61`; frozen with zero skill edits during the
-    clean `MQ13` rerun).
-  - `external/gact-tui`: `d43deaa40` (`79c3a7bd8` `HostThemePublisher` posting live CLIO CSS
-    theme tokens to `/v1/host/theme` on startup and theme switch + `browser_screenshot(width=)`
-    showcase in `tool-operations`, merged `--no-ff` with
-    `origin/claude/pensive-carson-bs4jtd` `7dc5149fc`).
-  - `clio-agent`: `1d59722d2` + provenance & clean `MQ13` site/`guide` commit
+  - `external/clio-agent-marketplace`: `743e2df` (`clio_marimo_theme.py` registers and enables
+    Altair theme `"clio"` via a `marimo.kernel.lifespan` entry point in `marimo.toml`
+    `[runtime] pythonpath` — high-contrast legend swatches, major-decade-only log-axis
+    gridlines, transparent chart background, CLIO typography & category palette across dark and
+    light modes, picked up by existing running notebooks on page reload; skill `.md` prose
+    untouched from `e7cd8cf`).
+  - `external/gact-tui`: `29a977c1e` (`use-browser-page-tabs.ts` prunes closed `browser`
+    workbench tabs once `useBrowserPages` settles so closed or failed pages never leave duplicate
+    globe-fallback tabs; `d43deaa40` / `79c3a7bd8` `HostThemePublisher` + `browser_screenshot`
+    `width=` showcase).
+  - `clio-agent`: `browser_open` in `src/clio_agent/gact/browser/tools.py` closes newly opened
+    `PageRecord`s when initial `goto` raises `BrowserError` (except
+    `browser_certificate_untrusted` and `browser_host_denied`), plus `c5f635462`
     (`src/clio_agent/gact/artifacts/external_inputs.py`, `provenance/normalization.py`, and
     `provenance/tiers.py` built-in file-reader contracts; `113348767` `runtime/theme_tokens.py`,
     `gact/routes/host_theme.py` `/v1/host/theme`, `BrowserService` live

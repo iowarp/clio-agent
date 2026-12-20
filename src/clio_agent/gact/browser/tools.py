@@ -157,9 +157,14 @@ def browser_open(
         svc.open(session_id, name, call_ids=active_call_ids(), presentation=chosen, url=url)
     )
     if url:
-        svc.run(
-            record, f"open {url}", lambda r: r.page.goto(url, wait_until="load"), navigates=True
-        )
+        try:
+            svc.run(
+                record, f"open {url}", lambda r: r.page.goto(url, wait_until="load"), navigates=True
+            )
+        except BrowserError as exc:
+            if exc.reason not in ("browser_certificate_untrusted", "browser_host_denied"):
+                svc.close_page(record)
+            raise
     extra: dict[str, Any] = {"already_open": same} if same else {}
     if show:
         from clio_agent.gact.workbench_reveal import publish_workbench_reveal  # noqa: PLC0415
