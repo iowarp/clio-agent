@@ -1,0 +1,324 @@
+{
+  "study": "e_10e1f69a673e",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_f1927eb28231",
+      "e_f8010200553d",
+      "e_aa8f08dae0a9",
+      "e_8d4835d2b71c",
+      "e_698d7fa58b13",
+      "e_b462423d0392",
+      "e_c2cbb7e961a0",
+      "e_deba6dbda7a3"
+    ],
+    "statement": [
+      "Threshold robustness: re-classifying stored study final fields with one constant changed at a time (ISO_MIN 0.4 and 0.6, NS_MIN 6 and 10, extinct cut 0.0025 and 0.01) changes at most 2 of the 17 point calls per change (basis: pilot flips 0-1 at those settings).",
+      "Finite and bounded: all runs finite, u in [0,1], v >= 0 (pilot: min u 0.0938, max u 1.0, min v 0).",
+      "Initial-condition check (H2): K1 and K2 call replicate under the multi-patch start (2 of 2, majority of 3 seeds); E2 and E3 are reported, not pass/fail.",
+      "Frozen classifier reproduces the pilot: replicate yes/no 187/187 and six-class at least 178/187 (rebuilt reached 179/187; basis: stored pilot labels). Evidence: regression script verdict.",
+      "Numerics check (H3): K1 and K2 replicate under dt=0.5, K2 under 9-point (3 of 3 points); E2 under dt=0.25 is reported against dt=1 and 0.5.",
+      "Unchanged inputs: baseline constants identical across branches (hash), pilot files unmodified, writes only under `gs128/`.",
+      "H1 held-out: at least 5 of 6 H1 points match prediction (basis: pilot band 0.0028-0.0084; one miss allowed, since 4% of pilot cells flip between seeds). Evidence: per-point calls. A replicating cell at d=0.002 is reported as refuting the lower bound.",
+      "Diffusion/domain check (H4): K1 and K2 replicate at D=0.16/0.08 (2 of 2); the full-box point is reported with a by-eye gallery check, and called inconclusive if spots cannot be resolved."
+    ],
+    "role": [
+      "evidence",
+      "evidence",
+      "evidence",
+      "evidence",
+      "evidence",
+      "evidence",
+      "objective",
+      "evidence"
+    ],
+    "kind": [
+      "invariant",
+      "invariant",
+      "invariant",
+      "known_case",
+      "convergence",
+      "invariant",
+      "held_out",
+      "invariant"
+    ],
+    "method": [
+      "Offline re-classification of stored study final-state features with one constant changed at a time (ISO_MIN 0.4/0.6, NS_MIN 6/10, AF_EXTINCT 0.0025/0.01); verdict = value.verdict (<=2 of the point calls change per change)",
+      "Scan results CSVs of all study runs: finite, u in [0,1], v>=0 (small numerical tolerance 1e-9); verdict = value.verdict",
+      "H2 branch: K1,K2 under multi-patch start (n0=12), 3 seeds, majority call; verdict = value.verdict (both replicate)",
+      "gs128/regress_classifier.py on gs128/pilot_features.csv; verdict = value.verdict (replicate yes/no 187/187 and six-class >=178/187)",
+      "H3 branch: K1,K2 at dt=0.5; K2 9-point; E2 at dt=0.25 reported; verdict = value.verdict (3 of 3 replicate)",
+      "Script hashes baseline constants in every job file and frozen files vs gs128/frozen_hashes.json; verdict = value.verdict",
+      "H1 branch: 6 points x 3 seeds via gs128/run_points.py; per-point call = majority L/T; verdict = value.verdict (>=5 of 6 match prediction)",
+      "H4 branch: K1,K2 at D=0.16/0.08; K1 at full-box diffusion Du=0.0524, Dv=0.0262 with by-eye gallery; verdict = value.verdict (2 of 2 replicate; full-box point reported)"
+    ],
+    "basis": [
+      "Approved plan item 6; pilot flips: 0-1 at those settings.",
+      "Approved plan item 7; pilot ranges min u 0.0938, max u 1.0, min v 0.",
+      "Approved plan item 3; pilot v5_multi: core cells replicated in all 8 runs at T=20000.",
+      "Approved plan item 1; stored pilot labels; rebuilt classifier reached 179/187 in planning.",
+      "Approved plan item 4; pilot v4_dt05 and v4_st9: K1 and K2 held in both.",
+      "Approved plan item 9; frozen hashes recorded at staging.",
+      "Approved plan item 2; pilot band 0.0028<=d<=0.0084; pilot seed disagreement 4% of cells so one miss allowed.",
+      "Approved plan item 5; pilot v4_d016: K1 and K2 held."
+    ],
+    "status": [
+      "open",
+      "open",
+      "open",
+      "open",
+      "open",
+      "open",
+      "open",
+      "open"
+    ],
+    "state": [
+      "pass",
+      "pass",
+      "pass",
+      "pass",
+      "pass",
+      "pass",
+      "pass",
+      "pass"
+    ],
+    "runs": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "passes": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "failures": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "inconclusive": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "declared_after_run": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "changed_after_outcome": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "approved_in_plan": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "serves": [
+      "e_10e1f69a673e",
+      "e_10e1f69a673e",
+      "e_6ee731b4ef4b",
+      "e_022a2bb3aaea",
+      "e_d91a7cfa2c8b",
+      "e_10e1f69a673e",
+      "e_7eb749173fb6",
+      "e_92be2dfe9b15"
+    ],
+    "ideas": [
+      "e_022a2bb3aaea",
+      "e_022a2bb3aaea",
+      "e_6ee731b4ef4b",
+      "e_022a2bb3aaea",
+      "e_d91a7cfa2c8b",
+      "e_022a2bb3aaea",
+      "e_7eb749173fb6",
+      "e_92be2dfe9b15"
+    ],
+    "branch": [
+      "sess_bf8b7ac50c03",
+      "sess_bf8b7ac50c03",
+      "sess_bf8b7ac50c03",
+      "sess_bf8b7ac50c03",
+      "sess_bf8b7ac50c03",
+      "sess_bf8b7ac50c03",
+      "sess_bf8b7ac50c03",
+      "sess_bf8b7ac50c03"
+    ],
+    "branch_title": [
+      "SQ16 Gray-Scott Sonnet",
+      "SQ16 Gray-Scott Sonnet",
+      "SQ16 Gray-Scott Sonnet",
+      "SQ16 Gray-Scott Sonnet",
+      "SQ16 Gray-Scott Sonnet",
+      "SQ16 Gray-Scott Sonnet",
+      "SQ16 Gray-Scott Sonnet",
+      "SQ16 Gray-Scott Sonnet"
+    ],
+    "newest_outcome": [
+      "e_04a09ad04979",
+      "e_32ef816f1f33",
+      "e_0e13ced1e741",
+      "e_3f537b595d6d",
+      "e_0dbe508aa347",
+      "e_1e759404d984",
+      "e_3268a7a89471",
+      "e_8ee3c84114bb"
+    ],
+    "resolved_at": [
+      "2026-12-20T00:49:55.883199+00:00",
+      "2026-12-20T00:49:55.909381+00:00",
+      "2026-12-20T00:45:04.198582+00:00",
+      "2026-12-20T00:41:53.729201+00:00",
+      "2026-12-20T00:45:45.569381+00:00",
+      "2026-12-20T00:49:55.830760+00:00",
+      "2026-12-20T00:46:15.734905+00:00",
+      "2026-12-20T00:43:53.497082+00:00"
+    ]
+  },
+  "totalRows": 8,
+  "matchedRows": 8,
+  "returnedRows": 8,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "cached": false
+}
