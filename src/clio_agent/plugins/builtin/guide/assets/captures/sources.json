@@ -61,7 +61,7 @@
   },
   "copper-co2-50": {
     "source": "site/src/assets/captures/copper-co2-50.png",
-    "hash": "14fdca6c270edf33"
+    "hash": "9c69219919daa38d"
   },
   "copper-co2-qe-100": {
     "source": "site/src/assets/captures/copper-co2-qe-100.png",
@@ -173,7 +173,7 @@
   },
   "kicad-board-50": {
     "source": "site/src/assets/captures/kicad-board-50.png",
-    "hash": "ab178a0c524b2708"
+    "hash": "a4109d9fa50fafeb"
   },
   "kicad-drc-100": {
     "source": "site/src/assets/captures/kicad-drc-100.png",
@@ -286,6 +286,14 @@
   "wing-airflow-cfd-50": {
     "source": "site/src/assets/captures/wing-airflow-cfd-50.png",
     "hash": "d72c8bb347b6cd80"
+  },
+  "wing-xcompact3d-100": {
+    "source": "site/src/assets/captures/wing-xcompact3d-100.png",
+    "hash": "11ee2a3be6add68b"
+  },
+  "wing-xcompact3d-50": {
+    "source": "site/src/assets/captures/wing-xcompact3d-50.png",
+    "hash": "63efe3084923edcc"
   },
   "working-with-files-100": {
     "source": "site/src/assets/captures/working-with-files-100.png",

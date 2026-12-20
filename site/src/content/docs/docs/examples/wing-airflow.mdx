@@ -11,6 +11,8 @@ import cad50 from "../../../../assets/captures/cad-wing-mount-50.png";
 import cad100 from "../../../../assets/captures/cad-wing-mount-100.png";
 import cfd50 from "../../../../assets/captures/wing-airflow-cfd-50.png";
 import cfd100 from "../../../../assets/captures/wing-airflow-cfd-100.png";
+import x3d50 from "../../../../assets/captures/wing-xcompact3d-50.png";
+import x3d100 from "../../../../assets/captures/wing-xcompact3d-100.png";
 
 This page follows one conversation from start to finish. A person asked CLIO to design
 a wing section in CAD, then to simulate the air flowing past it on the Ares cluster and
@@ -62,7 +64,33 @@ the tip vortex, or the underside Pitot-static mount.
   caption="Full-width XFOIL 6.99 panel-method dashboard: surface pressure coefficient Cp(x/c), lift/drag curves, and polar across 0°–12°."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
-## The 3-D flow on Ares, planned first
+## 3-D CFD pilot on Ares (Xcompact3d 5.0 with MPI-IO)
+
+The pre-installed Xcompact3d 5.0 on Ares was built with ADIOS2 I/O, which fails on the
+Sandbox (`itype = 12`) case. Through relay and JARVIS, CLIO built a separate **MPI-IO**
+Xcompact3d 5.0 installation (`wing_flow.xcompact3d@5.0` and
+`wing_flow.decomp2d-fft@2.0.4`) via Spack, reusing Ares's existing `openmpi@5.0.5` and
+`gcc@11.4.0` while leaving the ADIOS2 build untouched.
+
+CLIO then ran a 20-step NACA 0012 Sandbox pilot (`itype = 12`, `513 × 240 × 240` grid,
+`Re = 1000`, `AoA ≈ 8°`, `t = 0.06` chord-times) on **2 exclusive Ares nodes (40 MPI
+ranks, Slurm job 33245)** in ~112 s of solve time, downloaded the binary fields, plotted
+streamwise velocity and spanwise vorticity, and inspected both figures visually. Its
+visual check caught and reported a periodic horizontal `y`-pencil decomposition banding
+artifact (`Δy = 0.8 = yly / p_row`) in the new MPI-IO build's output alongside the low-speed
+wake behind the airfoil, rather than smoothing over it.
+
+<Capture client:visible image={await captureImage(x3d50)}
+  alt="CLIO 50% split view showing the Xcompact3d 5.0 MPI-IO NACA 0012 Sandbox pilot streamwise velocity field (u_field.png) on Ares beside CLIO's caveats and visual inspection summary"
+  caption="Streamwise velocity (u_field.png) from the 40-rank Xcompact3d 5.0 MPI-IO pilot on Ares (513×240×240, Re = 1000, AoA ≈ 8°, step 20/20), with CLIO's visual inspection notes."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
+<Capture client:visible image={await captureImage(x3d100)}
+  alt="CLIO 100% full-width view of the Xcompact3d 5.0 MPI-IO NACA 0012 Sandbox pilot spanwise vorticity field (omega_z_field.png) on Ares"
+  caption="Full-width spanwise vorticity (omega_z_field.png) from the Ares Xcompact3d pilot, showing both the airfoil wake and the y-pencil decomposition banding artifact that CLIO flagged."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
+## Scaling to a full 3-D production run on Ares
 
 The person switched the conversation to **Plan** mode and sent the second request:
 
