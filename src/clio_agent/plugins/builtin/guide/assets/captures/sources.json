@@ -11,14 +11,6 @@
     "source": "site/src/assets/captures/branched-study-50.png",
     "hash": "d8c395e2e662ed62"
   },
-  "cad-wing-mount-100": {
-    "source": "site/src/assets/captures/cad-wing-mount-100.png",
-    "hash": "6d02d7513b191f85"
-  },
-  "cad-wing-mount-50": {
-    "source": "site/src/assets/captures/cad-wing-mount-50.png",
-    "hash": "e6298038bd4f6770"
-  },
   "chemistry-thermo-100": {
     "source": "site/src/assets/captures/chemistry-thermo-100.png",
     "hash": "b3e83f59714539de"
@@ -279,21 +271,33 @@
     "source": "site/src/assets/captures/subagents-activity-50.png",
     "hash": "fc56bba6d755d3f8"
   },
-  "wing-airflow-cfd-100": {
-    "source": "site/src/assets/captures/wing-airflow-cfd-100.png",
-    "hash": "11e961327dbf1477"
+  "wing-cad-100": {
+    "source": "site/src/assets/captures/wing-cad-100.png",
+    "hash": "c77bc75eeb9d7520"
   },
-  "wing-airflow-cfd-50": {
-    "source": "site/src/assets/captures/wing-airflow-cfd-50.png",
-    "hash": "d72c8bb347b6cd80"
+  "wing-cad-50": {
+    "source": "site/src/assets/captures/wing-cad-50.png",
+    "hash": "51ab5517f0dba63e"
   },
-  "wing-xcompact3d-100": {
-    "source": "site/src/assets/captures/wing-xcompact3d-100.png",
-    "hash": "11ee2a3be6add68b"
+  "wing-midspan-100": {
+    "source": "site/src/assets/captures/wing-midspan-100.png",
+    "hash": "927a1f0f8b950abc"
   },
-  "wing-xcompact3d-50": {
-    "source": "site/src/assets/captures/wing-xcompact3d-50.png",
-    "hash": "63efe3084923edcc"
+  "wing-midspan-50": {
+    "source": "site/src/assets/captures/wing-midspan-50.png",
+    "hash": "d8ccbaa30bd95bd7"
+  },
+  "wing-paraview-live-50": {
+    "source": "site/src/assets/captures/wing-paraview-live-50.png",
+    "hash": "c4c2d4a61170edde"
+  },
+  "wing-wake-100": {
+    "source": "site/src/assets/captures/wing-wake-100.png",
+    "hash": "396d61640b114045"
+  },
+  "wing-wake-50": {
+    "source": "site/src/assets/captures/wing-wake-50.png",
+    "hash": "aa046f9f9be2eeaf"
   },
   "working-with-files-100": {
     "source": "site/src/assets/captures/working-with-files-100.png",

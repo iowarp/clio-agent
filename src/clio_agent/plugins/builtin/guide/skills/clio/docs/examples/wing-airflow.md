@@ -1,23 +1,24 @@
 ---
 title: "From a CAD sketch to live airflow on Ares"
-description: "A recorded conversation. A NACA 0012 wing modelled in CadQuery, then an Xcompact3d simulation of the air flowing past it on four Ares nodes, drawn live in CLIO by ParaView while it ran."
+description: "A recorded conversation. A NACA 0012 wing modelled in CadQuery, then an Xcompact3d simulation of the air flowing past it on Ares, streamed live in CLIO by ParaView while it ran."
 source: https://clio.iowarp.ai/docs/examples/wing-airflow/
 ---
 
 # From a CAD sketch to live airflow on Ares
 
-A recorded conversation. A NACA 0012 wing modelled in CadQuery, then an Xcompact3d simulation of the air flowing past it on four Ares nodes, drawn live in CLIO by ParaView while it ran.
+A recorded conversation. A NACA 0012 wing modelled in CadQuery, then an Xcompact3d simulation of the air flowing past it on Ares, streamed live in CLIO by ParaView while it ran.
 
-This page follows one conversation from start to finish. A person asked CLIO to design
+This page follows one conversation from start to finish. A person asked CLIO to model
 a wing section in CAD, then to simulate the air flowing past it on the Ares cluster and
-show the flow live while the simulation ran. They typed two requests. Everything else
-was a click or a decision, and this page shows each one.
+render each step live in CLIO while the solver ran. They typed two requests; everything
+else was a decision or approval, and every image below comes from that run.
 
-CLIO reached Ares through [relay](https://clio.iowarp.ai/docs/relay/), with Ares added on the
-[Compute page](https://clio.iowarp.ai/docs/compute/). The simulation ran with Xcompact3d, and ParaView drew
-it on Ares and streamed the picture into CLIO.
+CLIO reached Ares through [relay](https://clio.iowarp.ai/docs/relay/), with Ares configured on the
+[Compute page](https://clio.iowarp.ai/docs/compute/). The solver was Xcompact3d 5.0 (MPI-IO build) on four
+compute nodes, paired with a fifth node running ParaView (`pvserver`) that streamed the
+live views directly into CLIO's workbench.
 
-## The wing
+## 1. Modelling the wing in CadQuery
 
 The first request, typed in a new conversation:
 
@@ -25,54 +26,17 @@ The first request, typed in a new conversation:
 span, pitched to 8 degrees. Model it with CadQuery and save it as an STL in this
 workspace."*
 
-![CLIO 50% split view showing a CadQuery wing mount geometry and conversation](plugin-asset://guide/captures/cad-wing-mount-50.webp)
-*Generating the parametric CadQuery wing geometry inside the workspace.*
+CLIO wrote `naca0012_wing.py` using CadQuery, generated a watertight `naca0012_wing.stl`
+(1.0 m chord, 0.4 m span, 8.0° pitch, 3.3 MB), verified the mesh bounds and closed
+volume (`0.03267 m³`), and opened the STL in the workbench's 3D viewer.
 
-CLIO had no CAD plugin yet, so it asked to add one. The person chose **Add**.
+![CLIO 50% split view showing the NACA 0012 wing STL in the 3D workbench viewer beside the conversation](plugin-asset://guide/captures/wing-cad-50.webp)
+*The CadQuery NACA 0012 wing (`naca0012_wing.stl`) open in the 3D viewer beside the conversation.*
 
-![CLIO 100% full-width view of the CadQuery wing geometry](plugin-asset://guide/captures/cad-wing-mount-100.webp)
-*Inspecting the 3D wing geometry at full width.*
+![CLIO 100% full-width 3D view of the NACA 0012 wing STL](plugin-asset://guide/captures/wing-cad-100.webp)
+*Inspecting the watertight NACA 0012 wing geometry at full width.*
 
-CLIO modelled the wing in CadQuery and saved `naca0012_wing_mount.glb`, `.step`, and `.stl`: a watertight parametric NACA 0012 wing with a Pitot-static sensor mount and 3D viewport preview in the workbench.
-
-## Local panel-method sweep (XFOIL 6.99)
-
-Before taking a 3-D mesh to a cluster, you can run a fast 2-D aerodynamic check locally.
-The two screenshots below show a **2-D viscous XFOIL 6.99 panel-method sweep** of the
-NACA 0012 section (`Re = 2×10⁵`, free transition `Ncrit = 9`, angles of attack `0°`,
-`4°`, `8°`, and `12°`), giving peak efficiency `Cl/Cd = 45.5` at `4°` and `Cl = 1.134` at
-`12°`. XFOIL is a 2-D panel method, not 3-D CFD, so it does not model the finite span,
-the tip vortex, or the underside Pitot-static mount.
-
-![CLIO 50% split view showing the 2-D viscous XFOIL 6.99 panel-method dashboard for NACA 0012 at Re = 200,000, including lift-to-drag bars and the Cl vs Cd drag polar](plugin-asset://guide/captures/wing-airflow-cfd-50.webp)
-*2-D viscous XFOIL 6.99 panel-method sweep (Re = 2×10⁵, 0°–12° AoA) showing lift-to-drag ratio and drag polar beside the conversation.*
-
-![CLIO 100% full-width dashboard of the 2-D viscous XFOIL 6.99 panel-method sweep for NACA 0012 at Re = 200,000 showing surface pressure coefficient Cp(x/c) across 0, 4, 8, and 12 degrees](plugin-asset://guide/captures/wing-airflow-cfd-100.webp)
-*Full-width XFOIL 6.99 panel-method dashboard: surface pressure coefficient Cp(x/c), lift/drag curves, and polar across 0°–12°.*
-
-## 3-D CFD pilot on Ares (Xcompact3d 5.0 with MPI-IO)
-
-The pre-installed Xcompact3d 5.0 on Ares was built with ADIOS2 I/O, which fails on the
-Sandbox (`itype = 12`) case. Through relay and JARVIS, CLIO built a separate **MPI-IO**
-Xcompact3d 5.0 installation (`wing_flow.xcompact3d@5.0` and
-`wing_flow.decomp2d-fft@2.0.4`) via Spack, reusing Ares's existing `openmpi@5.0.5` and
-`gcc@11.4.0` while leaving the ADIOS2 build untouched.
-
-CLIO then ran a 20-step NACA 0012 Sandbox pilot (`itype = 12`, `513 × 240 × 240` grid,
-`Re = 1000`, `AoA ≈ 8°`, `t = 0.06` chord-times) on **2 exclusive Ares nodes (40 MPI
-ranks, Slurm job 33245)** in ~112 s of solve time, downloaded the binary fields, plotted
-streamwise velocity and spanwise vorticity, and inspected both figures visually. Its
-visual check caught and reported a periodic horizontal `y`-pencil decomposition banding
-artifact (`Δy = 0.8 = yly / p_row`) in the new MPI-IO build's output alongside the low-speed
-wake behind the airfoil, rather than smoothing over it.
-
-![CLIO 50% split view showing the Xcompact3d 5.0 MPI-IO NACA 0012 Sandbox pilot streamwise velocity field (u_field.png) on Ares beside CLIO's caveats and visual inspection summary](plugin-asset://guide/captures/wing-xcompact3d-50.webp)
-*Streamwise velocity (u_field.png) from the 40-rank Xcompact3d 5.0 MPI-IO pilot on Ares (513×240×240, Re = 1000, AoA ≈ 8°, step 20/20), with CLIO's visual inspection notes.*
-
-![CLIO 100% full-width view of the Xcompact3d 5.0 MPI-IO NACA 0012 Sandbox pilot spanwise vorticity field (omega_z_field.png) on Ares](plugin-asset://guide/captures/wing-xcompact3d-100.webp)
-*Full-width spanwise vorticity (omega_z_field.png) from the Ares Xcompact3d pilot, showing both the airfoil wake and the y-pencil decomposition banding artifact that CLIO flagged.*
-
-## Scaling to a full 3-D production run on Ares
+## 2. Planning and sizing the Ares run
 
 The person switched the conversation to **Plan** mode and sent the second request:
 
@@ -82,95 +46,89 @@ here in CLIO while it runs. Size the run properly for the problem and what Ares 
 I'd like results within about an hour. Plan it first and show me the plan before
 anything runs."*
 
-CLIO's plan:
+Because the request did not fix the flow speed or duration, CLIO asked three focused
+questions before drafting the plan: Reynolds number (`Re = 1000`, laminar, no turbulence
+model), flow-through duration, and how long the ParaView server should linger after the
+solver finishes (`10 minutes`).
 
-- Run Xcompact3d on **4 Ares nodes**.
-- Write **32 snapshots**, about one a minute, instead of drawing every step.
-- Since no wind speed was given, simulate a qualitative low-speed case.
-- Have ParaView read Xcompact3d's own output directly on Ares.
-- Start with a 6-minute pilot. The main run starts only after the pilot shows two
-  successive snapshots live in CLIO.
+Once the plan was approved, CLIO staged `naca0012_wing.stl` to Ares and ran short scaling
+pilots on **4 nodes** (`3.80 s/step`) and **8 nodes** (`3.86 s/step`). Because Ares's
+interconnect is TCP-only MPI, going from 4 to 8 nodes did not speed up the `513 × 240 × 240`
+grid (29.5 M points, ~64 points per chord). CLIO reported the pilot timing and sized the
+production job accordingly:
 
-The person approved the plan.
+- **4 solver nodes (80 MPI ranks)** running Xcompact3d 5.0 (`8 × 10` pencil
+  decomposition, `dt = 0.005`, RK3, `Re = 1000`).
+- **1 dedicated ParaView node** running `pvserver` (ParaView 5.13.1 with OSMesa) in the
+  same 5-node Slurm allocation, lingering 10 minutes after the solver exits.
+- **700 steps (`3.5` chord flow-times)** with a snapshot every 25 steps (**29 frames**,
+  `wing_000000.vtr` through `wing_000700.vtr`), trimmed from 5.0 to 3.5 flow-times with
+  the person's approval so the run would finish comfortably within the requested hour.
 
-## Staging and the renderer
+## 3. Watching the flow live in ParaView
 
-CLIO copied the case to Ares. Xcompact3d sees the wing through a mask on its grid, and
-the mask CLIO found there belonged to a different mesh, so it rebuilt the mask from the
-person's STL.
+As soon as Xcompact3d wrote its first frames on Ares, CLIO opened two live ParaView views
+inside the workbench — a mid-span slice (`wing-prod-ux`) and a cross-flow wake plane at
+`x = 3.3` (`wing-prod-wake`, 0.3 chord behind the trailing edge) — and followed the
+simulation as new frames arrived.
 
-Before starting anything, CLIO asked how long the ParaView renderer on Ares should
-live. It recommended 90 minutes: the pilot, the main run and ten minutes to look at the
-end. It said it would not start the main run unless the renderer would outlast it. The
-person accepted.
+During the run, CLIO also checked the physics directly in the live view:
 
-## The pilot whose view failed
+- **Immersed-boundary mask check (`t = 0.75`):** verified `|u| = 0` on all 76 distinct
+  grid points inside the NACA 0012 section at mid-span, confirming the solid wing sat
+  exactly where the STL placed it.
+- **Numerical health:** `CFL_x ≈ 0.36–0.40`, `CFL_y ≈ 0.12–0.18`, `CFL_z ≈ 0.10–0.17`,
+  domain-mean `u_x ≈ 1.000`, and zero `NaN` or error lines in the solver logs.
 
-The pilot finished in 4 min 50 s and wrote four snapshots.
+![CLIO 50% split view showing the live ParaView workbench tab wing-prod-wake streaming frame 27 of 27 from Ares while Xcompact3d runs](plugin-asset://guide/captures/wing-paraview-live-50.webp)
+*Live ParaView view (`wing-prod-wake`) streaming directly from Ares at frame 27 of 27, showing the counter-rotating wingtip vortex pair while the simulation runs.*
 
-CLIO did not start the main run. ParaView had crashed while opening the first snapshot,
-which was still being written. It reconnected and drew the rest, but CLIO could not
-confirm that the frames had reached the person's screen, and that was the condition the
-plan set.
+## 4. Results after 700 steps
 
-So CLIO checked the view first, and the person confirmed the wing was visible in
-CLIO's ParaView panel. CLIO then asked the person to sign in to Ares again on the
-Compute page, so that relay could update its worker there.
+All 700 steps finished cleanly in **44.5 minutes** (`2,667 s` solver wallclock, `3.81 s/step`,
+Slurm job `33304`, exit `0`), writing all 29 frames (~118 MB each) on Ares.
 
-## A live retest
+Before saving the final mid-span figure, CLIO inspected its own capture, noticed that
+ParaView had auto-rescaled the color bar to `0.9965–1.00` when advancing to the final
+step, locked the range back to `0.70–1.30`, and verified the corrected render: leading-edge
+stagnation slowdown, upper-surface suction speedup (`u_x` up to `1.113`), and a smooth
+downwash wake trailing from the 8°-pitched airfoil.
 
-With relay updated, CLIO ran the 6-minute pilot again. The person kept the ParaView tab
-visible, and successive snapshots reached the screen as they were written. The
-condition was met.
+![CLIO 50% split view showing the final ParaView mid-span streamwise velocity slice at t = 3.5 beside the conversation](plugin-asset://guide/captures/wing-midspan-50.webp)
+*Final mid-span streamwise velocity (`ux / U_inf`, locked to 0.70–1.30) at t = 3.5 (step 700), rendered in ParaView on Ares.*
 
-## A shortened run, declined
+![CLIO 100% full-width ParaView render of the mid-span streamwise velocity field around the NACA 0012 wing at t = 3.5](plugin-asset://guide/captures/wing-midspan-100.webp)
+*Full-width mid-span streamwise velocity slice at t = 3.5: nose stagnation, upper-surface acceleration, and developed downwash wake.*
 
-CLIO's first card for the main run asked for 2,240 steps instead of 2,560. It had cut
-the run only so that it would end before the renderer expired. The person declined it:
-the cut came from the renderer, not from the physics. They asked for a fresh renderer
-that would cover the full run.
+When the original `pvserver`'s 10-minute linger expired during export of the wake
+animation, CLIO started a short 1-node ParaView session against the saved frames on Ares
+to finish the 1920×1080 wake-plane figure and 29-frame wake animation. At `x = 3.3`, the
+counter-rotating wingtip vortices arrive around `t = 0.375–0.5`, peak at `|ω_x| ≈ 5.5`
+near `t = 0.75`, and diffuse smoothly to `|ω_x| ≈ 3.1` by `t = 3.5` as the wake deficit
+deepens (`u_x,min = 0.342`).
 
-CLIO started a new renderer, checked the view on it, stopped the old one and asked
-again. The approved card asked for:
+![CLIO 50% split view showing the counter-rotating wingtip vortex pair at x = 3.3, t = 3.5 beside CLIO's final summary and caveats](plugin-asset://guide/captures/wing-wake-50.webp)
+*Counter-rotating wingtip vortices (`ω_x` at x = 3.3, t = 3.5) alongside CLIO's final deliverables and honest scope limits.*
 
-- the full **2,560 steps**, four times the time the flow takes to cross the chord, with
-  32 snapshots;
-- **4 nodes** used only by this job, with 20 processes each;
-- a **51-minute** limit, 1.2 to 1.3 times its forecast of 39 to 42 minutes.
+![CLIO 100% full-width ParaView render of streamwise vorticity ω_x at the wake plane x = 3.3, t = 3.5](plugin-asset://guide/captures/wing-wake-100.webp)
+*Full-width wake-plane streamwise vorticity (`ω_x`, ±1.0 scale) at x = 3.3, t = 3.5 showing the counter-rotating tip vortex pair.*
 
-## Watching it live
+## What CLIO delivered and how far to trust it
 
-CLIO reported progress at steps 640, 1,280 and 1,920, checking each time that the restart file had been written.
-The images below are what CLIO itself checked in the person's ParaView view.
+CLIO wrote `wing_flow_report.md`, `wing_flow_statistics.csv` (per-frame velocity and
+vorticity statistics across all 29 steps), both 1920×1080 ParaView figures, and two
+29-frame MP4 animations (`wing_midspan_ux.mp4`, `wing_wake_vorticity.mp4`) into the
+workspace, leaving the 29 raw `.vtr` frames on Ares and shutting down both ParaView
+servers so no compute nodes were left idle.
 
-For snapshots 3 to 5 the ParaView tab was out of view, so CLIO said it could not verify
-that those were drawn on screen. They were written and read like the others.
+Its final report explicitly noted the limits of the run:
 
-## The result
-
-- All 2,560 steps finished in **36 min 45 s**, about 0.84 s per step, and the job
-  exited cleanly.
-- All 32 snapshots were written and read by ParaView. CLIO verified the final frame in
-  the person's view, then stopped the renderer.
-- The flow fields (32 GB) and the final checkpoint stay on Ares.
-
-CLIO was clear about what the run shows. It is a low-Reynolds-number simulation of how
-the wake develops behind the wing. It does not predict lift or stall. The one-hour
-target was exceeded by the setup and the retest of the live view, not by the solver.
-
-## What the person did
-
-Two typed requests. Everything else was a click or a decision:
-
-1. Asked for the wing.
-2. Added the CAD plugin.
-3. Asked for the flow, in Plan mode.
-4. Approved the plan.
-5. Accepted the 90-minute renderer.
-6. Confirmed the wing was visible during the view check.
-7. Signed in to Ares again.
-8. Declined the shortened run.
-9. Approved the full run.
-
-CLIO did the rest: the CAD model, staging, the mask, the pilot and its retest, sizing,
-managing the renderer and following the run.
+- **Qualitative laminar regime:** `Re = 1000` is four orders of magnitude below a
+  full-scale wing; no lift or drag coefficients were computed.
+- **Developing wake:** `3.5` chord flow-times captures startup and wake roll-up, not a
+  fully settled steady state.
+- **Single grid:** one `513 × 240 × 240` mesh was run without a grid-convergence study,
+  and the immersed-boundary mask volume is 4.6% larger than the STL.
+- **Wake export re-render:** the final wake figure and animation were re-rendered on a
+  short 1-node ParaView server from the same Ares frames after the original live server's
+  10-minute linger ended.
