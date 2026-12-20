@@ -213,3 +213,55 @@ def test_terminal_append_offsets_and_final_order() -> None:
         assembled += delta["text"]
     assert registry.completed("call") == assembled
     assert assembled.index("first") < assembled.index("warning") < assembled.index("last")
+
+
+def test_background_shell_handoff_keeps_completed_launch_state_while_task_runs() -> None:
+    from clio_agent.arc.task_types import TaskOwner, TaskSnapshot
+    from clio_agent.gact.tool_execution_projection import project_execution
+
+    receipt = {
+        "accepted": True,
+        "handle": "task_bg_shell_1",
+        "kind": "Shell",
+        "status": "accepted",
+    }
+    args = {"background": True, "command": "marimo run app.py --headless -p 18479"}
+    presented = present_mcp_result("shell_bash", args, {"structuredContent": receipt})
+    assert presented["summary"] == "Started in the background"
+    assert any(
+        b.get("type") == "link" and b.get("target") == "task" and b.get("uri") == "task_bg_shell_1"
+        for b in presented["blocks"]
+    )
+    tool = {
+        "id": "call_bg_1",
+        "session_id": "sess_1",
+        "name": "shell_bash",
+        "state": "succeeded",
+        "input": args,
+        "output": receipt,
+        "started_at": "2026-12-20T01:13:52.000000+00:00",
+        "completed_at": "2026-12-20T01:13:52.210000+00:00",
+        "duration_ms": 210.0,
+        "presentation": {"action": "Run PowerShell", "summary": "", "blocks": []},
+    }
+    running_task = TaskSnapshot(
+        handle="task_bg_shell_1",
+        kind="Shell",
+        owner=TaskOwner(human_id="human", session_id="sess_1", assignment_id="assign_1"),
+        label="Run PowerShell",
+        tool="shell_bash",
+        invocation_id="call_bg_1",
+        created_at="2026-12-20T01:13:52.050000+00:00",
+        updated_at="2026-12-20T01:30:00.000000+00:00",
+        status="running",
+    )
+    history: Any = SimpleNamespace()
+    entity, view = project_execution(history, tool, running_task)
+    assert entity["state"] == "succeeded"
+    assert entity["completed_at"] == "2026-12-20T01:13:52.210000+00:00"
+    assert entity["duration_ms"] == 210.0
+    assert entity["execution_task"]["handle"] == "task_bg_shell_1"
+    assert entity["execution_task"]["status"] == "running"
+    assert view["action"] == "Run PowerShell"
+    assert view["summary"] == "Started in the background"
+    assert {b.get("id") for b in view["blocks"]} >= {"task", "open-task", "terminal"}

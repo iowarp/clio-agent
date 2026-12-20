@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from clio_agent.arc.task_types import TaskSnapshot
 from clio_agent.gact.evidence import _bounded_tool_call_result
 from clio_agent.gact.mcp_apps import call_tool_result_to_observer
-from clio_agent.gact.protocol.v3.tool_reference import bound_input
+from clio_agent.gact.protocol.v3.tool_reference import bound_input, tool_reference
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_history import TaskHistory
 from clio_agent.gact.tool_result_presentation import media_content, project_presentation
@@ -337,6 +337,70 @@ def _has_reply(task: TaskSnapshot) -> bool:
     )
 
 
+def _is_shell_background_handoff(
+    tool: Mapping[str, Any], receipt: Mapping[str, Any] | None, task: TaskSnapshot
+) -> bool:
+    """Whether a shell call finished its turn work by handing off to ``task``."""
+    if task.kind != "Shell" or tool.get("state") != "succeeded":
+        return False
+    args = tool.get("input")
+    if isinstance(args, Mapping) and args.get("background") is True:
+        return True
+    if isinstance(receipt, Mapping) and receipt.get("status") == "moved_to_background":
+        return receipt.get("handle") == task.handle
+    presentation = tool.get("presentation")
+    return (
+        "output" not in tool
+        and isinstance(presentation, Mapping)
+        and presentation.get("summary") == "Moved to the background"
+    )
+
+
+def _project_shell_background_handoff(
+    tool: Mapping[str, Any], task: TaskSnapshot
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Keep a backgrounded shell call's completed handoff view while linking ``task``."""
+    args = tool.get("input")
+    args_map = args if isinstance(args, Mapping) else {}
+    original = tool.get("presentation")
+    original_map = dict(original) if isinstance(original, Mapping) else {}
+    action = original_map.get("action")
+    if "output" in tool and tool.get("output") is not None:
+        raw_output = tool["output"]
+        envelope = (
+            raw_output
+            if isinstance(raw_output, Mapping) and "structuredContent" in raw_output
+            else {"structuredContent": raw_output}
+        )
+        projected = present_mcp_result(str(tool.get("name") or "shell_bash"), args_map, envelope)
+        if action:
+            projected["action"] = action
+    elif args_map.get("background") is True and not original_map.get("summary"):
+        projected = {
+            **({"action": action} if action else {}),
+            "summary": "Started in the background",
+            "blocks": [
+                {
+                    "id": "open-task",
+                    "type": "link",
+                    "target": "task",
+                    "uri": task.handle,
+                    "label": "Show the task in Work",
+                }
+            ],
+        }
+    else:
+        projected = original_map
+    entity: dict[str, Any] = {
+        **tool,
+        **({"output": _bounded_tool_call_result(tool["output"])} if "output" in tool else {}),
+        "submission": _submission(tool),
+        "execution_task": _execution_task(task),
+        "presentation": projected,
+    }
+    return entity, projected
+
+
 def project_execution(
     history: TaskHistory, tool: Mapping[str, Any], task: TaskSnapshot
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -358,6 +422,8 @@ def project_execution(
                 "error": mismatch,
                 "presentation": view,
             }, view
+    if _is_shell_background_handoff(tool, receipt if isinstance(receipt, Mapping) else None, task):
+        return _project_shell_background_handoff(tool, task)
     state = _STATES[task.status]
     result: Any = None
     error: str | None = None
@@ -527,16 +593,28 @@ def join_task_executions(
     result = []
     for tool in tools:
         tasks = matches.get(str(tool["id"]), ()) if str(tool["id"]) in joinable else ()
-        if len(tasks) == 1 and message_ids is not None and _has_reply(tasks[0]):
-            entity = bound_input(_execution_summary(tool, tasks[0]))
-            entity["body"] = {
-                **(tool.get("body") or {}),
-                "message_id": message_ids.get(str(tool["id"]), ""),
-            }
-            result.append(entity)
-        elif len(tasks) == 1:
-            entity, _presentation = project_execution(app.state.task_history, tool, tasks[0])
-            result.append(entity)
+        if len(tasks) == 1:
+            output = tool.get("output")
+            receipt = (
+                output.get("structuredContent", output) if isinstance(output, Mapping) else None
+            )
+            if _is_shell_background_handoff(
+                tool, receipt if isinstance(receipt, Mapping) else None, tasks[0]
+            ):
+                entity, _presentation = project_execution(app.state.task_history, tool, tasks[0])
+                if message_ids is not None and not entity.get("execution_problem"):
+                    entity = tool_reference(entity, message_ids.get(str(tool["id"]), ""))
+                result.append(entity)
+            elif message_ids is not None and _has_reply(tasks[0]):
+                entity = bound_input(_execution_summary(tool, tasks[0]))
+                entity["body"] = {
+                    **(tool.get("body") or {}),
+                    "message_id": message_ids.get(str(tool["id"]), ""),
+                }
+                result.append(entity)
+            else:
+                entity, _presentation = project_execution(app.state.task_history, tool, tasks[0])
+                result.append(entity)
         elif tasks:
             result.append(
                 {
