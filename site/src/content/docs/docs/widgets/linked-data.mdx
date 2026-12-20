@@ -8,7 +8,9 @@ import WidgetSectionTabs from '../../../../components/WidgetSectionTabs.astro';
 import WidgetLive from '../../../../components/WidgetLive.astro';
 import Capture from '../../../../components/overview/Capture';
 import { captureImage } from '../../../../lib/captures';
-import caseBrowser from '../../../../assets/captures/docs-case-browser.png';
+
+import linked50 from "../../../../assets/captures/dashboards-helene-50.png";
+import linked100 from "../../../../assets/captures/dashboards-helene-100.png";
 
 <WidgetSectionTabs active="linked" />
 
@@ -31,9 +33,10 @@ dashboard needs one viewer per study rather than one per case. Viewers load only
 when they scroll into view, and the agent sets their height so the result being
 read gets the room it needs.
 
-<Capture client:visible image={await captureImage(caseBrowser)}
-  alt="Dashboard titled Topology optimization sweep: case browser, with a heatmap of surface area by volume fraction and filter radius, a table of cases, and a large 3D view of the selected design"
-  caption="A case browser the agent built for a 48-case sweep: the heatmap and the table select a case, and the 3D view shows its design. Here it was opened from a link with case 12 selected." />
+<Capture client:visible image={await captureImage(linked50)}
+  alt="CLIO 50% split view showing a linked multi-series NDBC buoy dashboard"
+  caption="Linked charts and tables read from the same workspace data files."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Links between views
 
@@ -46,3 +49,8 @@ offline.
 For a larger agent-authored report, see [Dashboards](/docs/dashboards/). The
 development workflow uses these same linking and layout semantics in a saved
 artifact with tabs, explanations, and supporting evidence.
+
+<Capture client:visible image={await captureImage(linked100)}
+  alt="CLIO 100% full-screen interactive time-series chart from linked buoy datasets"
+  caption="Inspect linked series at 100% width."
+  sizes="(min-width: 50rem) 46rem, 100vw" />

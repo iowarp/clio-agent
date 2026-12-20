@@ -6,14 +6,10 @@ description: Ask ocean, weather and climate questions in plain words. CLIO fetch
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import Capture from "../../../components/overview/Capture";
 import { captureImage } from "../../../lib/captures";
-import sectionPicked from "../../../assets/captures/ocean-weather/section-picked.png";
-import profiles from "../../../assets/captures/ocean-weather/profiles.png";
-import gridEditor from "../../../assets/captures/ocean-weather/grid-editor.png";
-import cruisePlan from "../../../assets/captures/ocean-weather/cruise-plan.png";
 
-<Aside type="note" title="Development build">
-The ocean and weather plugins are in the development build.
-</Aside>
+import ocean50 from "../../../assets/captures/ocean-helene-50.png";
+import oceanMap100 from "../../../assets/captures/ocean-helene-map-100.png";
+import oceanChart100 from "../../../assets/captures/dashboards-helene-100.png";
 
 Ask an ocean or atmosphere question the way you would ask a colleague: "where is the
 oxygen minimum zone in the Arabian Sea, and has it changed?", "how well did the forecasts
@@ -84,28 +80,23 @@ Every map draws latitude and longitude lines with their values, a scale bar, and
 of a few labeled points, so a view of open ocean still says where it is and how far apart
 things are.
 
-<Capture client:visible image={await captureImage(profiles)}
-  alt="A profile stack of one year of Arabian Sea Argo floats: 90 temperature profiles against pressure to 1200 dbar, one picked and drawn in the accent color with an Exclude button beside its name, the count reading 90 profiles, 1 excluded, and the excluded profile shown as a struck-through chip beside Include all"
-  caption="Each Argo fetch arrived with its profile stack. Pick a curve to exclude it; excluded profiles come back with one click."
+<Capture client:visible image={await captureImage(ocean50)}
+  alt="CLIO 50% split view analyzing real Hurricane Helene NDBC ocean buoy observations"
+  caption="Fetching real NDBC buoy time series and building the Hurricane Helene analysis at 50% split."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 Views that show the same casts or stations are linked: select a cast on the section and
 the T-S diagram dims every other cast. The agent looks at the views it shows, the way you
 do, and fixes what looks wrong before it answers.
 
-<Capture client:visible image={await captureImage(sectionPicked)}
-  alt="A temperature section of the A16N cruise beside a T-S diagram; one station is selected on the section, and in the T-S diagram that cast's samples stay bright while the others are dimmed"
-  caption="A cast picked on the section, and the same cast in the T-S diagram."
+<Capture client:visible image={await captureImage(oceanMap100)}
+  alt="CLIO 100% full-screen map of Gulf NDBC buoy stations along Hurricane Helene's track"
+  caption="Full-screen station map and track overlay."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
-<Capture client:visible image={await captureImage(cruisePlan)}
-  alt="A cruise plan for a Gulf of Mexico eddy: the eddy's track and two rings at one and two radii, a route from Gulfport through stations crossing the eddy, one station moved to the north-east by the person and the route redrawn to it, with latitude and longitude lines and a 100 km scale"
-  caption="Five days of ship time to catch an eddy: a station moved on the map, and the plan re-timed and redrawn."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
-<Capture client:visible image={await captureImage(gridEditor)}
-  alt="The grid editor showing the depth of a regional model grid of 55 by 60 cells, with controls to select cells by dragging a box, choose an operation and value, add a note and apply the edit"
-  caption="The grid editor on a regional model's bathymetry."
+<Capture client:visible image={await captureImage(oceanChart100)}
+  alt="CLIO 100% full-screen sea-level pressure chart across five Gulf NDBC buoys during Hurricane Helene"
+  caption="Full-screen pressure drop comparison across all five buoys."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## What runs where

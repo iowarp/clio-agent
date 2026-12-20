@@ -53,6 +53,10 @@ Point any message at a specific server's tools by typing `@<server>` in the comp
 
 Hosted connectors that use OAuth (such as GitHub, Globus, or external data catalogs) store their tokens in CLIO's secret vault and prompt you to sign in through the browser when first used. You can revoke or re-authenticate any connector under **Settings → Connections**.
 
+## Turn a conversation into a plugin (`/capture` and `/optimize`)
+
+Once you have worked out a reusable procedure in a conversation — reading instrument files, running checks, or producing standard figures — run `/capture` (optionally with what to keep, or `@` references to other sessions). CLIO extracts the general steps, turns concrete paths and thresholds into inputs, builds a plugin in your **Private local marketplace**, runs a reviewer check, and offers a side-by-side trial before adding it. Run `/optimize <plugin>` later to refine a plugin from conversations that used it.
+
 ## Next steps
 
 - [Browse the plugin marketplace](docs/extensions-catalog.md): Install curated scientific plugins and manage marketplaces.

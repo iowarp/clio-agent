@@ -41,8 +41,8 @@ learn about the list only by playing.
    wrote the conclusion, with two recorded conflicts about what the sample cannot
    show.
 
-![Science log tab showing Graph: the question, three hypotheses, three experiments, each experiment's 20 observations as one group, three evidence entries, two conflicts and the conclusion](plugin-asset://guide/captures/study-graph.webp)
-*Graph: the whole study, from the question down to the conclusion. Each experiment's observations are drawn as one group.*
+![CLIO 50% split view of a branched sub-study session examining NASICON oxide electrolytes](plugin-asset://guide/captures/branched-study-50.webp)
+*Each branch runs as its own focused session while sharing the workspace files.*
 
 ## What it found
 
@@ -66,11 +66,8 @@ game's boards. The Views mode shows one view at a time, switched by title. The
 session you can open below ran before views existed, so the captures here come from
 that later run.
 
-![Science log tab in Views mode: a chart of guesses per game for strategies A, B and C over the same ten seeds, lines joining each seed, with the mean of each strategy marked](plugin-asset://guide/captures/study-view-strategies.webp)
-*A view the agent designed: guesses per game for each strategy on the same ten seeds, read live from the study's measurements.*
-
-![Science log tab in Views mode with two view titles, Guesses per game by strategy and Game boards by seed; the second is shown, with a seed picker set to 5 and a Wordle board of colored guesses](plugin-asset://guide/captures/study-view-boards.webp)
-*The second view, added when asked for a look at the games: pick a seed to replay its boards. The agent's own chart has flaws it did not catch: the heading reads undefined, and the three strategies' boards are drawn on top of each other.*
+![CLIO 100% full-width view of the branched study findings and artifacts](plugin-asset://guide/captures/branched-study-100.webp)
+*Full-width view of the branch artifacts before comparing results back in the main session.*
 
 ## Check a claim
 
@@ -78,9 +75,6 @@ Every claim in the conclusion cites the entries it rests on. Each game is an
 observation that points to the recorded calls that played it, so you can follow a
 number from the conclusion to the evidence, to the observation, and to the guesses
 in the transcript.
-
-![Science log graph with one group of 20 observations selected and its observations listed beside it, each with measurements, links and the evidence that cites it](plugin-asset://guide/captures/observations-inspected.webp)
-*Select a group or an entry to read its records: here one experiment's games, each with its measurements, the evidence that cites it and its sources.*
 
 ## Open the session
 

@@ -10,8 +10,8 @@ Attach, inspect, edit, and export datasets, figures, PDFs, Office documents, and
 
 Every CLIO conversation runs inside a **workspace** — a folder on disk where your datasets, scripts, figures, and reports live. Open the **Files** tab in the right panel to browse folders, preview outputs, and track where every file came from.
 
-![Files panel listing workspace folders, datasets, and generated figures alongside the conversation](plugin-asset://guide/captures/docs-panel-file-preview.webp)
-*Browse workspace files, preview figures and tables, and track sources from the Files tab.*
+![CLIO 50% split view showing workspace files and a live preview in the Files workbench tab](plugin-asset://guide/captures/working-with-files-50.webp)
+*Browse and preview workspace files at 50% split beside the conversation.*
 
 ## Attach, reference, or link data
 
@@ -50,3 +50,6 @@ and outlier rows, then save a clean summary report and a 5-slide deck.
 
 - [Knowledge bases](docs/knowledge-bases.md): Index a folder of papers and notes for grounded Q&A.
 - [National Data Platform (NDP)](docs/data-sources/ndp.md): Search and pull scientific datasets and live streams from NDP.
+
+![CLIO 100% full-width file preview in the workbench](plugin-asset://guide/captures/working-with-files-100.webp)
+*Maximize any code, Markdown, CSV, or HDF5 file to 100% width.*

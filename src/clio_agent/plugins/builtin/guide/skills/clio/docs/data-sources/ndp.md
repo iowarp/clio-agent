@@ -29,14 +29,11 @@ For ordinary file-based data, start in **Datasets** — you do not need to conne
 3. Expand a dataset and pick only the resources you want (for example, the data CSV without preview PNGs).
 4. Choose **Continue**, then **Link** (read on demand while recording source IDs and content hashes) or **Download** (save a local copy for offline or derived analysis).
 
-![Settings Data sources showing Obsidian, Google Drive, Globus, GitHub, and National Data Platform accounts with remote access grants](plugin-asset://guide/captures/data-sources-100.webp)
-*Connect National Data Platform alongside Obsidian, Google Drive, Globus, and GitHub under Settings → Data sources.*
+![CLIO 50% split view querying the National Data Platform catalog and inspecting dataset metadata](plugin-asset://guide/captures/ndp-50.webp)
+*Discovering National Data Platform datasets and previewing results in the workbench.*
 
-![National Data Platform catalog list showing collapsed dataset entries and organization filters](plugin-asset://guide/captures/catalog-collapsed.webp)
-*Browse datasets by keyword or organization, then expand a record to inspect its resources.*
-
-![Expanded Alta-Collins dataset showing its description and selectable CSV measurement resources](plugin-asset://guide/captures/catalog-expanded.webp)
-*Select individual resources from a dataset before linking or downloading them into Sources.*
+![CLIO 100% full-width workbench view of the National Data Platform dataset summary and access endpoints](plugin-asset://guide/captures/ndp-100.webp)
+*Full-width view of discovered NDP catalog records and endpoints.*
 
 Attached NDP originals are read-only under **Files → Sources**. Derived tables, scripts, and figures stay in your workspace alongside the source receipts.
 
@@ -55,9 +52,6 @@ Open **Endpoints & streams → Connect endpoint**, name the connection, and choo
 
 Under **API sign-in**, pick **No NDP sign-in** for public endpoints or **Use my NDP sign-in** when the service requires your NDP token. SSH authentication is separate from API sign-in.
 
-![Endpoint connection form using a saved SSH route, loopback API URL, and separate API sign-in option](plugin-asset://guide/captures/endpoint-ssh.webp)
-*Connect an institutional Endpoint directly or over a saved SSH profile.*
-
 Once connected, CLIO shows only the views the service advertises: **Catalog** (Local and Global), **Organizations**, **Services**, **Stations**, **Files**, and **Streams**. Use **Endpoint actions** beside a saved connection to **Edit**, **Hide**, or **Remove** it; removing a connection keeps any files you already captured in **Sources**.
 
 ## Live streams and bounded captures
@@ -67,12 +61,6 @@ Ask CLIO to inspect a stream, check what historical coverage the service provide
 - **Bounded budgets:** Stream captures default to **30 seconds / 100 SSE events** (maximum **30 seconds, 1,000 events, and 2 MiB**). Control messages count toward the event budget.
 - **Resuming cleanly:** CLIO saves each capture's continuation checkpoint in **Sources** along with timestamps, byte count, SHA-256 hash, and stop reason, so a follow-up request continues from the saved position.
 - **Live vs. replay:** Closing CLIO's reader stops local reading without stopping a separate remote producer. Always check measurement timestamps before treating a replayed CSV or rolling buffer as live data.
-
-![Endpoint stream capture with saved continuation checkpoint and Capture next records control](plugin-asset://guide/captures/endpoint-stream-capture.webp)
-*Each bounded capture saves the observations and its continuation checkpoint in Sources.*
-
-![Exported map of 161 USGS earthquake event estimates with selected rows highlighted](plugin-asset://guide/captures/stream-earthquake-map.webp)
-*Explore captured stream events on a linked map and table; saved views remain inspectable offline.*
 
 ## Ask the agent and publish results
 
@@ -94,7 +82,26 @@ keeping their original filenames.
 
 CLIO checks your target organization, uploads or verifies hosted resource locations, creates the dataset record, and reads it back to confirm byte counts and hashes. New datasets default to private visibility unless you ask to make them public.
 
+## Worked scientific investigations
+
+Explore complete, downloadable standalone HTML archives of real NDP sessions (no CLIO account needed; each opens with its saved charts, figures, and recorded tool activity):
+
+| Investigation | Questions | Data | Read | Download |
+| --- | --- | --- | --- | --- |
+| Alta-Collins snowfall (2023–24 vs historical winters) | 3 | NDP-acquired Hive observations | [Open](https://clio.iowarp.ai/conversations/ndp/alta/) | [40 MB HTML](https://github.com/iowarp/clio-agent/releases/download/ndp-scientific-conversations-2026-10-19/Alta-snowfall-session-maps-v2.html) |
+| Lake Tahoe surface area & shoreline resolution | 3 | NDP-acquired TRPA geometry | [Open](https://clio.iowarp.ai/conversations/ndp/tahoe/) | [61 MB HTML](https://github.com/iowarp/clio-agent/releases/download/ndp-scientific-conversations-2026-10-19/Lake-Tahoe-session-maps-v2.html) |
+| Konza Prairie burn observations | 3 | Previously acquired NDP data | [Open](https://clio.iowarp.ai/conversations/ndp/konza/) | [47 MB HTML](https://github.com/iowarp/clio-agent/releases/download/ndp-scientific-conversations-2026-10-19/Konza-session-maps-v2.html) |
+| Endpoint discovery, storage, and reuse | 7 | Institutional Endpoint workflow | [Open](https://clio.iowarp.ai/conversations/ndp/endpoint/) | [33 MB HTML](https://github.com/iowarp/clio-agent/releases/download/ndp-scientific-conversations-2026-10-19/Endpoint-workflow-session.html) |
+
+You can also run an interactive station-selection query against public EarthScope GNSS data directly from a session:
+
+```text
+Find the five EarthScope GNSS stations nearest Palm Springs, California,
+show them on a map, and wait for me to choose one. Then plot the east,
+north, and up position time series for the station I pick.
+```
+
 ## Next steps
 
-- [NDP scientific investigations](docs/examples/ndp-science.md): Four real studies across snowpack, shoreline geometry, wildfire smoke, and Endpoint publishing.
 - [Files and Office documents](docs/working-with-files.md): How linked and downloaded sources work in your workspace.
+- [Ocean and weather](docs/ocean-and-weather.md): Query atmospheric, oceanographic, and climate datasets.

@@ -6,11 +6,9 @@ description: Search scholarly databases for papers, preprints, citations, and da
 import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
-import litSplit from '../../../assets/captures/literature-search-50.png';
-import litFull from '../../../assets/captures/literature-search-100.png';
-import webResults from '../../../assets/captures/search/chat-web-results.png';
-import litResults from '../../../assets/captures/search/chat-literature-results.png';
-import literatureSettings from '../../../assets/captures/search/settings-literature.png';
+
+import lit50 from "../../../assets/captures/literature-search-50.png";
+import lit100 from "../../../assets/captures/literature-search-100.png";
 
 CLIO searches both scholarly literature databases and the open web out of the box, with no API keys required to start. Ask an ordinary question and the agent picks the right search tool.
 
@@ -41,13 +39,15 @@ Every enabled scholarly source is queried together and deduplicated by DOI, arXi
 
 When one source is busy or hits its daily allowance, results from the other sources still return and the row notes which source was skipped and why.
 
-<Capture client:visible image={await captureImage(litSplit)}
-  alt="Solid-state electrolyte literature synthesis comparing 13 verified OpenAlex and arXiv papers in 50% split view beside the conversation"
-  caption="A real OpenAlex and arXiv literature synthesis on LLZO and Li6PS5Cl dendrite suppression in 50% split view, keeping methodological caveats beside the chart." />
+<Capture client:visible image={await captureImage(lit50)}
+  alt="CLIO 50% split view showing the Sources panel with literature references from a solid-state electrolyte review"
+  caption="Reviewing discovered papers and web sources in the Sources panel at 50% split."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
-<Capture client:visible image={await captureImage(litFull)}
-  alt="Maximized 100% literature comparison dashboard plotting critical current density and ionic conductivity across 23 configurations from 13 verified papers"
-  caption="Maximized 100% dashboard comparing 23 configurations across 13 verified papers with explicit cross-study comparability warnings." />
+<Capture client:visible image={await captureImage(lit100)}
+  alt="CLIO 100% full-width Sources view listing verified citations and links"
+  caption="Full-width Sources view for auditing every citation."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Web search and reading pages
 
@@ -62,19 +62,11 @@ What changed in the HDF5 2.0 release compared with 1.14?
 
 Web search uses hosted services in your configured order (**Keenable**, **Exa**, **Firecrawl**, **You.com**, **Parallel**), falling over automatically if one service is busy or out of free quota. **Read page** downloads directly from your computer first and uses a hosted reader only when a public page blocks direct fetch or requires script rendering — never for private/intranet addresses or URLs containing credentials.
 
-<Capture client:visible image={await captureImage(webResults)}
-  alt="Opened Search web row listing matched web pages with titles, dates, and snippets"
-  caption="Open any search row to inspect the returned titles, dates, and snippets." />
-
 ## Approvals and settings
 
 Because searches send queries off your computer, CLIO asks once before using each new search service (under every confirmation policy, including Bypass checks) and remembers your choice.
 
 Open **Settings → Web search** to reorder web providers, toggle individual literature sources, request a free OpenAlex key, or add your own API keys.
-
-<Capture client:visible image={await captureImage(literatureSettings)}
-  alt="Settings Web search Literature tab listing OpenAlex, Crossref, arXiv, ChemRxiv, Europe PMC, OSTI.gov, OpenCitations, and DataCite toggles"
-  caption="Enable or disable individual scholarly databases and add optional keys under Settings → Web search." />
 
 ## Next steps
 

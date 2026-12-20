@@ -9,10 +9,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 
 - `docs/index.md`: **Start here**. A practical introduction to CLIO for researchers, from a first question to a result you can inspect and share.
 - `docs/install.md`: **Install CLIO**. Install CLIO on Windows, macOS or Linux, as the desktop app, from a terminal, on a remote computer, or with your AI assistant.
-- `docs/install-with-ai.md`: **Install with your AI assistant**. Give your AI assistant one link and it installs CLIO for you, on Windows, macOS or Linux.
 - `docs/connect-a-model.md`: **Choose a model**. Choose where CLIO gets its language model, from a local server to a cloud API or a subscription.
-- `docs/models-and-usage.md`: **Models and usage**. See what each connected account has used and has left, let CLIO run parts of the work on other models, and decide which accounts it may spend.
-- `docs/ask-clio.md`: **Ask CLIO how to use CLIO**. Ask how to do something in CLIO, or whether it can, and get the answer from the documentation of the version you have, with its screenshots.
 
 ## Everyday workspace
 
@@ -34,9 +31,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/notebooks-and-browser.md`: **Marimo notebooks and browser**. Build and interact with reactive Marimo Python notebooks, share live web pages with CLIO, sign in to sites yourself, and control which sites the agent may load.
 - `docs/dashboards.md`: **Explore charts and dashboards**. Read a finding alongside linked plots, maps and the underlying table.
 - `docs/interactive-apps.md`: **Interactive apps and desktop control**. Launch rich interactive applications inside CLIO's side panel or let CLIO drive local desktop software when no CLI or API exists.
-- `docs/live-sources.md`: **Watch something live**. Keep an eye on a job, an instrument or a device, with a dashboard that updates by itself while it is open.
 - `docs/papers.md`: **Write a paper**. Ask for a LaTeX paper, read its source beside the built PDF, comment on either and follow its versions.
-- `docs/capture.md`: **Turn your work into a plugin**. Use /capture to turn what you did in a conversation into a plugin you can reuse, and /optimize to improve a plugin from the conversations that used it.
 
 ## Scientific domains & data
 
@@ -59,8 +54,6 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 ## Worked examples
 
 - `docs/examples/index.md`: **Worked examples**. Choose a complete investigation with a starting point, a request to try and checks for the result.
-- `docs/examples/ndp-science.md`: **Scientific questions for NDP**. Explore scientific investigations with NDP data, follow-up questions, interactive results and downloadable conversations.
-- `docs/examples/ground-motion.md`: **Explore ground motion near Palm Springs**. Ask CLIO for the GNSS stations nearest Palm Springs, choose one on a map, chart its motion, and check the evidence behind the result.
 - `docs/examples/wing-airflow.md`: **From a CAD sketch to live airflow on Ares**. A recorded conversation. A NACA 0012 wing modelled in CadQuery, then an Xcompact3d simulation of the air flowing past it on four Ares nodes, drawn live in CLIO by ParaView while it ran.
 - `docs/examples/copper-co2.md`: **Why copper turns CO₂ into fuel**. A recorded Quantum ESPRESSO study on Cu(100) with CO₂ and its first intermediates, run remotely on the Ares cluster and inspected live in CLIO.
 - `docs/examples/chemistry.md`: **Computational chemistry with Alembic**. Recorded sessions with the Alembic agent. An imaginary mode played in the 3D view, a conformer edited by hand and re-optimized, a reaction energy across three methods, and Fe K-edge XANES of magnetite.
@@ -132,11 +125,9 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 ## Security, admin & reference
 
 - `docs/security-and-sandbox.md`: **Security, permissions, and the OS sandbox**. Control what CLIO may read, write, execute, and reach on the network, backed by OS-level write confinement on Windows, Linux, and macOS.
-- `docs/privacy.md`: **Data and network**. What CLIO runs on your machine, exactly what can leave it, and how to limit it.
 - `docs/configuration.md`: **Configuration**. Where CLIO keeps its files, how config.yaml and environment variables combine, and the settings that matter most.
 - `docs/cli.md`: **Command line**. Start, stop, and inspect the CLIO backend with the clio command, and what differs on Windows.
 - `docs/server-setup.md`: **Server and terminal setup**. Technical installation options for lab administrators and people running CLIO from a terminal or server.
 - `docs/managed-infrastructure.md`: **Managed infrastructure**. Which model servers and services CLIO can install on Linux, Windows and macOS, with or without a GPU, and what each computer needs.
 - `docs/troubleshooting.md`: **Troubleshooting**. Check your install, read the logs, and fix the problems people hit most often.
-- `docs/uninstall.md`: **Uninstall**. Remove CLIO from your machine, and find the few things it leaves behind.
 - `docs/contributing.md`: **Contributing**. Set up a development environment, run the checks, and send a change to CLIO.

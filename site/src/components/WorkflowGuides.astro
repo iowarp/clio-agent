@@ -6,7 +6,6 @@ const guides = [
 	{
 		icon: FlaskConical,
 		title: 'Study a question',
-		status: 'Development preview',
 		body: 'Ask a question that needs experiments. The agent tests competing answers in parallel branches and keeps every claim linked to its evidence in the Science log.',
 		href: '/docs/science-log/',
 		link: 'Science log guide',
@@ -14,7 +13,6 @@ const guides = [
 	{
 		icon: GitFork,
 		title: 'Hand work to subagents',
-		status: 'Development preview',
 		body: 'The agent delegates to copies of itself or to read-only explore, planner and review roles, and forks its own work to try another direction.',
 		href: '/docs/subagents/',
 		link: 'Subagents guide',
@@ -22,7 +20,6 @@ const guides = [
 	{
 		icon: Box,
 		title: 'Browse many cases',
-		status: 'Development preview',
 		body: 'One 3D or raster viewer follows the case selected in a table or chart, and a link opens another view on the case it names.',
 		href: '/docs/widgets/linked-data/',
 		link: 'Linked data guide',
@@ -30,15 +27,13 @@ const guides = [
 	{
 		icon: GitCompareArrows,
 		title: 'Compare alternative answers',
-		status: 'Development preview',
 		body: 'Ask for independent drafts, inspect the criteria, and choose a result or let the model judge.',
-		href: '/docs/best-of-n/',
-		link: 'Best of N guide',
+		href: '/docs/flows/',
+		link: 'Workflows and councils guide',
 	},
 	{
 		icon: ChartNoAxesCombined,
 		title: 'Build a connected dashboard',
-		status: 'Development preview',
 		body: 'Ask the agent to compose an interactive report with tabs, shared controls, explanations, and evidence.',
 		href: '/docs/dashboards/',
 		link: 'Dashboard guide',
@@ -46,10 +41,9 @@ const guides = [
 	{
 		icon: Download,
 		title: 'Share the work and its files',
-		status: 'Includes development controls',
 		body: 'Choose a readable HTML transcript or a ZIP with artifacts and workspace files. Check what travels with it.',
-		href: '/docs/exports/',
-		link: 'Exports and downloads guide',
+		href: '/docs/sessions/',
+		link: 'Conversations and exports guide',
 	},
 ];
 ---
@@ -57,9 +51,8 @@ const guides = [
 <section class="workflow-guides not-content" aria-labelledby="more-workflows">
 	<SectionHeading id="more-workflows" label="Explore the workflows" title="Study, delegate, compare," emphasis="and share." />
 	<ul>
-		{guides.map(({ icon: Icon, title, status, body, href, link }) => (
+		{guides.map(({ icon: Icon, title, body, href, link }) => (
 			<li>
-				<p class="status">{status}</p>
 				<Icon size={24} aria-hidden="true" />
 				<h3>{title}</h3>
 				<p class="description">{body}</p>

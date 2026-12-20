@@ -15,8 +15,8 @@ roles, and forks of its own work.
 
 The agent hands a child work that stands apart from what it is doing, or that would fill its context with material it needs only a report of. The agent decides when to delegate. You can also ask for it in your own words.
 
-![The agent says the folder holds 94 files, so it is splitting the reading across parallel readers; its Spawn agents parallel call lists 10 tasks, each a Subagent link](plugin-asset://guide/captures/docs-subagents-explore.webp)
-*Asked for a reading guide to a folder of design documents, the agent split the reading across ten explore children in one call. Each Subagent link opens that child.*
+![CLIO 50% split view showing active and completed parallel subagent runs in the Runs panel](plugin-asset://guide/captures/subagents-activity-50.webp)
+*Parallel subagents appear as linked child runs in the Runs panel.*
 
 ## A copy of the agent
 
@@ -71,3 +71,6 @@ the agent chose to delegate:
 [A branched study](docs/examples/branched-study.md) shows copies of the agent playing a
 study's games in parallel.
 walks through the recordings, including an agent fork.
+
+![CLIO 100% full-width view of the Runs panel detailing each subagent's scope and output](plugin-asset://guide/captures/flows-100.webp)
+*Open the Runs panel at 100% to inspect each subagent's transcript and deliverables.*

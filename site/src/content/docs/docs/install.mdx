@@ -205,8 +205,8 @@ environment variables and the full command list are in
 [Server and terminal setup](/docs/server-setup/#install-script).
 
 <Aside type="caution" title="Upgrading from 0.9.5.1 or earlier">
-This release cannot open the conversations, memory and artifacts that CLIO 0.9.5.1, or an
-earlier development build, saved. There is no converter. Files in your workspaces are
+This release cannot open the conversations, memory, and artifacts saved by
+CLIO 0.9.5.1 or earlier. There is no converter. Files in your workspaces are
 not affected.
 
 The install script checks before it changes anything. If your data was written by
@@ -274,22 +274,39 @@ node, see [Remote deployment with CLIO](/tutorials/guides/remote-deployment/).
 If your lab already runs CLIO, install the desktop app, then connect to the address your
 administrator gave you; or open that address in a browser. You need nothing else.
 
+## Install with an AI assistant
+
+If you use an assistant that can run commands (such as Claude Code, Codex, Cursor, or Gemini CLI), paste:
+
+```text
+Install CLIO on this computer by following https://clio.iowarp.ai/install.md
+```
+
+The page at [`/install.md`](/install.md) checks your OS and architecture, verifies release checksums, runs `clio doctor` and `clio status`, and stops on any error.
+
+## Uninstall CLIO
+
+```sh
+clio uninstall
+```
+
+This stops the backend, removes the `clio` command, and deletes the install folder while keeping your configuration and sessions. Add `--purge` (`-Purge` on Windows) to also remove configuration and credentials, `--purge-caches` to delete cached runtimes, `--purge-data` to delete conversations, workspaces, and memory, `--desktop` on macOS to remove **CLIO Desktop.app**, and `--yes` (`-Yes` on Windows) to skip confirmation.
+
 ## After installing
 
 Installing CLIO does not install an AI model or provide a model account.
 [Choose a model](/docs/connect-a-model/) using an account, a local model, or a model
-your lab provides. Then follow [Your first analysis](/docs/examples/check-a-dataset/).
+your lab provides.
 
 <Aside type="caution" title="Coming from a release before 0.9.5">
-This release replaces agent blueprints with plugins and does not carry over data from earlier releases: saved sessions, blueprint agents, settings, and installed marketplaces. Before installing it, uninstall the earlier release with `clio uninstall --purge` and delete the folders listed under [What stays behind](/docs/uninstall/#what-stays-behind), including each workspace's `.clio` folder. Then install as on a new machine. Export any conversation you want to keep first; see [Exports](/docs/sessions/#export-the-conversation).
+This release replaces agent blueprints with plugins and does not carry over data from earlier releases: saved sessions, blueprint agents, settings, and installed marketplaces. Before installing it, run `clio uninstall --purge`, remove each workspace's `.clio` folder, and install cleanly. Export any conversation you want to keep first; see [Exports](/docs/sessions/#export-the-conversation).
 </Aside>
 
 The desktop app updates itself. Under **Settings → Desktop → App updates**, **Enable beta
-updates** also offers published beta releases. To remove CLIO, see
-[Remove CLIO](/docs/uninstall/).
+updates** also offers published beta releases.
 
 <CardGrid>
-  <LinkCard title="Install with your AI assistant" href="/docs/install-with-ai/" description="Give your assistant one link and it installs CLIO for you." />
+  <LinkCard title="Choose a model" href="/docs/connect-a-model/" description="Connect an account, a local model, or a model your lab provides." />
   <LinkCard title="Server and terminal setup" href="/docs/server-setup/" description="Install folders, environment variables, Docker, and headless services." />
   <LinkCard title="When something goes wrong" href="/docs/troubleshooting/" description="Find the problem from the message in the app." />
 </CardGrid>

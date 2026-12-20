@@ -110,16 +110,16 @@ the line to jump there. A question's preview includes the following answer when
 one is available. These are excerpts of the recorded conversation, not new
 AI-generated summaries.
 
-![Message rail preview with a bold title, two lines of answer context, and a filled bookmark button](plugin-asset://guide/captures/docs-message-preview.webp)
-*A filled bookmark means this message is saved in your marked list.*
+![CLIO 50% split view showing the session workspace, transcript, and workbench](plugin-asset://guide/captures/sessions-50.webp)
+*Each session keeps its own conversation history, files, and workbench state.*
 
 Choose the bookmark in a preview, or **Mark message** beside a message's other
 actions. The bookmark above the rail opens **Marked messages**; select an entry
 to return to it. On a narrow window, open **Transcript outline** and choose
 **Marked**. Choose **Unmark message** to remove a mark.
 
-![Marked messages list opened from the bookmark above the conversation rail](plugin-asset://guide/captures/docs-marked-messages.webp)
-*Each entry keeps its title and a short excerpt, so you can choose where to return.*
+![CLIO 100% full-width view of an active session artifact](plugin-asset://guide/captures/first-session-100.webp)
+*Expand any session artifact to 100% width without losing your place in the transcript.*
 
 Marks are saved **with the conversation** and appear in other CLIO clients and
 session exports. An exported HTML review shows the bookmark beside marked
@@ -133,16 +133,10 @@ does not add it to the model's context or change its content.
 Open the thumb control below a finished response and choose **Good response** or
 **Bad response**. Select the checked option again to clear the rating.
 
-![Response feedback menu with Bad response checked and a plus action in the top-right corner](plugin-asset://guide/captures/docs-response-rating-menu.webp)
-*Choose the checked rating again to remove it. The top-right plus opens the comment editor.*
-
 Choose **+** to explain what worked or what could improve, then select **Save
 feedback**. A comment can be attached without a thumb rating. Reopen the menu to
 read or edit it. Clearing the thumb keeps the comment; clear its text and save
 to remove the comment separately.
-
-![Response feedback editor with Good and Bad choices, a comment field, Cancel and Save feedback](plugin-asset://guide/captures/docs-response-rating-comment.webp)
-*The comment remains in the editor if saving fails so you can retry.*
 
 Feedback is attached to that response and saved by the connected service. It
 does not send a follow-up to the agent. Use the composer to ask for a correction

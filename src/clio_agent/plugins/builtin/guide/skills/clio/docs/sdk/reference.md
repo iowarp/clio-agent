@@ -10,10 +10,6 @@ Every class and function in clio_agent.sdk, the flow runtime's ctx, call results
 
 Signatures as they are in the source, with a line on each. The guides explain how they fit together: [Build your first plugin](docs/sdk/build-a-plugin.md), [Write a flow](docs/sdk/flows.md) and [Workflows as data](docs/sdk/workflows.md).
 
-> **Caution: Development build**
->
-> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](https://clio.iowarp.ai/docs/versions/) for what v0.9.5.1 lacks.
-
 ```python
 from clio_agent.sdk import (
     Agent, AgentSpec, AgentDefinitionError, Flow, Workflow, Step, WorkflowError,

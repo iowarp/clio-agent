@@ -75,17 +75,14 @@ as **3.941 pJ/bit** beside **3.9 pJ/bit**, and the annual growth rates implied b
 Figure 1's two-year multipliers (**73.2 %/yr** for a 3× two-year factor, beside the
 text's rounded "~75 %").
 
-![Two-column Gray-Scott reaction-diffusion Paper Twin in 50% split view beside the CLIO conversation](plugin-asset://guide/captures/papers-twin-50.webp)
-*A Gray-Scott reaction-diffusion Paper Twin rendered in 50% split view beside the conversation, with MathML PDEs and 128x128 simulation figures.*
+![CLIO 50% split view of a paper twin with the PDF and reproduction artifacts side by side](plugin-asset://guide/captures/papers-twin-50.webp)
+*Comparing the published paper against reproduced figures at 50% split.*
 
-![Gray-Scott reaction-diffusion Paper Twin maximized to 100% canvas width showing two-column layout, equations, and figures](plugin-asset://guide/captures/papers-twin-100.webp)
-*Maximized 100% manuscript view for inspecting equations, regime figures, and parameter tables.*
+![CLIO 100% full-width view of the paper twin with clean figure layout](plugin-asset://guide/captures/papers-twin-100.webp)
+*Full-width inspection of the paper and linked reproduction results.*
 
-![Inline S1 comment badge and editor attached to a highlighted passage on the Gray-Scott Paper Twin](plugin-asset://guide/captures/comments-paper-region-50.webp)
-*Mark a passage or figure region directly on the Paper Twin (S1 sits cleanly in the margin) to request a targeted revision.*
-
-![Optical interface paper twin app showing scenario controls on the left and a table comparing what the paper reports against recomputed baseline values](plugin-asset://guide/captures/paper-twin-optics-twin.webp)
-*The optical interface twin's main view: reported values beside recomputed baseline figures, with scenario controls kept separate from baseline validation.*
+![CLIO 50% split view with a region comment anchored on a paper figure](plugin-asset://guide/captures/comments-paper-region-50.webp)
+*Pinning a region comment directly onto a figure to ask CLIO for a verification check.*
 
 Every figure, table, and headline claim is accounted for in **Validation**: testable
 derivations link to their Science log check, observation, and tool call IDs, while
@@ -93,9 +90,6 @@ laboratory measurements without deposited raw waveforms (BER curves, eye diagram
 coupling sweeps) are listed explicitly under **Reported only / quoted**. Because the PDF
 carries Optica's Open Access Publishing Agreement rather than CC BY, the twin cites the
 paper and agreement without reproducing its figures.
-
-![Optical interface paper twin Validation view listing 22 baseline validation checks with check IDs, observation IDs, tool call references and statements, above Reported only / quoted items](plugin-asset://guide/captures/paper-twin-optics-validation.webp)
-*Validation separates recomputed claims (each linked to its check and call IDs) from measured results that can only be quoted without raw instrument data.*
 
 ## Example 2: Gray–Scott reaction-diffusion patterns
 
@@ -113,9 +107,6 @@ the paper's ~10⁻⁴), and ran a 20-trajectory perturbation ensemble at 10⁻¹
 whose exact (*F*, *k*) pairs are not given in the text are listed under **Assumptions** as
 `not stated` rather than guessed.
 
-![Complex Patterns in a Simple System Validation tab showing 28 checks including double-zero coordinates, Lyapunov exponent, front speed and solver checks, plus unvalidated and quoted results](plugin-asset://guide/captures/paper-twin-gray-scott-validation.webp)
-*Validation on the Gray–Scott paper: analytical kinetics, front speed and 20-run Lyapunov ensemble checks, with unvalidated gallery claims listed plainly below.*
-
 Sidebar sliders for *F* and *k* are gated behind **Run selected simulation** for a fast
 64 × 64 preview and offer a 200,000-step 256 × 256 run as a background task rather than
 launching a heavy solver on every slider move.
@@ -128,12 +119,6 @@ computed chart and ask for a change in plain words. Selecting Figure 1 and comme
 base-10 logarithmic scale in place, without reloading the app or altering the validation
 records.
 
-![CLIO workbench with the Gray-Scott twin open on the right, region S1 drawn around Figure 1 Uniform kinetics, and Add 1 mark to message ready](plugin-asset://guide/captures/paper-twin-gray-scott-region-comment.webp)
-*Marking Figure 1 in the workbench to attach a region comment directly to the conversation.*
-
-![CLIO conversation and Gray-Scott twin after the region comment: Figure 1 now plots Feed rate F on a base-10 log scale, and a follow-up asks to see the code behind it](plugin-asset://guide/captures/paper-twin-gray-scott-log-axis.webp)
-*After commenting 'use a log axis here', Figure 1 updates live under marimo --watch while keeping the underlying data and checks unchanged.*
-
 ## Inspect the Science log
 
 Opening the **Science log** tab shows the study's question, hypotheses, experiments,
@@ -141,9 +126,6 @@ checks, and conclusion. If a parameter is later fitted to match a reported numbe
 tested in a follow-up at the end of the Gray–Scott session—CLIO requires human
 confirmation to supersede the evidence check with an `objective` check, marks the row
 `used to fit` in **Validation**, and records the change visibly on the study graph.
-
-![Science log tab of the exported Gray-Scott session showing Concluded, 1 of 1 targets met, 26 of 27 evidence checks passed, and the study graph including a human-approved check change](plugin-asset://guide/captures/paper-twin-gray-scott-science-log.webp)
-*The Gray–Scott study in the Science log, opened from the exported HTML review.*
 
 ## Share without republishing licensed content
 
@@ -159,9 +141,6 @@ rendered page from a read source document with a short placeholder naming the do
 and page (`Passage from paper-a.pdf, p. 3, omitted`), while keeping the agent's own
 short quotes and citations, tool calls, Science log, and screenshots of your own apps
 and charts untouched.
-
-![Conversation menu open on Export with Omit attached document content checked, per-document omitted passage and image counts shown, and Download HTML ready](plugin-asset://guide/captures/paper-twin-export-omit-document-images.webp)
-*Checking Omit attached document content lists the omitted passages and images per document and replaces them with placeholders so the untouched HTML export can be shared safely.*
 
 ## Open the sessions
 

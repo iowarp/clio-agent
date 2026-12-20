@@ -6,11 +6,9 @@ description: Ask a question in Deep research mode to get a sourced report whose 
 import { Aside, Steps } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
-import modeMenu from '../../../assets/captures/search/deep-mode-menu.png';
-import runGraph from '../../../assets/captures/search/deep-run-graph.png';
-import delivered from '../../../assets/captures/search/deep-delivered.png';
-import report from '../../../assets/captures/search/deep-report.png';
 
+import deep50 from "../../../assets/captures/deep-research-50.png";
+import deep100 from "../../../assets/captures/deep-research-100.png";
 
 Deep research answers a question that needs many sources: the state of a field, a
 comparison of methods, a literature review. CLIO plans the investigation, sends
@@ -28,9 +26,10 @@ an hour, and makes hundreds of searches and page reads. Use an ordinary conversa
 2. Open the mode button beside the model (it shows **Execute**) and choose
    **Deep research**.
 
-   <Capture client:visible image={await captureImage(modeMenu)}
-     alt="The composer's mode menu with Execute, Plan and Deep research, A long, sourced investigation"
-     caption="Deep research applies to the message you send next." />
+   <Capture client:visible image={await captureImage(deep50)}
+  alt="CLIO 50% split view showing a real solid-state sodium electrolyte deep-research review in the workbench"
+  caption="A deep-research run organizes parallel literature subagents into a cited review."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 3. Ask your question. Name the scope, the period and what the answer should
    cover.
@@ -80,9 +79,10 @@ reads while CLIO saves its report. See
 You can follow the researchers and the critic while they work in **Work**; see
 [Follow work in progress](/docs/following-work/).
 
-<Capture client:visible image={await captureImage(runGraph)}
-  alt="A finished deep research run in full screen: three named researchers, a check for each, a Coordinate step, then three follow-up researchers, with the report below"
-  caption="Each researcher and its check is named after its direction. Coordinate is where the run chose its follow-ups. Select a step to see it." />
+<Capture client:visible image={await captureImage(deep100)}
+  alt="CLIO 100% full-width view of the cited solid-state sodium electrolyte literature review"
+  caption="Inspect the completed deep-research report at 100% width."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Read the report
 
@@ -90,14 +90,6 @@ When the run ends, CLIO saves the report as a Markdown file in a `deep-research`
 folder of the workspace, attaches it to its answer, and summarizes the outcome:
 what was verified, what was not, and what the critic still questions. Choose the
 file to open the report beside the conversation.
-
-<Capture client:visible image={await captureImage(delivered)}
-  alt="The end of a deep research answer: throughput findings, what was not verified, problems the critic flagged in the report, and the attached Markdown report"
-  caption="The answer ends with what the run could not verify and what the critic still disputes, then the saved report." />
-
-<Capture client:visible image={await captureImage(report)}
-  alt="The report open beside the conversation: question and scope, executive answer, and findings with a source link under each claim"
-  caption="The report states its scope, gives a short answer, then lists its findings with the source of each claim." />
 
 The report has these sections:
 

@@ -37,11 +37,11 @@ Every enabled scholarly source is queried together and deduplicated by DOI, arXi
 
 When one source is busy or hits its daily allowance, results from the other sources still return and the row notes which source was skipped and why.
 
-![Solid-state electrolyte literature synthesis comparing 13 verified OpenAlex and arXiv papers in 50% split view beside the conversation](plugin-asset://guide/captures/literature-search-50.webp)
-*A real OpenAlex and arXiv literature synthesis on LLZO and Li6PS5Cl dendrite suppression in 50% split view, keeping methodological caveats beside the chart.*
+![CLIO 50% split view showing the Sources panel with literature references from a solid-state electrolyte review](plugin-asset://guide/captures/literature-search-50.webp)
+*Reviewing discovered papers and web sources in the Sources panel at 50% split.*
 
-![Maximized 100% literature comparison dashboard plotting critical current density and ionic conductivity across 23 configurations from 13 verified papers](plugin-asset://guide/captures/literature-search-100.webp)
-*Maximized 100% dashboard comparing 23 configurations across 13 verified papers with explicit cross-study comparability warnings.*
+![CLIO 100% full-width Sources view listing verified citations and links](plugin-asset://guide/captures/literature-search-100.webp)
+*Full-width Sources view for auditing every citation.*
 
 ## Web search and reading pages
 
@@ -56,17 +56,11 @@ What changed in the HDF5 2.0 release compared with 1.14?
 
 Web search uses hosted services in your configured order (**Keenable**, **Exa**, **Firecrawl**, **You.com**, **Parallel**), falling over automatically if one service is busy or out of free quota. **Read page** downloads directly from your computer first and uses a hosted reader only when a public page blocks direct fetch or requires script rendering — never for private/intranet addresses or URLs containing credentials.
 
-![Opened Search web row listing matched web pages with titles, dates, and snippets](plugin-asset://guide/captures/chat-web-results.webp)
-*Open any search row to inspect the returned titles, dates, and snippets.*
-
 ## Approvals and settings
 
 Because searches send queries off your computer, CLIO asks once before using each new search service (under every confirmation policy, including Bypass checks) and remembers your choice.
 
 Open **Settings → Web search** to reorder web providers, toggle individual literature sources, request a free OpenAlex key, or add your own API keys.
-
-![Settings Web search Literature tab listing OpenAlex, Crossref, arXiv, ChemRxiv, Europe PMC, OSTI.gov, OpenCitations, and DataCite toggles](plugin-asset://guide/captures/settings-literature.webp)
-*Enable or disable individual scholarly databases and add optional keys under Settings → Web search.*
 
 ## Next steps
 

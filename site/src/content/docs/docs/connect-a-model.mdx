@@ -157,9 +157,22 @@ When you save a key in the app, CLIO writes it to `provider_api_keys.json` in yo
 Saved keys are stored as plain text in that file, protected by file permissions. Keep your user configuration folder private.
 </Aside>
 
+## Usage, delegated models, and spending controls
+
+Open **Settings → Usage** to see what each connected account has used and has left:
+
+| Account type | What you see |
+| --- | --- |
+| Subscriptions (Claude, ChatGPT) | Each rolling window (for example five-hour and weekly) with usage and reset time, updated from account replies. |
+| Credit accounts (OpenRouter) | Remaining balance and key limit. |
+| Metered API keys | Spend tracked for the workspace. |
+| Local or site models | `unmetered`, with total tokens served. |
+
+Every connected provider's models form CLIO's fleet. You pick the model for the main conversation; CLIO can pick a different model for delegated work (subagents, flows, or workflow steps). Under **Settings → Usage**, **CLIO may use this account for delegated work** starts on for subscriptions and free accounts and off for metered and credit accounts. If a usage window runs out on a delegated model, CLIO moves the work to another eligible model; if it runs out on the model you chose, the turn lists eligible alternatives and waits for you to switch.
+
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Your first analysis" description="Try one small, checkable question with a fictional CSV." href="/docs/examples/check-a-dataset/" />
+  <LinkCard title="Working with files" description="Bring datasets and documents into your workspace." href="/docs/working-with-files/" />
   <LinkCard title="Troubleshooting" description="Fix a provider that will not connect." href="/docs/troubleshooting/" />
 </CardGrid>

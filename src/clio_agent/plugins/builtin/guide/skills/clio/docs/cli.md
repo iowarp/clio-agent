@@ -28,7 +28,7 @@ The install script adds a `clio` command. It starts the CLIO backend when needed
 | `clio sandbox setup` | Prepares and verifies protected execution. Older Windows runtimes may request administrator approval for first-time setup. |
 | `clio report` | Prints versions, environment, health, and the last 40 lines of each log, for pasting into a bug report. |
 | `clio completion bash` or `zsh` | Prints a shell completion script. |
-| `clio uninstall [--purge] [--yes]` | Uninstalls CLIO. See [Uninstall](docs/uninstall.md). |
+| `clio uninstall [--purge] [--yes]` | Uninstalls CLIO. See [Uninstall](https://clio.iowarp.ai/docs/uninstall/). |
 | `clio help` | Shows help. |
 
 The legacy TUI is **frozen and unsupported as of 0.9.5.1**. `clio attach` and
@@ -73,7 +73,7 @@ Set `CLIO_LOG` to write the backend log to a different file on macOS and Linux. 
 
 ## Update checks
 
-On macOS and Linux, the `clio` command checks PyPI for a newer `clio-agent` at most about once a day and prints a one-line hint. To turn the check off, set `CLIO_NO_UPDATE_CHECK=1`. See [Data and network](docs/privacy.md).
+On macOS and Linux, the `clio` command checks PyPI for a newer `clio-agent` at most about once a day and prints a one-line hint. To turn the check off, set `CLIO_NO_UPDATE_CHECK=1`. See [Data and network](https://clio.iowarp.ai/docs/privacy/).
 
 ## Protected execution warning
 

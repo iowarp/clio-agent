@@ -5,7 +5,9 @@ description: The subagents CLIO can hand work to, a copy of the agent and the re
 
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
-import exploreChildren from '../../../assets/captures/docs-subagents-explore.png';
+
+import subagents50 from "../../../assets/captures/subagents-activity-50.png";
+import subagents100 from "../../../assets/captures/flows-100.png";
 
 A subagent works on part of a task in its own conversation and reports back to the
 agent that started it. The `delegation` plugin, which the default agent carries, gives
@@ -14,9 +16,9 @@ roles, and forks of its own work.
 
 The agent hands a child work that stands apart from what it is doing, or that would fill its context with material it needs only a report of. The agent decides when to delegate. You can also ask for it in your own words.
 
-<Capture client:visible image={await captureImage(exploreChildren)}
-  alt="The agent says the folder holds 94 files, so it is splitting the reading across parallel readers; its Spawn agents parallel call lists 10 tasks, each a Subagent link"
-  caption="Asked for a reading guide to a folder of design documents, the agent split the reading across ten explore children in one call. Each Subagent link opens that child."
+<Capture client:visible image={await captureImage(subagents50)}
+  alt="CLIO 50% split view showing active and completed parallel subagent runs in the Runs panel"
+  caption="Parallel subagents appear as linked child runs in the Runs panel."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## A copy of the agent
@@ -72,3 +74,8 @@ the agent chose to delegate:
 [A branched study](/docs/examples/branched-study/) shows copies of the agent playing a
 study's games in parallel.
 walks through the recordings, including an agent fork.
+
+<Capture client:visible image={await captureImage(subagents100)}
+  alt="CLIO 100% full-width view of the Runs panel detailing each subagent's scope and output"
+  caption="Open the Runs panel at 100% to inspect each subagent's transcript and deliverables."
+  sizes="(min-width: 50rem) 46rem, 100vw" />

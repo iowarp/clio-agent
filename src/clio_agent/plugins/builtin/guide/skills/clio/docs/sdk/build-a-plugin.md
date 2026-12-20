@@ -10,10 +10,6 @@ Build a spectroscopy plugin with a tool, a skill, a prompt fragment, a hook, a s
 
 This guide builds a small marketplace for a spectroscopy lab. Its plugin finds peaks in spectrum files, has a reviewer check them, and writes a report. By the end you will have used every common piece of a plugin.
 
-> **Caution: Development build**
->
-> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](https://clio.iowarp.ai/docs/versions/) for what v0.9.5.1 lacks.
-
 You need a CLIO installation you can run `clio-agent` on, and a folder to work in. Plugin code runs inside CLIO, which provides `clio_agent.sdk`, so there is nothing else to install.
 
 Here is what you will build:

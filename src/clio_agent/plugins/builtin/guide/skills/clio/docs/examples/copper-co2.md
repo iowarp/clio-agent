@@ -28,14 +28,14 @@ intermediates (COOH, CO), pre-relax it with UMA here, then compute the real DFT 
 for the key step with Quantum ESPRESSO NEB on the Ares cluster. Show me the reaction
 path as frames while it runs, with charge density if you can."*
 
-![A new CLIO conversation with the copper request typed in the message box](plugin-asset://guide/captures/prompt.webp)
-*The request, before it was sent.*
+![CLIO 50% split view showing the Cu(100) + CO2 slab setup, Quantum ESPRESSO SCF input, and adsorption scan](plugin-asset://guide/captures/copper-co2-50.webp)
+*Building the 4-layer 2x2 Cu(100) + CO2 slab with ASE and generating cu100_co2_scf.in.*
 
 Alembic offered to add chemistry plugins to the conversation. The person chose
 **Not now**.
 
-![The sent request in Plan mode, with Alembic's card offering chemistry plugins and the person's Not now](plugin-asset://guide/captures/plugin-offer.webp)
-*Sent in Plan mode. The person declined the plugin offer.*
+![CLIO 100% full-width workbench view of the generated Quantum ESPRESSO cu100_co2_scf.in input file](plugin-asset://guide/captures/copper-co2-qe-100.webp)
+*Inspecting the generated Quantum ESPRESSO SCF input at 100% width.*
 
 ## The answer, then the plan
 
@@ -59,15 +59,12 @@ be a barrier for this model, not a reaction rate.
 
 The person approved the plan.
 
-![The cis-COOH starting structure on the Cu(100) slab, shown in CLIO](plugin-asset://guide/captures/starting-structure.webp)
-*The starting structure, as first shown in CLIO.*
+![CLIO 100% full-screen adsorption energy curve across vertical CO2 heights above Cu(100)](plugin-asset://guide/captures/chemistry-curve-100.webp)
+*Interactive height-scan energy curve from the workspace CSV.*
 
 ## Calculations that would not settle
 
 CLIO started the three pilots, with the starting structure open in ParaView.
-
-![ParaView in CLIO showing the starting structure while the pilots run](plugin-asset://guide/captures/pilots-frame-zero.webp)
-*The pilots running. The view shows the starting structure.*
 
 Half an hour later the view had not changed, and the person asked:
 
@@ -106,9 +103,6 @@ nodes, 3 hours each, and the person approved it.
 these reruns to run to settling. Please resubmit the same three pilots now (4, 6, 8
 nodes, 3 h, comp-19 excluded) and keep using the viewer that's up."*
 
-![CLIO's apology and question after stopping the pilots, with the person's answer below it](plugin-asset://guide/captures/mistaken-stop.webp)
-*CLIO asks after its mistaken stop, and the person answers.*
-
 ## What the pilots measured
 
 CLIO stopped each pilot itself once three step times after the first agreed within 20%.
@@ -119,15 +113,9 @@ CLIO stopped each pilot itself once three step times after the first agreed with
 | 6 | none | none | none | Reached the limit of 160 electronic iterations at about 4 × 10⁻⁸ Ry, before any forces |
 | 8 | 919, 771, 1010 s | 919 s | 2.043 | Settled, three accepted moves |
 
-![CLIO's comparison table of the 4-, 6- and 8-node pilots](plugin-asset://guide/captures/pilot-comparison.webp)
-*CLIO's comparison of the three pilots.*
-
 Four nodes were faster than eight and used less than half the node-hours per step.
 Over the three moves, the largest force on an atom that was free to move fell from 2.06
 to 0.67 eV/Å.
-
-![A frame from the 8-node pilot: the copper slab with the adsorbate, atoms coloured by atomic number](plugin-asset://guide/captures/pilot-frame.webp)
-*An accepted geometry from the 8-node pilot, coloured by atomic number.*
 
 ## The production run
 
@@ -145,23 +133,14 @@ CLIO made a new plan, and the person approved it:
 - 4 nodes for Quantum ESPRESSO and 1 node for ParaView in the same job, so the viewer
   starts first and cannot expire before the solver. Up to 90 node-hours in all.
 
-![The production job card: Quantum ESPRESSO on 4 Ares nodes and a ParaView server on 1](plugin-asset://guide/captures/production-card.webp)
-*The production job: Quantum ESPRESSO on 4 nodes, ParaView on 1.*
-
 The viewer came up before the solver. CLIO checked that the first frame on the person's
 screen matched the last pilot geometry exactly.
-
-![ParaView in CLIO showing the starting frame of the production relaxation](plugin-asset://guide/captures/production-start.webp)
-*What CLIO saw in the person's view as production started.*
 
 | Step | Time | Energy (Ry) | Largest force (eV/Å) |
 | --- | --- | --- | --- |
 | 1 | 31 min, from a cold start | −14639.39953 | 0.669 |
 | 2 | 14 min later | −14639.40046 | 0.555 |
 | 3 | 14 min 43 s later | −14639.40161 | 0.486 |
-
-![ParaView in CLIO showing the production relaxation after its third step](plugin-asset://guide/captures/production-step3.webp)
-*The relaxation after its third step.*
 
 The atoms move by 0.01 to 0.02 Å per step, so the frames look alike at the scale of the
 slab. CLIO checked each new frame on the person's screen as it arrived.

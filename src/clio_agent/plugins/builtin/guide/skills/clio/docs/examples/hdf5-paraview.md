@@ -108,8 +108,8 @@ range, and noted what did not match: attributes inherited from the global grid a
 fill value that stopped one description. Opening the field shows it in the file viewer.
 At 26 September 12 UTC the storm is the low in the middle of the Gulf.
 
-![The file viewer maximized on msl_2024-09.nc, dataset /MSL, 720 by 161 by 181 float32, drawn as an image at time step 612 with a deep pressure minimum in the middle of the grid](plugin-asset://guide/captures/field-msl.webp)
-*Mean sea-level pressure at 26 Sep 12 UTC (time step 612 of 720) in the file viewer, with the y axis flipped so north is up.*
+![CLIO 50% split view inspecting thermal_field.h5 in the built-in HDF5 workbench viewer](plugin-asset://guide/captures/hdf5-paraview-50.webp)
+*Inspecting groups, datasets, shapes, and attributes directly inside the HDF5 viewer.*
 
 ### Track and intensity
 
@@ -120,16 +120,13 @@ through the Yucatán Channel, and the lowest value in the file, **963.7 hPa** at
 intense cores, the centre is the nearest grid point, and the track was not compared
 with the official best track.
 
-![The end of the track answer, with the hourly table, What it shows and Caveats, beside the pressure field; the composer holds the next question with the reference @sst_2024-09.nc › /SSTK](plugin-asset://guide/captures/track-answer.webp)
-*The track answer beside the field. The next question already references the sea-surface temperature field.*
+![CLIO 100% full-width HDF5 viewer showing the thermal_field.h5 dataset tree and array summary](plugin-asset://guide/captures/hdf5-paraview-100.webp)
+*Full-width HDF5 inspection without leaving the session.*
 
 Asked about deepening, the agent measured about 40 hPa in three days and sea-surface
 temperatures of 29.4–30.8 °C under the centre, 3–4 °C above the usual threshold for
 tropical cyclones. It also said what the field cannot tell: the ocean's heat content
 below the surface, and the cold wake the storm itself left.
-
-![The deepening answer: a table of sea-surface temperature at the centre and in the box for each day, notes on the threshold, margin and trend, and a Limits of this answer section](plugin-asset://guide/captures/deepen-answer.webp)
-*Warm water all the way, with the answer's own limits listed after it.*
 
 ### The clouds in ParaView
 
@@ -137,9 +134,6 @@ For the clouds, the agent cut the four water fields to the storm's region, wrote
 them as a 3D series and drew a surface for each kind of water in ParaView: cyan cloud
 droplets, magenta ice, blue rain and yellow snow, with thinner amounts hidden. The view
 opens beside the conversation and keeps its own controls, such as the time slider.
-
-![The agent's answer, with a table of each species' color and threshold, What the render shows and What isn't good yet, beside a ParaView tab with coloured cloud surfaces around Helene on 26 September](plugin-asset://guide/captures/clouds-first-view.webp)
-*The first view of the 26th. The answer says what still needs work, such as rain hidden under the ice and snow.*
 
 ### A dashboard to share
 
@@ -150,17 +144,8 @@ Stepping the 3D view moves the selection on the map, the charts and the table to
 same time. The link is built to work the other way too, from a point on the track or a
 curve to the 3D view; this run did not confirm that direction.
 
-![A dashboard titled Hurricane Helene, 24-27 Sep 2024: four headline numbers, the hourly track on a map with one point selected, and central pressure and sea-surface temperature curves with the same time highlighted](plugin-asset://guide/captures/dashboard.webp)
-*The shared dashboard. The highlighted point on the map and both curves is the time shown in the 3D view.*
-
-![The same dashboard scrolled to its ParaView view at time step 23 of 32, labeled time linked both ways, beside the dashboard's description of the clouds](plugin-asset://guide/captures/dashboard-3d-linked.webp)
-*The dashboard's live 3D view, at step 23 of 32 (26 Sep 18 UTC).*
-
 The 3D view on its own, from above and tilted, shows the spiral of ice and snow around
 the centre, an ice plume to the northeast, and two separate systems in the same box.
-
-![The ParaView view maximized: orange snow and magenta ice surfaces curling around Helene's centre, blue rain beneath, cyan cloud droplets scattered around, and two separate cloud masses at lower left and lower right](plugin-asset://guide/captures/paraview.webp)
-*Cloud, ice, rain and snow water on 26 Sep 18 UTC, as the agent left the view.*
 
 ## Check the result
 
@@ -194,9 +179,6 @@ rebuilt from it by a newer CLIO that stores each result once.
 - [Open the Helene conversation](https://clio.iowarp.ai/conversations/hdf5/helene-conversation/): The recorded conversation: each request and answer, the tool calls and their results, the loaded skills and the dashboard. 65 MB.
 
 The picture below is the exported conversation opened from a file.
-
-![The exported conversation open in a browser, Results tab: the dashboard's cloud section shows an eight-second recording of the 3D series with a play button, and the note that this is the live view's recording](plugin-asset://guide/captures/export-offline-recording.webp)
-*The exported conversation opened from a file. In place of the live 3D view, the recording steps through the four days.*
 
 ## What this recording shows
 

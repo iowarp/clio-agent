@@ -28,8 +28,6 @@ Choose **Capture labeled regions**, draw a box, and add a comment. **Add region 
 
 *Recording on the site: Mark a region. Turn it into a figure..* Draw a box, add a comment, and open the attached image before asking for a PNG. The figure appears directly in the answer. Review it, ask for more detailed coastlines, then open the complete close-up with both peak UTC labels.
 
-[Download the generated figure](https://clio.iowarp.ai/media/dorian-bahamas-figure.png)
-
 [Download the hurricane observations used in these recordings](https://clio.iowarp.ai/datasets/atlantic-hurricanes-noaa.csv)
 
 ### Why mark a region

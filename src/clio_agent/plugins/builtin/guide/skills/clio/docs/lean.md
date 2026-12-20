@@ -8,11 +8,6 @@ source: https://clio.iowarp.ai/docs/lean/
 
 State and prove mathematical claims in Lean 4 with Mathlib on your computer, check finished theorems with the Lean kernel, and record verdicts in a study.
 
-> **Note: Development build**
->
-> The Lean connector and plugin are in the development build. See
-> [Features and versions](https://clio.iowarp.ai/docs/versions/).
-
 Lean 4 is a proof checker. A mathematical statement and its proof are written as code,
 and Lean's small trusted kernel either accepts the proof or rejects it. With the **Lean**
 connector and the `lean` plugin, CLIO's own agent writes the statement and proof through
@@ -27,15 +22,15 @@ objective check alongside a separate record of what the formal statement means.
      of an existing Lean project folder (the folder holding `lakefile` and
      `lean-toolchain`) to work inside that project instead.
 
-   ![Settings, Extensions and connectors, Lean: the Lean plugin card showing 3 skills (install-lean, lean-verdict, prove-in-lean), 1 MCP server, the optional Lean project folder field marked The agent can set this, and Enable](plugin-asset://guide/captures/lean-discover-card.webp)
-*Lean in Extensions and connectors, with its three skills, MCP server, and optional Lean project folder setting.*
+   ![CLIO 50% split view showing CLIO installing elan and Lean 4, proving SumSquares.lean, and verifying zero sorrys](plugin-asset://guide/captures/lean-proof-50.webp)
+*CLIO installs Lean 4 automatically and verifies the proof in SumSquares.lean.*
 
 2. Add the **Lean** plugin (`lean`) to a conversation from **Add plugin** in the
    **Agent** tab — or just ask CLIO to state or prove a theorem, and choose **Add** when
    the agent offers the connector and plugin.
 
-   ![A conversation on the Langmuir isotherm where CLIO states the algebraic proof and shows an Add Lean to this conversation card with Add, Not now, and Add for this turn](plugin-asset://guide/captures/lean-offer-card.webp)
-*When a request asks to prove a theorem and Lean is not yet in the conversation, CLIO offers to add Lean for machine-checking.*
+   ![CLIO 100% full-width workbench view of SumSquares.lean with both verified summation theorems](plugin-asset://guide/captures/lean-proof-100.webp)
+*Full-width view of the verified Lean 4 proof file.*
 
 When you point **Lean project folder** at an existing project, that project's own
 `lean-toolchain` and `lakefile` govern its Lean version and dependencies, and setup does
@@ -57,8 +52,7 @@ folder, the `install-lean` skill handles setup:
    user account (no administrator rights required) and warns up front that Mathlib's
    prebuilt cache is a large download.
 
-   ![CLIO asking how to proceed when Lean and Mathlib are not found, explaining that elan installs for the user account with no administrator rights and noting the Mathlib cache download size, with options Install Lean now, Use an existing Lean setup, I'll install it myself, and Leave it for now](plugin-asset://guide/captures/lean-install-ask.webp)
-*Before installing anything, CLIO asks how to proceed and states both the user-account scope and Mathlib's download size.*
+   
 
 2. **Per-project toolchains.** When you approve installation, CLIO runs `elan`'s
    installer with `--default-toolchain none`, so no global version overrides your
@@ -66,8 +60,7 @@ folder, the `install-lean` skill handles setup:
    installation serves every conversation. Before running setup and proof steps in plan
    mode, CLIO shows the plan and its objective kernel-check checklist for your approval.
 
-   ![Plan card titled Kernel-check the Langmuir isotherm theorem showing Objective, a three-item Acceptance checklist requiring lean_verdict.py exit 0 with no sorry or nonstandard axioms, Execute Automatic, and Request changes](plugin-asset://guide/captures/lean-plan-card.webp)
-*The plan card lists the setup and independent kernel checks before execution starts.*
+   
 
 3. **Workspace project and prebuilt Mathlib.** For a new workspace project in
    `<workspace>/lean/`, CLIO initializes a Mathlib project (`Proofs`) inside `lean/` with
@@ -77,8 +70,7 @@ folder, the `install-lean` skill handles setup:
    compiling it from source. Later conversations reuse the installed toolchain and built
    project without fetching again.
 
-   ![A running Lean conversation showing Write file TwoMulLeSumSq.lean completed and a background shell task running toolchain and Mathlib setup while CLIO waits and reports elapsed time](plugin-asset://guide/captures/lean-setup-progress.webp)
-*While toolchain and Mathlib setup run in the background, CLIO shows live progress and waits for completion.*
+   
 4. **Optional libraries only when needed.** Only Mathlib is configured by default.
    Additional Lean libraries, such as Physlib, are added to a project's Lake dependencies
    only when a statement needs them and you agree.
@@ -104,12 +96,6 @@ The `prove-in-lean` skill guides the agent through a disciplined loop:
   point or with a counterexample — the agent reports that failure and, where it can,
   proves the negation or counterexample theorem. It does not silently weaken a statement
   or prove a weaker theorem under the original claim's name.
-
-![A completed Langmuir isotherm proof in CLIO: the conversation states that Lean 4 kernel-checked both theorems with standard axioms and no sorry, beside Langmuir.lean open in the workbench showing langmuir_rate_balance_iff and langmuir_coverage_range](plugin-asset://guide/captures/lean-verified-verdict.webp)
-*A kernel-checked verdict: the verified equivalence and admissible range on the left, with Langmuir.lean open in the workbench.*
-
-![A follow-up asking to drop the positivity hypothesis: CLIO explains why the original theorem is false at zero desorption (k_des = 0 gives coverage 1 while division by zero yields 0 in Lean) and opens the kernel-checked LangmuirWithoutPositivity.lean counterexample in the workbench](plugin-asset://guide/captures/lean-failed-verdict.webp)
-*When a hypothesis is dropped and the original claim fails, CLIO exhibits and kernel-checks the zero-desorption counterexample instead of silently weakening the theorem.*
 
 > **Note: What stays on this computer**
 >
@@ -183,37 +169,16 @@ In a study using the [Science log](docs/science-log.md):
 Outside a study, the agent shows the same verdict result, plain-words reading, symbol
 map, and added hypotheses directly in the conversation.
 
-![The Science log workbench open beside the Langmuir counterexample conversation, showing Concluded, 1 of 1 evidence checks passed, the study graph from question to supported verdict, and the unvalidated empirical note](plugin-asset://guide/captures/lean-study-log.webp)
-*The Science log records the kernel check, the supported conclusion, and what remains outside Lean's deductive scope.*
-
 ## Export a proof session
 
 Open the conversation menu (**…**) and choose **Export → Download HTML** to save a
 standalone archive of the proof session, including its transcript, Lean artifacts,
 Science log, and loaded skills.
 
-![The conversation menu open to Export, showing Transcript is always included, checkboxes for Artifacts and Workspace files, and Download HTML](plugin-asset://guide/captures/lean-export-menu.webp)
-*Exporting a Lean proof conversation with its artifacts as a standalone HTML archive.*
-
-![A downloaded Langmuir isotherm HTML session archive opened offline on its Science log tab, showing Conversation and activity, Results, Science log, and Evidence and skills tabs above the concluded Langmuir rate-balance study (1 of 1 targets met) and its study map](plugin-asset://guide/captures/lean-exported-html.webp)
-*The exported Langmuir study archive opened offline on its Science log tab, preserving the concluded study map, kernel verdict, and tabs for Conversation, Results, and Evidence.*
-
 ## On a phone
 
 Approval prompts, rendered equations, Lean verdicts, and exported session archives fit a
 phone screen without clipping.
-
-![The pre-install Lean question at phone width, showing the user-account install note and the four choices](plugin-asset://guide/captures/lean-install-ask-phone.webp)
-*The first-time Lean setup question at phone width.*
-
-![The verified Langmuir isotherm verdict and Langmuir.lean attachment at phone width](plugin-asset://guide/captures/lean-verified-verdict-phone.webp)
-*A kernel-checked verdict and its Lean artifact at phone width.*
-
-![The zero-desorption counterexample explanation and nonvanishing conditions at phone width](plugin-asset://guide/captures/lean-failed-verdict-phone.webp)
-*A refuted statement and counterexample explanation at phone width.*
-
-![The exported Langmuir isotherm HTML archive at phone width, showing the rate-balance derivation, verified coverage formula, and Langmuir.lean](plugin-asset://guide/captures/lean-exported-html-phone.webp)
-*The exported Langmuir HTML archive opened offline at phone width.*
 
 ## Next steps
 

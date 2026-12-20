@@ -116,7 +116,7 @@ Set these before running the script.
 | `CLIO_VERSION` | Same as `--version`. |
 | `CLIO_REF` | Same as `--source --ref`. |
 
-Use the same `CLIO_PREFIX` and `CLIO_BIN_DIR` when you [uninstall](docs/uninstall.md).
+Use the same `CLIO_PREFIX` and `CLIO_BIN_DIR` when you [uninstall](https://clio.iowarp.ai/docs/uninstall/).
 
 ## Docker
 

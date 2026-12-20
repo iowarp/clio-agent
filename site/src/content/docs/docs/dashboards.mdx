@@ -7,16 +7,13 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 import Capture from "../../../components/overview/Capture";
 import WidgetRecording from "../../../components/WidgetRecording.astro";
 import { captureImage } from "../../../lib/captures";
-import dashboardSplit from "../../../assets/captures/dashboards-helene-50.png";
-import dashboardFull from "../../../assets/captures/dashboards-helene-100.png";
-import exportMenu from "../../../assets/captures/docs-dashboard-export-menu.png";
-import exportedPng from "../../../assets/captures/docs-dashboard-export.png";
-import caseBrowser from "../../../assets/captures/wing-airflow-cfd-100.png";
+
+import helene50 from "../../../assets/captures/dashboards-helene-50.png";
+import helene100 from "../../../assets/captures/dashboards-helene-100.png";
 
 A dashboard brings a finding, its figures, and the underlying records into one
 report beside your conversation. Use it when a colleague needs to explore an
 analysis rather than read a single answer.
-
 
 ## Build a report from a file
 
@@ -40,14 +37,14 @@ analysis rather than read a single answer.
 
 </Steps>
 
-<Capture client:visible image={await captureImage(dashboardSplit)}
-  alt="Hurricane Helene 2024 dashboard in 50% split view beside the conversation, showing MapLibre storm track and NDBC Gulf buoy plots"
-  caption="A live Hurricane Helene (2024) dashboard in 50% split view beside the conversation, combining NOAA HURDAT2 track positions with NDBC buoy measurements."
+<Capture client:visible image={await captureImage(helene50)}
+  alt="CLIO 50% split view showing the Hurricane Helene NDBC buoy dashboard beside the conversation"
+  caption="Interactive dashboard built from real NDBC buoy data at 50% split."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
-<Capture client:visible image={await captureImage(dashboardFull)}
-  alt="Hurricane Helene 2024 interactive dashboard maximized to 100% width with linked MapLibre track map and ECharts pressure and wind-speed charts"
-  caption="Maximized to 100% canvas width for full inspection of the linked map, minimum sea-level pressure curve, and station wind gusts."
+<Capture client:visible image={await captureImage(helene100)}
+  alt="CLIO 100% full-screen dashboard showing five crisp NDBC buoy sea-level pressure time series during Hurricane Helene"
+  caption="Expand any dashboard chart to 100% to inspect individual buoy pressure traces."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Explore and revise the same report
@@ -74,11 +71,6 @@ view of the selected design most of the page. See
 [Linked data](/docs/widgets/linked-data/#one-viewer-that-follows-the-selection) for
 how a viewer follows the selection.
 
-<Capture client:visible image={await captureImage(caseBrowser)}
-  alt="Dashboard titled Topology optimization sweep: case browser, with a heatmap of surface area by volume fraction and filter radius, a table of cases, and a large 3D view of the selected design"
-  caption="The agent's case browser for a 48-case sweep, asked for in plain words. The heatmap and the table select a case, and the 3D view shows its design; here case 12."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
 ## Live sources
 
 Most dashboards show data fixed when they were built. A dashboard can also read a
@@ -98,11 +90,6 @@ The dashboard viewer's toolbar has one **Download** button, which saves the
 original dashboard definition. Open the menu beside **Open in a browser tab** to
 find **Export to…** for the other formats.
 
-<Capture client:visible image={await captureImage(exportMenu)}
-  alt="Dashboard viewer open menu showing Export to PNG image and Export to HTML dashboard"
-  caption="Choose Export to PNG image (displayed view) or Export to HTML dashboard (all tabs and data). The Download button beside it saves the editable dashboard definition."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
 | Choose | What you receive | Use it for |
 | --- | --- | --- |
 | **PNG image (displayed view)** | An image of the currently rendered report and selected state. | A slide, paper draft, or quick visual review. |
@@ -113,11 +100,6 @@ find **Export to…** for the other formats.
 
 Set the filters and selections you want before choosing **PNG image**. Check the
 downloaded image for readable labels and complete figures before sharing it.
-
-<Capture client:visible image={await captureImage(exportedPng)}
-  alt="Actual PNG downloaded from the fictional bike-station dashboard"
-  caption="This is the downloaded PNG itself, including the report below the first screen. It preserves the charts, map, comparison, and visible source-table columns. It is an image: recipients cannot change filters or select stations."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 [Download this example PNG](/examples/bike-dashboard.png).
 
@@ -147,6 +129,10 @@ keeps the rows its source had saved when you exported it, and does not update. I
 needs your questions, the recorded work, and supporting files,
 [export the session](/docs/sessions/#export-the-conversation) instead.
 
+## Live streams in dashboards
+
+Ask CLIO to watch a changing device, job, or endpoint (for example `"Keep an eye on my 3D printer at http://printer.local/status and show me how it's doing"`). CLIO starts a background script that writes each reading to a named workspace **stream** (keeping up to 1,000 recent entries) and binds a dashboard table or chart to that stream so it updates automatically while open. When the script ends or you ask CLIO to stop watching, the stream closes and retains its recorded history.
+
 ## Check the report before sharing
 
 Ask CLIO to inspect each relevant view, then review it yourself at the size your
@@ -161,4 +147,4 @@ and tell me which views you actually inspected.
 ```
 
 Continue with [Save and share your work](/docs/sessions/#export-the-conversation) to send the investigation,
-or [Check answers and sources](/docs/evidence/) to follow its history.
+or [Memory across sessions](/docs/memory/) to follow its history.

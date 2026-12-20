@@ -10,10 +10,6 @@ The plugins built into CLIO and in the clio marketplace, the flows you can run o
 
 Everything here can be required by your plugin, added to your agent, or called from your flows. Require a plugin by its id to get its tools, skills and subagents; never copy them.
 
-> **Caution: Development build**
->
-> The SDK is included from CLIO v0.9.5. This page lists the plugins built into v0.9.6.1 and those in the `clio` marketplace it installs; see [Features and versions](https://clio.iowarp.ai/docs/versions/) for what v0.9.5.1 lacks.
-
 ## Built into CLIO
 
 These plugins ship inside CLIO, in the `clio-builtin` marketplace, and are always trusted.
@@ -22,11 +18,11 @@ These plugins ship inside CLIO, in the `clio-builtin` marketplace, and are alway
 |---|---|
 | `core` | Carried by every agent and never removable. Requires `fleet` and `streaming`. The `react` and `workflow` flows; the operating guidelines, rendering and task-lifecycle prompt fragments; the `planning` skill; the `clio-workspace` interactive catalog; and the conversation tools listed below. |
 | `memory` | Long-term memory of the person, their projects and how they work, and recall of past conversations. Carried by the base `Agent`, and removable. |
-| `guide` | CLIO's own documentation for the installed version, with its screenshots: the `clio` skill and the `clio-guide` subagent (fleet role `guide`). Carried by the base `Agent`, and removable. See [Ask CLIO how to use CLIO](docs/ask-clio.md). |
-| `builder` | Requires `guide`. `/optimize` and the `capture` skill (also `/capture`), which turn conversations into the person's plugins in the `private-local` marketplace; `make_plugin`, `session_record`, `optimize_scope` and `optimize_report_shown`; the `capture-reviewer` and `optimize-scanner` subagents and the `optimize-scan` flow. Carried by the base `Agent`, and removable. See [Turn your work into a plugin](docs/capture.md). |
+| `guide` | CLIO's own documentation for the installed version, with its screenshots: the `clio` skill and the `clio-guide` subagent (fleet role `guide`). Carried by the base `Agent`, and removable. See [Ask CLIO how to use CLIO](https://clio.iowarp.ai/docs/ask-clio/). |
+| `builder` | Requires `guide`. `/optimize` and the `capture` skill (also `/capture`), which turn conversations into the person's plugins in the `private-local` marketplace; `make_plugin`, `session_record`, `optimize_scope` and `optimize_report_shown`; the `capture-reviewer` and `optimize-scanner` subagents and the `optimize-scan` flow. Carried by the base `Agent`, and removable. See [Turn your work into a plugin](https://clio.iowarp.ai/docs/capture/). |
 | `fleet` | The models work can run on and what each account has left. The `update-models` skill. |
 | `orchestration` | Requires `delegation`. The `run_flow` and `run_workflow` tools that start flows and workflows as background work, and the `council` and `arena` flows. |
-| `streaming` | Required by `core`, so every agent has it. Streams: named tables whose newest rows a script writes many times a second and a dashboard shows live. The `open_stream`, `read_stream` and `stop_stream` tools, the `stream` [script binding](docs/sdk/plugins.md#script-bindings), the `live-status` skill and its prompt fragment. See [Watch something live](docs/live-sources.md). |
+| `streaming` | Required by `core`, so every agent has it. Streams: named tables whose newest rows a script writes many times a second and a dashboard shows live. The `open_stream`, `read_stream` and `stop_stream` tools, the `stream` [script binding](docs/sdk/plugins.md#script-bindings), the `live-status` skill and its prompt fragment. See [Watch something live](https://clio.iowarp.ai/docs/live-sources/). |
 
 ## Flows
 

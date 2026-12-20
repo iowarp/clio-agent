@@ -10,10 +10,6 @@ Define an agent as a Python class, refer to plugins by id and version range, cho
 
 An agent is a name, a role, a flow and a list of plugins. A new agent class is a new identity; new capabilities arrive as plugins, never as code in the agent.
 
-> **Caution: Development build**
->
-> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](https://clio.iowarp.ai/docs/versions/) for what v0.9.5.1 lacks.
-
 ## An agent class
 
 Agents are Python classes in a marketplace's `agents/*.py`. These two ship in the `clio` marketplace:

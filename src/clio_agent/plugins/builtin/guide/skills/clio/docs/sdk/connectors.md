@@ -8,12 +8,7 @@ source: https://clio.iowarp.ai/docs/sdk/connectors/
 
 The connector entry format, the plugin field that ties a plugin to a connector, and the CLIO-specific parts of an MCP App.
 
-> **Note: Development build**
->
-> Connectors and the app features on this page are in the development build. v0.9.6.6
-> does not have them. See [Features and versions](https://clio.iowarp.ai/docs/versions/).
-
-A [connector](https://clio.iowarp.ai/docs/connectors/) is data: one entry in a YAML file and, optionally, a
+A [connector](docs/plugins-and-connectors.md) is data: one entry in a YAML file and, optionally, a
 logo. Adding one needs no Python or TypeScript. A plugin can follow a connector, to give
 the agent skills for its tools. This page covers both, and then what an MCP App server
 author can use in CLIO beyond the MCP Apps standard.

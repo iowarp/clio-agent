@@ -88,6 +88,10 @@ agent operation.
 ![morning-findings.md open in its own tab beside Observability and Work, with Preview, Versions and Lineage controls](plugin-asset://guide/captures/first-session-100.webp)
 *Selecting morning-findings.md opens its preview in a new tab. Preview reads the document; Versions and Lineage inspect its history and declared relationships. The Work and Observability tabs remain available.*
 
+## Ask CLIO how to use CLIO
+
+CLIO ships with the documentation for your installed version inside the built-in `guide` plugin, so you can ask in any conversation — `"How do I restrict file writes?"`, `"Which plugins are active here?"`, or `"How do I export a dashboard?"` — and get version-accurate answers and links even offline.
+
 - [Follow work in progress](docs/following-work.md): Distinguish execution, checklist status, and returned evidence.
 - [Answering questions](docs/commands.md#answering-questions-from-the-agent): Find and answer the questions still open in this conversation.
 - [Open and edit documents](docs/working-with-files.md): Preview, edit, and reference documents in the workspace.

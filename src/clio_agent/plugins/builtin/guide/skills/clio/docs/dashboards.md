@@ -30,11 +30,11 @@ analysis rather than read a single answer.
    report needs more room. Start with its finding, then check the figures and
    source table.
 
-![Hurricane Helene 2024 dashboard in 50% split view beside the conversation, showing MapLibre storm track and NDBC Gulf buoy plots](plugin-asset://guide/captures/dashboards-helene-50.webp)
-*A live Hurricane Helene (2024) dashboard in 50% split view beside the conversation, combining NOAA HURDAT2 track positions with NDBC buoy measurements.*
+![CLIO 50% split view showing the Hurricane Helene NDBC buoy dashboard beside the conversation](plugin-asset://guide/captures/dashboards-helene-50.webp)
+*Interactive dashboard built from real NDBC buoy data at 50% split.*
 
-![Hurricane Helene 2024 interactive dashboard maximized to 100% width with linked MapLibre track map and ECharts pressure and wind-speed charts](plugin-asset://guide/captures/dashboards-helene-100.webp)
-*Maximized to 100% canvas width for full inspection of the linked map, minimum sea-level pressure curve, and station wind gusts.*
+![CLIO 100% full-screen dashboard showing five crisp NDBC buoy sea-level pressure time series during Hurricane Helene](plugin-asset://guide/captures/dashboards-helene-100.webp)
+*Expand any dashboard chart to 100% to inspect individual buoy pressure traces.*
 
 ## Explore and revise the same report
 
@@ -60,9 +60,6 @@ view of the selected design most of the page. See
 [Linked data](docs/widgets/linked-data.md#one-viewer-that-follows-the-selection) for
 how a viewer follows the selection.
 
-![Dashboard titled Topology optimization sweep: case browser, with a heatmap of surface area by volume fraction and filter radius, a table of cases, and a large 3D view of the selected design](plugin-asset://guide/captures/wing-airflow-cfd-100.webp)
-*The agent's case browser for a 48-case sweep, asked for in plain words. The heatmap and the table select a case, and the 3D view shows its design; here case 12.*
-
 ## Live sources
 
 Most dashboards show data fixed when they were built. A dashboard can also read a
@@ -74,16 +71,13 @@ Most dashboards show data fixed when they were built. A dashboard can also read 
 
 Ask for it in plain words, such as "keep an eye on the run and show me how it's
 doing". A view bound to a stream that has stopped says so and shows its last rows. See
-[Watch something live](docs/live-sources.md).
+[Watch something live](https://clio.iowarp.ai/docs/live-sources/).
 
 ## Find the export buttons
 
 The dashboard viewer's toolbar has one **Download** button, which saves the
 original dashboard definition. Open the menu beside **Open in a browser tab** to
 find **Export to…** for the other formats.
-
-![Dashboard viewer open menu showing Export to PNG image and Export to HTML dashboard](plugin-asset://guide/captures/docs-dashboard-export-menu.webp)
-*Choose Export to PNG image (displayed view) or Export to HTML dashboard (all tabs and data). The Download button beside it saves the editable dashboard definition.*
 
 | Choose | What you receive | Use it for |
 | --- | --- | --- |
@@ -95,9 +89,6 @@ find **Export to…** for the other formats.
 
 Set the filters and selections you want before choosing **PNG image**. Check the
 downloaded image for readable labels and complete figures before sharing it.
-
-![Actual PNG downloaded from the fictional bike-station dashboard](plugin-asset://guide/captures/docs-dashboard-export.webp)
-*This is the downloaded PNG itself, including the report below the first screen. It preserves the charts, map, comparison, and visible source-table columns. It is an image: recipients cannot change filters or select stations.*
 
 [Download this example PNG](https://clio.iowarp.ai/examples/bike-dashboard.png).
 
@@ -123,6 +114,10 @@ keeps the rows its source had saved when you exported it, and does not update. I
 needs your questions, the recorded work, and supporting files,
 [export the session](docs/sessions.md#export-the-conversation) instead.
 
+## Live streams in dashboards
+
+Ask CLIO to watch a changing device, job, or endpoint (for example `"Keep an eye on my 3D printer at http://printer.local/status and show me how it's doing"`). CLIO starts a background script that writes each reading to a named workspace **stream** (keeping up to 1,000 recent entries) and binds a dashboard table or chart to that stream so it updates automatically while open. When the script ends or you ask CLIO to stop watching, the stream closes and retains its recorded history.
+
 ## Check the report before sharing
 
 Ask CLIO to inspect each relevant view, then review it yourself at the size your
@@ -137,4 +132,4 @@ and tell me which views you actually inspected.
 ```
 
 Continue with [Save and share your work](docs/sessions.md#export-the-conversation) to send the investigation,
-or [Check answers and sources](https://clio.iowarp.ai/docs/evidence/) to follow its history.
+or [Memory across sessions](docs/memory.md) to follow its history.

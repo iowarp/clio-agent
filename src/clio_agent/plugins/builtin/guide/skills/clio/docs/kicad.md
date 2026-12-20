@@ -8,10 +8,6 @@ source: https://clio.iowarp.ai/docs/kicad/
 
 Turn on the KiCad connector, let the agent design a board from a brief, and watch and steer it in the board, schematic, BOM, checks, stackup and parts views.
 
-> **Note: Development build**
->
-> The KiCad connector is in the development build.
-
 The KiCad connector lets the agent design a printed circuit board in
 [KiCad](https://www.kicad.org/): choose parts, read their datasheets, draw the
 schematic, place and route the board, check it and prepare the files a board house

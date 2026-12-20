@@ -12,8 +12,7 @@ Choose a small task that resembles your own work. Each example explains what to
 bring, what to ask, what a useful result looks like and how to check it.
 Model wording, tool choices and layouts can vary.
 
-- [Analyze NDP catalogs and live streams](docs/examples/ndp-science.md): Search public National Data Platform datasets, chart measurements, and inspect a live scientific stream.
-- [Explore ground motion](docs/examples/ground-motion.md): Use public EarthScope data, choose a station and ask for its position over time.
+- [National Data Platform (NDP) & live streams](docs/data-sources/ndp.md): Search public National Data Platform catalogs, connect institutional Endpoints, sample live streams, and explore worked investigations.
 - [From a CAD sketch to live airflow on Ares](docs/examples/wing-airflow.md): A NACA 0012 wing modeled in CadQuery, then an Xcompact3d run on four Ares nodes, rendered live in CLIO by ParaView.
 - [Why copper turns CO₂ into fuel](docs/examples/copper-co2.md): A Cu(100) surface with CO₂ and intermediates relaxed with Quantum ESPRESSO on Ares and inspected live in CLIO.
 - [Computational chemistry with Alembic](docs/examples/chemistry.md): An imaginary mode played in the 3D viewer, a conformer edited by hand, a reaction energy across xTB, MACE and DFT, and XANES of magnetite.

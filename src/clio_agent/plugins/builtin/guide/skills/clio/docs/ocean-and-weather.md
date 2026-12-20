@@ -8,10 +8,6 @@ source: https://clio.iowarp.ai/docs/ocean-and-weather/
 
 Ask ocean, weather and climate questions in plain words. CLIO fetches the data, runs the analysis with a record of where every number came from, and shows the result in views you can check and steer.
 
-> **Note: Development build**
->
-> The ocean and weather plugins are in the development build.
-
 Ask an ocean or atmosphere question the way you would ask a colleague: "where is the
 oxygen minimum zone in the Arabian Sea, and has it changed?", "how well did the forecasts
 track this typhoon?", "how biased is this climate model against ERA5?". The agent picks
@@ -79,21 +75,18 @@ Every map draws latitude and longitude lines with their values, a scale bar, and
 of a few labeled points, so a view of open ocean still says where it is and how far apart
 things are.
 
-![A profile stack of one year of Arabian Sea Argo floats: 90 temperature profiles against pressure to 1200 dbar, one picked and drawn in the accent color with an Exclude button beside its name, the count reading 90 profiles, 1 excluded, and the excluded profile shown as a struck-through chip beside Include all](plugin-asset://guide/captures/profiles.webp)
-*Each Argo fetch arrived with its profile stack. Pick a curve to exclude it; excluded profiles come back with one click.*
+![CLIO 50% split view analyzing real Hurricane Helene NDBC ocean buoy observations](plugin-asset://guide/captures/ocean-helene-50.webp)
+*Fetching real NDBC buoy time series and building the Hurricane Helene analysis at 50% split.*
 
 Views that show the same casts or stations are linked: select a cast on the section and
 the T-S diagram dims every other cast. The agent looks at the views it shows, the way you
 do, and fixes what looks wrong before it answers.
 
-![A temperature section of the A16N cruise beside a T-S diagram; one station is selected on the section, and in the T-S diagram that cast's samples stay bright while the others are dimmed](plugin-asset://guide/captures/section-picked.webp)
-*A cast picked on the section, and the same cast in the T-S diagram.*
+![CLIO 100% full-screen map of Gulf NDBC buoy stations along Hurricane Helene's track](plugin-asset://guide/captures/ocean-helene-map-100.webp)
+*Full-screen station map and track overlay.*
 
-![A cruise plan for a Gulf of Mexico eddy: the eddy's track and two rings at one and two radii, a route from Gulfport through stations crossing the eddy, one station moved to the north-east by the person and the route redrawn to it, with latitude and longitude lines and a 100 km scale](plugin-asset://guide/captures/cruise-plan.webp)
-*Five days of ship time to catch an eddy: a station moved on the map, and the plan re-timed and redrawn.*
-
-![The grid editor showing the depth of a regional model grid of 55 by 60 cells, with controls to select cells by dragging a box, choose an operation and value, add a note and apply the edit](plugin-asset://guide/captures/grid-editor.webp)
-*The grid editor on a regional model's bathymetry.*
+![CLIO 100% full-screen sea-level pressure chart across five Gulf NDBC buoys during Hurricane Helene](plugin-asset://guide/captures/dashboards-helene-100.webp)
+*Full-screen pressure drop comparison across all five buoys.*
 
 ## What runs where
 

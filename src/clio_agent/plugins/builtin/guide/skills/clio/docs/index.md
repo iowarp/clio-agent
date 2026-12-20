@@ -35,10 +35,9 @@ looks different from the example.
 ![The Hurricane Helene 2024 HDF5 archive maximized to 100% canvas width in the CLIO workbench](plugin-asset://guide/captures/first-session-100.webp)
 *Maximize the workbench to 100% width when inspecting dense tables, HDF5 hierarchies, maps, or manuscripts.*
 
-For long operations, the [background work guides](https://clio.iowarp.ai/docs/tasks/) explain the
-development build's task handles, progress, automatic result delivery and
-subagent controls. [Session coordination](docs/subagents.md)
-covers messages, observations and waits between permitted sessions.
+For long operations, [Subagents and parallel work](docs/subagents.md) covers task
+handles, live progress, automatic result delivery, and coordination between
+permitted sessions.
 
 For a question that needs experiments rather than reading, the CLIO Science agent
 can run a [study](docs/science-log.md): competing hypotheses tested in parallel

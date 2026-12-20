@@ -54,4 +54,4 @@ To cap how far autonomous runs can go in a workspace, open **Settings → Execut
 ## Next steps
 
 - [Subagents and parallel work](docs/subagents.md): Delegate tasks to specialist or read-only child agents.
-- [Watch something live](docs/live-sources.md): Follow streaming instruments, logs, and live dashboards.
+- [Watch something live](https://clio.iowarp.ai/docs/live-sources/): Follow streaming instruments, logs, and live dashboards.

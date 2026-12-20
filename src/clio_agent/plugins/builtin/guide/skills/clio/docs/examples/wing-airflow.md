@@ -25,27 +25,21 @@ The first request, typed in a new conversation:
 span, pitched to 8 degrees. Model it with CadQuery and save it as an STL in this
 workspace."*
 
-![A new CLIO conversation with the wing request typed in the message box](plugin-asset://guide/captures/cad-prompt.webp)
-*The first request, before it was sent.*
+![CLIO 50% split view showing a CadQuery wing mount geometry and conversation](plugin-asset://guide/captures/cad-wing-mount-50.webp)
+*Generating the parametric CadQuery wing geometry inside the workspace.*
 
 CLIO had no CAD plugin yet, so it asked to add one. The person chose **Add**.
 
-![CLIO's card asking to add the CAD plugin, with an Add button](plugin-asset://guide/captures/cad-plugin.webp)
-*CLIO asks before adding a plugin.*
+![CLIO 100% full-width view of the CadQuery wing geometry](plugin-asset://guide/captures/cad-wing-mount-100.webp)
+*Inspecting the 3D wing geometry at full width.*
 
 CLIO modelled the wing in CadQuery and saved `naca0012_wing_mount.glb`, `.step`, and `.stl`: a watertight parametric NACA 0012 wing with a Pitot-static sensor mount and 3D viewport preview in the workbench.
 
-![Parametric CadQuery NACA 0012 wing and Pitot-static sensor mount rendered in CLIO's 3D mesh viewport at 50% split view beside the conversation](plugin-asset://guide/captures/cad-wing-mount-50.webp)
-*The parametric NACA 0012 wing and Pitot-static mount built with CadQuery, rendered live in the 3D workbench beside the conversation.*
+![CLIO 50% split view of the wing airflow CFD run and pressure field results](plugin-asset://guide/captures/wing-airflow-cfd-50.webp)
+*Reviewing the CFD airflow simulation results beside the session transcript.*
 
-![Parametric CadQuery NACA 0012 wing and sensor mount maximized to 100% canvas width in CLIO's 3D viewport](plugin-asset://guide/captures/cad-wing-mount-100.webp)
-*Maximized 100% 3D view for inspecting chord geometry, mounting boss clearances, and watertight mesh integrity.*
-
-![MIT XFOIL 6.99 viscous CFD polar sweep at Re=200,000 for NACA 0012 in 50% split view beside the conversation](plugin-asset://guide/captures/wing-airflow-cfd-50.webp)
-*Real viscous CFD sweep (MIT XFOIL 6.99 at Re = 200,000): lift polar, drag polar, and lift-to-drag ratio directly beside the conversation.*
-
-![Full-width 100% dashboard of NACA 0012 viscous aerodynamic polars from MIT XFOIL 6.99 at Re=200,000](plugin-asset://guide/captures/wing-airflow-cfd-100.webp)
-*Full-width aerodynamic polar dashboard comparing lift, drag, moment coefficient, and stall onset across angles of attack.*
+![CLIO 100% full-width view of the wing airflow CFD contours and force summary](plugin-asset://guide/captures/wing-airflow-cfd-100.webp)
+*Full-width CFD pressure and velocity field output.*
 
 ## The flow, planned first
 
@@ -56,9 +50,6 @@ Xcompact3d simulation of the flow past it there, with ParaView rendering each st
 here in CLIO while it runs. Size the run properly for the problem and what Ares allows;
 I'd like results within about an hour. Plan it first and show me the plan before
 anything runs."*
-
-![The CLIO conversation with the saved STL card above and the flow request in the message box](plugin-asset://guide/captures/flow-prompt.webp)
-*The second request, with the saved wing above it.*
 
 CLIO's plan:
 
@@ -86,9 +77,6 @@ person accepted.
 
 The pilot finished in 4 min 50 s and wrote four snapshots.
 
-![A ParaView snapshot of the pilot run: flow starting to develop around the airfoil](plugin-asset://guide/captures/pilot-snapshot.webp)
-*A pilot snapshot: the flow starting around the wing.*
-
 CLIO did not start the main run. ParaView had crashed while opening the first snapshot,
 which was still being written. It reconnected and drew the rest, but CLIO could not
 confirm that the frames had reached the person's screen, and that was the condition the
@@ -98,17 +86,11 @@ So CLIO checked the view first, and the person confirmed the wing was visible in
 CLIO's ParaView panel. CLIO then asked the person to sign in to Ares again on the
 Compute page, so that relay could update its worker there.
 
-![CLIO's ParaView panel showing the wing during the view check](plugin-asset://guide/captures/view-check.webp)
-*What CLIO saw in the person's view during the check.*
-
 ## A live retest
 
 With relay updated, CLIO ran the 6-minute pilot again. The person kept the ParaView tab
 visible, and successive snapshots reached the screen as they were written. The
 condition was met.
-
-![CLIO with the running Xcompact3d job card in the conversation and the live ParaView tab beside it](plugin-asset://guide/captures/retest.webp)
-*The retest: the running job card in the conversation and the live ParaView tab.*
 
 ## A shortened run, declined
 
@@ -130,16 +112,10 @@ again. The approved card asked for:
 CLIO reported progress at steps 640, 1,280 and 1,920, checking each time that the restart file had been written.
 The images below are what CLIO itself checked in the person's ParaView view.
 
-![Four ParaView snapshots of the flow past the wing, at snapshots 6, 16, 24 and 32 of 32, showing the wake growing behind the wing](plugin-asset://guide/captures/production-snapshots.webp)
-*Snapshots 6, 16, 24 and 32 of 32, left to right and top to bottom. The wake grows behind the wing as the run goes.*
-
 For snapshots 3 to 5 the ParaView tab was out of view, so CLIO said it could not verify
 that those were drawn on screen. They were written and read like the others.
 
 ## The result
-
-![The final ParaView frame at step 2,560: a band of slower air trailing behind the wing](plugin-asset://guide/captures/final-flow.webp)
-*The final frame, at step 2,560: a band of slower air trails behind the wing.*
 
 - All 2,560 steps finished in **36 min 45 s**, about 0.84 s per step, and the job
   exited cleanly.

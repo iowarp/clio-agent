@@ -12,8 +12,8 @@ Open **Search** in the sidebar or press **Ctrl+K** (**⌘K** on macOS).
 Type a name or paste a sentence from a conversation. Matching text is
 highlighted, and session matches appear before files.
 
-![Search for rebalancing showing the conversation title first, matching message excerpts, and a workspace file, with the matched words highlighted](plugin-asset://guide/captures/search-modal-50.webp)
-*Session names, message passages and file paths show where your words matched. The message result also names its workspace and offers Open matching passage.*
+![CLIO 50% split view with the Search panel open to find sessions, messages, and files](plugin-asset://guide/captures/search-modal-50.webp)
+*Search across sessions, messages, and workspace artifacts.*
 
 ## Return to a matching passage
 
@@ -22,11 +22,8 @@ passage rather than the beginning of a long answer. Choose the result to open
 that conversation at the matching message and highlight its text.
 CLIO reveals the containing segment when it was collapsed.
 
-![A pasted sentence appears highlighted inside a message excerpt with an Open matching passage destination](plugin-asset://guide/captures/docs-search-phrase.webp)
-*The excerpt is centered on the pasted phrase, including when the stored answer uses Markdown emphasis. Opening it carries the message, part and search text to the conversation.*
-
-![The matching phrase docked bikes per station highlighted inside the original conversation, above its composer](plugin-asset://guide/captures/docs-search-destination.webp)
-*After opening the result, the conversation scrolls to the matching sentence. The highlight stays on the source text so you can read the surrounding answer.*
+![CLIO 100% full-width Sources view showing collected literature and web references](plugin-asset://guide/captures/literature-search-100.webp)
+*Inspect search hits and collected sources at full width.*
 
 Ordinary search looks through retained messages and session names on the
 connected CLIO service. **Workspace files** matches paths in the workspace you
@@ -43,9 +40,6 @@ finding work across the service's other registered workspaces.
    the referenced line, with matching text highlighted.
 4. Ask a follow-up in the same search box. Press **Escape** to return to ordinary
    search; press it again to close the menu.
-
-![CLIO Search displaying its Fleet model and an answer with clickable message and archived-file citations](plugin-asset://guide/captures/docs-search-assistant.webp)
-*CLIO Search uses a separate read-only conversation. Its source links navigate to the original work; the search exchange is not added to the conversation behind the menu.*
 
 Choose its model in **Settings → Fleet → CLIO Search**. Without an override it
 inherits the current conversation's model, then the service default. Entering

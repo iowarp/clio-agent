@@ -105,7 +105,7 @@ These are the settings most people need. Each is read when the backend starts.
 | `CLIO_DASHBOARD_EXPORT_MAX_BYTES` | `artifacts.dashboard_export_max_bytes` | Largest HTML dashboard export, including the files it embeds. Default 2 GiB. A larger export is refused with its size. |
 | `CLIO_ALLOW_SYMLINKS` | `tools.file_policy.allow_symlinks` | Let file tools follow symbolic links. Default off. |
 | `CLIO_GACT_ALLOWED_HOSTS` | `gact.allowed_hosts` | Extra host names the backend accepts from clients without a token, for LAN or Docker use. Names only, comma-separated. |
-| `CLIO_GACT_CORS_ORIGINS` | `gact.cors.origins` | Browser origins allowed to call the backend. See [Data and network](docs/privacy.md). |
+| `CLIO_GACT_CORS_ORIGINS` | `gact.cors.origins` | Browser origins allowed to call the backend. See [Data and network](https://clio.iowarp.ai/docs/privacy/). |
 | `CLIO_NO_UPDATE_CHECK` | none | Set to `1` to turn off the `clio` command's daily update check (macOS and Linux). |
 | `CLIO_ACCEPT_UNSANDBOXED` | none | Set to `1` to acknowledge the `clio` command's start-up warning when protected execution (the OS sandbox) is off, instead of answering its prompt (macOS and Linux). |
 
@@ -121,5 +121,5 @@ By default the file tools can use the workspace folder, the folder CLIO was star
 
 ## Next steps
 
-- [Data and network](docs/privacy.md): What stays on your machine and what does not.
+- [Data and network](https://clio.iowarp.ai/docs/privacy/): What stays on your machine and what does not.
 - [Permissions and sandbox](https://clio.iowarp.ai/docs/permissions/): What the agent may read, write, and run.

@@ -6,16 +6,10 @@ lastUpdated: false
 
 import Capture from '../../../../components/overview/Capture';
 import { captureImage } from '../../../../lib/captures';
-import prompt from '../../../../assets/tutorials/copper-co2/prompt.png';
-import pluginOffer from '../../../../assets/tutorials/copper-co2/plugin-offer.png';
-import startingStructure from '../../../../assets/tutorials/copper-co2/starting-structure.png';
-import pilotsFrameZero from '../../../../assets/tutorials/copper-co2/pilots-frame-zero.png';
-import mistakenStop from '../../../../assets/tutorials/copper-co2/mistaken-stop.png';
-import pilotComparison from '../../../../assets/tutorials/copper-co2/pilot-comparison.png';
-import pilotFrame from '../../../../assets/tutorials/copper-co2/pilot-frame.png';
-import productionCard from '../../../../assets/tutorials/copper-co2/production-card.png';
-import productionStart from '../../../../assets/tutorials/copper-co2/production-start.png';
-import productionStep3 from '../../../../assets/tutorials/copper-co2/production-step3.png';
+
+import copper50 from "../../../../assets/captures/copper-co2-50.png";
+import copperQe100 from "../../../../assets/captures/copper-co2-qe-100.png";
+import copperCurve100 from "../../../../assets/captures/chemistry-curve-100.png";
 
 This page follows one conversation with CLIO's chemistry agent, Alembic. A person asked
 why copper turns CO₂ into fuel, and asked CLIO to compute the barrier for the key step
@@ -37,16 +31,18 @@ intermediates (COOH, CO), pre-relax it with UMA here, then compute the real DFT 
 for the key step with Quantum ESPRESSO NEB on the Ares cluster. Show me the reaction
 path as frames while it runs, with charge density if you can."*
 
-<Capture client:visible image={await captureImage(prompt)}
-  alt="A new CLIO conversation with the copper request typed in the message box"
-  caption="The request, before it was sent." />
+<Capture client:visible image={await captureImage(copper50)}
+  alt="CLIO 50% split view showing the Cu(100) + CO2 slab setup, Quantum ESPRESSO SCF input, and adsorption scan"
+  caption="Building the 4-layer 2x2 Cu(100) + CO2 slab with ASE and generating cu100_co2_scf.in."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 Alembic offered to add chemistry plugins to the conversation. The person chose
 **Not now**.
 
-<Capture client:visible image={await captureImage(pluginOffer)}
-  alt="The sent request in Plan mode, with Alembic's card offering chemistry plugins and the person's Not now"
-  caption="Sent in Plan mode. The person declined the plugin offer." />
+<Capture client:visible image={await captureImage(copperQe100)}
+  alt="CLIO 100% full-width workbench view of the generated Quantum ESPRESSO cu100_co2_scf.in input file"
+  caption="Inspecting the generated Quantum ESPRESSO SCF input at 100% width."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## The answer, then the plan
 
@@ -70,17 +66,14 @@ be a barrier for this model, not a reaction rate.
 
 The person approved the plan.
 
-<Capture client:visible image={await captureImage(startingStructure)}
-  alt="The cis-COOH starting structure on the Cu(100) slab, shown in CLIO"
-  caption="The starting structure, as first shown in CLIO." />
+<Capture client:visible image={await captureImage(copperCurve100)}
+  alt="CLIO 100% full-screen adsorption energy curve across vertical CO2 heights above Cu(100)"
+  caption="Interactive height-scan energy curve from the workspace CSV."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Calculations that would not settle
 
 CLIO started the three pilots, with the starting structure open in ParaView.
-
-<Capture client:visible image={await captureImage(pilotsFrameZero)}
-  alt="ParaView in CLIO showing the starting structure while the pilots run"
-  caption="The pilots running. The view shows the starting structure." />
 
 Half an hour later the view had not changed, and the person asked:
 
@@ -119,10 +112,6 @@ nodes, 3 hours each, and the person approved it.
 these reruns to run to settling. Please resubmit the same three pilots now (4, 6, 8
 nodes, 3 h, comp-19 excluded) and keep using the viewer that's up."*
 
-<Capture client:visible image={await captureImage(mistakenStop)}
-  alt="CLIO's apology and question after stopping the pilots, with the person's answer below it"
-  caption="CLIO asks after its mistaken stop, and the person answers." />
-
 ## What the pilots measured
 
 CLIO stopped each pilot itself once three step times after the first agreed within 20%.
@@ -133,17 +122,9 @@ CLIO stopped each pilot itself once three step times after the first agreed with
 | 6 | none | none | none | Reached the limit of 160 electronic iterations at about 4 × 10⁻⁸ Ry, before any forces |
 | 8 | 919, 771, 1010 s | 919 s | 2.043 | Settled, three accepted moves |
 
-<Capture client:visible image={await captureImage(pilotComparison)}
-  alt="CLIO's comparison table of the 4-, 6- and 8-node pilots"
-  caption="CLIO's comparison of the three pilots." />
-
 Four nodes were faster than eight and used less than half the node-hours per step.
 Over the three moves, the largest force on an atom that was free to move fell from 2.06
 to 0.67 eV/Å.
-
-<Capture client:visible image={await captureImage(pilotFrame)}
-  alt="A frame from the 8-node pilot: the copper slab with the adsorbate, atoms coloured by atomic number"
-  caption="An accepted geometry from the 8-node pilot, coloured by atomic number." />
 
 ## The production run
 
@@ -161,26 +142,14 @@ CLIO made a new plan, and the person approved it:
 - 4 nodes for Quantum ESPRESSO and 1 node for ParaView in the same job, so the viewer
   starts first and cannot expire before the solver. Up to 90 node-hours in all.
 
-<Capture client:visible image={await captureImage(productionCard)}
-  alt="The production job card: Quantum ESPRESSO on 4 Ares nodes and a ParaView server on 1"
-  caption="The production job: Quantum ESPRESSO on 4 nodes, ParaView on 1." />
-
 The viewer came up before the solver. CLIO checked that the first frame on the person's
 screen matched the last pilot geometry exactly.
-
-<Capture client:visible image={await captureImage(productionStart)}
-  alt="ParaView in CLIO showing the starting frame of the production relaxation"
-  caption="What CLIO saw in the person's view as production started." />
 
 | Step | Time | Energy (Ry) | Largest force (eV/Å) |
 | --- | --- | --- | --- |
 | 1 | 31 min, from a cold start | −14639.39953 | 0.669 |
 | 2 | 14 min later | −14639.40046 | 0.555 |
 | 3 | 14 min 43 s later | −14639.40161 | 0.486 |
-
-<Capture client:visible image={await captureImage(productionStep3)}
-  alt="ParaView in CLIO showing the production relaxation after its third step"
-  caption="The relaxation after its third step." />
 
 The atoms move by 0.01 to 0.02 Å per step, so the frames look alike at the scale of the
 slab. CLIO checked each new frame on the person's screen as it arrived.

@@ -62,6 +62,10 @@ What tools and sandboxed commands may read is controlled by `fs_read` rules in *
 
 Outbound web searches, page fetches, and browser navigation ask once per new host or search provider before sending data off your computer, and remember your choice for the session or workspace. Remote compute relays apply their own host-level network fence — see [Approvals, limits, and network fence](/docs/compute/approvals-and-limits/).
 
+## Where your data stays and what can leave your machine
+
+CLIO runs locally on `127.0.0.1` (port `17800` by default) and includes no usage telemetry or analytics. Sessions, files, memory, and artifacts remain in your configuration folder and each workspace's `.clio` folder. Data leaves your machine only when you send prompts to a cloud model provider (local models such as LM Studio or Ollama stay entirely local), use an enabled network tool or connected data source, or allow daily update checks (`CLIO_NO_UPDATE_CHECK=1` disables CLI update checks). See the public [Privacy Policy](/privacy/) and [Terms of Service](/terms/).
+
 ## Next steps
 
 <CardGrid>

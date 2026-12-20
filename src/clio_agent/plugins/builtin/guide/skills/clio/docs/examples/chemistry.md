@@ -31,8 +31,8 @@ The optimized eclipsed structure has one imaginary frequency, 287.29i cm⁻¹. A
 *"Show me the spectrum and play the imaginary mode"*, the agent played the mode in the
 viewer.
 
-![CLIO with the ethane conversation on the left, reporting one imaginary frequency at 287.3i cm⁻¹, and the 3D viewer in a tab on the right playing the mode: ethane with its two methyl groups twisting](plugin-asset://guide/captures/imaginary-mode.webp)
-*The imaginary mode, played in the viewer beside the conversation. The frame slider and Pause control the animation.*
+![CLIO 50% split view showing an ASE slab model, Quantum ESPRESSO input, and adsorption curve](plugin-asset://guide/captures/copper-co2-50.webp)
+*Structure generation, Quantum ESPRESSO input, and adsorption analysis in one workspace.*
 
 With a rectangle drawn over one methyl group (the viewer's **Region** button), the
 question was *"What is this motion?"*. The agent named the marked atoms, measured their
@@ -53,8 +53,8 @@ conformer. In the viewer's **Edit** mode, picking the O–C–C–O atoms shows 
 −178°. Typing 60 and choosing **Apply** writes the edited structure as a new file and
 reports it to the agent.
 
-![The 3D viewer in Edit mode with four atoms selected and the line dihedral O0–C1–C2–O3: -178.0°, a slider, a value box and an Apply button](plugin-asset://guide/captures/dihedral-edit.webp)
-*Edit mode: the four picked atoms and their dihedral, ready to be set.*
+![CLIO 100% full-screen adsorption energy curve from the ASE Cu(100) + CO2 height scan](plugin-asset://guide/captures/chemistry-curve-100.webp)
+*Full-screen plot of adsorption energy versus vertical height.*
 
 *"Re-optimize from this geometry and tell me which conformer is lower and by how
 much."* The agent started from the edited file, re-optimized with frequencies and found
@@ -64,9 +64,6 @@ For more than bond, angle and dihedral edits, the same structure can be opened i
 Avogadro 2. Asked to open it there, the agent found Avogadro was not installed, asked
 before installing it, then opened the conformer. The full Avogadro window runs inside
 the conversation.
-
-![CLIO with an ethylene glycol conversation on the left and an Avogadro tab on the right showing the full Avogadro 2 window with the molecule as balls and sticks](plugin-asset://guide/captures/avogadro-stream.webp)
-*Avogadro 2 in a tab beside the conversation. Installed once, it opens in any conversation.*
 
 ## A reaction energy across three methods
 
@@ -97,9 +94,6 @@ because the reaction has the same number of gas molecules on each side.
 CLIO asked for a Materials Project API key in the FDMNES connector's card; the key is
 typed into the card and never into the conversation. The agent chose the cubic Fd-3m
 entry, the lowest above the convex hull, and opened it with its unit cell.
-
-![The 3D viewer showing Fe3O4 Fd-3m (mp-aaaabcoo): iron and oxygen atoms with the unit cell outlined](plugin-asset://guide/captures/magnetite-unit-cell.webp)
-*Magnetite from the Materials Project, with its unit cell.*
 
 *"Compute the Fe K-edge XANES for each inequivalent iron site."* From the structure the
 agent identified the tetrahedral iron (Fe–O 1.92 Å) and the octahedral iron (2.06 Å)

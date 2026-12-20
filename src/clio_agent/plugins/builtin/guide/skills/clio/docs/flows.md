@@ -71,8 +71,8 @@ A running step can fork itself to try another direction, such as a competing hyp
 - **Growth limits apply.** A fork counts as an added step against **Steps editors may add**. Past the limit, the fork is refused and the step carries on.
 - **A failed fork is a failed step.** It is offered to the editors, who may add a step that repairs it.
 
-![A workflow run in full screen: under Changes while it ran, the added signoff step and two answered questions, Fork step 'b' as 'b~1' and Add workflow step 'signoff'; the diagram shows a, then b with b~1 fork of b drawn below it, and a council C, all joining at merge, then edit and signoff](plugin-asset://guide/captures/docs-flow-fork.webp)
-*A workflow from a directed check of these features: step b forked b~1 after its question was answered, and the editor step edit added signoff. Both questions and your answers are listed under Changes while it ran.*
+![CLIO 50% split view showing the Runs panel with a real deep-research flow and parallel subagent sessions](plugin-asset://guide/captures/flows-50.webp)
+*A multi-step flow running parallel subagents in the Runs panel.*
 
 Outside workflows, **Forks per task** under Settings → **Execution & history** → **Subagents** limits how many forks one task, or one conversation, may have. Zero means unlimited.
 
@@ -98,11 +98,8 @@ A flow appears as a card in the conversation, with its name, its state, and a co
 - a fork is drawn with a dotted outline beside the step it was forked from;
 - each step's color shows its state, and the legend under the diagram names the states in words.
 
-![A completed council run: three members in parallel, then the synthesis, with the synthesized recommendation under the diagram](plugin-asset://guide/captures/docs-flow-council.webp)
-*A council run: three members answered independently, then one synthesis. The card stays in the conversation after the run ends.*
-
-![A completed workflow run with the steps draft, review and verify_stripe_default, where the last step was added by the critic](plugin-asset://guide/captures/docs-flow-workflow.webp)
-*A workflow with a critic editor. The critic added verify_stripe_default after reviewing the draft.*
+![CLIO 100% full-width Runs view showing the flow stages and completed child runs](plugin-asset://guide/captures/flows-100.webp)
+*Full-width Runs view for inspecting every stage and child run.*
 
 Select a step to see who runs it, what it waits on, its instructions, and its answer. A step an editor added says **Added** and shows who added it and why. **Open** opens the step's own conversation.
 

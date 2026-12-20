@@ -131,4 +131,4 @@ Use [Report a problem](#report-a-problem) in the app, or run `clio report`, and 
 ## Next steps
 
 - [Command line](docs/cli.md): Every clio command.
-- [Uninstall](docs/uninstall.md): Remove CLIO and start clean.
+- [Uninstall](https://clio.iowarp.ai/docs/uninstall/): Remove CLIO and start clean.

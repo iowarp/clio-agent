@@ -20,11 +20,11 @@ The agent only uses the endpoints you configure on the **Compute** page. It neve
 
 Installing the plugin does not attach the relay to every conversation. When you ask about a remote machine, CLIO offers to add the relay (and the **Spack** plugin for cluster software lookup) to that conversation.
 
-![CLIO running a real Slurm batch job on the Ares cluster in 50% split view beside the conversation, showing partition status and convergence results](plugin-asset://guide/captures/compute-ares-50.webp)
-*A real Slurm batch run on the Ares HPC cluster (Job 33204 on ares-comp-10), with partition status and convergence metrics beside the conversation.*
+![CLIO 50% split view showing the Compute view with the Ares cluster relay connected](plugin-asset://guide/captures/compute-ares-50.webp)
+*Remote clusters connected through clio-relay appear in the Compute panel.*
 
-![CLIO Infrastructure Overview showing connected client, local CLIO host, active Claude Code model, computers, clusters, and storage](plugin-asset://guide/captures/compute-infrastructure-100.webp)
-*The Infrastructure overview maps your connected CLIO host, active inference providers, remote computers, clusters, and storage in one view.*
+![CLIO 100% full-width Compute view showing Ares cluster status and jobs](plugin-asset://guide/captures/compute-ares-100.webp)
+*Full-width Compute view for checking queues, nodes, and recent runs.*
 
 You can also run `clio-relay` standalone as an MCP server from another client (`clio-relay serve`, or `clio-relay serve --http --port 8766`).
 
@@ -82,3 +82,6 @@ clio-relay site list
 
 - [Clusters, HPC facilities, and cloud](docs/compute/hpc-and-cloud.md): Protocol setup for SSH, Slurm, DOE IRI, Tapis, Globus Compute, SkyPilot, and local hosts.
 - [Job approvals and resource guardrails](docs/compute/approvals-and-limits.md): Secure vs. Open endpoints, spending limits, CLI reference, and troubleshooting.
+
+![CLIO 100% view showing compute infrastructure settings and relay status](plugin-asset://guide/captures/compute-infrastructure-100.webp)
+*Manage configured clusters and relays from Compute settings.*

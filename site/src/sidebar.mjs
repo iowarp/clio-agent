@@ -8,10 +8,7 @@ export const sidebar = [
 		items: [
 			{ label: 'Overview', slug: 'docs' },
 			{ label: 'Install CLIO', slug: 'docs/install' },
-			{ label: 'Install with AI', slug: 'docs/install-with-ai' },
-			{ label: 'Choose a model', slug: 'docs/connect-a-model' },
-			{ label: 'Models and usage', slug: 'docs/models-and-usage' },
-			{ label: 'Ask CLIO about CLIO', slug: 'docs/ask-clio' },
+			{ label: 'Models and usage', slug: 'docs/connect-a-model' },
 		],
 	},
 	{
@@ -35,11 +32,9 @@ export const sidebar = [
 			{ label: 'Literature and web search', slug: 'docs/literature-and-web-search' },
 			{ label: 'Deep research', slug: 'docs/deep-research' },
 			{ label: 'Marimo notebooks and browser', slug: 'docs/notebooks-and-browser' },
-			{ label: 'Dashboards', slug: 'docs/dashboards' },
+			{ label: 'Dashboards and live streams', slug: 'docs/dashboards' },
 			{ label: 'Interactive apps and desktop control', slug: 'docs/interactive-apps' },
-			{ label: 'Watch something live', slug: 'docs/live-sources' },
 			{ label: 'Write a paper', slug: 'docs/papers' },
-			{ label: 'Capture and record', slug: 'docs/capture' },
 		],
 	},
 	{
@@ -73,8 +68,6 @@ export const sidebar = [
 		label: 'Worked examples',
 		items: [
 			{ label: 'All worked examples', slug: 'docs/examples' },
-			{ label: 'NDP science & live streams', slug: 'docs/examples/ndp-science' },
-			{ label: 'Ground motion analysis', slug: 'docs/examples/ground-motion' },
 			{ label: 'Wing airflow & CadQuery', slug: 'docs/examples/wing-airflow' },
 			{ label: 'Copper CO₂ catalysis (DFT)', slug: 'docs/examples/copper-co2' },
 			{ label: 'Chemistry & molecular modeling', slug: 'docs/examples/chemistry' },
@@ -163,13 +156,11 @@ export const sidebar = [
 		label: 'Security, admin & reference',
 		items: [
 			{ label: 'Security, permissions & OS sandbox', slug: 'docs/security-and-sandbox' },
-			{ label: 'Where your data goes', slug: 'docs/privacy' },
 			{ label: 'Configuration', slug: 'docs/configuration' },
 			{ label: 'CLI reference', slug: 'docs/cli' },
 			{ label: 'Server setup', slug: 'docs/server-setup' },
 			{ label: 'Managed infrastructure', slug: 'docs/managed-infrastructure' },
 			{ label: 'Troubleshooting', slug: 'docs/troubleshooting' },
-			{ label: 'Uninstall', slug: 'docs/uninstall' },
 			{ label: 'Contributing', slug: 'docs/contributing' },
 		],
 	},
