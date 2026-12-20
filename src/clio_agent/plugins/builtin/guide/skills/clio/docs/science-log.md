@@ -51,7 +51,7 @@ Nothing in the log is edited in place. When an idea is supported or refuted, or 
 
 Checks separate a goal the work was tuned to reach from an independent test of whether the result holds up:
 
-- **Targets (`objective`)** state conditions the answer must meet, such as a period within `18.0 ± 0.15 s` or a wing mass under `2.1 kg`. A target reads **Met**, **Not met**, or **No run**.
+- **Targets (`objective`)** state conditions the answer must meet, such as a period within `18.0 ± 0.15 s` or a defect fraction below a specification limit. A target reads **Met**, **Not met**, or **No run**.
 - **Evidence checks (`evidence`)** test whether the finding can be trusted—an invariant, grid or mesh convergence, reproduction of a known case, a second solver, or a prediction at held-out conditions not used to fit the model. An evidence check reads **Passed**, **Failed**, **Inconclusive**, or **No run**.
 
 **Verdicts come from recorded runs, never from prose.** When an agent resolves a check on a run, it names the cited call and the result field (`ok`, `verdict`, `exit_code`, or a nested JSON field). CLIO copies `pass`, `fail`, or `inconclusive` straight from that recorded call result. Every outcome is kept under the idea its run belongs to, so a failure under another idea never overwrites a passing run, and a lucky run elsewhere never hides a failing repeat on the same inputs.
@@ -91,29 +91,17 @@ The tab has four modes:
 
 ## Read the Map
 
-The study opens on **Map** with the **Answer** (or the newest card while running) in view. Each question forms a band: its targets sit on the question card, each **Idea** forms a column below it with its experiment cards and runs in time order, and the idea's **Verdict** sits beneath its runs. Lines connect experiment cards to the **Answer** when its claims cite runs in them. Switch from **Whole study** to **Behind the answer** to prune the map to only the cards on a path to cited entries, or drag in the top-right minimap to move across large studies.
-
-![Science log tab in Map mode for a 50-run wing study: header showing Concluded, 5 of 5 targets met, 6 of 8 evidence checks passed, 3 not checked, 2 open conflicts, experiment cards with pass and fail marks, supported and refuted Verdict cards, minimap, and the Answer card below](plugin-asset://guide/captures/docs-science-log-map.webp)
-*Map: ideas, runs with check outcome marks, verdicts, and the answer card listing which idea, runs, and CAD file versions met the targets.*
+The study opens on **Map** with the **Answer** (or the newest card while running) in view. Each question forms a band: its targets sit on the question card, each **Idea** forms a column below it with its experiment cards and runs in time order, and the idea's **Verdict** sits beneath its runs. Lines connect experiment cards to the **Answer** when its claims cite runs in them. Switch between **Whole study** and **Behind the answer** to prune the map to only the cards on a path to cited entries, choose **Fit the whole study** for an overview, or drag in the minimap to move across large studies.
 
 ## Inspect Findings and How we know
 
 Choose **Findings** to read the outcome from top to bottom: the **Answer** and its reader facts (which idea and runs met the targets, whether multiple versions of a file were used, and whether repeats failed elsewhere), followed by **Targets**, **Evidence**, **Open** conflicts, **Not checked**, and **Ideas tried**.
 
-![Science log tab in Findings mode: the Answer with five claims citing runs, followed by five Targets all marked Met and Evidence checks showing Passed and Failed tags with basis and run counts](plugin-asset://guide/captures/docs-science-log-findings.webp)
-*Findings: the answer, targets, and evidence checks in one list, each naming where its criterion came from and how many runs tested it.*
-
 Select any claim or check row to open **How we know** beside the list. It walks from the claim to the measured run, the check and basis that decided it, the exact tool call and duration that produced the verdict, any workspace files written, and other checks or earlier runs on the same check.
-
-![How we know side panel open beside Findings: tracing a 17.998 s ten-cycle claim to Run 3 under Idea 2, verdict read from value.verdict, Target check Met with basis from the person's request, and the Python analysis call](plugin-asset://guide/captures/docs-science-log-how-we-know.webp)
-*How we know walks from a claim or check to the run, the result field the verdict was read from, the tool call, and any files it wrote.*
 
 ## Compare runs in Checks
 
 Choose **Checks** to inspect every check across every run. Check names and state tags stay pinned on the left while runs scroll horizontally, opening at the newest run. Stops and approval decisions appear on the timeline row above the checks. Select any cell to open that run in the drawer below—showing the measured value, which result field supplied the verdict, whether the check was written before the run or approved in a plan, and links to **Open run**, **How we know**, and **Show in conversation**. Every divider between panes drags, steps with arrow keys, and resets on double-click.
-
-![Science log tab in Checks mode: Targets and Evidence rows pinned on the left with Met, Passed and Failed badges, runs scrolling on the right with check and cross marks, and Run 13 open in the bottom drawer showing Verdict read from the result's field ok](plugin-asset://guide/captures/docs-science-log-checks.webp)
-*Checks: targets and evidence checks against runs in time order, with the selected cell's run open in the detail drawer.*
 
 ## Write and comment on a study report
 
@@ -122,9 +110,6 @@ Choose **Write report** in the Science log header to have a read-only side agent
 - Every result sentence carries clickable citation chips (such as **Answer**, **Idea 2**, **Run 3**, **Evidence 1**) that focus that entry in the **Science log** tab.
 - The **Checks** table at the foot of the report is compiled by the server directly from `study://<study>/checks`, never hand-typed by the model.
 - The report opens in CLIO's ordinary Markdown viewer, so you can select any sentence and send comments back to the agent. When new runs or entries are added to the study afterward, both the header and the file show **Out of date** with the count of newer entries and offer **Write again** to save a new version.
-
-![Workspace viewer showing studies/e_42361587cb31/report.md Version 2 beside the conversation, with clickable Question, Answer, Idea, Run and Evidence chips inline in the prose](plugin-asset://guide/captures/docs-science-log-report.webp)
-*A generated study report in the workspace file viewer, with inline chips that open the cited entries in the Science log.*
 
 ## Node folders
 
