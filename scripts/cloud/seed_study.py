@@ -50,6 +50,7 @@ def main() -> int:
     from clio_agent.gact.artifacts.transform_types import EdgeEvidence, EdgeRole, ProvEdge
     from clio_agent.gact.artifacts.transforms import record_transform
     from clio_agent.gact.science_log import tools
+    from clio_agent.gact.session_store import _append_session_message
     from clio_agent.gact.types import Message, Part
 
     app = build_app()
@@ -142,11 +143,33 @@ def main() -> int:
         def entry(kind: str, fields: dict[str, Any], links: Any = None) -> str:
             return str(tool("log_entry", kind, fields, links)["id"])
 
+        def append_message(message: Message) -> None:
+            _append_session_message(app, sid, message)
+
+        msg_seq = 0
+
+        def say(role: str, text_body: str, *, offset_ms: int = 0) -> None:
+            nonlocal msg_seq
+            msg_seq += 1
+            stamp = (
+                datetime.now(timezone.utc) + timedelta(milliseconds=offset_ms or msg_seq)
+            ).isoformat()
+            append_message(
+                Message(
+                    id=f"msg_{role}_{msg_seq}",
+                    session_id=sid,
+                    role=role,  # type: ignore[arg-type]
+                    created_at=stamp,
+                    updated_at=stamp,
+                    parts=[Part(type="text", text=text_body)],
+                )
+            )
+
         def call(text: str, passed: bool, *, wing_version: ArtifactVersion | None = None) -> str:
             nonlocal calls
             calls += 1
             call_id = f"seed_call_{calls}"
-            started = datetime.now(timezone.utc) + timedelta(milliseconds=calls)
+            started = datetime.now(timezone.utc) + timedelta(milliseconds=100 + calls)
             ended = started + timedelta(seconds=30 + 7 * (calls % 9))
             result = {"ok": passed, "case": text}
             call_args: dict[str, Any] = {"case": text}
@@ -176,10 +199,7 @@ def main() -> int:
                     ),
                 ],
             )
-            app.state.messages.setdefault(sid, []).append(message)
-            store = getattr(app.state, "message_store", None)
-            if store is not None:
-                store.append(sid, message)
+            append_message(message)
             if wing_version is not None:
                 used = [
                     ProvEdge(
@@ -224,6 +244,18 @@ def main() -> int:
 
         def open_question(key: str) -> None:
             row = next(q for q in data["questions"] if q["key"] == key)
+            if not questions:
+                say("user", row["statement"], offset_ms=1)
+                check_total = sum(1 for c in data["checks"] if c["question"] == key)
+                say(
+                    "assistant",
+                    (
+                        f"Opening the study in the Science log with {check_total} explicit "
+                        "targets and validation checks, then testing each candidate hypothesis "
+                        "against recorded runs."
+                    ),
+                    offset_ms=2,
+                )
             fields: dict[str, Any] = {"statement": row["statement"]}
             if budget and not questions:
                 fields["budget"] = budget
@@ -248,6 +280,23 @@ def main() -> int:
             if idea["question"] not in questions:
                 if reframe.get("new") == idea["question"]:
                     close_ideas(sorted(ideas))
+                    reframed_statement = next(
+                        q["statement"] for q in data["questions"] if q["key"] == idea["question"]
+                    )
+                    say(
+                        "assistant",
+                        (
+                            f"Initial question sweep exhausted without a feasible point: "
+                            f"{reframe['rationale']}. Proposing a reframed question:\n\n"
+                            f"> {reframed_statement}"
+                        ),
+                        offset_ms=90,
+                    )
+                    say(
+                        "user",
+                        "Proceed with the reframed envelope and verify every target and method check before concluding.",
+                        offset_ms=95,
+                    )
                     open_question(idea["question"])
                     entry(
                         "reframe",
@@ -361,6 +410,19 @@ def main() -> int:
             if data.get("answer"):
                 conclusion_fields["answer"] = str(data["answer"]).strip()
             entry("conclusion", conclusion_fields, {"question": questions[last]})
+            summary_lines = []
+            if data.get("answer"):
+                summary_lines.append(f"**Answer:** {str(data['answer']).strip()}")
+            if claims:
+                summary_lines.append("\n**Supporting findings:**")
+                for c_row in claims:
+                    summary_lines.append(f"- {c_row['text']}")
+            if data.get("unvalidated"):
+                summary_lines.append("\n**Not checked in this study:**")
+                for u_row in data["unvalidated"]:
+                    summary_lines.append(f"- {u_row}")
+            if summary_lines:
+                say("assistant", "\n".join(summary_lines), offset_ms=600_000)
         study = next(iter(questions.values()))
         print(json.dumps({"session_id": sid, "workspace_id": workspace, "study": study}))
     return 0
