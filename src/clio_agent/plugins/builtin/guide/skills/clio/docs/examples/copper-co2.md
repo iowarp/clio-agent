@@ -89,15 +89,19 @@ restart):
 The path proceeds in a single concerted step without an intermediate \*CO + \*OH + \*H
 minimum: C–O stretches smoothly from 1.479 Å to 3.258 Å while O–H closes from 3.417 Å
 to 0.972 Å and C–Cu tightens from 2.121 Å to 1.880 Å at the saddle point. CLIO also
-flagged two honest caveats: frames 2, 3 and 5 remained above 0.05 eV/Å (max 0.195 eV/Å
-on frame 3), and frame 6 sits 0.11 eV below frame 7 in a more favorable water
-orientation (re-relaxed separately on Ares without affecting the forward barrier).
+flagged two caveats: frames 2, 3 and 5 remained above 0.05 eV/Å (max 0.195 eV/Å on
+frame 3), and frame 6 sat 0.11 eV below frame 7 in a more favorable water orientation.
+CLIO re-relaxed frame 6 separately on Ares (job 33456, converged in 53 BFGS steps to
+−2660.8785527542 Ry), placing the final \*CO + H₂O end state **−0.486 eV** below the
+start state (reverse barrier **1.51 eV**, water binding next to CO **0.20 eV**, with CO
+on a bridge site at C–Cu 1.92 / 2.00 Å and C–O 1.18 Å, and water flat with O 2.35 Å
+from the nearest Cu) without changing the 1.02 eV forward barrier.
 
-![CLIO 50% split view showing the completed Cu(100) CO2 DFT study summary (1.02 eV CI-NEB barrier, 7-frame energy and bond-distance table) beside the dark-theme Burette 3D viewer displaying frame 4 of 7 at the transition state](plugin-asset://guide/captures/copper-co2-50.webp)
-*50% split view: CLIO reports the 1.02 eV CI-NEB barrier and 7-frame bond table beside the dark-theme Burette viewer open to frame 4/7 (the climbing-image transition state).*
+![CLIO 50% split view showing the final Cu(100) CO2 DFT study summary (1.020 eV transition state at frame 4 of 7, −0.486 eV re-relaxed end state, 1.51 eV reverse barrier) beside the dark-theme Burette 3D viewer displaying frame 4 of 7](plugin-asset://guide/captures/copper-co2-50.webp)
+*50% split view: CLIO's final study summary (1.02 eV barrier, −0.486 eV re-relaxed end state) beside the dark-theme Burette viewer open to frame 4 of 7 (the climbing-image transition state).*
 
-![CLIO 100% full-width maximized dark-theme Burette 3D viewer displaying the 7-frame CI-NEB reaction path on Cu(100) paused at frame 4 of 7 (the transition state) with playback controls](plugin-asset://guide/captures/copper-co2-qe-100.webp)
-*Maximized Burette 3D view of the 7-frame CI-NEB reaction path (`path_it118.xyz`) paused at frame 4/7, highlighting the breaking C–O and forming O–H bonds above the Cu(100) slab.*
+![CLIO 100% full-width maximized dark-theme Burette 3D viewer displaying the 7-frame CI-NEB reaction path on Cu(100) paused at frame 4 of 7 (the transition state) with dark playback and toolbar controls](plugin-asset://guide/captures/copper-co2-qe-100.webp)
+*Maximized Burette 3D view of the 7-frame CI-NEB reaction path (`path_it118.xyz`) paused at frame 4 of 7, highlighting the breaking C–O and forming O–H bonds above the Cu(100) slab.*
 
 ## Transition-state charge density and free-energy ladder
 
