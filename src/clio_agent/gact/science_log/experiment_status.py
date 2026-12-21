@@ -160,6 +160,36 @@ def _is_readonly_shell(args: Any) -> bool:
     return first in _READONLY_SHELL_VERBS
 
 
+_NON_EXPERIMENT_TOOL_BASES: frozenset[str] = frozenset(
+    {
+        "serve",
+        "relay_serve",
+        "packages_manage",
+        "packages_read",
+        "files_read",
+        "files_write",
+        "exec_read",
+        "describe",
+        "cancel",
+        "stop",
+        "literature_lookup",
+        "web_search",
+        "web_fetch",
+    }
+)
+_NON_EXPERIMENT_TOOL_SUFFIXES: tuple[str, ...] = (
+    "_serve",
+    "_packages_manage",
+    "_packages_read",
+    "_files_read",
+    "_files_write",
+    "_exec_read",
+    "_describe",
+    "_cancel",
+    "_stop",
+)
+
+
 def _is_execution_call(tool_name: str, args: Any) -> bool:
     base = _base_tool_name(tool_name)
     if not base:
@@ -173,6 +203,20 @@ def _is_execution_call(tool_name: str, args: Any) -> bool:
     if base == "run" and ("relay" in tool_name.lower() or isinstance(args, Mapping)):
         return True
     return False
+
+
+def _is_non_experiment_call(tool_name: str, args: Any) -> bool:
+    if _is_execution_call(tool_name, args):
+        return False
+    lowered = str(tool_name or "").strip().lower()
+    if "slicer3d" in lowered:
+        return True
+    base = _base_tool_name(tool_name)
+    if not base:
+        return False
+    if base in _NON_EXPERIMENT_TOOL_BASES:
+        return True
+    return base.endswith(_NON_EXPERIMENT_TOOL_SUFFIXES)
 
 
 def _parse_json_dict(raw: Any) -> dict[str, Any] | None:
@@ -333,6 +377,9 @@ def _collect_study_runs(
     app: Any,
     branches: Iterable[str],
     experiment_branches: set[str],
+    *,
+    claimed_handles: set[str] | None = None,
+    claimed_ops: set[str] | None = None,
 ) -> tuple[
     list[_RunFact],
     dict[str, _RunFact],
@@ -343,6 +390,8 @@ def _collect_study_runs(
     """Scan transcripts and ``TaskHistory`` across ``branches`` for execution run facts."""
     branch_list = list(dict.fromkeys(b for b in branches if b))
     history = getattr(app.state, "task_history", None) if app is not None else None
+    explicit_handles = claimed_handles or set()
+    explicit_ops = claimed_ops or set()
 
     relay_ops: dict[str, dict[str, str]] = {}
     relay_jobs: dict[str, str] = {}
@@ -489,8 +538,14 @@ def _collect_study_runs(
         rinfo = cinfo["result"]
         call_ref = f"call:{sid}/{cid}"
 
-        if not is_exec and not handle:
-            if not (op_id and op_id in relay_ops) or op_id in exec_ops:
+        if not is_exec:
+            if (
+                _is_non_experiment_call(tool_name, args)
+                and handle not in explicit_handles
+                and op_id not in explicit_ops
+            ):
+                continue
+            if not handle and (not (op_id and op_id in relay_ops) or op_id in exec_ops):
                 continue
 
         # Delegated subagent whose child session owns its own experiments does not count
@@ -563,9 +618,21 @@ def _collect_study_runs(
                             child_sid = ""
                     if child_sid and child_sid in experiment_branches:
                         continue
-                elif kind not in {"code", "shell", "mcp"}:
-                    tool_name = str(getattr(snap, "tool_name", "") or "")
-                    if not _is_execution_call(tool_name, {}):
+                elif kind == "mcp":
+                    snap_tool = str(
+                        getattr(snap, "tool", None) or getattr(snap, "tool_name", None) or ""
+                    )
+                    if (
+                        snap_tool
+                        and _is_non_experiment_call(snap_tool, {})
+                        and handle not in explicit_handles
+                    ):
+                        continue
+                elif kind not in {"code", "shell"}:
+                    snap_tool = str(
+                        getattr(snap, "tool", None) or getattr(snap, "tool_name", None) or ""
+                    )
+                    if not _is_execution_call(snap_tool, {}) and handle not in explicit_handles:
                         continue
                 active, ended, created_at = _snapshot_state(history, handle)
                 if not active and not ended:
@@ -600,11 +667,7 @@ def _verdict_recorded(
         return True
     if exp_id in cited_in_reframe or any(str(obs["id"]) in cited_in_reframe for obs in linked_obs):
         return True
-    if (
-        linked_obs
-        and exp_id in later_exp_on_hyp
-        and any(str(obs["id"]) in obs_with_evidence for obs in linked_obs)
-    ):
+    if linked_obs and exp_id in later_exp_on_hyp:
         return True
     return False
 
@@ -689,7 +752,13 @@ def apply_experiment_statuses(
         if entry.get("branch") or entry.get("session")
     ]
     exp_branches = {str(exp.get("branch") or "") for exp in experiments if exp.get("branch")}
-    all_runs, by_call, by_handle, by_op, by_job = _collect_study_runs(app, branches, exp_branches)
+    all_runs, by_call, by_handle, by_op, by_job = _collect_study_runs(
+        app,
+        branches,
+        exp_branches,
+        claimed_handles=set(claimed_handles),
+        claimed_ops=set(claimed_ops),
+    )
 
     exp_runs: dict[str, list[_RunFact]] = {str(e["id"]): [] for e in experiments}
     assigned_keys: set[str] = set()
