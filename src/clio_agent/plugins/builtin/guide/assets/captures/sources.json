@@ -53,11 +53,11 @@
   },
   "copper-co2-50": {
     "source": "site/src/assets/captures/copper-co2-50.png",
-    "hash": "c2d1e2166770b6d0"
+    "hash": "572c2c9b9f0a003a"
   },
   "copper-co2-qe-100": {
     "source": "site/src/assets/captures/copper-co2-qe-100.png",
-    "hash": "54a2090c72d90a63"
+    "hash": "a0cfff832cad91e9"
   },
   "dashboards-helene-100": {
     "source": "site/src/assets/captures/dashboards-helene-100.png",
@@ -165,7 +165,7 @@
   },
   "kicad-3d-100": {
     "source": "site/src/assets/captures/kicad-3d-100.png",
-    "hash": "94db28f92f9271cc"
+    "hash": "b3c1a4d9d036f1f1"
   },
   "kicad-board-50": {
     "source": "site/src/assets/captures/kicad-board-50.png",
@@ -293,7 +293,7 @@
   },
   "wing-paraview-live-50": {
     "source": "site/src/assets/captures/wing-paraview-live-50.png",
-    "hash": "8e7bbcad39568040"
+    "hash": "e913d52278aee9ad"
   },
   "wing-wake-100": {
     "source": "site/src/assets/captures/wing-wake-100.png",
