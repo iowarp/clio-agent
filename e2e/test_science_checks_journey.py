@@ -250,17 +250,6 @@ def _turn_two_rules() -> list[dict[str, Any]]:
             calls=_call(
                 "set_status",
                 {
-                    "entry_id": "{{tool_json:log_entry:3.id}}",
-                    "status": "done",
-                    "reason": "Both baseline and improved benchmark runs completed.",
-                },
-            ),
-        ),
-        _rule(
-            {"tool_count": 13},
-            calls=_call(
-                "set_status",
-                {
                     "entry_id": "{{tool_json:log_entry:1.id}}",
                     "status": "supported",
                     "reason": "Improved solver achieved error 0.02 <= 0.05.",
@@ -268,7 +257,7 @@ def _turn_two_rules() -> list[dict[str, Any]]:
             ),
         ),
         _rule(
-            {"tool_count": 14},
+            {"tool_count": 13},
             calls=_call(
                 "set_status",
                 {
@@ -279,7 +268,7 @@ def _turn_two_rules() -> list[dict[str, Any]]:
             ),
         ),
         _rule(
-            {"tool_count": 15},
+            {"tool_count": 14},
             calls=_call(
                 "log_entry",
                 {
@@ -303,11 +292,11 @@ def _turn_two_rules() -> list[dict[str, Any]]:
             ),
         ),
         _rule(
-            {"tool_count": 16},
+            {"tool_count": 15},
             calls=_call("plan_update", {"status": "done"}),
         ),
         _rule(
-            {"tool_count": 17, "after_tool": "plan_update"},
+            {"tool_count": 16, "after_tool": "plan_update"},
             text="Conclusion {{tool_json:log_entry:7.id}} recorded and plan closed.",
         ),
     ]
@@ -354,6 +343,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         obs1 = by_type1["observation"][0]
         assert obs1["fields"]["outcome"]["value"] == "fail"
         assert obs1["fields"]["measurements"][0]["value"] == pytest.approx(0.18)
+        assert by_type1["experiment"][0]["status"] == "awaiting_verdict"
 
         stops1 = log1["stops"]
         assert [(s["attempted"], s["reason"]) for s in stops1] == [
@@ -402,6 +392,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
 
         conclusions = by_type2.get("conclusion", [])
         assert len(conclusions) == 1, f"expected one accepted conclusion{clio.explain()}"
+        assert by_type2["experiment"][0]["status"] == "done"
         conclusion = conclusions[0]
         assert conclusion["status"] == "recorded"
         assert conclusion["fields"]["claims"][0]["cites"] == [obs2_id]

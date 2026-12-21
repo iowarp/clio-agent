@@ -59,7 +59,7 @@ DEFAULT_STATUS: dict[str, str] = {
 STATUSES: dict[str, frozenset[str]] = {
     "question": frozenset({"open", "answered", "superseded"}),
     "hypothesis": frozenset({"open", "supported", "refuted", "superseded"}),
-    "experiment": frozenset({"planned", "running", "done", "abandoned", "superseded"}),
+    "experiment": frozenset({"abandoned", "superseded"}),
     "observation": frozenset({"recorded", "superseded", "withdrawn"}),
     "evidence": frozenset({"recorded", "superseded", "withdrawn"}),
     "reframe": frozenset({"recorded", "superseded", "withdrawn"}),

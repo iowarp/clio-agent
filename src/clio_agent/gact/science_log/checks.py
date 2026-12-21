@@ -324,10 +324,15 @@ def _conflict_touches(study: Study, conflict: dict[str, Any], cited: set[str]) -
     return False
 
 
-def derive(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """``entries`` (statuses and later links applied) with ``derived`` on each check and
-    each conclusion."""
+def derive(entries: list[dict[str, Any]], *, app: Any = None) -> list[dict[str, Any]]:
+    """``entries`` (statuses and later links applied) with fact-derived experiment
+    statuses and ``derived`` on each check and each conclusion."""
 
+    from clio_agent.gact.science_log.experiment_status import (  # noqa: PLC0415
+        apply_experiment_statuses,
+    )
+
+    entries = apply_experiment_statuses(entries, app=app)
     study = Study(entries)
     superseded_by: dict[str, str] = {}
     for entry in entries:

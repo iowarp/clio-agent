@@ -59,60 +59,6 @@ def _branch(app: Any, session_id: str, root: str) -> dict[str, Any]:
     }
 
 
-_ACTIVE_TASK_STATUSES = frozenset({"accepted", "queued", "running", "working", "active"})
-
-
-def _branch_has_active_run(app: Any, session_id: str) -> bool:
-    """Return True when ``session_id`` or any delegated task beneath it is actively running."""
-
-    session = app.state.sessions.get(session_id)
-    if str(getattr(session, "status", "") or "").lower() in _ACTIVE_TASK_STATUSES:
-        return True
-    history = getattr(app.state, "task_history", None)
-    if history is None:
-        return False
-    task = history.latest_assignment(session_id)
-    if task is None:
-        return False
-    if str(getattr(task, "status", "") or "").lower() in _ACTIVE_TASK_STATUSES:
-        return True
-    if hasattr(history, "descendant_handles"):
-        for handle in history.descendant_handles(task.handle):
-            child = history.task_snapshot(handle)
-            if (
-                child is not None
-                and str(getattr(child, "status", "") or "").lower() in _ACTIVE_TASK_STATUSES
-            ):
-                return True
-    return False
-
-
-def _reconcile_running_experiments(
-    app: Any, entries: list[dict[str, Any]], branch_ids: list[str]
-) -> list[dict[str, Any]]:
-    """Flag experiments still marked ``running`` when their branch has no active run."""
-
-    active_by_branch = {
-        branch_id: _branch_has_active_run(app, branch_id) for branch_id in branch_ids
-    }
-    reconciled: list[dict[str, Any]] = []
-    for entry in entries:
-        if entry.get("type") == "experiment" and entry.get("status") == "running":
-            branch_id = str(entry.get("branch") or "")
-            has_active = active_by_branch.get(branch_id)
-            if has_active is None:
-                has_active = _branch_has_active_run(app, branch_id)
-                active_by_branch[branch_id] = has_active
-            if not has_active:
-                entry = {
-                    **entry,
-                    "status_stale": True,
-                    "status_stale_reason": "No active run in this branch",
-                }
-        reconciled.append(entry)
-    return reconciled
-
-
 def science_log_view(app: Any, sid: str) -> dict[str, Any]:
     """The Science log tab's data for session ``sid`` (off the loop)."""
 
@@ -131,17 +77,16 @@ def science_log_view(app: Any, sid: str) -> dict[str, Any]:
         (e["branch"] for e in entries if e["id"] == study), sessions[0] if sessions else sid
     )
     branch_ids = list(dict.fromkeys([root, *sessions, sid]))
-    reconciled = _reconcile_running_experiments(app, entries, branch_ids)
     return {
         "session_id": sid,
         "in_study": True,
         "study": study,
         "root_session_id": root,
         "branches": [_branch(app, branch, root) for branch in branch_ids],
-        "entries": reconciled,
-        "views": study_views(app, reconciled, root),
+        "entries": entries,
+        "views": study_views(app, entries, root),
         "stops": log.stops(study),
-        "builds_on": _builds_on(log, reconciled),
+        "builds_on": _builds_on(log, entries),
         "questions": _waiting_questions(app, branch_ids),
         "report": report_status(app, sid, study, raw_entries),
     }

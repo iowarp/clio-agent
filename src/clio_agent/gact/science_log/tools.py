@@ -396,11 +396,13 @@ def build_set_status_tool() -> Any:
         "id,status,reason",
         name="set_status",
         title="Set entry status",
-        desc="Record a status change of an entry (for a hypothesis: supported, refuted or "
-        "superseded), with the reason. The entry itself is never edited. Waiving a check "
-        "(status waived) asks the person first and records who answered; so does "
-        "withdrawing a check that already has an outcome. A no returns not_approved and "
-        "the check stays open.",
+        desc="Record a status change of an entry (for a question: answered or superseded; "
+        "for a hypothesis: supported, refuted or superseded; for a dropped experiment: "
+        "abandoned or superseded), with the reason. Experiment running, awaiting_verdict "
+        "and done states come automatically from run records and verdicts. The entry "
+        "itself is never edited. Waiving a check (status waived) asks the person first and "
+        "records who answered; so does withdrawing a check that already has an outcome. A "
+        "no returns not_approved and the check stays open.",
         args={
             "entry_id": {"type": "string"},
             "status": {"type": "string"},
