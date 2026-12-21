@@ -83,7 +83,8 @@ def asking_task(
     answer as the call's result).
     """
     handle = question.owner.parent_handle
-    key = str((definition.metadata.get("elicitation") or {}).get("input_key") or "")
+    elicitation = definition.metadata.get("elicitation")
+    key = str((elicitation.get("input_key") if isinstance(elicitation, dict) else None) or "")
     if not handle or not key or key.startswith("inline:"):
         return None
     task = history.task_snapshot(handle)

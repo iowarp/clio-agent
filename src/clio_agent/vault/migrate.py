@@ -36,6 +36,7 @@ __all__ = [
     "STORAGE_BINDINGS_FILE",
     "VAULT_MIGRATION_RECEIPT",
     "MigrationReport",
+    "argonne_credential_from_globus_tokens",
     "migrate_to_vault",
 ]
 
@@ -757,6 +758,25 @@ def _collect_legacy_entries(
                 pass
 
     return entries, legacy_files, legacy_store_keys
+
+
+def argonne_credential_from_globus_tokens(
+    by_resource_server: dict[str, Any], *, now: datetime | None = None
+) -> Credential | None:
+    """The ALCF gateway credential in a Globus ``{resource_server: token_data}`` map.
+
+    Converted as the migration converts a stored ALCF entry, so it renews the same
+    way. ``None`` when the map holds no access token for the inference gateway.
+    """
+    gateway = by_resource_server.get(_ALCF_GATEWAY_RESOURCE)
+    if not isinstance(gateway, dict) or not str(gateway.get("access_token") or "").strip():
+        return None
+    creds, _retired, _binding, _named = _convert_scope_entry(
+        "provider-oauth/argonne/default",
+        json.dumps({_ALCF_GATEWAY_RESOURCE: gateway}),
+        now=now or datetime.now(UTC),
+    )
+    return creds[0] if creds else None
 
 
 def migrate_to_vault(
