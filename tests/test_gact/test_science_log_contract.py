@@ -2114,3 +2114,66 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
         )
     study.log._studies.pop(q, None)
     assert study.entries()[exp2]["status"] == "awaiting_verdict"
+
+    # An intermediate relay_describe snapshot that saw state="running" (without a handle)
+    # must not trap an experiment in "running" once the relay_run task handle settles in TaskHistory.
+    h3 = study.entry(
+        "hypothesis",
+        {"claim": "Local contrast separates pores", "refuting_prediction": "Follows texture"},
+        {"question": q},
+    )["id"]
+    exp3 = study.entry(
+        "experiment", {"method": "Ares full local-contrast job"}, {"hypothesis": h3}
+    )["id"]
+    relay_handle = "task_relay_full_33352"
+    relay_op = "op_ares_full_33352"
+    relay_call = study.call(
+        "relay_run",
+        {"handle": relay_handle, "operation_id": relay_op, "state": "submitted"},
+    )
+    study.call("relay_describe", {"operation_id": relay_op, "state": "running", "job_id": "33352"})
+    study.app.state.agent.arc.task_history.record(
+        TaskSnapshot(
+            handle=relay_handle,
+            session_id=study.sid,
+            kind="mcp_bg",
+            label="relay_run",
+            invocation_id=relay_call,
+            command="",
+            created_at="2026-12-20T02:00:00+00:00",
+            started_at="2026-12-20T02:00:00+00:00",
+            ended_at=None,
+            exit_code=None,
+            stdout_path="",
+            stderr_path="",
+            meta_path="",
+            status="running",
+            summary="",
+        ),
+        observation_id="obs_relay_start",
+        timestamp=3.0,
+    )
+    assert study.entries()[exp3]["status"] == "running"
+
+    study.app.state.agent.arc.task_history.record(
+        TaskSnapshot(
+            handle=relay_handle,
+            session_id=study.sid,
+            kind="mcp_bg",
+            label="relay_run",
+            invocation_id=relay_call,
+            command="",
+            created_at="2026-12-20T02:00:00+00:00",
+            started_at="2026-12-20T02:00:00+00:00",
+            ended_at="2026-12-20T03:00:00+00:00",
+            exit_code=0,
+            stdout_path="",
+            stderr_path="",
+            meta_path="",
+            status="completed",
+            summary="completed",
+        ),
+        observation_id="obs_relay_done",
+        timestamp=4.0,
+    )
+    assert study.entries()[exp3]["status"] == "awaiting_verdict"
