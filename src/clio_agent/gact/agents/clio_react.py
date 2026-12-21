@@ -75,7 +75,7 @@ from clio_agent.gact.agents.clio_react_inputs import MEDIA_INPUTS as _MEDIA_INPU
 from clio_agent.gact.agents.clio_react_inputs import SYSTEM_INPUT as _SYSTEM_INPUT
 from clio_agent.gact.agents.clio_react_inputs import bind_task_inputs
 from clio_agent.gact.agents.clio_react_media import _media_part, request_messages
-from clio_agent.gact.agents.clio_react_recovery import recover_stream
+from clio_agent.gact.agents.clio_react_recovery import recover_stream, resample_truncated_reasoning
 from clio_agent.gact.agents.clio_react_stream_call import call_lm as _call_lm
 from clio_agent.gact.agents.clio_react_submit import active_react_scope_safe, record_submit_audit
 from clio_agent.gact.agents.clio_react_submit import submit_tool as _submit_tool
@@ -520,6 +520,11 @@ class _Loop:
                     raise
                 working_state.reinject_after_compaction(self.recorder)
                 response = recover_stream(self.lm, request, _call_lm, _raise_if_cancelled)
+            response = resample_truncated_reasoning(
+                response,
+                lambda: recover_stream(self.lm, request, _call_lm, _raise_if_cancelled),
+                _raise_if_cancelled,
+            )
         except (ContextWindowExceededError, ContextLengthError) as exc:
             return carry_refusal(self._stop("context_window_exceeded"), exc)
         finally:
