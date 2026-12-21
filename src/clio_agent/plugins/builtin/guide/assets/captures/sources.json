@@ -53,11 +53,11 @@
   },
   "copper-co2-50": {
     "source": "site/src/assets/captures/copper-co2-50.png",
-    "hash": "9c69219919daa38d"
+    "hash": "c2d1e2166770b6d0"
   },
   "copper-co2-qe-100": {
     "source": "site/src/assets/captures/copper-co2-qe-100.png",
-    "hash": "72a1500dae407349"
+    "hash": "54a2090c72d90a63"
   },
   "dashboards-helene-100": {
     "source": "site/src/assets/captures/dashboards-helene-100.png",
@@ -163,13 +163,17 @@
     "source": "site/src/assets/captures/hybrid-qml-50.png",
     "hash": "dcaac741aa1b11bd"
   },
+  "kicad-3d-100": {
+    "source": "site/src/assets/captures/kicad-3d-100.png",
+    "hash": "94db28f92f9271cc"
+  },
   "kicad-board-50": {
     "source": "site/src/assets/captures/kicad-board-50.png",
-    "hash": "a4109d9fa50fafeb"
+    "hash": "476be370cdfd008e"
   },
   "kicad-drc-100": {
     "source": "site/src/assets/captures/kicad-drc-100.png",
-    "hash": "51a2abc354ad5dd0"
+    "hash": "079b0057156cd6af"
   },
   "knowledge-vault-100": {
     "source": "site/src/assets/captures/knowledge-vault-100.png",
@@ -273,11 +277,11 @@
   },
   "wing-cad-100": {
     "source": "site/src/assets/captures/wing-cad-100.png",
-    "hash": "c77bc75eeb9d7520"
+    "hash": "c5f3d66a9eadfff7"
   },
   "wing-cad-50": {
     "source": "site/src/assets/captures/wing-cad-50.png",
-    "hash": "51ab5517f0dba63e"
+    "hash": "35ba20efe47f3d17"
   },
   "wing-midspan-100": {
     "source": "site/src/assets/captures/wing-midspan-100.png",
@@ -289,7 +293,7 @@
   },
   "wing-paraview-live-50": {
     "source": "site/src/assets/captures/wing-paraview-live-50.png",
-    "hash": "c4c2d4a61170edde"
+    "hash": "8e7bbcad39568040"
   },
   "wing-wake-100": {
     "source": "site/src/assets/captures/wing-wake-100.png",

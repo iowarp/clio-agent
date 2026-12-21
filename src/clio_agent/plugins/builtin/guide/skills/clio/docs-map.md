@@ -55,7 +55,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 
 - `docs/examples/index.md`: **Worked examples**. Choose a complete investigation with a starting point, a request to try and checks for the result.
 - `docs/examples/wing-airflow.md`: **From a CAD sketch to live airflow on Ares**. A recorded conversation. A NACA 0012 wing modelled in CadQuery, then an Xcompact3d simulation of the air flowing past it on Ares, streamed live in CLIO by ParaView while it ran.
-- `docs/examples/copper-co2.md`: **Why copper turns CO₂ into fuel**. A recorded Quantum ESPRESSO study on Cu(100) with CO₂ and its first intermediates, run remotely on the Ares cluster and inspected live in CLIO.
+- `docs/examples/copper-co2.md`: **Why copper turns CO₂ into fuel**. A Quantum ESPRESSO study on Cu(100) with CO₂ and its first intermediates, planned in CLIO, launched across Ares compute nodes over relay, and inspected live in Burette.
 - `docs/examples/chemistry.md`: **Computational chemistry with Alembic**. Recorded sessions with the Alembic agent. An imaginary mode played in the 3D view, a conformer edited by hand and re-optimized, a reaction energy across three methods, and Fe K-edge XANES of magnetite.
 - `docs/examples/hdf5-paraview.md`: **Explore a hurricane in HDF5 data**. Use public ERA5 reanalysis of Hurricane Helene to inspect HDF5 files, track the storm, see its clouds in ParaView and share a time-linked dashboard.
 - `docs/examples/hybrid-qml.md`: **A hybrid quantum classifier**. Train a hybrid quantum-classical classifier beside a classical baseline, then see what a noisy quantum device does to its predictions, image by image.

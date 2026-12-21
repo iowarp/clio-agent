@@ -7,6 +7,7 @@ import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components'
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
 import kicadBoard50 from '../../../assets/captures/kicad-board-50.png';
+import kicad3d100 from '../../../assets/captures/kicad-3d-100.png';
 import kicadDrc100 from '../../../assets/captures/kicad-drc-100.png';
 
 The KiCad connector lets the agent design a printed circuit board in
@@ -54,8 +55,8 @@ clean. It does not ask you to place or route anything. Preparing the release pac
 a board house is yours to approve.
 
 <Capture client:visible image={await captureImage(kicadBoard50)}
-  alt="Two-layer 45 by 32 mm I2C sensor breakout PCB rendered in the workbench beside CLIO's board summary, net list and exported files"
-  caption="A routed 45 × 32 mm two-layer I²C sensor breakout (F.Cu, B.Cu, F.SilkS, Edge.Cuts) opened in the workbench alongside CLIO's component, net and routing summary."
+  alt="Routed 50 by 35 mm USB-C ESP32-C3 temperature sensor PCB in the KiCad connector's interactive Board view alongside CLIO's conversation"
+  caption="The routed 50 × 35 mm USB-C ESP32-C3 + TMP100 sensor board inside the enclosure.dxf outline, opened in the KiCad connector's interactive Board view (20 footprints, 25 nets, 530 track segments, with PCB, 3D and BOM tabs)."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## The views
@@ -80,9 +81,14 @@ the checks side by side, linked. Select a BOM row and its footprints light up on
 board; select a violation and the board shows where it is; select a footprint and its
 BOM row is selected. A chart below follows the placement passes.
 
+<Capture client:visible image={await captureImage(kicad3d100)}
+  alt="Full-width 3D view of the populated USB-C ESP32-C3 temperature sensor board inside the KiCad connector's Board viewer"
+  caption="Switching the Board view to its 3D tab at full width shows the populated ESP32-C3-WROOM-02 module, antenna keepout, tactile boot button, AP2112K regulator, TMP100 sensor and ground pours."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
 <Capture client:visible image={await captureImage(kicadDrc100)}
-  alt="Full-width workbench view of drc_report.json from KiCad 10.0.9 showing empty unconnected_items and schematic_parity arrays"
-  caption="The JSON DRC report from kicad-cli expanded to full width: zero unconnected nets and clean schematic parity after CLIO finished routing."
+  alt="Full-width KiCad Checks view showing 0 ERC violations, 0 unconnected nets, and 10 silkscreen and library warnings grouped by rule"
+  caption="The Checks view expanded to full width: 0 ERC violations, 0 DRC errors and 0 unconnected nets, with the remaining 10 silkscreen and footprint-library warnings grouped by rule and board coordinates."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Steer it

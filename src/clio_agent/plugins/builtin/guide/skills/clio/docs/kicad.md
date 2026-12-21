@@ -50,8 +50,8 @@ the DXF, places and routes the board, and runs the design rule checks until they
 clean. It does not ask you to place or route anything. Preparing the release package for
 a board house is yours to approve.
 
-![Two-layer 45 by 32 mm I2C sensor breakout PCB rendered in the workbench beside CLIO's board summary, net list and exported files](plugin-asset://guide/captures/kicad-board-50.webp)
-*A routed 45 × 32 mm two-layer I²C sensor breakout (F.Cu, B.Cu, F.SilkS, Edge.Cuts) opened in the workbench alongside CLIO's component, net and routing summary.*
+![Routed 50 by 35 mm USB-C ESP32-C3 temperature sensor PCB in the KiCad connector's interactive Board view alongside CLIO's conversation](plugin-asset://guide/captures/kicad-board-50.webp)
+*The routed 50 × 35 mm USB-C ESP32-C3 + TMP100 sensor board inside the enclosure.dxf outline, opened in the KiCad connector's interactive Board view (20 footprints, 25 nets, 530 track segments, with PCB, 3D and BOM tabs).*
 
 ## The views
 
@@ -75,8 +75,11 @@ the checks side by side, linked. Select a BOM row and its footprints light up on
 board; select a violation and the board shows where it is; select a footprint and its
 BOM row is selected. A chart below follows the placement passes.
 
-![Full-width workbench view of drc_report.json from KiCad 10.0.9 showing empty unconnected_items and schematic_parity arrays](plugin-asset://guide/captures/kicad-drc-100.webp)
-*The JSON DRC report from kicad-cli expanded to full width: zero unconnected nets and clean schematic parity after CLIO finished routing.*
+![Full-width 3D view of the populated USB-C ESP32-C3 temperature sensor board inside the KiCad connector's Board viewer](plugin-asset://guide/captures/kicad-3d-100.webp)
+*Switching the Board view to its 3D tab at full width shows the populated ESP32-C3-WROOM-02 module, antenna keepout, tactile boot button, AP2112K regulator, TMP100 sensor and ground pours.*
+
+![Full-width KiCad Checks view showing 0 ERC violations, 0 unconnected nets, and 10 silkscreen and library warnings grouped by rule](plugin-asset://guide/captures/kicad-drc-100.webp)
+*The Checks view expanded to full width: 0 ERC violations, 0 DRC errors and 0 unconnected nets, with the remaining 10 silkscreen and footprint-library warnings grouped by rule and board coordinates.*
 
 ## Steer it
 
