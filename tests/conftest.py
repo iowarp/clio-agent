@@ -699,6 +699,9 @@ def allow_pytest_tmp_path(request, tmp_path, monkeypatch):
     from clio_agent.providers import argonne_auth  # noqa: PLC0415
 
     monkeypatch.setattr(argonne_auth, "TOKENS_PATH", str(tmp_path / "globus" / "tokens.json"))
+    # token_paths() also lists ~/.local/share/globus/..., which the default home's
+    # legacy import reads: keep it to this test's file.
+    monkeypatch.setattr(argonne_auth, "token_paths", lambda: (argonne_auth.TOKENS_PATH,))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg_data"))
     for var in ("CLIO_ARGONNE_TOKEN", "ALCF_INFERENCE_TOKEN"):

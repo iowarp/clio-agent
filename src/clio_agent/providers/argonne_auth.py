@@ -174,10 +174,66 @@ def env_token_var(*, respect_policy: bool = True) -> str:
     return ""
 
 
+def _imports_legacy_token_file(vault: Any) -> bool:
+    """Whether ``vault`` may import the Globus SDK's ``tokens.json``.
+
+    The file is shared by every CLIO home, but a sign-in made since is stored in the
+    default home only: importing it into another home would revive an older, possibly
+    expired session there. A site vault is managed for the user and never imports.
+    """
+    return vault.identity.role == "home" and vault.posture().home_scope == "default"
+
+
+def import_legacy_token_file(vault: Any | None = None) -> bool:
+    """Import an ALCF session from the Globus SDK's ``tokens.json`` into the Vault.
+
+    Sessions signed in through the Globus SDK (an older CLIO, or ALCF's own
+    ``inference_auth_token.py``) live in ``tokens.json`` (see :func:`token_paths`).
+    Without this, such a user is told to sign in again. Runs only while the default
+    home's Vault holds no ALCF credential; the file is left in place for the tools
+    that share it. Returns whether a credential was imported.
+    """
+    import json  # noqa: PLC0415
+
+    from clio_agent.vault.migrate import argonne_credential_from_globus_tokens  # noqa: PLC0415
+
+    vault = vault or get_vault()
+    if not _imports_legacy_token_file(vault) or vault.list(provider="argonne"):
+        return False
+    for path in token_paths():
+        try:
+            with open(path, encoding="utf-8") as fh:
+                loaded = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        data = loaded.get("data") if isinstance(loaded, dict) else None
+        by_rs = data.get("DEFAULT") if isinstance(data, dict) else None
+        if not isinstance(by_rs, dict):
+            continue
+        credential = argonne_credential_from_globus_tokens(by_rs)
+        if credential is None:
+            continue
+        try:
+            vault.put(credential)
+        except (VaultError, RuntimeError, OSError) as exc:
+            logger.warning(
+                "ALCF token import from %s failed (reason=legacy_token_import_failed): %s",
+                path,
+                exc,
+            )
+            return False
+        logger.info(
+            "ALCF tokens imported from the Globus token file %s (reason=legacy_token_import)",
+            path,
+        )
+        return True
+    return False
+
+
 def tokens_exist() -> bool:
     """Whether ALCF credentials exist in the active Vault (or environment)."""
     vault = get_vault()
-    if vault.list(provider="argonne"):
+    if vault.list(provider="argonne") or import_legacy_token_file(vault):
         return True
     return bool(env_token_var())
 
@@ -308,6 +364,7 @@ def get_access_token(force_refresh: bool = False, *, allow_interactive: bool = T
         GlobusAuthError: No valid credential exists or renewal failed.
     """
     vault = get_vault()
+    import_legacy_token_file(vault)
     min_life = timedelta(days=3650) if force_refresh else timedelta(minutes=5)
     try:
         cred = vault.get("argonne", min_life=min_life)
