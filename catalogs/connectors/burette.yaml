@@ -18,7 +18,7 @@
     command: uvx
     args:
       - --from
-      - git+https://github.com/JaimeCernuda/Burette@ab7da736175266eb6b82806bdd7075a3c8578e24#subdirectory=packages/clio-burette
+      - git+https://github.com/JaimeCernuda/Burette@0fec65791cbb294e7bd2136ccc29f5da645fba37#subdirectory=packages/clio-burette
       - burette-clio
   needs: []
   requires: uv (uvx) on this machine; the first start downloads Burette and its Node runtime
