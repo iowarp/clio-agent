@@ -429,25 +429,15 @@ def _collect_study_runs(
     by_handle: dict[str, _RunFact] = {}
     by_op: dict[str, _RunFact] = {}
     by_job: dict[str, _RunFact] = {}
-
-    def _op_active_ended(op_id: str, job_id: str) -> tuple[bool, bool]:
-        op_info = relay_ops.get(op_id, {})
-        op_state = op_info.get("state", "")
-        job_state = relay_jobs.get(job_id, "") if job_id else ""
-        if op_state in TERMINAL_RELAY_STATES or job_state in TERMINAL_RELAY_STATES:
-            return False, True
-        if op_state in ACTIVE_RELAY_STATES or job_state in ACTIVE_RELAY_STATES:
-            return True, False
-        return False, False
+    op_handles: dict[str, set[str]] = {}
+    resolved_calls: list[tuple[dict[str, Any], str, str, str, bool]] = []
 
     for cinfo in raw_calls:
         sid = cinfo["sid"]
         cid = cinfo["cid"]
         tool_name = cinfo["tool_name"]
         args = cinfo["args"]
-        started_at = cinfo["started_at"]
         rinfo = cinfo["result"]
-        call_ref = f"call:{sid}/{cid}"
 
         resolved = find_call(app, sid, cid) if app is not None else None
         running_handle = str((resolved or {}).get("running_handle") or "").strip()
@@ -465,10 +455,43 @@ def _collect_study_runs(
             or (relay_ops.get(op_id, {}).get("job_id") if op_id else "")
             or ""
         ).strip()
-
+        if op_id and handle:
+            op_handles.setdefault(op_id, set()).add(handle)
         is_exec = _is_execution_call(tool_name, args)
-        if not is_exec and not handle and not (op_id and op_id in relay_ops):
-            continue
+        resolved_calls.append((cinfo, handle, op_id, job_id, is_exec))
+
+    exec_ops = {
+        op_id for _, handle, op_id, _, is_exec in resolved_calls if op_id and (is_exec or handle)
+    }
+
+    def _op_active_ended(op_id: str, job_id: str) -> tuple[bool, bool]:
+        saw_active_handle = False
+        for h in op_handles.get(op_id, ()):
+            h_active, h_ended, _ = _snapshot_state(history, h)
+            if h_ended and not h_active:
+                return False, True
+            if h_active:
+                saw_active_handle = True
+        op_info = relay_ops.get(op_id, {})
+        op_state = op_info.get("state", "")
+        job_state = relay_jobs.get(job_id, "") if job_id else ""
+        if op_state in TERMINAL_RELAY_STATES or job_state in TERMINAL_RELAY_STATES:
+            return False, True
+        if saw_active_handle or op_state in ACTIVE_RELAY_STATES or job_state in ACTIVE_RELAY_STATES:
+            return True, False
+        return False, False
+
+    for cinfo, handle, op_id, job_id, is_exec in resolved_calls:
+        sid = cinfo["sid"]
+        cid = cinfo["cid"]
+        tool_name = cinfo["tool_name"]
+        started_at = cinfo["started_at"]
+        rinfo = cinfo["result"]
+        call_ref = f"call:{sid}/{cid}"
+
+        if not is_exec and not handle:
+            if not (op_id and op_id in relay_ops) or op_id in exec_ops:
+                continue
 
         # Delegated subagent whose child session owns its own experiments does not count
         # as a direct execution run of the parent session's experiment.
