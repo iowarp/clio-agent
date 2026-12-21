@@ -741,10 +741,17 @@ def apply_experiment_statuses(
         for hid in _link_targets(exp, "hypothesis"):
             exps_by_hyp.setdefault(hid, []).append(exp)
     later_exp_on_hyp: set[str] = set()
+    superseded_at_by_exp: dict[str, str] = {}
     for group in exps_by_hyp.values():
         if len(group) > 1:
-            for earlier in group[:-1]:
-                later_exp_on_hyp.add(str(earlier["id"]))
+            for idx, earlier in enumerate(group[:-1]):
+                earlier_id = str(earlier["id"])
+                later_exp_on_hyp.add(earlier_id)
+                later_created = str(group[idx + 1].get("created_at") or "")
+                if later_created:
+                    prev = superseded_at_by_exp.get(earlier_id, "")
+                    if not prev or later_created < prev:
+                        superseded_at_by_exp[earlier_id] = later_created
 
     branches = [
         str(entry.get("branch") or entry.get("session") or "")
@@ -808,6 +815,8 @@ def apply_experiment_statuses(
                     stamps.append(
                         str(entry_other.get("updated_at") or entry_other.get("created_at") or "")
                     )
+        if linked_obs and exp_id_local in superseded_at_by_exp:
+            stamps.append(superseded_at_by_exp[exp_id_local])
         stamps = [s for s in stamps if s]
         return max(stamps) if stamps else ""
 
@@ -844,7 +853,7 @@ def apply_experiment_statuses(
             eligible = []
             for exp in candidates:
                 eid_cand = str(exp.get("id") or "")
-                if str(exp.get("created_at") or "") > fact.started_at:
+                if not fact.active and str(exp.get("created_at") or "") > fact.started_at:
                     continue
                 if eid_cand in verdict_done_ids:
                     v_at = verdict_at_by_exp.get(eid_cand, "")
