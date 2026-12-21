@@ -387,3 +387,51 @@ def _describe(
         )
     note(app, server, wire)
     return ports
+
+
+def refresh_for_call(
+    app: Any,
+    executor: Any,
+    tool_name: str,
+    arguments: dict[str, Any],
+    *,
+    to_wire: Callable[[Any], Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Refresh any relay-served loopback address in ``arguments`` before a live tool call.
+
+    Relay releases idle local forwards (for example after 15 minutes) and may bind a new
+    port on reconnect while the remote service (such as ``pvserver``) is still running.
+    When an agent calls a view tool like ``paraview_open_view`` with a previously noted
+    loopback address, asking the owning relay server for ``describe(job=<operation>)``
+    re-establishes the forward and substitutes the current port so the first call succeeds
+    instead of failing on a stale port.
+    """
+
+    entries = provenance(app, arguments)
+    if not entries:
+        return arguments
+    target_ns = tool_name.partition("_")[0]
+    external = [
+        entry
+        for entry in entries
+        if str(entry.get("server") or "") and str(entry.get("server")) != target_ns
+    ]
+    if not external:
+        return arguments
+    try:
+        return resolve(
+            app,
+            executor,
+            external,
+            arguments,
+            to_wire=to_wire,
+            audit={"tool": tool_name, "source": "live_call"},
+        )
+    except ServedAddressUnavailable as exc:
+        stream_audit(
+            "mcp_app_served_address_refresh_skipped",
+            tool=tool_name,
+            detail=exc.detail,
+        )
+        logger.debug("live call served-address refresh skipped tool=%s: %s", tool_name, exc.detail)
+        return arguments

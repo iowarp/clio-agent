@@ -38,13 +38,6 @@ TURN_REASONING_PLAN_KEY = "turn_reasoning_plan"
 #: ``AgentDef.metadata`` key carrying the message's plan effort to a turn that
 #: starts outside plan mode, for :class:`PlanEffortSwitch` if it enters mid-turn.
 TURN_PLAN_EFFORT_KEY = "turn_plan_reasoning_effort"
-#: Highest level chosen automatically by ``plan_highest``. Levels above ``high``
-#: (``xhigh``/``max``/``ultra``) allow unbounded thinking that stalls multi-step
-#: plan turns for tens of minutes per step (verified live on ``claude-opus-5-5``
-#: at ``--effort=max``: >150 s with zero text on a two-sentence plan prompt vs
-#: 28 s total at ``high``). Explicit ``behavior.plan_reasoning_effort`` or
-#: ``lm.plan_thinking_level`` overrides remain uncapped.
-AUTO_PLAN_MAX_LEVEL = "high"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -112,21 +105,12 @@ def offered_levels(
 def highest_offered_level(
     provider_id: str, provider_kind: str, api_base: str, model_id: str
 ) -> PlanLevel:
-    """The strongest bounded level this model offers, off its effective ``ThinkingSpec``.
-
-    Capped at :data:`AUTO_PLAN_MAX_LEVEL` so automatic plan mode never silently
-    escalates into unbounded ``xhigh``/``max``/``ultra`` thinking loops.
-    """
-
-    from clio_agent.providers.thinking_levels import LEVEL_ORDER  # noqa: PLC0415
+    """The strongest level this model offers, off its effective ``ThinkingSpec``."""
 
     levels, reason = offered_levels(provider_id, provider_kind, api_base, model_id)
     if not levels:
         return PlanLevel(reason=reason)
-    cap_idx = LEVEL_ORDER.index(AUTO_PLAN_MAX_LEVEL)
-    bounded = [lvl for lvl in levels if LEVEL_ORDER.index(lvl) <= cap_idx]
-    chosen = bounded[-1] if bounded else levels[0]
-    return PlanLevel(chosen, "plan_highest")
+    return PlanLevel(levels[-1], "plan_highest")
 
 
 def plan_level(
@@ -254,7 +238,6 @@ class PlanEffortSwitch:
 
 
 __all__ = [
-    "AUTO_PLAN_MAX_LEVEL",
     "TURN_PLAN_EFFORT_KEY",
     "TURN_REASONING_PLAN_KEY",
     "PlanEffortSwitch",

@@ -689,6 +689,7 @@ def _make_mcp_app_observer(app: FastAPI):
             ),
         )
 
+    observe._clio_app = app  # type: ignore[attr-defined]
     return observe
 
 
