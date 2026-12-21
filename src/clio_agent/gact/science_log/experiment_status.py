@@ -168,6 +168,8 @@ def _is_execution_call(tool_name: str, args: Any) -> bool:
         return True
     if base in _RUN_SHELL_TOOLS:
         return not _is_readonly_shell(args)
+    if base == "relay_run" or (base.endswith("_run") and "relay" in tool_name.lower()):
+        return True
     if base == "run" and ("relay" in tool_name.lower() or isinstance(args, Mapping)):
         return True
     return False
@@ -191,6 +193,17 @@ def _extract_part_payload(part: Any) -> dict[str, Any] | None:
     structured = _part_get(part, "structured_content")
     if isinstance(structured, Mapping):
         return dict(structured)
+    meta = _part_get(part, "metadata")
+    if isinstance(meta, Mapping):
+        meta_res = meta.get("result")
+        if isinstance(meta_res, Mapping):
+            nested_sc = meta_res.get("structuredContent") or meta_res.get("structured_content")
+            if isinstance(nested_sc, Mapping):
+                return dict(nested_sc)
+            return dict(meta_res)
+        parsed_meta = _parse_json_dict(meta_res)
+        if parsed_meta is not None:
+            return parsed_meta
     for key in ("result", "output", "content"):
         val = _part_get(part, key)
         parsed = _parse_json_dict(val)
@@ -211,6 +224,19 @@ def _part_call_id(part: Any) -> str:
     )
 
 
+def _stored_session_messages(messages_store: Any, session_id: str) -> Iterable[Any]:
+    if messages_store is None:
+        return ()
+    if hasattr(messages_store, "get"):
+        try:
+            return messages_store.get(session_id, []) or ()
+        except TypeError:
+            return messages_store.get(session_id) or ()
+    if hasattr(messages_store, "list"):
+        return messages_store.list(session_id) or ()
+    return ()
+
+
 def _session_parts(app: Any, session_id: str) -> list[tuple[str, Any]]:
     """Yield ``(fallback_timestamp, part)`` across stored and live active-turn messages."""
     out: list[tuple[str, Any]] = []
@@ -218,17 +244,36 @@ def _session_parts(app: Any, session_id: str) -> list[tuple[str, Any]]:
     seen_results: set[str] = set()
 
     messages_store = getattr(app.state, "messages", None)
-    if messages_store is not None and hasattr(messages_store, "list"):
-        for msg in messages_store.list(session_id) or ():
-            ts = str(_part_get(msg, "created_at") or "")
-            for part in _part_get(msg, "parts") or ():
-                ptype = str(_part_get(part, "type") or "")
-                cid = _part_call_id(part)
-                if ptype == "tool_call" and cid:
-                    seen_calls.add(cid)
-                elif ptype == "tool_result" and cid:
-                    seen_results.add(cid)
-                out.append((ts, part))
+    for msg in _stored_session_messages(messages_store, session_id):
+        ts = str(_part_get(msg, "created_at") or "")
+        for part in _part_get(msg, "parts") or ():
+            ptype = str(_part_get(part, "type") or "")
+            cid = _part_call_id(part)
+            if ptype == "tool_call" and cid:
+                seen_calls.add(cid)
+            elif ptype == "tool_result" and cid:
+                seen_results.add(cid)
+            out.append((ts, part))
+
+    try:
+        from clio_agent.gact.tool_observer import _session_turn_transcript  # noqa: PLC0415
+
+        turn_transcript = _session_turn_transcript(app, session_id)
+    except (ImportError, AttributeError, RuntimeError):
+        turn_transcript = None
+    if turn_transcript is not None and hasattr(turn_transcript, "snapshot"):
+        for part in turn_transcript.snapshot() or ():
+            ptype = str(_part_get(part, "type") or "")
+            cid = _part_call_id(part)
+            if ptype == "tool_call" and cid and cid in seen_calls:
+                continue
+            if ptype == "tool_result" and cid and cid in seen_results:
+                continue
+            if ptype == "tool_call" and cid:
+                seen_calls.add(cid)
+            elif ptype == "tool_result" and cid:
+                seen_results.add(cid)
+            out.append(("", part))
 
     runner = getattr(app.state, "turn_runner", None)
     active = (
@@ -344,7 +389,12 @@ def _collect_study_runs(
                         kind = str(payload.get("kind") or "").strip().lower()
                         call_info = calls_by_id.get(cid, {})
                         tool_base = _base_tool_name(str(call_info.get("tool_name") or ""))
-                        if op_id and (kind == "run" or tool_base == "run" or op_id in relay_ops):
+                        if op_id and (
+                            kind == "run"
+                            or tool_base in {"run", "relay_run"}
+                            or tool_base.endswith("_run")
+                            or op_id in relay_ops
+                        ):
                             entry_op = relay_ops.setdefault(
                                 op_id,
                                 {
@@ -463,20 +513,34 @@ def _collect_study_runs(
         if job_id:
             by_job[job_id] = fact
 
-    if history is not None and hasattr(history, "session_handles"):
+    if history is not None and (
+        hasattr(history, "tree_handles") or hasattr(history, "session_handles")
+    ):
         for sid in branch_list:
-            for handle in history.session_handles(sid) or ():
+            handles_iter = (
+                history.tree_handles(sid)
+                if hasattr(history, "tree_handles")
+                else history.session_handles(sid)
+            )
+            for handle in handles_iter or ():
                 if handle in by_handle:
                     continue
                 snap = history.task_snapshot(handle)
                 if snap is None:
                     continue
                 kind = str(getattr(snap, "kind", "") or "").strip().lower()
+                if kind in {"session", "question", "approval", "elicitation"}:
+                    continue
                 if kind == "subagent":
                     child_sid = str(getattr(snap, "child_session_id", "") or "")
+                    if not child_sid:
+                        owner = getattr(snap, "owner", None)
+                        child_sid = str(getattr(owner, "session_id", "") or "")
+                        if child_sid == sid:
+                            child_sid = ""
                     if child_sid and child_sid in experiment_branches:
                         continue
-                elif kind not in {"code", "shell"}:
+                elif kind not in {"code", "shell", "mcp"}:
                     tool_name = str(getattr(snap, "tool_name", "") or "")
                     if not _is_execution_call(tool_name, {}):
                         continue
@@ -630,11 +694,49 @@ def apply_experiment_statuses(
             assigned_keys.add(fact.key)
 
     # 2. Unclaimed execution runs on a branch belong to the latest active/open experiment
-    #    on that branch created at or before the run started.
+    #    on that branch created at or before the run started. Once an experiment's verdict
+    #    is recorded, later runs on the same branch do not reopen it.
+    def _verdict_timestamp(exp: Mapping[str, Any], linked_obs: Sequence[Mapping[str, Any]]) -> str:
+        exp_id_local = str(exp["id"])
+        stamps: list[str] = []
+        hyp_ids = [hid for hid in _link_targets(exp, "hypothesis") if hid in by_id]
+        if hyp_ids and all(
+            str(by_id[hid].get("status") or "") in VERDICT_HYPOTHESIS_STATUSES for hid in hyp_ids
+        ):
+            stamps.extend(
+                str(by_id[hid].get("updated_at") or by_id[hid].get("created_at") or "")
+                for hid in hyp_ids
+            )
+        for entry_other in entries:
+            if str(entry_other.get("status") or "") in SET_ASIDE:
+                continue
+            if entry_other.get("type") == "reframe":
+                t_ids = set(_link_targets(entry_other, "triggered_by"))
+                if exp_id_local in t_ids or any(str(obs["id"]) in t_ids for obs in linked_obs):
+                    stamps.append(
+                        str(entry_other.get("updated_at") or entry_other.get("created_at") or "")
+                    )
+        stamps = [s for s in stamps if s]
+        return max(stamps) if stamps else ""
+
     exps_by_branch: dict[str, list[dict[str, Any]]] = {}
+    verdict_done_ids: set[str] = set()
+    verdict_at_by_exp: dict[str, str] = {}
     for exp in experiments:
         if str(exp.get("status") or "") in EXPLICIT_EXPERIMENT_STATUSES:
             continue
+        exp_id_str = str(exp["id"])
+        linked_obs_exp = obs_by_exp.get(exp_id_str) or []
+        if _verdict_recorded(
+            exp,
+            by_id,
+            linked_obs_exp,
+            cited_in_reframe,
+            obs_with_evidence,
+            later_exp_on_hyp,
+        ):
+            verdict_done_ids.add(exp_id_str)
+            verdict_at_by_exp[exp_id_str] = _verdict_timestamp(exp, linked_obs_exp)
         branch = str(exp.get("branch") or "")
         if branch:
             exps_by_branch.setdefault(branch, []).append(exp)
@@ -647,13 +749,22 @@ def apply_experiment_statuses(
             continue
         chosen: dict[str, Any] | None = None
         if fact.started_at:
-            eligible = [
-                exp for exp in candidates if str(exp.get("created_at") or "") <= fact.started_at
-            ]
+            eligible = []
+            for exp in candidates:
+                eid_cand = str(exp.get("id") or "")
+                if str(exp.get("created_at") or "") > fact.started_at:
+                    continue
+                if eid_cand in verdict_done_ids:
+                    v_at = verdict_at_by_exp.get(eid_cand, "")
+                    if fact.active or (v_at and fact.started_at > v_at):
+                        continue
+                eligible.append(exp)
             if eligible:
                 chosen = eligible[-1]
         elif len(candidates) == 1:
-            chosen = candidates[0]
+            eid_only = str(candidates[0].get("id") or "")
+            if not (eid_only in verdict_done_ids and fact.active):
+                chosen = candidates[0]
         if chosen is not None:
             exp_runs[str(chosen["id"])].append(fact)
             assigned_keys.add(fact.key)
