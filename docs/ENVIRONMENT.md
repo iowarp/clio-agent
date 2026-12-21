@@ -511,7 +511,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_REMOTE_PYTHON` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
 | `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py` |
 | `CLIO_SANDBOX_MODE` | unmigrated | `src/clio_agent/gact/routes/boot_doctor_cache.py`, `src/clio_agent/gact/sandbox_setup.py` |
-| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/vault/store/__init__.py` |
+| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/vault/store/__init__.py`, `src/clio_agent/vault/vault.py` |
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |
 | `CLIO_SEMANTIC_TRACE_BACKEND` | unmigrated | `src/clio_agent/provenance_config.py` |
 | `CLIO_SHUTDOWN_BUDGET_S` | unmigrated | `src/clio_agent/gact/shutdown_budget.py` |
@@ -527,7 +527,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_TELEMETRY_AUTH_TOKEN` | unmigrated | `src/clio_agent/telemetry/config.py` |
 | `CLIO_UDP_EGRESS` | unmigrated | `src/clio_agent/runtime/net_udp_client.py` |
 | `CLIO_USER_DIR` | bootstrap | `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/store/scoping.py` |
-| `CLIO_VAULT_DIR` | bootstrap | `src/clio_agent/auth/adapters/api_key_model.py`, `src/clio_agent/auth/adapters/claude_code.py`, `src/clio_agent/auth/adapters/copilot.py`, `src/clio_agent/gact/app.py`, `src/clio_agent/lm/admitted_dspy.py`, `src/clio_agent/paths.py`, `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/claude_code_engine.py`, `src/clio_agent/providers/claude_code_options.py`, `src/clio_agent/providers/copilot/auth.py`, `src/clio_agent/providers/credentials.py`, `src/clio_agent/providers/model_discovery/claude_code.py`, `src/clio_agent/remote_deploy/jarvis_repo/clio_remote/clio_remote/clio_agent/supervisor.py`, `src/clio_agent/runtime/github_cli_account.py`, `src/clio_agent/runtime/read_rules.py`, `src/clio_agent/vault/__main__.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/vault.py` |
+| `CLIO_VAULT_DIR` | bootstrap | `src/clio_agent/auth/adapters/api_key_model.py`, `src/clio_agent/auth/adapters/claude_code.py`, `src/clio_agent/auth/adapters/copilot.py`, `src/clio_agent/gact/app.py`, `src/clio_agent/gact/routes/auth_delegations.py`, `src/clio_agent/lm/admitted_dspy.py`, `src/clio_agent/paths.py`, `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/claude_code_engine.py`, `src/clio_agent/providers/claude_code_options.py`, `src/clio_agent/providers/copilot/auth.py`, `src/clio_agent/providers/credentials.py`, `src/clio_agent/providers/model_discovery/claude_code.py`, `src/clio_agent/remote_deploy/jarvis_repo/clio_remote/clio_remote/clio_agent/supervisor.py`, `src/clio_agent/runtime/github_cli_account.py`, `src/clio_agent/runtime/read_rules.py`, `src/clio_agent/vault/__main__.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/vault.py` |
 | `CLIO_VAULT_PASSPHRASE` | secret | `src/clio_agent/vault/store/encrypted_file.py` |
 | `CLIO_VAULT_PASSPHRASE_FD` | secret | `src/clio_agent/vault/store/encrypted_file.py` |
 | `CLIO_VAULT_STORE` | bootstrap | `src/clio_agent/vault/store/__init__.py` |
