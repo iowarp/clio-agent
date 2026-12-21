@@ -210,7 +210,8 @@ class CheckFields(_Fields):
     #: In words, with every number it depends on. Copied from the plan when
     #: ``plan_item`` is given, and then not written by the agent.
     statement: str = ""
-    #: An objective is a target the work must reach; evidence informs either way.
+    #: ``objective`` is a target on the phenomenon or candidate set by the person;
+    #: ``evidence`` tests whether the measurement, method or model can be trusted.
     role: Literal["objective", "evidence"]
     #: The engine or script that decides it, and which field of its result is the verdict.
     method: str = Field(min_length=1)
