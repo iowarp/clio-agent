@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/branch-and-rewind/
 
 Keep the original conversation while exploring another direction, or rewind with care.
 
-> **Preview:** The conversation-family and rewind controls pictured here (in development builds). Availability depends on your build.
-
 **Branch** when you want to compare approaches and keep both conversations.
 **Rewind** when you want to remove later messages from the current conversation
 and continue from an earlier point.

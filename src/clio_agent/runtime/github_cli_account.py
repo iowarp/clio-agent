@@ -26,7 +26,7 @@ import tempfile
 from pathlib import Path
 
 from clio_agent import paths
-from clio_agent.secrets.windows_acl import restrict_to_current_user
+from clio_agent.vault.store.windows_acl import restrict_to_current_user
 
 HOST = "github.com"
 #: gh's configuration schema version: "1" means gh's multi-account migration has run.
@@ -39,60 +39,67 @@ _USER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 _CLEANUP_REGISTERED: set[Path] = set()
 
 
-def _cleanup_remote_gh_root(root: Path) -> None:
+def _cleanup_site_gh_root(root: Path) -> None:
     try:
         shutil.rmtree(root, ignore_errors=True)
     except OSError:
         pass
 
 
-def _remote_gh_dir() -> Path | None:
-    """When a remote grant covers GitHub, keep ``hosts.yml`` strictly on ``tmpfs``.
+def _linux_mount_fstype(target: Path) -> str:
+    if not sys.platform.startswith("linux"):
+        return ""
+    try:
+        resolved = os.path.realpath(str(target))
+        best_len = -1
+        best_fs = ""
+        with open("/proc/mounts", encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                mountpoint = parts[1].replace("\\040", " ")
+                if resolved == mountpoint or resolved.startswith(mountpoint.rstrip("/") + "/"):
+                    if len(mountpoint) > best_len:
+                        best_len = len(mountpoint)
+                        best_fs = parts[2]
+        return best_fs
+    except OSError:
+        return ""
 
-    On Linux, CLIO's Codex sandbox masks ``$XDG_RUNTIME_DIR`` (``/run/user/{uid}``)
-    with ``mode=000`` (protecting host control sockets and the relay issuer socket)
-    and mounts a private ``/dev`` over ``/dev/shm``. ``/run/lock`` is a standard
-    Linux ``tmpfs`` mount visible read-only inside the sandbox, so placing an
-    owner-only ``0700``/``0600`` ``gh`` folder there keeps the leased access token
-    strictly in RAM (zero disk writes) while remaining readable to fenced ``gh``.
-    """
-    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
-        _linux_mount_fstype,
-        get_active_remote_grant_session,
-    )
 
-    remote = get_active_remote_grant_session()
-    if remote is not None and remote.covers_provider("github"):
-        if sys.platform.startswith("linux"):
-            uid = getattr(os, "getuid", lambda: 0)()
-            for candidate in (Path("/run/lock"), Path("/dev/shm")):
-                if (
-                    candidate.is_dir()
-                    and not candidate.is_symlink()
-                    and os.access(candidate, os.W_OK | os.X_OK)
-                    and _linux_mount_fstype(candidate) in {"tmpfs", "ramfs"}
-                ):
-                    proc_root = candidate / f"clio-gh-{uid}-{os.getpid()}"
-                    if proc_root not in _CLEANUP_REGISTERED:
-                        _CLEANUP_REGISTERED.add(proc_root)
-                        atexit.register(_cleanup_remote_gh_root, proc_root)
-                    return proc_root / remote.grant_id / "gh"
-        return remote.materializer.root / remote.grant_id / "gh"
-    return None
+def _site_gh_dir() -> Path | None:
+    """When running against a site vault (``CLIO_VAULT_DIR``), keep ``hosts.yml`` on ``tmpfs`` when possible."""
+    if not os.environ.get("CLIO_VAULT_DIR", "").strip():
+        return None
+    if sys.platform.startswith("linux"):
+        uid = getattr(os, "getuid", lambda: 0)()
+        for candidate in (Path("/run/lock"), Path("/dev/shm")):
+            if (
+                candidate.is_dir()
+                and not candidate.is_symlink()
+                and os.access(candidate, os.W_OK | os.X_OK)
+                and _linux_mount_fstype(candidate) in {"tmpfs", "ramfs"}
+            ):
+                proc_root = candidate / f"clio-gh-{uid}-{os.getpid()}"
+                if proc_root not in _CLEANUP_REGISTERED:
+                    _CLEANUP_REGISTERED.add(proc_root)
+                    atexit.register(_cleanup_site_gh_root, proc_root)
+                return proc_root / "gh"
+    return paths.user_cache_dir() / "github-cli" / "site-account"
 
 
 def account_config_dir() -> Path:
     """CLIO's gh configuration folder for the linked account (it may not exist).
 
     It sits in CLIO's cache, which fenced commands may read, and outside the stored-secrets
-    folders the read rules block, so a fenced ``gh`` can read it. Under a remote
-    credential grant it lives strictly on the grant's ``tmpfs`` directory so no secret
-    file ever touches ``CLIO_AGENT_HOME`` and revocation wipes it immediately.
+    folders the read rules block, so a fenced ``gh`` can read it. Under a site vault it
+    prefers ``tmpfs`` on Linux so leased access tokens stay in RAM and exit cleanup wipes them.
     """
 
-    remote_dir = _remote_gh_dir()
-    if remote_dir is not None:
-        return remote_dir
+    site_dir = _site_gh_dir()
+    if site_dir is not None:
+        return site_dir
     return paths.user_cache_dir() / "github-cli" / "account"
 
 
@@ -135,9 +142,8 @@ def write_account(token: str, user: str = "") -> bool:
     """Write the linked account for gh; ``True`` when a file changed."""
 
     root = account_config_dir()
-    # Ensure intermediate remote tmpfs directories are owner-only (0700).
     for ancestor in reversed(root.parents):
-        if ancestor.name.startswith("clio-gh-") or ancestor.name.startswith("grt_"):
+        if ancestor.name.startswith("clio-gh-"):
             ancestor.mkdir(parents=True, exist_ok=True, mode=0o700)
             try:
                 os.chmod(ancestor, 0o700)
@@ -165,6 +171,35 @@ def write_account(token: str, user: str = "") -> bool:
     return changed
 
 
+def sync_from_vault() -> bool:
+    """Read the GitHub/Copilot access token from the active Vault and write ``hosts.yml``.
+
+    Removes the handout file if no valid token is available in the Vault.
+    Returns ``True`` when the handout changed.
+    """
+    from clio_schemas.vault import Bearer, VaultError  # noqa: PLC0415
+
+    from clio_agent.vault import get_vault  # noqa: PLC0415
+
+    vault = get_vault()
+    cred = None
+    for provider in ("github", "copilot"):
+        try:
+            cred = vault.get(provider)
+            break
+        except VaultError:
+            continue
+    if cred is None or not isinstance(cred.secret, Bearer) or not cred.secret.token.strip():
+        return remove_account()
+    token = cred.secret.token.strip()
+    user = str(cred.metadata.get("login") or cred.metadata.get("user") or "").strip()
+    if user and not valid_login(user):
+        user = ""
+    if not _TOKEN.fullmatch(token):
+        return remove_account()
+    return write_account(token, user)
+
+
 def remove_account() -> bool:
     """Remove the linked account's gh files; ``True`` when one existed."""
 
@@ -176,7 +211,7 @@ def remove_account() -> bool:
             removed = True
         except FileNotFoundError:
             continue
-    if _remote_gh_dir() is not None:
+    if _site_gh_dir() is not None:
         for d in (root, root.parent):
             try:
                 d.rmdir()
@@ -188,15 +223,22 @@ def remove_account() -> bool:
 def linked_config_dir() -> Path | None:
     """The folder to name as ``GH_CONFIG_DIR``, or ``None`` when GitHub is not linked."""
 
-    from clio_agent.grants.remote_broker import get_active_remote_grant_session  # noqa: PLC0415
-
-    remote = get_active_remote_grant_session()
-    if remote is not None and remote.covers_provider("github") and remote.revoked:
-        # Keep GH_CONFIG_DIR isolated to an empty owner-only tmpfs folder so a
-        # revoked remote grant can never fall back to an ambient host ~/.config/gh.
-        revoked_dir = account_config_dir().parent / "revoked"
+    if os.environ.get("CLIO_VAULT_DIR", "").strip():
+        try:
+            sync_from_vault()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            root = account_config_dir()
+        except (paths.HomeDirectoryUnavailable, ValueError):
+            return None
+        if (root / HOSTS_FILE).is_file():
+            return root
+        # On a site vault without an active GitHub token, keep GH_CONFIG_DIR isolated
+        # to an empty owner-only folder so ambient ~/.config/gh is never used.
+        revoked_dir = root.parent / "revoked"
         for ancestor in reversed(revoked_dir.parents):
-            if ancestor.name.startswith("clio-gh-") or ancestor.name.startswith("grt_"):
+            if ancestor.name.startswith("clio-gh-"):
                 ancestor.mkdir(parents=True, exist_ok=True, mode=0o700)
                 try:
                     os.chmod(ancestor, 0o700)
@@ -222,6 +264,7 @@ __all__ = [
     "hosts_document",
     "linked_config_dir",
     "remove_account",
+    "sync_from_vault",
     "valid_login",
     "write_account",
 ]

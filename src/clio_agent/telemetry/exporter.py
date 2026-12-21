@@ -158,12 +158,17 @@ class TelemetryService:
     def record_secret_store_health(self) -> str:
         """Record the active ``secret_store`` subsystem posture for Fleet Health."""
         try:
-            from clio_agent.secrets import (  # noqa: PLC0415
-                get_secret_store,
-                runtime_health_posture,
-            )
+            from clio_agent.vault import get_vault  # noqa: PLC0415
 
-            posture = runtime_health_posture(get_secret_store().posture())
+            p = get_vault().posture()
+            if p.active_backend == "policy_blocked":
+                posture = "error"
+            elif p.active_backend == "os_keyring" or (
+                p.active_backend == "encrypted_file" and not p.locked
+            ):
+                posture = "healthy"
+            else:
+                posture = "degraded"
         except Exception:  # noqa: BLE001
             posture = "error"
         self.record_runtime_health("secret_store", posture)

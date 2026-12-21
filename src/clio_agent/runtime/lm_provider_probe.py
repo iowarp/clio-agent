@@ -95,24 +95,17 @@ def _probe_codex_direct(
     source: str,
     auth_mode: str,
 ) -> IntegrationStatus:
-    """Probe the direct Codex provider: a usable sign-in is its only local dependency.
-
-    There is no CLI binary or SDK package to check -- the provider talks
-    HTTP/WebSocket directly. The readiness signal is
-    :func:`~clio_agent.providers.codex.credentials.direct_signed_in`: CLIO's own
-    sign-in, else the Codex CLI login at ``$CODEX_HOME/auth.json`` (default
-    ``~/.codex``).
-    """
-    from clio_agent.providers.codex.credentials import direct_signed_in  # noqa: PLC0415
+    """Probe the direct Codex provider: a usable sign-in in the Vault is its only local dependency."""
     from clio_agent.providers.handshake import cache  # noqa: PLC0415
     from clio_agent.providers.handshake.model import AuthState, ConnectivityState  # noqa: PLC0415
+    from clio_agent.vault import get_vault  # noqa: PLC0415
 
     details: dict[str, Any] = {
         "provider": "codex",
         "model": config.model,
         "transport": config.codex_transport,
     }
-    if not direct_signed_in():
+    if not bool(get_vault().list(provider="codex")):
         return IntegrationStatus(
             name="lm_provider",
             state=IntegrationState.UNAVAILABLE,

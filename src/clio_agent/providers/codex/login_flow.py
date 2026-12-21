@@ -1,14 +1,9 @@
-"""The Codex credential record and the login-flow orchestrator.
+"""Stateful Codex sign-in orchestrator backed by ``clio_agent.vault``.
 
-Split out of :mod:`clio_agent.providers.codex.oauth` (which owns the
-stateless protocol mechanics: PKCE, the loopback listener, paste parsing,
-device login, code exchange/refresh, JWT decode) to keep that module under
-the #775 file-size ratchet. :class:`CodexLoginFlow` is the stateful
-orchestrator a route handler drives across the generic
-start/complete/status/logout auth API (see
-:mod:`clio_agent.gact.routes.provider_auth`); the module-level registry at
-the bottom mirrors ``argonne_auth``'s server-held, TTL'd, opaque-flow-id-keyed
-pending-authentication dict.
+Delegates the ChatGPT plan usage OAuth flow (PKCE, ``dynamic_agent_client`` on
+first sign-in, saved ``issued_client_id`` + ``id_token_hint`` on re-sign-in,
+loopback on ``127.0.0.1`` and pasted-redirect fallback) to
+:class:`~clio_agent.vault.signin.loopback_pkce.ChatGPTPlanSignInFlow`.
 """
 
 from __future__ import annotations
@@ -19,26 +14,18 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from urllib.parse import urlencode
+
+from clio_schemas.vault import Credential, VaultError
 
 from clio_agent.providers.codex import constants as c
-from clio_agent.providers.codex.oauth import (
-    DeviceLogin,
-    LoopbackBindError,
-    LoopbackListener,
-    OAuthError,
-    build_authorize_url,
-    decode_account_id,
-    exchange_code,
-    generate_pkce,
-    parse_paste,
-    poll_device_login,
-    start_device_login,
-)
+from clio_agent.providers.codex.oauth import OAuthError, parse_paste_redirect
+from clio_agent.vault import get_vault
+from clio_agent.vault.signin.loopback_pkce import ChatGPTPlanSignInFlow
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "CodexCredential",
     "CodexLoginFlow",
     "FlowState",
     "LoginMethods",
@@ -54,47 +41,12 @@ _BROWSER_WAIT_TIMEOUT_S = 15 * 60.0
 FlowState = Literal["pending", "complete", "failed"]
 
 
-@dataclass(frozen=True)
-class CodexCredential:
-    """One stored Codex OAuth credential (A.3's ``credential`` shape)."""
-
-    access_token: str
-    refresh_token: str
-    expires_at_ms: int
-    account_id: str
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "type": "oauth",
-            "provider": c.PROVIDER_ID,
-            "access": self.access_token,
-            "refresh": self.refresh_token,
-            "expires_at_ms": self.expires_at_ms,
-            "account_id": self.account_id,
-        }
-
-    @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> "CodexCredential":
-        return cls(
-            access_token=str(raw.get("access") or ""),
-            refresh_token=str(raw.get("refresh") or ""),
-            expires_at_ms=int(raw.get("expires_at_ms") or 0),
-            account_id=str(raw.get("account_id") or ""),
-        )
-
-
 @dataclass
 class LoginMethods:
-    """What :meth:`CodexLoginFlow.start_browser`/``start_device`` hand the client.
-
-    Matches the generic auth API's ``start`` response shape: ``{flow_id,
-    browser?: {authorization_url, loopback}, device?: {user_code,
-    verification_url, interval}}``.
-    """
+    """What :meth:`CodexLoginFlow.start_browser` returns to the caller."""
 
     flow_id: str
     browser: dict[str, Any] | None = None
-    device: dict[str, Any] | None = None
     instructions: str = ""
 
 
@@ -104,34 +56,26 @@ class _FlowResult:
     reason: str = ""
     lock: threading.Lock = field(default_factory=threading.Lock)
     claimed: bool = False
-    #: Set exactly when ``status`` leaves ``"pending"`` -- the flow's own
-    #: settlement signal, so a waiter observes the terminal state itself
-    #: rather than an upstream event (e.g. the loopback callback) that the
-    #: background resolver thread has not finished acting on yet.
     settled: threading.Event = field(default_factory=threading.Event)
 
 
 class CodexLoginFlow:
-    """One in-progress Codex sign-in attempt.
+    """One in-progress Codex sign-in attempt backed by ``ChatGPTPlanSignInFlow``.
 
-    Owns the PKCE verifier and CSRF state for its lifetime (one flow, one
-    attempt). The browser method races the loopback listener against a pasted
-    redirect (:meth:`submit_paste`) — whichever resolves first claims the flow
-    (:meth:`_claim`) and the other side is torn down, never double-processed.
-    The device method polls in a background thread. Every path funnels
-    through :meth:`status`/:meth:`credential`, which a route handler polls.
+    Races the ``127.0.0.1`` loopback listener against a pasted redirect
+    (:meth:`submit_paste`). Whichever resolves first claims the flow and
+    persists the resulting :class:`~clio_schemas.vault.Credential` into the
+    token vault (with ``metadata["issued_client_id"]`` and
+    ``renewal.client_id``).
     """
 
     def __init__(self, flow_id: str) -> None:
         self.flow_id = flow_id
-        self._pkce = generate_pkce()
-        self._redirect_uri = c.REDIRECT_URI
         self._result = _FlowResult()
-        self._credential: CodexCredential | None = None
-        self._loopback: LoopbackListener | None = None
-        #: The `start_browser`/`start_device` result, cached so a second
-        #: `start` call for the SAME still-pending flow (see `start_login`)
-        #: can return it verbatim instead of starting a second listener/poll.
+        self._credential: Credential | None = None
+        self._signin_flow: ChatGPTPlanSignInFlow | None = None
+        self._redirect_uri = c.REDIRECT_URI
+        self._state = ""
         self._methods: LoginMethods | None = None
 
     def cached_methods(self) -> LoginMethods | None:
@@ -148,176 +92,148 @@ class CodexLoginFlow:
             return True
 
     def start_browser(self) -> LoginMethods:
-        """Start the loopback listener (if the port is free) and return the browser URL."""
+        """Start the ``127.0.0.1`` loopback listener (or paste-only fallback) and return the URL."""
+        vault = get_vault()
+        loopback_started = False
+        loopback_reason = ""
+        flow: ChatGPTPlanSignInFlow
+
+        candidate = vault.sign_in(
+            c.PROVIDER_ID,
+            method="chatgpt_plan",
+            redirect_port=c.LOOPBACK_PORT,
+            start_listener=True,
+        )
+        assert isinstance(candidate, ChatGPTPlanSignInFlow)  # noqa: S101
+        try:
+            step = candidate.start()
+        except OSError as exc:
+            logger.info(
+                "codex oauth reason=%s falling back to paste-only: %s",
+                c.REASON_LOOPBACK_BIND_FAILED,
+                exc,
+            )
+            candidate.close()
+            fallback = vault.sign_in(
+                c.PROVIDER_ID,
+                method="chatgpt_plan",
+                redirect_port=c.LOOPBACK_PORT,
+                start_listener=False,
+            )
+            assert isinstance(fallback, ChatGPTPlanSignInFlow)  # noqa: S101
+            step = fallback.start()
+            flow = fallback
+            loopback_reason = "port_in_use"
+        else:
+            flow = candidate
+            loopback_started = True
+
+        self._signin_flow = flow
+        self._redirect_uri = str(step.metadata.get("redirect_uri") or c.REDIRECT_URI)
+        self._state = str(step.metadata.get("state") or "")
 
         browser: dict[str, Any] = {
-            "authorization_url": build_authorize_url(self._pkce),
-            "loopback": False,
+            "authorization_url": step.url or "",
+            "loopback": loopback_started,
         }
-        listener = LoopbackListener(self._pkce.state)
-        try:
-            listener.start()
-        except LoopbackBindError as exc:
-            logger.info("codex oauth: loopback unavailable, falling back to paste-only: %s", exc)
-            browser["loopback_unavailable_reason"] = "port_in_use"
-        else:
-            self._loopback = listener
-            browser["loopback"] = True
+        if loopback_reason:
+            browser["loopback_unavailable_reason"] = loopback_reason
+        if loopback_started:
             threading.Thread(
                 target=self._await_loopback, daemon=True, name="codex-oauth-wait"
             ).start()
+
         return LoginMethods(
             flow_id=self.flow_id,
             browser=browser,
             instructions=(
                 "Open the link to sign in with your Codex account, or paste the "
-                "redirect URL here once you land on the localhost page."
+                "redirect URL here once you land on the 127.0.0.1 callback page."
             ),
         )
 
-    def start_device(self) -> LoginMethods:
-        """Start the device-code flow and begin polling for completion in the background."""
-
-        login = start_device_login()
-        self._redirect_uri = c.DEVICE_REDIRECT_URI
-        threading.Thread(
-            target=self._run_device_poll, args=(login,), daemon=True, name="codex-oauth-device"
-        ).start()
-        return LoginMethods(
-            flow_id=self.flow_id,
-            device={
-                "user_code": login.user_code,
-                "verification_url": login.verification_url,
-                "interval": login.interval_s,
-            },
-            instructions=f"Enter code {login.user_code} at {login.verification_url}.",
-        )
-
     def submit_paste(self, raw: str) -> None:
-        """Feed a pasted redirect into the race. A no-op once the flow is resolved."""
-
+        """Feed a pasted redirect URL or authorization code into the race."""
+        flow = self._signin_flow
+        if flow is None:
+            if self._claim():
+                self._finish_failed("sign-in flow has not been started")
+            return
         try:
-            code, state = parse_paste(raw, expected_state=self._pkce.state)
+            code, state, pasted_client_id = parse_paste_redirect(
+                raw, expected_state=self._state or None
+            )
         except OAuthError as exc:
             if self._claim():
                 self._finish_failed(str(exc))
             return
-        del state  # parse_paste already enforced the state match when present
         if not self._claim():
             return
-        self._exchange_and_finish(code=code, code_verifier=self._pkce.verifier)
+
+        query: dict[str, str] = {"code": code, "state": state or self._state}
+        if pasted_client_id:
+            query["client_id"] = pasted_client_id
+        redirect_url = f"{self._redirect_uri}?{urlencode(query)}"
+        try:
+            cred = flow.exchange_redirect_url(redirect_url)
+        except (VaultError, OAuthError, RuntimeError, ValueError) as exc:
+            self._finish_failed(str(exc))
+            return
+        self._credential = cred
+        self._settle("complete", "")
+        self._close_flow()
 
     def cancel(self) -> None:
         """Abandon the flow: close the loopback listener and mark it failed."""
-
         if self._claim():
             self._settle("failed", "cancelled")
-        self._close_loopback()
+        self._close_flow()
 
     def status(self) -> tuple[FlowState, str]:
         with self._result.lock:
             return self._result.status, self._result.reason
 
     def wait_settled(self, timeout: float) -> tuple[FlowState, str]:
-        """Block until the flow leaves ``"pending"`` (or ``timeout`` elapses).
-
-        The browser/device paths resolve on background threads, so
-        :meth:`status` read right after the triggering event (a loopback
-        callback, a device-poll answer) can still be ``"pending"``. This waits
-        on the flow's own settlement signal instead of that upstream event.
-
-        Args:
-            timeout: Maximum seconds to wait.
-
-        Returns:
-            The ``(status, reason)`` pair at return time -- still
-            ``("pending", "")`` only if ``timeout`` elapsed first.
-        """
-
+        """Block until the flow leaves ``"pending"`` (or ``timeout`` elapses)."""
         self._result.settled.wait(timeout=timeout)
         return self.status()
 
-    def credential(self) -> CodexCredential | None:
+    def credential(self) -> Credential | None:
         return self._credential
 
-    # -- internals -------------------------------------------------------
-
     def _await_loopback(self) -> None:
-        assert self._loopback is not None  # noqa: S101 - only called after a successful start()
+        flow = self._signin_flow
+        if flow is None:
+            return
         try:
-            code, _state = self._loopback.wait_for_code(_BROWSER_WAIT_TIMEOUT_S)
-        except OAuthError as exc:
+            cred = flow.wait_for_callback(timeout_s=_BROWSER_WAIT_TIMEOUT_S)
+        except (VaultError, OAuthError, RuntimeError, ValueError) as exc:
             if self._claim():
                 self._finish_failed(str(exc))
             return
         if not self._claim():
             return
-        self._exchange_and_finish(code=code, code_verifier=self._pkce.verifier)
-
-    def _run_device_poll(self, login: DeviceLogin) -> None:
-        try:
-            result = poll_device_login(login)
-        except OAuthError as exc:
-            if self._claim():
-                self._finish_failed(str(exc))
-            return
-        if not self._claim():
-            return
-        self._exchange_and_finish(
-            code=result.authorization_code, code_verifier=result.code_verifier
-        )
-
-    def _exchange_and_finish(self, *, code: str, code_verifier: str) -> None:
-        try:
-            tokens = exchange_code(
-                code=code, code_verifier=code_verifier, redirect_uri=self._redirect_uri
-            )
-            account_id = decode_account_id(tokens.access_token)
-        except OAuthError as exc:
-            self._finish_failed(str(exc))
-            return
-        self._credential = CodexCredential(
-            access_token=tokens.access_token,
-            refresh_token=tokens.refresh_token,
-            expires_at_ms=int(time.time() * 1000) + tokens.expires_in * 1000,
-            account_id=account_id,
-        )
+        self._credential = cred
         self._settle("complete", "")
-        self._close_loopback()
+        self._close_flow()
 
     def _finish_failed(self, message: str) -> None:
         self._settle("failed", message)
-        self._close_loopback()
+        self._close_flow()
 
     def _settle(self, status: FlowState, reason: str) -> None:
         with self._result.lock:
             self._result.status, self._result.reason = status, reason
         self._result.settled.set()
 
-    def _close_loopback(self) -> None:
-        if self._loopback is not None:
-            self._loopback.close()
+    def _close_flow(self) -> None:
+        if self._signin_flow is not None:
+            self._signin_flow.close()
 
-
-# ---------------------------------------------------------------------------
-# ONE active flow, ever (#1 of the owner's live-tested OAuth defects). Codex
-# sign-in is machine-wide (one credential per machine, `credentials.py`), and
-# the loopback listener can only ever bind ONE port -- so there is at most
-# ONE pending flow at a time, not a dict of them. `start_login` is the single
-# entry point every `start` action goes through: a still-pending flow for the
-# SAME method is returned verbatim (same flow_id, same PKCE state, no second
-# listener); anything else (an explicit retry, a method change, expiry, or
-# a resolved flow) cancels the old one -- closing its listener -- before a
-# fresh one starts. Running two listeners/states at once is exactly how a
-# retried sign-in produced "state mismatch": the second flow's browser URL
-# carried a state the (only one that could bind the port) first flow's
-# listener never expected.
-# ---------------------------------------------------------------------------
 
 _FLOW_TTL_S = 15 * 60.0
 _current: CodexLoginFlow | None = None
 _current_created_at: float = 0.0
-_current_method: str = ""
 _flows_lock = threading.Lock()
 
 
@@ -326,23 +242,19 @@ def _expired(created_at: float) -> bool:
 
 
 def start_login(*, method: str = "browser", force: bool = False) -> LoginMethods:
-    """Start (or idempotently resume) THE ONE Codex login flow.
+    """Start (or idempotently resume) the active Codex browser/paste sign-in flow.
 
-    Args:
-        method: ``"browser"`` or ``"device"``. A change from the pending
-            flow's own method is treated the same as ``force``.
-        force: An explicit user "Sign in" click. Always cancels whatever was
-            pending and starts clean, so a retry never contends with a stale
-            attempt for the loopback port.
-
-    Never runs two listeners/states concurrently: that invariant is the
-    entire point of this function, not an incidental property of it.
+    Device-code login is not supported for ChatGPT plan usage.
     """
-    global _current, _current_created_at, _current_method  # noqa: PLW0603
+    global _current, _current_created_at  # noqa: PLW0603
+    if method not in ("browser", "redirect_oauth", "paste_code", "chatgpt_plan"):
+        raise OAuthError(
+            f"Unsupported Codex sign-in method {method!r}; use browser sign-in or paste redirect."
+        )
     with _flows_lock:
         stale = _current
         can_reuse = False
-        if stale is not None and not force and method == _current_method:
+        if stale is not None and not force:
             state, _reason = stale.status()
             can_reuse = (
                 state == "pending"
@@ -356,38 +268,24 @@ def start_login(*, method: str = "browser", force: bool = False) -> LoginMethods
         if stale is not None:
             logger.info(
                 "codex oauth: replacing the pending flow before starting a new one reason=%s",
-                "forced" if force else "method_changed_or_resolved",
+                "forced" if force else "resolved_or_expired",
             )
             stale.cancel()
         flow_id = secrets.token_urlsafe(32)
         flow = CodexLoginFlow(flow_id)
         _current = flow
         _current_created_at = time.monotonic()
-        _current_method = method
-    # The side-effecting part (binding the loopback socket / calling the
-    # device-code endpoint) happens OUTSIDE the lock -- it must never block a
-    # concurrent status/complete lookup, which only ever reads _current.
-    methods = flow.start_device() if method == "device" else flow.start_browser()
+    methods = flow.start_browser()
     flow.set_cached_methods(methods)
     return methods
 
 
 def _set_current_flow_for_tests(flow: CodexLoginFlow) -> None:
-    """Register a manually-constructed flow as THE current one (tests only).
-
-    A test that wants to simulate a flow already at some state (e.g.
-    "complete", to exercise `status`'s credential-persist path) constructs a
-    plain :class:`CodexLoginFlow`, mutates its private state directly, and
-    registers it here so :func:`get_login_flow` finds it -- without going
-    through :func:`start_login`'s real side effects (binding the loopback
-    socket, calling the device-code endpoint).
-    """
-
-    global _current, _current_created_at, _current_method  # noqa: PLW0603
+    """Register a manually-constructed flow as the current one (tests only)."""
+    global _current, _current_created_at  # noqa: PLW0603
     with _flows_lock:
         _current = flow
         _current_created_at = time.monotonic()
-        _current_method = "browser"
 
 
 def get_login_flow(flow_id: str) -> CodexLoginFlow | None:
@@ -405,8 +303,7 @@ def drop_login_flow(flow_id: str) -> None:
 
 
 def _reset_login_flows_for_tests() -> None:
-    global _current, _current_created_at, _current_method  # noqa: PLW0603
+    global _current, _current_created_at  # noqa: PLW0603
     with _flows_lock:
         _current = None
         _current_created_at = 0.0
-        _current_method = ""

@@ -1,19 +1,25 @@
-"""HTTP routes for secret-store posture, encrypted-vault setup/lock/unlock/reset, and migration."""
+"""HTTP routes for token-vault posture, entries, encrypted-vault lifecycle, and migration."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from clio_agent.secrets import (
+from clio_agent.gact.relay_carrier import get_relay_carrier
+from clio_agent.vault import (
+    EncryptedFileStore,
     SecretStoreBlockedError,
     SecretVaultConflictError,
     SecretVaultInvalidPassphraseError,
-    get_secret_store,
-    migrate_legacy_secrets,
+    SecretVaultLockedError,
+    get_vault,
+    migrate_to_vault,
+    reset_vault,
 )
+from clio_agent.vault.store import delete_store_preference
 
 
 class _PassphraseVaultRequest(BaseModel):
@@ -27,6 +33,22 @@ def _refresh_telemetry() -> None:
         from clio_agent.telemetry.exporter import get_telemetry_service  # noqa: PLC0415
 
         get_telemetry_service().record_secret_store_health()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _recall_all_active_delegations(app: FastAPI) -> None:
+    """Best-effort recall of active site delegations before locking or resetting the vault."""
+    try:
+        vault = get_vault()
+        carrier = get_relay_carrier(app)
+        for delegation in vault.delegations():
+            if delegation.state == "ended":
+                continue
+            try:
+                vault.recall(delegation.id, carrier)
+            except Exception:  # noqa: BLE001
+                continue
     except Exception:  # noqa: BLE001
         pass
 
@@ -62,29 +84,43 @@ def _clear_runtime_sessions_after_reset(app: FastAPI) -> None:
 
 
 def register_auth_vault_routes(app: FastAPI) -> None:
-    """Register ``/v1/auth/*`` secret-store posture and vault lifecycle routes."""
+    """Register ``/v1/auth/*`` token-vault posture, entry listing, and lifecycle routes."""
 
     @app.get("/v1/auth/posture")
     async def auth_posture() -> dict[str, Any]:
-        return get_secret_store().posture_dict()
+        return get_vault().posture_dict()
+
+    @app.get("/v1/auth/vault/entries")
+    async def list_vault_entries(
+        provider: str | None = Query(default=None),
+        include_external: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        vault = get_vault()
+        try:
+            entries = vault.list(provider=provider, include_external=include_external)
+        except SecretVaultLockedError as exc:
+            raise HTTPException(status_code=423, detail=str(exc)) from exc
+        except SecretStoreBlockedError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"entries": [entry.model_dump(mode="json") for entry in entries]}
 
     @app.post("/v1/auth/vault/setup")
     async def setup_vault(body: _PassphraseVaultRequest) -> dict[str, Any]:
-        store = get_secret_store()
+        vault = get_vault()
         try:
-            posture = store.setup_encrypted_vault(body.passphrase.get_secret_value())
-        except (SecretVaultConflictError, SecretStoreBlockedError) as exc:
+            vault.enable_encrypted_store(body.passphrase.get_secret_value())
+        except (SecretVaultConflictError, SecretStoreBlockedError, RuntimeError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _refresh_telemetry()
-        return posture
+        return vault.posture_dict()
 
     @app.post("/v1/auth/vault/unlock")
     async def unlock_vault(body: _PassphraseVaultRequest) -> dict[str, Any]:
-        store = get_secret_store()
+        vault = get_vault()
         try:
-            store.unlock(body.passphrase.get_secret_value())
+            vault.unlock(body.passphrase.get_secret_value())
         except SecretVaultInvalidPassphraseError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         except SecretStoreBlockedError as exc:
@@ -92,54 +128,51 @@ def register_auth_vault_routes(app: FastAPI) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _refresh_telemetry()
-        return store.posture_dict()
+        return vault.posture_dict()
 
     @app.post("/v1/auth/vault/lock")
     async def lock_vault() -> dict[str, Any]:
-        store = get_secret_store()
-        store.lock()
-        try:
-            from clio_agent.grants import get_local_issuer  # noqa: PLC0415
-
-            get_local_issuer(store).revoke_all(reason="vault_locked")
-        except Exception:  # noqa: BLE001
-            pass
+        vault = get_vault()
+        await asyncio.to_thread(_recall_all_active_delegations, app)
+        vault.lock()
         _refresh_telemetry()
-        return store.posture_dict()
+        return vault.posture_dict()
 
     @app.post("/v1/auth/vault/reset")
-    async def reset_vault() -> dict[str, Any]:
-        store = get_secret_store()
+    async def reset_vault_route() -> dict[str, Any]:
+        vault = get_vault()
+        if not isinstance(vault.store, EncryptedFileStore):
+            raise HTTPException(
+                status_code=409,
+                detail="Active backend is not an encrypted file vault.",
+            )
+        await asyncio.to_thread(_recall_all_active_delegations, app)
         try:
-            posture = store.reset_encrypted_vault()
+            vault.store.reset()
+            delete_store_preference(vault.directory)
+            reset_vault()
+            posture = get_vault().posture_dict()
         except (SecretVaultConflictError, SecretStoreBlockedError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        try:
-            from clio_agent.grants import get_local_issuer  # noqa: PLC0415
-
-            get_local_issuer(store).revoke_all(reason="vault_reset")
-        except Exception:  # noqa: BLE001
-            pass
         _clear_runtime_sessions_after_reset(app)
         _refresh_telemetry()
         return posture
 
     @app.post("/v1/auth/migrate")
     async def migrate_vault() -> dict[str, Any]:
-        store = get_secret_store()
+        vault = get_vault()
         try:
-            report = migrate_legacy_secrets(store)
+            report = await asyncio.to_thread(migrate_to_vault, vault)
         except SecretStoreBlockedError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except SecretVaultLockedError as exc:
+            raise HTTPException(status_code=423, detail=str(exc)) from exc
         _refresh_telemetry()
+        data = report.to_dict()
+        total = len(report.migrated_credentials) + len(report.migrated_named_secrets)
         return {
-            "status": report.status,
-            "backend": report.backend,
-            "home_scope": report.home_scope,
-            "migrated_counts": report.migrated_counts,
-            "total_migrated": report.total_migrated,
-            "removed_files": report.removed_files,
-            "rewritten_files": report.rewritten_files,
-            "reason": report.reason,
-            "posture": store.posture_dict(),
+            **data,
+            "status": "nothing_to_migrate" if report.already_migrated else "migrated",
+            "total_migrated": total,
+            "posture": vault.posture_dict(),
         }

@@ -13,8 +13,6 @@ its links, switch to a file list, and read notes beside the conversation. The
 agent gains tools to search notes, follow their relationships, and capture the
 material it uses in an answer.
 
-> **Preview:** The Obsidian knowledge-source controls (in development builds). Availability depends on your build.
-
 ## A knowledge graph of your notes
 
 A knowledge source connects Markdown notes through their authored links, tags,

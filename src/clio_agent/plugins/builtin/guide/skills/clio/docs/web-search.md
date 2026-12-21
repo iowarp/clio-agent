@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/web-search/
 
 How CLIO searches the web and reads pages, which services it uses, and how to approve, order, limit or upgrade them.
 
-> **Preview:** Web search, literature search and the Web search settings (since v0.9.7). Availability depends on your build.
-
 CLIO can search the web and read pages as soon as it is installed. There is
 nothing to set up and no key to create. Ask an ordinary question, and the agent
 searches when the answer needs current or outside information.

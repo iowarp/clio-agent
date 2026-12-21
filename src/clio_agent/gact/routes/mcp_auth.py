@@ -11,7 +11,7 @@ from clio_agent.connectors.materialize import in_use
 from clio_agent.gact.mcp_auth import McpSignIns, managed_oauth
 from clio_agent.gact.mcp_user_configuration import get_user_mcp_server, set_user_mcp_server
 from clio_agent.gact.routes._body import json_body
-from clio_agent.tools.mcp_oauth_storage import DurableFileTokenStorage
+from clio_agent.tools.mcp_durable_oauth import DurableFileTokenStorage
 
 
 def sign_ins(app: FastAPI) -> McpSignIns:

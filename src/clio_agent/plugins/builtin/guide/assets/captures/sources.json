@@ -11,6 +11,10 @@
     "source": "site/src/assets/captures/connectors/add-plugin-picker-plugins.png",
     "hash": "73a04af479699d28"
   },
+  "after-takeback": {
+    "source": "site/src/assets/captures/vault/after-takeback.png",
+    "hash": "a02c7df24b7d84ab"
+  },
   "agent-load-card": {
     "source": "site/src/assets/captures/connectors/agent-load-card.png",
     "hash": "8d9e2b0992a483a4"
@@ -206,6 +210,10 @@
   "dashboard-3d-linked": {
     "source": "site/src/assets/captures/helene/dashboard-3d-linked.png",
     "hash": "48265f22b7fdee63"
+  },
+  "data-sources": {
+    "source": "site/src/assets/captures/vault/data-sources.png",
+    "hash": "54d3b01b125ec338"
   },
   "deep-delivered": {
     "source": "site/src/assets/captures/search/deep-delivered.png",
@@ -759,6 +767,14 @@
     "source": "site/src/assets/tutorials/ndp/ndp-catalog.jpg",
     "hash": "42f3fb9187cd52fb"
   },
+  "needs-this-computer": {
+    "source": "site/src/assets/captures/vault/needs-this-computer.png",
+    "hash": "9421bf3f15255ea0"
+  },
+  "needs-this-computer-phone": {
+    "source": "site/src/assets/captures/vault/needs-this-computer-phone.png",
+    "hash": "aa0694d7b5df69eb"
+  },
   "observations-inspected": {
     "source": "site/src/assets/tutorials/branched-study/observations-inspected.png",
     "hash": "d8600b0b6c64097b"
@@ -879,6 +895,10 @@
     "source": "site/src/assets/tutorials/copper-co2/prompt.png",
     "hash": "138cdb761f737025"
   },
+  "providers": {
+    "source": "site/src/assets/captures/vault/providers.png",
+    "hash": "adb220afd610979e"
+  },
   "question-answer-phone": {
     "source": "site/src/assets/captures/tasks/question-answer-phone.png",
     "hash": "eeaecf5c3ffcf882"
@@ -903,6 +923,18 @@
     "source": "site/src/assets/captures/ocean-weather/section-picked.png",
     "hash": "8add3a7a46caf07c"
   },
+  "security-active-share": {
+    "source": "site/src/assets/captures/vault/security-active-share.png",
+    "hash": "2da436b8e373bb22"
+  },
+  "security-active-share-phone": {
+    "source": "site/src/assets/captures/vault/security-active-share-phone.png",
+    "hash": "e8c7400e34956b6b"
+  },
+  "security-file-fallback": {
+    "source": "site/src/assets/captures/vault/security-file-fallback.png",
+    "hash": "33c06bcd7629fffb"
+  },
   "selected-image": {
     "source": "site/src/assets/tutorials/hybrid-qml/selected-image.png",
     "hash": "40a4287663256329"
@@ -926,6 +958,18 @@
   "settings-web-phone": {
     "source": "site/src/assets/captures/search/settings-web-phone.png",
     "hash": "33cdbf7f25fd32b0"
+  },
+  "share-dialog": {
+    "source": "site/src/assets/captures/vault/share-dialog.png",
+    "hash": "fb272ead3bfffff9"
+  },
+  "share-dialog-phone": {
+    "source": "site/src/assets/captures/vault/share-dialog-phone.png",
+    "hash": "6d7b2a09322435a6"
+  },
+  "share-renew-tooltip": {
+    "source": "site/src/assets/captures/vault/share-renew-tooltip.png",
+    "hash": "e971ae23ee5544bf"
   },
   "skypilot-add": {
     "source": "site/src/assets/captures/relay/skypilot-add.png",

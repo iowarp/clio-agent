@@ -4,7 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+from datetime import UTC, datetime, timedelta
 from typing import Any
+
+from clio_schemas.vault import (
+    Bearer,
+    Credential,
+    Renewal,
+    SignedInOrigin,
+    Upkeep,
+    VaultError,
+)
 
 from clio_agent.auth.adapter import (
     AuthProviderAdapter,
@@ -28,7 +38,7 @@ from clio_agent.auth.types import (
     SignInMethod,
     StoredCredentialBundle,
 )
-from clio_agent.secrets import SecretStore
+from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError, Vault
 
 
 class OAuthStorageAdapter(AuthProviderAdapter):
@@ -48,7 +58,7 @@ class OAuthStorageAdapter(AuthProviderAdapter):
             provider_id=provider_id,
             display_name=display_name,
             methods=methods,
-            secret_key_prefix=f"storage-oauth/{provider_id}/",
+            secret_key_prefix=f"{provider_id}/",
             export_class="access_token_only",
             dependent_targets=dependent_targets,
             requires_data_access_guard=True,
@@ -71,9 +81,32 @@ class OAuthStorageAdapter(AuthProviderAdapter):
         return service
 
     def load_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any
+        self, key: AuthSubjectKey, store: Vault, app: Any
     ) -> StoredCredentialBundle | None:
-        del key, store
+        canon = store.catalog.canonical_id(self._provider_id)
+        cred: Credential | None = None
+        try:
+            for info in store.list(provider=canon):
+                raw = store.store.get_entry_raw(info.id)
+                if not raw:
+                    continue
+                candidate = Credential.model_validate_json(raw)
+                if candidate.rejected_at is None:
+                    cred = candidate
+                    break
+        except (VaultError, SecretStoreBlockedError, SecretVaultLockedError, ValueError):
+            cred = None
+        if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token:
+            refresh_token = cred.renewal.refresh_token if cred.renewal is not None else ""
+            return StoredCredentialBundle(
+                secret_key=cred.id,
+                payload={"provider": self._provider_id, "connected": True},
+                access_token=cred.secret.token,
+                refresh_token=refresh_token,
+                expires_at=cred.expires_at.timestamp() if cred.expires_at is not None else None,
+                account_label=self._spec.display_name,
+            )
+
         service = getattr(getattr(app, "state", None), "connected_storage", None)
         if service is None:
             return None
@@ -97,11 +130,10 @@ class OAuthStorageAdapter(AuthProviderAdapter):
         except Exception:  # noqa: BLE001
             rows = []
         access_token = str(rows[0].get("access_token") or "") if rows else ""
-        # Discover exact scope key in SecretStore for credential location badge.
-        meta_keys = list(
-            service.auth.secret_store().list_metadata(f"storage-oauth/{self._provider_id}/").keys()
+        entries = store.list(provider=self._provider_id)
+        secret_key = (
+            entries[0].id if entries else f"{self._provider_id}/{key.account_key or 'default'}"
         )
-        secret_key = meta_keys[0] if meta_keys else f"storage-oauth/{self._provider_id}/default"
         return StoredCredentialBundle(
             secret_key=secret_key,
             payload={"provider": self._provider_id, "connected": True},
@@ -111,13 +143,48 @@ class OAuthStorageAdapter(AuthProviderAdapter):
         )
 
     def save_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any, bundle: StoredCredentialBundle
+        self, key: AuthSubjectKey, store: Vault, app: Any, bundle: StoredCredentialBundle
     ) -> None:
-        # StorageAuth already persists atomically under storage-oauth/<provider>/account_<id>.
-        del key, store, app, bundle
+        del app
+        if not bundle.access_token or store.list(provider=self._provider_id):
+            return
+        account = key.account_key or "default"
+        expires_dt = (
+            datetime.fromtimestamp(bundle.expires_at, tz=UTC)
+            if bundle.expires_at is not None
+            else None
+        )
+        kind = "globus_transfer" if self._provider_id == "globus" else "oauth"
+        renewal: Renewal | None = None
+        upkeep = Upkeep.NOTHING
+        if bundle.refresh_token:
+            renewer = "globus_oauth" if self._provider_id == "globus" else "oauth_refresh"
+            renewal = Renewal(
+                refresh_token=bundle.refresh_token,
+                token_endpoint=self._spec.endpoints.token_url,
+                client_id=self._provider_id,
+                renewer=renewer,
+            )
+            upkeep = Upkeep.ITSELF
+        store.put(
+            Credential(
+                id=f"{self._provider_id}/{account}",
+                provider=self._provider_id,
+                account=account,
+                kind=kind,
+                secret=Bearer(token=bundle.access_token),
+                expires_at=expires_dt,
+                upkeep=upkeep,
+                renewal=renewal,
+                origin=SignedInOrigin(),
+                updated_at=datetime.now(UTC),
+            )
+        )
 
-    def delete_credential(self, key: AuthSubjectKey, store: SecretStore, app: Any) -> None:
-        del key, store
+    def delete_credential(self, key: AuthSubjectKey, store: Vault, app: Any) -> None:
+        del key
+        for info in list(store.list(provider=self._provider_id)):
+            store.sign_out(info.id)
         service = getattr(getattr(app, "state", None), "connected_storage", None)
         if service is not None:
             service.auth.sign_out(service.principal, service.store.clio_id, self._provider_id)
@@ -194,20 +261,24 @@ class OAuthStorageAdapter(AuthProviderAdapter):
         return loaded
 
     def refresh_credential(self, ctx: RefreshContext) -> StoredCredentialBundle | None:
+        canon = ctx.store.catalog.canonical_id(self._provider_id)
         service = getattr(getattr(ctx.app, "state", None), "connected_storage", None)
-        if service is None:
-            return None
+        if service is not None:
+            try:
+                rows = service.auth.grant_tokens(
+                    service.principal,
+                    service.store.clio_id,
+                    self._provider_id,
+                    refresh_within=600.0,
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise AuthError(str(exc), status_code=401, error_code="credential_expired") from exc
+            if rows:
+                return self.load_credential(ctx.key, ctx.store, ctx.app)
         try:
-            rows = service.auth.grant_tokens(
-                service.principal,
-                service.store.clio_id,
-                self._provider_id,
-                refresh_within=600.0,
-            )
-        except Exception as exc:  # noqa: BLE001
+            ctx.store.get(canon, min_life=timedelta(seconds=600))
+        except VaultError as exc:
             raise AuthError(str(exc), status_code=401, error_code="credential_expired") from exc
-        if not rows:
-            return None
         return self.load_credential(ctx.key, ctx.store, ctx.app)
 
     def revoke_remote(self, ctx: RevokeContext) -> None:

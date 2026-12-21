@@ -12,8 +12,6 @@ A subagent works on an assignment in its own conversation. Its task handle lets
 the parent inspect progress and collect the outcome while continuing other work.
 Open the child conversation when you want to see what it actually received or did.
 
-> **Development preview:** these guides describe the task updates under review. Availability depends on your build.
-
 Which subagents the agent can start, the read-only roles and forks are described
 in [Subagents](docs/subagents.md). This page covers the controls for a child once it runs.
 

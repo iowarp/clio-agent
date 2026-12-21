@@ -23,7 +23,7 @@ from typing import Any, Iterator, TypeVar
 
 from filelock import FileLock
 
-from clio_agent.secrets.windows_acl import ensure_private_dir
+from clio_agent.vault.store.windows_acl import ensure_private_dir
 
 T = TypeVar("T")
 

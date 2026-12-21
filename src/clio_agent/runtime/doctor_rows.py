@@ -6,28 +6,38 @@ Gathered here so the runtime probe lists them in one entry
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
+
+
+def _runtime_health_posture(posture: Any) -> Literal["healthy", "degraded", "error"]:
+    if posture.active_backend == "policy_blocked":
+        return "error"
+    if posture.active_backend == "os_keyring":
+        return "healthy"
+    if posture.active_backend == "encrypted_file":
+        return "healthy" if not posture.locked else "degraded"
+    return "degraded"
 
 
 def probe_secret_store() -> Any:
-    """Report the active ``SecretStore`` backend posture for ``clio doctor`` and ``/v1/health``."""
+    """Report the active ``Vault`` backend posture for ``clio doctor`` and ``/v1/health``."""
     from clio_agent.runtime.status import IntegrationState, IntegrationStatus  # noqa: PLC0415
-    from clio_agent.secrets import get_secret_store, runtime_health_posture  # noqa: PLC0415
+    from clio_agent.vault import get_vault  # noqa: PLC0415
 
     try:
-        posture = get_secret_store().posture()
+        posture = get_vault().posture()
     except Exception as exc:  # noqa: BLE001
         return IntegrationStatus(
             name="secret_store",
             state=IntegrationState.UNAVAILABLE,
             summary=f"Secret store probe failed: {exc}",
-            config_source="clio_agent.secrets",
+            config_source="clio_agent.vault",
             next_action="Run `clio doctor` and verify secret storage policy settings.",
             details={"reason": "probe_error", "error": str(exc)},
             required=False,
         )
 
-    health = runtime_health_posture(posture)
+    health = _runtime_health_posture(posture)
     details = {
         "active_backend": posture.active_backend,
         "store_label": posture.store_label,

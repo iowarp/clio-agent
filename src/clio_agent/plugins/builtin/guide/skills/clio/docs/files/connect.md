@@ -27,7 +27,7 @@ To connect a dataset, return to a workspace and use **+ → Attach**. Manage tha
 | National Data Platform | Search datasets, filter publishers and select resources, or connect an existing Endpoint by URL or SSH. See the [NDP guide](docs/files/ndp.md). |
 | SSH / SFTP | A saved host or a new connection, then a folder on that machine. |
 | Folder on the CLIO machine | A path on the machine running CLIO. This option is useful when that machine differs from the computer running the interface. |
-| Obsidian vault | A vault or a folder inside one on the CLIO host. Opens a knowledge graph and reader; see [Research notes](docs/files/knowledge.md) for the next-release workflow. |
+| Obsidian vault | A vault or a folder inside one on the CLIO host. Opens a knowledge graph and reader; see [Research notes](docs/files/knowledge.md) for the workflow. |
 
 For files on the computer in front of you, use **Choose files** or **Choose folder**. Public sources supported by a provider can be connected without signing in; private access requires the appropriate account and permission.
 
@@ -41,7 +41,12 @@ After connecting, inspect the source's files. Connecting alone does not download
 
 ## What is shared?
 
-**Saved sources belong to a workspace.** **Connected accounts are reusable across workspaces for the same user on that CLIO.** A separate CLIO machine may need its own sign-in.
+**Saved sources belong to a workspace.** **Connected accounts are stored in CLIO's vault and reusable across workspaces for the same user on this computer.**
+
+When your work runs on another machine configured on [the Compute page](docs/compute.md) — whether a single remote session or many agents across cluster nodes — open **Settings → Data sources** and choose **Share with a machine…** under **On other machines** to send a time-limited copy of chosen accounts (such as Google Drive, Globus, GitHub, or National Data Platform) to that machine. Rotating accounts such as GitHub renew through this computer while the share is active, and **Take back** removes remote access when you finish. See [Sign-ins and other machines](docs/credentials.md).
+
+![Settings, Data sources showing Google Drive, Globus, GitHub, and National Data Platform as Ready above On other machines](plugin-asset://guide/captures/data-sources.webp)
+*Settings → Data sources shows connected accounts and the machines currently holding shared copies.*
 
 Signing out is under the provider. Removing one saved source does not sign out the account. See [Manage sources](docs/files/manage.md).
 
@@ -63,7 +68,7 @@ For GitHub reads through CLIO's managed GitHub CLI, CLIO uses its current signed
 
 ## Files already in the workspace
 
-For the development build's persisted folder indexing, progress and cancellation,
+For persisted folder indexing, progress and cancellation,
 see [Task-capable tools and sources](docs/tasks/tools-and-sources.md). A complete
 index and a downloaded working copy are different results.
 

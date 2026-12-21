@@ -94,7 +94,7 @@ class GrantFileSyncObserver:
         from clio_agent.plugins.host_semantics import declared_accounts  # noqa: PLC0415
 
         declared = declared_accounts()
-        plugins = declared.get(provider) or []
+        plugins: list[str] = list(declared.get(provider) or [])
         if not plugins:
             return
         for plugin in plugins:
@@ -113,7 +113,9 @@ class GrantFileSyncObserver:
 
     def sync_once_blocking(self) -> None:
         """Write, refresh, or remove all declared plugin account grant files once."""
-        from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+        from clio_schemas.vault import VaultError  # noqa: PLC0415
+
+        from clio_agent.plugins.account_grants import sync_grant_from_vault  # noqa: PLC0415
         from clio_agent.plugins.host_semantics import declared_accounts  # noqa: PLC0415
 
         declared = declared_accounts()
@@ -136,7 +138,7 @@ class GrantFileSyncObserver:
                         provider,
                         refresh_within=REFRESH_LEAD_S,
                     )
-                except (PermissionError, ValueError, GrantError):
+                except (PermissionError, ValueError, VaultError):
                     rows = []
                 except Exception:  # noqa: BLE001
                     logger.exception("account_grant_read_failed provider=%s", provider)
@@ -144,7 +146,8 @@ class GrantFileSyncObserver:
             for plugin in plugins:
                 try:
                     if not rows:
-                        remove_grant(plugin, provider)
+                        if not sync_grant_from_vault(plugin, provider):
+                            remove_grant(plugin, provider)
                         continue
                     current = read_grant(plugin, provider) or {}
                     if current.get("tokens") == _comparable(rows):
@@ -155,14 +158,15 @@ class GrantFileSyncObserver:
                         "account_grant_write_failed plugin=%s provider=%s", plugin, provider
                     )
 
-        # Keep the agent's `gh` CLI account equal to the user's GitHub link.
+        # Keep the agent's `gh` CLI account equal to the user's GitHub link / Vault.
         try:
             from clio_agent.gact.storage.github_link import GitHubLink, sync_agent_gh  # noqa: PLC0415
             from clio_agent.runtime import github_cli_account  # noqa: PLC0415
 
             if service is None:
-                if github_cli_account.remove_account():
-                    logger.info("agent_gh_account_removed reason=storage_unavailable")
+                if not github_cli_account.sync_from_vault():
+                    if github_cli_account.remove_account():
+                        logger.info("agent_gh_account_removed reason=storage_unavailable")
             else:
                 sync_agent_gh(GitHubLink.of(service), refresh_within=REFRESH_LEAD_S)
         except Exception:  # noqa: BLE001
@@ -193,11 +197,6 @@ class GrantFileSyncObserver:
             return self._task
         self._loop = asyncio.get_running_loop()
         self._wake = asyncio.Event()
-        from clio_agent.grants.remote_broker import get_active_remote_grant_session  # noqa: PLC0415
-
-        remote = get_active_remote_grant_session()
-        if remote is not None:
-            remote.on_revoked(lambda _push: self._signal_wake())
         self._task = asyncio.create_task(self._run_loop(), name="clio-unified-auth-grants")
         self._app.state.account_grants_task = self._task
         return self._task

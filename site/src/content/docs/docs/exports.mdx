@@ -3,8 +3,7 @@ title: "Save and share your work"
 description: Download a file, export a report or share a conversation with its recorded evidence.
 ---
 
-import PreviewGuide from '../../../components/docs/PreviewGuide.astro';
-import { Aside, Steps } from "@astrojs/starlight/components";
+import { Steps } from "@astrojs/starlight/components";
 import Capture from "../../../components/overview/Capture";
 import WidgetRecording from "../../../components/WidgetRecording.astro";
 import { captureImage } from "../../../lib/captures";
@@ -31,8 +30,6 @@ For the dashboard's exact buttons and actual output files,
 [see the dashboard export walkthrough](/docs/dashboards/#find-the-export-buttons).
 
 ## Export the conversation
-
-<PreviewGuide features="The named session-export checkboxes and download controls" />
 
 <Steps>
 
@@ -100,7 +97,7 @@ history; it does not automatically restore the workspace or execute past actions
 
 ## Find your download
 
-In a browser, use the browser's downloads controls. In the development Windows
+In a browser, use the browser's downloads controls. In the Windows
 desktop app, the header's **Downloads** button opens the native download history;
 on macOS and Linux it opens the Downloads folder. Saving a file does not
 automatically launch its associated application.

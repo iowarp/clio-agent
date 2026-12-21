@@ -8,10 +8,6 @@ source: https://clio.iowarp.ai/docs/ocean-and-weather/
 
 Ask ocean, weather and climate questions in plain words. CLIO fetches the data, runs the analysis with a record of where every number came from, and shows the result in views you can check and steer.
 
-> **Note: Development build**
->
-> The ocean and weather plugins are in the development build.
-
 Ask an ocean or atmosphere question the way you would ask a colleague: "where is the
 oxygen minimum zone in the Arabian Sea, and has it changed?", "how well did the forecasts
 track this typhoon?", "how biased is this climate model against ERA5?". The agent picks

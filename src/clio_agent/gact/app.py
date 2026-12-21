@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import sys
 import time
 
@@ -479,11 +480,32 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     capabilities_snapshot.start(app)
 
     try:
-        from clio_agent.secrets import get_secret_store, migrate_legacy_secrets  # noqa: PLC0415
+        from clio_agent.vault import get_vault, migrate_to_vault  # noqa: PLC0415
 
-        migrate_legacy_secrets(get_secret_store())
+        migrate_to_vault(get_vault())
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Secret store startup migration skipped: %s", exc)
+        logger.warning("Token vault startup migration skipped: %s", exc)
+
+    vault_keeper = None
+    if not os.environ.get("CLIO_VAULT_DIR", "").strip():
+        try:
+            from clio_agent.gact.relay_carrier import get_relay_carrier  # noqa: PLC0415
+            from clio_agent.gact.vault_settings import sync_vault_settings  # noqa: PLC0415
+            from clio_agent.vault import Keeper, get_vault  # noqa: PLC0415
+
+            vault = get_vault()
+            settings = sync_vault_settings(vault)
+            carrier = get_relay_carrier(app)
+            vault.set_carrier(carrier)
+            vault_keeper = Keeper(
+                vault,
+                carrier=carrier,
+                interval_s=settings.keeper_interval_s,
+            )
+            await vault_keeper.start()
+            app.state.vault_keeper = vault_keeper
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Vault keeper startup skipped: %s", exc)
 
     try:
         from clio_agent.telemetry.exporter import get_telemetry_service  # noqa: PLC0415
@@ -515,6 +537,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         boot_timing.mark(app, "serving")
         yield
     finally:
+        if vault_keeper is not None:
+            try:
+                await vault_keeper.stop()
+            except Exception:  # noqa: BLE001
+                logger.debug("Vault keeper shutdown failed", exc_info=True)
+            app.state.vault_keeper = None
+
         # Agent construction runs on an executor thread. Cancelling its asyncio task
         # does not stop that thread, and Python waits for executor workers at process
         # exit. Wake provider discovery before cancelling the task so a missing LM

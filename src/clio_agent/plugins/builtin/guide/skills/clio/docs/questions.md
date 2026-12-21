@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/questions/
 
 See the different question types, add context to a choice, and find questions that still need your answer.
 
-> **Development preview:** these guides describe the task updates under review. Availability depends on your build.
-
 When CLIO needs your judgment, it can ask a question in the conversation. Your
 answer stays with that question and goes to the agent that asked it, including
 when a delegated agent needs your input.
@@ -106,13 +104,6 @@ Try the [choice picker](docs/widgets/choice-picker.md),
 finished view back to CLIO, see [Human-agent interaction](docs/widgets/interaction.md).
 
 ## Does CLIO wait for me?
-
-> **Note: Task development preview**
->
-> The task-based question flow below is on the development branch. Its
-> screenshots show actual Codex/Luna and Claude/Haiku sessions with an isolated
-> CLIO service. They do not establish completion of the wider Tasks
-> qualification.
 
 Asking a question leaves it open while CLIO can do independent work. When the
 agent needs the answer, it explicitly waits on the question's task handle. An

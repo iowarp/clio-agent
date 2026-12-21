@@ -28,8 +28,6 @@ For the dashboard's exact buttons and actual output files,
 
 ## Export the conversation
 
-> **Preview:** The named session-export checkboxes and download controls (in development builds). Availability depends on your build.
-
 1. Open the conversation's **⋯** menu at the upper right, or the conversation's
    menu in the left sidebar. Choose **Export**.
 
@@ -82,7 +80,7 @@ history; it does not automatically restore the workspace or execute past actions
 
 ## Find your download
 
-In a browser, use the browser's downloads controls. In the development Windows
+In a browser, use the browser's downloads controls. In the Windows
 desktop app, the header's **Downloads** button opens the native download history;
 on macOS and Linux it opens the Downloads folder. Saving a file does not
 automatically launch its associated application.

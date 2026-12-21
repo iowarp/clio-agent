@@ -19,7 +19,7 @@ from clio_agent.auth.types import (
     StoredCredentialBundle,
 )
 from clio_agent.providers.catalog_types import Provider
-from clio_agent.secrets import SecretStore
+from clio_agent.vault import Vault
 
 
 class LocalModelAdapter(AuthProviderAdapter):
@@ -44,17 +44,17 @@ class LocalModelAdapter(AuthProviderAdapter):
         return self._spec
 
     def load_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any
+        self, key: AuthSubjectKey, store: Vault, app: Any
     ) -> StoredCredentialBundle | None:
         del key, store, app
         return None
 
     def save_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any, bundle: StoredCredentialBundle
+        self, key: AuthSubjectKey, store: Vault, app: Any, bundle: StoredCredentialBundle
     ) -> None:
         del key, store, app, bundle
 
-    def delete_credential(self, key: AuthSubjectKey, store: SecretStore, app: Any) -> None:
+    def delete_credential(self, key: AuthSubjectKey, store: Vault, app: Any) -> None:
         del key, store, app
 
     def begin_flow(self, ctx: FlowBeginContext) -> BegunFlow:

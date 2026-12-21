@@ -75,7 +75,7 @@ async def _ensure_codex_live_catalog(preset: LMProviderPreset) -> str:
     """Populate a fresh install from the Codex backend's live model list.
 
     This is deliberately restricted to Codex. Its catalog read (the Direct
-    transport's ``GET /backend-api/codex/models`` with CLIO's own credential)
+    transport's live Codex models endpoint with CLIO's own credential)
     is authenticated and does not create a model turn. Claude Code discovery
     validates aliases with real provider calls and therefore remains an
     explicit user action.

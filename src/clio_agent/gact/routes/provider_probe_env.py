@@ -48,6 +48,6 @@ def runtime_provider_probe_env(live_lm: object) -> dict[str, str]:
 
 def _has_saved_key(provider_id: str) -> bool:
     """Whether CLIO's credential store holds a key for this bound provider."""
-    from clio_agent.providers.api_key_store import stored_api_key  # noqa: PLC0415
+    from clio_agent.providers.model_discovery.overlay import stored_vault_api_key  # noqa: PLC0415
 
-    return bool(stored_api_key(provider_id))
+    return bool(stored_vault_api_key(provider_id))

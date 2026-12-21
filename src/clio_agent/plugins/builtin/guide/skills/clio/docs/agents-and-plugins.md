@@ -12,7 +12,7 @@ Every conversation runs one agent. An agent is a name, a role, and a set of plug
 
 You can change the plugins of a single conversation, keep the result as your own agent, and see exactly which plugin wrote each part of the prompt.
 
-The [Extensions preview](docs/extensions.md) walks through the next-release library for
+The [Extensions](docs/extensions.md) guide walks through the library for
 importing skills, connecting MCPs, inspecting their files, and composing your own plugin.
 
 > **Caution: Upgrading from an earlier release**

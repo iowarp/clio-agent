@@ -20,7 +20,7 @@ Model wording, tool choices and layouts can vary.
 - [Computational chemistry with Alembic](docs/examples/chemistry.md): Recorded sessions: an imaginary mode played in the 3D viewer, a conformer edited by hand, a reaction energy across xTB, MACE and DFT, and XANES of magnetite.
 - [Train a hybrid quantum classifier](docs/examples/hybrid-qml.md): A recorded session with the IBM Quantum plugin: a hybrid model and a classical baseline, then what a noisy device does to each prediction.
 - [Research a question in depth](docs/examples/deep-research.md): Follow one deep research run on lossy compression for HDF5: named researchers, quote and critic checks, the coordinator and a sourced report. Requires web or literature search.
-- [Find a decision in research notes](docs/examples/research-notes.md): Open a fictional field notebook, trace a calibration decision and attach the relevant notes. Requires the development knowledge-source feature.
+- [Find a decision in research notes](docs/examples/research-notes.md): Open a fictional field notebook, trace a calibration decision and attach the relevant notes.
 - [Create a report and presentation](docs/examples/reports-and-slides.md): Use downloadable fictional sensor notes, then review and revise real recorded Word and PowerPoint outputs.
 - [From a CAD sketch to live airflow on Ares](docs/examples/wing-airflow.md): A recorded conversation: a NACA 0012 wing modelled in CadQuery, then an Xcompact3d run on four Ares nodes, drawn live in CLIO by ParaView. Requires relay and an HPC endpoint.
 
@@ -32,8 +32,8 @@ outside the example until you are comfortable with the workflow.
 
 The examples use public or explicitly fictional material. Recordings and screenshots
 identify their source; an illustrative screenshot is not a promise that the model
-will produce an identical answer. [Features and versions](docs/versions.md) explains
-which controls require a development build.
+will produce an identical answer. [Features and versions](docs/versions.md) summarizes
+what each release includes.
 
 Once you have a result, continue to [check its sources](docs/evidence.md),
 [make a specific revision](docs/working-with-files.md) or [save and share it](docs/exports.md).

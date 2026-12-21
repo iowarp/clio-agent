@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/workspace-panels/
 
 Find your files, open a result beside the conversation and keep track of work that needs you.
 
-> **Preview:** The compact Data/Work layouts pictured here (in development builds). Availability depends on your build.
-
 The conversation explains the work. The right-hand area lets you inspect its
 files, ongoing operations, context, and results without leaving the conversation.
 Start with the compact **Data** and **Work** summaries, then open full details

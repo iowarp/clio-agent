@@ -8,10 +8,19 @@ state, pending-flow durability, Credential Manager storage, and SSE push live in
 
 from __future__ import annotations
 
-import json
 import secrets
 import time
+from datetime import UTC, datetime
 from typing import Any
+
+from clio_schemas.vault import (
+    Bearer,
+    Credential,
+    Renewal,
+    SignedInOrigin,
+    Upkeep,
+    VaultError,
+)
 
 from clio_agent.auth.adapter import (
     AuthProviderAdapter,
@@ -33,9 +42,9 @@ from clio_agent.auth.types import (
 )
 from clio_agent.providers import argonne_auth
 from clio_agent.providers.dependencies import ProviderDependencyInstallError, ensure_argonne_support
-from clio_agent.secrets import SecretStore
+from clio_agent.vault import Vault
 
-_SCOPE_KEY = argonne_auth._SCOPE_KEY  # "provider-oauth/argonne/default"
+_CRED_ID = "argonne/default"
 
 
 class ArgonneAuthAdapter(AuthProviderAdapter):
@@ -53,7 +62,7 @@ class ArgonneAuthAdapter(AuthProviderAdapter):
                 token_url="https://auth.globus.org/v2/oauth2/token",
                 revoke_url="https://auth.globus.org/v2/oauth2/revoke",
             ),
-            secret_key_prefix=_SCOPE_KEY,
+            secret_key_prefix=_CRED_ID,
             export_class="access_token_only",
             dependent_targets=dependent_targets,
             requires_data_access_guard=False,
@@ -73,7 +82,7 @@ class ArgonneAuthAdapter(AuthProviderAdapter):
         exp = gw.get("expires_at_seconds")
         expires_at = float(exp) if isinstance(exp, (int, float)) else None
         return StoredCredentialBundle(
-            secret_key=_SCOPE_KEY,
+            secret_key=_CRED_ID,
             payload=by_rs,
             access_token=str(gw.get("access_token") or ""),
             refresh_token=str(gw.get("refresh_token") or ""),
@@ -83,54 +92,73 @@ class ArgonneAuthAdapter(AuthProviderAdapter):
         )
 
     def load_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any
+        self, key: AuthSubjectKey, store: Vault, app: Any
     ) -> StoredCredentialBundle | None:
         del key, app
-        raw = store.get_secret(_SCOPE_KEY)
-        if not raw:
-            return None
         try:
-            loaded = json.loads(raw)
-        except ValueError:
+            cred = store.get("argonne")
+        except VaultError:
             return None
-        if isinstance(loaded, dict):
-            by_rs = loaded.get("by_resource_server")
-            if isinstance(by_rs, dict):
-                return self._bundle_from_map(
-                    {str(k): dict(v) for k, v in by_rs.items() if isinstance(v, dict)}
-                )
-            return self._bundle_from_map(
-                {str(k): dict(v) for k, v in loaded.items() if isinstance(v, dict)}
-            )
-        return None
-
-    def save_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any, bundle: StoredCredentialBundle
-    ) -> None:
-        del key, app
-        payload = json.dumps(bundle.payload, separators=(",", ":"), sort_keys=True)
-        store.set_secret(
-            _SCOPE_KEY,
-            payload,
-            metadata={
-                "provider": "argonne",
-                "export_class": "access_token_only",
-                "expires_at": bundle.expires_at,
-                "label": "Argonne / ALCF Globus OAuth",
-            },
+        if not isinstance(cred.secret, Bearer) or not cred.secret.token:
+            return None
+        expires_at = cred.expires_at.timestamp() if cred.expires_at is not None else None
+        refresh_token = cred.renewal.refresh_token if cred.renewal is not None else ""
+        by_rs: dict[str, dict[str, Any]] = {
+            argonne_auth.GATEWAY_CLIENT_ID: {
+                "access_token": cred.secret.token,
+                "refresh_token": refresh_token,
+                "expires_at_seconds": int(expires_at) if expires_at is not None else None,
+            }
+        }
+        return StoredCredentialBundle(
+            secret_key=cred.id,
+            payload=by_rs,
+            access_token=cred.secret.token,
+            refresh_token=refresh_token,
+            expires_at=expires_at,
+            scopes=self._spec.scopes,
+            account_label="ALCF Globus",
         )
 
-    def delete_credential(self, key: AuthSubjectKey, store: SecretStore, app: Any) -> None:
+    def save_credential(
+        self, key: AuthSubjectKey, store: Vault, app: Any, bundle: StoredCredentialBundle
+    ) -> None:
         del key, app
-        store.delete_secret(_SCOPE_KEY)
-        try:
-            from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+        expires_dt = (
+            datetime.fromtimestamp(bundle.expires_at, tz=UTC)
+            if bundle.expires_at is not None
+            else None
+        )
+        renewal: Renewal | None = None
+        upkeep = Upkeep.NOTHING
+        if bundle.refresh_token:
+            renewal = Renewal(
+                refresh_token=bundle.refresh_token,
+                token_endpoint="https://auth.globus.org/v2/oauth2/token",
+                client_id=argonne_auth.AUTH_CLIENT_ID,
+                scopes=list(self._spec.scopes),
+                extra_params={"resource_server": argonne_auth.GATEWAY_CLIENT_ID},
+                renewer="globus_oauth",
+            )
+            upkeep = Upkeep.ITSELF
+        store.put(
+            Credential(
+                id=_CRED_ID,
+                provider="argonne",
+                account="default",
+                kind="globus_pkce",
+                secret=Bearer(token=bundle.access_token or ""),
+                expires_at=expires_dt,
+                upkeep=upkeep,
+                renewal=renewal,
+                origin=SignedInOrigin(),
+                updated_at=datetime.now(UTC),
+            )
+        )
 
-            issuer = get_local_issuer(store)
-            issuer.revoke_all_for_provider("globus", reason="provider_sign_out")
-            issuer.revoke_all_for_provider("argonne", reason="provider_sign_out")
-        except Exception:  # noqa: BLE001
-            pass
+    def delete_credential(self, key: AuthSubjectKey, store: Vault, app: Any) -> None:
+        del key, app
+        store.sign_out(_CRED_ID)
 
     def begin_flow(self, ctx: FlowBeginContext) -> BegunFlow:
         try:
@@ -265,13 +293,8 @@ class ArgonneAuthAdapter(AuthProviderAdapter):
         return self._bundle_from_map(merged)
 
     def revoke_remote(self, ctx: RevokeContext) -> None:
-        if ctx.bundle is None:
-            return
-        from clio_agent.secrets.revocation import revoke_globus_bundle  # noqa: PLC0415
-
-        for rs_tokens in ctx.bundle.payload.values():
-            if isinstance(rs_tokens, dict):
-                revoke_globus_bundle(rs_tokens, client_id=argonne_auth.AUTH_CLIENT_ID)
+        # Vault.sign_out handles upstream Globus revocation when delete_credential runs.
+        del ctx
 
     async def probe(self, ctx: ProbeContext) -> ProbeOutcome:
         return await probe_model_targets(

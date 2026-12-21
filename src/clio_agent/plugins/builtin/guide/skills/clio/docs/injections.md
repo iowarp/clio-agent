@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/injections/
 
 Understand reminders, background results and recovered context that appear while CLIO works.
 
-> **Preview:** The grouped update rows pictured here (in development builds). Availability depends on your build.
-
 CLIO can receive an update while it is working: a background check finishes, a
 scheduled instruction becomes due, or an earlier decision is brought back into
 context. These updates appear in the activity record as **Injection** rows.

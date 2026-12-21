@@ -12,8 +12,6 @@ A dashboard brings a finding, its figures, and the underlying records into one
 report beside your conversation. Use it when a colleague needs to explore an
 analysis rather than read a single answer.
 
-> **Preview:** The saved-dashboard and export controls (in development builds). Availability depends on your build.
-
 ## Build a report from a file
 
 1. [Attach your dataset](docs/files/attach.md) in a session. To follow this example,

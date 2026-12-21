@@ -28,20 +28,6 @@ for (const theme of ['light', 'dark']) {
 				await expect(page).toHaveURL(new RegExp(`/docs/tasks/${guide.slug}$`));
 				await expect(page.getByRole('heading', { level: 1, name: guide.title, exact: true })).toBeVisible();
 				await expect(nav.locator('[aria-current="page"]')).toHaveText(guide.nav);
-				const title = 'Development preview';
-				const note = page.locator('.sl-markdown-content .starlight-aside').filter({
-					has: page.locator('.starlight-aside__title', { hasText: title }),
-				});
-				await expect(note).toHaveCount(1);
-				await expect(note).toContainText(title);
-				const captureDetails = note.locator('details');
-				await expect(captureDetails).not.toHaveAttribute('open');
-				await captureDetails.locator('summary').focus();
-				await page.keyboard.press('Enter');
-				await expect(captureDetails).toHaveAttribute('open', '');
-				await expect(captureDetails).toContainText('Full provider and platform qualification is still incomplete');
-				await page.keyboard.press('Enter');
-				await expect(captureDetails).not.toHaveAttribute('open');
 				await page.evaluate(async () => {
 					await document.fonts.ready;
 					for (const image of document.querySelectorAll<HTMLImageElement>('.guide-screenshot img')) {
@@ -101,9 +87,9 @@ test('task screenshots enlarge and optional tool details stay collapsed', async 
 	await expect.poll(() => original.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
 });
 
-test('task guides distinguish Stop, peer read permissions and qualification at existing entry points', async ({ page }) => {
+test('task guides distinguish Stop and peer read permissions at existing entry points', async ({ page }) => {
 	await page.goto('/docs/sessions/');
-	await page.locator('.sl-markdown-content').getByRole('link', { name: 'task development preview', exact: true }).last().click();
+	await page.locator('.sl-markdown-content').getByRole('link', { name: 'Background work', exact: true }).last().click();
 	await expect(page).toHaveURL(/\/docs\/tasks\/$/);
 	const actions = page.locator('.sl-markdown-content table');
 	await expect(actions.getByRole('row').filter({ hasText: 'Stop' })).toContainText('Background tasks continue and may wake the agent later.');
@@ -112,10 +98,8 @@ test('task guides distinguish Stop, peer read permissions and qualification at e
 	await expect(actions.getByRole('row').filter({ hasText: 'Cancel task' })).toContainText('cancels its descendants');
 	await page.goto('/docs/tasks/messages/');
 	await expect(page.locator('.sl-markdown-content')).toContainText('Task observation and waits default to the caller');
-	await expect(page.locator('.sl-markdown-content')).toContainText('Full native-replacement qualification remains incomplete.');
+	await expect(page.locator('.sl-markdown-content')).toContainText('Accepted task results, human feedback and human controls continue to be admitted.');
 	await page.locator('.sl-markdown-content p').getByRole('link', { name: 'Session coordination', exact: true }).click();
-	await expect(page.locator('.sl-markdown-content .starlight-aside')).toContainText('Full provider and platform qualification is still incomplete');
-	await expect(page.locator('.sl-markdown-content .starlight-aside')).toContainText('not the full task, provider or platform qualification matrix');
 	const subscription = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Find a run and subscribe to its result' }) });
 	await expect(subscription).not.toHaveAttribute('open');
 	await subscription.locator('summary').click();

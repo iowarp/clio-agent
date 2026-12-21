@@ -3,13 +3,9 @@ title: Plugin reference
 description: Every file a CLIO plugin may contain, the fields each accepts, and the rules CLIO checks when it loads and resolves a plugin.
 ---
 
-import { Aside, FileTree } from '@astrojs/starlight/components';
+import { FileTree } from '@astrojs/starlight/components';
 
 A plugin is a folder in the [Agent Plugins 1.0.0](https://agent-plugins.org/specification) format. The portable parts, `plugin.json`, `skills/` and `mcp.json`, are readable by any client that supports the format. Everything specific to CLIO is under `ai.iowarp.clio/`.
-
-<Aside type="caution" title="Development build">
-The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](/docs/versions/) for what v0.9.5.1 lacks.
-</Aside>
 
 <FileTree>
 - pdf/
@@ -57,7 +53,7 @@ The manifest accepts only the format's ten fields: `$schema`, `name`, `version`,
 | `members` | A pack's members. Required for a pack. |
 | `model` | Model requirements: `tool_calling`, `vision`, `context_tokens`, `output_tokens`. |
 | `prefers` | Model preferences: `model`, `provider`, `effort`. They guide the choice and never block. |
-| `connections` | Saved MCP connections the plugin uses, mapping a tool namespace to a connection name on the CLIO host: `{"home": "home-assistant"}`. See [Extensions preview](/docs/extensions/). |
+| `connections` | Saved MCP connections the plugin uses, mapping a tool namespace to a connection name on the CLIO host: `{"home": "home-assistant"}`. See [Extensions](/docs/extensions/). |
 | `follows` | A [connector](/docs/connectors/) id. While that connector is enabled, the plugin is offered under **Connectors** in a conversation's plugin picker and in the agent editor, and the person adds it where it is needed; enabling the connector adds it nowhere. A conversation that has it drops it, with the reason `connector_off`, while the connector is off. It must also bind the connector in `connections`: `{"paraview": "paraview"}`. See [Connectors and apps](/docs/sdk/connectors/#a-plugin-that-follows-a-connector). |
 | `catalogs` | Ids of built-in interactive catalogs the plugin brings. |
 | `workflow_state` | The typed `workflow_state` vocabulary the plugin's agents and subagents return. At most one resolved plugin may declare one. |

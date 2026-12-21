@@ -172,35 +172,32 @@ class GitHubLink:
         purpose = _PURPOSE[consumer]
         entry = self._account()
         if entry is None:
-            if (remote := self.auth._remote_session(PROVIDER)) is not None:
-                from clio_agent.grants.errors import format_grant_error_message  # noqa: PLC0415
+            vault = self.auth.vault()
+            if vault.identity.role == "site":
+                from clio_schemas.vault import (  # noqa: PLC0415
+                    CredentialExpired,
+                    CredentialMissing,
+                    VaultError,
+                )
 
-                site = remote.grant.target_site
-                if remote.revoked:
+                try:
+                    vault.get(PROVIDER)
+                except CredentialExpired as exc:
                     return self._blocked(
                         consumer,
-                        "grant_revoked",
-                        format_grant_error_message(
-                            "grant_revoked",
-                            provider_label="GitHub",
-                            target_site=site,
-                        ),
-                        token_kind="remote_grant",
+                        LINK_EXPIRED,
+                        str(exc),
+                        token_kind="delegated",
                     )
-                if not remote.connected:
+                except (CredentialMissing, VaultError) as exc:
                     return self._blocked(
                         consumer,
-                        "transport_unavailable",
-                        format_grant_error_message(
-                            "transport_unavailable",
-                            provider_label="GitHub",
-                            target_site=site,
-                        ),
-                        token_kind="remote_grant",
+                        NOT_LINKED,
+                        str(exc),
+                        token_kind="delegated",
                     )
-                return GitHubLinkStatus(consumer, True, token_kind="remote_grant")
-            store = self.auth.secret_store()
-            if store.posture().locked and store.list_metadata(f"storage-oauth/{PROVIDER}/"):
+                return GitHubLinkStatus(consumer, True, token_kind="delegated")
+            if vault.posture().locked and vault.list(provider=PROVIDER):
                 return self._blocked(
                     consumer,
                     "vault_locked",
@@ -290,7 +287,7 @@ class GitHubLink:
     def credential(self, consumer: str, *, refresh_within: float = 60.0) -> tuple[str, int]:
         """``(token, seconds left)`` for ``consumer``; :class:`GitHubLinkUnavailable` if not."""
 
-        from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+        from clio_schemas.vault import VaultError  # noqa: PLC0415
 
         status = self._link_status(consumer)
         if not status.usable:
@@ -299,11 +296,11 @@ class GitHubLink:
             return self.auth.account_token(
                 self.principal, self.clio_id, PROVIDER, refresh_within=refresh_within
             )
-        except GrantError as exc:
+        except VaultError as exc:
             blocked = self._blocked(
                 consumer,
-                exc.code,
-                exc.format_user_message(provider_label="GitHub"),
+                getattr(exc, "code", LINK_EXPIRED),
+                str(exc),
                 token_kind=status.token_kind,
             )
             raise GitHubLinkUnavailable(blocked) from exc
@@ -330,9 +327,10 @@ class GitHubLink:
         """The ``github_link`` field of the GitHub row in ``GET /v1/storage/providers``."""
 
         consumers = {consumer: self.status(consumer).wire() for consumer in CONSUMERS}
+        vault = self.auth.vault()
+        site_linked = vault.identity.role == "site" and bool(vault.list(provider=PROVIDER))
         return {
-            "linked": self._account() is not None
-            or self.auth._remote_session(PROVIDER) is not None,
+            "linked": self._account() is not None or site_linked,
             "consumers": consumers,
             "link_step": LINK_STEP,
             "account_url": account_url(),

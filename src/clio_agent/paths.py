@@ -173,6 +173,40 @@ def user_config_dir_for(home: Path, env: Mapping[str, str]) -> Path:
     return _root("config", home=home, env=env)
 
 
+def vault_dir() -> Path:
+    """Return the home CLIO token vault directory (``<user_config_dir>/vault``)."""
+    target = user_config_dir() / "vault"
+    if os.name == "nt" and target.is_dir():
+        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
+
+        try:
+            restrict_to_current_user(target)
+        except OSError as exc:
+            logger.warning("reason=vault_dir_acl_failed path=%s error=%s", target, exc)
+    return target
+
+
+def site_vault_dir() -> Path:
+    """Return the local site token vault directory (``<user_config_dir>/site-vault``)."""
+    target = user_config_dir() / "site-vault"
+    if os.name == "nt" and target.is_dir():
+        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
+
+        try:
+            restrict_to_current_user(target)
+        except OSError as exc:
+            logger.warning("reason=site_vault_dir_acl_failed path=%s error=%s", target, exc)
+    return target
+
+
+def active_vault_dir() -> Path:
+    """Return ``CLIO_VAULT_DIR`` when set, else the home :func:`vault_dir`."""
+    env_val = os.environ.get("CLIO_VAULT_DIR", "").strip()
+    if env_val:
+        return Path(env_val).expanduser()
+    return vault_dir()
+
+
 def secret_store_dir() -> Path:
     """Return the folder every stored sign-in token and API key lives in (``storage-auth``).
 
@@ -180,7 +214,7 @@ def secret_store_dir() -> Path:
     """
     target = user_config_dir() / "storage-auth"
     if os.name == "nt" and target.is_dir():
-        from clio_agent.secrets.windows_acl import restrict_to_current_user  # noqa: PLC0415
+        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
 
         try:
             restrict_to_current_user(target)
@@ -200,7 +234,7 @@ def secret_file(name: str) -> Path:
             if os.name != "nt":
                 target.parent.chmod(0o700)
             else:
-                from clio_agent.secrets.windows_acl import (  # noqa: PLC0415
+                from clio_agent.vault.store.windows_acl import (  # noqa: PLC0415
                     restrict_to_current_user,
                 )
 
@@ -215,7 +249,7 @@ def secret_file(name: str) -> Path:
                 )
                 return legacy
     if os.name == "nt" and target.is_file():
-        from clio_agent.secrets.windows_acl import restrict_to_current_user  # noqa: PLC0415
+        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
 
         try:
             restrict_to_current_user(target)

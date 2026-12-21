@@ -16,8 +16,13 @@ interface QuestionExample {
   version?: string;
 }
 
+interface QuestionGalleryProps {
+  examples: readonly QuestionExample[];
+  version?: string;
+}
+
 /** Browse real interface captures without mistaking them for answer controls. */
-export default function QuestionGallery({ examples, version }: { examples: readonly QuestionExample[]; version: string }) {
+export default function QuestionGallery({ examples, version }: QuestionGalleryProps) {
   const [active, setActive] = useState(examples[0]?.id ?? '');
   const interactive = useClientReady();
   const index = examples.findIndex((example) => example.id === active);

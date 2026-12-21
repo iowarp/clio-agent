@@ -3,7 +3,7 @@ title: "Apps"
 description: See a connector's live view in the conversation, open it in a tab, show it to the agent, comment on it, link it to a table in a dashboard, and reopen it later.
 ---
 
-import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
 import card from '../../../assets/captures/apps/geo-card-inline.png';
@@ -17,11 +17,6 @@ import reopened from '../../../assets/captures/apps/geo-reopened.png';
 import paraview from '../../../assets/captures/apps/paraview-in-tab.png';
 import timeLinked from '../../../assets/captures/apps/paraview-dashboard-time-linked.png';
 import pdf from '../../../assets/captures/apps/pdf-dashboard-table.png';
-
-<Aside type="note" title="Development build">
-Apps in tabs, comments on apps and apps in dashboards are in the development build.
-v0.9.6.6 does not have them. See [Features and versions](/docs/versions/).
-</Aside>
 
 Some tools answer with a live view instead of text: stations on a globe you can turn,
 a paper you can page through, a ParaView scene you can rotate. CLIO calls these apps.

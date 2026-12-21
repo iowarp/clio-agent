@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.a2ui_producer._live_sources import latest_artifact_id, record_binding
+from clio_agent.gact.a2ui_producer._raster_reference import validate_raster_source
 from clio_agent.gact.a2ui_producer._refusal import refusal
 from clio_agent.platform_paths import win_extended_path
 
@@ -687,23 +688,9 @@ def validate_component_data_references(
         record, version, path = resolved
 
         if name == _RASTER_COMPONENT:
-            from clio_agent.gact.artifacts.raster_query import (  # noqa: PLC0415
-                RasterQueryError,
-                load_raster,
-            )
-
-            try:
-                load_raster(
-                    path,
-                    name=record.name,
-                    variable=component.get("variable"),
-                    band=component.get("band", 1),
-                )
-            except RasterQueryError as exc:
-                return refusal(
-                    "a2ui_raster_invalid",
-                    detail=f"component {component_id!r} rasterUri cannot be displayed: {exc}",
-                )
+            outcome = validate_raster_source(path, record.name, component, component_id)
+            if outcome is not None:
+                return outcome
         elif name == _MESH_COMPONENT:
             outcome = _validate_mesh_source(
                 path,

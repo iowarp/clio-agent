@@ -13,7 +13,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/connect-a-model.md`: **Choose a model**. Choose where CLIO gets its language model, from a local server to a cloud API or a subscription.
 - `docs/examples/check-a-dataset.md`: **Your first analysis: check a small dataset**. Bring a small CSV into CLIO, ask one answerable question and inspect the evidence before keeping the result.
 - `docs/workspace-panels.md`: **Your workspace: conversation, data and results**. Find your files, open a result beside the conversation and keep track of work that needs you.
-- `docs/versions.md`: **Features and versions**. Understand why a guide can look different from your installed app and how to check what is available.
+- `docs/versions.md`: **Features and versions**. Check which version of CLIO you are running, see what each release includes, and understand how features depend on your connection.
 - `docs/ask-clio.md`: **Ask CLIO how to use CLIO**. Ask how to do something in CLIO, or whether it can, and get the answer from the documentation of the version you have, with its screenshots.
 
 ## Bring your data
@@ -50,6 +50,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/relay/index.md`: **Relay**. Relay is an MCP server that carries an agent's work to the clusters and computers you use, where JARVIS installs software and runs it. CLIO, Claude Code, Codex or any other MCP client can use it.
 - `docs/relay/install.md`: **Install relay**. Install relay in CLIO as a plugin, or run it as an MCP server in Claude Code, Codex, GitHub Copilot CLI or another MCP client.
 - `docs/compute.md`: **The Compute page**. Add the clusters and computers the relay may use, test and save each one, sign in, set its spending rule, and edit or remove it from CLIO's Compute page.
+- `docs/credentials.md`: **Sign-ins and other machines**. How CLIO stores your API keys and account sign-ins in its vault, shares scoped copies with a cluster or cloud host, renews rotating tokens from this computer, and takes access back.
 - `docs/relay/running-a-study.md`: **Run a study**. How the agent takes a simulation from a short pilot to a sized run on a cluster through the relay and JARVIS - spending approval, queue moves, a live ParaView view, results back on your computer, cancelling, and cleaning a site.
 - `docs/relay/jarvis.md`: **JARVIS on a cluster**. What JARVIS does on a site for the relay - its setup, software installs with Spack, the questions it asks you, pipelines, its checks, and how each pipeline is submitted to the scheduler as one job.
 - `docs/relay/site-facts.md`: **Site facts and the resource graph**. What describe reports about a site, where those facts come from, how JARVIS's resource graph is kept, and how you confirm a fact the relay or the agent proposes.
