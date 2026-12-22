@@ -20,7 +20,11 @@ agent has.
 2. Keep typing to narrow it, use the arrow keys to choose, and press Enter. Words after
    the command are its arguments, for example `/component Button primary`.
 
-![The / menu groups commands, skills and a tool server's prompts.](plugin-asset://guide/captures/slash-menu.webp)
+![CLIO conversation at 50% split with the / slash command menu open above the composer](plugin-asset://guide/captures/commands-slash-menu-50.webp)
+*Type / in the composer to browse commands, skills, and prompts.*
+
+![CLIO workspace at 50% split showing a completed real run with the workbench open](plugin-asset://guide/captures/commands-50.webp)
+*Commands run in the same session alongside files and workbench views.*
 
 Each row says where it comes from (a plugin, this workspace or your own folder) and
 what it takes. A row that cannot run says why in words: **Reserved name**,
@@ -42,19 +46,12 @@ what it takes. A row that cannot run says why in words: **Reserved name**,
   open **Prompt … from …** under your message to read it. When a server adds a prompt
   while you work, it appears in the menu the next time you type `/`.
 
-![A sent /mcp__fixture-docs__show_figure command with its image and the opened prompt text](plugin-asset://guide/captures/mcp-prompt-sent.webp)
-*The prompt's text, the resource it named and the assistant message it included, opened under the message that sent it.*
-
-![A tool server's prompts listed under its own heading in the / menu.](plugin-asset://guide/captures/slash-menu-prompts.webp)
-
 ### When two commands share a name
 
 Two plugins can ship a command of the same name. The menu then lists both under their
 full names, such as `/commands-fixture:review-notes` and `/commands-clash:review-notes`,
 marked **Same name elsewhere**. Type the full name to run one; the short name alone is
 refused and the refusal names both.
-
-![Two plugins' commands of the same name, each listed under its full name.](plugin-asset://guide/captures/slash-menu-same-name.webp)
 
 ## Write your own commands
 
@@ -93,7 +90,7 @@ Write a three-line standup: yesterday, today, blockers. Yesterday: $ARGUMENTS
 >
 > Plugins written for Claude Code install as they are: CLIO translates their commands,
 > skills, subagents and hooks ([what maps](#plugins-written-for-claude-code)). A hook can stop a command before it runs; the refusal shows the hook's
-> reason. See [Hooks](docs/hooks.md) and [Agents and plugins](docs/agents-and-plugins.md).
+> reason. See [Hooks](https://clio.iowarp.ai/docs/hooks/) and [Agents and plugins](https://clio.iowarp.ai/docs/agents-and-plugins/).
 
 ## Bring in a subagent, a workflow, a flow or a tool server with @
 
@@ -105,13 +102,6 @@ Write a three-line standup: yesterday, today, blockers. Yesterday: $ARGUMENTS
    chip in your message. You can add several.
 
 3. Send the message.
-
-![The @ menu with the workspace files listed and Agents, Workflows, Flows and Tools collapsed with their counts.](plugin-asset://guide/captures/at-popover.webp)
-
-![The @ menu after typing @dr: a matching agent, the draft-review workflow, files and conversations.](plugin-asset://guide/captures/at-popover-typed.webp)
-*A few letters show the matches in every category.*
-
-![A subagent chip at the start of a message.](plugin-asset://guide/captures/chip-in-draft.webp)
 
 - **A subagent, workflow or flow** you name is what you ask the agent to use for this
   message. Nothing starts before the agent reads it: the agent writes the brief from
@@ -126,20 +116,10 @@ Write a three-line standup: yesterday, today, blockers. Yesterday: $ARGUMENTS
   them straight away. Under your message: **You pointed this message at the hdf5
   tools**.
 
-![An answer that reports what explore found, with the line Started explore as you asked under it.](plugin-asset://guide/captures/summoned-subagent.webp)
-*The agent wrote explore's brief from the conversation, waited for its report and used it.*
-
-![A message with an @review chip that says never mind, a one-line answer, and the line review was not started.](plugin-asset://guide/captures/summon-not-started.webp)
-*Nothing is forced: when the agent does not start what you asked for, the answer says so.*
-
-![A message pointed at the fixture-docs tools, answered with two of its tools](plugin-asset://guide/captures/summoned-server.webp)
-*The server's tools are loaded for the message, and the agent calls them without searching for them first.*
 - Typing the full name also works: `@explore` as its own word becomes a chip when you
   send. An address such as `bob@example.org` stays text.
 - A name the agent has no subagent or server for never becomes a chip; it is sent as
   ordinary text.
-
-![Two chips and the rest of the message wrapping on a phone.](plugin-asset://guide/captures/two-chips-phone.webp)
 
 ## Plugins written for Claude Code
 
@@ -166,8 +146,15 @@ CLIO.
 | `model`, `allowed-tools`, `disable-model-invocation` in a command | read, not used | the menu says **Some fields ignored** |
 | `output-styles/`, `outputStyles`, `lspServers` | not used | `plugin check` warns |
 
+## Answering questions from the agent
+
+When an agent (or a running subagent or workflow) hits a choice that depends on your preference — units, a threshold, which branch to pursue, or whether to add a workflow step — it pauses and presents a structured question card in the conversation.
+
+- Choose one of the listed options or enter your own answer; the paused agent resumes with your exact reply.
+- Questions from a subagent are labeled with that subagent's name and still appear in the main conversation so you never have to hunt through child tabs.
+- While a question is waiting for your reply, the agent's turn timer is paused.
+
 ## Related
 
 - [Subagents](docs/subagents.md): what subagents are and how their work appears.
-- [Tool servers](docs/mcp-servers.md): connect the servers whose tools and prompts you use.
-- [Agents and plugins](docs/agents-and-plugins.md): where commands, skills and subagents come from.
+- [Plugins and connectors](docs/plugins-and-connectors.md): connect tool servers, plugins, and prompts.

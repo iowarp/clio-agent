@@ -22,8 +22,8 @@ an hour, and makes hundreds of searches and page reads. Use an ordinary conversa
 2. Open the mode button beside the model (it shows **Execute**) and choose
    **Deep research**.
 
-   ![The composer's mode menu with Execute, Plan and Deep research, A long, sourced investigation](plugin-asset://guide/captures/deep-mode-menu.webp)
-*Deep research applies to the message you send next.*
+   ![CLIO 50% split view showing a real solid-state sodium electrolyte deep-research review in the workbench](plugin-asset://guide/captures/deep-research-50.webp)
+*A deep-research run organizes parallel literature subagents into a cited review.*
 
 3. Ask your question. Name the scope, the period and what the answer should
    cover.
@@ -36,11 +36,11 @@ an hour, and makes hundreds of searches and page reads. Use an ordinary conversa
    ```
 
 4. Approve the search sources when CLIO asks. See
-   [Approve the first search](docs/web-search.md#approve-the-first-search).
+   [Approve the first search](docs/literature-and-web-search.md#approvals-and-settings).
 
 In Deep research mode, tools that write are refused, so the run searches and
 reads while CLIO saves its report. See
-[Choose what CLIO may do](docs/permissions.md).
+[Choose what CLIO may do](https://clio.iowarp.ai/docs/permissions/).
 
 ## How a run works
 
@@ -71,8 +71,8 @@ reads while CLIO saves its report. See
 You can follow the researchers and the critic while they work in **Work**; see
 [Follow work in progress](docs/following-work.md).
 
-![A finished deep research run in full screen: three named researchers, a check for each, a Coordinate step, then three follow-up researchers, with the report below](plugin-asset://guide/captures/deep-run-graph.webp)
-*Each researcher and its check is named after its direction. Coordinate is where the run chose its follow-ups. Select a step to see it.*
+![CLIO 100% full-width view of the cited solid-state sodium electrolyte literature review](plugin-asset://guide/captures/deep-research-100.webp)
+*Inspect the completed deep-research report at 100% width.*
 
 ## Read the report
 
@@ -80,12 +80,6 @@ When the run ends, CLIO saves the report as a Markdown file in a `deep-research`
 folder of the workspace, attaches it to its answer, and summarizes the outcome:
 what was verified, what was not, and what the critic still questions. Choose the
 file to open the report beside the conversation.
-
-![The end of a deep research answer: throughput findings, what was not verified, problems the critic flagged in the report, and the attached Markdown report](plugin-asset://guide/captures/deep-delivered.webp)
-*The answer ends with what the run could not verify and what the critic still disputes, then the saved report.*
-
-![The report open beside the conversation: question and scope, executive answer, and findings with a source link under each claim](plugin-asset://guide/captures/deep-report.webp)
-*The report states its scope, gives a short answer, then lists its findings with the source of each claim.*
 
 The report has these sections:
 
@@ -134,7 +128,7 @@ conversation, then ask again.
 
 ## Related
 
-- [Find papers and review the literature](docs/literature.md)
-- [Search the web](docs/web-search.md)
-- [Check answers and sources](docs/evidence.md)
+- [Find papers and review the literature](https://clio.iowarp.ai/docs/literature/)
+- [Search the web](https://clio.iowarp.ai/docs/web-search/)
+- [Check answers and sources](https://clio.iowarp.ai/docs/evidence/)
 - [Flows and workflows](docs/flows.md)

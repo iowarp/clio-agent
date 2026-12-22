@@ -6,7 +6,8 @@ description: A practical introduction to CLIO for researchers, from a first ques
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
-import report from '../../../assets/captures/current-report.png';
+import firstSplit from '../../../assets/captures/first-session-50.png';
+import firstFull from '../../../assets/captures/first-session-100.png';
 
 CLIO is a workspace where you can ask questions about your data, work through an
 analysis, and create reports in a conversation. You describe the question and
@@ -29,15 +30,19 @@ The [first analysis](/docs/examples/check-a-dataset/) gives you a small fictiona
 dataset and a request you can adapt. It explains what to check if your answer
 looks different from the example.
 
-<Capture client:visible image={await captureImage(report)}
-  alt="A saved findings report in CLIO, with a conclusion, limitations and links to supporting tables"
-  caption="A result should give you something to inspect: a finding, its limits and the supporting records. This example report was prepared in CLIO with fictional station counts."
+<Capture client:visible image={await captureImage(firstSplit)}
+  alt="A CLIO conversation inspecting Hurricane Helene 2024 Gulf buoy HDF5 data alongside the live workbench in 50% split view"
+  caption="Conversation on the left, live HDF5 data and linked results on the right. Every claim stays next to the file that produced it."
 />
 
-For long operations, the [background work guides](/docs/tasks/) explain task
-handles, progress, automatic result delivery and subagent controls.
-[Session coordination](/docs/tasks/session-coordination/)
-covers messages, observations and waits between permitted sessions.
+<Capture client:visible image={await captureImage(firstFull)}
+  alt="The Hurricane Helene 2024 HDF5 archive maximized to 100% canvas width in the CLIO workbench"
+  caption="Maximize the workbench to 100% width when inspecting dense tables, HDF5 hierarchies, maps, or manuscripts."
+/>
+
+For long operations, [Subagents and parallel work](/docs/subagents/) covers task
+handles, live progress, automatic result delivery, and coordination between
+permitted sessions.
 
 For a question that needs experiments rather than reading, the CLIO Science agent
 can run a [study](/docs/science-log/): competing hypotheses tested in parallel

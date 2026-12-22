@@ -12,7 +12,7 @@ Some questions are answered by experiment: running code, taking measurements, co
 
 ## Ask for a study
 
-Start a conversation with the **CLIO Science** agent, or with an agent built on it. See [Pick an agent for a conversation](docs/agents-and-plugins.md#pick-an-agent-for-a-conversation). To give another agent a science log, [add the `science-log` plugin](docs/agents-and-plugins.md#add-or-remove-plugins). It needs the `delegation` and `orchestration` plugins.
+Start a conversation with the **CLIO Science** agent, or with an agent built on it. See [Pick an agent for a conversation](https://clio.iowarp.ai/docs/agents-and-plugins/#pick-an-agent-for-a-conversation). To give another agent a science log, [add the `science-log` plugin](https://clio.iowarp.ai/docs/agents-and-plugins/#add-or-remove-plugins). It needs the `delegation` and `orchestration` plugins.
 
 Then ask your question in your own words. This study started from a plain request:
 
@@ -93,15 +93,24 @@ The tab has four modes:
 
 The study opens on **Map** with the **Answer** (or the newest card while running) in view. Each question forms a band: its targets sit on the question card, each **Idea** forms a column below it with its experiment cards and runs in time order, and the idea's **Verdict** sits beneath its runs. Lines connect experiment cards to the **Answer** when its claims cite runs in them. Switch between **Whole study** and **Behind the answer** to prune the map to only the cards on a path to cited entries, choose **Fit the whole study** for an overview, or drag in the minimap to move across large studies.
 
+![Science log Map view maximized to 100% showing question bands, ideas, runs, and verdicts](plugin-asset://guide/captures/porosity-ti64-map-100.webp)
+*Map view maximized to 100%, tracing how tested and replaced ideas lead to the study's verdict.*
+
 ## Inspect Findings and How we know
 
 Choose **Findings** to read the outcome from top to bottom: the **Answer** and its reader facts (which idea and runs met the targets, whether multiple versions of a file were used, and whether repeats failed elsewhere), followed by **Targets**, **Evidence**, **Open** conflicts, **Not checked**, and **Ideas tried**.
 
 Select any claim or check row to open **How we know** beside the list. It walks from the claim to the measured run, the check and basis that decided it, the exact tool call and duration that produced the verdict, any workspace files written, and other checks or earlier runs on the same check.
 
+![CLIO at 50% split view showing the conversation on the left and the Science log Findings tab on the right](plugin-asset://guide/captures/porosity-ti64-findings-50.webp)
+*Findings at 50% split view beside the conversation, summarizing the answer, evidence checks, and ideas tried.*
+
 ## Compare runs in Checks
 
 Choose **Checks** to inspect every check across every run. Check names and state tags stay pinned on the left while runs scroll horizontally, opening at the newest run. Stops and approval decisions appear on the timeline row above the checks. Select any cell to open that run in the drawer below—showing the measured value, which result field supplied the verdict, whether the check was written before the run or approved in a plan, and links to **Open run**, **How we know**, and **Show in conversation**. Every divider between panes drags, steps with arrow keys, and resets on double-click.
+
+![Science log Checks matrix maximized to 100% showing passed, failed, inconclusive, and unrun checks across runs](plugin-asset://guide/captures/porosity-ti64-checks-100.webp)
+*Checks matrix maximized to 100%, comparing every target and evidence check across runs.*
 
 ## Write and comment on a study report
 
@@ -110,6 +119,9 @@ Choose **Write report** in the Science log header to have a read-only side agent
 - Every result sentence carries clickable citation chips (such as **Answer**, **Idea 2**, **Run 3**, **Evidence 1**) that focus that entry in the **Science log** tab.
 - The **Checks** table at the foot of the report is compiled by the server directly from `study://<study>/checks`, never hand-typed by the model.
 - The report opens in CLIO's ordinary Markdown viewer, so you can select any sentence and send comments back to the agent. When new runs or entries are added to the study afterward, both the header and the file show **Out of date** with the count of newer entries and offer **Write again** to save a new version.
+
+![CLIO at 50% split view showing the conversation on the left and the generated study report.md in the workbench on the right](plugin-asset://guide/captures/porosity-ti64-report-50.webp)
+*The generated study report opened in the workbench at 50% split view with clickable entry citations.*
 
 ## Node folders
 
@@ -127,9 +139,6 @@ Choose **Explore** to view the dashboards a study's agent built and attached, or
 
 When an idea states a law as a formula written in the data's own names, such as `ten_cycles_s = 20 * sqrt(arm_length_m)`, the newest live formula is evaluated safely as the study's current law so charts can plot the law beside the readings.
 
-![A study chart of ten-cycle time against arm length, with measured readings as points and the study's current law drawn beside them](plugin-asset://guide/captures/docs-science-log-views.webp)
-*A live study view plotting measured readings beside the study's current law.*
-
 ## Set a budget and approve forks
 
 If you give the study a limit, such as a number of measurements or simulations, the agent records it on the study's question as an amount and a unit. Every run states its cost in that unit, and the log refuses a run that would overspend the budget (`budget_exhausted`).
@@ -138,9 +147,9 @@ By default a study's workflow grows on its own; ask for approval in your request
 
 ## Export a study
 
-Export the conversation from the session's **⋯** menu with **Export -> Download HTML**, as described in [Save and share your work](docs/exports.md#export-the-conversation). The exported HTML opens offline in any browser and includes the study's questions, ideas, runs, targets and evidence checks with their states and outcomes, stops and decisions, and the answer's check summary.
+Export the conversation from the session's **⋯** menu with **Export -> Download HTML**, as described in [Save and share your work](https://clio.iowarp.ai/docs/exports/#export-the-conversation). The exported HTML opens offline in any browser and includes the study's questions, ideas, runs, targets and evidence checks with their states and outcomes, stops and decisions, and the answer's check summary.
 
 - [Follow work in progress](docs/following-work.md#follow-the-session-plan): How acceptance items in an approved session plan become bound study checks.
 - [Flows and workflows](docs/flows.md): How a study's workflow runs its steps, forks and editors.
 - [Subagents](docs/subagents.md): A copy of the agent, the read-only explore, planner and review roles, and forks.
-- [Try another approach](docs/branch-and-rewind.md): Branch a conversation yourself, and see the forks the agent makes.
+- [Try another approach](https://clio.iowarp.ai/docs/branch-and-rewind/): Branch a conversation yourself, and see the forks the agent makes.

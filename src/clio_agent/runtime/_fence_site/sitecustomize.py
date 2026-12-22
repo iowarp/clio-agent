@@ -178,6 +178,26 @@ class _MergedScandirIterator(Generic[AnyStr]):
                 real_it.close()
 
 
+class _NonDescriptorCallable:
+    """Wrap a Python function so class-body assignment does not bind it as a method.
+
+    CPython <= 3.11 ``pathlib._NormalAccessor`` assigns ``stat = os.stat``,
+    ``lstat = os.lstat``, ``open = os.open``, etc. directly on the class. C builtins
+    lack ``__get__`` and stay unbound; plain Python functions implement ``__get__``
+    and receive ``self`` as an extra positional argument when accessed on an instance.
+    """
+
+    __slots__ = ("_fn", "__name__", "__qualname__")
+
+    def __init__(self, fn: Any) -> None:
+        self._fn = fn
+        self.__name__ = getattr(fn, "__name__", "")
+        self.__qualname__ = getattr(fn, "__qualname__", "")
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return self._fn(*args, **kwargs)
+
+
 class _HomeStateOverlay:
     """Upper-layer dot-folder overlay backed by ``CLIO_FENCE_HOME_STATE``."""
 
@@ -408,8 +428,8 @@ class _HomeStateOverlay:
         """Install home-state overlay wrappers onto stdlib filesystem entry points."""
         overlay = self
 
-        builtins.open = overlay._wrap_open(overlay._orig_builtins_open)  # type: ignore[assignment]
-        io.open = overlay._wrap_open(overlay._orig_io_open)  # type: ignore[assignment]
+        builtins.open = _NonDescriptorCallable(overlay._wrap_open(overlay._orig_builtins_open))  # type: ignore[assignment]
+        io.open = _NonDescriptorCallable(overlay._wrap_open(overlay._orig_io_open))  # type: ignore[assignment]
 
         def wrapped_os_open(
             path: Any,
@@ -621,23 +641,23 @@ class _HomeStateOverlay:
                 return overlay._orig_islink(resolved.encode_state())
             return overlay._orig_islink(path)
 
-        os.open = wrapped_os_open  # type: ignore[assignment]
-        os.mkdir = wrapped_mkdir  # type: ignore[assignment]
-        os.stat = wrapped_stat  # type: ignore[assignment]
-        os.lstat = wrapped_lstat  # type: ignore[assignment]
-        os.listdir = wrapped_listdir  # type: ignore[assignment]
-        os.scandir = wrapped_scandir  # type: ignore[assignment]
-        os.unlink = wrapped_unlink  # type: ignore[assignment]
-        os.remove = wrapped_remove  # type: ignore[assignment]
-        os.rmdir = wrapped_rmdir  # type: ignore[assignment]
-        os.replace = wrapped_replace  # type: ignore[assignment]
-        os.rename = wrapped_rename  # type: ignore[assignment]
-        os.chmod = wrapped_chmod  # type: ignore[assignment]
-        os.path.exists = wrapped_exists  # type: ignore[assignment]
-        os.path.lexists = wrapped_lexists  # type: ignore[assignment]
-        os.path.isdir = wrapped_isdir  # type: ignore[assignment]
-        os.path.isfile = wrapped_isfile  # type: ignore[assignment]
-        os.path.islink = wrapped_islink  # type: ignore[assignment]
+        os.open = _NonDescriptorCallable(wrapped_os_open)  # type: ignore[assignment]
+        os.mkdir = _NonDescriptorCallable(wrapped_mkdir)  # type: ignore[assignment]
+        os.stat = _NonDescriptorCallable(wrapped_stat)  # type: ignore[assignment]
+        os.lstat = _NonDescriptorCallable(wrapped_lstat)  # type: ignore[assignment]
+        os.listdir = _NonDescriptorCallable(wrapped_listdir)  # type: ignore[assignment]
+        os.scandir = _NonDescriptorCallable(wrapped_scandir)  # type: ignore[assignment]
+        os.unlink = _NonDescriptorCallable(wrapped_unlink)  # type: ignore[assignment]
+        os.remove = _NonDescriptorCallable(wrapped_remove)  # type: ignore[assignment]
+        os.rmdir = _NonDescriptorCallable(wrapped_rmdir)  # type: ignore[assignment]
+        os.replace = _NonDescriptorCallable(wrapped_replace)  # type: ignore[assignment]
+        os.rename = _NonDescriptorCallable(wrapped_rename)  # type: ignore[assignment]
+        os.chmod = _NonDescriptorCallable(wrapped_chmod)  # type: ignore[assignment]
+        os.path.exists = _NonDescriptorCallable(wrapped_exists)  # type: ignore[assignment]
+        os.path.lexists = _NonDescriptorCallable(wrapped_lexists)  # type: ignore[assignment]
+        os.path.isdir = _NonDescriptorCallable(wrapped_isdir)  # type: ignore[assignment]
+        os.path.isfile = _NonDescriptorCallable(wrapped_isfile)  # type: ignore[assignment]
+        os.path.islink = _NonDescriptorCallable(wrapped_islink)  # type: ignore[assignment]
 
 
 def _parse_excluded_env(raw: str) -> tuple[str, ...]:

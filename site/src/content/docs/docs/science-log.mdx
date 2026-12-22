@@ -6,7 +6,10 @@ description: Ask CLIO to answer a question by experiment, then follow its ideas,
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
-import views from '../../../assets/captures/docs-science-log-views.png';
+import map100 from '../../../assets/captures/porosity-ti64-map-100.png';
+import findings50 from '../../../assets/captures/porosity-ti64-findings-50.png';
+import checks100 from '../../../assets/captures/porosity-ti64-checks-100.png';
+import report50 from '../../../assets/captures/porosity-ti64-report-50.png';
 
 Some questions are answered by experiment: running code, taking measurements, comparing conditions. An agent with the science log treats such a question as a study. It records what it learns in the study's **science log** as typed, linked entries, and you follow the study in the **Science log** tab. Each claim in the log points to the entries it rests on, each measurement points to the recorded tool calls that produced it, and each check records its outcome directly from the run that decided it.
 
@@ -97,15 +100,30 @@ The tab has four modes:
 
 The study opens on **Map** with the **Answer** (or the newest card while running) in view. Each question forms a band: its targets sit on the question card, each **Idea** forms a column below it with its experiment cards and runs in time order, and the idea's **Verdict** sits beneath its runs. Lines connect experiment cards to the **Answer** when its claims cite runs in them. Switch between **Whole study** and **Behind the answer** to prune the map to only the cards on a path to cited entries, choose **Fit the whole study** for an overview, or drag in the minimap to move across large studies.
 
+<Capture client:visible image={await captureImage(map100)}
+  alt="Science log Map view maximized to 100% showing question bands, ideas, runs, and verdicts"
+  caption="Map view maximized to 100%, tracing how tested and replaced ideas lead to the study's verdict."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
 ## Inspect Findings and How we know
 
 Choose **Findings** to read the outcome from top to bottom: the **Answer** and its reader facts (which idea and runs met the targets, whether multiple versions of a file were used, and whether repeats failed elsewhere), followed by **Targets**, **Evidence**, **Open** conflicts, **Not checked**, and **Ideas tried**.
 
 Select any claim or check row to open **How we know** beside the list. It walks from the claim to the measured run, the check and basis that decided it, the exact tool call and duration that produced the verdict, any workspace files written, and other checks or earlier runs on the same check.
 
+<Capture client:visible image={await captureImage(findings50)}
+  alt="CLIO at 50% split view showing the conversation on the left and the Science log Findings tab on the right"
+  caption="Findings at 50% split view beside the conversation, summarizing the answer, evidence checks, and ideas tried."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
 ## Compare runs in Checks
 
 Choose **Checks** to inspect every check across every run. Check names and state tags stay pinned on the left while runs scroll horizontally, opening at the newest run. Stops and approval decisions appear on the timeline row above the checks. Select any cell to open that run in the drawer below—showing the measured value, which result field supplied the verdict, whether the check was written before the run or approved in a plan, and links to **Open run**, **How we know**, and **Show in conversation**. Every divider between panes drags, steps with arrow keys, and resets on double-click.
+
+<Capture client:visible image={await captureImage(checks100)}
+  alt="Science log Checks matrix maximized to 100% showing passed, failed, inconclusive, and unrun checks across runs"
+  caption="Checks matrix maximized to 100%, comparing every target and evidence check across runs."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Write and comment on a study report
 
@@ -114,6 +132,11 @@ Choose **Write report** in the Science log header to have a read-only side agent
 - Every result sentence carries clickable citation chips (such as **Answer**, **Idea 2**, **Run 3**, **Evidence 1**) that focus that entry in the **Science log** tab.
 - The **Checks** table at the foot of the report is compiled by the server directly from `study://<study>/checks`, never hand-typed by the model.
 - The report opens in CLIO's ordinary Markdown viewer, so you can select any sentence and send comments back to the agent. When new runs or entries are added to the study afterward, both the header and the file show **Out of date** with the count of newer entries and offer **Write again** to save a new version.
+
+<Capture client:visible image={await captureImage(report50)}
+  alt="CLIO at 50% split view showing the conversation on the left and the generated study report.md in the workbench on the right"
+  caption="The generated study report opened in the workbench at 50% split view with clickable entry citations."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Node folders
 
@@ -130,11 +153,6 @@ Node folders rely on CLIO's write confinement. When it cannot confine writes on 
 Choose **Explore** to view the dashboards a study's agent built and attached, or to browse branches directly. A view's charts and tables read the study's live sources—`study://<study>/measurements`, `study://<study>/entries`, `study://<study>/checks`, and `study://<study>/records/<view>`—updating automatically as runs and check outcomes land without republishing the surface.
 
 When an idea states a law as a formula written in the data's own names, such as `ten_cycles_s = 20 * sqrt(arm_length_m)`, the newest live formula is evaluated safely as the study's current law so charts can plot the law beside the readings.
-
-<Capture client:visible image={await captureImage(views)}
-  alt="A study chart of ten-cycle time against arm length, with measured readings as points and the study's current law drawn beside them"
-  caption="A live study view plotting measured readings beside the study's current law."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Set a budget and approve forks
 

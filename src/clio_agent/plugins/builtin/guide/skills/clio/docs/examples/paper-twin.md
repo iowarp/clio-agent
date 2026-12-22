@@ -12,7 +12,7 @@ A paper twin is a reproducibility companion built from a paper's stated methods 
 inputs. Rather than writing code to match the paper's numbers after reading them, the
 **CLIO Science** agent with the **paper-twin** plugin separates reading the claims from
 reading the methods, declares every check in the [Science log](docs/science-log.md)
-before computing toward it, and opens a [marimo](docs/apps.md) companion where you can
+before computing toward it, and opens a [marimo](https://clio.iowarp.ai/docs/apps/) companion where you can
 explore what follows, what was unstated, and what could not be reproduced.
 
 This page walks through two recorded sessions started from plain requests:
@@ -75,8 +75,14 @@ as **3.941 pJ/bit** beside **3.9 pJ/bit**, and the annual growth rates implied b
 Figure 1's two-year multipliers (**73.2 %/yr** for a 3× two-year factor, beside the
 text's rounded "~75 %").
 
-![Optical interface paper twin app showing scenario controls on the left and a table comparing what the paper reports against recomputed baseline values](plugin-asset://guide/captures/paper-twin-optics-twin.webp)
-*The optical interface twin's main view: reported values beside recomputed baseline figures, with scenario controls kept separate from baseline validation.*
+![CLIO 50% split view of a paper twin with the PDF and reproduction artifacts side by side](plugin-asset://guide/captures/papers-twin-50.webp)
+*Comparing the published paper against reproduced figures at 50% split.*
+
+![CLIO 100% full-width view of the paper twin with clean figure layout](plugin-asset://guide/captures/papers-twin-100.webp)
+*Full-width inspection of the paper and linked reproduction results.*
+
+![CLIO 50% split view with a region comment anchored on a paper figure](plugin-asset://guide/captures/comments-paper-region-50.webp)
+*Pinning a region comment directly onto a figure to ask CLIO for a verification check.*
 
 Every figure, table, and headline claim is accounted for in **Validation**: testable
 derivations link to their Science log check, observation, and tool call IDs, while
@@ -84,9 +90,6 @@ laboratory measurements without deposited raw waveforms (BER curves, eye diagram
 coupling sweeps) are listed explicitly under **Reported only / quoted**. Because the PDF
 carries Optica's Open Access Publishing Agreement rather than CC BY, the twin cites the
 paper and agreement without reproducing its figures.
-
-![Optical interface paper twin Validation view listing 22 baseline validation checks with check IDs, observation IDs, tool call references and statements, above Reported only / quoted items](plugin-asset://guide/captures/paper-twin-optics-validation.webp)
-*Validation separates recomputed claims (each linked to its check and call IDs) from measured results that can only be quoted without raw instrument data.*
 
 ## Example 2: Gray–Scott reaction-diffusion patterns
 
@@ -104,9 +107,6 @@ the paper's ~10⁻⁴), and ran a 20-trajectory perturbation ensemble at 10⁻¹
 whose exact (*F*, *k*) pairs are not given in the text are listed under **Assumptions** as
 `not stated` rather than guessed.
 
-![Complex Patterns in a Simple System Validation tab showing 28 checks including double-zero coordinates, Lyapunov exponent, front speed and solver checks, plus unvalidated and quoted results](plugin-asset://guide/captures/paper-twin-gray-scott-validation.webp)
-*Validation on the Gray–Scott paper: analytical kinetics, front speed and 20-run Lyapunov ensemble checks, with unvalidated gallery claims listed plainly below.*
-
 Sidebar sliders for *F* and *k* are gated behind **Run selected simulation** for a fast
 64 × 64 preview and offer a 200,000-step 256 × 256 run as a background task rather than
 launching a heavy solver on every slider move.
@@ -119,12 +119,6 @@ computed chart and ask for a change in plain words. Selecting Figure 1 and comme
 base-10 logarithmic scale in place, without reloading the app or altering the validation
 records.
 
-![CLIO workbench with the Gray-Scott twin open on the right, region S1 drawn around Figure 1 Uniform kinetics, and Add 1 mark to message ready](plugin-asset://guide/captures/paper-twin-gray-scott-region-comment.webp)
-*Marking Figure 1 in the workbench to attach a region comment directly to the conversation.*
-
-![CLIO conversation and Gray-Scott twin after the region comment: Figure 1 now plots Feed rate F on a base-10 log scale, and a follow-up asks to see the code behind it](plugin-asset://guide/captures/paper-twin-gray-scott-log-axis.webp)
-*After commenting 'use a log axis here', Figure 1 updates live under marimo --watch while keeping the underlying data and checks unchanged.*
-
 ## Inspect the Science log
 
 Opening the **Science log** tab shows the study's question, hypotheses, experiments,
@@ -132,9 +126,6 @@ checks, and conclusion. If a parameter is later fitted to match a reported numbe
 tested in a follow-up at the end of the Gray–Scott session—CLIO requires human
 confirmation to supersede the evidence check with an `objective` check, marks the row
 `used to fit` in **Validation**, and records the change visibly on the study graph.
-
-![Science log tab of the exported Gray-Scott session showing Concluded, 1 of 1 targets met, 26 of 27 evidence checks passed, and the study graph including a human-approved check change](plugin-asset://guide/captures/paper-twin-gray-scott-science-log.webp)
-*The Gray–Scott study in the Science log, opened from the exported HTML review.*
 
 ## Share without republishing licensed content
 
@@ -150,9 +141,6 @@ rendered page from a read source document with a short placeholder naming the do
 and page (`Passage from paper-a.pdf, p. 3, omitted`), while keeping the agent's own
 short quotes and citations, tool calls, Science log, and screenshots of your own apps
 and charts untouched.
-
-![Conversation menu open on Export with Omit attached document content checked, per-document omitted passage and image counts shown, and Download HTML ready](plugin-asset://guide/captures/paper-twin-export-omit-document-images.webp)
-*Checking Omit attached document content lists the omitted passages and images per document and replaces them with placeholders so the untouched HTML export can be shared safely.*
 
 ## Open the sessions
 
@@ -190,6 +178,6 @@ server.
 ## Related
 
 - [Science log](docs/science-log.md)
-- [Apps in a conversation](docs/apps.md)
+- [Apps in a conversation](https://clio.iowarp.ai/docs/apps/)
 - [Comment on results](docs/comments.md)
-- [Save and share your work](docs/exports.md)
+- [Save and share your work](docs/sessions.md#export-the-conversation)

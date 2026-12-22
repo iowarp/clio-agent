@@ -6,13 +6,10 @@ description: Mark the part of a document, figure, web page or answer you mean, a
 import { Aside, Steps } from "@astrojs/starlight/components";
 import Capture from "../../../components/overview/Capture";
 import { captureImage } from "../../../lib/captures";
-import textEditor from "../../../assets/captures/comments/comment-markdown-text-editor.png";
-import pdfMarks from "../../../assets/captures/comments/comment-pdf-three-marks.png";
-import sent from "../../../assets/captures/comments/comment-text-on-markdown-sent.png";
-import browserElement from "../../../assets/captures/comments/comment-browser-element-editor.png";
-import mapRegion from "../../../assets/captures/comments/comment-a2ui-map-region.png";
-import note from "../../../assets/captures/comments/comment-human-note.png";
-import phone from "../../../assets/captures/comments/comment-phone-touch-region-editor.png";
+
+import comments50 from "../../../assets/captures/comments-50.png";
+import comments100 from "../../../assets/captures/comments-100.png";
+import paperRegion from "../../../assets/captures/comments-paper-region-50.png";
 
 A comment points at the exact part of a result you mean: a sentence in a report, a
 chart in a PDF, a button on a web page or an area of a map. CLIO sends each comment
@@ -38,17 +35,16 @@ with what lies under it, so you do not have to describe where it is.
 
 </Steps>
 
-<Capture client:visible image={await captureImage(textEditor)}
-  alt="A Markdown report with a selected sentence and the comment box open beside it, labelled S2"
-  caption="A text comment on a report: the quote, the comment and Send to agent. The controls at the lower right show two marks ready to send."
+<Capture client:visible image={await captureImage(comments50)}
+  alt="CLIO 50% split view showing a Markdown review document in the workbench ready for inline comments"
+  caption="Open any artifact in the workbench at 50% split to comment on text or figures."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
-You can mix modes on one file. Here two sentences and the chart on a PDF page are
-marked in one session:
+You can mix modes on one file and maximize the document to 100% width when reviewing dense figures or equations:
 
-<Capture client:visible image={await captureImage(pdfMarks)}
-  alt="A PDF page with a region drawn over its chart, labelled S2, and three comments listed at the lower right"
-  caption="Three comments on one PDF: two text marks and a region over the chart, sent together."
+<Capture client:visible image={await captureImage(comments100)}
+  alt="CLIO full-width 100% workbench view showing the full review document for focused annotation"
+  caption="Maximize the workbench to 100% when reviewing dense tables and figures."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## What CLIO receives
@@ -64,18 +60,13 @@ each comment, and so is the version it made. When the file changes, each thread 
 whether the part you marked is still there, **Moved to version 2** or **Outdated**.
 Open the threads from **Comments** in the viewer's more menu (the three dots).
 
-<Capture client:visible image={await captureImage(sent)}
-  alt="The conversation after sending: the comment as the next message, with the report open beside it"
-  caption="The sent comment appears in the conversation, and CLIO starts on it."
+<Capture client:visible image={await captureImage(paperRegion)}
+  alt="CLIO 50% split view with a region comment anchored on a paper figure"
+  caption="Draw a region on a figure or paper page to attach a targeted comment."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 To keep a comment for yourself, turn off **Send to agent** in its box. It is saved as a
 note and starts nothing.
-
-<Capture client:visible image={await captureImage(note)}
-  alt="A comment box with Send to agent turned off"
-  caption="With Send to agent off, the comment is kept as a note."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Comment on a web page, an answer or a chart
 
@@ -83,24 +74,9 @@ The same controls work in the browser, on CLIO's answers and on the charts and m
 the conversation. These comments are added to your next message, with **Add 2 marks to
 message**, instead of becoming threads on a file.
 
-<Capture client:visible image={await captureImage(browserElement)}
-  alt="A web page in the browser with one element picked and its comment box open"
-  caption="An element picked on a web page. CLIO receives it by its role and name, so it can act on that exact element."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
-<Capture client:visible image={await captureImage(mapRegion)}
-  alt="A map in the conversation with a region drawn over three locations"
-  caption="A region on a map: CLIO receives the box, the area it covers and the points inside it."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
 ## On a phone
 
 The controls fit a phone screen, and you can drag a region with your finger.
-
-<Capture client:visible image={await captureImage(phone)}
-  alt="A figure on a phone-sized screen with a region drawn by touch and its comment box"
-  caption="A region drawn by touch at phone width."
-  sizes="(min-width: 50rem) 24rem, 100vw" />
 
 <Aside type="note">
 HTML files open in the browser, where their scripts and libraries run. Comment on them

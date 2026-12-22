@@ -256,7 +256,7 @@ class SpectroLab(Agent):
     requires = Requires(tool_calling=True)
 ```
 
-`workspace`, `delegation` and `orchestration` come from other marketplaces; a bare id finds them. You do not need an agent of your own to use the plugin: you can add `spectroscopy` to any conversation with **Add plugin** in the Agent panel instead. See [Agents and plugins](docs/agents-and-plugins.md#add-or-remove-plugins).
+`workspace`, `delegation` and `orchestration` come from other marketplaces; a bare id finds them. You do not need an agent of your own to use the plugin: you can add `spectroscopy` to any conversation with **Add plugin** in the Agent panel instead. See [Agents and plugins](docs/plugins-and-connectors.md#add-or-remove-plugins).
 
 ## 10. Check it
 
@@ -314,11 +314,11 @@ The output also lists warnings, for example fragments above the size budget. War
 
    Add `--prompt` to print the composed prompt. It starts with "You are Spectro Lab, a spectroscopy analysis assistant." and includes the fragment from step 4.
 
-[Add and manage marketplaces](docs/marketplaces/manage.md) covers the same steps in the app.
+[Add and manage marketplaces](https://clio.iowarp.ai/docs/marketplaces/manage/) covers the same steps in the app.
 
 ## 12. Use it
 
-Start a conversation, choose **Spectro Lab** as its agent (see [Pick an agent for a conversation](docs/agents-and-plugins.md#pick-an-agent-for-a-conversation)), and ask in your own words:
+Start a conversation, choose **Spectro Lab** as its agent (see [Pick an agent for a conversation](docs/plugins-and-connectors.md#pick-an-agent-for-a-conversation)), and ask in your own words:
 
 ```text
 Find the peaks in every CSV file in data/raw/ and have them reviewed.

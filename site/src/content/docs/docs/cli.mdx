@@ -88,7 +88,7 @@ When protected execution (the OS sandbox) is off, the agent's tools can change a
 
 | Command | What it does |
 |---|---|
-| `clio-agent serve` | Runs the backend in the foreground. Options: `--host` (default `127.0.0.1`) and `--port` (default `8100`). |
+| `clio-agent serve` | Runs the backend in the foreground. Options: `--host` (default `127.0.0.1`) and `--port` (default `17800`, or `gact.port` / `CLIO_PORT`). |
 | `clio-agent doctor` | Runs deeper checks than `clio doctor`: file access policy, model provider, memory store, tool gateway, and API. Add `--json` for machine-readable output. |
 | `clio-agent sandbox status` and `clio-agent sandbox setup` | The same sandbox commands as `clio`. |
 | `clio-agent --version` | Prints the installed version. |
@@ -100,7 +100,7 @@ When protected execution (the OS sandbox) is off, the agent's tools can change a
 | `clio-agent plugin check PATH` | Checks a plugin folder or marketplace before you install it, with a typed reason for each problem. `--installed NAME` checks an installed marketplace. |
 
 <Aside type="note">
-`clio-agent serve` listens on port 8100 unless you pass `--port`. The `clio` command passes port 17800 for you.
+Both `clio` and `clio-agent serve` resolve the port in the same order: `--port`, `gact.port` in your user `config.yaml`, `CLIO_PORT`, then `17800`.
 </Aside>
 
 Use Desktop or Web settings to inspect tool servers and configure your model.

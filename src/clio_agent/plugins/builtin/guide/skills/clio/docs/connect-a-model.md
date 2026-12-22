@@ -19,7 +19,7 @@ Use the connection you already have:
 | You have | What to choose |
 | --- | --- |
 | A lab-provided model | Ask your administrator for its provider, address and model name. |
-| A supported subscription | Choose Codex or Claude Code and follow its sign-in flow. |
+| A supported subscription | Choose Codex, Claude Code, or GitHub Copilot and follow its sign-in flow. |
 | A cloud API account | Choose that provider and supply its API key. Provider charges and limits apply. |
 | A model running on your computer | Start its local server, then choose LM Studio, Ollama, llama.cpp or vLLM. |
 
@@ -49,7 +49,7 @@ The supported connections below have different account and setup requirements.
 
 These providers can run on your own hardware. With a local server address, model
 requests go to that local server. Tools can still contact outside services when
-your task needs them; see [Where your data goes](docs/privacy.md). Start the model
+your task needs them; see [Where your data goes](https://clio.iowarp.ai/docs/privacy/). Start the model
 server before you connect.
 
 | Provider | What it needs | Default address |
@@ -73,6 +73,8 @@ Leave the model empty and CLIO uses the model the server reports as loaded. If y
 | AWS Bedrock | AWS credentials already set up on the machine, and a region (a profile name is optional) |
 | NVIDIA NIM | An API key (`NVIDIA_NIM_API_KEY`) |
 | OpenRouter | An API key (`OPENROUTER_API_KEY`) |
+| Inception | An API key (`INCEPTION_API_KEY`) |
+| AMSC MAG | An API key (`AMSC_MAG_API_KEY`) |
 
 For Vertex AI and Bedrock, CLIO uses the credentials your machine already has (Google Application Default Credentials and the AWS credential chain). You do not paste a key.
 
@@ -82,13 +84,20 @@ For Vertex AI and Bedrock, CLIO uses the credentials your machine already has (G
 |---|---|
 | Codex | Sign in with your ChatGPT or Codex account. Usage counts against your Codex plan. |
 | Claude Code | A Claude Code subscription, signed in once on this machine. CLIO can start the sign-in from the provider settings, or run `claude auth login` in a terminal. |
+| GitHub Copilot | Sign in with your GitHub account through the browser device flow in **Settings → Models**. |
 
-### Research computing
+### Research computing (ALCF)
 
 | Provider | What it needs |
 |---|---|
 | ALCF Sophia | A Globus sign-in with your ALCF or Argonne identity |
 | ALCF Metis | The same Globus sign-in as Sophia |
+| ALCF Minerva | The same Globus sign-in as Sophia |
+| ALCF Tara | The same Globus sign-in as Sophia |
+
+## Automatic context and capability discovery
+
+When you connect a model, CLIO performs a lightweight handshake against the provider to discover the model's real context window, maximum output tokens, tool-calling support, and vision support. Budgets for context compilation and compaction automatically adapt to the discovered limits rather than falling back to hardcoded defaults.
 
 ## Notes for specific providers
 
@@ -159,12 +168,25 @@ For each provider, CLIO looks for credentials in this order:
 ![Settings, Providers showing Anthropic API, GitHub Copilot, and ALCF Sophia through Tara stored in Windows Credential Manager alongside On other machines status and sharing switches](plugin-asset://guide/captures/providers.webp)
 *Settings → Providers reports where each key or sign-in is stored and whether it can be shared with another machine.*
 
-When your work runs on a cluster or cloud host configured on [the Compute page](docs/compute.md),
+When your work runs on a cluster or cloud host configured on [the Compute page](docs/compute/overview.md),
 you can share chosen provider keys and sign-ins with that machine for a bounded time from
 **Settings → Providers** or **Settings → Security**. See [Sign-ins and other machines](docs/credentials.md).
+
+## Usage, delegated models, and spending controls
+
+Open **Settings → Usage** to see what each connected account has used and has left:
+
+| Account type | What you see |
+| --- | --- |
+| Subscriptions (Claude, ChatGPT) | Each rolling window (for example five-hour and weekly) with usage and reset time, updated from account replies. |
+| Credit accounts (OpenRouter) | Remaining balance and key limit. |
+| Metered API keys | Spend tracked for the workspace. |
+| Local or site models | `unmetered`, with total tokens served. |
+
+Every connected provider's models form CLIO's fleet. You pick the model for the main conversation; CLIO can pick a different model for delegated work (subagents, flows, or workflow steps). Under **Settings → Usage**, **CLIO may use this account for delegated work** starts on for subscriptions and free accounts and off for metered and credit accounts. If a usage window runs out on a delegated model, CLIO moves the work to another eligible model; if it runs out on the model you chose, the turn lists eligible alternatives and waits for you to switch.
 
 ## Next steps
 
 - [Sign-ins and other machines](docs/credentials.md): See how CLIO stores credentials and shares them with a cluster or cloud host.
-- [Your first analysis](docs/examples/check-a-dataset.md): Try one small, checkable question with a fictional CSV.
+- [Working with files](docs/working-with-files.md): Bring datasets and documents into your workspace.
 - [Troubleshooting](docs/troubleshooting.md): Fix a provider that will not connect.

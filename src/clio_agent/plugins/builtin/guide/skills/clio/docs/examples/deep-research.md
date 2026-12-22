@@ -25,8 +25,8 @@ so its wording, counts and layout will differ.
 
 2. Open the mode button beside the model and choose **Deep research**.
 
-   ![The composer's mode menu with Execute, Plan and Deep research](plugin-asset://guide/captures/deep-mode-menu.webp)
-*Deep research applies to the message you send next.*
+   ![CLIO 50% split view of the real solid-state sodium electrolyte deep-research session](plugin-asset://guide/captures/deep-research-50.webp)
+*CLIO spawned three parallel subagents covering NASICON, sulfide, and halide electrolytes.*
 
 3. Send the question. It names the compressors of interest, what "available"
    means here and what to report:
@@ -43,8 +43,8 @@ so its wording, counts and layout will differ.
    then **Send response**. If you decline one, the run moves to the next source
    you allowed.
 
-   ![A running deep research card with four directions, and below it a question: Allow searches through the literature sources? with allow and decline choices and Send response](plugin-asset://guide/captures/article-approval.webp)
-*CLIO asks once for each source, while the researchers work. This capture is from an earlier run of the same question.*
+   ![CLIO 100% full-width view of the cited sodium electrolyte comparison report](plugin-asset://guide/captures/deep-research-100.webp)
+*The synthesized review with quantitative room-temperature conductivity comparisons.*
 
 ## Watch the run
 
@@ -57,8 +57,8 @@ once. In this run the planner chose four directions:
 - **Other lossy compressors and LibPressio**: SPERR, MGARD, TTHRESH and the LibPressio interface.
 - **Reported ratios on science datasets**: compression ratios from recent papers.
 
-![A running deep research card: Started, Plan, four named researchers in parallel, and a Check step for each, one of them still running](plugin-asset://guide/captures/article-running.webp)
-*The run while it works. Finished steps are outlined, the running one is dashed, and every step is named after its direction.*
+![CLIO 50% split view showing the deep-research flow and parallel subagent runs in the Runs panel](plugin-asset://guide/captures/flows-50.webp)
+*Tracking the parallel deep-research subagents from the Runs panel.*
 
 Each researcher reports claims, each with the page it read and the exact passage
 that supports it. As soon as a researcher finishes, its **Check** step starts.
@@ -67,9 +67,6 @@ You can keep using the conversation, or reply to steer the run.
 ## See how a claim was checked
 
 Choose the full-screen button on the card and select a **Check** step.
-
-![The full-screen run graph with a Check step selected, showing how many of that researcher's claims were verified and rejected](plugin-asset://guide/captures/article-check-step.webp)
-*A Check step reports what it verified and what it rejected for one researcher.*
 
 Two things happen in a check:
 
@@ -96,9 +93,6 @@ together, from all directions. It records where sources agree, where they
 contradict each other and what follows from several of them, and decides whether
 the answer needs more research.
 
-![The Coordinate step selected, showing the findings it drew across researchers and the follow-ups it chose](plugin-asset://guide/captures/article-coordinate.webp)
-*Coordinate is the one place where follow-up research is decided.*
-
 Here the coordinator made 8 findings across the evidence and sent 3 follow-up
 researchers, each on a question none of the first four had answered: **LibPressio
 and MGARD filters**, **Independent benchmark ratios**, and **Release dates and
@@ -112,13 +106,7 @@ When the run ends, CLIO saves the report as a Markdown file in the workspace's
 `deep-research` folder and attaches it to its answer. The answer ends with what
 the run could not verify.
 
-![The end of the deep research answer: a table of compression ratios by dataset for SZ3, ZFP and SPERR, caveats and gaps, the reviewer's open issues, and the attached Markdown report](plugin-asset://guide/captures/article-answer-end.webp)
-*The answer ends with its caveats and the reviewer's open issues, then the saved report.*
-
 Choose the file to open the report beside the conversation.
-
-![The report open beside the conversation: question and scope, executive answer and findings with a source under each claim](plugin-asset://guide/captures/article-report.webp)
-*Every finding links the page it was checked against.*
 
 This report has 6,078 words. Its findings are grouped into filters and their
 IDs, error-bound modes, and reported compression ratios, followed by a section on
@@ -171,5 +159,5 @@ To change how deep the run goes, see
 ## Related
 
 - [Run deep research](docs/deep-research.md)
-- [Find papers and review the literature](docs/literature.md)
-- [Check answers and sources](docs/evidence.md)
+- [Find papers and review the literature](https://clio.iowarp.ai/docs/literature/)
+- [Check answers and sources](https://clio.iowarp.ai/docs/evidence/)

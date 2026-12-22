@@ -10,7 +10,7 @@ How CLIO stores your API keys and account sign-ins in its vault, shares scoped c
 
 When you save an API key or sign in to a model provider or data source, CLIO keeps
 that secret in one vault on your computer. When your work moves to another machine
-configured on [the Compute page](docs/compute.md) — whether a single CLIO session on a
+configured on [the Compute page](docs/compute/overview.md) — whether a single CLIO session on a
 cloud host or many agents running across cluster nodes — you can share chosen sign-ins
 with that machine for a bounded time and take them back whenever you finish.
 
@@ -80,7 +80,7 @@ You can share sign-ins from **Settings → Security**, **Settings → Providers*
 1. **Open the share dialog.** Choose **Share with a machine…**.
 
 2. **Pick the machine and the sign-ins.** Choose a saved endpoint under **Machine**
-   (added on [the Compute page](docs/compute.md)), check the accounts under **Sign-ins
+   (added on [the Compute page](docs/compute/overview.md)), check the accounts under **Sign-ins
    to share**, and pick a duration under **Share until** (such as **4 hours** or **24
    hours**). Sign-ins that cannot leave this computer appear dimmed under
    **Unavailable on other machines** with the reason.
@@ -100,7 +100,7 @@ You can share sign-ins from **Settings → Security**, **Settings → Providers*
 
 4. **Send the copy.** Choose **Share sign-ins** (check **Don't ask again for Ares** if
    you want future runs to reuse this approval on that endpoint). CLIO delivers the
-   scoped secrets over the endpoint's [relay](docs/relay/index.md) connection into a private
+   scoped secrets over the endpoint's [relay](docs/compute/overview.md) connection into a private
    vault folder on that machine (`0700` directory and `0600` files, written
    atomically). Secrets are never passed on command lines or in job environment
    variables.
@@ -164,7 +164,7 @@ To end access early, choose **Take back** on the machine's row:
 
 ## Next steps
 
-- [The Compute page](docs/compute.md): Add and test the clusters and cloud hosts you share sign-ins with.
+- [The Compute page](docs/compute/overview.md): Add and test the clusters and cloud hosts you share sign-ins with.
 - [Choose a model](docs/connect-a-model.md): Connect cloud APIs, subscriptions, or research computing models.
-- [Connect a data source](docs/files/connect.md): Sign in to Google Drive, GitHub, Globus, or NDP.
-- [Asks and sign-in](docs/relay/asks.md): See how relay handles endpoint logins, SSH prompts, and approvals.
+- [Connect a data source](docs/working-with-files.md): Sign in to Google Drive, GitHub, Globus, or NDP.
+- [Approvals, limits and network](docs/compute/approvals-and-limits.md): See how relay handles endpoint logins, approvals and the clio-relay CLI.

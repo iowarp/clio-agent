@@ -6,9 +6,9 @@ description: Run several agents on one question as a council, an arena, or a wor
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import Capture from '../../../components/overview/Capture';
 import { captureImage } from '../../../lib/captures';
-import council from '../../../assets/captures/docs-flow-council.png';
-import workflow from '../../../assets/captures/docs-flow-workflow.png';
-import workflowFork from '../../../assets/captures/docs-flow-fork.png';
+
+import flows50 from "../../../assets/captures/flows-50.png";
+import flows100 from "../../../assets/captures/flows-100.png";
 
 A flow decides how an agent's work is organized. In an ordinary conversation the agent runs the default flow: it answers, calls tools, and chooses its next step from what it sees. Other flows coordinate several agent runs, for example several independent answers followed by one synthesis.
 
@@ -73,10 +73,10 @@ A running step can fork itself to try another direction, such as a competing hyp
 - **Growth limits apply.** A fork counts as an added step against **Steps editors may add**. Past the limit, the fork is refused and the step carries on.
 - **A failed fork is a failed step.** It is offered to the editors, who may add a step that repairs it.
 
-<Capture client:visible image={await captureImage(workflowFork)}
-  alt="A workflow run in full screen: under Changes while it ran, the added signoff step and two answered questions, Fork step 'b' as 'b~1' and Add workflow step 'signoff'; the diagram shows a, then b with b~1 fork of b drawn below it, and a council C, all joining at merge, then edit and signoff"
-  caption="A workflow from a directed check of these features: step b forked b~1 after its question was answered, and the editor step edit added signoff. Both questions and your answers are listed under Changes while it ran."
-/>
+<Capture client:visible image={await captureImage(flows50)}
+  alt="CLIO 50% split view showing the Runs panel with a real deep-research flow and parallel subagent sessions"
+  caption="A multi-step flow running parallel subagents in the Runs panel."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 Outside workflows, **Forks per task** under Settings → **Execution & history** → **Subagents** limits how many forks one task, or one conversation, may have. Zero means unlimited.
 
@@ -102,15 +102,10 @@ A flow appears as a card in the conversation, with its name, its state, and a co
 - a fork is drawn with a dotted outline beside the step it was forked from;
 - each step's color shows its state, and the legend under the diagram names the states in words.
 
-<Capture client:visible image={await captureImage(council)}
-  alt="A completed council run: three members in parallel, then the synthesis, with the synthesized recommendation under the diagram"
-  caption="A council run: three members answered independently, then one synthesis. The card stays in the conversation after the run ends."
-/>
-
-<Capture client:visible image={await captureImage(workflow)}
-  alt="A completed workflow run with the steps draft, review and verify_stripe_default, where the last step was added by the critic"
-  caption="A workflow with a critic editor. The critic added verify_stripe_default after reviewing the draft."
-/>
+<Capture client:visible image={await captureImage(flows100)}
+  alt="CLIO 100% full-width Runs view showing the flow stages and completed child runs"
+  caption="Full-width Runs view for inspecting every stage and child run."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 Select a step to see who runs it, what it waits on, its instructions, and its answer. A step an editor added says **Added** and shows who added it and why. **Open** opens the step's own conversation.
 
@@ -139,6 +134,10 @@ A workflow asks about each step's untrusted flow before any step starts. A new v
 
 Under **Bypass checks**, a flow that CLIO wrote itself, with its files unchanged, runs without asking, and the run is recorded. A flow from anyone else asks in every approval mode.
 
+## Best-of-N and iterative refinement
+
+When a single answer is not enough — for example checking a derivation, tuning a numerical script, or comparing competing interpretations — ask CLIO to sample several candidate answers and score them (**Best of N**) or iteratively critique and improve one answer (**Refine**). Both strategies record every candidate attempt and the selection criteria in the session history so you can inspect rejected drafts alongside the winner.
+
 ## Have CLIO write a flow
 
 CLIO can write a flow for a pattern you describe, such as two takes on a question with a moderator. It writes a plugin into its own folder, checks it, and installs it untrusted. The first run asks you, as above. The plugin appears in Settings under **Plugins & marketplaces**, where you can review, update, or remove it.
@@ -150,7 +149,7 @@ A flow runs with the agent's limits for background work: how many subagents may 
 </Aside>
 
 <CardGrid>
-  <LinkCard title="Agents and plugins" href="/docs/agents-and-plugins/" description="Which plugins an agent carries, and how to add or remove them." />
-  <LinkCard title="Background work" href="/docs/tasks/" description="Follow, wait for, and cancel the work a conversation starts." />
-  <LinkCard title="Answer a question" href="/docs/questions/" description="How questions from the agent and its flows reach you." />
+  <LinkCard title="Plugins and connectors" href="/docs/plugins-and-connectors/" description="Which plugins an agent carries, and how to add or remove them." />
+  <LinkCard title="Automations and long runs" href="/docs/automations-and-long-runs/" description="Follow, schedule, and cancel background work." />
+  <LinkCard title="Commands and questions" href="/docs/commands/" description="Slash commands and how questions from agents reach you." />
 </CardGrid>

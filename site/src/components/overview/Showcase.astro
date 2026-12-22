@@ -1,49 +1,49 @@
 ---
 import Showcase from './Showcase';
 import { captureImage } from '@/lib/captures';
-import figure from '@/assets/captures/current-report.png';
-import dashboard from '@/assets/captures/current-dashboard.png';
-import activity from '@/assets/captures/current-data.png';
+import figure from '@/assets/captures/papers-twin-100.png';
+import dashboard from '@/assets/captures/dashboards-helene-100.png';
+import activity from '@/assets/captures/compute-ares-100.png';
 
 const items = await Promise.all([
 	{
 		id: 'figures' as const,
-		label: 'Files',
-		title: 'Keep the findings with their source files.',
-		description: 'Preview a report, inspect its versions and follow the evidence behind its conclusions.',
-		href: '/docs/examples/reports-and-slides/',
-		link: 'Explore file workflows',
+		label: 'Papers',
+		title: 'Keep the manuscript beside its live evidence.',
+		description: 'Inspect a Paper Twin, verify equations and figures, and annotate regions directly on the rendered page.',
+		href: '/docs/papers/',
+		link: 'Explore paper workflows',
 		image: figure,
-		alt: 'Current CLIO file viewer showing the complete fictional bike findings report, its limitations and source filenames',
-		caption: 'The report distinguishes dock counts from trips and keeps its limitations beside the finding. Follow the source filenames to inspect the supporting tables.',
+		alt: 'CLIO Paper Twin viewer rendering a two-column Gray-Scott reaction-diffusion manuscript with live figures and equations',
+		caption: 'A Paper Twin built from a real 128x128 Gray-Scott parameter sweep, rendered with MathML equations and interactive figures.',
 	},
 	{
 		id: 'dashboards' as const,
 		label: 'Dashboards',
 		title: 'Explore a connected report, then inspect its data.',
-		description: 'Keep the finding, time series, station comparison, map and exact records together.',
+		description: 'Keep the finding, linked map, time series, and exact measurements together.',
 		href: '/docs/dashboards/',
 		link: 'Build a dashboard',
 		image: dashboard,
-		alt: 'Current CLIO dashboard showing morning bike availability, station balances, a linked map and the complete five-station table',
-		caption: 'Explore the time series, station comparison, map and source records together. A shared selection connects the views.',
+		alt: 'CLIO interactive Hurricane Helene 2024 dashboard with MapLibre storm track, NDBC Gulf buoy map, and ECharts sea-level pressure and wind-speed time series',
+		caption: 'Hurricane Helene (2024) track and Gulf NDBC buoy observations in one linked MapLibre + ECharts dashboard.',
 	},
 	{
 		id: 'activity' as const,
-		label: 'Evidence',
-		title: 'Find the files behind the result.',
-		description: 'Open the source table, derived balances, findings and dashboard from one evidence record.',
-		href: '/docs/evidence/#data-and-work',
-		link: 'Inspect a run',
+		label: 'Compute',
+		title: 'Run on a real Slurm cluster and keep the proof.',
+		description: 'Inspect partitions, submit a batch job over SSH, and bring the convergence results back to your workspace.',
+		href: '/docs/compute/hpc-and-cloud/',
+		link: 'Explore remote compute',
 		image: activity,
-        alt: 'Current CLIO Artifacts panel listing all six registered files for the fictional bike walkthrough',
-		caption: 'All six registered files are visible. Open an artifact to inspect its preview, versions and recorded lineage.',
+        alt: 'CLIO remote compute dashboard for Ares Slurm Job 33204 showing 2D heat-equation convergence on compute node ares-comp-10 and live partition status',
+		caption: 'Real Ares HPC Slurm batch job 33204 on ares-comp-10: second-order convergence (L2 slope 2.01) alongside live partition availability.',
 	},
 ].map(async (item) => ({ ...item, image: await captureImage(item.image) })));
 ---
 
 <section class="not-content" aria-label="Inside the CLIO workspace">
-	<p class="capture-edition">Current development UI · captured 11 November 2026</p>
+	<p class="capture-edition">Captured on CLIO · 20 December 2026</p>
 	<Showcase client:load items={items} />
 </section>
 

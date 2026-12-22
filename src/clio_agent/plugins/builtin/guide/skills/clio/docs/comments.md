@@ -28,14 +28,13 @@ with what lies under it, so you do not have to describe where it is.
 
 4. Choose **Send** (for example **Send 2 comments**) to send every comment at once.
 
-![A Markdown report with a selected sentence and the comment box open beside it, labelled S2](plugin-asset://guide/captures/comment-markdown-text-editor.webp)
-*A text comment on a report: the quote, the comment and Send to agent. The controls at the lower right show two marks ready to send.*
+![CLIO 50% split view showing a Markdown review document in the workbench ready for inline comments](plugin-asset://guide/captures/comments-50.webp)
+*Open any artifact in the workbench at 50% split to comment on text or figures.*
 
-You can mix modes on one file. Here two sentences and the chart on a PDF page are
-marked in one session:
+You can mix modes on one file and maximize the document to 100% width when reviewing dense figures or equations:
 
-![A PDF page with a region drawn over its chart, labelled S2, and three comments listed at the lower right](plugin-asset://guide/captures/comment-pdf-three-marks.webp)
-*Three comments on one PDF: two text marks and a region over the chart, sent together.*
+![CLIO full-width 100% workbench view showing the full review document for focused annotation](plugin-asset://guide/captures/comments-100.webp)
+*Maximize the workbench to 100% when reviewing dense tables and figures.*
 
 ## What CLIO receives
 
@@ -50,14 +49,11 @@ each comment, and so is the version it made. When the file changes, each thread 
 whether the part you marked is still there, **Moved to version 2** or **Outdated**.
 Open the threads from **Comments** in the viewer's more menu (the three dots).
 
-![The conversation after sending: the comment as the next message, with the report open beside it](plugin-asset://guide/captures/comment-text-on-markdown-sent.webp)
-*The sent comment appears in the conversation, and CLIO starts on it.*
+![CLIO 50% split view with a region comment anchored on a paper figure](plugin-asset://guide/captures/comments-paper-region-50.webp)
+*Draw a region on a figure or paper page to attach a targeted comment.*
 
 To keep a comment for yourself, turn off **Send to agent** in its box. It is saved as a
 note and starts nothing.
-
-![A comment box with Send to agent turned off](plugin-asset://guide/captures/comment-human-note.webp)
-*With Send to agent off, the comment is kept as a note.*
 
 ## Comment on a web page, an answer or a chart
 
@@ -65,18 +61,9 @@ The same controls work in the browser, on CLIO's answers and on the charts and m
 the conversation. These comments are added to your next message, with **Add 2 marks to
 message**, instead of becoming threads on a file.
 
-![A web page in the browser with one element picked and its comment box open](plugin-asset://guide/captures/comment-browser-element-editor.webp)
-*An element picked on a web page. CLIO receives it by its role and name, so it can act on that exact element.*
-
-![A map in the conversation with a region drawn over three locations](plugin-asset://guide/captures/comment-a2ui-map-region.webp)
-*A region on a map: CLIO receives the box, the area it covers and the points inside it.*
-
 ## On a phone
 
 The controls fit a phone screen, and you can drag a region with your finger.
-
-![A figure on a phone-sized screen with a region drawn by touch and its comment box](plugin-asset://guide/captures/comment-phone-touch-region-editor.webp)
-*A region drawn by touch at phone width.*
 
 > **Note**
 >
