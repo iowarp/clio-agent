@@ -1,37 +1,45 @@
 """``Agent``: a flow, an identity and a set of plugins.
 
-Agents own only their flow, their identity (``role``), their plugin selection
-and their model requirements and preferences. A new class means a new
-identity; new capabilities arrive as plugins and packs::
+An agent is a class. What it is made of comes from plugins, and a subclass is a new
+agent with an identity of its own::
 
-    class StandardAgent(Agent):
-        id = "standard"
-        version = "1.0.0"
-        role = "a general research assistant"
-        plugins = Agent.plugins + ["documents", "shell", "delegation"]
-        requires = Requires(tool_calling=True, context_tokens=128_000)
+    class Triage(Agent):
+        '''A bug triager that reproduces a report, finds its root cause and fixes it.'''
 
-    class Factorio(ScienceAgent):
-        id = "factorio"
-        role = "a manufacturing and topology optimization agent"
-        plugins = ScienceAgent.plugins + ["manufacturing@^1"]
+        plugins = ["workspace", "shell"]        # added to what Agent carries
 
-:meth:`Agent.spec` imports nothing else: it flattens the class chain into a
-frozen :class:`AgentSpec` with a checksum. That spec, stored at install, is the
-runtime contract. Plugins are referenced by id with a version range, never by
-import.
+    class Careful(Triage):
+        '''A bug triager that reads and proposes, and never runs a command.'''
+
+        without = ["shell"]                     # dropped from what Triage carries
+
+``plugins`` adds and ``without`` drops, along the whole class chain. A class is checked
+when it is defined, so a mistake is a traceback at the ``class`` statement.
+
+An instance is a configuration: ``Triage(model=..., max_turns=40)`` changes how the
+agent runs, never what it is (:mod:`clio.settings`).
+
+:meth:`Agent.spec` flattens the class chain into a frozen :class:`AgentSpec` with a
+checksum. That spec, stored at install, is the runtime contract. Plugins are referenced
+by id with a version range. :meth:`Agent.wire` is what a script sends to a server: the
+spec, or, below a shipped agent, that agent plus the script's changes.
 """
 
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
+import re
 import sys
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Self, cast
 
 from clio.model import Prefers, Requires
-from clio.versions import PluginRef, VersionRangeError
+from clio.settings import check_settings
+from clio.versions import PluginRef, VersionRangeError, parse_version, valid_plugin_id
 
 CORE_PLUGIN = "core"
 #: Long-term memory and session recall: carried by every agent, removable by a delta.
@@ -44,6 +52,13 @@ BUILDER_PLUGIN = "builder"
 
 class AgentDefinitionError(ValueError):
     """An agent class does not satisfy the SDK contract."""
+
+
+def _checksum(body: dict[str, Any]) -> str:
+    """The sha256 of a record's canonical JSON; stored specs carry it."""
+
+    blob = json.dumps(body, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -95,8 +110,7 @@ class AgentSpec:
 
     @property
     def checksum(self) -> str:
-        blob = json.dumps(self.body(), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+        return _checksum(self.body())
 
     def to_dict(self) -> dict[str, Any]:
         return {**self.body(), "checksum": self.checksum}
@@ -141,8 +155,131 @@ def _flow_selection(value: Any) -> dict[str, Any]:
     return {"id": text, "options": {}}
 
 
+def _kebab(name: str) -> str:
+    """``BugTriage`` as ``bug-triage``; empty when that is not a valid id."""
+
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "-", name)
+    derived = re.sub(r"[-_]+", "-", spaced).strip("-").lower()
+    return derived if valid_plugin_id(derived) else ""
+
+
+def _first_sentence(doc: str) -> str:
+    """A docstring's first sentence, ready to follow "You are {name}, "."""
+
+    paragraph = " ".join(doc.strip().split("\n\n", 1)[0].split())
+    sentence = re.split(r"(?<=[.!?])\s+(?=[A-Z])", paragraph, maxsplit=1)[0].rstrip(".")
+    # An acronym keeps its case: "HDF5 reader", never "hDF5 reader".
+    if sentence[1:2].isupper():
+        return sentence
+    return sentence[:1].lower() + sentence[1:]
+
+
+def _refs(klass: type, attribute: str) -> list[PluginRef]:
+    """The parsed references of ``klass``'s own ``plugins`` or ``without``.
+
+    An entry is a string reference or a plugin object, which carries its own as ``ref``.
+    """
+
+    where = f"{klass.__name__}.{attribute}"
+    declared = klass.__dict__.get(attribute)
+    if declared is None:
+        return []
+    if not isinstance(declared, (list, tuple)):
+        raise AgentDefinitionError(f"{where} must be a list of plugins; got {declared!r}")
+    refs: dict[str, PluginRef] = {}
+    for entry in declared:
+        text = entry if isinstance(entry, str) else getattr(entry, "ref", None)
+        if not isinstance(text, str):
+            raise AgentDefinitionError(
+                f"{where} holds {entry!r}; name a plugin by id or import it from "
+                "clio.marketplace.default"
+            )
+        try:
+            ref = PluginRef.parse(text)
+        except VersionRangeError as exc:
+            raise AgentDefinitionError(f"{where}: {exc}") from exc
+        if ref.id in refs:
+            raise AgentDefinitionError(f"{where} lists {ref.id!r} more than once")
+        refs[ref.id] = ref
+    return list(refs.values())
+
+
+def _flatten(chain: list[type]) -> tuple[dict[str, PluginSelection], list[str]]:
+    """The plugins a class chain (base first) carries by id, and its layers."""
+
+    carried: dict[str, PluginSelection] = {}
+    layers: list[str] = []
+    for klass in chain:
+        own = klass.__dict__
+        if own.get("plugins") is None and own.get("without") is None:
+            continue
+        # A derived id is not a layer name: stored specs name such a class by its name.
+        named = "" if own.get("__derived_id__") else own.get("id")
+        layer = str(named or ("agent" if klass is Agent else klass.__name__))
+        layers.append(layer)
+        for ref in _refs(klass, "without"):
+            carried.pop(ref.id, None)
+        for ref in _refs(klass, "plugins"):
+            previous = carried.get(ref.id)
+            if previous is None:
+                carried[ref.id] = PluginSelection(ref, layer)
+            elif ref.range or ref.marketplace:
+                # Restating a plugin with a range or marketplace narrows it; bare adds nothing.
+                carried[ref.id] = PluginSelection(ref, previous.layer)
+    return carried, layers
+
+
+def _provider(cls: type, attribute: str) -> type:
+    """The class in ``cls``'s chain that gives ``attribute`` its value."""
+
+    return next(klass for klass in cls.__mro__ if attribute in klass.__dict__)
+
+
+_DEFAULTS_LOCK = threading.Lock()
+
+
+def _default_instance(cls: type[Agent]) -> Agent:
+    """The instance a call on the class itself uses, made once per class."""
+
+    with _DEFAULTS_LOCK:
+        existing = cls.__dict__.get("_default_instance")
+        if existing is None:
+            existing = cls()
+            cls._default_instance = existing
+        return cast(Agent, existing)
+
+
+class _Running:
+    """``Agent.run`` and its siblings: usable on the class and on an instance.
+
+    Forwards to the function of the same name in ``clio.running``, imported on call so
+    that defining an agent loads nothing that runs one.
+    """
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def __get__(self, instance: Agent | None, owner: type[Agent]) -> Callable[..., Any]:
+        name = self._name
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            running = importlib.import_module("clio.running")
+            agent = instance if instance is not None else _default_instance(owner)
+            return getattr(running, name)(agent, *args, **kwargs)
+
+        call.__name__ = name
+        call.__qualname__ = f"{owner.__name__}.{name}"
+        return call
+
+
 class Agent:
-    """Base class for shipped agents: ``core``, ``memory``, ``guide`` and ``builder``."""
+    """Base class of every agent: ``core``, ``memory``, ``guide`` and ``builder``.
+
+    A subclass gets an ``id`` from its class name, and a ``role`` from its docstring's
+    first sentence, unless it sets them. A shipped agent (:mod:`clio.marketplace.default`)
+    carries ``__shipped__ = "<marketplace>/<id>"``, the reference it already has on a
+    server.
+    """
 
     id: ClassVar[str] = ""
     version: ClassVar[str] = "0.0.0"
@@ -150,7 +287,10 @@ class Agent:
     role: ClassVar[str] = ""
     description: ClassVar[str] = ""
     flow: ClassVar[Any] = "react"
-    plugins: ClassVar[list[str]] = [CORE_PLUGIN, MEMORY_PLUGIN, GUIDE_PLUGIN, BUILDER_PLUGIN]
+    #: Added to what the parent class carries: ids, references or imported plugins.
+    plugins: ClassVar[list[Any]] = [CORE_PLUGIN, MEMORY_PLUGIN, GUIDE_PLUGIN, BUILDER_PLUGIN]
+    #: Dropped from what the parent class carries.
+    without: ClassVar[list[Any]] = []
     requires: ClassVar[Requires] = Requires()
     prefers: ClassVar[Prefers] = Prefers()
     #: A bare agent's model sees only the conversation: no system prompt, no tools or
@@ -159,39 +299,109 @@ class Agent:
     #: person's text, such as attention attribution over the prompt.
     bare: ClassVar[bool] = False
 
+    #: Whether ``id`` came from the class name; a marketplace registers written ids only.
+    __derived_id__: ClassVar[bool] = False
+    _default_instance: ClassVar[Agent | None] = None
+
+    run = _Running("run")
+    stream = _Running("stream")
+    session = _Running("session")
+    close = _Running("close")
+    arun = _Running("arun")
+    astream = _Running("astream")
+    asession = _Running("asession")
+
+    def __init__(self, **settings: Any) -> None:
+        """Configure the agent.
+
+        Args:
+            **settings: Any setting of :data:`clio.settings.SETTINGS`.
+
+        Raises:
+            TypeError: A name is part of the agent's definition, or is not a setting.
+        """
+
+        check_settings(type(self).__name__, settings)
+        vars(self).update(settings)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        cls._complete_identity()
+        cls._check_definition()
+
+    @classmethod
+    def _complete_identity(cls) -> None:
+        """Fill in what the class did not write, from its name and docstring."""
+
+        own = cls.__dict__
+        derived = "id" not in own
+        cls.__derived_id__ = derived
+        if derived:
+            cls.id = _kebab(cls.__name__)
+            if "name" not in own:
+                cls.name = cls.__name__
+        doc = (own.get("__doc__") or "").strip()
+        if "role" not in own and doc:
+            cls.role = _first_sentence(doc)
+        if "__shipped__" in own:
+            return
+        # A shipped agent's name, version and description are its own, not a subclass's.
+        if "__shipped__" in _provider(cls, "name").__dict__:
+            cls.name = str(cls.id)
+        if "__shipped__" in _provider(cls, "version").__dict__:
+            cls.version = Agent.version
+        if doc and "__shipped__" in _provider(cls, "description").__dict__:
+            cls.description = doc
+
+    @classmethod
+    def _check_definition(cls) -> None:
+        """Raise what is wrong with this class that can be known without a server."""
+
+        name = cls.__name__
+        if cls.id and not valid_plugin_id(str(cls.id)):
+            raise AgentDefinitionError(
+                f"{name}.id is {cls.id!r}; an agent id is lowercase letters and digits, "
+                "joined by single hyphens or dots, at most 64 characters"
+            )
+        added = {ref.id for ref in _refs(cls, "plugins")}
+        dropped = [ref.id for ref in _refs(cls, "without")]
+        both = [plugin for plugin in dropped if plugin in added]
+        if both:
+            raise AgentDefinitionError(
+                f"{name} lists {both[0]!r} in both plugins and without; keep it in one"
+            )
+        if CORE_PLUGIN in dropped:
+            raise AgentDefinitionError(
+                f"{name}.without names {CORE_PLUGIN!r}, which every agent carries in this "
+                "version. An agent without it arrives with a later CLIO."
+            )
+        inherited, _layers = _flatten(cls._chain()[:-1])
+        for plugin in dropped:
+            if plugin not in inherited:
+                raise AgentDefinitionError(
+                    f"{name}.without names {plugin!r}, which {name} does not inherit. "
+                    f"It inherits: {', '.join(inherited)}."
+                )
+
+    @classmethod
+    def _chain(cls) -> list[type]:
+        """The agent classes this one is built from, base first."""
+
+        return [klass for klass in reversed(cls.__mro__) if issubclass(klass, Agent)]
+
     @classmethod
     def spec(cls) -> AgentSpec:
         """Flatten the class chain into a frozen :class:`AgentSpec`."""
 
         if cls is Agent or not cls.id:
             raise AgentDefinitionError(f"{cls.__name__} must set a non-empty id")
-        chain = [klass for klass in reversed(cls.__mro__) if issubclass(klass, Agent)]
-        seen: dict[str, PluginSelection] = {}
-        layers: list[str] = []
-        for klass in chain:
-            declared = klass.__dict__.get("plugins")
-            if declared is None:
-                continue
-            layer = klass.__dict__.get("id") or ("agent" if klass is Agent else klass.__name__)
-            layers.append(str(layer))
-            current: dict[str, PluginSelection] = {}
-            for raw in declared:
-                try:
-                    ref = PluginRef.parse(raw)
-                except VersionRangeError as exc:
-                    raise AgentDefinitionError(f"{klass.__name__}.plugins: {exc}") from exc
-                if ref.id in current:
-                    raise AgentDefinitionError(
-                        f"{klass.__name__}.plugins lists {ref.id!r} more than once"
-                    )
-                previous = seen.get(ref.id)
-                current[ref.id] = PluginSelection(
-                    ref, previous.layer if previous is not None else str(layer)
-                )
-            # A subclass list replaces its parent's list: dropping a parent plugin is allowed.
-            seen = current
-        if CORE_PLUGIN not in seen:
-            raise AgentDefinitionError(f"agent {cls.id!r} must carry the {CORE_PLUGIN!r} plugin")
+        carried, layers = _flatten(cls._chain())
         requires = cls.requires if isinstance(cls.requires, Requires) else Requires()
         prefers = cls.prefers if isinstance(cls.prefers, Prefers) else Prefers()
         return AgentSpec(
@@ -201,13 +411,60 @@ class Agent:
             role=str(cls.role or ""),
             description=str(cls.description or (cls.__doc__ or "").strip()),
             flow=_flow_selection(cls.flow),
-            plugins=tuple(seen.values()),
+            plugins=tuple(carried.values()),
             layers=tuple(layers),
             requires=requires.to_dict(),
             prefers=prefers.to_dict(),
             source=_source_name(cls),
             bare=bool(cls.bare),
         )
+
+    @classmethod
+    def wire(cls) -> dict[str, Any]:
+        """The record a script sends to a server to define this agent there.
+
+        A class built only from the script's own classes is sent whole: its spec. A class
+        below a shipped agent is sent as that agent plus the script's changes, so the
+        server applies them to its own, possibly newer, copy of the agent.
+
+        Raises:
+            AgentDefinitionError: The class is itself a shipped agent, which the server
+                already has, or sets what cannot be sent as a change.
+        """
+
+        shipped = next((klass for klass in cls.__mro__ if "__shipped__" in klass.__dict__), None)
+        if shipped is None:
+            return cls.spec().to_dict()
+        parent = cast("type[Agent]", shipped)
+        reference = str(shipped.__dict__["__shipped__"])
+        if shipped is cls:
+            raise AgentDefinitionError(
+                f"{cls.__name__} is a shipped agent: the server has it as {reference!r}"
+            )
+        spec, base = cls.spec(), parent.spec()
+        if spec.bare != base.bare:
+            raise AgentDefinitionError(
+                f"{cls.__name__}.bare cannot differ from {parent.__name__}'s; subclass "
+                "clio.marketplace.default.Barebone for a bare agent"
+            )
+        carried = {str(selection.ref) for selection in base.plugins}
+        kept = {selection.ref.id for selection in spec.plugins}
+        body: dict[str, Any] = {
+            "id": spec.id,
+            "version": spec.version,
+            "name": spec.name,
+            "role": spec.role,
+            "description": spec.description,
+            "extends": f"{reference}@^{parse_version(base.version)[0]}",
+            "add": [str(row.ref) for row in spec.plugins if str(row.ref) not in carried],
+            "remove": [row.ref.id for row in base.plugins if row.ref.id not in kept],
+            "source": "script",
+        }
+        for attribute in ("flow", "requires", "prefers"):
+            provider = _provider(cls, attribute)
+            if provider is not Agent and "__shipped__" not in provider.__dict__:
+                body[attribute] = getattr(spec, attribute)
+        return {**body, "checksum": _checksum(body)}
 
 
 def _source_name(cls: type) -> str:

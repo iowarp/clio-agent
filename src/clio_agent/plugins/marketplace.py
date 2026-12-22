@@ -248,6 +248,8 @@ def load_agent_specs(root: Path, marketplace: str) -> tuple[list[AgentSpec], lis
                 and value is not Agent
                 and value.__module__ == module.__name__
                 and value.__dict__.get("id")
+                # A helper base class has an id only because every class derives one.
+                and not value.__dict__.get("__derived_id__")
             ):
                 try:
                     spec = value.spec()

@@ -109,6 +109,8 @@ jobs:
         run: uv run python scripts/compile_model_overlay.py --check
       - name: The env reference, .env.example and config defaults match the source tree
         run: uv run python scripts/gen_env_reference.py --check
+      - name: The importable default marketplace matches the pinned checkout
+        run: uv run python scripts/generate_marketplace_module.py --check
       - name: The pinned clio-schemas package exports its schemas intact
         run: |
           uv run python -m clio_schemas.export --out "$RUNNER_TEMP/clio-schemas-export"
