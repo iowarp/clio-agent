@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from clio_agent.client.client import ClioClient
     from clio_agent.client.deploy import Local
     from clio_agent.client.inprocess import InProcessServer
+    from clio_agent.client.launcher import Launcher
     from clio_agent.client.options import ClioOptions
 
 logger = logging.getLogger("clio_agent.client")
@@ -106,6 +107,8 @@ class Connection:
         isolated_home: The temporary home to remove once the server has exited.
         own_port: The port was picked for this server alone.
         lm: The server's own model configuration, as read when it was ready.
+        launcher: What found or started it, for a target with one (``Remote(Ssh(...))``).
+        place: The server as messages name it, when ``base_url`` is only a way to it.
     """
 
     base_url: str
@@ -117,6 +120,8 @@ class Connection:
     isolated_home: str | None = None
     own_port: bool = False
     lm: dict[str, Any] = field(default_factory=dict, repr=False)
+    launcher: Launcher | None = field(default=None, repr=False)
+    place: str = ""
 
 
 # --------------------------------------------------------------------------- #
@@ -377,11 +382,14 @@ def _until_started(http: httpx.Client, send: Any) -> httpx.Response:
         time.sleep(POLL_S)
 
 
-def _register(http: httpx.Client) -> str | None:
-    """Register with the attached-client count, once the server's services are up."""
+def _register(http: httpx.Client, *, pid: int | None = None) -> str | None:
+    """Register with the attached-client count, once the server's services are up.
+
+    ``pid`` stands for this script on the server's machine, when that is another one.
+    """
 
     body: dict[str, Any] = {"kind": "sdk", "label": " ".join(sys.argv)[:200]}
-    here = {**body, "pid": os.getpid()}  # looked up on the server's machine
+    here = {**body, "pid": pid or os.getpid()}  # looked up on the server's machine
     local = http.base_url.host in ("127.0.0.1", "localhost", "::1")
 
     def attach(row: dict[str, Any]) -> httpx.Response:
@@ -442,6 +450,10 @@ def open_connection(
         server: The server to start inside this process instead (``http`` talks to it).
     """
 
+    from clio_agent.client.launcher import LaunchedOptions, open_launched  # noqa: PLC0415
+
+    if isinstance(options, LaunchedOptions):
+        return open_launched(options, http, server_env)
     if server is not None and on is not None:
         return _start_in_process(server, on, options, http, server_env)
     connection = _attach_or_start(options, http, on, server_env)
@@ -481,6 +493,9 @@ def close_connection(connection: Connection, http: httpx.Client) -> dict[str, An
             remaining = None  # the server is gone: there is nothing left to release
         connection.client_id = None
     outcome["attached"] = remaining
+    if connection.launcher is not None:
+        outcome["stopped"] = connection.launcher.stop(in_use=bool(remaining))
+        return outcome
     if connection.started and remaining == 0:
         from clio_agent.serve_exit import await_server_exit  # noqa: PLC0415
 
@@ -575,6 +590,7 @@ class ConnectionFacts:
         port: Its port; 0 when ``in_process``.
         ready_s: Seconds from the server's launch until it could run a turn, from its own
             start-up record. ``None`` for an attached server, or when it kept no record.
+        place: The machine and port of a server reached through a launcher, else empty.
     """
 
     started: bool
@@ -582,11 +598,16 @@ class ConnectionFacts:
     url: str
     port: int
     ready_s: float | None
+    place: str = ""
 
     def __str__(self) -> str:
         took = f" in {self.ready_s:.1f} s" if self.ready_s is not None else ""
         if self.in_process:
             return f"started CLIO inside this process{took}"
+        if self.place:
+            did = "started a" if self.started else "attached to the"
+            owns = "owns it" if self.started else "does not own it"
+            return f"{did} CLIO server on {self.place} (this script {owns}){took}"
         if self.started:
             return f"started a CLIO server on port {self.port} (this script owns it){took}"
         return f"attached to the CLIO server at {self.url} (this script does not own it)"
@@ -618,6 +639,7 @@ def connection_facts(client: ClioClient) -> ConnectionFacts:
         url="" if connection.in_process else connection.base_url,
         port=connection.port,
         ready_s=_ready_seconds(client) if connection.started else None,
+        place=connection.place,
     )
 
 
