@@ -13,45 +13,36 @@ itself. See README.md beside this file.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from clio import (
-    Agent,
-    ClaudeCode,
-    ClioClient,
-    ClioOptions,
-    Provider,
-    RunResult,
-    Step,
-    TaskSettled,
-    TaskStarted,
-    Workflow,
-)
+import clio
+from clio import Agent, ClaudeCode, Provider, RunResult, Step, TaskSettled, TaskStarted, Workflow
+from clio.marketplace.default import shell, workspace
 
 
 # The chain's links: three agents, defined here and sent to CLIO when the chain runs.
-class Surveyor(Agent):
-    id = "release-surveyor"
-    role = "a release engineer who reads a repository's history and diffs for facts"
-    plugins = Agent.plugins + ["workspace", "shell"]
+class ReleaseSurveyor(Agent):
+    """A release engineer who reads a repository's history and diffs for facts."""
+
+    plugins = [workspace, shell]
 
 
-class Writer(Agent):
-    id = "release-writer"
-    role = "a technical writer who turns change facts into release notes for users"
+class ReleaseWriter(Agent):
+    """A technical writer who turns change facts into release notes for users."""
 
 
-class Editor(Agent):
-    id = "release-editor"
-    role = "an editor who enforces a house style exactly and saves the final text"
-    plugins = Agent.plugins + ["workspace"]
+class ReleaseEditor(Agent):
+    """An editor who enforces a house style exactly and saves the final text."""
+
+    plugins = [workspace]
 
 
-MODEL = ClaudeCode(model="claude-sonnet-5-5")
+MODEL = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
 
 HOUSE_STYLE = """\
 - Sections `## Added`, `## Changed`, `## Fixed`, in that order; omit an empty one.
@@ -65,19 +56,19 @@ CHAIN = Workflow(
     steps=[
         Step(
             "survey",
-            Surveyor,
+            ReleaseSurveyor,
             input="$task\n\nList every commit in that range with its short hash, what "
             "changed in the diff, and whether a user of the tool would notice it.",
         ),
         Step(
             "draft",
-            Writer,
+            ReleaseWriter,
             input="Draft release notes for users from these findings:\n\n$survey",
             after=["survey"],
         ),
         Step(
             "edit",
-            Editor,
+            ReleaseEditor,
             input="Edit these release notes to the house style below and save them as "
             "RELEASE_NOTES.md in the workspace root. Answer with the saved text.\n\n"
             "House style:\n" + HOUSE_STYLE + "\nDraft:\n\n$draft",
@@ -163,10 +154,12 @@ def main() -> int:
     repo = args.repo.expanduser().resolve() if args.repo else demo_repository()
     print(f"Repository: {repo}\nChanges since: {args.since}\n")
 
-    options = ClioOptions(workspace=str(repo), provider=args.model or MODEL, max_turns=40)
+    model = args.model or MODEL
+    os.chdir(repo)  # a client's runs work in the folder the script is in
     task = f"Release notes for the changes in this repository since tag {args.since}."
-    with ClioClient(options=options) as clio:
-        for event in clio.stream_workflow(CHAIN, task):
+    # A server started here gets the model's key, if the script gave it one.
+    with clio.connect(server_env=model.server_env()) as client:
+        for event in client.stream_workflow(CHAIN, task, model=model, max_turns=40):
             if isinstance(event, TaskSettled):
                 print(f"  done     {event.label} ({event.status})")
             elif isinstance(event, TaskStarted):

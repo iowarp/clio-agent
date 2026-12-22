@@ -30,41 +30,42 @@ import textwrap
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from clio import Agent, ClaudeCode, ClioClient, ClioOptions, Provider, RunResult, RunSession
+from clio import Agent, AgentSession, ClaudeCode, Provider, RunResult
+from clio.marketplace.default import shell, workspace
 
 
 # The agents behind the nodes, defined here and sent to CLIO when first used.
 class Classifier(Agent):
-    id = "graph-classifier"
-    role = "a triage lead who sorts incoming requests into bug, feature or question"
+    """A triage lead who sorts incoming requests into bug, feature or question."""
 
 
 class Developer(Agent):
-    id = "graph-developer"
-    role = "a Python developer who changes code only as far as a request needs, with tests"
-    plugins = Agent.plugins + ["workspace", "shell"]
+    """A Python developer who changes code only as far as a request needs, with tests."""
+
+    plugins = [workspace, shell]
 
 
 class Explainer(Agent):
-    id = "graph-explainer"
-    role = "an engineer who answers questions about a codebase from its source"
-    plugins = Agent.plugins + ["workspace", "shell"]
+    """An engineer who answers questions about a codebase from its source."""
+
+    plugins = [workspace, shell]
 
 
 class SpecReviewer(Agent):
-    id = "graph-spec-reviewer"
-    role = "a tester who checks that code does exactly what a request asks, with own checks"
-    plugins = Agent.plugins + ["workspace", "shell"]
+    """A tester who checks that code does exactly what a request asks, with own checks."""
+
+    plugins = [workspace, shell]
 
 
 class CodeReviewer(Agent):
-    id = "graph-code-reviewer"
-    role = "a code reviewer who checks a diff for scope, tests and clarity"
-    plugins = Agent.plugins + ["workspace", "shell"]
+    """A code reviewer who checks a diff for scope, tests and clarity."""
+
+    plugins = [workspace, shell]
 
 
-MODEL = ClaudeCode(model="claude-sonnet-5-5")
+MODEL = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
 END = "END"
 # Both reviewers judge by the same yardstick, so their verdicts can agree.
 YARDSTICK = (
@@ -92,17 +93,17 @@ class State:
 
 @dataclass
 class Runtime:
-    """What the nodes call: the client, and the developer's own conversation."""
+    """What the nodes share: each agent's settings, and the developer's own conversation."""
 
-    clio: ClioClient
+    settings: dict[str, Any]
     max_rounds: int
-    _developer: RunSession | None = None
+    _developer: AgentSession | None = None
 
     @property
-    def developer(self) -> RunSession:
+    def developer(self) -> AgentSession:
         """One conversation for every developer node, so a revision sees earlier work."""
         if self._developer is None:
-            self._developer = self.clio.session(agent=Developer, title="developer")
+            self._developer = Developer.session(title="developer", **self.settings)
         return self._developer
 
 
@@ -110,12 +111,12 @@ class Runtime:
 def classify(state: State, rt: Runtime) -> None:
     result = spend(
         state,
-        rt.clio.run(
+        Classifier.run(
             f"Classify this request:\n\n{state.request}\n\n"
             "A bug: existing code misbehaves. A feature: new behavior is wanted. A question: "
             'the person wants an explanation, no change. Answer with one line of JSON: {"kind": '
             '"bug" or "feature" or "question", "reason": "one sentence"}.',
-            agent=Classifier,
+            **rt.settings,
         ),
     )
     found = last_json(result.text, "kind")
@@ -165,10 +166,10 @@ def build(state: State, rt: Runtime) -> None:
 def answer(state: State, rt: Runtime) -> None:
     result = spend(
         state,
-        rt.clio.run(
+        Explainer.run(
             f"Answer this question about the code in this workspace, citing file and line. "
             f"Do not change any file.\n\n{state.request}",
-            agent=Explainer,
+            **rt.settings,
         ),
     )
     state.answer = result.text
@@ -178,7 +179,7 @@ def review(state: State, rt: Runtime) -> None:
     """Fan out to two reviewers at once, then join their verdicts."""
 
     state.round += 1
-    asks = {
+    asks: dict[str, tuple[type[Agent], str]] = {
         "spec": (
             SpecReviewer,
             (
@@ -200,7 +201,7 @@ def review(state: State, rt: Runtime) -> None:
     }
     with ThreadPoolExecutor(max_workers=len(asks)) as pool:
         running = {
-            name: pool.submit(rt.clio.run, prompt, agent=agent)
+            name: pool.submit(agent.run, prompt, **rt.settings)
             for name, (agent, prompt) in asks.items()
         }
         results = {name: spend(state, future.result()) for name, future in running.items()}
@@ -396,9 +397,8 @@ def main() -> int:
     print(__doc__.split("\n\n")[2])
     print(f"Repository: {repo}\nRequest: {request}\n")
 
-    options = ClioOptions(workspace=str(repo), provider=args.model or MODEL, max_turns=40)
-    with ClioClient(options=options) as clio:
-        state = run_graph(State(request=request), Runtime(clio, args.rounds))
+    settings = {"workspace": repo, "model": args.model or MODEL, "max_turns": 40}
+    state = run_graph(State(request=request), Runtime(settings, args.rounds))
 
     print(f"\n== Path taken: {' -> '.join(state.path)}")
     if state.kind == "question":
