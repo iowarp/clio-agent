@@ -69,4 +69,4 @@ Testing the wall tracer on nine fixed test cuts matched 4 of 9. In the compariso
 ![Generated study report.md maximized to 100% showing the What was tried section with Idea 1, Idea 2, and clickable Science log citation chips](plugin-asset://guide/captures/porosity-ti64-report-100.webp)
 *The generated study report.md maximized in the workbench, with each finding linked back to its Science log entries.*
 
-[Read the whole study, exported from CLIO.](https://github.com/iowarp/clio-agent/blob/develop/docs/design/evidence/science-checks-2026-12/porosity-study/sess_9b2630b9a1f3.html)
+[Read the whole study, exported from CLIO.](https://github.com/JaimeCernuda/clio-exports/releases/tag/porosity-ti64-2026-12)
