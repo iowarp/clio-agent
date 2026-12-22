@@ -68,7 +68,7 @@ dependencies = [
     "websockets>=13.0",
     # Develop can pin clio-kit from git through tool.uv.sources; a release pins
     # the published PyPI version instead (release-clio).
-    "clio-kit==2.14.0",  # Source-locked scientific MCP components and launcher.
+    "clio-kit==2.15.0",  # Source-locked scientific MCP components and launcher.
     # web_fetch turns HTML pages into Markdown (clio_agent.search.fetch).
     "trafilatura>=1.12",
     "fastmcp==4.2.4",  # stable native Tasks integration; adapter contracts are acceptance gates
