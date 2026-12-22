@@ -22,6 +22,7 @@ Model wording, tool choices and layouts can vary.
 - [Build a paper twin](docs/examples/paper-twin.md): Declare checks before recomputing a paper's claims, inspect what follows and what is unstated, and share the study cleanly.
 - [Research a question in depth](docs/examples/deep-research.md): A deep research run on lossy compression for HDF5: named researchers, quote and critic checks, and a sourced report.
 - [Follow a branched study](docs/examples/branched-study.md): Competing strategies tested in parallel branches, with every claim traced to its underlying runs.
+- [Map Gray-Scott self-replicating spots](docs/examples/gray-scott-study.md): A recorded reaction-diffusion study: fourteen pre-declared evidence checks test invariants, grid refinement, and a spectral solver, with failed checks shaping the answer.
 
 ## Before you start
 

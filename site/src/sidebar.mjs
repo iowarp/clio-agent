@@ -78,6 +78,7 @@ export const sidebar = [
 			{ label: 'Paper twin', slug: 'docs/examples/paper-twin' },
 			{ label: 'Deep research report', slug: 'docs/examples/deep-research' },
 			{ label: 'Branched study', slug: 'docs/examples/branched-study' },
+			{ label: 'Gray-Scott study', slug: 'docs/examples/gray-scott-study' },
 		],
 	},
 	{

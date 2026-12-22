@@ -173,6 +173,41 @@ def _effects(app: FastAPI, transcript: dict[str, Any]) -> tuple[set[str], list[d
     return ids, list(transforms.values())
 
 
+def _write_bytes_stream(archive: zipfile.ZipFile, name: str, chunks: Any) -> dict[str, Any]:
+    digest = hashlib.sha256()
+    size = 0
+    buf = bytearray()
+    with archive.open(name, "w", force_zip64=True) as target:
+        for piece in chunks:
+            raw = piece.encode("utf-8") if isinstance(piece, str) else piece
+            buf.extend(raw)
+            if len(buf) >= _CHUNK_BYTES:
+                data = bytes(buf)
+                buf.clear()
+                digest.update(data)
+                size += len(data)
+                target.write(data)
+        if buf:
+            data = bytes(buf)
+            buf.clear()
+            digest.update(data)
+            size += len(data)
+            target.write(data)
+    return {"archive_path": name, "bytes": size, "sha256": digest.hexdigest()}
+
+
+def _iter_json_chunks(value: Any, *, indent: int | None = None) -> Any:
+    encoder = json.JSONEncoder(ensure_ascii=False, indent=indent)
+    yield from encoder.iterencode(value)
+
+
+def _iter_jsonl_chunks(rows: list[dict[str, Any]]) -> Any:
+    encoder = json.JSONEncoder(ensure_ascii=False)
+    for row in rows:
+        yield from encoder.iterencode(row)
+        yield "\n"
+
+
 def _write_file(
     archive: zipfile.ZipFile,
     source: Path,
@@ -543,9 +578,8 @@ def build_archive_with_summary(
     shas: dict[str, set[str]] = {}
     retained_sources: dict[str, list[tuple[Path, Path]]] = {}
     try:
-        with zipfile.ZipFile(
-            path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True
-        ) as archive:
+        compression = zipfile.ZIP_STORED if mode == "transcript" else zipfile.ZIP_DEFLATED
+        with zipfile.ZipFile(path, "w", compression=compression, allowZip64=True) as archive:
             include_tool_outputs(archive, app, transcript, manifest, render_index=render_index)
             for aid in sorted(ids):
                 found = registry.get_by_artifact_id(aid)
@@ -726,58 +760,51 @@ def build_archive_with_summary(
                             render_index=render_index,
                         )
             export_transcript = redact_export_urls(transcript)
-            for name, data in {
-                "transcript.json": json.dumps(
-                    export_transcript, ensure_ascii=False, indent=2
-                ).encode(),
-                **{
-                    f"traces/{_segment(row['session']['id'])}.semantic.jsonl": (
-                        "".join(
-                            json.dumps(event, ensure_ascii=False) + "\n"
-                            for event in row["semantic_events"]
+            if mode != "transcript":
+                manifest["files"].append(
+                    _write_bytes_stream(
+                        archive,
+                        "transcript.json",
+                        _iter_json_chunks(export_transcript, indent=2),
+                    )
+                )
+                for row in [export_transcript, *export_transcript["children"]]:
+                    trace_name = f"traces/{_segment(row['session']['id'])}.semantic.jsonl"
+                    manifest["files"].append(
+                        _write_bytes_stream(
+                            archive,
+                            trace_name,
+                            _iter_jsonl_chunks(row["semantic_events"]),
                         )
-                    ).encode()
-                    for row in [export_transcript, *export_transcript["children"]]
-                },
-            }.items():
-                archive.writestr(name, data)
+                    )
+                for row in [transcript, *transcript["children"]]:
+                    for skill in row["loaded_skills"]:
+                        if not isinstance(skill.get("content"), str):
+                            continue
+                        name = f"skills/{_segment(row['session']['id'])}/{_segment(skill['event_id'])}.md"
+                        content = skill["content"].encode("utf-8")
+                        archive.writestr(name, content)
+                        manifest["skill_files"].append(
+                            {"event_id": skill["event_id"], "archive_path": name}
+                        )
+                        manifest["files"].append(
+                            {
+                                "archive_path": name,
+                                "bytes": len(content),
+                                "sha256": hashlib.sha256(content).hexdigest(),
+                            }
+                        )
+                readme = (
+                    "Extract this ZIP and open index.html for offline review. transcript.json contains the raw recorded history, including children, tools and loaded skill content. traces/ holds the full semantic events and skills/ holds the recorded loaded bodies. manifest.json maps original IDs and paths to portable payloads and checksums. Effects contains recorded artifact versions and consumed inputs; Full also contains current workspace source folders, excluding the listed runtime/VCS directories and links; workspace paths that could not be read, or changed while being read, are listed in manifest.json omissions. Missing historical records and unavailable versions are declared, never reconstructed from today's skill packages. Importing transcript.json into CLIO restores messages/context references; the archive is a review record, not an executable replay or automatic workspace restore.\n"
+                ).encode()
+                archive.writestr("README.txt", readme)
                 manifest["files"].append(
                     {
-                        "archive_path": name,
-                        "bytes": len(data),
-                        "sha256": hashlib.sha256(data).hexdigest(),
+                        "archive_path": "README.txt",
+                        "bytes": len(readme),
+                        "sha256": hashlib.sha256(readme).hexdigest(),
                     }
                 )
-            for row in [transcript, *transcript["children"]]:
-                for skill in row["loaded_skills"]:
-                    if not isinstance(skill.get("content"), str):
-                        continue
-                    name = (
-                        f"skills/{_segment(row['session']['id'])}/{_segment(skill['event_id'])}.md"
-                    )
-                    content = skill["content"].encode("utf-8")
-                    archive.writestr(name, content)
-                    manifest["skill_files"].append(
-                        {"event_id": skill["event_id"], "archive_path": name}
-                    )
-                    manifest["files"].append(
-                        {
-                            "archive_path": name,
-                            "bytes": len(content),
-                            "sha256": hashlib.sha256(content).hexdigest(),
-                        }
-                    )
-            readme = (
-                "Extract this ZIP and open index.html for offline review. transcript.json contains the raw recorded history, including children, tools and loaded skill content. traces/ holds the full semantic events and skills/ holds the recorded loaded bodies. manifest.json maps original IDs and paths to portable payloads and checksums. Effects contains recorded artifact versions and consumed inputs; Full also contains current workspace source folders, excluding the listed runtime/VCS directories and links; workspace paths that could not be read, or changed while being read, are listed in manifest.json omissions. Missing historical records and unavailable versions are declared, never reconstructed from today's skill packages. Importing transcript.json into CLIO restores messages/context references; the archive is a review record, not an executable replay or automatic workspace restore.\n"
-            ).encode()
-            archive.writestr("README.txt", readme)
-            manifest["files"].append(
-                {
-                    "archive_path": "README.txt",
-                    "bytes": len(readme),
-                    "sha256": hashlib.sha256(readme).hexdigest(),
-                }
-            )
             review_payload = visual_review
             if isinstance(review_payload, dict) and isinstance(
                 review_payload.get("snapshot"), dict
@@ -793,7 +820,8 @@ def build_archive_with_summary(
             )
             manifest["document_omissions"] = summary
             write_archive_review(archive, export_transcript, manifest, review_payload)
-            archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+            if mode != "transcript":
+                _write_bytes_stream(archive, "manifest.json", _iter_json_chunks(manifest, indent=2))
         for wid, hashes in shas.items():
             register_export_gc_roots(app, wid, hashes)
         return path, manifest["document_omissions"]

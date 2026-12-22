@@ -1,0 +1,429 @@
+"""Contract tests for the piece-backed single-file HTML session export."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import html
+import io
+import json
+import re
+import zipfile
+from typing import Any
+
+from clio_agent.gact.session_export_pieces import (
+    ARCHIVE_PIECES_FORMAT,
+    BLOB_STRING_MIN_CHARS,
+    BlobCollector,
+    decode_blobs,
+    parse_pieces_from_html,
+    reconstruct_export_from_html,
+    viewer_loader_script,
+)
+from clio_agent.gact.session_export_viewer import write_archive_review
+
+
+def _make_message(
+    msg_id: str,
+    role: str,
+    text: str,
+    *,
+    extra_parts: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    parts: list[dict[str, Any]] = [{"id": f"{msg_id}_p0", "type": "text", "text": text}]
+    if extra_parts:
+        parts.extend(extra_parts)
+    return {
+        "id": msg_id,
+        "role": role,
+        "created_at": "2026-12-22T00:00:00Z",
+        "parts": parts,
+    }
+
+
+def _make_session_row(
+    sid: str,
+    title: str,
+    *,
+    message_count: int,
+    large_payload: str,
+    relationship: dict[str, Any] | None = None,
+    with_spawn: bool = False,
+) -> dict[str, Any]:
+    messages: list[dict[str, Any]] = []
+    tool_records: list[dict[str, Any]] = []
+    semantic_events: list[dict[str, Any]] = []
+
+    for i in range(message_count):
+        role = "user" if i % 2 == 0 else "assistant"
+        extra_parts: list[dict[str, Any]] = []
+        if i == 1:
+            call_id = f"call_{sid}_large"
+            sentinel_dict = {
+                "__clio_blob__": "x",
+                "nested_escaped": {"__clio_escaped__": {"__clio_blob__": large_payload}},
+            }
+            extra_parts.extend(
+                [
+                    {
+                        "id": f"{sid}_tc_{i}",
+                        "type": "tool_call",
+                        "call_id": call_id,
+                        "tool_name": "run_shell",
+                        "input": {
+                            "command": "python analyze.py",
+                            "script": large_payload,
+                            "sentinel": sentinel_dict,
+                        },
+                    },
+                    {
+                        "id": f"{sid}_tr_{i}",
+                        "type": "tool_result",
+                        "call_id": call_id,
+                        "tool_name": "run_shell",
+                        "content": [{"type": "text", "text": large_payload}],
+                        "presentation": {
+                            "action": "Run",
+                            "summary": "analyze.py",
+                            "blocks": [
+                                {
+                                    "id": "stdout",
+                                    "type": "terminal",
+                                    "text": large_payload,
+                                    "content_ref": {
+                                        "session_id": sid,
+                                        "call_id": call_id,
+                                        "block_id": "stdout",
+                                        "cursor": 2048,
+                                        "total_chars": len(large_payload),
+                                    },
+                                }
+                            ],
+                        },
+                    },
+                ]
+            )
+            tool_records.append(
+                {
+                    "call_id": call_id,
+                    "source": "semantic_trace",
+                    "tool": "run_shell",
+                    "status": "completed",
+                    "input": {
+                        "command": "python analyze.py",
+                        "script": large_payload,
+                        "sentinel": sentinel_dict,
+                    },
+                    "output": {
+                        "stdout": large_payload,
+                        "sentinel": sentinel_dict,
+                    },
+                }
+            )
+            semantic_events.append(
+                {
+                    "event_id": f"ev_{sid}_{i}",
+                    "session_id": sid,
+                    "event_type": "tool.call.completed",
+                    "payload": {
+                        "call_id": call_id,
+                        "tool": "run_shell",
+                        "result": large_payload,
+                    },
+                }
+            )
+        if with_spawn and i == 3:
+            spawn_call_id = f"call_{sid}_spawn"
+            extra_parts.extend(
+                [
+                    {
+                        "id": f"{sid}_spawn_tc",
+                        "type": "tool_call",
+                        "call_id": spawn_call_id,
+                        "tool_name": "spawn_agent_task",
+                        "input": {"agent": "analyst", "prompt": "Investigate branch"},
+                    },
+                    {
+                        "id": f"{sid}_spawn_tr",
+                        "type": "tool_result",
+                        "call_id": spawn_call_id,
+                        "tool_name": "spawn_agent_task",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": json.dumps({"session_id": "sess_child_1", "handle": "h_1"}),
+                            }
+                        ],
+                    },
+                ]
+            )
+            tool_records.append(
+                {
+                    "call_id": spawn_call_id,
+                    "source": "semantic_trace",
+                    "tool": "spawn_agent_task",
+                    "status": "completed",
+                    "input": {"agent": "analyst", "prompt": "Investigate branch"},
+                    "output": {"session_id": "sess_child_1", "handle": "h_1"},
+                }
+            )
+        messages.append(
+            _make_message(
+                f"msg_{sid}_{i}",
+                role,
+                f"Message {i} in {sid}. Updated the station notes.",
+                extra_parts=extra_parts,
+            )
+        )
+
+    row: dict[str, Any] = {
+        "session": {
+            "id": sid,
+            "title": title,
+            "workspace_id": "ws_test",
+        },
+        "workspace": {"id": "ws_test", "name": "Test workspace"},
+        "messages": messages,
+        "context_files": [{"path": "/ws/data.csv"}],
+        "semantic_events": semantic_events,
+        "tool_records": tool_records,
+        "loaded_skills": [
+            {
+                "event_id": f"skill_{sid}_0",
+                "skill_id": "hdf5-analysis",
+                "content": f"# Skill body for {sid}\n" + ("S" * (BLOB_STRING_MIN_CHARS + 512)),
+            }
+        ],
+        "interactions": [],
+        "recording": {"source": "durable_trace", "issues": []},
+    }
+    if relationship is not None:
+        row["relationship"] = relationship
+    return row
+
+
+def test_blob_collector_is_strict_bijection() -> None:
+    """BlobCollector deduplicates >= 16 KiB strings and preserves literal sentinel keys."""
+    collector = BlobCollector()
+    big = "A" * (BLOB_STRING_MIN_CHARS + 4096)
+    original = {
+        "plain": "short",
+        "big_1": big,
+        "big_2": big,
+        "literal_blob": {"__clio_blob__": "x"},
+        "literal_escaped": {"__clio_escaped__": {"__clio_blob__": big, "k": 1}},
+        "list": [{"__clio_blob__": "y", "kind": "utf8", "chars": 1}, big],
+    }
+    encoded = collector.encode(original)
+    pieces = parse_pieces_from_html("".join(collector.drain_pieces()))
+    assert len(pieces) == 1
+    assert encoded["big_1"]["__clio_blob__"] == encoded["big_2"]["__clio_blob__"]
+    assert decode_blobs(encoded, pieces) == original
+
+
+def test_piece_backed_export_round_trip_and_bounded_fallback() -> None:
+    """Interactive export emits bounded static DOM, single CSP hash, and 100% lossless pieces."""
+    large_text = "row_value_0123456789\n" * 1200  # ~25 KB > BLOB_STRING_MIN_CHARS
+    root = _make_session_row(
+        "sess_root",
+        "Multi-session study",
+        message_count=26,
+        large_payload=large_text,
+        with_spawn=True,
+    )
+    children = [
+        _make_session_row(
+            f"sess_child_{idx}",
+            f"Child run {idx}",
+            message_count=6,
+            large_payload=large_text,
+            relationship={"parent_session_id": "sess_root", "depth": 1, "index": idx},
+        )
+        for idx in range(1, 4)
+    ]
+    science_log: dict[str, Any] = {
+        "in_study": True,
+        "study": "e_000001",
+        "entries": [
+            {
+                "id": "e_000001",
+                "type": "question",
+                "status": "open",
+                "fields": {"statement": "Does the piece archive remain 100% lossless?"},
+                "links": [],
+            },
+            {
+                "id": "e_000002",
+                "type": "conclusion",
+                "status": "active",
+                "fields": {
+                    "answer": "Yes, every byte round-trips identically.",
+                    "claims": [],
+                    "unvalidated": [],
+                },
+                "links": [{"relation": "question", "to": "e_000001"}],
+            },
+        ],
+        "stops": [],
+    }
+    transcript: dict[str, Any] = {
+        "version": "1",
+        "export_schema": "clio.session-export.v2",
+        "mode": "transcript",
+        "exported_at": "2026-12-22T03:00:00+00:00",
+        "transforms": [],
+        **root,
+        "children": children,
+        "science_log": science_log,
+    }
+
+    spilled_utf8_bytes = ("spilled line\n" * 2000).encode("utf-8")
+    spilled_bin_bytes = bytes(range(256)) * 64  # non-UTF-8 binary payload
+    manifest: dict[str, Any] = {
+        "schema": "clio.session-export.manifest.v1",
+        "mode": "transcript",
+        "delivery": "single_html",
+        "session_id": "sess_root",
+        "files": [],
+        "artifacts": [],
+        "skill_files": [],
+        "workspace_folders": [],
+        "omissions": [],
+        "tool_output_files": [
+            {
+                "archive_path": "tool-output/sess_root/out.txt",
+                "source_path": "/ws/.clio/spill/sess_root/out.txt",
+                "bytes": len(spilled_utf8_bytes),
+                "session_id": "sess_root",
+            },
+            {
+                "archive_path": "tool-output/sess_root/raw.bin",
+                "source_path": "/ws/.clio/spill/sess_root/raw.bin",
+                "bytes": len(spilled_bin_bytes),
+                "session_id": "sess_root",
+            },
+        ],
+    }
+
+    large_resp_json = {
+        "total": 400,
+        "rows": [{"idx": i, "text": "x" * 200} for i in range(400)],
+    }
+    large_resp_bytes = b"\x89PNG\r\n\x1a\n" + (b"\xab\xcd" * 3000)
+    large_table = {"columns": ["a", "b"], "rows": [[i, "v" * 200] for i in range(400)]}
+    visual_review: dict[str, Any] = {
+        "javascript": "console.log('clio archive viewer ready');",
+        "stylesheet": "body { color: #111; }",
+        "snapshot": {
+            "responses": {
+                "GET /v1/artifacts/art_1/bytes": {
+                    "status": 200,
+                    "bytes": base64.b64encode(large_resp_bytes).decode("ascii"),
+                },
+                "GET /v1/sessions/sess_root/tasks/query": {
+                    "status": 200,
+                    "json": large_resp_json,
+                },
+            },
+            "sessions": {},
+            "tables": {"tbl_big": large_table},
+            "failures": [],
+        },
+    }
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("tool-output/sess_root/out.txt", spilled_utf8_bytes)
+        archive.writestr("tool-output/sess_root/raw.bin", spilled_bin_bytes)
+        write_archive_review(archive, transcript, manifest, visual_review)
+
+    with zipfile.ZipFile(buf, "r") as archive:
+        index_html = archive.read("index.html").decode("utf-8")
+
+    # 1. No monolithic window.CLIO_EXPORT_DATA script.
+    assert "window.CLIO_EXPORT_DATA" not in index_html
+
+    # 2. CSP hashes ONLY the single executable loader script (inert pieces are not hashed).
+    csp_match = re.search(
+        r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">', index_html
+    )
+    assert csp_match is not None
+    csp = html.unescape(csp_match.group(1))
+    script_hashes = re.findall(r"'sha256-([^']+)'", csp)
+    expected_loader_hash = base64.b64encode(
+        hashlib.sha256(viewer_loader_script().encode("utf-8")).digest()
+    ).decode("ascii")
+    assert script_hashes == [expected_loader_hash]
+
+    # 3. Static #archive-document is bounded: root prose present, no child articles or tool JSON.
+    doc_section = index_html.split('<div id="archive-document">', 1)[1].split(
+        '</div><div id="root"', 1
+    )[0]
+    assert "Message 0 in sess_root. Updated the station notes." in doc_section
+    assert "Message 25 in sess_root." not in doc_section
+    assert "Message 0 in sess_child_1." not in doc_section
+    assert "Child sessions (3)" in doc_section
+    assert "<pre>" not in doc_section
+    assert "Does the piece archive remain 100% lossless?" in doc_section
+
+    # 4. All pieces parse cleanly and index conforms to clio.archive-pieces.v1.
+    pieces = parse_pieces_from_html(index_html)
+    assert pieces["viewer-js"].decode("utf-8") == visual_review["javascript"]
+
+    reconstructed = reconstruct_export_from_html(index_html)
+    index = reconstructed["index"]
+    assert index["format"] == ARCHIVE_PIECES_FORMAT
+    assert index["in_study"] is True
+    assert index["science_log_piece"] == "science-log"
+    assert index["totals"]["sessions"] == 4
+    assert len(index["sessions"]) == 4
+    assert "tool_output_text" not in index["snapshot"]
+
+    # Spawn tool index populated for root session with output retained.
+    assert len(index["spawn_tools"]["sess_root"]) == 1
+    assert index["spawn_tools"]["sess_root"][0]["output"] == {
+        "session_id": "sess_child_1",
+        "handle": "h_1",
+    }
+
+    # Deferred tool body pieces exist and hydrated presentation strips content_ref.
+    root_tool_piece = index["tool_body_pieces"]["sess_root"]["call_sess_root_large"]
+    assert root_tool_piece.startswith("tools-0-")
+    root_tool_bucket = decode_blobs(json.loads(pieces[root_tool_piece].decode("utf-8")), pieces)
+    hydrated_tool = root_tool_bucket["call_sess_root_large"]
+    stdout_block = hydrated_tool["presentation"]["blocks"][0]
+    assert stdout_block["text"] == large_text
+    assert "content_ref" not in stdout_block
+
+    # Large snapshot responses and tables were offloaded to pieces.
+    art_entry = index["snapshot"]["responses"]["GET /v1/artifacts/art_1/bytes"]
+    assert "bytes" not in art_entry
+    assert pieces[art_entry["piece_bytes"]] == large_resp_bytes
+
+    json_entry = index["snapshot"]["responses"]["GET /v1/sessions/sess_root/tasks/query"]
+    assert "json" not in json_entry
+    assert json_entry["total"] == 400
+    assert (
+        decode_blobs(json.loads(pieces[json_entry["piece_json"]].decode("utf-8")), pieces)
+        == large_resp_json
+    )
+
+    table_entry = index["snapshot"]["tables"]["tbl_big"]
+    assert (
+        decode_blobs(json.loads(pieces[table_entry["piece_json"]].decode("utf-8")), pieces)
+        == large_table
+    )
+
+    # 5. 100% lossless round-trip of transcript and spilled tool outputs.
+    assert reconstructed["transcript"] == transcript
+    assert reconstructed["spilled_outputs"] == {
+        "/ws/.clio/spill/sess_root/out.txt": spilled_utf8_bytes,
+        "/ws/.clio/spill/sess_root/raw.bin": spilled_bin_bytes,
+    }
+    assert index["embedded_tool_outputs"]["tool-output/sess_root/out.txt"] == {
+        "encoding": "spilled_ref",
+        "key": "/ws/.clio/spill/sess_root/out.txt",
+    }
+    bin_embedded = index["embedded_tool_outputs"]["tool-output/sess_root/raw.bin"]
+    assert bin_embedded["encoding"] == "piece_bytes"
+    assert pieces[bin_embedded["piece"]] == spilled_bin_bytes

@@ -129,10 +129,13 @@ class ScienceLog:
         ]
         return sorted(entries, key=lambda e: (str(e.get("created_at")), str(e.get("id"))))
 
-    def effective(self, study: str) -> list[dict[str, Any]]:
+    def effective(
+        self, study: str, *, entries: list[dict[str, Any]] | None = None
+    ) -> list[dict[str, Any]]:
         """The study's findings with status changes and later links applied."""
 
-        return derive(self._applied(self.study_entries(study)), app=self.app)
+        raw = entries if entries is not None else self.study_entries(study)
+        return derive(self._applied(raw), app=self.app)
 
     @staticmethod
     def _applied(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -182,7 +185,9 @@ class ScienceLog:
             )
         return out
 
-    def stops(self, study: str) -> list[dict[str, Any]]:
+    def stops(
+        self, study: str, *, entries: list[dict[str, Any]] | None = None
+    ) -> list[dict[str, Any]]:
         """The study's stops and decisions, in time order (SL9).
 
         A stop is a write the log refused on structure: what was attempted, the reason
@@ -193,7 +198,8 @@ class ScienceLog:
         """
 
         rows = []
-        for entry in self.study_entries(study):
+        raw = entries if entries is not None else self.study_entries(study)
+        for entry in raw:
             fields = entry.get("fields") or {}
             if entry["type"] == "stop":
                 rows.append(

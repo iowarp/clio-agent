@@ -315,6 +315,18 @@
     "source": "site/src/assets/captures/vault/share-renew-tooltip.png",
     "hash": "e971ae23ee5544bf"
   },
+  "study-checks": {
+    "source": "site/src/assets/tutorials/gray-scott-study/study-checks.png",
+    "hash": "666ab5921f20b77a"
+  },
+  "study-findings": {
+    "source": "site/src/assets/tutorials/gray-scott-study/study-findings.png",
+    "hash": "a9246ae75179687d"
+  },
+  "study-map": {
+    "source": "site/src/assets/tutorials/gray-scott-study/study-map.png",
+    "hash": "c69a0372a91fcd96"
+  },
   "subagents-activity-50": {
     "source": "site/src/assets/captures/subagents-activity-50.png",
     "hash": "fc56bba6d755d3f8"

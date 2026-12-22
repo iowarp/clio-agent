@@ -1,5 +1,5 @@
 {
-  "study": "e_ce8dae954f7f",
+  "study": "e_93b3dd5277f7",
   "source": "checks",
   "schema": [
     {
@@ -89,48 +89,48 @@
   ],
   "columns": {
     "id": [
-      "e_1cc605c9e39e",
-      "e_4f240d07d728"
+      "e_e5ed1046f3a0",
+      "e_979109067cdf"
     ],
     "statement": [
-      "Fresh independent batch of >=160 repeats at the final length also lies within 0.008 s of 18.0 s.",
-      "Mean ten-cycle time at the chosen length is within 0.008 s of 18.0 s, with standard error of the mean <= 0.004 s (so tolerance is ~2 SE)."
+      "Mean ten-cycle time at the chosen arm length is within 0.008 s of 18.0 s, on fresh repeats.",
+      "Standard error of the mean of the repeats is at most 0.004 s (half the tolerance) and the mean is stable between independent batches of repeats (batch means differ by less than 2 combined SE)."
     ],
     "role": [
-      "evidence",
-      "objective"
+      "objective",
+      "evidence"
     ],
     "kind": [
-      "independent_route",
-      ""
+      "",
+      "convergence"
     ],
     "method": [
-      "run_python over a new bench_measure batch; value.verdict",
-      "run_python over bench_measure repeats; value.verdict = |mean-18|<=0.008 and sem<=0.004"
+      "run_python computing mean and standard error of bench repeats; verdict = abs(mean-18.0)<=0.008 and SE small relative to 0.008",
+      "run_python on bench_measure repeats: value.verdict = se<=0.004 and batch difference < 2*sqrt(se1^2+se2^2)"
     ],
     "basis": [
-      "User asked to repeat until trusted; same tolerance and noise as objective.",
-      "Tolerance from the request; noise sd 0.05 s from bench_apparatus; SE<=0.004 needs n>=~157 repeats."
+      "Person's request: 18.0 s to within 0.008 s; bench noise sd 0.05 s from apparatus description",
+      "Tolerance 0.008 s from the request; bench noise sd 0.05 s from apparatus description, so n\u2248(0.05/0.004)^2\u2248156 repeats per batch."
     ],
     "status": [
       "open",
       "open"
     ],
     "state": [
-      "pass",
-      "mixed"
+      "mixed",
+      "pass"
     ],
     "runs": [
-      1.0,
-      2.0
+      4.0,
+      1.0
     ],
     "passes": [
-      1.0,
+      2.0,
       1.0
     ],
     "failures": [
-      0.0,
-      1.0
+      2.0,
+      0.0
     ],
     "inconclusive": [
       0.0,
@@ -149,28 +149,28 @@
       false
     ],
     "serves": [
-      "e_ce8dae954f7f",
-      "e_ce8dae954f7f"
+      "e_93b3dd5277f7",
+      "e_93b3dd5277f7"
     ],
     "ideas": [
-      "e_32e55683325c",
-      "e_32e55683325c"
+      "e_26e86b68c6b9, e_e39665570d43, e_96b22dfe4514",
+      "e_96b22dfe4514"
     ],
     "branch": [
-      "sess_5f55c9f5ba61",
-      "sess_5f55c9f5ba61"
+      "sess_1e6bfba9d357",
+      "sess_1e6bfba9d357"
     ],
     "branch_title": [
-      "sq21_sonnet_t5",
-      "sq21_sonnet_t5"
+      "SQ21-Sonnet",
+      "SQ21-Sonnet"
     ],
     "newest_outcome": [
-      "e_509487b0a400",
-      "e_dc939f448a7f"
+      "e_c20d5ce44f5c",
+      "e_d5b27f00e6a7"
     ],
     "resolved_at": [
-      "2026-12-19T15:45:56.580183+00:00",
-      "2026-12-19T15:46:14.127042+00:00"
+      "2026-12-22T04:58:19.309780+00:00",
+      "2026-12-22T04:59:56.225005+00:00"
     ]
   },
   "totalRows": 2,

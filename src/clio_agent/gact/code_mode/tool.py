@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import os
 import queue
 import time
 from collections.abc import Callable, Mapping
@@ -491,7 +492,14 @@ def run_script(
         return foreground.moved_outcome(run, receipt, code)
     outcome = run.outcome()
     if log is not None:
-        log.unlink(missing_ok=True)  # it ended here: its output is in the outcome
+        from clio_agent.platform_paths import win_extended_path  # noqa: PLC0415
+
+        try:
+            os.unlink(
+                win_extended_path(log.absolute())
+            )  # it ended here: its output is in the outcome
+        except FileNotFoundError:
+            pass
     if state == "cancelled" or outcome["status"] == "cancelled":
         from clio_agent.gact.agents.clio_react import _turn_cancelled  # noqa: PLC0415
 

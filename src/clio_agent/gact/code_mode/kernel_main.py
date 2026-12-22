@@ -492,6 +492,16 @@ def _execute(
     return {"ok": ok, "output": output, "value": value, "value_repr": value_repr, "error": error}
 
 
+def _win_extended_path(path: str) -> str:
+    """Apply the Windows ``\\\\?\\`` extended-length prefix for absolute paths."""
+    if sys.platform != "win32" or not path or path.startswith("\\\\?\\"):
+        return path
+    resolved = os.path.abspath(path)
+    if resolved.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + resolved[2:]
+    return "\\\\?\\" + resolved
+
+
 def main() -> None:
     """Serve scripts until stdin closes."""
     _install_loopback_redirect()
@@ -538,7 +548,7 @@ def main() -> None:
             earlier = [t for t in threading.enumerate() if t not in own_threads]
             host.send({"type": "started", "id": message.get("id"), "threads": len(earlier)})
             if path:  # a background script: output goes to its file as it is written
-                with open(path, "ab+") as written:
+                with open(_win_extended_path(path), "ab+") as written:
                     done = _execute(loop, namespace, code, written, host, keep=True)
             else:
                 done = _execute(loop, namespace, code, capture, host)

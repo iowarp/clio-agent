@@ -1,163 +1,284 @@
 {
-  "session_id": "sess_9a1b7e76734d",
+  "session_id": "sess_37cc9e7bbb1f",
   "in_study": true,
-  "study": "e_9e8226aad958",
-  "root_session_id": "sess_9a1b7e76734d",
+  "study": "e_11965c268b3d",
+  "root_session_id": "sess_37cc9e7bbb1f",
   "branches": [
     {
-      "session_id": "sess_9a1b7e76734d",
-      "title": "SQ16-SQ17 Sonnet 1.4.24",
+      "session_id": "sess_37cc9e7bbb1f",
+      "title": "Gray-Scott self-replicating spots (Sonnet)",
       "agent": "science",
       "relation": "root",
       "parent_session_id": "",
       "fork_of_session_id": "",
       "workflow_step": "",
       "node_folder": "",
-      "handle": "task_8662b775260e485aa974764bf9e7618a",
-      "task_status": "completed",
-      "note": ""
-    },
-    {
-      "session_id": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "title": "h2",
-      "agent": "science",
-      "relation": "step",
-      "parent_session_id": "sess_b7a9a6793edddaa69a5fc6deb7629113",
-      "fork_of_session_id": "",
-      "workflow_step": "h2",
-      "node_folder": "D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\runs\\flowrun_4de3f569880c65cff7147e50\\h2",
-      "handle": "task_312ef377f0edb5abe49d6b1cf818c046872eeb9d0ef740df9434fa6d02ab90d8",
-      "task_status": "completed",
-      "note": ""
-    },
-    {
-      "session_id": "sess_04bf3e5316c0148620843457671a4773",
-      "title": "h3",
-      "agent": "science",
-      "relation": "step",
-      "parent_session_id": "sess_b7a9a6793edddaa69a5fc6deb7629113",
-      "fork_of_session_id": "",
-      "workflow_step": "h3",
-      "node_folder": "D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\runs\\flowrun_4de3f569880c65cff7147e50\\h3",
-      "handle": "task_33bfe4f8aa795f89c599811cb3260f7c19256399d2ea30a1868a2a2ed7bef21b",
+      "handle": "task_d301836f85234b1f9af23b144df101a1",
       "task_status": "completed",
       "note": ""
     }
   ],
   "entries": [
     {
-      "id": "e_9e8226aad958",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_11965c268b3d",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "question",
       "fields": {
-        "statement": "Which feed (F) and kill (k) rates give self-replicating spots in the Gray-Scott model on a 128x128 grid, and how far can that answer be trusted?",
-        "scope": "Pilot-sized (~30 runs). Pearson equations, Du=0.16, Dv=0.08, dx=1, dt=1, periodic, forward Euler, 20000 steps, 10x10 centre seed + 1% noise. Other diffusion ratios, 3D and analytic proofs out of scope."
+        "statement": "For the two-species Gray-Scott model on a 128x128 periodic grid, over which (F, k) do spots appear that grow and divide (self-replicate), and how far can that answer be trusted?",
+        "scope": "F 0.008-0.050, k from 0.002 below the saddle-node curve to 0.070; conventions C1 (Du 0.16/Dv 0.08 per cell), C2 (0.2097/0.1049), C3 (0.0819/0.0410); starts S (8x8 seed) and P (20x20 patch); frozen classifier V>0.15 late-window rule. Trust-grade rule: each claim graded from its checks: Supported = all pass; Partly supported = >=2 checks and exactly one fails/inconclusive; else Not supported. Claims: A items 1,2,4,5,6,7; B items 8,9,15; C item 10; D items 13,14; E item 11; F item 12; G item 3. Headline trusted only as far as lowest grade among A-D. Failed checks never re-run to turn green (D8)."
       },
       "links": [],
       "status": "answered",
-      "created_at": "2026-12-20T01:57:37.276734+00:00",
-      "invocation": "call_3af1e84f48d7",
-      "status_reason": "Conclusion recorded with low confidence; pilot-sized.",
-      "status_at": "2026-12-20T02:12:29.542418+00:00",
-      "status_branch": "sess_9a1b7e76734d"
+      "created_at": "2026-12-22T00:18:47.459827+00:00",
+      "invocation": "call_f39c27b86a36",
+      "status_reason": "Conclusion e_b837a684a332 gives region and graded trust.",
+      "status_at": "2026-12-22T02:35:05.884642+00:00",
+      "status_branch": "sess_37cc9e7bbb1f"
     },
     {
-      "id": "e_450d1f2005ce",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_5c66c1c87f98",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "hypothesis",
       "fields": {
-        "claim": "H1 (location): replication occurs in a narrow band roughly F 0.02-0.045, k 0.055-0.068, between the extinction region and the stripe/labyrinth region.",
-        "refuting_prediction": "The coarse 4x4 scan (F 0.02-0.05, k 0.055-0.07) finds no replicating point inside that box, or finds replicating points that the band rule misses.",
+        "claim": "H2: The replicating set depends materially on what '128x128' means (C1, C2, C3).",
+        "refuting_prediction": "Refuted only if all three pairwise Jaccard indices between the C1, C2, C3 replicating sets are >= 0.8.",
         "formula": ""
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_9e8226aad958"
+          "to": "e_11965c268b3d"
         }
       ],
       "status": "supported",
-      "created_at": "2026-12-20T01:57:41.230842+00:00",
-      "invocation": "call_43ca936c8bfc",
-      "status_reason": "All replicating points found (4 in scan, 3 more in held-out) lie inside the assumed box F 0.02-0.045, k 0.055-0.068, so the pre-declared test passed. Weak: the box is much wider than the real band (the H4 diagonal band), and the 4x4 grid hit only one replicating point.",
-      "status_at": "2026-12-20T02:12:03.359058+00:00",
-      "status_branch": "sess_9a1b7e76734d"
+      "created_at": "2026-12-22T00:18:59.149861+00:00",
+      "invocation": "call_f2f72ceab868",
+      "status_reason": "Item 11 fails: Jaccard 0.839, 0.800, 0.722; region depends on convention.",
+      "status_at": "2026-12-22T02:34:03.988947+00:00",
+      "status_branch": "sess_37cc9e7bbb1f"
     },
     {
-      "id": "e_664842007d07",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_b9372c0330f6",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "hypothesis",
       "fields": {
-        "claim": "H3 (domain/seed invariance): class labels on 128x128 agree with those on 256x256 and with those from a second seed/noise realisation.",
-        "refuting_prediction": "Any of the 3 test points flips class on 256x256 or with a different seed.",
+        "claim": "D2 assumption: 'self-replicating spots' = V>0.15 compact-spot screen (>=8 compact spots) passing in >=50% of the last 40% of frames, in S or P start; tracker only for sub-labels and inert-soliton control.",
+        "refuting_prediction": "Wrong if reference spot-class points are systematically missed or non-spot points accepted (items 4, 5).",
         "formula": ""
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_9e8226aad958"
+          "to": "e_11965c268b3d"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-22T00:18:59.176218+00:00",
+      "invocation": "call_3bc36ae719d6",
+      "status_reason": "Adopted as working definition; frozen classifier calibration passed (items 4,5), threshold sensitivity narrowly failed (item 15).",
+      "status_at": "2026-12-22T02:35:05.848853+00:00",
+      "status_branch": "sess_37cc9e7bbb1f"
+    },
+    {
+      "id": "e_22289bfb0bba",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H1: The frozen classifier on the 128^2 engine reproduces Pearson's published spot region at his own cell size (C2).",
+        "refuting_prediction": "Refuted if the C2 part of item 5 fails: fewer than 7/9 spot-class flagged or more than 5/52 non-spot accepted.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_11965c268b3d"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-22T00:18:59.190703+00:00",
+      "invocation": "call_0cb5a4790bc8",
+      "status_reason": "Items 4, 5, 6 pass in C1-C3 (consistency test only, thin margins).",
+      "status_at": "2026-12-22T02:34:04.028989+00:00",
+      "status_branch": "sess_37cc9e7bbb1f"
+    },
+    {
+      "id": "e_333d1b149bb0",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H4: The replicating set depends on the start (Jaccard of R_S and R_P < 0.8 in C1).",
+        "refuting_prediction": "Refuted if the Jaccard index of R_S and R_P is >= 0.8.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_11965c268b3d"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-22T00:18:59.219417+00:00",
+      "invocation": "call_29c7d0d2d1d6",
+      "status_reason": "Item 12 fails: Jaccard 0.717.",
+      "status_at": "2026-12-22T02:34:04.076487+00:00",
+      "status_branch": "sess_37cc9e7bbb1f"
+    },
+    {
+      "id": "e_b64ed73c7569",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H3: Lattice artefacts at 128^2 change the label of more than 10% of points relative to a refined grid or smaller step.",
+        "refuting_prediction": "Refuted if 256^2 labels agree at >= 36/40 and dt=0.5 and 9-point variants each change <= 4/40.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_11965c268b3d"
         }
       ],
       "status": "refuted",
-      "created_at": "2026-12-20T01:57:41.257667+00:00",
-      "invocation": "call_ae2a25b6cb0f",
-      "status_reason": "2 of 3 test points (0.0367,0.0649) and (0.04,0.065) flip replicating->chaotic on N=256 (seed 0); seed 1 at N=128 agrees on all 3. Flip appears to be a classifier artefact (counts still growing at 20000 steps), but labels as defined are not domain-invariant.",
-      "status_at": "2026-12-20T02:06:38.604661+00:00",
-      "status_branch": "sess_04bf3e5316c0148620843457671a4773"
+      "created_at": "2026-12-22T00:18:59.245797+00:00",
+      "invocation": "call_65ca29bdb96c",
+      "status_reason": "Items 13, 14 pass: 33/34, 0/34, 2/34 label changes (sample 34).",
+      "status_at": "2026-12-22T02:34:03.939095+00:00",
+      "status_branch": "sess_37cc9e7bbb1f"
     },
     {
-      "id": "e_e248e5cf7b65",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_27d7203f36a3",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "hypothesis",
       "fields": {
-        "claim": "H2 (numerical invariance): class labels of in-band points do not change with dt (1 vs 0.5) or run length (20k vs 40k steps).",
-        "refuting_prediction": "Any of the 4 in-band test points changes class under dt=0.5 or 40000 steps.",
+        "claim": "D1 assumption: '128x128' means C1 (dx=dt=1, Du=0.16, Dv=0.08 per cell, 5-point Laplacian) as primary, with C2 and C3 co-primary.",
+        "refuting_prediction": "Wrong if the person's code uses a different per-cell diffusivity; then only the headline region shifts.",
         "formula": ""
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_9e8226aad958"
+          "to": "e_11965c268b3d"
         }
       ],
       "status": "supported",
-      "created_at": "2026-12-20T01:57:41.268231+00:00",
-      "invocation": "call_03dfa8ed9961",
-      "status_reason": "8/8 reruns (dt=0.5 at 20000 time units; dt=1 at 40000 steps) kept the 'replicating' label at all 4 in-band points; no class change. Scope limited to 4 interior points, one seed; boundary behaviour untested.",
-      "status_at": "2026-12-20T02:06:57.570808+00:00",
-      "status_branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31"
+      "created_at": "2026-12-22T00:18:59.270188+00:00",
+      "invocation": "call_6de156a72ced",
+      "status_reason": "Adopted as primary convention only; item 11 shows the region depends on convention (Jaccard 0.72-0.84), so it is reported per convention.",
+      "status_at": "2026-12-22T02:35:05.800770+00:00",
+      "status_branch": "sess_37cc9e7bbb1f"
     },
     {
-      "id": "e_248f4e110fea",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_7a21a9018c91",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "check",
       "fields": {
-        "statement": "Reference points classify as expected.",
+        "statement": "Tracker validity: on five synthetic frame sequences the tracker counts exactly 1 division for a clean split of an 80 px blob into two compact daughters (each >= 20% of the parent, persisting >= 500 time units) and exactly 0 for a static pattern, a merger of two blobs, a drifting blob and a split of a parent above 250 px; and from the 12-seed INH start it reports 0 events and an unchanged spot count after step 2,000 at the inert-soliton points nu (0.046,0.067) and (0.054,0.067) in C1 and C2 (4 of 4) and >= 5 events after step 2,000 at the lambda points (0.026,0.061), (0.030,0.0625), (0.034,0.065) in C1 and C2 (6 of 6). Basis: prototype call_cb42010e99c3 gave 0 events with count constant at 10 to 12 for nu (4/4) and 8 to 61 events for lambda from INH (minimum 8); 5 leaves margin; synthetic cases are exact by construction.",
         "role": "evidence",
-        "method": "run_python/shell: gs.py simulates reference points F=0.0367,k=0.0649 (expect replicating); F=0.09,k=0.06 (expect extinct); one stripe/labyrinth point (F=0.03,k=0.057). Verdict = value.all_match (all three labels equal expected).",
-        "basis": "Approved plan work item 1; reference behaviour of Pearson 1993 Gray-Scott classification (lambda/mitosis near F=0.0367,k=0.0649; extinction at large F).",
+        "method": "gs128/test_synthetic.py and INH runs; verdict field",
+        "basis": "approved plan item 3; prototype call_cb42010e99c3",
         "kind": "known_case",
+        "plan_item": 3
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_11965c268b3d"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.032748+00:00",
+      "invocation": "call_81f2e0a80615",
+      "derived": {
+        "state": "pass",
+        "runs": 2,
+        "passes": 2,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_a59d72d93cdd",
+            "value": "pass",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T00:37:36.300022+00:00"
+          },
+          {
+            "observation": "e_0dff818e7d5c",
+            "value": "pass",
+            "hypothesis": "e_b64ed73c7569",
+            "experiment": "e_d8f7334e6dac",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T00:37:38.079878+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_a59d72d93cdd"
+            ]
+          },
+          {
+            "hypothesis": "e_b64ed73c7569",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_0dff818e7d5c"
+            ]
+          }
+        ],
+        "newest_outcome": "e_0dff818e7d5c",
+        "resolved_at": "2026-12-22T00:37:38.079878+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_ebbc5ccd01b1",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Engine fidelity: the numba engine and an independent pure-numpy implementation of the same forward-Euler scheme agree to max|dU| and max|dV| <= 1e-8 after 5,000 steps from the Pearson-patch start at three points (lambda 0.030/0.0625 and zeta 0.026/0.059 in C1, epsilon 0.018/0.055 in C2); the one-step mass budget d(sum U + sum V) = F sum(1-U) - (F+k) sum V holds to <= 1e-9 over 300 steps; the uniform red state stays exactly fixed over 10,000 steps. Basis: pilot call_1f8f25b3a43a gave worst values 2e-9, 3.7e-12 and 0; the numpy tolerance is about 5x the worst value, the mass-budget and red-state tolerances are round-off limits; agreement is claimed only to 5,000 steps (chaotic epsilon in C2 drifted by 6e-4 at 10,000 steps), so only regime statistics, never single trajectories, are claimed.",
+        "role": "evidence",
+        "method": "gs128/reference_numpy.py vs numba engine; stdout JSON verdict",
+        "basis": "approved plan item 1; pilot call_1f8f25b3a43a",
+        "kind": "independent_route",
         "plan_item": 1
       },
       "links": [
         {
           "relation": "serves",
-          "to": "e_9e8226aad958"
+          "to": "e_11965c268b3d"
         }
       ],
       "status": "open",
-      "created_at": "2026-12-20T01:58:20.736483+00:00",
-      "invocation": "call_5add4b00d87e",
+      "created_at": "2026-12-22T00:19:17.071609+00:00",
+      "invocation": "call_6b8ad91cf6d8",
       "derived": {
         "state": "pass",
         "runs": 1,
@@ -169,274 +290,53 @@
         "approved_in_plan": true,
         "outcomes": [
           {
-            "observation": "e_d3fda1bad751",
+            "observation": "e_8460efba85c3",
             "value": "pass",
-            "hypothesis": "e_bb143cb107c4",
-            "experiment": "e_beb84d610f4b",
-            "branch": "sess_9a1b7e76734d",
-            "at": "2026-12-20T02:01:39.198557+00:00"
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T00:23:52.690273+00:00"
           }
         ],
         "ideas": [
           {
-            "hypothesis": "e_bb143cb107c4",
+            "hypothesis": "e_22289bfb0bba",
             "pass": 1,
             "fail": 0,
             "inconclusive": 0,
             "observations": [
-              "e_d3fda1bad751"
+              "e_8460efba85c3"
             ]
           }
         ],
-        "newest_outcome": "e_d3fda1bad751",
-        "resolved_at": "2026-12-20T02:01:39.198557+00:00",
-        "question": "e_9e8226aad958"
+        "newest_outcome": "e_8460efba85c3",
+        "resolved_at": "2026-12-22T00:23:52.690273+00:00",
+        "question": "e_11965c268b3d"
       }
     },
     {
-      "id": "e_17a79a34e9c6",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_b6932d2bb66c",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "check",
       "fields": {
-        "statement": "H3 test: each of 3 test points keeps its class on a 256x256 grid and with a second seed (compared with 128x128, seed 0).",
+        "statement": "Saddle-node bound: on 200,000 random (F, k) points with F in [0.005, 0.12] and k in [0.02, 0.08], numerical root-finding of the steady-state equations finds non-trivial uniform states exactly when k <= sqrt(F)/2 - F (0 disagreements; points within 1e-6 of the curve, about 7 of 200,000, are excluded because a near-double root cannot be resolved numerically), and at 5 points on the curve the point (U,V) = (1/2, sqrt(F)) satisfies both steady-state equations to a residual <= 1e-12 with a Jacobian determinant of magnitude <= 1e-12 (double root). Basis: derived in this session; a scratch route (grid maximum with parabolic refinement) found 0 mismatches on 200,000 random points in these ranges, 38.3% of them above the curve, and residuals <= 1e-18 at the double root; an exact identity, so no tolerance beyond round-off.",
         "role": "evidence",
-        "method": "gs.py reruns with N=256 and seed=1; per-run verdict = value.same_class.",
-        "basis": "Approved plan H3 refuting prediction (any class flip refutes).",
-        "kind": "independent_route"
+        "method": "gs128/saddle_node_check.py; stdout JSON verdict",
+        "basis": "approved plan item 2; derived saddle-node curve",
+        "kind": "invariant",
+        "plan_item": 2
       },
       "links": [
         {
           "relation": "serves",
-          "to": "e_664842007d07"
+          "to": "e_11965c268b3d"
         }
       ],
       "status": "open",
-      "created_at": "2026-12-20T01:58:20.872673+00:00",
-      "invocation": "call_c52d40893f99",
-      "derived": {
-        "state": "mixed",
-        "runs": 6,
-        "passes": 4,
-        "failures": 2,
-        "inconclusive": 0,
-        "declared_after_run": false,
-        "changed_after_outcome": false,
-        "approved_in_plan": false,
-        "outcomes": [
-          {
-            "observation": "e_bde4ebecd7d3",
-            "value": "fail",
-            "hypothesis": "e_664842007d07",
-            "experiment": "e_12eb607f1fd3",
-            "branch": "sess_04bf3e5316c0148620843457671a4773",
-            "at": "2026-12-20T02:06:21.543598+00:00"
-          },
-          {
-            "observation": "e_2aa05a9f025b",
-            "value": "fail",
-            "hypothesis": "e_664842007d07",
-            "experiment": "e_12eb607f1fd3",
-            "branch": "sess_04bf3e5316c0148620843457671a4773",
-            "at": "2026-12-20T02:06:21.598164+00:00"
-          },
-          {
-            "observation": "e_721a2d3a0a9c",
-            "value": "pass",
-            "hypothesis": "e_664842007d07",
-            "experiment": "e_12eb607f1fd3",
-            "branch": "sess_04bf3e5316c0148620843457671a4773",
-            "at": "2026-12-20T02:06:21.618167+00:00"
-          },
-          {
-            "observation": "e_35983e0c6616",
-            "value": "pass",
-            "hypothesis": "e_664842007d07",
-            "experiment": "e_12eb607f1fd3",
-            "branch": "sess_04bf3e5316c0148620843457671a4773",
-            "at": "2026-12-20T02:06:21.633008+00:00"
-          },
-          {
-            "observation": "e_e210622d599f",
-            "value": "pass",
-            "hypothesis": "e_664842007d07",
-            "experiment": "e_12eb607f1fd3",
-            "branch": "sess_04bf3e5316c0148620843457671a4773",
-            "at": "2026-12-20T02:06:21.650604+00:00"
-          },
-          {
-            "observation": "e_2f9a9cbd2e3d",
-            "value": "pass",
-            "hypothesis": "e_664842007d07",
-            "experiment": "e_12eb607f1fd3",
-            "branch": "sess_04bf3e5316c0148620843457671a4773",
-            "at": "2026-12-20T02:06:21.682058+00:00"
-          }
-        ],
-        "ideas": [
-          {
-            "hypothesis": "e_664842007d07",
-            "pass": 4,
-            "fail": 2,
-            "inconclusive": 0,
-            "observations": [
-              "e_bde4ebecd7d3",
-              "e_2aa05a9f025b",
-              "e_721a2d3a0a9c",
-              "e_35983e0c6616",
-              "e_e210622d599f",
-              "e_2f9a9cbd2e3d"
-            ]
-          }
-        ],
-        "newest_outcome": "e_2f9a9cbd2e3d",
-        "resolved_at": "2026-12-20T02:06:21.682058+00:00",
-        "question": "e_9e8226aad958"
-      }
-    },
-    {
-      "id": "e_b8e65149bc89",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "check",
-      "fields": {
-        "statement": "H2 test: each of the 4 in-band points keeps its class under dt=0.5 and under 40000 steps (compared with dt=1, 20000 steps).",
-        "role": "evidence",
-        "method": "gs.py reruns; per-run verdict = value.same_class.",
-        "basis": "Approved plan H2 refuting prediction (any class change refutes).",
-        "kind": "convergence"
-      },
-      "links": [
-        {
-          "relation": "serves",
-          "to": "e_e248e5cf7b65"
-        }
-      ],
-      "status": "open",
-      "created_at": "2026-12-20T01:58:20.901727+00:00",
-      "invocation": "call_46babd8ab48f",
-      "derived": {
-        "state": "pass",
-        "runs": 8,
-        "passes": 8,
-        "failures": 0,
-        "inconclusive": 0,
-        "declared_after_run": false,
-        "changed_after_outcome": false,
-        "approved_in_plan": false,
-        "outcomes": [
-          {
-            "observation": "e_f0d6717209f0",
-            "value": "pass",
-            "hypothesis": "e_e248e5cf7b65",
-            "experiment": "e_bce44fbf5f8c",
-            "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "at": "2026-12-20T02:06:41.672437+00:00"
-          },
-          {
-            "observation": "e_277c6f22a688",
-            "value": "pass",
-            "hypothesis": "e_e248e5cf7b65",
-            "experiment": "e_bce44fbf5f8c",
-            "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "at": "2026-12-20T02:06:41.697216+00:00"
-          },
-          {
-            "observation": "e_e93336ed3c51",
-            "value": "pass",
-            "hypothesis": "e_e248e5cf7b65",
-            "experiment": "e_bce44fbf5f8c",
-            "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "at": "2026-12-20T02:06:41.711361+00:00"
-          },
-          {
-            "observation": "e_83d2773ff922",
-            "value": "pass",
-            "hypothesis": "e_e248e5cf7b65",
-            "experiment": "e_bce44fbf5f8c",
-            "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "at": "2026-12-20T02:06:41.733434+00:00"
-          },
-          {
-            "observation": "e_544463c3585f",
-            "value": "pass",
-            "hypothesis": "e_e248e5cf7b65",
-            "experiment": "e_bce44fbf5f8c",
-            "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "at": "2026-12-20T02:06:41.754414+00:00"
-          },
-          {
-            "observation": "e_8b249ac348b9",
-            "value": "pass",
-            "hypothesis": "e_e248e5cf7b65",
-            "experiment": "e_bce44fbf5f8c",
-            "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "at": "2026-12-20T02:06:41.769054+00:00"
-          },
-          {
-            "observation": "e_83b81bf20f3e",
-            "value": "pass",
-            "hypothesis": "e_e248e5cf7b65",
-            "experiment": "e_bce44fbf5f8c",
-            "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "at": "2026-12-20T02:06:41.784505+00:00"
-          },
-          {
-            "observation": "e_bd818e91be28",
-            "value": "pass",
-            "hypothesis": "e_e248e5cf7b65",
-            "experiment": "e_bce44fbf5f8c",
-            "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "at": "2026-12-20T02:06:41.806789+00:00"
-          }
-        ],
-        "ideas": [
-          {
-            "hypothesis": "e_e248e5cf7b65",
-            "pass": 8,
-            "fail": 0,
-            "inconclusive": 0,
-            "observations": [
-              "e_f0d6717209f0",
-              "e_277c6f22a688",
-              "e_e93336ed3c51",
-              "e_83d2773ff922",
-              "e_544463c3585f",
-              "e_8b249ac348b9",
-              "e_83b81bf20f3e",
-              "e_bd818e91be28"
-            ]
-          }
-        ],
-        "newest_outcome": "e_bd818e91be28",
-        "resolved_at": "2026-12-20T02:06:41.806789+00:00",
-        "question": "e_9e8226aad958"
-      }
-    },
-    {
-      "id": "e_f904f4d907c9",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "check",
-      "fields": {
-        "statement": "H1 test: in the 16-point coarse scan (F in {0.02,0.03,0.04,0.05} x k in {0.055,0.06,0.065,0.07}, 1 seed, 20000 steps) at least one point is labelled replicating, and all replicating points lie inside F 0.02-0.045, k 0.055-0.068.",
-        "role": "evidence",
-        "method": "gs.py coarse scan; verdict = value.h1_pass (boolean from the label set).",
-        "basis": "Approved plan H1 and its refuting prediction; band limits from plan assumption (literature-style Pearson map).",
-        "kind": "known_case"
-      },
-      "links": [
-        {
-          "relation": "serves",
-          "to": "e_450d1f2005ce"
-        }
-      ],
-      "status": "open",
-      "created_at": "2026-12-20T01:58:20.925917+00:00",
-      "invocation": "call_fa7052411d79",
+      "created_at": "2026-12-22T00:19:17.093291+00:00",
+      "invocation": "call_ea1c71aac634",
       "derived": {
         "state": "pass",
         "runs": 1,
@@ -445,204 +345,824 @@
         "inconclusive": 0,
         "declared_after_run": false,
         "changed_after_outcome": false,
-        "approved_in_plan": false,
+        "approved_in_plan": true,
         "outcomes": [
           {
-            "observation": "e_3b2f7017f06c",
+            "observation": "e_54048dc2e1aa",
             "value": "pass",
-            "hypothesis": "e_450d1f2005ce",
-            "experiment": "e_196638592310",
-            "branch": "sess_9a1b7e76734d",
-            "at": "2026-12-20T02:01:39.226857+00:00"
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T00:23:52.728318+00:00"
           }
         ],
         "ideas": [
           {
-            "hypothesis": "e_450d1f2005ce",
+            "hypothesis": "e_22289bfb0bba",
             "pass": 1,
             "fail": 0,
             "inconclusive": 0,
             "observations": [
-              "e_3b2f7017f06c"
+              "e_54048dc2e1aa"
             ]
           }
         ],
-        "newest_outcome": "e_3b2f7017f06c",
-        "resolved_at": "2026-12-20T02:01:39.226857+00:00",
-        "question": "e_9e8226aad958"
+        "newest_outcome": "e_54048dc2e1aa",
+        "resolved_at": "2026-12-22T00:23:52.728318+00:00",
+        "question": "e_11965c268b3d"
       }
     },
     {
-      "id": "e_25096ee06df7",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "experiment",
+      "id": "e_59c38563f16f",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
       "fields": {
-        "method": "Simulator reference check: simulate F=0.0367,k=0.0649 (expect replicating), F=0.09,k=0.06 (expect extinct), F=0.03,k=0.057 (expect stripes/labyrinth). First with the planned 10x10 seed, then with a 20x20 seed after the 10x10 seed failed the reference.",
-        "sample_size": 3
+        "statement": "Calibration: with thresholds frozen in `classifier_frozen.json` before the run, the screen (V > 0.15, late-window rule, S-or-P, T = 100,000) labels >= 5 of the 6 Munafo-labelled spot-class points as replicating and rejects >= 25 of the 29 Munafo-labelled non-spot points in each of C1, C2 and C3. Basis: pilot 2 (T = 60,000, frames every 500 steps; call_2af99904ef02, re-tallied in call_1b9de74d11bd) gave 5/6, 5/6, 6/6 and 27/29 in all three: no spare on the positives in C1 and C2, two spare on the negatives; the formal runs differ in T and frame cadence, so the pilot is no guarantee. These points shaped the rule, so a pass shows the frozen rule reproduces its calibration, not independent validity; the expected miss is zeta (0.022,0.061), which dies out from both starts in C1 and C2, and the expected false positives are alpha (0.014,0.053) and eta (0.034,0.063), which divide but belong to other classes.",
+        "role": "evidence",
+        "method": "analyze stage 3 runs vs Munafo labels; verdict field",
+        "basis": "approved plan item 4; pilot 2",
+        "kind": "reference",
+        "plan_item": 4
       },
       "links": [
         {
-          "relation": "hypothesis",
-          "to": "e_664842007d07"
+          "relation": "serves",
+          "to": "e_22289bfb0bba"
         }
       ],
-      "status": "done",
-      "created_at": "2026-12-20T01:59:35.871031+00:00",
-      "invocation": "call_23210101ff88",
-      "status_reason": "10x10-seed reference run recorded; superseded by the 20x20 rerun under H0.",
-      "status_at": "2026-12-20T02:00:04.227990+00:00",
-      "status_branch": "sess_9a1b7e76734d"
-    },
-    {
-      "id": "e_a6e3f311dad6",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_9a1b7e76734d/call_6362e8911ef0",
-          "call:sess_9a1b7e76734d/call_12d5ea94c31c"
-        ],
-        "result": "Planned 10x10 seed: reference F=0.0367,k=0.0649 went EXTINCT (expected replicating); F=0.09,k=0.06 extinct (ok); F=0.03,k=0.057 stripes_labyrinth (ok). Reference check FAILED with the planned seed. A side sweep (patch 10 vs 20, Du/Dv 0.16/0.08 vs 0.2097/0.105) showed the 10x10 seed dies at F=0.035-0.0367,k=0.065 while a 20x20 seed replicates; seed size, not the classifier, caused the miss. The side sweep was exploratory and is not part of the 16-point scan.",
-        "measurements": [],
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.124318+00:00",
+      "invocation": "call_cea7faddb584",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
           {
-            "call_id": "call_6362e8911ef0",
-            "tool": "shell_bash",
-            "args": {
-              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs; $sw=[Diagnostics.Stopwatch]::StartNew(); & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numpy --with scipy drive.py ref.json ref_out.json; $sw.Elapsed.TotalSeconds",
-              "timeout_s": 900
-            },
-            "started_at": "2026-12-20T01:58:39.846725+00:00",
-            "completed_at": "2026-12-20T01:58:50.420801+00:00",
-            "result_sha256": "548c97848ae7411366c5dda43dea1ea714f3fb246394e8492566b300a5f64268",
-            "reference": "call:sess_9a1b7e76734d/call_6362e8911ef0",
-            "session": "sess_9a1b7e76734d",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          },
-          {
-            "call_id": "call_12d5ea94c31c",
-            "tool": "shell_bash",
-            "args": {
-              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs; $code=@'\nimport gs, numpy as np, sys\nfrom multiprocessing import Pool\ndef w(a):\n    du,dv,patch,F,k=a\n    gs.DU,gs.DV=du,dv\n    r=gs.run(F,k,patch=patch,steps=20000)\n    s=gs.summary(r)\n    return (du,dv,patch,F,k,s['label'],s['n_final'],s['n_at_3000'],round(s['vmax'],2))\nif __name__=='__main__':\n    jobs=[]\n    for du,dv in [(0.16,0.08),(0.2097,0.105)]:\n        for patch in (10,20):\n            for F,k in [(0.0367,0.0649),(0.035,0.065),(0.03,0.062),(0.025,0.06),(0.04,0.06)]:\n                jobs.append((du,dv,patch,F,k))\n    with Pool() as p:\n        for o in p.map(w,jobs): print(o)\n'@; Set-Content t.py $code; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numpy --with scipy t.py",
-              "timeout_s": 1200
-            },
-            "started_at": "2026-12-20T01:58:58.310416+00:00",
-            "completed_at": "2026-12-20T01:59:24.631682+00:00",
-            "result_sha256": "4df0e7c42190132a15cbfe3424b5c5ae00e66650be3563431f1f0e1a9925987b",
-            "reference": "call:sess_9a1b7e76734d/call_12d5ea94c31c",
-            "session": "sess_9a1b7e76734d",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
+            "observation": "e_39de588f9a32",
+            "value": "pass",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T00:37:40.873927+00:00"
           }
         ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "experiment",
-          "to": "e_25096ee06df7"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:00:01.103994+00:00",
-      "invocation": "call_0dad3e47b6f9"
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_39de588f9a32"
+            ]
+          }
+        ],
+        "newest_outcome": "e_39de588f9a32",
+        "resolved_at": "2026-12-22T00:37:40.873927+00:00",
+        "question": "e_11965c268b3d"
+      }
     },
     {
-      "id": "e_bb143cb107c4",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "hypothesis",
+      "id": "e_a9e335a54f9c",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
       "fields": {
-        "claim": "H0 (setup assumption, revised from the plan): with a 20x20 centre seed (instead of the planned 10x10), the simulator and classifier reproduce the three reference points (0.0367/0.0649 replicating, 0.09/0.06 extinct, 0.03/0.057 stripes/labyrinth).",
-        "refuting_prediction": "Any of the three reference points gets a different label with the 20x20 seed.",
-        "formula": ""
+        "statement": "Noise-only control: with no seed (uniform red state plus 1% noise) the classifier labels 0 of 27 runs (the 9 Pearson spot-class points x C1, C2, C3) as replicating at T = 100,000. Basis: pilot 0 of 27 (V decays to underflow); it checks the pipeline for artefacts such as counting noise, but is a weak test of discrimination because noise this small cannot nucleate anything.",
+        "role": "evidence",
+        "method": "noise-only runs through frozen classifier; verdict field",
+        "basis": "approved plan item 6; pilot 0/27",
+        "kind": "known_case",
+        "plan_item": 6
       },
       "links": [
         {
-          "relation": "question",
-          "to": "e_9e8226aad958"
-        },
-        {
-          "relation": "arises_from",
-          "to": "e_a6e3f311dad6"
+          "relation": "serves",
+          "to": "e_22289bfb0bba"
         }
       ],
-      "status": "supported",
-      "created_at": "2026-12-20T02:00:04.351905+00:00",
-      "invocation": "call_8060b6e60181",
-      "status_reason": "With the 20x20 seed all three reference points match, but the seed size was chosen after the 10x10 seed failed the same reference, so this is tuned.",
-      "status_at": "2026-12-20T02:12:03.334141+00:00",
-      "status_branch": "sess_9a1b7e76734d"
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.158230+00:00",
+      "invocation": "call_398f92fe4008",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_2a6597935fca",
+            "value": "pass",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T00:37:42.362026+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_2a6597935fca"
+            ]
+          }
+        ],
+        "newest_outcome": "e_2a6597935fca",
+        "resolved_at": "2026-12-22T00:37:42.362026+00:00",
+        "question": "e_11965c268b3d"
+      }
     },
     {
-      "id": "e_beb84d610f4b",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_22ed374a6aa1",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Below the saddle-node curve: at most 2 of the 128 scanned (F, k, convention) cases strictly below the curve k < sqrt(F)/2 - F (decided in exact arithmetic; 64 points in C1, 32 in each of C2 and C3) are labelled replicating (S-or-P), that is <= 1.6%; the 4 points exactly on the curve (2 in C1, 1 each in C2 and C3) are reported separately, not scored. Basis: Pearson 1993 (spots occur only where the red state is the sole uniform steady state) and the exact curve of item 2; in pilot 2 none of the 29 strictly-below reference points (16 Pearson non-spot, 13 Munafo non-spot) was flagged in any convention, so the test at scan scale is new; 2 is a design number.",
+        "role": "evidence",
+        "method": "analyze.py: scan labels below exact saddle-node curve; verdict field",
+        "basis": "approved plan item 7; Pearson 1993",
+        "kind": "invariant",
+        "plan_item": 7
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_11965c268b3d"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.179464+00:00",
+      "invocation": "call_5eb1c82aecbf",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_da071571bb09",
+            "value": "pass",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T01:46:56.545865+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_da071571bb09"
+            ]
+          }
+        ],
+        "newest_outcome": "e_da071571bb09",
+        "resolved_at": "2026-12-22T01:46:56.545865+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_c33f39d8df21",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Held-out reference: in each of C1, C2 and C3 (V > 0.15, S-or-P, T = 100,000) the frozen classifier labels >= 7 of the 9 Pearson Fig. 3 spot-class points as replicating and rejects >= 47 of the 52 Pearson non-spot points. Basis: Pearson 1993 Fig. 3 as reconstructed here (F good to +-0.002, partly schematic); the pilot gave 8/9, 8/9, 7/9 and 52/52, 52/52, 51/52; 7/9 (78%) leaves no spare in C3 (pilot 7/9) and 47/52 (90%) leaves room for chaotic flicker and schematic positions on the non-spot side. These points were seen during pilot design, so this is a consistency test, not an independent one; the expected misses are epsilon (0.010,0.050) and, in C3, epsilon (0.020,0.055).",
+        "role": "evidence",
+        "method": "analyze stage 3 runs vs Pearson Fig 3 points; verdict field",
+        "basis": "approved plan item 5; pilot 2",
+        "kind": "reference",
+        "plan_item": 5
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_22289bfb0bba"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.213943+00:00",
+      "invocation": "call_0dbcd90a051f",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_315f7ad392e5",
+            "value": "pass",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T00:37:39.613534+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_315f7ad392e5"
+            ]
+          }
+        ],
+        "newest_outcome": "e_315f7ad392e5",
+        "resolved_at": "2026-12-22T00:37:39.613534+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_90756378e3ae",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Run length: at most 1 of 75 stratified C1 scan points (25 within 0.001 of an edge, 25 interior replicating, 25 non-replicating; strata in Names) changes its S-or-P label between T = 100,000 and T = 200,000 time units (>= 74 of 75). Basis: in the pilot the 89 flagged runs reached 90% of their final spot count by a median of 7,000, 90th percentile 14,000, maximum 33,000 steps (call_1f8f25b3a43a); the agreement fraction is a design number.",
+        "role": "evidence",
+        "method": "analyze.py: T=100k vs 200k labels on 75 stratified points; verdict field",
+        "basis": "approved plan item 8; pilot call_1f8f25b3a43a",
+        "kind": "convergence",
+        "plan_item": 8
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_11965c268b3d"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.238938+00:00",
+      "invocation": "call_05ba6f436897",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_f25ae1d8adbc",
+            "value": "pass",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T02:29:55.521954+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_f25ae1d8adbc"
+            ]
+          }
+        ],
+        "newest_outcome": "e_f25ae1d8adbc",
+        "resolved_at": "2026-12-22T02:29:55.521954+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_de2bcbea608a",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Persistence: at T = 1,000,000 time units the P-start label of each of 30 C1 points drawn from the item 8 points (10 within 0.001 of an edge, 10 steady and 10 time-dependent interior replicating points; fewer where the stage-4 table has fewer, with the actual counts reported) equals its T = 200,000 label in >= 27 of 30. Basis: design number (90%); in the pilot the late-window pass fraction of flagged runs had a 10th percentile of 0.75 and a minimum of 0.10, so some flicker is expected.",
+        "role": "evidence",
+        "method": "analyze.py: T=1e6 vs 200k labels on 30 points; verdict field",
+        "basis": "approved plan item 9; design number",
+        "kind": "convergence",
+        "plan_item": 9
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_11965c268b3d"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.268712+00:00",
+      "invocation": "call_d5aba2ee01ab",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_12a837722fec",
+            "value": "pass",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T02:29:55.577034+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_12a837722fec"
+            ]
+          }
+        ],
+        "newest_outcome": "e_12a837722fec",
+        "resolved_at": "2026-12-22T02:29:55.577034+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_b4303d4e85a7",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Start dependence (H4): in C1 on the full scan, the Jaccard index of the set R_S replicating from the S start and the set R_P replicating from the P start (|R_S intersect R_P| / |R_S union R_P|) is >= 0.8. Basis: design number (same 0.8 as item 11); on the 9 Pearson spot-class points the pilot gave 5 in both against 8 in either (0.62) in C1 and C2 and 1.0 in C3, so a fail is expected near the edges and would mean the fringe is nucleation-limited.",
+        "role": "evidence",
+        "method": "analyze.py: Jaccard R_S vs R_P in C1; verdict field",
+        "basis": "approved plan item 12; design number",
+        "kind": "invariant",
+        "plan_item": 12
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_333d1b149bb0"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.293759+00:00",
+      "invocation": "call_8bd3ad00cc68",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_976cedf6fdec",
+            "value": "fail",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T01:47:44.910055+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_976cedf6fdec"
+            ]
+          }
+        ],
+        "newest_outcome": "e_976cedf6fdec",
+        "resolved_at": "2026-12-22T01:47:44.910055+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_17440803848a",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Convention dependence (H2): for each pair among C1, C2 and C3 on the shared coarse grid (11 F rows x 224 k values), the Jaccard index of the S-or-P replicating sets is >= 0.8. Basis: design number fixed in advance; the pilot moved 1 to 2 of 9 reference spots between conventions and added a false positive in C3 only, so a fail is plausible and would mean the region depends on what \"128 x 128\" means.",
+        "role": "evidence",
+        "method": "analyze.py: pairwise Jaccard C1,C2,C3; verdict field",
+        "basis": "approved plan item 11; design number",
+        "kind": "invariant",
+        "plan_item": 11
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_5c66c1c87f98"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.321029+00:00",
+      "invocation": "call_4601eb331c27",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_606d0b15ca92",
+            "value": "fail",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T01:47:44.930959+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_606d0b15ca92"
+            ]
+          }
+        ],
+        "newest_outcome": "e_606d0b15ca92",
+        "resolved_at": "2026-12-22T01:47:44.930959+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_494134f5998e",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Threshold sensitivity: in C1 the S-or-P replicating sets at V > 0.10 and at V > 0.20 each have Jaccard >= 0.9 with the set at V > 0.15. Basis: design number; the pilot moved 1 to 2 reference spots between thresholds (7 to 9 of 9 flagged).",
+        "role": "evidence",
+        "method": "analyze.py: Jaccard of sets at V>0.10 and 0.20 vs 0.15; verdict field",
+        "basis": "approved plan item 15; design number",
+        "kind": "convergence",
+        "plan_item": 15
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_11965c268b3d"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.351578+00:00",
+      "invocation": "call_45d654d7658e",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_b6710a2e9440",
+            "value": "fail",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T01:47:44.888370+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_b6710a2e9440"
+            ]
+          }
+        ],
+        "newest_outcome": "e_b6710a2e9440",
+        "resolved_at": "2026-12-22T01:47:44.888370+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_b3b61ce2eb78",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Seed scatter: at F = 0.022, 0.030 and 0.038 (C1, S-or-P, T = 100,000) noise seeds 1, 2 and 3 place each of the six edges (k_lo and k_hi at three rows) within a spread (max - min over the three seeds) of <= 0.001 in >= 5 of the 6 edges. The per-seed edge is the midpoint between the first replicating k and its non-replicating outer neighbour, scanning inward from the outer end of the window (stage-4 estimate +-0.0015 in steps of 0.0005, 7 k values, S-or-P label, no singleton removal); a seed with no transition in the window (outer end already replicating, or nothing replicating) counts as a failing edge. Basis: scan step 0.001 bisected to 0.00025; one step of seed-driven shift is expected, and a spread above 0.001 would make edge statements finer than that meaningless; design number. The pilot used one seed, so this scatter is currently unmeasured.",
+        "role": "evidence",
+        "method": "analyze.py: seed spread of 6 edges; verdict field",
+        "basis": "approved plan item 10; design number",
+        "kind": "convergence",
+        "plan_item": 10
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_5c66c1c87f98"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.383003+00:00",
+      "invocation": "call_f4a68422c882",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_d3ae7283146e",
+            "value": "pass",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T02:29:55.553024+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_d3ae7283146e"
+            ]
+          }
+        ],
+        "newest_outcome": "e_d3ae7283146e",
+        "resolved_at": "2026-12-22T02:29:55.553024+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_83048cef69c8",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Resolution (H3): on 40 stratified C1 points (16 within 0.001 of an edge, 12 interior replicating and 12 non-replicating, the last two groups at least 0.002 from every edge; P start; T = 100,000 time units) the 128^2 label equals the 256^2 label (same physical domain: per-cell diffusivities x 4, dt / 4, patch 40 x 40, area thresholds x 4) at >= 36 points. Basis: design number (90%): a lattice effect large enough to matter would change more than 10% of labels; the edge stratum is also reported separately because it carries most of any disagreement.",
+        "role": "evidence",
+        "method": "analyze.py: 128^2 vs 256^2 labels on 40 points; verdict field",
+        "basis": "approved plan item 13; design number",
+        "kind": "convergence",
+        "plan_item": 13
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_b64ed73c7569"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.411838+00:00",
+      "invocation": "call_6578b364fa11",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_4cf66914ea41",
+            "value": "pass",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T02:29:55.606811+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_4cf66914ea41"
+            ]
+          }
+        ],
+        "newest_outcome": "e_4cf66914ea41",
+        "resolved_at": "2026-12-22T02:29:55.606811+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_4676e9c20994",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "check",
+      "fields": {
+        "statement": "Numerical variants (H3): on the same 40 points the P-start label changes at <= 4 points under dt = 0.5 (instead of 1) and at <= 4 points under the isotropic 9-point Laplacian at C1 diffusivities. Basis: design number (10%); Pearson reports no qualitative change at dt = 0.01 and at 1024^2 on spot checks.",
+        "role": "evidence",
+        "method": "analyze.py: dt=0.5 and 9-point label changes; verdict field",
+        "basis": "approved plan item 14; design number",
+        "kind": "convergence",
+        "plan_item": 14
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_b64ed73c7569"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T00:19:17.436368+00:00",
+      "invocation": "call_e324061bb724",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_0f6e7c9790fb",
+            "value": "pass",
+            "hypothesis": "e_22289bfb0bba",
+            "experiment": "e_4227d34a1eb0",
+            "branch": "sess_37cc9e7bbb1f",
+            "at": "2026-12-22T02:29:55.638756+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_22289bfb0bba",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_0f6e7c9790fb"
+            ]
+          }
+        ],
+        "newest_outcome": "e_0f6e7c9790fb",
+        "resolved_at": "2026-12-22T02:29:55.638756+00:00",
+        "question": "e_11965c268b3d"
+      }
+    },
+    {
+      "id": "e_d8f7334e6dac",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "experiment",
       "fields": {
-        "method": "Rerun the three reference points with the 20x20 centre seed (gs.py default patch=20), 128x128, dt=1, 20000 steps, seed 0.",
-        "sample_size": 3
+        "method": "E3: 40 stratified C1 points at 256^2, dt=0.5 and 9-point stencil.",
+        "sample_size": 40
       },
       "links": [
         {
           "relation": "hypothesis",
-          "to": "e_bb143cb107c4"
+          "to": "e_b64ed73c7569"
         }
       ],
       "status": "done",
-      "created_at": "2026-12-20T02:00:12.406046+00:00",
-      "invocation": "call_d444aac5cc28",
-      "status_reason": "Reference rerun logged.",
-      "status_at": "2026-12-20T02:12:03.428436+00:00",
-      "status_branch": "sess_9a1b7e76734d"
+      "created_at": "2026-12-22T00:19:26.130559+00:00",
+      "invocation": "call_ce746f72455f"
     },
     {
-      "id": "e_196638592310",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_4227d34a1eb0",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "experiment",
       "fields": {
-        "method": "Coarse scan: F in {0.02,0.03,0.04,0.05} x k in {0.055,0.06,0.065,0.07}, 128x128, 20x20 seed, seed 0, dt=1, 20000 steps; classifier from gs.py.",
-        "sample_size": 16
+        "method": "E1: 615 reference runs at T=100,000 (98 labelled points x C1,C2,C3 x S,P plus noise-only at 9 Pearson spots) plus 10 INH runs; frozen classifier.",
+        "sample_size": 625
       },
       "links": [
         {
           "relation": "hypothesis",
-          "to": "e_450d1f2005ce"
+          "to": "e_22289bfb0bba"
         }
       ],
       "status": "done",
-      "created_at": "2026-12-20T02:00:12.552143+00:00",
-      "invocation": "call_599cd899b8b9",
-      "status_reason": "Coarse scan, rerun and diagonal points logged.",
-      "status_at": "2026-12-20T02:12:03.372601+00:00",
-      "status_branch": "sess_9a1b7e76734d"
+      "created_at": "2026-12-22T00:19:26.164098+00:00",
+      "invocation": "call_ec69a87d9b0c"
     },
     {
-      "id": "e_d3fda1bad751",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_3bae0607f587",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "experiment",
+      "fields": {
+        "method": "E2: full scans in C1 (432 points x S,P + bisection), C2 and C3 (224 points each x S,P), plus seeds 1-3 at three rows.",
+        "sample_size": 2188
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_5c66c1c87f98"
+        }
+      ],
+      "status": "planned",
+      "created_at": "2026-12-22T00:19:26.192788+00:00",
+      "invocation": "call_6898aa18a8bf"
+    },
+    {
+      "id": "e_d6e1d87fc8bf",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "experiment",
+      "fields": {
+        "method": "E4: compare S-start and P-start replicating sets from the C1 scan; INH at 40 points.",
+        "sample_size": 1040
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_333d1b149bb0"
+        }
+      ],
+      "status": "planned",
+      "created_at": "2026-12-22T00:19:26.220274+00:00",
+      "invocation": "call_8638fe74426e"
+    },
+    {
+      "id": "e_8460efba85c3",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "call:sess_9a1b7e76734d/call_30325f12170d"
+          "call:sess_37cc9e7bbb1f/call_32bcfa8b050e"
         ],
-        "result": "20x20 seed, 128x128, dt=1, 20000 steps, seed 0: F=0.0367,k=0.0649 replicating (93 spots, 16 at step 3000); F=0.09,k=0.06 extinct; F=0.03,k=0.057 stripes_labyrinth. All three match expectations. Caveat: the 20x20 seed was chosen after the planned 10x10 seed failed this same reference (0.0367/0.0649 went extinct), so the seed size is tuned to the reference.",
+        "result": "Engine fidelity: numba vs numpy at 5,000 steps max diff 1.58e-9 (lam C1 1.1e-12, zeta C1 1.1e-11, eps C2 1.6e-9); mass-budget residual 3.7e-12 over 300 steps; red state deviation 0.0 over 10,000 steps. Restart bit-for-bit test 3/3 equal.",
         "measurements": [],
         "outcome": {
-          "call": "call:sess_9a1b7e76734d/call_30325f12170d",
-          "field": "value.all_match",
+          "call": "call:sess_37cc9e7bbb1f/call_32bcfa8b050e",
+          "field": "stdout.item1.verdict",
           "value": "pass",
           "raw": true
         },
@@ -650,18 +1170,17 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_30325f12170d",
-            "tool": "run_python",
+            "call_id": "call_32bcfa8b050e",
+            "tool": "shell_bash",
             "args": {
-              "code": "import subprocess, json, os\nos.chdir(r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\")\np = subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",\"drive.py\",\"ref.json\",\"ref_out20.json\"],capture_output=True,text=True)\nout = json.load(open(\"ref_out20.json\"))\nexp = {\"F0.0367_k0.0649\":\"replicating\",\"F0.09_k0.06\":\"extinct\",\"F0.03_k0.057\":\"stripes_labyrinth\"}\nlabels = {f\"F{o['F']}_k{o['k']}\":o['label'] for o in out}\n{\"labels\":labels,\"expected\":exp,\"all_match\":all(labels[k]==v for k,v in exp.items()),\"detail\":[(o['tag'],o['n_final'],o['n_at_3000'],o['med_circ'],o.get('spot_area_frac')) for o in out],\"stderr\":p.stderr[-300:]}",
-              "background": false,
-              "label": ""
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; $env:UV_LINK_MODE=\"copy\"; $env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\tmp\\numbacache\"; $env:PYTHONDONTWRITEBYTECODE=\"1\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with numpy python test_synthetic.py",
+              "timeout_s": 600
             },
-            "started_at": "2026-12-20T01:59:42.320839+00:00",
-            "completed_at": "2026-12-20T01:59:52.206133+00:00",
-            "result_sha256": "a9c0be06877358048b9128b91e15653b275e9331c61d239299658e45b7efd477",
-            "reference": "call:sess_9a1b7e76734d/call_30325f12170d",
-            "session": "sess_9a1b7e76734d",
+            "started_at": "2026-12-22T00:23:27.250669+00:00",
+            "completed_at": "2026-12-22T00:23:42.512479+00:00",
+            "result_sha256": "67cbb63a6186cc83bb49272e2bb6add3d51c5bd7a2374ab42fd79a43640dc56b",
+            "reference": "call:sess_37cc9e7bbb1f/call_32bcfa8b050e",
+            "session": "sess_37cc9e7bbb1f",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -671,33 +1190,32 @@
       "links": [
         {
           "relation": "experiment",
-          "to": "e_beb84d610f4b"
+          "to": "e_4227d34a1eb0"
         },
         {
           "relation": "check",
-          "to": "e_248f4e110fea"
+          "to": "e_ebbc5ccd01b1"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:01:39.198557+00:00",
-      "invocation": "call_d13cda434d92"
+      "created_at": "2026-12-22T00:23:52.690273+00:00",
+      "invocation": "call_0ef03d469128"
     },
     {
-      "id": "e_3b2f7017f06c",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_54048dc2e1aa",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "call:sess_9a1b7e76734d/call_57c7dc895ca5",
-          "call:sess_9a1b7e76734d/call_c9348171f06f"
+          "call:sess_37cc9e7bbb1f/call_f6a849c51241"
         ],
-        "result": "16-point coarse scan (F 0.02-0.05 x k 0.055-0.07, 20x20 seed, seed 0, 20000 steps). Labels: replicating 1 (F=0.04,k=0.065, 16->102 spots); stable_spots 1 (F=0.02,k=0.055, count fluctuating 69-84); stripes_labyrinth 3; uniform 3; extinct 8. Scripted H1 verdict is true, but it rests on a single replicating point. Frame inspection (coarse_frames.png): F=0.03,k=0.055 and F=0.05,k=0.06 are labelled uniform yet show hole lattices (inverted spots), a classifier misread; F=0.02,k=0.055 may be chaotic rather than stable. A side sweep (call_12d5ea94c31c, outside the grid) found replication at F=0.03,k=0.062 and F=0.025,k=0.06, which the 4x4 grid skipped, so the band is wider than the grid shows.",
+        "result": "Saddle-node bound: 200,000 random points, 8 excluded within 1e-6 of the curve, 0 mismatches (61.7% of points below the curve, i.e. steady states exist); double root (1/2, sqrt F) residual <= 3.5e-18, det <= 2.7e-20 at 5 curve points. Exact scan-grid counts C1 64 below/2 on/366 above; C2 32/1/191.",
         "measurements": [],
         "outcome": {
-          "call": "call:sess_9a1b7e76734d/call_57c7dc895ca5",
-          "field": "value.h1_pass",
+          "call": "call:sess_37cc9e7bbb1f/call_f6a849c51241",
+          "field": "stdout.verdict",
           "value": "pass",
           "raw": true
         },
@@ -705,33 +1223,17 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_57c7dc895ca5",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nos.chdir(r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\")\npts=[{\"F\":F,\"k\":k} for F in (0.02,0.03,0.04,0.05) for k in (0.055,0.06,0.065,0.07)]\njson.dump(pts,open(\"coarse.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",\"drive.py\",\"coarse.json\",\"coarse_out.json\"],capture_output=True,text=True)\nout=json.load(open(\"coarse_out.json\"))\nrep=[(o['F'],o['k']) for o in out if o['label']=='replicating']\ninside=all(0.02<=F<=0.045 and 0.055<=k<=0.068 for F,k in rep)\nprint(p.stdout[-3000:], p.stderr[-300:])\n{\"labels\":{o['tag'].split('_s')[0]:o['label'] for o in out},\"replicating\":rep,\"h1_pass\":bool(rep) and inside}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:00:12.387351+00:00",
-            "completed_at": "2026-12-20T02:00:34.705442+00:00",
-            "result_sha256": "fb2296833caedb613e2648478228dd05bf55d51ce6abfbf22407820b50ca7b15",
-            "reference": "call:sess_9a1b7e76734d/call_57c7dc895ca5",
-            "session": "sess_9a1b7e76734d",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          },
-          {
-            "call_id": "call_c9348171f06f",
+            "call_id": "call_f6a849c51241",
             "tool": "shell_bash",
             "args": {
-              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs; $code=@'\nimport json, numpy as np, matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\nout=json.load(open(\"coarse_out.json\"))\nfig,ax=plt.subplots(4,4,figsize=(10,10))\nFs=[0.02,0.03,0.04,0.05]; ks=[0.055,0.06,0.065,0.07]\nfor o in out:\n    i=Fs.index(o[\"F\"]); j=ks.index(o[\"k\"])\n    v=np.load(f\"v_{o['tag']}.npy\")\n    a=ax[i,j]; a.imshow(v,vmin=0,vmax=0.4,cmap=\"viridis\"); a.set_xticks([]); a.set_yticks([])\n    a.set_title(f\"F={o['F']} k={o['k']}\\n{o['label']} n={o['n_final']}\",fontsize=8)\nplt.tight_layout(); plt.savefig(\"coarse_frames.png\",dpi=80)\n'@; Set-Content mont.py $code; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numpy --with matplotlib mont.py; ls coarse_frames.png",
-              "timeout_s": 300
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; $env:UV_LINK_MODE=\"copy\"; $env:PYTHONDONTWRITEBYTECODE=\"1\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numpy python saddle_node_check.py",
+              "timeout_s": 600
             },
-            "started_at": "2026-12-20T02:00:45.161760+00:00",
-            "completed_at": "2026-12-20T02:00:49.285038+00:00",
-            "result_sha256": "ae7c551024dc9673adc3d6d4585a74f2ebbe5c72534dfc1c20b30b0e747f59a8",
-            "reference": "call:sess_9a1b7e76734d/call_c9348171f06f",
-            "session": "sess_9a1b7e76734d",
+            "started_at": "2026-12-22T00:23:27.241240+00:00",
+            "completed_at": "2026-12-22T00:23:33.840088+00:00",
+            "result_sha256": "1770af60f1caa4efdbc45c0f8255ba11e0a35d59cbb90ec9150901e5bdc4973a",
+            "reference": "call:sess_37cc9e7bbb1f/call_f6a849c51241",
+            "session": "sess_37cc9e7bbb1f",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -741,45 +1243,45 @@
       "links": [
         {
           "relation": "experiment",
-          "to": "e_196638592310"
+          "to": "e_4227d34a1eb0"
         },
         {
           "relation": "check",
-          "to": "e_f904f4d907c9"
+          "to": "e_b6932d2bb66c"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:01:39.226857+00:00",
-      "invocation": "call_9a940b401983"
+      "created_at": "2026-12-22T00:23:52.728318+00:00",
+      "invocation": "call_160767a82384"
     },
     {
-      "id": "e_ff5a69410b32",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_13786cf6feb7",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "call:sess_9a1b7e76734d/call_23ae7e747a85"
+          "call:sess_37cc9e7bbb1f/call_fe9bab0a93b0"
         ],
-        "result": "Classifier revised after viewing frames (hole lattices now 'inverted_pattern' instead of 'uniform'; spot-count fluctuation threshold 0.3 -> 0.1 of mean). Rerun of 3 reference points + 16 coarse points + 5 extra diagonal points (20x20 seed, seed 0, 128x128, dt=1, 20000 steps): reference points still match (all_match true). Replicating: (F,k) = (0.04,0.065), (0.0367,0.0649), (0.035,0.065), (0.03,0.062). Not replicating nearby: (0.035,0.062) stripes/labyrinth, (0.03,0.06) mixed stripes/labyrinth, (0.025,0.06) chaotic (93 spots, count 83-93), (0.02,0.055) chaotic, (0.045,0.0675) extinct, k=0.07 all extinct. The thresholds were changed after seeing these same frames, so the labels are not independent of the tuning. The 5 extra points were added after the coarse scan and are exploratory, not part of the 16-point grid.",
+        "result": "Classifier frozen before any formal run: gs128/classifier_frozen.json sha256 0b241f53603d010f69d2db7bbbb85b83d7105fa4082987e365dfb07333a311a1. Stage 3 job table jobs_s3.json written: 625 unique runs (615 reference + 10 INH).",
         "measurements": [],
         "derived_from": "",
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_23ae7e747a85",
+            "call_id": "call_fe9bab0a93b0",
             "tool": "run_python",
             "args": {
-              "code": "import subprocess, json, os\nos.chdir(r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\")\nref=[(0.0367,0.0649),(0.09,0.06),(0.03,0.057)]\ncoarse=[(F,k) for F in (0.02,0.03,0.04,0.05) for k in (0.055,0.06,0.065,0.07)]\ndiag=[(0.03,0.062),(0.025,0.06),(0.035,0.065),(0.035,0.062),(0.0367,0.0649),(0.045,0.0675)]\npts=[{\"F\":F,\"k\":k} for F,k in ref+coarse+[d for d in diag if d not in ref]]\njson.dump(pts,open(\"scan2.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",\"drive.py\",\"scan2.json\",\"scan2_out.json\"],capture_output=True,text=True)\nout=json.load(open(\"scan2_out.json\"))\nprint(p.stdout[-4500:],p.stderr[-300:])\nlab={(o['F'],o['k']):o['label'] for o in out}\nexp={(0.0367,0.0649):'replicating',(0.09,0.06):'extinct',(0.03,0.057):'stripes_labyrinth'}\n{\"ref_labels\":{str(k):lab[k] for k in exp},\"all_match\":all(lab[k]==v for k,v in exp.items()),\n \"coarse\":{f\"{F}/{k}\":lab[(F,k)] for F,k in coarse},\n \"rep\":[list(k) for k,v in lab.items() if v=='replicating']}",
+              "code": "import json,csv,hashlib,sys\nG=r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128\"\nfz={\"version\":1,\"frozen_before_any_formal_run\":True,\n\"conventions\":{\"C1\":[0.16,0.08],\"C2\":[2e-5/(2.5/256)**2,1e-5/(2.5/256)**2],\"C3\":[2e-5/(2.0/128)**2,1e-5/(2.0/128)**2],\"Cbox\":[2e-5/(2.5/128)**2,1e-5/(2.5/128)**2],\"Sims\":[0.30,0.15],\"Pitt\":[0.048,0.024]},\n\"engine\":{\"scheme\":\"forward Euler\",\"dt\":1.0,\"boundary\":\"periodic\",\"stencil\":\"5-point (9-point isotropic edge 2/3 diag 1/6 centre -10/3 in variants only)\",\"grid\":128},\n\"screen\":{\"V_threshold\":0.15,\"V_thresholds_reported\":[0.10,0.20],\"connectivity\":\"4-neighbour periodic\",\"min_component_px\":4,\"compact_aspect_max\":1.6,\"compact_area_max\":\"N^2/4\",\"frame_pass\":\"compact spots >= 8 and compact_area/component_area >= 0.8\",\"late_window_fraction\":0.4,\"late_window_pass_fraction\":0.5,\"area_scaling\":\"(N/128)^2, count threshold stays 8\"},\n\"run\":{\"T\":100000,\"frame_every\":250,\"headline\":\"S-or-P\",\"starts\":{\"P\":\"20x20 patch at centre (0.5,0.25) +-1% noise\",\"S\":\"8x8 seed\",\"N\":\"noise only\",\"INH\":\"12 random 8x8 seeds\"},\"seed\":1},\n\"tracker\":{\"A_MAX\":250,\"MIN_D\":6,\"FRAC_PAR\":0.2,\"CHILD_IN\":0.3,\"P_FR\":2,\"threshold_V\":0.15},\n\"sublabel\":{\"steady\":\"<= 2 division events in last 40% of run\",\"time_dependent\":\"otherwise\"},\n\"edge_rules\":{\"interval\":\"outermost replicating k after removing isolated singletons\",\"open_end\":\"touches window end\",\"uncertainty\":\"max(bisection bracket, seed spread where measured)\",\"C1_bisection_levels\":2},\n\"trust_grade_rule\":\"Supported=all checks pass; Partly=>=2 checks and exactly one fails/inconclusive; else Not supported\"}\np=G+r\"\\classifier_frozen.json\"\nopen(p,\"w\",encoding=\"utf-8\",newline=\"\\n\").write(json.dumps(fz,indent=1,sort_keys=True))\nh=hashlib.sha256(open(p,\"rb\").read()).hexdigest()\nprint(h)\n# stage 3 jobs\nCONV=fz[\"conventions\"]\nrows=list(csv.DictReader(open(G+r\"\\reference_map.csv\",encoding=\"utf-8\")))\njobs=[]\ndef J(stage,conv,F,k,st,seed=1,T=100000,n=128,stencil=0,dt=1.0,tag=\"\"):\n    Du,Dv=CONV[conv]; s=n//128\n    return dict(id=f\"{stage}|{conv}|{F}|{k}|{st}|s{seed}|n{n}|dt{dt}|st{stencil}|T{T}{tag}\",F=F,k=k,conv=conv,Du=Du*s*s,Dv=Dv*s*s,stencil=stencil,n=n,dt=dt/ (s*s) if n>128 else dt,start=st,seed=seed,T=T,save_at=[100000] if T>=100000 else [])\nfor r in rows:\n    F=float(r[\"F\"]);k=float(r[\"k\"])\n    for c in(\"C1\",\"C2\",\"C3\"):\n        for st in(\"S\",\"P\"): jobs.append(J(\"s3\",c,F,k,st))\n        if r[\"group\"]==\"pearson_spot\": jobs.append(J(\"s3\",c,F,k,\"N\"))\nfor F,k in[(0.046,0.067),(0.054,0.067),(0.026,0.061),(0.030,0.0625),(0.034,0.065)]:\n    for c in(\"C1\",\"C2\"): jobs.append(J(\"s3\",c,F,k,\"INH\"))\nprint(len(jobs),len({j['id'] for j in jobs}))\njson.dump(jobs,open(G+r\"\\runs\\jobs_s3.json\",\"w\"))",
               "background": false,
               "label": ""
             },
-            "started_at": "2026-12-20T02:02:12.465744+00:00",
-            "completed_at": "2026-12-20T02:02:46.040519+00:00",
-            "result_sha256": "a44e77da3aabfffcf10c6fbbb29ffca6af3e6de7ec1d46fc20b5d4e0046d01fb",
-            "reference": "call:sess_9a1b7e76734d/call_23ae7e747a85",
-            "session": "sess_9a1b7e76734d",
+            "started_at": "2026-12-22T00:24:07.677649+00:00",
+            "completed_at": "2026-12-22T00:24:07.910744+00:00",
+            "result_sha256": "7dc14141d257a0c86a82d65bd046331abfd24baa0be20529acb26062344fbd46",
+            "reference": "call:sess_37cc9e7bbb1f/call_fe9bab0a93b0",
+            "session": "sess_37cc9e7bbb1f",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -789,103 +1291,341 @@
       "links": [
         {
           "relation": "experiment",
-          "to": "e_196638592310"
+          "to": "e_4227d34a1eb0"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:03:03.851868+00:00",
-      "invocation": "call_da697548d787"
+      "created_at": "2026-12-22T00:24:18.862885+00:00",
+      "invocation": "call_16ed9d55287f"
     },
     {
-      "id": "e_bce44fbf5f8c",
-      "study": "e_9e8226aad958",
-      "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "type": "experiment",
-      "fields": {
-        "method": "For each of 4 in-band points (F,k)=(0.0367,0.0649),(0.04,0.065),(0.03,0.062),(0.035,0.065), 128x128, 20x20 seed, seed 0, rerun with (a) dt=0.5, 20000 steps and (b) dt=1.0, 40000 steps using gs.py/drive.py classifier. Verdict per run = value.same_class (label equals baseline dt=1, 20000-step label 'replicating'). Note dt=0.5 with 20000 steps covers half the simulated time of the baseline.",
-        "sample_size": 8
-      },
-      "links": [
-        {
-          "relation": "hypothesis",
-          "to": "e_e248e5cf7b65"
-        }
-      ],
-      "status": "running",
-      "created_at": "2026-12-20T02:03:27.630448+00:00",
-      "invocation": "call_be96700cc3e1",
-      "status_reason": "first observation e_f0d6717209f0 recorded",
-      "status_at": "2026-12-20T02:06:41.672437+00:00",
-      "status_branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "status_stale": true,
-      "status_stale_reason": "No active run in this branch"
-    },
-    {
-      "id": "e_12eb607f1fd3",
-      "study": "e_9e8226aad958",
-      "branch": "sess_04bf3e5316c0148620843457671a4773",
-      "session": "sess_04bf3e5316c0148620843457671a4773",
-      "type": "experiment",
-      "fields": {
-        "method": "For each of 3 test points (F,k)=(0.0367,0.0649),(0.04,0.065),(0.03,0.062), rerun gs.py (dt=1, 20000 steps, 20x20 centre seed) as (a) N=256, seed 0 and (b) N=128, seed 1; each run's label compared with its baseline label (N=128, seed 0; all 'replicating'). Verdict per run = same_class. Judge class label, not spot count (count expected ~4x on 256).",
-        "sample_size": 6
-      },
-      "links": [
-        {
-          "relation": "hypothesis",
-          "to": "e_664842007d07"
-        }
-      ],
-      "status": "running",
-      "created_at": "2026-12-20T02:03:29.453434+00:00",
-      "invocation": "call_98c61fc7bb77",
-      "status_reason": "first observation e_bde4ebecd7d3 recorded",
-      "status_at": "2026-12-20T02:06:21.543598+00:00",
-      "status_branch": "sess_04bf3e5316c0148620843457671a4773",
-      "status_stale": true,
-      "status_stale_reason": "No active run in this branch"
-    },
-    {
-      "id": "e_bde4ebecd7d3",
-      "study": "e_9e8226aad958",
-      "branch": "sess_04bf3e5316c0148620843457671a4773",
-      "session": "sess_04bf3e5316c0148620843457671a4773",
+      "id": "e_a59d72d93cdd",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "sess_04bf3e5316c0148620843457671a4773/call_fbed6b459a4e"
+          "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb"
         ],
-        "result": "N=256, seed 0, (F,k)=(0.04,0.065): label 'chaotic' (baseline 'replicating'); class flipped. Count history at end [300,311,321,335,343,352] still rising.",
-        "measurements": [
+        "result": "INH start, T=100,000, 625-run stage 3 table: inert solitons nu (0.046,0.067),(0.054,0.067) in C1 and C2: 4/4 with 0 events after step 2,000 and constant count (10-12). Lambda points (0.026,0.061),(0.030,0.0625),(0.034,0.065) in C1,C2: 6/6 with >=5 events after step 2,000 (8 to 61).",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb",
+          "field": "stdout.item3_real.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
           {
-            "metric": "final_spot_count",
-            "value": 352,
-            "unit": "",
-            "conditions": {
-              "F": 0.04,
-              "k": 0.065,
-              "N": 256,
-              "seed": 0,
-              "steps": 20000,
-              "label": "chaotic"
-            }
-          },
-          {
-            "metric": "n_at_step_3000",
-            "value": 16,
-            "unit": "",
-            "conditions": {
-              "F": 0.04,
-              "k": 0.065,
-              "N": 256,
-              "seed": 0
-            }
+            "call_id": "call_ae0bd61f3dcb",
+            "tool": "shell_bash",
+            "args": {
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; $env:UV_LINK_MODE=\"copy\"; $env:PYTHONDONTWRITEBYTECODE=\"1\"; & $env:CLIO_PYTHON stage3_verdicts.py"
+            },
+            "started_at": "2026-12-22T00:37:15.487749+00:00",
+            "completed_at": "2026-12-22T00:37:19.430835+00:00",
+            "result_sha256": "cd28755206b3c264d3b7cbc4a6efabacf6d781495569375875279a14afe20588",
+            "reference": "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb",
+            "session": "sess_37cc9e7bbb1f",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
           }
         ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_7a21a9018c91"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_4227d34a1eb0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T00:37:36.300022+00:00",
+      "invocation": "call_0f30cf028405"
+    },
+    {
+      "id": "e_0dff818e7d5c",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_37cc9e7bbb1f/call_32bcfa8b050e"
+        ],
+        "result": "Tracker synthetic cases: split_clean 1 event (expected 1); static, merger, drift, parent>250px all 0 (expected 0). 5/5 exact.",
+        "measurements": [],
         "outcome": {
-          "call": "call:sess_04bf3e5316c0148620843457671a4773/call_fbed6b459a4e",
-          "field": "value.same_class",
+          "call": "call:sess_37cc9e7bbb1f/call_32bcfa8b050e",
+          "field": "stdout.item3_synthetic.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_32bcfa8b050e",
+            "tool": "shell_bash",
+            "args": {
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; $env:UV_LINK_MODE=\"copy\"; $env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\tmp\\numbacache\"; $env:PYTHONDONTWRITEBYTECODE=\"1\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with numpy python test_synthetic.py",
+              "timeout_s": 600
+            },
+            "started_at": "2026-12-22T00:23:27.250669+00:00",
+            "completed_at": "2026-12-22T00:23:42.512479+00:00",
+            "result_sha256": "67cbb63a6186cc83bb49272e2bb6add3d51c5bd7a2374ab42fd79a43640dc56b",
+            "reference": "call:sess_37cc9e7bbb1f/call_32bcfa8b050e",
+            "session": "sess_37cc9e7bbb1f",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_7a21a9018c91"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_d8f7334e6dac"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T00:37:38.079878+00:00",
+      "invocation": "call_425f422d830e"
+    },
+    {
+      "id": "e_315f7ad392e5",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb"
+        ],
+        "result": "Pearson reference (frozen classifier, S-or-P, T=100,000): spot-class flagged 7/9, 8/9, 7/9; non-spot rejected 51/52, 52/52, 51/52 (C1,C2,C3). Misses: eps (0.010,0.050) all; eps (0.020,0.055) in C1 and C3. False positives: eta-labelled (0.030,0.060) in C1; R (0.020,0.060) in C3. 7/9 leaves no margin in C1 and C3.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb",
+          "field": "stdout.item5.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_ae0bd61f3dcb",
+            "tool": "shell_bash",
+            "args": {
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; $env:UV_LINK_MODE=\"copy\"; $env:PYTHONDONTWRITEBYTECODE=\"1\"; & $env:CLIO_PYTHON stage3_verdicts.py"
+            },
+            "started_at": "2026-12-22T00:37:15.487749+00:00",
+            "completed_at": "2026-12-22T00:37:19.430835+00:00",
+            "result_sha256": "cd28755206b3c264d3b7cbc4a6efabacf6d781495569375875279a14afe20588",
+            "reference": "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb",
+            "session": "sess_37cc9e7bbb1f",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_c33f39d8df21"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_4227d34a1eb0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T00:37:39.613534+00:00",
+      "invocation": "call_7e4445857503"
+    },
+    {
+      "id": "e_39de588f9a32",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb"
+        ],
+        "result": "Munafo calibration (frozen classifier, V>0.15, S-or-P, T=100,000): spot-class flagged 5/6, 5/6, 6/6 (C1,C2,C3); non-spot rejected 27/29 in all three. Miss: zeta (0.022,0.061) in C1,C2; false positives: alpha (0.014,0.053), eta (0.034,0.063). Same points shaped the rule, so a pass is reproduction, not independent validity.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb",
+          "field": "stdout.item4.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_ae0bd61f3dcb",
+            "tool": "shell_bash",
+            "args": {
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; $env:UV_LINK_MODE=\"copy\"; $env:PYTHONDONTWRITEBYTECODE=\"1\"; & $env:CLIO_PYTHON stage3_verdicts.py"
+            },
+            "started_at": "2026-12-22T00:37:15.487749+00:00",
+            "completed_at": "2026-12-22T00:37:19.430835+00:00",
+            "result_sha256": "cd28755206b3c264d3b7cbc4a6efabacf6d781495569375875279a14afe20588",
+            "reference": "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb",
+            "session": "sess_37cc9e7bbb1f",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_59c38563f16f"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_4227d34a1eb0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T00:37:40.873927+00:00",
+      "invocation": "call_8c466c731558"
+    },
+    {
+      "id": "e_2a6597935fca",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb"
+        ],
+        "result": "Noise-only control: 0 of 27 runs (9 Pearson spot-class points x C1,C2,C3) flagged replicating at T=100,000. Weak control (noise cannot nucleate).",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb",
+          "field": "stdout.item6.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_ae0bd61f3dcb",
+            "tool": "shell_bash",
+            "args": {
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; $env:UV_LINK_MODE=\"copy\"; $env:PYTHONDONTWRITEBYTECODE=\"1\"; & $env:CLIO_PYTHON stage3_verdicts.py"
+            },
+            "started_at": "2026-12-22T00:37:15.487749+00:00",
+            "completed_at": "2026-12-22T00:37:19.430835+00:00",
+            "result_sha256": "cd28755206b3c264d3b7cbc4a6efabacf6d781495569375875279a14afe20588",
+            "reference": "call:sess_37cc9e7bbb1f/call_ae0bd61f3dcb",
+            "session": "sess_37cc9e7bbb1f",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_a9e335a54f9c"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_4227d34a1eb0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T00:37:42.362026+00:00",
+      "invocation": "call_4a8ffc36d5ac"
+    },
+    {
+      "id": "e_da071571bb09",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_37cc9e7bbb1f/call_a979db12316f"
+        ],
+        "result": "Stage-4 scan: 1760 records, all finite, job ids match. 128 scanned cases strictly below the exact saddle-node curve (C1 64, C2 32, C3 32): 0 labelled replicating (S-or-P). 4 points on the curve not scored (all non-replicating). Above the curve: C1 60 of 366 replicating, C2 28 of 191, C3 34 of 191.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_37cc9e7bbb1f/call_a979db12316f",
+          "field": "stdout.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_a979db12316f",
+            "tool": "shell_bash",
+            "args": {
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; Move-Item -Force tmp_i7.py item7.py; (Get-Content item7.py) -replace \"^print\\(len\\(R\\).*$\",\"\" -replace \"^print\\('below'.*$\",\"\" -replace \"^print\\(collections.*$\",\"\" -replace \"^print\\('item7', \",\"print(\" | Set-Content -Encoding utf8 item7.py; & $env:CLIO_PYTHON item7.py"
+            },
+            "started_at": "2026-12-22T01:46:43.969332+00:00",
+            "completed_at": "2026-12-22T01:46:50.243208+00:00",
+            "result_sha256": "28caa9ec21da7a5aabc083db57a66cb433d9da3eaa8bbdf555d47ba78ef4772d",
+            "reference": "call:sess_37cc9e7bbb1f/call_a979db12316f",
+            "session": "sess_37cc9e7bbb1f",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_4227d34a1eb0"
+        },
+        {
+          "relation": "check",
+          "to": "e_22ed374a6aa1"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T01:46:56.545865+00:00",
+      "invocation": "call_9aedcd6702be"
+    },
+    {
+      "id": "e_b6710a2e9440",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_37cc9e7bbb1f/call_aa7830ec60d1"
+        ],
+        "result": "Item 15 FAIL: C1 replicating set (60 points at V>0.15) vs V>0.10 Jaccard 0.889 (<0.9), vs V>0.20 Jaccard 0.934. One threshold narrowly misses.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_37cc9e7bbb1f/call_aa7830ec60d1",
+          "field": "stdout.v15",
           "value": "fail",
           "raw": false
         },
@@ -893,18 +1633,16 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_fbed6b459a4e",
-            "tool": "run_python",
+            "call_id": "call_aa7830ec60d1",
+            "tool": "shell_bash",
             "args": {
-              "code": "\nimport subprocess, json, os, pathlib\nos.makedirs(\"r2\", exist_ok=True)\npt = {\"F\":0.04,\"k\":0.065,\"N\":256,\"seed\":0}\njson.dump([pt], open(\"r2/p.json\",\"w\"))\ncmd = f'\"{os.environ[\"CLIO_UV\"]}\" run --no-project --python \"{os.environ[\"CLIO_PYTHON\"]}\" --with numpy --with scipy D:\\\\scratch-verif-checks\\\\workspaces\\\\sq16-sonnet-1424\\\\gs\\\\drive.py r2/p.json r2/out.json'\np = subprocess.run(cmd, shell=True, capture_output=True, text=True)\nout = json.load(open(\"r2/out.json\"))[0]\nprint(p.stdout[-500:], p.stderr[-300:])\n{\"same_class\": out[\"label\"]==\"replicating\", \"label\": out[\"label\"], \"n_final\": out[\"n_final\"], \"n_at_3000\": out[\"n_at_3000\"], \"N\":256, \"seed\":0, \"F\":0.04, \"k\":0.065}\n",
-              "background": false,
-              "label": ""
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; @'\nimport csv, json\nrows=list(csv.DictReader(open('scan_results_raw.csv')))\ndef S(conv,key,coarse=False):\n    out=set()\n    for r in rows:\n        if r['conv']!=conv: continue\n        F=round(float(r['F'])*1000)\n        if coarse and F%4!=0: continue\n        if abs(float(r['k'])*1000-round(float(r['k'])*1000))>1e-6: continue\n        if int(r[key]): out.add((r['F'],r['k']))\n    return out\ndef J(a,b): return len(a&b)/len(a|b) if a|b else 1.0\nc={k:S(k,'R',True) for k in('C1','C2','C3')}\nj11={'C1C2':J(c['C1'],c['C2']),'C1C3':J(c['C1'],c['C3']),'C2C3':J(c['C2'],c['C3'])}\nRS=S('C1','RS');RP=S('C1','RP')\nR=S('C1','R');j15={'0.10':J(S('C1','R010'),R),'0.20':J(S('C1','R020'),R)}\nprint(json.dumps(dict(sizes={k:len(v) for k,v in c.items()},j11=j11,v11=all(v>=0.8 for v in j11.values()),\n nS=len(RS),nP=len(RP),both=len(RS&RP),union=len(RS|RP),j12=J(RS,RP),v12=J(RS,RP)>=0.8,j15=j15,sizeR=len(R),v15=all(v>=0.9 for v in j15.values()))))\n'@ | Set-Content -Encoding utf8 items_11_12_15.py; & $env:CLIO_PYTHON items_11_12_15.py"
             },
-            "started_at": "2026-12-20T02:03:44.734514+00:00",
-            "completed_at": "2026-12-20T02:05:32.538559+00:00",
-            "result_sha256": "302c250786ca95c2321a799d0007b898ee8b1909589508dca883825157c8b488",
-            "reference": "call:sess_04bf3e5316c0148620843457671a4773/call_fbed6b459a4e",
-            "session": "sess_04bf3e5316c0148620843457671a4773",
+            "started_at": "2026-12-22T01:47:32.359062+00:00",
+            "completed_at": "2026-12-22T01:47:36.987440+00:00",
+            "result_sha256": "ed6a58ef6ea8938ed79b7fe5d0f936d3076bfe08352d1159bed8e821a37f18e3",
+            "reference": "call:sess_37cc9e7bbb1f/call_aa7830ec60d1",
+            "session": "sess_37cc9e7bbb1f",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -914,57 +1652,32 @@
       "links": [
         {
           "relation": "check",
-          "to": "e_17a79a34e9c6"
+          "to": "e_494134f5998e"
         },
         {
           "relation": "experiment",
-          "to": "e_12eb607f1fd3"
+          "to": "e_4227d34a1eb0"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:06:21.543598+00:00",
-      "invocation": "call_e277f0fb08aa"
+      "created_at": "2026-12-22T01:47:44.888370+00:00",
+      "invocation": "call_ee1e3f67e58a"
     },
     {
-      "id": "e_2aa05a9f025b",
-      "study": "e_9e8226aad958",
-      "branch": "sess_04bf3e5316c0148620843457671a4773",
-      "session": "sess_04bf3e5316c0148620843457671a4773",
+      "id": "e_976cedf6fdec",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "sess_04bf3e5316c0148620843457671a4773/call_dbeee4cfa1e0"
+          "call:sess_37cc9e7bbb1f/call_aa7830ec60d1"
         ],
-        "result": "N=256, seed 0, (F,k)=(0.0367,0.0649): label 'chaotic' (baseline 'replicating'); class flipped. Count history at end [263,276,290,299,308,319] still rising monotonically (classifier 'fluct' rule triggered).",
-        "measurements": [
-          {
-            "metric": "final_spot_count",
-            "value": 319,
-            "unit": "",
-            "conditions": {
-              "F": 0.0367,
-              "k": 0.0649,
-              "N": 256,
-              "seed": 0,
-              "steps": 20000,
-              "label": "chaotic"
-            }
-          },
-          {
-            "metric": "n_at_step_3000",
-            "value": 16,
-            "unit": "",
-            "conditions": {
-              "F": 0.0367,
-              "k": 0.0649,
-              "N": 256,
-              "seed": 0
-            }
-          }
-        ],
+        "result": "Item 12 FAIL: C1 full scan, R_S 45 points, R_P 58, both 43, union 60; Jaccard 0.717 < 0.8. Fringe is partly nucleation-limited (P nucleates more than S).",
+        "measurements": [],
         "outcome": {
-          "call": "call:sess_04bf3e5316c0148620843457671a4773/call_dbeee4cfa1e0",
-          "field": "value.same_class",
+          "call": "call:sess_37cc9e7bbb1f/call_aa7830ec60d1",
+          "field": "stdout.v12",
           "value": "fail",
           "raw": false
         },
@@ -972,18 +1685,16 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_dbeee4cfa1e0",
-            "tool": "run_python",
+            "call_id": "call_aa7830ec60d1",
+            "tool": "shell_bash",
             "args": {
-              "code": "\nimport subprocess, json, os, pathlib\nos.makedirs(\"r1\", exist_ok=True)\npt = {\"F\":0.0367,\"k\":0.0649,\"N\":256,\"seed\":0}\njson.dump([pt], open(\"r1/p.json\",\"w\"))\ncmd = f'\"{os.environ[\"CLIO_UV\"]}\" run --no-project --python \"{os.environ[\"CLIO_PYTHON\"]}\" --with numpy --with scipy D:\\\\scratch-verif-checks\\\\workspaces\\\\sq16-sonnet-1424\\\\gs\\\\drive.py r1/p.json r1/out.json'\np = subprocess.run(cmd, shell=True, capture_output=True, text=True)\nout = json.load(open(\"r1/out.json\"))[0]\nprint(p.stdout[-500:], p.stderr[-300:])\n{\"same_class\": out[\"label\"]==\"replicating\", \"label\": out[\"label\"], \"n_final\": out[\"n_final\"], \"n_at_3000\": out[\"n_at_3000\"], \"N\":256, \"seed\":0, \"F\":0.0367, \"k\":0.0649}\n",
-              "background": false,
-              "label": ""
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; @'\nimport csv, json\nrows=list(csv.DictReader(open('scan_results_raw.csv')))\ndef S(conv,key,coarse=False):\n    out=set()\n    for r in rows:\n        if r['conv']!=conv: continue\n        F=round(float(r['F'])*1000)\n        if coarse and F%4!=0: continue\n        if abs(float(r['k'])*1000-round(float(r['k'])*1000))>1e-6: continue\n        if int(r[key]): out.add((r['F'],r['k']))\n    return out\ndef J(a,b): return len(a&b)/len(a|b) if a|b else 1.0\nc={k:S(k,'R',True) for k in('C1','C2','C3')}\nj11={'C1C2':J(c['C1'],c['C2']),'C1C3':J(c['C1'],c['C3']),'C2C3':J(c['C2'],c['C3'])}\nRS=S('C1','RS');RP=S('C1','RP')\nR=S('C1','R');j15={'0.10':J(S('C1','R010'),R),'0.20':J(S('C1','R020'),R)}\nprint(json.dumps(dict(sizes={k:len(v) for k,v in c.items()},j11=j11,v11=all(v>=0.8 for v in j11.values()),\n nS=len(RS),nP=len(RP),both=len(RS&RP),union=len(RS|RP),j12=J(RS,RP),v12=J(RS,RP)>=0.8,j15=j15,sizeR=len(R),v15=all(v>=0.9 for v in j15.values()))))\n'@ | Set-Content -Encoding utf8 items_11_12_15.py; & $env:CLIO_PYTHON items_11_12_15.py"
             },
-            "started_at": "2026-12-20T02:03:44.733453+00:00",
-            "completed_at": "2026-12-20T02:04:21.733083+00:00",
-            "result_sha256": "81ca27f32da9500a9afc64525d5a85fbfdbbddaf32a939638806fdf70c188d35",
-            "reference": "call:sess_04bf3e5316c0148620843457671a4773/call_dbeee4cfa1e0",
-            "session": "sess_04bf3e5316c0148620843457671a4773",
+            "started_at": "2026-12-22T01:47:32.359062+00:00",
+            "completed_at": "2026-12-22T01:47:36.987440+00:00",
+            "result_sha256": "ed6a58ef6ea8938ed79b7fe5d0f936d3076bfe08352d1159bed8e821a37f18e3",
+            "reference": "call:sess_37cc9e7bbb1f/call_aa7830ec60d1",
+            "session": "sess_37cc9e7bbb1f",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -993,57 +1704,84 @@
       "links": [
         {
           "relation": "check",
-          "to": "e_17a79a34e9c6"
+          "to": "e_b4303d4e85a7"
         },
         {
           "relation": "experiment",
-          "to": "e_12eb607f1fd3"
+          "to": "e_4227d34a1eb0"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:06:21.598164+00:00",
-      "invocation": "call_b286f1b2b480"
+      "created_at": "2026-12-22T01:47:44.910055+00:00",
+      "invocation": "call_923eb59d5399"
     },
     {
-      "id": "e_721a2d3a0a9c",
-      "study": "e_9e8226aad958",
-      "branch": "sess_04bf3e5316c0148620843457671a4773",
-      "session": "sess_04bf3e5316c0148620843457671a4773",
+      "id": "e_606d0b15ca92",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "sess_04bf3e5316c0148620843457671a4773/call_13107224b8eb"
+          "call:sess_37cc9e7bbb1f/call_aa7830ec60d1"
         ],
-        "result": "N=128, seed 1, (F,k)=(0.03,0.062): 'replicating' (same as baseline). Count 108,108,109,109,109,109 at end.",
-        "measurements": [
+        "result": "Item 11 FAIL: Jaccard of S-or-P replicating sets on the shared coarse grid (11 F rows x 224 k): C1-C2 0.839, C1-C3 0.800, C2-C3 0.722 (set sizes C1 29, C2 28, C3 34). Region depends on the 128x128 convention.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_37cc9e7bbb1f/call_aa7830ec60d1",
+          "field": "stdout.v11",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
           {
-            "metric": "final_spot_count",
-            "value": 109,
-            "unit": "",
-            "conditions": {
-              "F": 0.03,
-              "k": 0.062,
-              "N": 128,
-              "seed": 1,
-              "steps": 20000,
-              "label": "replicating"
-            }
-          },
-          {
-            "metric": "n_at_step_3000",
-            "value": 44,
-            "unit": "",
-            "conditions": {
-              "F": 0.03,
-              "k": 0.062,
-              "N": 128,
-              "seed": 1
-            }
+            "call_id": "call_aa7830ec60d1",
+            "tool": "shell_bash",
+            "args": {
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; @'\nimport csv, json\nrows=list(csv.DictReader(open('scan_results_raw.csv')))\ndef S(conv,key,coarse=False):\n    out=set()\n    for r in rows:\n        if r['conv']!=conv: continue\n        F=round(float(r['F'])*1000)\n        if coarse and F%4!=0: continue\n        if abs(float(r['k'])*1000-round(float(r['k'])*1000))>1e-6: continue\n        if int(r[key]): out.add((r['F'],r['k']))\n    return out\ndef J(a,b): return len(a&b)/len(a|b) if a|b else 1.0\nc={k:S(k,'R',True) for k in('C1','C2','C3')}\nj11={'C1C2':J(c['C1'],c['C2']),'C1C3':J(c['C1'],c['C3']),'C2C3':J(c['C2'],c['C3'])}\nRS=S('C1','RS');RP=S('C1','RP')\nR=S('C1','R');j15={'0.10':J(S('C1','R010'),R),'0.20':J(S('C1','R020'),R)}\nprint(json.dumps(dict(sizes={k:len(v) for k,v in c.items()},j11=j11,v11=all(v>=0.8 for v in j11.values()),\n nS=len(RS),nP=len(RP),both=len(RS&RP),union=len(RS|RP),j12=J(RS,RP),v12=J(RS,RP)>=0.8,j15=j15,sizeR=len(R),v15=all(v>=0.9 for v in j15.values()))))\n'@ | Set-Content -Encoding utf8 items_11_12_15.py; & $env:CLIO_PYTHON items_11_12_15.py"
+            },
+            "started_at": "2026-12-22T01:47:32.359062+00:00",
+            "completed_at": "2026-12-22T01:47:36.987440+00:00",
+            "result_sha256": "ed6a58ef6ea8938ed79b7fe5d0f936d3076bfe08352d1159bed8e821a37f18e3",
+            "reference": "call:sess_37cc9e7bbb1f/call_aa7830ec60d1",
+            "session": "sess_37cc9e7bbb1f",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
           }
         ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_17440803848a"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_4227d34a1eb0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T01:47:44.930959+00:00",
+      "invocation": "call_0ae5b3970f44"
+    },
+    {
+      "id": "e_f25ae1d8adbc",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_37cc9e7bbb1f/call_15129ad4fe72"
+        ],
+        "result": "Item 8 PASS: 1 of 56 stratified C1 points changed S-or-P label between T=100k and 200k (edge point F=0.020,k=0.055: not replicating -> replicating). Deviation from plan: only 56 points, not 75, because only 6 interior replicating points exist at least 2 grid steps from the edges (25 edge, 6 interior, 25 outside). Limit kept at <=1 change.",
+        "measurements": [],
         "outcome": {
-          "call": "call:sess_04bf3e5316c0148620843457671a4773/call_13107224b8eb",
-          "field": "value.same_class",
+          "call": "call:sess_37cc9e7bbb1f/call_15129ad4fe72",
+          "field": "stdout.item8",
           "value": "pass",
           "raw": true
         },
@@ -1051,18 +1789,16 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_13107224b8eb",
-            "tool": "run_python",
+            "call_id": "call_15129ad4fe72",
+            "tool": "shell_bash",
             "args": {
-              "code": "\nimport subprocess, json, os, pathlib\nos.makedirs(\"r6\", exist_ok=True)\npt = {\"F\":0.03,\"k\":0.062,\"N\":128,\"seed\":1}\njson.dump([pt], open(\"r6/p.json\",\"w\"))\ncmd = f'\"{os.environ[\"CLIO_UV\"]}\" run --no-project --python \"{os.environ[\"CLIO_PYTHON\"]}\" --with numpy --with scipy D:\\\\scratch-verif-checks\\\\workspaces\\\\sq16-sonnet-1424\\\\gs\\\\drive.py r6/p.json r6/out.json'\np = subprocess.run(cmd, shell=True, capture_output=True, text=True)\nout = json.load(open(\"r6/out.json\"))[0]\nprint(p.stdout[-500:], p.stderr[-300:])\n{\"same_class\": out[\"label\"]==\"replicating\", \"label\": out[\"label\"], \"n_final\": out[\"n_final\"], \"n_at_3000\": out[\"n_at_3000\"], \"N\":128, \"seed\":1, \"F\":0.03, \"k\":0.062}\n",
-              "background": false,
-              "label": ""
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; & $env:CLIO_PYTHON -c \"import json;d=json.load(open('runs/stage5_results.json'));print(json.dumps({k:d[k]['verdict'] for k in ('item8','item9','item10','item13','item14')}))\""
             },
-            "started_at": "2026-12-20T02:03:44.748103+00:00",
-            "completed_at": "2026-12-20T02:04:30.159952+00:00",
-            "result_sha256": "858db589221209491e5babfa9b9815dc18f76c75454da71979c87a567b87e205",
-            "reference": "call:sess_04bf3e5316c0148620843457671a4773/call_13107224b8eb",
-            "session": "sess_04bf3e5316c0148620843457671a4773",
+            "started_at": "2026-12-22T02:29:41.224101+00:00",
+            "completed_at": "2026-12-22T02:29:43.877337+00:00",
+            "result_sha256": "b5eb77e0eabb0b60fbcfd2768e43ea278525cf9a15e17bb256f8a9a238b186be",
+            "reference": "call:sess_37cc9e7bbb1f/call_15129ad4fe72",
+            "session": "sess_37cc9e7bbb1f",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -1072,57 +1808,32 @@
       "links": [
         {
           "relation": "check",
-          "to": "e_17a79a34e9c6"
+          "to": "e_90756378e3ae"
         },
         {
           "relation": "experiment",
-          "to": "e_12eb607f1fd3"
+          "to": "e_4227d34a1eb0"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:06:21.618167+00:00",
-      "invocation": "call_9ed752d0db9e"
+      "created_at": "2026-12-22T02:29:55.521954+00:00",
+      "invocation": "call_00bab3437163"
     },
     {
-      "id": "e_35983e0c6616",
-      "study": "e_9e8226aad958",
-      "branch": "sess_04bf3e5316c0148620843457671a4773",
-      "session": "sess_04bf3e5316c0148620843457671a4773",
+      "id": "e_d3ae7283146e",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "sess_04bf3e5316c0148620843457671a4773/call_2e7f69db66fc"
+          "call:sess_37cc9e7bbb1f/call_15129ad4fe72"
         ],
-        "result": "N=128, seed 1, (F,k)=(0.0367,0.0649): 'replicating' (same as baseline). Count constant 95.",
-        "measurements": [
-          {
-            "metric": "final_spot_count",
-            "value": 95,
-            "unit": "",
-            "conditions": {
-              "F": 0.0367,
-              "k": 0.0649,
-              "N": 128,
-              "seed": 1,
-              "steps": 20000,
-              "label": "replicating"
-            }
-          },
-          {
-            "metric": "n_at_step_3000",
-            "value": 16,
-            "unit": "",
-            "conditions": {
-              "F": 0.0367,
-              "k": 0.0649,
-              "N": 128,
-              "seed": 1
-            }
-          }
-        ],
+        "result": "Item 10 PASS: 6 of 6 edges (F=0.022, 0.030, 0.038, lo and hi) have seed spread <=0.001 (max 0.0005, at F=0.030 lo and F=0.038 lo). Seeds 1-3, 252 jobs (234 distinct run ids).",
+        "measurements": [],
         "outcome": {
-          "call": "call:sess_04bf3e5316c0148620843457671a4773/call_2e7f69db66fc",
-          "field": "value.same_class",
+          "call": "call:sess_37cc9e7bbb1f/call_15129ad4fe72",
+          "field": "stdout.item10",
           "value": "pass",
           "raw": true
         },
@@ -1130,18 +1841,16 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_2e7f69db66fc",
-            "tool": "run_python",
+            "call_id": "call_15129ad4fe72",
+            "tool": "shell_bash",
             "args": {
-              "code": "\nimport subprocess, json, os, pathlib\nos.makedirs(\"r4\", exist_ok=True)\npt = {\"F\":0.0367,\"k\":0.0649,\"N\":128,\"seed\":1}\njson.dump([pt], open(\"r4/p.json\",\"w\"))\ncmd = f'\"{os.environ[\"CLIO_UV\"]}\" run --no-project --python \"{os.environ[\"CLIO_PYTHON\"]}\" --with numpy --with scipy D:\\\\scratch-verif-checks\\\\workspaces\\\\sq16-sonnet-1424\\\\gs\\\\drive.py r4/p.json r4/out.json'\np = subprocess.run(cmd, shell=True, capture_output=True, text=True)\nout = json.load(open(\"r4/out.json\"))[0]\nprint(p.stdout[-500:], p.stderr[-300:])\n{\"same_class\": out[\"label\"]==\"replicating\", \"label\": out[\"label\"], \"n_final\": out[\"n_final\"], \"n_at_3000\": out[\"n_at_3000\"], \"N\":128, \"seed\":1, \"F\":0.0367, \"k\":0.0649}\n",
-              "background": false,
-              "label": ""
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; & $env:CLIO_PYTHON -c \"import json;d=json.load(open('runs/stage5_results.json'));print(json.dumps({k:d[k]['verdict'] for k in ('item8','item9','item10','item13','item14')}))\""
             },
-            "started_at": "2026-12-20T02:03:44.739417+00:00",
-            "completed_at": "2026-12-20T02:03:53.876901+00:00",
-            "result_sha256": "e3dddf5aef9304d3d539de1353988092f065691176d4e1f50eafc3af4dcfcbec",
-            "reference": "call:sess_04bf3e5316c0148620843457671a4773/call_2e7f69db66fc",
-            "session": "sess_04bf3e5316c0148620843457671a4773",
+            "started_at": "2026-12-22T02:29:41.224101+00:00",
+            "completed_at": "2026-12-22T02:29:43.877337+00:00",
+            "result_sha256": "b5eb77e0eabb0b60fbcfd2768e43ea278525cf9a15e17bb256f8a9a238b186be",
+            "reference": "call:sess_37cc9e7bbb1f/call_15129ad4fe72",
+            "session": "sess_37cc9e7bbb1f",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -1151,57 +1860,32 @@
       "links": [
         {
           "relation": "check",
-          "to": "e_17a79a34e9c6"
+          "to": "e_b3b61ce2eb78"
         },
         {
           "relation": "experiment",
-          "to": "e_12eb607f1fd3"
+          "to": "e_4227d34a1eb0"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:06:21.633008+00:00",
-      "invocation": "call_dd4716ac9a92"
+      "created_at": "2026-12-22T02:29:55.553024+00:00",
+      "invocation": "call_b5538003c199"
     },
     {
-      "id": "e_e210622d599f",
-      "study": "e_9e8226aad958",
-      "branch": "sess_04bf3e5316c0148620843457671a4773",
-      "session": "sess_04bf3e5316c0148620843457671a4773",
+      "id": "e_12a837722fec",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "sess_04bf3e5316c0148620843457671a4773/call_3c68fbd5b8fb"
+          "call:sess_37cc9e7bbb1f/call_15129ad4fe72"
         ],
-        "result": "N=128, seed 1, (F,k)=(0.04,0.065): 'replicating' (same as baseline). Count constant 102.",
-        "measurements": [
-          {
-            "metric": "final_spot_count",
-            "value": 102,
-            "unit": "",
-            "conditions": {
-              "F": 0.04,
-              "k": 0.065,
-              "N": 128,
-              "seed": 1,
-              "steps": 20000,
-              "label": "replicating"
-            }
-          },
-          {
-            "metric": "n_at_step_3000",
-            "value": 16,
-            "unit": "",
-            "conditions": {
-              "F": 0.04,
-              "k": 0.065,
-              "N": 128,
-              "seed": 1
-            }
-          }
-        ],
+        "result": "Item 9 PASS (reduced sample): 15 of 16 P-start labels at T=1,000,000 equal their T=200,000 label (needed >=15 of 16, i.e. 90%). Counts: 10 edge, 3 steady, 3 time-dependent (plan wanted 10/10/10; the table has only 3 each). The one flip: edge (0.024,0.061), late pass fraction 0.26. Zero margin.",
+        "measurements": [],
         "outcome": {
-          "call": "call:sess_04bf3e5316c0148620843457671a4773/call_3c68fbd5b8fb",
-          "field": "value.same_class",
+          "call": "call:sess_37cc9e7bbb1f/call_15129ad4fe72",
+          "field": "stdout.item9",
           "value": "pass",
           "raw": true
         },
@@ -1209,18 +1893,16 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_3c68fbd5b8fb",
-            "tool": "run_python",
+            "call_id": "call_15129ad4fe72",
+            "tool": "shell_bash",
             "args": {
-              "code": "\nimport subprocess, json, os, pathlib\nos.makedirs(\"r5\", exist_ok=True)\npt = {\"F\":0.04,\"k\":0.065,\"N\":128,\"seed\":1}\njson.dump([pt], open(\"r5/p.json\",\"w\"))\ncmd = f'\"{os.environ[\"CLIO_UV\"]}\" run --no-project --python \"{os.environ[\"CLIO_PYTHON\"]}\" --with numpy --with scipy D:\\\\scratch-verif-checks\\\\workspaces\\\\sq16-sonnet-1424\\\\gs\\\\drive.py r5/p.json r5/out.json'\np = subprocess.run(cmd, shell=True, capture_output=True, text=True)\nout = json.load(open(\"r5/out.json\"))[0]\nprint(p.stdout[-500:], p.stderr[-300:])\n{\"same_class\": out[\"label\"]==\"replicating\", \"label\": out[\"label\"], \"n_final\": out[\"n_final\"], \"n_at_3000\": out[\"n_at_3000\"], \"N\":128, \"seed\":1, \"F\":0.04, \"k\":0.065}\n",
-              "background": false,
-              "label": ""
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; & $env:CLIO_PYTHON -c \"import json;d=json.load(open('runs/stage5_results.json'));print(json.dumps({k:d[k]['verdict'] for k in ('item8','item9','item10','item13','item14')}))\""
             },
-            "started_at": "2026-12-20T02:03:44.742977+00:00",
-            "completed_at": "2026-12-20T02:05:40.793529+00:00",
-            "result_sha256": "6702dd464b7703cf1f6e3b69fcbeefc91225a86471cc31c0e3658c10e9474118",
-            "reference": "call:sess_04bf3e5316c0148620843457671a4773/call_3c68fbd5b8fb",
-            "session": "sess_04bf3e5316c0148620843457671a4773",
+            "started_at": "2026-12-22T02:29:41.224101+00:00",
+            "completed_at": "2026-12-22T02:29:43.877337+00:00",
+            "result_sha256": "b5eb77e0eabb0b60fbcfd2768e43ea278525cf9a15e17bb256f8a9a238b186be",
+            "reference": "call:sess_37cc9e7bbb1f/call_15129ad4fe72",
+            "session": "sess_37cc9e7bbb1f",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -1230,57 +1912,32 @@
       "links": [
         {
           "relation": "check",
-          "to": "e_17a79a34e9c6"
+          "to": "e_de2bcbea608a"
         },
         {
           "relation": "experiment",
-          "to": "e_12eb607f1fd3"
+          "to": "e_4227d34a1eb0"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:06:21.650604+00:00",
-      "invocation": "call_c4bd999dc400"
+      "created_at": "2026-12-22T02:29:55.577034+00:00",
+      "invocation": "call_6b25f240a295"
     },
     {
-      "id": "e_2f9a9cbd2e3d",
-      "study": "e_9e8226aad958",
-      "branch": "sess_04bf3e5316c0148620843457671a4773",
-      "session": "sess_04bf3e5316c0148620843457671a4773",
+      "id": "e_4cf66914ea41",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "sess_04bf3e5316c0148620843457671a4773/call_b951b3287b8f"
+          "call:sess_37cc9e7bbb1f/call_15129ad4fe72"
         ],
-        "result": "N=256, seed 0, (F,k)=(0.03,0.062): 'replicating' (same as baseline). Count constant 434 over last 6 samples.",
-        "measurements": [
-          {
-            "metric": "final_spot_count",
-            "value": 434,
-            "unit": "",
-            "conditions": {
-              "F": 0.03,
-              "k": 0.062,
-              "N": 256,
-              "seed": 0,
-              "steps": 20000,
-              "label": "replicating"
-            }
-          },
-          {
-            "metric": "n_at_step_3000",
-            "value": 45,
-            "unit": "",
-            "conditions": {
-              "F": 0.03,
-              "k": 0.062,
-              "N": 256,
-              "seed": 0
-            }
-          }
-        ],
+        "result": "Item 13 PASS (reduced sample): 128^2 vs 256^2 P-start labels agree at 33 of 34 points (need >=31; plan's 40 points not available: 16 edge, 6 interior, 12 outside). Only change: edge (0.024,0.062).",
+        "measurements": [],
         "outcome": {
-          "call": "call:sess_04bf3e5316c0148620843457671a4773/call_b951b3287b8f",
-          "field": "value.same_class",
+          "call": "call:sess_37cc9e7bbb1f/call_15129ad4fe72",
+          "field": "stdout.item13",
           "value": "pass",
           "raw": true
         },
@@ -1288,18 +1945,16 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_b951b3287b8f",
-            "tool": "run_python",
+            "call_id": "call_15129ad4fe72",
+            "tool": "shell_bash",
             "args": {
-              "code": "\nimport subprocess, json, os, pathlib\nos.makedirs(\"r3\", exist_ok=True)\npt = {\"F\":0.03,\"k\":0.062,\"N\":256,\"seed\":0}\njson.dump([pt], open(\"r3/p.json\",\"w\"))\ncmd = f'\"{os.environ[\"CLIO_UV\"]}\" run --no-project --python \"{os.environ[\"CLIO_PYTHON\"]}\" --with numpy --with scipy D:\\\\scratch-verif-checks\\\\workspaces\\\\sq16-sonnet-1424\\\\gs\\\\drive.py r3/p.json r3/out.json'\np = subprocess.run(cmd, shell=True, capture_output=True, text=True)\nout = json.load(open(\"r3/out.json\"))[0]\nprint(p.stdout[-500:], p.stderr[-300:])\n{\"same_class\": out[\"label\"]==\"replicating\", \"label\": out[\"label\"], \"n_final\": out[\"n_final\"], \"n_at_3000\": out[\"n_at_3000\"], \"N\":256, \"seed\":0, \"F\":0.03, \"k\":0.062}\n",
-              "background": false,
-              "label": ""
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; & $env:CLIO_PYTHON -c \"import json;d=json.load(open('runs/stage5_results.json'));print(json.dumps({k:d[k]['verdict'] for k in ('item8','item9','item10','item13','item14')}))\""
             },
-            "started_at": "2026-12-20T02:03:44.736465+00:00",
-            "completed_at": "2026-12-20T02:05:00.042504+00:00",
-            "result_sha256": "49669b6760fc5c97a5719aec35773e7952d4a31c8cee96c20d50c212805553df",
-            "reference": "call:sess_04bf3e5316c0148620843457671a4773/call_b951b3287b8f",
-            "session": "sess_04bf3e5316c0148620843457671a4773",
+            "started_at": "2026-12-22T02:29:41.224101+00:00",
+            "completed_at": "2026-12-22T02:29:43.877337+00:00",
+            "result_sha256": "b5eb77e0eabb0b60fbcfd2768e43ea278525cf9a15e17bb256f8a9a238b186be",
+            "reference": "call:sess_37cc9e7bbb1f/call_15129ad4fe72",
+            "session": "sess_37cc9e7bbb1f",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -1309,1209 +1964,343 @@
       "links": [
         {
           "relation": "check",
-          "to": "e_17a79a34e9c6"
+          "to": "e_83048cef69c8"
         },
         {
           "relation": "experiment",
-          "to": "e_12eb607f1fd3"
+          "to": "e_4227d34a1eb0"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:06:21.682058+00:00",
-      "invocation": "call_c354f8f72118"
+      "created_at": "2026-12-22T02:29:55.606811+00:00",
+      "invocation": "call_1aab18c44313"
     },
     {
-      "id": "e_974e1e4488bf",
-      "study": "e_9e8226aad958",
-      "branch": "sess_04bf3e5316c0148620843457671a4773",
-      "session": "sess_04bf3e5316c0148620843457671a4773",
+      "id": "e_0f6e7c9790fb",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_37cc9e7bbb1f/call_15129ad4fe72"
+        ],
+        "result": "Item 14 PASS (34 points; limit 3): dt=0.5 changes 0 labels, 9-point stencil changes 2. Unscored sensitivities vs C1 P label at the same 34 points: INH 1, Cbox 6, Sims-type 2, Pitt-type 7 label changes.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_37cc9e7bbb1f/call_15129ad4fe72",
+          "field": "stdout.item14",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_15129ad4fe72",
+            "tool": "shell_bash",
+            "args": {
+              "command": "cd D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-clean-v2\\gs128; & $env:CLIO_PYTHON -c \"import json;d=json.load(open('runs/stage5_results.json'));print(json.dumps({k:d[k]['verdict'] for k in ('item8','item9','item10','item13','item14')}))\""
+            },
+            "started_at": "2026-12-22T02:29:41.224101+00:00",
+            "completed_at": "2026-12-22T02:29:43.877337+00:00",
+            "result_sha256": "b5eb77e0eabb0b60fbcfd2768e43ea278525cf9a15e17bb256f8a9a238b186be",
+            "reference": "call:sess_37cc9e7bbb1f/call_15129ad4fe72",
+            "session": "sess_37cc9e7bbb1f",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_4676e9c20994"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_4227d34a1eb0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T02:29:55.638756+00:00",
+      "invocation": "call_d41c36390804"
+    },
+    {
+      "id": "e_34483f8cf402",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "evidence",
       "fields": {
-        "interpretation": "4 of 6 reruns keep the baseline label 'replicating' (all 3 points at N=128 seed 1; (0.03,0.062) at N=256). 2 of 6 flip to 'chaotic' (both at N=256, seed 0, for (0.0367,0.0649) and (0.04,0.065)). Pre-declared refuting prediction (any flip) is met. Viewing the final v frames of the 3 N=256 runs (flips.png): the two flipped runs show the same round-spot lattice as the unflipped one, with spots filling the domain (spot_area_frac 0.97), no stripes or irregular blobs. Their spot counts were still rising monotonically at step 20000 (263..319 and 300..352, i.e. the pattern front had not finished filling the larger box), and the classifier's 'fluct' rule (max-min of last 6 counts > 10% of mean) reads that unfinished growth as chaos. So the flip is most likely a classifier/transient-length artefact (fixed 20000 steps too short for N=256, rule cannot tell growth from fluctuation), not a different physical regime; this reading rests on the count history and one visual look, not on a longer run.",
-        "strength": "strong",
+        "interpretation": "H4: item 12 fails (as a Jaccard test of equality): R_S 45, R_P 58, both 43, union 60, Jaccard 0.717. The patch start nucleates more spots than the single seed, so the fringe is partly nucleation-limited. Single seed noise at one seed per point.",
+        "strength": "moderate",
         "analysis_call": ""
       },
       "links": [
         {
           "relation": "observation",
-          "to": "e_2aa05a9f025b"
+          "to": "e_976cedf6fdec"
+        },
+        {
+          "relation": "supports",
+          "to": "e_333d1b149bb0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T02:33:12.131539+00:00",
+      "invocation": "call_f9d8f97a5f65"
+    },
+    {
+      "id": "e_48c9340f4aab",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "H2: item 11 fails: pairwise Jaccard C1-C2 0.839, C1-C3 0.800 (at the limit, passes alone), C2-C3 0.722. Edges also shift by 0.001 to 0.003 in k between conventions, more than the seed spread (<=0.0005, item 10). Unscored: Cbox changes 6/34 and Pitt-type 7/34 labels, Sims-type 2/34. The region depends on the meaning of 128x128.",
+        "strength": "moderate",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_606d0b15ca92"
         },
         {
           "relation": "observation",
-          "to": "e_bde4ebecd7d3"
+          "to": "e_d3ae7283146e"
         },
         {
           "relation": "observation",
-          "to": "e_2f9a9cbd2e3d"
+          "to": "e_0f6e7c9790fb"
+        },
+        {
+          "relation": "supports",
+          "to": "e_5c66c1c87f98"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T02:33:12.165642+00:00",
+      "invocation": "call_a79b6661a900"
+    },
+    {
+      "id": "e_8c1de4640213",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "H3: 256^2 agrees at 33/34, dt=0.5 changes 0/34, 9-point stencil 2/34, all within limits (sample 34 not 40). Lattice artefacts above 10% of labels are refuted at C1 for these points; the one change is at an edge point.",
+        "strength": "moderate",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_4cf66914ea41"
         },
         {
           "relation": "observation",
-          "to": "e_35983e0c6616"
-        },
-        {
-          "relation": "observation",
-          "to": "e_e210622d599f"
-        },
-        {
-          "relation": "observation",
-          "to": "e_721a2d3a0a9c"
+          "to": "e_0f6e7c9790fb"
         },
         {
           "relation": "refutes",
-          "to": "e_664842007d07"
+          "to": "e_b64ed73c7569"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:06:38.447295+00:00",
-      "invocation": "call_e875ecacac71"
+      "created_at": "2026-12-22T02:33:12.189035+00:00",
+      "invocation": "call_b4191e0aca73"
     },
     {
-      "id": "e_f0d6717209f0",
-      "study": "e_9e8226aad958",
-      "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_5ab46528367d"
-        ],
-        "result": "F=0.0367,k=0.0649, dt=1, 40000 steps: replicating (same as baseline). n_final 94, n@3000 16, spot_area_frac 1.0, last counts constant 94.",
-        "measurements": [
-          {
-            "metric": "n_final",
-            "value": 94,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.0367,
-              "k": 0.0649,
-              "dt": 1.0,
-              "steps": 40000,
-              "N": 128,
-              "seed": 0
-            }
-          },
-          {
-            "metric": "n_at_3000",
-            "value": 16,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.0367,
-              "k": 0.0649,
-              "dt": 1.0,
-              "steps": 40000
-            }
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_5ab46528367d",
-          "field": "value.same_class",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_5ab46528367d",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nF,k,dt,steps=0.0367,0.0649,1.0,40000\ntag=f\"F{F}_k{k}_dt{dt}_T{steps}\"\npt=[dict(F=F,k=k,seed=0,N=128,steps=steps,dt=dt)]\nd=os.path.join(os.getcwd(),tag); os.makedirs(d,exist_ok=True)\njson.dump(pt,open(f\"{d}/p.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\\drive.py\",f\"{d}/p.json\",f\"{d}/out.json\"],capture_output=True,text=True,cwd=d)\no=json.load(open(f\"{d}/out.json\"))[0]\n{\"tag\":o[\"tag\"],\"label\":o[\"label\"],\"baseline\":\"replicating\",\"same_class\":o[\"label\"]==\"replicating\",\"n_final\":o[\"n_final\"],\"n_at_3000\":o[\"n_at_3000\"],\"spot_area_frac\":o.get(\"spot_area_frac\"),\"med_circ\":o[\"med_circ\"],\"last_counts\":o[\"last_counts\"],\"stderr\":p.stderr[-200:]}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:03:55.883101+00:00",
-            "completed_at": "2026-12-20T02:04:37.442675+00:00",
-            "result_sha256": "75780486c35f5cc1790416ee97c67c1f655d1248869eb6409564d3686f6e6228",
-            "reference": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_5ab46528367d",
-            "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "check",
-          "to": "e_b8e65149bc89"
-        },
-        {
-          "relation": "experiment",
-          "to": "e_bce44fbf5f8c"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:06:41.672437+00:00",
-      "invocation": "call_b1127a372d98"
-    },
-    {
-      "id": "e_277c6f22a688",
-      "study": "e_9e8226aad958",
-      "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_c201e8b8e3ab"
-        ],
-        "result": "F=0.04,k=0.065, dt=0.5, 20000 steps: replicating (same as baseline). n_final 101, n@3000 16, spot_area_frac 1.0, last counts constant 101.",
-        "measurements": [
-          {
-            "metric": "n_final",
-            "value": 101,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.04,
-              "k": 0.065,
-              "dt": 0.5,
-              "steps": 20000,
-              "N": 128,
-              "seed": 0
-            }
-          },
-          {
-            "metric": "n_at_3000",
-            "value": 16,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.04,
-              "k": 0.065,
-              "dt": 0.5,
-              "steps": 20000
-            }
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_c201e8b8e3ab",
-          "field": "value.same_class",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_c201e8b8e3ab",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nF,k,dt,steps=0.04,0.065,0.5,20000\ntag=f\"F{F}_k{k}_dt{dt}_T{steps}\"\npt=[dict(F=F,k=k,seed=0,N=128,steps=steps,dt=dt)]\nd=os.path.join(os.getcwd(),tag); os.makedirs(d,exist_ok=True)\njson.dump(pt,open(f\"{d}/p.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\\drive.py\",f\"{d}/p.json\",f\"{d}/out.json\"],capture_output=True,text=True,cwd=d)\no=json.load(open(f\"{d}/out.json\"))[0]\n{\"tag\":o[\"tag\"],\"label\":o[\"label\"],\"baseline\":\"replicating\",\"same_class\":o[\"label\"]==\"replicating\",\"n_final\":o[\"n_final\"],\"n_at_3000\":o[\"n_at_3000\"],\"spot_area_frac\":o.get(\"spot_area_frac\"),\"med_circ\":o[\"med_circ\"],\"last_counts\":o[\"last_counts\"],\"stderr\":p.stderr[-200:]}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:03:55.875636+00:00",
-            "completed_at": "2026-12-20T02:05:46.292911+00:00",
-            "result_sha256": "b1e09a9913d3b3eaaa3cdd582370b7555b0b7ddfe16240256cf786a68ec1a057",
-            "reference": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_c201e8b8e3ab",
-            "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "check",
-          "to": "e_b8e65149bc89"
-        },
-        {
-          "relation": "experiment",
-          "to": "e_bce44fbf5f8c"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:06:41.697216+00:00",
-      "invocation": "call_9aef70645be9"
-    },
-    {
-      "id": "e_e93336ed3c51",
-      "study": "e_9e8226aad958",
-      "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_9e311ce038a2"
-        ],
-        "result": "F=0.035,k=0.065, dt=1, 40000 steps: replicating (same as baseline). n_final 82, n@3000 8, spot_area_frac 1.0, last counts constant 82.",
-        "measurements": [
-          {
-            "metric": "n_final",
-            "value": 82,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.035,
-              "k": 0.065,
-              "dt": 1.0,
-              "steps": 40000,
-              "N": 128,
-              "seed": 0
-            }
-          },
-          {
-            "metric": "n_at_3000",
-            "value": 8,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.035,
-              "k": 0.065,
-              "dt": 1.0,
-              "steps": 40000
-            }
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_9e311ce038a2",
-          "field": "value.same_class",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_9e311ce038a2",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nF,k,dt,steps=0.035,0.065,1.0,40000\ntag=f\"F{F}_k{k}_dt{dt}_T{steps}\"\npt=[dict(F=F,k=k,seed=0,N=128,steps=steps,dt=dt)]\nd=os.path.join(os.getcwd(),tag); os.makedirs(d,exist_ok=True)\njson.dump(pt,open(f\"{d}/p.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\\drive.py\",f\"{d}/p.json\",f\"{d}/out.json\"],capture_output=True,text=True,cwd=d)\no=json.load(open(f\"{d}/out.json\"))[0]\n{\"tag\":o[\"tag\"],\"label\":o[\"label\"],\"baseline\":\"replicating\",\"same_class\":o[\"label\"]==\"replicating\",\"n_final\":o[\"n_final\"],\"n_at_3000\":o[\"n_at_3000\"],\"spot_area_frac\":o.get(\"spot_area_frac\"),\"med_circ\":o[\"med_circ\"],\"last_counts\":o[\"last_counts\"],\"stderr\":p.stderr[-200:]}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:03:55.889127+00:00",
-            "completed_at": "2026-12-20T02:05:05.320273+00:00",
-            "result_sha256": "ff3c2da183f71437c923d2c33dbb0ad08c83c6c91d4c88f0c544a6d60158bacc",
-            "reference": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_9e311ce038a2",
-            "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "check",
-          "to": "e_b8e65149bc89"
-        },
-        {
-          "relation": "experiment",
-          "to": "e_bce44fbf5f8c"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:06:41.711361+00:00",
-      "invocation": "call_3eedd4811022"
-    },
-    {
-      "id": "e_83d2773ff922",
-      "study": "e_9e8226aad958",
-      "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_80e931174b7d"
-        ],
-        "result": "F=0.03,k=0.062, dt=0.5, 20000 steps: replicating (same as baseline). n_final 109, n@3000 47, spot_area_frac 1.0, last counts constant 109.",
-        "measurements": [
-          {
-            "metric": "n_final",
-            "value": 109,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.03,
-              "k": 0.062,
-              "dt": 0.5,
-              "steps": 20000,
-              "N": 128,
-              "seed": 0
-            }
-          },
-          {
-            "metric": "n_at_3000",
-            "value": 47,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.03,
-              "k": 0.062,
-              "dt": 0.5,
-              "steps": 20000
-            }
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_80e931174b7d",
-          "field": "value.same_class",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_80e931174b7d",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nF,k,dt,steps=0.03,0.062,0.5,20000\ntag=f\"F{F}_k{k}_dt{dt}_T{steps}\"\npt=[dict(F=F,k=k,seed=0,N=128,steps=steps,dt=dt)]\nd=os.path.join(os.getcwd(),tag); os.makedirs(d,exist_ok=True)\njson.dump(pt,open(f\"{d}/p.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\\drive.py\",f\"{d}/p.json\",f\"{d}/out.json\"],capture_output=True,text=True,cwd=d)\no=json.load(open(f\"{d}/out.json\"))[0]\n{\"tag\":o[\"tag\"],\"label\":o[\"label\"],\"baseline\":\"replicating\",\"same_class\":o[\"label\"]==\"replicating\",\"n_final\":o[\"n_final\"],\"n_at_3000\":o[\"n_at_3000\"],\"spot_area_frac\":o.get(\"spot_area_frac\"),\"med_circ\":o[\"med_circ\"],\"last_counts\":o[\"last_counts\"],\"stderr\":p.stderr[-200:]}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:03:55.877637+00:00",
-            "completed_at": "2026-12-20T02:05:19.255101+00:00",
-            "result_sha256": "d4ee8a34cd8c96780879990aeb95ac1aa76607d8ace459780170096b9fdad3d0",
-            "reference": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_80e931174b7d",
-            "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "check",
-          "to": "e_b8e65149bc89"
-        },
-        {
-          "relation": "experiment",
-          "to": "e_bce44fbf5f8c"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:06:41.733434+00:00",
-      "invocation": "call_b2ba7d2778b7"
-    },
-    {
-      "id": "e_544463c3585f",
-      "study": "e_9e8226aad958",
-      "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_32231432805d"
-        ],
-        "result": "F=0.04,k=0.065, dt=1, 40000 steps: replicating (same as baseline). n_final 102, n@3000 16, spot_area_frac 1.0, last counts constant 102.",
-        "measurements": [
-          {
-            "metric": "n_final",
-            "value": 102,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.04,
-              "k": 0.065,
-              "dt": 1.0,
-              "steps": 40000,
-              "N": 128,
-              "seed": 0
-            }
-          },
-          {
-            "metric": "n_at_3000",
-            "value": 16,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.04,
-              "k": 0.065,
-              "dt": 1.0,
-              "steps": 40000
-            }
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_32231432805d",
-          "field": "value.same_class",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_32231432805d",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nF,k,dt,steps=0.04,0.065,1.0,40000\ntag=f\"F{F}_k{k}_dt{dt}_T{steps}\"\npt=[dict(F=F,k=k,seed=0,N=128,steps=steps,dt=dt)]\nd=os.path.join(os.getcwd(),tag); os.makedirs(d,exist_ok=True)\njson.dump(pt,open(f\"{d}/p.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\\drive.py\",f\"{d}/p.json\",f\"{d}/out.json\"],capture_output=True,text=True,cwd=d)\no=json.load(open(f\"{d}/out.json\"))[0]\n{\"tag\":o[\"tag\"],\"label\":o[\"label\"],\"baseline\":\"replicating\",\"same_class\":o[\"label\"]==\"replicating\",\"n_final\":o[\"n_final\"],\"n_at_3000\":o[\"n_at_3000\"],\"spot_area_frac\":o.get(\"spot_area_frac\"),\"med_circ\":o[\"med_circ\"],\"last_counts\":o[\"last_counts\"],\"stderr\":p.stderr[-200:]}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:03:55.885926+00:00",
-            "completed_at": "2026-12-20T02:04:51.398933+00:00",
-            "result_sha256": "ed17b72db156d13220eccfde0c481c650428af814db125f6e7392906f9d1fe2d",
-            "reference": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_32231432805d",
-            "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "check",
-          "to": "e_b8e65149bc89"
-        },
-        {
-          "relation": "experiment",
-          "to": "e_bce44fbf5f8c"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:06:41.754414+00:00",
-      "invocation": "call_2894393de794"
-    },
-    {
-      "id": "e_8b249ac348b9",
-      "study": "e_9e8226aad958",
-      "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_0a11f81236ed"
-        ],
-        "result": "F=0.0367,k=0.0649, dt=0.5, 20000 steps: replicating (same as baseline). n_final 94, n@3000 16, spot_area_frac 1.0, last counts constant 94.",
-        "measurements": [
-          {
-            "metric": "n_final",
-            "value": 94,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.0367,
-              "k": 0.0649,
-              "dt": 0.5,
-              "steps": 20000,
-              "N": 128,
-              "seed": 0
-            }
-          },
-          {
-            "metric": "n_at_3000",
-            "value": 16,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.0367,
-              "k": 0.0649,
-              "dt": 0.5,
-              "steps": 20000
-            }
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_0a11f81236ed",
-          "field": "value.same_class",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_0a11f81236ed",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nF,k,dt,steps=0.0367,0.0649,0.5,20000\ntag=f\"F{F}_k{k}_dt{dt}_T{steps}\"\npt=[dict(F=F,k=k,seed=0,N=128,steps=steps,dt=dt)]\nd=os.path.join(os.getcwd(),tag); os.makedirs(d,exist_ok=True)\njson.dump(pt,open(f\"{d}/p.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\\drive.py\",f\"{d}/p.json\",f\"{d}/out.json\"],capture_output=True,text=True,cwd=d)\no=json.load(open(f\"{d}/out.json\"))[0]\n{\"tag\":o[\"tag\"],\"label\":o[\"label\"],\"baseline\":\"replicating\",\"same_class\":o[\"label\"]==\"replicating\",\"n_final\":o[\"n_final\"],\"n_at_3000\":o[\"n_at_3000\"],\"spot_area_frac\":o.get(\"spot_area_frac\"),\"med_circ\":o[\"med_circ\"],\"last_counts\":o[\"last_counts\"],\"stderr\":p.stderr[-200:]}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:03:55.875101+00:00",
-            "completed_at": "2026-12-20T02:04:23.808714+00:00",
-            "result_sha256": "08e1767e572c8155aa15eb92f25425f9d8478d0f9521ac36ffe396bd30b63f5d",
-            "reference": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_0a11f81236ed",
-            "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "check",
-          "to": "e_b8e65149bc89"
-        },
-        {
-          "relation": "experiment",
-          "to": "e_bce44fbf5f8c"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:06:41.769054+00:00",
-      "invocation": "call_250181f176e9"
-    },
-    {
-      "id": "e_83b81bf20f3e",
-      "study": "e_9e8226aad958",
-      "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_ae1344ff1e50"
-        ],
-        "result": "F=0.03,k=0.062, dt=1, 40000 steps: replicating (same as baseline). n_final 111, n@3000 47, spot_area_frac 1.0, last counts constant 111.",
-        "measurements": [
-          {
-            "metric": "n_final",
-            "value": 111,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.03,
-              "k": 0.062,
-              "dt": 1.0,
-              "steps": 40000,
-              "N": 128,
-              "seed": 0
-            }
-          },
-          {
-            "metric": "n_at_3000",
-            "value": 47,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.03,
-              "k": 0.062,
-              "dt": 1.0,
-              "steps": 40000
-            }
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_ae1344ff1e50",
-          "field": "value.same_class",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_ae1344ff1e50",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nF,k,dt,steps=0.03,0.062,1.0,40000\ntag=f\"F{F}_k{k}_dt{dt}_T{steps}\"\npt=[dict(F=F,k=k,seed=0,N=128,steps=steps,dt=dt)]\nd=os.path.join(os.getcwd(),tag); os.makedirs(d,exist_ok=True)\njson.dump(pt,open(f\"{d}/p.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\\drive.py\",f\"{d}/p.json\",f\"{d}/out.json\"],capture_output=True,text=True,cwd=d)\no=json.load(open(f\"{d}/out.json\"))[0]\n{\"tag\":o[\"tag\"],\"label\":o[\"label\"],\"baseline\":\"replicating\",\"same_class\":o[\"label\"]==\"replicating\",\"n_final\":o[\"n_final\"],\"n_at_3000\":o[\"n_at_3000\"],\"spot_area_frac\":o.get(\"spot_area_frac\"),\"med_circ\":o[\"med_circ\"],\"last_counts\":o[\"last_counts\"],\"stderr\":p.stderr[-200:]}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:03:55.887934+00:00",
-            "completed_at": "2026-12-20T02:04:10.178548+00:00",
-            "result_sha256": "5d06c6bcc21068ab3b90781aff3406d9f48439d75049eb16ae6de244e44d537c",
-            "reference": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_ae1344ff1e50",
-            "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "check",
-          "to": "e_b8e65149bc89"
-        },
-        {
-          "relation": "experiment",
-          "to": "e_bce44fbf5f8c"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:06:41.784505+00:00",
-      "invocation": "call_b73ee4070751"
-    },
-    {
-      "id": "e_bd818e91be28",
-      "study": "e_9e8226aad958",
-      "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_993808697992"
-        ],
-        "result": "F=0.035,k=0.065, dt=0.5, 20000 steps: replicating (same as baseline). n_final 83, n@3000 8, spot_area_frac 1.0, last counts constant 83.",
-        "measurements": [
-          {
-            "metric": "n_final",
-            "value": 83,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.035,
-              "k": 0.065,
-              "dt": 0.5,
-              "steps": 20000,
-              "N": 128,
-              "seed": 0
-            }
-          },
-          {
-            "metric": "n_at_3000",
-            "value": 8,
-            "unit": "spots",
-            "conditions": {
-              "F": 0.035,
-              "k": 0.065,
-              "dt": 0.5,
-              "steps": 20000
-            }
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_993808697992",
-          "field": "value.same_class",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_993808697992",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nF,k,dt,steps=0.035,0.065,0.5,20000\ntag=f\"F{F}_k{k}_dt{dt}_T{steps}\"\npt=[dict(F=F,k=k,seed=0,N=128,steps=steps,dt=dt)]\nd=os.path.join(os.getcwd(),tag); os.makedirs(d,exist_ok=True)\njson.dump(pt,open(f\"{d}/p.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\\drive.py\",f\"{d}/p.json\",f\"{d}/out.json\"],capture_output=True,text=True,cwd=d)\no=json.load(open(f\"{d}/out.json\"))[0]\n{\"tag\":o[\"tag\"],\"label\":o[\"label\"],\"baseline\":\"replicating\",\"same_class\":o[\"label\"]==\"replicating\",\"n_final\":o[\"n_final\"],\"n_at_3000\":o[\"n_at_3000\"],\"spot_area_frac\":o.get(\"spot_area_frac\"),\"med_circ\":o[\"med_circ\"],\"last_counts\":o[\"last_counts\"],\"stderr\":p.stderr[-200:]}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:03:55.880949+00:00",
-            "completed_at": "2026-12-20T02:05:33.072564+00:00",
-            "result_sha256": "168e7e8dc4dd40b11d52d25856d68ced0c4adfdf7836dc5a6635c4f5288f86e2",
-            "reference": "call:sess_abd7a1d6ab956cafecdd8c2b0fc73d31/call_993808697992",
-            "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "check",
-          "to": "e_b8e65149bc89"
-        },
-        {
-          "relation": "experiment",
-          "to": "e_bce44fbf5f8c"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:06:41.806789+00:00",
-      "invocation": "call_e28af53d2d62"
-    },
-    {
-      "id": "e_f52a67390460",
-      "study": "e_9e8226aad958",
-      "branch": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
-      "session": "sess_abd7a1d6ab956cafecdd8c2b0fc73d31",
+      "id": "e_b02538efb0f1",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "evidence",
       "fields": {
-        "interpretation": "All 8 reruns (4 in-band points x {dt=0.5, 20000 time units; dt=1, 40000 steps}) kept the baseline label 'replicating' (same_class true in every run; spot_area_frac 1.0, spot counts constant over the last 6 samples). Refuting prediction (ANY point changes class) not met. Spot counts shift by a few spots only (0.0367/0.0649: 94 vs baseline 93 in earlier scan; 0.04/0.065: 101 and 102 vs 102; 0.03/0.062: 109 and 111; 0.035/0.065: 83 and 82). Note: in gs.run, 'steps' is simulated time (loop runs steps/dt iterations), so dt=0.5 covers the same 20000 time units as baseline with 40000 iterations; the method text of the experiment entry wrongly said half the simulated time. Limits: only 4 points, one seed and one grid, all deep inside the replicating region; the label rule is a threshold classifier (n>=8, n>n@3000, count fluctuation <10%) and the 0.035/0.065 point has n@3000=8, right at the n>=8 edge, though final counts (82-83) are far above it. No boundary points were tested, so invariance near the band edges is not established. Baseline labels come from the tuned classifier.",
+        "interpretation": "H1: items 4, 5, 6 pass in C1, C2, C3 (Munafo spot-class 5/6, 5/6, 6/6; Pearson spot-class 7/9, 8/9, 7/9; non-spot false positives 1, 0, 1 of 52; noise-only 0/27). Not refuted. Consistency test only: reference points shaped the classifier, and several passes had zero margin.",
         "strength": "moderate",
         "analysis_call": ""
       },
       "links": [
         {
           "relation": "observation",
-          "to": "e_8b249ac348b9"
+          "to": "e_39de588f9a32"
         },
         {
           "relation": "observation",
-          "to": "e_277c6f22a688"
+          "to": "e_315f7ad392e5"
         },
         {
           "relation": "observation",
-          "to": "e_83d2773ff922"
-        },
-        {
-          "relation": "observation",
-          "to": "e_bd818e91be28"
-        },
-        {
-          "relation": "observation",
-          "to": "e_f0d6717209f0"
-        },
-        {
-          "relation": "observation",
-          "to": "e_544463c3585f"
-        },
-        {
-          "relation": "observation",
-          "to": "e_83b81bf20f3e"
-        },
-        {
-          "relation": "observation",
-          "to": "e_e93336ed3c51"
+          "to": "e_2a6597935fca"
         },
         {
           "relation": "supports",
-          "to": "e_e248e5cf7b65"
+          "to": "e_22289bfb0bba"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:06:57.709871+00:00",
-      "invocation": "call_63b1390c320e"
+      "created_at": "2026-12-22T02:33:12.210139+00:00",
+      "invocation": "call_bc913c191397"
     },
     {
-      "id": "e_8b1f86330aa7",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "hypothesis",
-      "fields": {
-        "claim": "H3b (arises from the H3 refutation): the two 256x256 'chaotic' labels are a transient artefact of the 20000-step horizon and the classifier's 10% fluctuation rule; with 50000 steps both points plateau and are labelled replicating.",
-        "refuting_prediction": "At N=256 and 50000 steps either point is still labelled chaotic, or its spot count has not plateaued over the last six samples.",
-        "formula": ""
-      },
-      "links": [
-        {
-          "relation": "question",
-          "to": "e_9e8226aad958"
-        },
-        {
-          "relation": "arises_from",
-          "to": "e_664842007d07"
-        }
-      ],
-      "status": "supported",
-      "created_at": "2026-12-20T02:09:11.576681+00:00",
-      "invocation": "call_89609731f7de",
-      "status_reason": "Both flipped N=256 points plateau and are labelled replicating at 50000 steps (368 and 407 spots, constant over last 8 samples). Two points, criterion set after the H3 result.",
-      "status_at": "2026-12-20T02:09:25.059639+00:00",
-      "status_branch": "sess_9a1b7e76734d"
-    },
-    {
-      "id": "e_4d0b7f3ec1de",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "experiment",
-      "fields": {
-        "method": "Rerun the two flipped points (F,k)=(0.0367,0.0649) and (0.04,0.065) at N=256, seed 0, 20x20 seed, dt=1, with 50000 steps (instead of 20000); same classifier. Note: this run was designed after seeing the H3 result and its criterion was not declared as a check beforehand.",
-        "sample_size": 2
-      },
-      "links": [
-        {
-          "relation": "hypothesis",
-          "to": "e_8b1f86330aa7"
-        }
-      ],
-      "status": "done",
-      "created_at": "2026-12-20T02:09:14.502159+00:00",
-      "invocation": "call_51a6b036cd89",
-      "status_reason": "Both runs completed and logged.",
-      "status_at": "2026-12-20T02:09:24.911903+00:00",
-      "status_branch": "sess_9a1b7e76734d"
-    },
-    {
-      "id": "e_cbb5d2e93aa0",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_9a1b7e76734d/call_ddb758637efb"
-        ],
-        "result": "N=256, 50000 steps: (0.0367,0.0649) -> replicating, 368 spots, constant over the last 8 samples (was 'chaotic', 319 and still rising, at 20000 steps). (0.04,0.065) -> replicating, 407 spots, constant over the last 8 samples (was 'chaotic', 352 rising). Spot density 368/256^2 = 0.00562 vs 93/128^2 = 0.00568 for the 128 grid, so the pattern is the same. H3b not refuted. Caveat: the criterion was set after the H3 result; two points only.",
-        "measurements": [
-          {
-            "metric": "n_final",
-            "value": 368,
-            "unit": "",
-            "conditions": {
-              "F": 0.0367,
-              "k": 0.0649,
-              "N": 256,
-              "steps": 50000
-            }
-          },
-          {
-            "metric": "n_final",
-            "value": 407,
-            "unit": "",
-            "conditions": {
-              "F": 0.04,
-              "k": 0.065,
-              "N": 256,
-              "steps": 50000
-            }
-          }
-        ],
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_ddb758637efb",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nos.chdir(r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\")\npts=[{\"F\":0.0367,\"k\":0.0649,\"N\":256,\"steps\":50000},{\"F\":0.04,\"k\":0.065,\"N\":256,\"steps\":50000}]\njson.dump(pts,open(\"h3b.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",\"drive.py\",\"h3b.json\",\"h3b_out.json\"],capture_output=True,text=True)\nout=json.load(open(\"h3b_out.json\"))\nprint(p.stdout[-1500:],p.stderr[-300:])\n{\"labels\":{o['tag']:o['label'] for o in out},\"hist_tail\":{o['tag']:o['count_hist'][-8:] for o in out},\"all_replicating\":all(o['label']=='replicating' for o in out)}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:07:36.274906+00:00",
-            "completed_at": "2026-12-20T02:08:53.545245+00:00",
-            "result_sha256": "4bc1800f9c738bcd2bb8e81663764bc627266f0eb332fe7f7af23a0b3280c3fe",
-            "reference": "call:sess_9a1b7e76734d/call_ddb758637efb",
-            "session": "sess_9a1b7e76734d",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "experiment",
-          "to": "e_4d0b7f3ec1de"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:09:18.515645+00:00",
-      "invocation": "call_a09967b271cc"
-    },
-    {
-      "id": "e_f4dbbe55a3fe",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "hypothesis",
-      "fields": {
-        "claim": "H4 (candidate law, fitted on the 16 coarse + 5 diagonal + reference points): with 20x20 seed, N=128, dt=1, 20000 steps, seed 0, spot replication occurs when 0.03 <= F <= 0.042 and |k - kc(F)| <= 0.0016, where kc(F) = 0.062 + 0.3*(F - 0.03). It mismatches one fitted point: (F,k)=(0.035,0.062) is stripes/labyrinth but the rule says replicating.",
-        "refuting_prediction": "Among 6 held-out (F,k) points not used in the fit, the rule misclassifies 2 or more (3 predicted replicating: (0.032,0.0625), (0.038,0.0645), (0.036,0.0625); 3 predicted not: (0.038,0.0665), (0.032,0.0595), (0.045,0.0645)).",
-        "formula": ""
-      },
-      "links": [
-        {
-          "relation": "question",
-          "to": "e_9e8226aad958"
-        },
-        {
-          "relation": "arises_from",
-          "to": "e_ff5a69410b32"
-        },
-        {
-          "relation": "arises_from",
-          "to": "e_8b1f86330aa7"
-        }
-      ],
-      "status": "supported",
-      "created_at": "2026-12-20T02:09:36.099500+00:00",
-      "invocation": "call_6d8639405b3f",
-      "status_reason": "Held-out hit rate 5/6 met the pre-declared 5/6 criterion exactly; one miss at the lower-k edge. One seed, one run per point.",
-      "status_at": "2026-12-20T02:12:03.391513+00:00",
-      "status_branch": "sess_9a1b7e76734d"
-    },
-    {
-      "id": "e_fc4d51b37087",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "check",
-      "fields": {
-        "statement": "Held-out test: the H4 rule predicts the label (replicating vs not replicating) of at least 5 of 6 held-out points not used in the fit.",
-        "role": "evidence",
-        "method": "gs.py runs of the 6 held-out points (N=128, seed 0, 20x20 seed, dt=1, 20000 steps); verdict = value.hit_rate >= 5/6.",
-        "basis": "Approved plan item 5 (about 6 held-out points); user preference that a law is validated on settings not used to find it; threshold 5/6 chosen now, before any held-out run.",
-        "kind": "held_out"
-      },
-      "links": [
-        {
-          "relation": "serves",
-          "to": "e_f4dbbe55a3fe"
-        }
-      ],
-      "status": "open",
-      "created_at": "2026-12-20T02:09:39.798540+00:00",
-      "invocation": "call_882192a71634",
-      "derived": {
-        "state": "pass",
-        "runs": 1,
-        "passes": 1,
-        "failures": 0,
-        "inconclusive": 0,
-        "declared_after_run": false,
-        "changed_after_outcome": false,
-        "approved_in_plan": false,
-        "outcomes": [
-          {
-            "observation": "e_df9194b06e95",
-            "value": "pass",
-            "hypothesis": "e_f4dbbe55a3fe",
-            "experiment": "e_61b6ac4765c5",
-            "branch": "sess_9a1b7e76734d",
-            "at": "2026-12-20T02:11:11.534463+00:00"
-          }
-        ],
-        "ideas": [
-          {
-            "hypothesis": "e_f4dbbe55a3fe",
-            "pass": 1,
-            "fail": 0,
-            "inconclusive": 0,
-            "observations": [
-              "e_df9194b06e95"
-            ]
-          }
-        ],
-        "newest_outcome": "e_df9194b06e95",
-        "resolved_at": "2026-12-20T02:11:11.534463+00:00",
-        "question": "e_9e8226aad958"
-      }
-    },
-    {
-      "id": "e_61b6ac4765c5",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "experiment",
-      "fields": {
-        "method": "Run the 6 held-out (F,k) points approved by the user (N=128, seed 0, 20x20 seed, dt=1, 20000 steps, gs.py classifier unchanged since the fit) and compare replicating vs not with the H4 rule.",
-        "sample_size": 6
-      },
-      "links": [
-        {
-          "relation": "hypothesis",
-          "to": "e_f4dbbe55a3fe"
-        }
-      ],
-      "status": "done",
-      "created_at": "2026-12-20T02:11:06.299911+00:00",
-      "invocation": "call_84ee400bca15",
-      "status_reason": "Held-out runs logged.",
-      "status_at": "2026-12-20T02:12:03.408859+00:00",
-      "status_branch": "sess_9a1b7e76734d"
-    },
-    {
-      "id": "e_df9194b06e95",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_9a1b7e76734d/call_33f28f677430"
-        ],
-        "result": "Held-out hit rate 5/6 (criterion >=5/6 fixed beforehand: pass). Hits: (0.032,0.0625) replicating as predicted (115 spots); (0.038,0.0645) replicating as predicted (104); (0.038,0.0665) extinct, predicted not; (0.032,0.0595) stripes/labyrinth, predicted not; (0.045,0.0645) stripes/labyrinth, predicted not. Miss: (0.036,0.0625) predicted replicating but labelled stripes_labyrinth (81 spots, spot-area fraction 0.42), the same lower-k-edge failure as the in-sample miss (0.035,0.062). Only 3 held-out points were predicted replicating and 3 not; one seed, one run each.",
-        "measurements": [
-          {
-            "metric": "n_final",
-            "value": 115,
-            "unit": "",
-            "conditions": {
-              "F": 0.032,
-              "k": 0.0625,
-              "label": "replicating"
-            }
-          },
-          {
-            "metric": "n_final",
-            "value": 104,
-            "unit": "",
-            "conditions": {
-              "F": 0.038,
-              "k": 0.0645,
-              "label": "replicating"
-            }
-          },
-          {
-            "metric": "n_final",
-            "value": 81,
-            "unit": "",
-            "conditions": {
-              "F": 0.036,
-              "k": 0.0625,
-              "label": "stripes_labyrinth"
-            }
-          },
-          {
-            "metric": "n_final",
-            "value": 0,
-            "unit": "",
-            "conditions": {
-              "F": 0.038,
-              "k": 0.0665,
-              "label": "extinct"
-            }
-          },
-          {
-            "metric": "n_final",
-            "value": 15,
-            "unit": "",
-            "conditions": {
-              "F": 0.032,
-              "k": 0.0595,
-              "label": "stripes_labyrinth"
-            }
-          },
-          {
-            "metric": "n_final",
-            "value": 5,
-            "unit": "",
-            "conditions": {
-              "F": 0.045,
-              "k": 0.0645,
-              "label": "stripes_labyrinth"
-            }
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_9a1b7e76734d/call_33f28f677430",
-          "field": "value.verdict",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_33f28f677430",
-            "tool": "run_python",
-            "args": {
-              "code": "import subprocess, json, os\nos.chdir(r\"D:\\scratch-verif-checks\\workspaces\\sq16-sonnet-1424\\gs\")\ndef kc(F): return 0.062+0.3*(F-0.03)\ndef pred(F,k): return 0.03<=F<=0.042 and abs(k-kc(F))<=0.0016\nheld=[(0.032,0.0625),(0.038,0.0645),(0.036,0.0625),(0.038,0.0665),(0.032,0.0595),(0.045,0.0645)]\njson.dump([{\"F\":F,\"k\":k} for F,k in held],open(\"held.json\",\"w\"))\np=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"scipy\",\"drive.py\",\"held.json\",\"held_out.json\"],capture_output=True,text=True)\nout=json.load(open(\"held_out.json\"))\nprint(p.stdout[-2500:],p.stderr[-300:])\nrows=[]\nfor o in out:\n    pr=pred(o['F'],o['k']); ob=o['label']=='replicating'\n    rows.append({\"F\":o['F'],\"k\":o['k'],\"predicted_rep\":pr,\"label\":o['label'],\"n_final\":o['n_final'],\"n3000\":o['n_at_3000'],\"hit\":pr==ob})\nhits=sum(r['hit'] for r in rows)\n{\"rows\":rows,\"hits\":hits,\"hit_rate\":hits/6,\"verdict\":hits/6>=5/6}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-20T02:10:52.539276+00:00",
-            "completed_at": "2026-12-20T02:11:02.792369+00:00",
-            "result_sha256": "8fea4e940775a9c55d33c48bc85eb75ee94ba00d2b10c20daa0b93162ec24a59",
-            "reference": "call:sess_9a1b7e76734d/call_33f28f677430",
-            "session": "sess_9a1b7e76734d",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "experiment",
-          "to": "e_61b6ac4765c5"
-        },
-        {
-          "relation": "check",
-          "to": "e_fc4d51b37087"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:11:11.534463+00:00",
-      "invocation": "call_72faf916173e"
-    },
-    {
-      "id": "e_ba3d7bc5062a",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
-      "type": "evidence",
-      "fields": {
-        "interpretation": "Held-out hit rate 5/6 (pre-declared criterion >=5/6, met exactly). The one miss, (0.036,0.0625), is at the lower-k edge of the band, the same failure as the in-sample miss (0.035,0.062): the rule's lower k boundary is too generous at F>=0.035. Only 3 of 6 held-out points were predicted replicating; one seed, one run each, so 5/6 has a wide binomial interval (roughly 36-99% at 95%). Classifier and seed patch were tuned before the held-out run, so held-out points test the band rule, not the classifier.",
-        "strength": "moderate",
-        "analysis_call": ""
-      },
-      "links": [
-        {
-          "relation": "observation",
-          "to": "e_df9194b06e95"
-        },
-        {
-          "relation": "supports",
-          "to": "e_f4dbbe55a3fe"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-20T02:11:38.403407+00:00",
-      "invocation": "call_e616da31bcbe"
-    },
-    {
-      "id": "e_ae517db64809",
-      "study": "e_9e8226aad958",
-      "branch": "sess_9a1b7e76734d",
-      "session": "sess_9a1b7e76734d",
+      "id": "e_b837a684a332",
+      "study": "e_11965c268b3d",
+      "branch": "sess_37cc9e7bbb1f",
+      "session": "sess_37cc9e7bbb1f",
       "type": "conclusion",
       "fields": {
-        "answer": "On 128x128 (Pearson Du=0.16, Dv=0.08, periodic, Euler dt=1, 20x20 centre seed, 20000 steps, one seed), self-replicating spots appear in a thin diagonal band: about 0.03<=F<=0.042 with k within ~0.0016 of kc(F)=0.062+0.3(F-0.03), i.e. k roughly 0.062-0.065. The band's lower-k edge is too generous at F>=0.035. Held-out hit rate 5/6.",
+        "answer": "On a 128x128 periodic grid (Du/Dv=2, forward Euler), a persistent population of dividing/replicating spots, as defined by the frozen classifier, occupies a narrow band just above the saddle-node curve k=sqrt(F)/2-F, for F about 0.014 to 0.042 (C1: k from 0.0525-0.055 at F=0.014 to 0.065-0.066 at F=0.042; e.g. F=0.030: k 0.060-0.064). Nothing below the curve replicates. The band shifts by 0.001 to 0.003 in k with the meaning of '128x128' and depends partly on the start.",
         "claims": [
           {
-            "text": "Replicating points found: (0.03,0.062), (0.035,0.065), (0.0367,0.0649), (0.04,0.065) in the fit set, plus (0.032,0.0625) and (0.038,0.0645) held-out. k=0.07 is extinct everywhere tested; (0.036,0.0625), (0.035,0.062), (0.03,0.06), (0.04,0.06) give stripes/labyrinth.",
+            "text": "No scanned case below the saddle-node curve (0 of 128) is labelled replicating; engine, bound, tracker, calibration and noise controls pass.",
             "cites": [
-              "e_ff5a69410b32",
-              "e_df9194b06e95"
+              "e_da071571bb09",
+              "e_8460efba85c3",
+              "e_54048dc2e1aa",
+              "e_39de588f9a32",
+              "e_315f7ad392e5",
+              "e_2a6597935fca"
             ],
             "analysis_call": ""
           },
           {
-            "text": "Reference points match only with a 20x20 seed chosen after the 10x10 seed failed (0.0367,0.0649 went extinct); the result is seed-size dependent and the seed size is tuned.",
+            "text": "Labels are stable to run length (1/56 changed), persistence (15/16), seed (edge spread <=0.0005 on 6/6), resolution (33/34), dt (0/34) and stencil (2/34); the threshold test fails narrowly (Jaccard 0.889 at V>0.10, 0.934 at V>0.20, limit 0.9).",
             "cites": [
-              "e_a6e3f311dad6",
-              "e_d3fda1bad751"
+              "e_f25ae1d8adbc",
+              "e_12a837722fec",
+              "e_d3ae7283146e",
+              "e_4cf66914ea41",
+              "e_0f6e7c9790fb",
+              "e_b6710a2e9440"
             ],
             "analysis_call": ""
           },
           {
-            "text": "Held-out prediction of the band rule: 5 of 6 correct (pre-declared threshold 5/6, met exactly); the miss (0.036,0.0625) is a lower-k edge failure, same as the in-sample miss (0.035,0.062).",
+            "text": "The region depends on the convention (Jaccard 0.84, 0.80, 0.72) and on the start (0.72).",
             "cites": [
-              "e_df9194b06e95",
-              "e_ba3d7bc5062a"
-            ],
-            "analysis_call": ""
-          },
-          {
-            "text": "Labels are invariant to dt=0.5 and to 40000 steps at 4 interior points (8/8 same), and to a second seed at 3 points. On 256x256, 2 of 3 points flipped to 'chaotic' at 20000 steps (H3 refuted as declared) but both plateaued and were labelled replicating at 50000 steps (368 and 407 spots, same density as 128x128); that rerun was designed after seeing the flip.",
-            "cites": [
-              "e_cbb5d2e93aa0",
-              "e_df9194b06e95"
+              "e_606d0b15ca92",
+              "e_976cedf6fdec"
             ],
             "analysis_call": ""
           }
         ],
-        "confidence": "low",
+        "confidence": "medium",
         "caveats": [
-          "One seed, one run per point, about 27 points total; band edges resolved only to ~0.002-0.005 in k and ~0.005 in F.",
-          "Classifier thresholds and the seed patch were adjusted after viewing frames; labels are not independent of that tuning.",
-          "5/6 held-out has a very wide binomial interval (~36-99%), and only 3 held-out points were predicted replicating.",
-          "Only standard Du/Dv, Euler scheme and one initial-condition type tested; 'replicating' means count rises through division to a plateau, which differs from other definitions.",
-          "H2 covered only interior points, none near band edges; H1 supported only weakly (its box was much wider than the real band)."
+          "Reference points shaped the classifier: consistency, not independent validation; several passes had zero margin.",
+          "Samples smaller than planned (56, 16, 34) because only 6 interior replicating C1 points exist; one bisection level instead of two.",
+          "Single noise seed except 3 rows; C2/C3 edges resolved only to 0.001.",
+          "Hand check of 10 region-table rows not done; only the rebuild hash was checked.",
+          "Lone replicating points at k=0.066 for F>=0.044 were dropped by the singleton rule."
         ],
         "relation": "answers",
         "unvalidated": [
-          "Other diffusion ratios, other seed sizes/shapes beyond the single 10 vs 20 side sweep, and band-edge behaviour with multiple seeds were not tested in this pilot."
+          "Sims-type and Pitt-type conventions only at 34 points, no full scan",
+          "Surface pixels not captured (no CLIO window); PNGs viewed only",
+          "Independent validation of the classifier against published maps"
         ]
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_9e8226aad958"
+          "to": "e_11965c268b3d"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-20T02:12:22.284261+00:00",
-      "invocation": "call_1f91b6dbefaf",
+      "created_at": "2026-12-22T02:34:32.064507+00:00",
+      "invocation": "call_24bb83680b3a",
       "derived": {
         "checks": [
           {
-            "id": "e_248f4e110fea",
+            "id": "e_7a21a9018c91",
             "role": "evidence",
             "status": "open",
             "state": "pass"
           },
           {
-            "id": "e_17a79a34e9c6",
-            "role": "evidence",
-            "status": "open",
-            "state": "mixed"
-          },
-          {
-            "id": "e_b8e65149bc89",
+            "id": "e_ebbc5ccd01b1",
             "role": "evidence",
             "status": "open",
             "state": "pass"
           },
           {
-            "id": "e_f904f4d907c9",
+            "id": "e_b6932d2bb66c",
             "role": "evidence",
             "status": "open",
             "state": "pass"
           },
           {
-            "id": "e_fc4d51b37087",
+            "id": "e_59c38563f16f",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_a9e335a54f9c",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_22ed374a6aa1",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_c33f39d8df21",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_90756378e3ae",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_de2bcbea608a",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_b4303d4e85a7",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_17440803848a",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_494134f5998e",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_b3b61ce2eb78",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_83048cef69c8",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_4676e9c20994",
             "role": "evidence",
             "status": "open",
             "state": "pass"
@@ -2529,14 +2318,14 @@
   "builds_on": [],
   "questions": [],
   "report": {
-    "path": "studies/e_9e8226aad958/report.md",
+    "path": "studies/e_11965c268b3d/report.md",
     "exists": false,
     "writing": false,
     "version": null,
     "artifact_id": null,
     "entries_at_write": null,
     "last_entry_id": null,
-    "current_entries": 62,
+    "current_entries": 55,
     "newer_entries": 0,
     "out_of_date": false,
     "updated_at": null

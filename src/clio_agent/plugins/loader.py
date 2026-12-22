@@ -30,6 +30,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any, Literal
 
+from clio_agent.platform_paths import win_extended_path
 from clio_agent.plugins.commands import read_commands
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
 from clio_agent.plugins.library import is_library_manifest, library_skills
@@ -225,15 +226,18 @@ def hashing_once() -> Iterator[None]:
 def file_digest(path: Path) -> bytes:
     """The SHA-256 of ``path``'s bytes, read once per unchanged file in :func:`hashing_once`."""
 
+    key = os.path.abspath(path)
+    ext = win_extended_path(key)
     memo = _FILE_HASHES.get()
     if memo is None:
-        return hashlib.sha256(path.read_bytes()).digest()
-    key = os.path.abspath(path)
-    stat = os.stat(key)
+        with open(ext, "rb") as fh:
+            return hashlib.sha256(fh.read()).digest()
+    stat = os.stat(ext)
     known = memo.get(key)
     if known is not None and known[:2] == (stat.st_size, stat.st_mtime_ns):
         return known[2]
-    digest = hashlib.sha256(path.read_bytes()).digest()
+    with open(ext, "rb") as fh:
+        digest = hashlib.sha256(fh.read()).digest()
     memo[key] = (stat.st_size, stat.st_mtime_ns, digest)
     return digest
 
@@ -301,9 +305,14 @@ def load_attribute(root: str | Path, module: str, attr: str) -> Any:
 
 def _python_files(clio_dir: Path, folder: str) -> list[Path]:
     base = clio_dir / folder
-    if not base.is_dir():
+    ext_base = win_extended_path(base.absolute())
+    if not os.path.isdir(ext_base):
         return []
-    return sorted(path for path in base.glob("*.py") if path.name != "__init__.py")
+    return sorted(
+        base / name
+        for name in os.listdir(ext_base)
+        if name.endswith(".py") and name != "__init__.py"
+    )
 
 
 def _skills(
@@ -318,7 +327,9 @@ def _skills(
         children = []
         for relative in only:
             child = (root / relative).resolve()
-            if not within(root, child) or not (child / "SKILL.md").is_file():
+            if not within(root, child) or not os.path.isfile(
+                win_extended_path((child / "SKILL.md").absolute())
+            ):
                 diagnostics.append(
                     Diagnostic(
                         "warning",
@@ -331,14 +342,17 @@ def _skills(
             children.append(child)
     else:
         skills_dir = root / "skills"
-        if not skills_dir.exists():
+        ext_skills = win_extended_path(skills_dir.absolute())
+        if not os.path.exists(ext_skills):
             return [], []
-        if not skills_dir.is_dir() or not within(root, skills_dir):
+        if not os.path.isdir(ext_skills) or not within(root, skills_dir):
             return [], [Diagnostic("error", "skills_invalid", "skills is not a directory", plugin)]
-        children = sorted(skills_dir.iterdir())
+        children = sorted(skills_dir / name for name in os.listdir(ext_skills))
     for child in children:
         skill_file = child / "SKILL.md"
-        if not child.is_dir() or not skill_file.is_file():
+        ext_child = win_extended_path(child.absolute())
+        ext_skill = win_extended_path(skill_file.absolute())
+        if not os.path.isdir(ext_child) or not os.path.isfile(ext_skill):
             continue
         if not within(root, skill_file):
             diagnostics.append(
@@ -346,7 +360,9 @@ def _skills(
             )
             continue
         try:
-            meta, _ = split_frontmatter(skill_file.read_text(encoding="utf-8"))
+            with open(ext_skill, encoding="utf-8") as fh:
+                raw_skill = fh.read()
+            meta, _ = split_frontmatter(raw_skill)
         except (OSError, UnicodeDecodeError, FrontmatterError) as exc:
             diagnostics.append(
                 Diagnostic("warning", "skill_invalid", f"skill {child.name}: {exc}", plugin)
@@ -393,12 +409,22 @@ def _fragments_and_texts(
     fragments: list[FragmentRecord] = []
     texts: dict[str, str] = {}
     diagnostics: list[Diagnostic] = []
-    if not prompt_dir.is_dir():
+    ext_prompt_dir = win_extended_path(prompt_dir.absolute())
+    if not os.path.isdir(ext_prompt_dir):
         return fragments, texts, diagnostics
-    for path in sorted(prompt_dir.rglob("*.md")):
+    md_paths: list[Path] = []
+    for directory, _dirs, files in os.walk(ext_prompt_dir):
+        rel = os.path.relpath(directory, ext_prompt_dir)
+        logical_dir = prompt_dir if rel == os.curdir else prompt_dir / rel
+        for name in files:
+            if name.endswith(".md"):
+                md_paths.append(logical_dir / name)
+    for path in sorted(md_paths):
         relative = path.relative_to(clio_dir).as_posix()
         try:
-            meta, body = split_frontmatter(path.read_text(encoding="utf-8"))
+            with open(win_extended_path(path.absolute()), encoding="utf-8") as fh:
+                raw_text = fh.read()
+            meta, body = split_frontmatter(raw_text)
         except (OSError, UnicodeDecodeError, FrontmatterError) as exc:
             diagnostics.append(
                 Diagnostic("error", "fragment_invalid", f"{relative}: {exc}", plugin)
@@ -445,12 +471,14 @@ def _fragments_and_texts(
 
 def _catalogs(clio_dir: Path) -> list[CatalogRecord]:
     base = clio_dir / "a2ui"
-    if not base.is_dir():
+    ext_base = win_extended_path(base.absolute())
+    if not os.path.isdir(ext_base):
         return []
     return [
-        CatalogRecord(id=child.name, path=str(child))
-        for child in sorted(base.iterdir())
-        if child.is_dir() and (child / "catalog.json").is_file()
+        CatalogRecord(id=name, path=str(base / name))
+        for name in sorted(os.listdir(ext_base))
+        if os.path.isdir(os.path.join(ext_base, name))
+        and os.path.isfile(os.path.join(ext_base, name, "catalog.json"))
     ]
 
 
