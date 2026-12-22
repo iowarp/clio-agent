@@ -25,7 +25,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sidebar } from '../src/sidebar.mjs';
-import { widgetUses } from '../src/data/widget-library.mjs';
+import { widgetPurpose } from '../src/data/widget-library.mjs';
 
 const SITE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = resolve(SITE, '..');
@@ -281,7 +281,8 @@ class Page {
 			case 'GuideScreenshot':
 				return this.image(`public/media/${str('name')}.${str('format') || 'jpg'}`, str('alt'), str('caption'));
 			case 'WidgetDetail': {
-				const uses = widgetUses[str('name')] || '';
+				const reference = JSON.parse(readFileSync(join(SITE, 'src/data/widget-reference.json'), 'utf8'));
+				const uses = widgetPurpose(str('name'), reference);
 				return `Component \`${str('name')}\`. ${uses}\n\nThe site shows a live example, its fields and the agent's skill for it.`;
 			}
 			case 'WidgetRecording':
