@@ -34,6 +34,8 @@ import inspect
 from dataclasses import dataclass, field
 from typing import Any
 
+from clio_agent.client.secret import Secret, reveal
+
 #: The key variable for a provider that declares none of its own.
 GENERIC_KEY_ENV = "CLIO_LM_API_KEY"
 
@@ -65,14 +67,14 @@ class Provider:
             ``openai``, ``openrouter``, ``lm_studio``, ``ollama``, ... as CLIO's provider
             picker lists them.
         model: The provider's model id, e.g. ``claude-sonnet-5-5``.
-        api_key: The key. Default: the provider's own variable (``ANTHROPIC_API_KEY``,
+        api_key: The key, as text or a ``Secret``. Default: the provider's own variable (``ANTHROPIC_API_KEY``,
             ``OPENAI_API_KEY``, ...) already in the environment. Never printed.
         api_base: Endpoint override, for a self-hosted or proxied endpoint.
     """
 
     id: str
     model: str
-    api_key: str | None = field(default=None, repr=False)
+    api_key: str | Secret | None = field(default=None, repr=False)
     api_base: str | None = None
 
     def __post_init__(self) -> None:
@@ -97,12 +99,14 @@ class Provider:
         env = {"CLIO_LM_PROVIDER": self.id, "CLIO_LM_MODEL": self.model}
         if self.api_base:
             env["CLIO_LM_API_BASE"] = self.api_base
-        if self.api_key:
-            env[self.key_env] = self.api_key
+        if key := reveal(self.api_key):
+            env[self.key_env] = key
         return env
 
     @staticmethod
-    def parse(text: str, *, api_key: str | None = None, api_base: str | None = None) -> Provider:
+    def parse(
+        text: str, *, api_key: str | Secret | None = None, api_base: str | None = None
+    ) -> Provider:
         """The provider class for ``"<provider id>/<model>"``, as a command line gives it.
 
         ``Provider.parse("claude_code/claude-sonnet-5-5")`` is
@@ -127,7 +131,7 @@ class Provider:
         if cls is None:
             known = ", ".join(sorted(PROVIDER_CLASSES))
             raise ProviderParseError(f"Unknown provider {provider_id!r}; choose one of: {known}")
-        extra = {"api_key": api_key, "api_base": api_base}
+        extra: dict[str, Any] = {"api_key": api_key, "api_base": api_base}
         given = {name: value for name, value in extra.items() if value is not None}
         taken = set(inspect.signature(cls).parameters)
         refused = sorted(set(given) - taken)

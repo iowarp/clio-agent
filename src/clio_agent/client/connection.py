@@ -2,16 +2,21 @@
 
 Opening a :class:`~clio_agent.client.ClioClient`:
 
-1. **Attach** when a server answers ``GET /v1/health`` at ``options.url``.
+1. **Attach** when a CLIO server answers at ``options.url``.
 2. Otherwise **start** one on this machine (``clio_agent.serve.ensure_server``, which
-   runs ``clio-agent serve`` on the configured port) when ``options.launch`` is true
-   and the URL is local. A remote URL that does not answer, or ``launch=False`` with
-   nothing running, raises :class:`ServerUnavailable` naming the URL and the fix.
-3. **Register** with the server's attached-client count (``/v1/server/clients``), so
-   the desktop app and other scripts can share it.
-4. Check a model provider is configured (:class:`ProviderNotConfigured` otherwise). A
-   server this client starts gets ``options.provider`` (with its key) in its environment.
-5. Print one banner to stderr.
+   runs ``clio-agent serve``) when ``options.launch`` is true and the URL is local, or
+   inside this process for ``Local(in_process=True)``
+   (:mod:`clio_agent.client.inprocess`). A remote URL that does not answer, or
+   ``launch=False`` with nothing running, raises :class:`ServerUnavailable` naming the
+   URL and the fix.
+3. **Compare versions**: a script runs against a server of its own CLIO version
+   (:class:`VersionMismatch` otherwise).
+4. **Register** with the server's attached-client count (``/v1/server/clients``), so
+   the desktop app and other scripts can share it, and wait until it has started.
+5. Print the connection line to stderr.
+
+Whether the server can reach the model a run uses is checked per run, once the model is
+known (:mod:`clio_agent.client.model_check`): a server needs no model of its own.
 
 Closing releases the registration. A server this client started is stopped only when
 no other client is attached; it then stops itself, and this waits for its process
@@ -20,65 +25,149 @@ tree to exit (``clio_agent.serve_exit``). An attached server is never stopped.
 
 from __future__ import annotations
 
+import contextlib
+import logging
 import os
+import shutil
 import sys
+import tempfile
 import time
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import httpx
 
-from clio_agent.client.errors import ClioSDKError
+from clio_agent.client.errors import ClioSDKError, error_from_response
 
 if TYPE_CHECKING:
+    from clio_agent.client.client import ClioClient
+    from clio_agent.client.deploy import Local
+    from clio_agent.client.inprocess import InProcessServer
     from clio_agent.client.options import ClioOptions
 
-#: Seconds to wait for a provider that is still configuring before calling it missing.
+logger = logging.getLogger("clio_agent.client")
+
+#: Seconds to wait for the server's own model while it is still being set up.
 PROVIDER_SETTLE_S = 60.0
 #: Seconds to wait for a server that answers health but is still starting its services.
 READY_TIMEOUT_S = 300.0
 #: Seconds one provider read may take (it can probe the provider's sign-in).
 PROVIDER_READ_TIMEOUT_S = 180.0
+#: Seconds between reads of a server that is still starting.
+POLL_S = 0.25
+#: Seconds an isolated home's files may stay in use after its server has exited.
+HOME_REMOVAL_S = 10.0
 
 
 class ServerSetupError(ClioSDKError):
-    """The script's own setup failed: no server, no provider, a bad agent. The message
+    """The script's own setup failed: no server, no model, a bad agent. The message
     says what went wrong and what to do."""
 
 
 class ServerUnavailable(ServerSetupError):
-    """No CLIO server answers at the URL, and none may be started there."""
+    """No CLIO server can be used at the URL, and none may be started there."""
 
 
 class ServerStartFailed(ServerSetupError):
     """A local CLIO server could not be started."""
 
 
-class ProviderNotConfigured(ServerSetupError):
-    """The server has no model provider configured."""
+class VersionMismatch(ServerSetupError):
+    """The script and the server run different CLIO versions."""
+
+
+class MissingModel(ServerSetupError):
+    """Neither the script nor the server names a model."""
+
+
+class ModelNotReachable(ServerSetupError):
+    """The server cannot reach the model a run would use."""
+
+
+#: Deprecated name of :class:`MissingModel`: connecting no longer requires the server to
+#: have a model, so nothing raises this for a server without one.
+ProviderNotConfigured = MissingModel
 
 
 @dataclass
 class Connection:
-    """How this client holds its server."""
+    """How this client holds its server.
+
+    Attributes:
+        base_url: The server's origin (no server listens there when ``in_process``).
+        started: This client started it. ``False``: it was already running, and any
+            ``server_env`` given was not used.
+        client_id: The registration with the server's attached-client count.
+        port: The server's port; 0 when ``in_process``.
+        in_process: The server runs inside this process.
+        server_env: What a started server was given in its environment by this client.
+        isolated_home: The temporary home to remove once the server has exited.
+        own_port: The port was picked for this server alone.
+        lm: The server's own model configuration, as read when it was ready.
+    """
 
     base_url: str
     started: bool
     client_id: str | None = None
     port: int = 0
+    in_process: bool = False
+    server_env: Mapping[str, str] = field(default_factory=dict, repr=False)
+    isolated_home: str | None = None
+    own_port: bool = False
+    lm: dict[str, Any] = field(default_factory=dict, repr=False)
+
+
+# --------------------------------------------------------------------------- #
+# attach or start
+# --------------------------------------------------------------------------- #
 
 
 def _answers(base_url: str, token: str | None) -> bool:
+    """Whether a server answers at ``base_url``.
+
+    Raises:
+        ServerUnavailable: One answers and refuses this script's token.
+    """
+
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
         response = httpx.get(base_url + "/v1/health", headers=headers, timeout=2.0)
     except httpx.HTTPError:
         return False
+    if response.status_code in (401, 403):
+        given = "refused this script's token" if token else "needs a token, and none was given"
+        raise ServerUnavailable(
+            f"The CLIO server at {base_url} {given}. Give the server's own: "
+            "Remote(url, token=Secret.env('CLIO_TOKEN'))."
+        )
     return response.status_code in (200, 503)
 
 
-def _start(options: ClioOptions) -> bool:
+def _given_env(options: ClioOptions, server_env: Mapping[str, str] | None) -> dict[str, str]:
+    provider = options.provider.server_env() if options.provider else {}
+    return {**provider, **(server_env or {})}
+
+
+def _launch_env(
+    on: Local | None, given: Mapping[str, str], connection: Connection
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    """What a server started for ``on`` gets in its environment, and what it must not
+    inherit. Makes the temporary home of an isolated one."""
+
+    from clio_agent.client.deploy import TEMPORARY_HOME_ENV, home_environment  # noqa: PLC0415
+
+    if on is None or not on.separate_home:
+        return dict(given), ()
+    if on.isolated:
+        connection.isolated_home = tempfile.mkdtemp(prefix="clio-home-")
+    home = on.home or connection.isolated_home or ""
+    env, unset = home_environment(home, own_vault=on.own_vault)
+    return {**(TEMPORARY_HOME_ENV if on.isolated else {}), **given, **env}, unset
+
+
+def _start(options: ClioOptions, env: Mapping[str, str], unset: tuple[str, ...] = ()) -> bool:
     """Start a local server on the options' port; True when this call spawned it."""
 
     from clio_agent import serve  # noqa: PLC0415
@@ -87,10 +176,7 @@ def _start(options: ClioOptions) -> bool:
     host = "127.0.0.1" if host == "localhost" else host
     try:
         serve.ensure_server(
-            options.port,
-            host,
-            stop_with_last_client=True,
-            env=options.provider.server_env() if options.provider else None,
+            options.port, host, stop_with_last_client=True, env=env or None, unset=unset
         )
     except serve.ServeError as exc:
         payload = exc.payload if isinstance(exc.payload, dict) else {}
@@ -100,127 +186,278 @@ def _start(options: ClioOptions) -> bool:
             + (f" Its log is {log}." if log else "")
             + " Check that clio-agent is installed in this Python environment "
             "(pip install clio-agent) and that the port is free, or start CLIO yourself "
-            "(clio-agent serve) and open the client with launch=False."
+            "(clio-agent serve) and attach to it with launch=False."
         ) from exc
     action = serve.last_action() or {}
     return action.get("reason") == "spawned"
 
 
-def _register(http: httpx.Client) -> str | None:
-    """Register with the attached-client count, once the server's services are up.
+def _check_home(on: Local, port: int) -> None:
+    """Refuse a running server that is not on the home ``on`` asks for."""
 
-    ``/v1/health`` answers as soon as the process serves, before its task runtime
-    (and so every session route) is ready: a 503 that says so is waited out, bounded
-    by :data:`READY_TIMEOUT_S`, and the wait is announced once on stderr.
+    if on.isolated:
+        raise ServerUnavailable(
+            f"A CLIO server already runs on port {port}, and Local(isolated=True) needs one "
+            "of its own. Leave port= out to have a free one picked."
+        )
+    if on.home is None:
+        return
+    from clio_agent.serve import server_home  # noqa: PLC0415
+
+    found = server_home(port)
+    if found is not None and found and os.path.realpath(found) == os.path.realpath(on.home):
+        return
+    where = (
+        "a home that cannot be read"
+        if found is None
+        else (f"the home {found}" if found else "the person's own home")
+    )
+    raise ServerUnavailable(
+        f"The CLIO server on port {port} uses {where}, not {on.home}. Leave port= out to "
+        "start one on that home, or leave home= out to attach to the one that runs."
+    )
+
+
+def _attach_or_start(
+    options: ClioOptions,
+    http: httpx.Client,
+    on: Local | None,
+    server_env: Mapping[str, str] | None,
+) -> Connection:
+    base_url = options.base_url
+    connection = Connection(base_url, started=False, port=options.port)
+    if _answers(base_url, options.resolved_token()):
+        if on is not None:
+            _check_home(on, options.port)
+        return connection
+    if not options.is_local:
+        raise ServerUnavailable(
+            f"No CLIO server answers at {base_url}. A client starts servers only on "
+            "this machine: deploy CLIO there and check the URL, or use a local url."
+        )
+    if not options.launch:
+        raise ServerUnavailable(
+            f"No CLIO server answers at {base_url}, and none may be started there "
+            "(launch=False). Start CLIO (open the desktop app, or run clio-agent serve), "
+            "check the address, or use Local() to have one started."
+        )
+    given = _given_env(options, server_env)
+    env, unset = _launch_env(on, given, connection)
+    connection.own_port = on is not None and on.separate_home and on.port is None
+    try:
+        connection.started = _start(options, env, unset)
+    except BaseException:
+        _remove_home(connection)
+        raise
+    if connection.started:
+        connection.server_env = given
+    token = options.resolved_token()  # the started server's own record
+    if token:
+        http.headers["Authorization"] = f"Bearer {token}"
+    return connection
+
+
+def _start_in_process(
+    server: InProcessServer,
+    on: Local,
+    options: ClioOptions,
+    http: httpx.Client,
+    server_env: Mapping[str, str] | None,
+) -> Connection:
+    """Start ``server`` in this process on the home ``on`` asks for, and wait for it."""
+
+    from clio_agent.client.inprocess import InProcessUnavailable  # noqa: PLC0415
+
+    given = _given_env(options, server_env)
+    connection = Connection(options.base_url, started=True, in_process=True, server_env=given)
+    env, unset = _launch_env(on, given, connection)
+    try:
+        server.start(env=env, unset=unset)
+        connection.lm = _await_ready(http)
+    except InProcessUnavailable as exc:
+        close_connection(connection, http)
+        raise ServerStartFailed(f"Could not start CLIO inside this process: {exc}.") from exc
+    except ClioSDKError:
+        close_connection(connection, http)
+        raise
+    except Exception as exc:
+        close_connection(connection, http)
+        raise ServerStartFailed(
+            f"Could not start CLIO inside this process: {type(exc).__name__}: {exc}. Leave "
+            "in_process=True out to run the server in a process of its own."
+        ) from exc
+    except BaseException:  # an interrupt: nothing stays running, and the home goes
+        close_connection(connection, http)
+        raise
+    return connection
+
+
+# --------------------------------------------------------------------------- #
+# the same version, registered, ready
+# --------------------------------------------------------------------------- #
+
+
+def _check_version(http: httpx.Client, connection: Connection) -> None:
+    """Fail unless the server's CLIO version is this package's.
+
+    Versions are the same when their version strings are identical. A development build
+    carries the version of the release it is built from, so two builds of one checkout
+    match; which commit or marketplace revision each has is not compared.
+    """
+
+    from clio_agent import __version__  # noqa: PLC0415
+
+    # /v1/health carries no version once the server is up; capabilities always does.
+    response = http.get("/v1/capabilities")
+    if not response.is_success:
+        raise error_from_response(response)
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or "capabilities" not in body:
+        raise ServerUnavailable(
+            f"What answers at {connection.base_url} is not a CLIO server. Check the URL, or "
+            "choose another port."
+        )
+    found = str((body.get("versions") or {}).get("clio_agent") or "")
+    if found == __version__:
+        return
+    running = f"CLIO {found}" if found else "a CLIO that does not report its version"
+    fix = (
+        f"Install the server's version here (pip install clio-agent=={found})"
+        if found
+        else "Update that server"
+    )
+    raise VersionMismatch(
+        f"This script runs on CLIO {__version__}, and the server at {connection.base_url} is "
+        f"{running}. A script needs a server of its own version. {fix}, update the server to "
+        f"{__version__}, or start one of this version beside it: Local(port=...)."
+    )
+
+
+def _start_failure(response: httpx.Response) -> str | None:
+    """Why the server's services will never start, from a 503 that says so."""
+
+    try:
+        error = response.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(error, dict) or error.get("error") != "task_runtime_unavailable":
+        return None
+    return str(error.get("message") or "no reason given")
+
+
+def _until_started(http: httpx.Client, send: Any) -> httpx.Response:
+    """``send()``'s response once the server stops answering that it is starting.
+
+    ``/v1/health`` answers as soon as the process serves, before its task runtime (and
+    so every session route) and its agent are ready: a 503 that says so is waited out,
+    bounded by :data:`READY_TIMEOUT_S`, and the wait is announced once on stderr.
     """
 
     deadline = time.monotonic() + READY_TIMEOUT_S
+    announce_at = time.monotonic() + 1.0
     announced = False
     while True:
-        response = http.post(
-            "/v1/server/clients",
-            json={"kind": "sdk", "pid": os.getpid(), "label": " ".join(sys.argv)[:200]},
-        )
-        if response.status_code != 503 or time.monotonic() > deadline:
-            break
-        if not announced:
+        response: httpx.Response = send()
+        if response.status_code != 503:
+            return response
+        failure = _start_failure(response)
+        if failure is not None:
+            raise ServerStartFailed(
+                f"The CLIO server at {str(http.base_url).rstrip('/')} is up but could not "
+                f"start its services: {failure}"
+            )
+        if time.monotonic() > deadline:
+            raise error_from_response(response)
+        if not announced and time.monotonic() > announce_at:
             print("clio: waiting for the CLIO server to finish starting...", file=sys.stderr)
             announced = True
-        time.sleep(1.0)
-    if response.status_code == 404:
-        return None  # an older server without the count: attach only, never stop it
-    if not response.is_success:
-        from clio_agent.client.errors import error_from_response  # noqa: PLC0415
+        time.sleep(POLL_S)
 
+
+def _register(http: httpx.Client) -> str | None:
+    """Register with the attached-client count, once the server's services are up."""
+
+    body: dict[str, Any] = {"kind": "sdk", "label": " ".join(sys.argv)[:200]}
+    here = {**body, "pid": os.getpid()}  # looked up on the server's machine
+    local = http.base_url.host in ("127.0.0.1", "localhost", "::1")
+
+    def attach(row: dict[str, Any]) -> httpx.Response:
+        return _until_started(http, lambda: http.post("/v1/server/clients", json=row))
+
+    response = attach(here if local else body)
+    if response.status_code == 422:  # a forwarded port: this process runs elsewhere
+        response = attach(body)
+    if not response.is_success:
         raise error_from_response(response)
     return str(response.json()["client_id"])
 
 
-def _check_provider(http: httpx.Client) -> dict[str, Any]:
-    """The server's model provider, once it is configured.
+def _await_ready(http: httpx.Client) -> dict[str, Any]:
+    """Wait until the server has started, and return its own model configuration.
 
-    The provider route answers 503 until the server's agent is ready, which can be after
-    registration succeeds: that is waited out (bounded by :data:`READY_TIMEOUT_S`) and,
-    past the bound, raised as the server's own reason, never as a missing provider.
+    A server that is still building the agent for its own model (``configuring``) would
+    refuse a run that names none, so that is waited out too, bounded by
+    :data:`PROVIDER_SETTLE_S`. Having no model at all is not an error here.
     """
 
-    ready_by = time.monotonic() + READY_TIMEOUT_S
     deadline = time.monotonic() + PROVIDER_SETTLE_S
     while True:
         # A fresh home's first read re-probes the provider's sign-in: allow it time.
-        response = http.get("/v1/providers/lm", timeout=PROVIDER_READ_TIMEOUT_S)
-        if response.status_code == 503:
-            if time.monotonic() > ready_by:
-                from clio_agent.client.errors import error_from_response  # noqa: PLC0415
-
-                raise error_from_response(response)
-            time.sleep(1.0)
-            deadline = time.monotonic() + PROVIDER_SETTLE_S
-            continue
-        body = response.json()
-        if body.get("configured"):
+        response = _until_started(
+            http, lambda: http.get("/v1/providers/lm", timeout=PROVIDER_READ_TIMEOUT_S)
+        )
+        if not response.is_success:
+            raise error_from_response(response)
+        body: dict[str, Any] = response.json()
+        if body.get("configured") or body.get("state") != "configuring":
             return body
-        if body.get("state") != "configuring" or time.monotonic() > deadline:
-            raise ProviderNotConfigured(_provider_problem(body))
-        time.sleep(1.0)
+        if time.monotonic() > deadline:
+            logger.warning(
+                "the server's own model is still being set up reason=server_model_unsettled "
+                "waited_s=%g",
+                PROVIDER_SETTLE_S,
+            )
+            return body
+        time.sleep(POLL_S)
 
 
-def _provider_problem(body: dict[str, Any]) -> str:
-    """What is missing from the server's model configuration, and how to supply it.
+def open_connection(
+    options: ClioOptions,
+    http: httpx.Client,
+    *,
+    on: Local | None = None,
+    server_env: Mapping[str, str] | None = None,
+    server: InProcessServer | None = None,
+) -> Connection:
+    """Attach or start, compare versions, register and wait (see the module docstring).
 
-    A provider named without a model (``CLIO_LM_PROVIDER`` alone on a fresh machine or
-    a CI runner) is reported as exactly that, not as a missing provider.
+    Args:
+        options: Where the server is.
+        http: The client's HTTP connection.
+        on: The local target, for its home; ``None`` for a remote one.
+        server_env: Environment for a server this call starts.
+        server: The server to start inside this process instead (``http`` talks to it).
     """
 
-    detail = body.get("error") or body.get("status_message") or ""
-    provider = str(body.get("provider_id") or body.get("provider") or "")
-    if provider and not str(body.get("model") or "").strip():
-        return (
-            f"The CLIO server's model provider is {provider}, but no model is selected"
-            + (f" ({detail})" if detail else "")
-            + ". Name one in the script, ClioOptions(provider=Provider("
-            f"{provider!r}, model=...)), set CLIO_LM_MODEL before the server starts, or "
-            "choose a model in CLIO."
-        )
-    return (
-        f"The CLIO server has no model provider ({detail or 'none is configured'}). Name "
-        "one in the script, ClioOptions(provider=Provider('anthropic', "
-        "model='claude-sonnet-5-5')) with ANTHROPIC_API_KEY set, set CLIO_LM_PROVIDER, "
-        "CLIO_LM_MODEL and the provider's key before the server starts, or sign in to a "
-        "provider in CLIO."
-    )
-
-
-def open_connection(options: ClioOptions, http: httpx.Client) -> Connection:
-    """Attach or start, register and check the provider (see the module docstring)."""
-
-    base_url = options.base_url
-    started = False
-    if not _answers(base_url, options.resolved_token()):
-        if not options.is_local:
-            raise ServerUnavailable(
-                f"No CLIO server answers at {base_url}. A client starts servers only on "
-                "this machine: deploy CLIO there and check the URL, or use a local url."
-            )
-        if not options.launch:
-            raise ServerUnavailable(
-                f"No CLIO server answers at {base_url}, and launch=False. Start CLIO "
-                "(open the desktop app, or run clio-agent serve), or allow launch=True."
-            )
-        started = _start(options)
-        token = options.resolved_token()  # the started server's own record
-        if token:
-            http.headers["Authorization"] = f"Bearer {token}"
-    connection = Connection(base_url, started, port=options.port)
+    if server is not None and on is not None:
+        return _start_in_process(server, on, options, http, server_env)
+    connection = _attach_or_start(options, http, on, server_env)
     try:
+        _check_version(http, connection)
         connection.client_id = _register(http)
-        provider = _check_provider(http)
+        connection.lm = _await_ready(http)
     except BaseException:
         close_connection(connection, http)
         raise
-    if options.banner:
-        print_banner(connection, options, provider)
     return connection
+
+
+# --------------------------------------------------------------------------- #
+# letting go
+# --------------------------------------------------------------------------- #
 
 
 def close_connection(connection: Connection, http: httpx.Client) -> dict[str, Any]:
@@ -229,6 +466,11 @@ def close_connection(connection: Connection, http: httpx.Client) -> dict[str, An
     Returns what happened: ``{"released", "attached", "stopped"}``.
     """
 
+    outcome: dict[str, Any] = {"released": True, "attached": None, "stopped": None}
+    if connection.in_process:
+        http.close()  # runs the server's shutdown: its transport is the server
+        _remove_home(connection)
+        return outcome
     remaining: int | None = None
     if connection.client_id is not None:
         try:
@@ -238,7 +480,7 @@ def close_connection(connection: Connection, http: httpx.Client) -> dict[str, An
         except httpx.HTTPError:
             remaining = None  # the server is gone: there is nothing left to release
         connection.client_id = None
-    outcome: dict[str, Any] = {"released": True, "attached": remaining, "stopped": None}
+    outcome["attached"] = remaining
     if connection.started and remaining == 0:
         from clio_agent.serve_exit import await_server_exit  # noqa: PLC0415
 
@@ -249,21 +491,154 @@ def close_connection(connection: Connection, http: httpx.Client) -> dict[str, An
 
         # The release was not acknowledged: stop the server we started ourselves.
         outcome["stopped"] = serve.stop_server(connection.port)
+    if outcome["stopped"] is not None:
+        _remove_home(connection)
+        if connection.own_port and outcome["stopped"].get("reason") == "stopped":
+            from clio_agent import serve  # noqa: PLC0415
+
+            serve.forget_server(connection.port)
+    elif connection.isolated_home is not None:
+        logger.warning(
+            "the isolated home %s was kept reason=isolated_home_in_use attached=%s: another "
+            "client still uses its server",
+            connection.isolated_home,
+            remaining,
+        )
     return outcome
 
 
-def print_banner(connection: Connection, options: ClioOptions, provider: dict[str, Any]) -> None:
-    """The one startup banner, on stderr."""
+def _end_processes_of(home: str) -> None:
+    """End what an isolated home's server left running detached (a package download).
 
-    how = (
-        f"started a CLIO server on port {connection.port}"
-        if connection.started
-        else f"attached to the CLIO server at {connection.base_url}"
+    Every process that server started carries the home's unique path in its environment,
+    and one that goes on would write the folder again.
+    """
+
+    import psutil  # noqa: PLC0415
+
+    left: list[psutil.Process] = []
+    for process in psutil.process_iter():
+        try:
+            if process.pid != os.getpid() and process.environ().get("CLIO_AGENT_HOME") == home:
+                process.terminate()
+                left.append(process)
+        except (psutil.Error, OSError):  # gone, or another user's
+            continue
+    if not left:
+        return
+    logger.info("ended %d detached processes of the isolated home %s", len(left), home)
+    for process in psutil.wait_procs(left, timeout=HOME_REMOVAL_S)[1]:
+        with contextlib.suppress(psutil.Error):
+            process.kill()
+
+
+def _remove_home(connection: Connection) -> None:
+    """Remove an isolated home, once its server has exited."""
+
+    home, connection.isolated_home = connection.isolated_home, None
+    if home is None:
+        return
+    _end_processes_of(home)
+    deadline = time.monotonic() + HOME_REMOVAL_S
+    while True:
+        try:
+            shutil.rmtree(home)
+            return
+        except FileNotFoundError:
+            if not os.path.exists(home):
+                return
+        except OSError as exc:
+            if time.monotonic() > deadline:
+                logger.warning(
+                    "the isolated home %s was not removed reason=isolated_home_not_removed "
+                    "error=%r; delete it yourself",
+                    home,
+                    exc,
+                )
+                return
+        time.sleep(POLL_S)
+
+
+# --------------------------------------------------------------------------- #
+# the banner
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class ConnectionFacts:
+    """What the banner's first line says about a client's server.
+
+    Attributes:
+        started: This script started it, and so owns it.
+        in_process: It runs inside this process.
+        url: Where it answers; empty when ``in_process``.
+        port: Its port; 0 when ``in_process``.
+        ready_s: Seconds from the server's launch until it could run a turn, from its own
+            start-up record. ``None`` for an attached server, or when it kept no record.
+    """
+
+    started: bool
+    in_process: bool
+    url: str
+    port: int
+    ready_s: float | None
+
+    def __str__(self) -> str:
+        took = f" in {self.ready_s:.1f} s" if self.ready_s is not None else ""
+        if self.in_process:
+            return f"started CLIO inside this process{took}"
+        if self.started:
+            return f"started a CLIO server on port {self.port} (this script owns it){took}"
+        return f"attached to the CLIO server at {self.url} (this script does not own it)"
+
+
+def _ready_seconds(client: ClioClient) -> float | None:
+    """When the started server could first run a turn, from ``GET /v1/health``'s ``boot``."""
+
+    try:
+        boot = client._request("GET", "/v1/health", ok_statuses=(503,)).json().get("boot") or {}
+    except ClioSDKError as exc:
+        logger.warning("no start-up time reason=boot_record_unreadable error=%s", exc)
+        return None
+    marks = boot.get("marks") or {}
+    ready = [marks[name] for name in ("task_runtime_ready", "agent_ready") if name in marks]
+    return float(max(ready)) if ready else None
+
+
+def connection_facts(client: ClioClient) -> ConnectionFacts:
+    """How ``client`` holds its server, opening it when it is not open yet."""
+
+    client.open()
+    connection = client.connection
+    if connection is None:  # a transport the caller supplied: nothing was attached
+        return ConnectionFacts(False, True, "", 0, None)
+    return ConnectionFacts(
+        started=connection.started,
+        in_process=connection.in_process,
+        url="" if connection.in_process else connection.base_url,
+        port=connection.port,
+        ready_s=_ready_seconds(client) if connection.started else None,
     )
-    model = provider.get("model") or "the session default"
+
+
+def print_connection(client: ClioClient) -> None:
+    """The banner's first line, on stderr."""
+
+    print(f"clio: {connection_facts(client)}.", file=sys.stderr, flush=True)
+
+
+def print_banner(client: ClioClient) -> None:
+    """The whole banner of a client opened with ``ClioOptions`` alone, on stderr."""
+
+    print_connection(client)
+    lm = client.connection.lm if client.connection is not None else {}
+    model = client.options.session_model or (
+        f"{lm.get('provider_id') or lm.get('provider')}/{lm.get('model')}"
+        if lm.get("configured") and lm.get("model")
+        else "the server has none set yet"
+    )
     print(
-        f"clio: {how} (model provider: {provider.get('provider') or 'configured'}, "
-        f"{model}).\n"
+        f"clio: model      {model}\n"
         "clio: nothing will be asked: every permission is granted (your deny rules still "
         "apply), plugins are trusted, tools take their defaults and questions are answered "
         "'the user is not available'.",
@@ -297,14 +672,20 @@ def print_trusted(plugin: str, settings: list[dict[str, Any]] | None = None) -> 
 
 __all__ = [
     "Connection",
+    "ConnectionFacts",
+    "MissingModel",
+    "ModelNotReachable",
     "ProviderNotConfigured",
     "ServerSetupError",
     "ServerStartFailed",
     "ServerUnavailable",
+    "VersionMismatch",
     "close_connection",
+    "connection_facts",
     "open_connection",
-    "print_banner",
     "print_approved",
+    "print_banner",
+    "print_connection",
     "print_refused",
     "print_trusted",
 ]

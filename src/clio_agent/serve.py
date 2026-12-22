@@ -47,7 +47,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +74,8 @@ _STOP_WITH_LAST_CLIENT_ENV = "CLIO_STOP_WITH_LAST_CLIENT"
 #: reports a degraded/unavailable subsystem. ``/v1/health`` returns 200 (ready/degraded)
 #: or 503 (unavailable) — both prove the process is alive and serving.
 _HEALTHY_STATUS = frozenset({200, 503})
+#: Seconds between health probes of a server that is starting.
+_HEALTH_POLL_S = 0.1
 
 
 # --- structured reason catalog (mirrors gact.streaming stream_fallback) -------
@@ -326,6 +328,34 @@ def _read_pidfile(pidfile: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def server_home(port: int) -> str | None:
+    """The ``CLIO_AGENT_HOME`` of the server on ``port``: ``""`` for the default home,
+    ``None`` when its process cannot be found or read.
+    """
+    import psutil  # noqa: PLC0415
+
+    from clio_agent.gact.server_credentials import credential_record_path  # noqa: PLC0415
+
+    for record_path in (credential_record_path(port), _pidfile_path(port)):
+        try:
+            pid = json.loads(record_path.read_text(encoding="utf-8")).get("pid")
+            return psutil.Process(pid).environ().get("CLIO_AGENT_HOME", "")
+        except (OSError, ValueError, AttributeError, TypeError, psutil.Error):
+            continue
+    return None
+
+
+def forget_server(port: int) -> None:
+    """Remove the log and lock files of a server that has stopped and will not come back
+    on ``port`` (one started on a free port for a home of its own)."""
+    pidfile = _pidfile_path(port)
+    if pidfile.exists():
+        return  # still recorded: its files are in use
+    for leftover in (user_state_dir() / f"gact-server-{port}.log", Path(f"{pidfile}.lock")):
+        with contextlib.suppress(OSError):
+            leftover.unlink()
+
+
 def _remove_pidfile(pidfile: Path) -> None:
     with _pidfile_lock(pidfile):
         with contextlib.suppress(OSError):
@@ -358,6 +388,7 @@ def ensure_server(
     timeout_s: float = 90.0,
     stop_with_last_client: bool = False,
     env: Mapping[str, str] | None = None,
+    unset: Iterable[str] = (),
 ) -> str:
     """Connect to a running gact server on ``host``/``port``, or spawn one if none is up.
 
@@ -376,6 +407,8 @@ def ensure_server(
             attached client leaves (a script's server); otherwise it runs until stopped.
         env: Extra environment for a server this call spawns (a script's model
             provider); never applied to a server that is already running.
+        unset: Variables of this process a server this call spawns must not inherit (a
+            server with a home of its own ignores the paths this process was given).
 
     Returns:
         The server base URL (``http://<host>:<port>``). Inspect :func:`last_action` for the
@@ -436,8 +469,9 @@ def ensure_server(
     # The owner contract the desktop launcher also uses: a one-use bearer the server
     # enforces (and publishes in its owner-only credential record), plus the marker
     # that exposes the graceful shutdown route stop_server calls.
+    dropped = frozenset(unset)
     child_env = {
-        **os.environ,
+        **{name: value for name, value in os.environ.items() if name not in dropped},
         _AUTH_TOKEN_ENV: secrets.token_urlsafe(32),
         _SERVE_MANAGED_ENV: "1",
         **({_STOP_WITH_LAST_CLIENT_ENV: "1"} if stop_with_last_client else {}),
@@ -481,7 +515,7 @@ def ensure_server(
         # the full window on a corpse.
         if proc.poll() is not None:
             break
-        time.sleep(0.5)
+        time.sleep(_HEALTH_POLL_S)
 
     # Timed out (or crashed): tear down what we spawned; no silent fallback.
     payload = _serve_reason(

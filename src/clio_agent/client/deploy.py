@@ -1,0 +1,331 @@
+"""Where CLIO runs for a script: :class:`Local`, :class:`Remote` and :func:`connect`.
+
+``Local()``, the default, is a server on this machine: the one already running on CLIO's
+port, or one this script starts and owns. ``Remote(url)`` is a server that already runs
+elsewhere::
+
+    from clio.deploy import Local, Remote, connect
+
+    with connect(Local(isolated=True)) as client:      # a CLIO of its own, removed after
+        print(client.health().overall_status)
+
+    clio.use(Remote("https://clio.lab.example", token=Secret.env("CLIO_TOKEN")))
+
+A server this script starts stops when its last client leaves; one it attached to is
+never stopped. :mod:`clio_agent.client.connection` does the attaching and starting.
+"""
+
+from __future__ import annotations
+
+import atexit
+import os
+import socket
+import threading
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+
+from clio_agent.client.options import ClioOptions
+from clio_agent.client.secret import Secret
+
+if TYPE_CHECKING:
+    from clio_agent.client.client import ClioClient
+
+
+@dataclass(frozen=True)
+class Local:
+    """A CLIO server on this machine.
+
+    Attributes:
+        port: The port to attach to or start on. Default: CLIO's configured port, or a
+            free one for a server with a home of its own.
+        home: The folder the server keeps its settings, sessions and plugins in.
+            Default: the person's own CLIO home.
+        isolated: Give the server a fresh home in a temporary folder, removed at close.
+        own_vault: With ``home`` or ``isolated``: start with an empty vault of keys and
+            sign-ins instead of reading the person's.
+        in_process: Run the server inside this process: no second process and no port.
+        launch: Start a server when none is running. ``False`` only attaches.
+    """
+
+    port: int | None = None
+    home: str | None = None
+    isolated: bool = False
+    own_vault: bool = False
+    in_process: bool = False
+    launch: bool = True
+
+    def __post_init__(self) -> None:
+        if self.port is not None and not 1 <= self.port <= 65535:
+            raise ValueError(f"Local(port=...) must be between 1 and 65535; got {self.port}")
+        if self.home is not None:
+            if not self.home.strip():
+                raise ValueError("Local(home=...) must name a folder")
+            if self.isolated:
+                raise ValueError(
+                    "Local takes home= or isolated=True, not both: isolated=True makes its "
+                    "own temporary home"
+                )
+            # One spelling per folder: two targets for the same home are the same target.
+            home = os.path.abspath(os.path.expanduser(self.home))
+            object.__setattr__(self, "home", home)
+        if self.own_vault and not self.separate_home:
+            raise ValueError(
+                "Local(own_vault=True) needs a home of its own: add home=... or isolated=True"
+            )
+        if self.in_process and self.port is not None:
+            raise ValueError("Local(in_process=True) has no port: leave port= out")
+        if not self.launch:
+            if self.in_process or self.isolated:
+                option = "in_process" if self.in_process else "isolated"
+                raise ValueError(
+                    f"Local({option}=True) always starts a server: leave launch=False out"
+                )
+            if self.home is not None and self.port is None:
+                raise ValueError(
+                    "Local(home=..., launch=False) attaches to a running server: give its port="
+                )
+
+    @property
+    def separate_home(self) -> bool:
+        """Whether the server has a home other than the person's."""
+
+        return self.home is not None or self.isolated
+
+
+@dataclass(frozen=True)
+class Remote:
+    """A CLIO server that already runs somewhere else.
+
+    Attributes:
+        target: Its URL, such as ``"https://clio.lab.example"``.
+        token: Its bearer token. Default: ``CLIO_GACT_BEARER_TOKEN``.
+    """
+
+    target: str
+    token: Secret | str | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.target, str):
+            raise TypeError(f"Remote(...) takes a server's URL; got {type(self.target).__name__}")
+        parts = urlsplit(self.target)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError(
+                "Remote(...) takes a server's URL, such as 'https://clio.lab.example'; "
+                f"got {self.target!r}"
+            )
+        if parts.username or parts.password:
+            raise ValueError("Remote(...) takes the server's token as token=, not in its URL")
+        object.__setattr__(self, "target", self.target.rstrip("/"))
+
+
+#: What points a server at a home, a store or a daemon other than ``CLIO_AGENT_HOME``'s.
+#: A server given a home of its own must not inherit them.
+_HOME_OVERRIDES = (
+    "CLIO_USER_DIR",
+    "CLIO_AGENT_CONFIG_DIR",
+    "CLIO_AGENT_DATA_DIR",
+    "CLIO_AGENT_STATE_DIR",
+    "CLIO_AGENT_CACHE_DIR",
+    "CLIO_RUNTIME_STATE_DIR",
+    "CLIO_ARC_CTE_DIR",
+    "CLIO_ARC_STORE_CONFIG",
+    "CLIO_SERVER_CONF",
+    "CLIO_CORE_PORT",
+    "CLIO_CORE_USER",
+    "CLIO_DESKTOP_MANAGED",
+)
+#: The person's vault for a server with a home of its own, and a site's vault.
+_HOME_VAULT_ENV = "CLIO_HOME_VAULT_DIR"
+_SITE_VAULT_ENV = "CLIO_VAULT_DIR"
+
+
+def home_environment(home: str, *, own_vault: bool) -> tuple[dict[str, str], tuple[str, ...]]:
+    """What a server living in ``home`` gets in its environment, and what it must not.
+
+    Without ``own_vault`` it reads the person's keys and sign-ins, from the vault folder
+    this process resolves.
+    """
+
+    if own_vault:
+        return (
+            {"CLIO_AGENT_HOME": home},
+            (*_HOME_OVERRIDES, _HOME_VAULT_ENV, _SITE_VAULT_ENV),
+        )
+    from clio_agent.vault.paths_internal import default_home_vault_dir  # noqa: PLC0415
+
+    vault = os.environ.get(_HOME_VAULT_ENV, "").strip() or str(default_home_vault_dir())
+    return {"CLIO_AGENT_HOME": home, _HOME_VAULT_ENV: vault}, _HOME_OVERRIDES
+
+
+#: A temporary home is gone before CLIO's optional packages (Office, a browser) would have
+#: finished downloading into it. ``server_env`` can turn them back on.
+TEMPORARY_HOME_ENV = {
+    "CLIO_SKIP_BACKGROUND_PACKAGE_PREP": "1",
+    "CLIO_BROWSER_PREPARE_AT_START": "0",
+}
+
+
+def free_port() -> int:
+    """A port on this machine nothing listens on now."""
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def target_options(on: Local | Remote, base: ClioOptions) -> ClioOptions:
+    """``base`` pointed at the server ``on`` names."""
+
+    if isinstance(on, Remote):
+        return replace(base, url=on.target, token=on.token, launch=False)
+    if on.in_process:
+        return replace(base, url="http://127.0.0.1", token=None, launch=True)
+    port = on.port
+    if port is None and on.separate_home:
+        port = free_port()  # never the person's server on CLIO's own port
+    url = "" if port is None else f"http://127.0.0.1:{port}"
+    return replace(base, url=url, token=None, launch=on.launch)
+
+
+_lock = threading.RLock()
+_default: Local | Remote | None = None
+_shared: dict[Local | Remote, ClioClient] = {}
+_shared_pid = 0
+_exit_hooks: set[str] = set()
+
+
+def use(on: Local | Remote) -> None:
+    """Make ``on`` the server every agent in this process runs on by default."""
+
+    global _default  # noqa: PLW0603 - the process-wide default is what this sets
+    if not isinstance(on, (Local, Remote)):
+        raise TypeError(f"use(...) takes Local(...) or Remote(...); got {type(on).__name__}")
+    with _lock:
+        _default = on
+
+
+def default_target() -> Local | Remote:
+    """What :func:`use` set, else ``Local()``."""
+
+    with _lock:
+        return _default if _default is not None else Local()
+
+
+def connect(
+    on: Local | Remote | None = None,
+    *,
+    banner: bool = True,
+    server_env: Mapping[str, str] | None = None,
+) -> ClioClient:
+    """Attach to the server ``on`` names, or start it, and return an open client.
+
+    Close the client when done, or use it as a context manager.
+
+    Args:
+        on: Where CLIO runs. Default: :func:`default_target`.
+        banner: Print the connection line to stderr.
+        server_env: Environment for a server this call starts (a model provider's key,
+            for example). Ignored when the server already runs:
+            ``client.connection.started`` says which happened.
+
+    Raises:
+        ServerSetupError: No server, one that could not start, or one of another CLIO
+            version. The message names the problem and the fix.
+    """
+
+    from clio_agent.client.client import ClioClient  # noqa: PLC0415 - client imports this
+
+    client = ClioClient(
+        ClioOptions(banner=banner),
+        on=on if on is not None else default_target(),
+        server_env=server_env,
+    )
+    try:
+        return client.open()
+    except BaseException:
+        client.close()
+        raise
+
+
+def _identity(on: Local | Remote) -> Local | Remote:
+    """``on`` with CLIO's configured port filled in: ``Local()`` and ``Local(port=17800)``
+    are one server."""
+
+    if isinstance(on, Local) and on.port is None and not on.separate_home and not on.in_process:
+        from clio_agent.server_port import configured_port  # noqa: PLC0415 - light, lazy
+
+        return replace(on, port=configured_port())
+    return on
+
+
+def _close_shared(*, in_process: bool) -> None:
+    """Close this process's shared clients at exit (a forked child owns none of them)."""
+
+    with _lock:
+        if _shared_pid != os.getpid():
+            return
+        chosen = [on for on in _shared if (isinstance(on, Local) and on.in_process) == in_process]
+        clients = [_shared.pop(on) for on in chosen]
+    for client in clients:
+        client.close()
+
+
+def _close_at_exit(on: Local | Remote) -> None:
+    """Register the exit hook the client for ``on`` needs, once.
+
+    A server inside this process still needs worker threads to shut down, and Python
+    refuses new thread-pool work before ``atexit`` hooks run. ``threading``'s own exit
+    hooks run in reverse order, so one registered after the pools' runs before it.
+    """
+
+    in_process = isinstance(on, Local) and on.in_process
+    kind = "in_process" if in_process else "process"
+    if kind in _exit_hooks:
+        return
+    _exit_hooks.add(kind)
+    if in_process:
+        import concurrent.futures.thread  # noqa: F401, PLC0415 - its hook must come first
+
+        register = getattr(threading, "_register_atexit", atexit.register)
+    else:
+        register = atexit.register
+    register(_close_shared, in_process=in_process)
+
+
+def shared_client(
+    on: Local | Remote | None = None,
+    *,
+    banner: bool = True,
+    server_env: Mapping[str, str] | None = None,
+) -> ClioClient:
+    """This process's one open client for ``on``, closed when the process exits.
+
+    ``banner`` and ``server_env`` matter only on the call that opens it; do not close the
+    client yourself (one that was closed is replaced on the next call).
+    """
+
+    global _shared_pid  # noqa: PLW0603 - which process the shared clients belong to
+    target = _identity(on if on is not None else default_target())
+    with _lock:
+        if _shared_pid != os.getpid():  # a forked child: these connections are the parent's
+            _shared.clear()
+            _exit_hooks.clear()
+            _shared_pid = os.getpid()
+        client = _shared.get(target)
+        if client is None or client.closed:
+            client = connect(target, banner=banner, server_env=server_env)
+            _shared[target] = client
+            _close_at_exit(target)
+        return client
+
+
+__all__ = [
+    "Local",
+    "Remote",
+    "connect",
+    "default_target",
+    "shared_client",
+    "use",
+]

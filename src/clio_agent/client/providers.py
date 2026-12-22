@@ -12,6 +12,7 @@ Example:
 from __future__ import annotations
 
 from clio_agent.client.provider import Provider
+from clio_agent.client.secret import Secret
 
 
 class LMStudio(Provider):
@@ -56,7 +57,7 @@ class OpenAI(Provider):
         self,
         model: str,
         *,
-        api_key: str | None = None,
+        api_key: str | Secret | None = None,
         api_base: str | None = None,
     ) -> None:
         super().__init__("openai", model, api_key=api_key, api_base=api_base)
@@ -72,7 +73,7 @@ class Anthropic(Provider):
         self,
         model: str,
         *,
-        api_key: str | None = None,
+        api_key: str | Secret | None = None,
         api_base: str | None = None,
     ) -> None:
         super().__init__("anthropic", model, api_key=api_key, api_base=api_base)
@@ -88,7 +89,7 @@ class AzureOpenAI(Provider):
         self,
         model: str,
         *,
-        api_key: str | None = None,
+        api_key: str | Secret | None = None,
         api_base: str | None = None,
     ) -> None:
         super().__init__("azure_openai", model, api_key=api_key, api_base=api_base)
@@ -104,7 +105,7 @@ class Gemini(Provider):
         self,
         model: str,
         *,
-        api_key: str | None = None,
+        api_key: str | Secret | None = None,
         api_base: str | None = None,
     ) -> None:
         super().__init__("gemini", model, api_key=api_key, api_base=api_base)
@@ -141,7 +142,7 @@ class NvidiaNIM(Provider):
         self,
         model: str,
         *,
-        api_key: str | None = None,
+        api_key: str | Secret | None = None,
         api_base: str | None = None,
     ) -> None:
         super().__init__("nvidia_nim", model, api_key=api_key, api_base=api_base)
@@ -158,7 +159,7 @@ class OpenRouter(Provider):
         self,
         model: str,
         *,
-        api_key: str | None = None,
+        api_key: str | Secret | None = None,
         api_base: str | None = None,
     ) -> None:
         super().__init__("openrouter", model, api_key=api_key, api_base=api_base)
@@ -176,7 +177,7 @@ class Inception(Provider):
         self,
         model: str,
         *,
-        api_key: str | None = None,
+        api_key: str | Secret | None = None,
         api_base: str | None = None,
     ) -> None:
         super().__init__("inception", model, api_key=api_key, api_base=api_base)
@@ -195,7 +196,7 @@ class AmSCGateway(Provider):
         self,
         model: str,
         *,
-        api_key: str | None = None,
+        api_key: str | Secret | None = None,
         api_base: str | None = None,
     ) -> None:
         super().__init__("amsc_mag", model, api_key=api_key, api_base=api_base)
