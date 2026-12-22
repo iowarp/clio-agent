@@ -266,6 +266,9 @@ all = [
 # The Windows source installer prepares Office alongside the main environment.
 # Resolve the independent managed-tool worker from the same lock, without the agent.
 install-bootstrap = [
+    # FilePolicy -> read_rules -> secret_roots imports vault/argonne_auth models.
+    "clio-schemas==0.9.14",
+    "cryptography>=51.0.1",
     "filelock>=3.12.0",
     "httpx>=0.28.1",
     "packaging>=23.0",

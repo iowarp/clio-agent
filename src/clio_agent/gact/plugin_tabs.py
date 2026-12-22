@@ -86,15 +86,19 @@ class PluginTabError(RuntimeError):
 
 
 def _prepare_server(executor: Any, namespace: str) -> None:
-    """Start the tab's server the way a turn does before the tab reads it.
+    """Start the tab's server the way a tool call does before the tab reads it.
 
     A page runs no turn, and its context starts a warm-up only when it is created, so a
     read could otherwise reach a server nothing prepared. On Windows that launches the
-    ``uvx`` build inside the fence, where it cannot run. Joining the server's one
-    preparation also makes a read during a slow first start wait for it, not fail.
+    ``uv`` / ``uvx`` build inside the fence, where it cannot run. Waiting for real
+    preparation (not merely adopting cached tool definitions from ``tools.json``) also
+    makes a read during a slow first start wait for provisioning and connection, not fail.
     """
 
-    from clio_agent.gact.mcp_background_prepare import prepare_for_turn  # noqa: PLC0415
+    from clio_agent.gact.mcp_background_prepare import (  # noqa: PLC0415
+        ensure_namespace_ready_for_call,
+        failure_reason,
+    )
 
     prepared = getattr(executor, "is_namespace_prepared", None)
     if callable(prepared) and prepared(namespace):
@@ -102,11 +106,14 @@ def _prepare_server(executor: Any, namespace: str) -> None:
     spec = (getattr(executor, "_clio_namespace_specs", None) or {}).get(namespace)
     if spec is None:
         return
-    failures = prepare_for_turn(executor, {namespace: spec})
-    if namespace in failures:
+    try:
+        ensure_namespace_ready_for_call(executor, namespace, spec)
+    except Exception as exc:  # noqa: BLE001 - surface typed tab failure
         raise PluginTabError(
-            503, SERVER_UNAVAILABLE, f"server {namespace!r} did not start: {failures[namespace]}"
-        )
+            503,
+            SERVER_UNAVAILABLE,
+            f"server {namespace!r} did not start: {failure_reason(namespace, exc)}",
+        ) from exc
 
 
 @dataclass
