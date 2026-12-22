@@ -130,12 +130,17 @@ def _args_fingerprint(args: tuple[str, ...]) -> str:
     for arg in args:
         try:
             path = Path(arg)
-            if not path.is_file():
-                continue
-            st = path.stat()
+            if path.is_file():
+                st = path.stat()
+                parts.append(f"{arg}:{st.st_size}:{int(st.st_mtime)}")
+            elif path.is_dir():
+                for manifest in ("uv.lock", "pyproject.toml"):
+                    manifest_path = path / manifest
+                    if manifest_path.is_file():
+                        st = manifest_path.stat()
+                        parts.append(f"{manifest_path}:{st.st_size}:{int(st.st_mtime)}")
         except OSError:
             continue
-        parts.append(f"{arg}:{st.st_size}:{int(st.st_mtime)}")
     return "|".join(parts)
 
 
