@@ -74,6 +74,15 @@ def adopt_cached_listing(tool_executor: Any, namespace: str, spec: Any) -> bool:
             for tool in listed
         },
     )
+    sources = getattr(tool_executor, "_adopted_listing_sources", None)
+    if not isinstance(sources, dict):
+        sources = {}
+        try:
+            tool_executor._adopted_listing_sources = sources
+        except AttributeError:
+            sources = None
+    if sources is not None:
+        sources[namespace] = source
     logger.info(
         "mcp_listing_adopted namespace=%s source=%s tools=%d", namespace, source, len(listed)
     )
