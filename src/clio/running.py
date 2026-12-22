@@ -422,10 +422,11 @@ def _say_what_stays(opened: AgentSession, chosen: Mapping[str, SettingValue]) ->
     """Warn of what the agent asks for and an earlier session cannot take on."""
 
     now = opened.settings
+    wanted = _readable(opened._setup, chosen)
     differs = [
         name
         for name in sorted(run_settings.fixed())
-        if name in chosen and name in now and now[name].value != chosen[name].value
+        if name in chosen and name in now and now[name].value != wanted[name].value
     ]
     asked = chosen["workspace"].value if "workspace" in chosen else None
     if isinstance(asked, str | os.PathLike):
