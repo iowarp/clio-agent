@@ -486,7 +486,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_GACT_CAPABILITIES_REFRESH_S` | unmigrated | `src/clio_agent/gact/capabilities_snapshot.py` |
 | `CLIO_GIT` | unmigrated | `src/clio_agent/runtime/git_executable.py` |
 | `CLIO_HOME_IMPORT_EXPORTER` | unmigrated | `src/clio_agent/arc/home_import.py` |
-| `CLIO_HOME_VAULT_DIR` | bootstrap | `src/clio_agent/paths.py`, `src/clio_agent/vault/paths_internal.py` |
+| `CLIO_HOME_VAULT_DIR` | bootstrap | `src/clio_agent/client/deploy.py`, `src/clio_agent/paths.py`, `src/clio_agent/vault/paths_internal.py` |
 | `CLIO_HOST_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
 | `CLIO_HUB_ENROLLMENT_TOKEN` | unmigrated | `src/clio_agent/policy/loader.py` |
 | `CLIO_HUB_INGEST_TOKEN` | unmigrated | `src/clio_agent/hub/routes.py` |
