@@ -173,6 +173,41 @@ def _effects(app: FastAPI, transcript: dict[str, Any]) -> tuple[set[str], list[d
     return ids, list(transforms.values())
 
 
+def _write_bytes_stream(archive: zipfile.ZipFile, name: str, chunks: Any) -> dict[str, Any]:
+    digest = hashlib.sha256()
+    size = 0
+    buf = bytearray()
+    with archive.open(name, "w", force_zip64=True) as target:
+        for piece in chunks:
+            raw = piece.encode("utf-8") if isinstance(piece, str) else piece
+            buf.extend(raw)
+            if len(buf) >= _CHUNK_BYTES:
+                data = bytes(buf)
+                buf.clear()
+                digest.update(data)
+                size += len(data)
+                target.write(data)
+        if buf:
+            data = bytes(buf)
+            buf.clear()
+            digest.update(data)
+            size += len(data)
+            target.write(data)
+    return {"archive_path": name, "bytes": size, "sha256": digest.hexdigest()}
+
+
+def _iter_json_chunks(value: Any, *, indent: int | None = None) -> Any:
+    encoder = json.JSONEncoder(ensure_ascii=False, indent=indent)
+    yield from encoder.iterencode(value)
+
+
+def _iter_jsonl_chunks(rows: list[dict[str, Any]]) -> Any:
+    encoder = json.JSONEncoder(ensure_ascii=False)
+    for row in rows:
+        yield from encoder.iterencode(row)
+        yield "\n"
+
+
 def _write_file(
     archive: zipfile.ZipFile,
     source: Path,
@@ -543,9 +578,8 @@ def build_archive_with_summary(
     shas: dict[str, set[str]] = {}
     retained_sources: dict[str, list[tuple[Path, Path]]] = {}
     try:
-        with zipfile.ZipFile(
-            path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True
-        ) as archive:
+        compression = zipfile.ZIP_STORED if mode == "transcript" else zipfile.ZIP_DEFLATED
+        with zipfile.ZipFile(path, "w", compression=compression, allowZip64=True) as archive:
             include_tool_outputs(archive, app, transcript, manifest, render_index=render_index)
             for aid in sorted(ids):
                 found = registry.get_by_artifact_id(aid)
@@ -726,27 +760,21 @@ def build_archive_with_summary(
                             render_index=render_index,
                         )
             export_transcript = redact_export_urls(transcript)
-            for name, data in {
-                "transcript.json": json.dumps(
-                    export_transcript, ensure_ascii=False, indent=2
-                ).encode(),
-                **{
-                    f"traces/{_segment(row['session']['id'])}.semantic.jsonl": (
-                        "".join(
-                            json.dumps(event, ensure_ascii=False) + "\n"
-                            for event in row["semantic_events"]
-                        )
-                    ).encode()
-                    for row in [export_transcript, *export_transcript["children"]]
-                },
-            }.items():
-                archive.writestr(name, data)
+            manifest["files"].append(
+                _write_bytes_stream(
+                    archive,
+                    "transcript.json",
+                    _iter_json_chunks(export_transcript, indent=2),
+                )
+            )
+            for row in [export_transcript, *export_transcript["children"]]:
+                trace_name = f"traces/{_segment(row['session']['id'])}.semantic.jsonl"
                 manifest["files"].append(
-                    {
-                        "archive_path": name,
-                        "bytes": len(data),
-                        "sha256": hashlib.sha256(data).hexdigest(),
-                    }
+                    _write_bytes_stream(
+                        archive,
+                        trace_name,
+                        _iter_jsonl_chunks(row["semantic_events"]),
+                    )
                 )
             for row in [transcript, *transcript["children"]]:
                 for skill in row["loaded_skills"]:
@@ -793,7 +821,7 @@ def build_archive_with_summary(
             )
             manifest["document_omissions"] = summary
             write_archive_review(archive, export_transcript, manifest, review_payload)
-            archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+            _write_bytes_stream(archive, "manifest.json", _iter_json_chunks(manifest, indent=2))
         for wid, hashes in shas.items():
             register_export_gc_roots(app, wid, hashes)
         return path, manifest["document_omissions"]

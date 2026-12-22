@@ -64,6 +64,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/examples/paper-twin.md`: **Build a paper twin**. Turn a scientific paper into an interactive reproducibility companion with declared checks, live simulations and a shareable Science log.
 - `docs/examples/deep-research.md`: **Research a question in depth: lossy compression for HDF5**. Run one deep research question from start to finish, watch the researchers and their checks, and read the report knowing what each part was checked against.
 - `docs/examples/branched-study.md`: **A branched study**. Ask a question that needs experiments, then follow the study in the Science log as parallel branches test competing answers.
+- `docs/examples/gray-scott-study.md`: **A Gray-Scott reaction-diffusion study**. Ask which feed and kill rates produce self-replicating spots in the Gray-Scott model, then inspect how pre-declared evidence checks test solver invariants, published benchmarks, resolution, and an independent spectral solver.
 
 ## Extend & build
 

@@ -1,0 +1,13 @@
+{
+  "session_id": "sess_9b2630b9a1f3",
+  "workspace_id": "ws_2c5d51380d6c",
+  "export_action": "Export -> Download HTML",
+  "filename": "Titanium-Sample-Porosity-CT-Analysis.transcript.html",
+  "local_path": "D:\\clio-verification-handoff\\exports\\Titanium-Sample-Porosity-CT-Analysis.transcript.html",
+  "bytes": 714250928,
+  "mib": 681.16,
+  "sha256": "59b1c76b3497a31d9fb05647dfbd67df5779c395150f05cf16f2c68e6a549f91",
+  "child_sessions_bundled": 115,
+  "science_log_entries": 340,
+  "note": "Lossless single-file HTML export (115 child sessions, 75,037 semantic trace events, 7,344 tool records, 340 science-log entries) exceeds GitHub's 100 MB git blob push limit; stored on D:\\ at local_path and hashed here for release attachment."
+}

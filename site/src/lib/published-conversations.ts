@@ -28,6 +28,9 @@ const hdf5Exports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports
 // Reproducibility companion sessions exported with attached document content omitted.
 const paperExports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports/88e171f4bfbe54e91ba3091d2396231e7c777f5b/';
 
+// The Gray-Scott reaction-diffusion study with pre-declared evidence checks and conclusion gate.
+const scienceChecksExports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports/f3c6d402c661c6217e52431796e654d98c777bbc/';
+
 /** Every published conversation, served at /conversations/<collection>/<slug>/. */
 export const conversationCollections: readonly ConversationCollection[] = [
   {
@@ -62,6 +65,15 @@ export const conversationCollections: readonly ConversationCollection[] = [
     conversations: [
       { slug: 'wordle', file: 'Wordle-study-session.html', bytes: 48278832,
         sha256: '8d3a29db0ec2aa39fad261f78a017e520715c94317815ffb36ca4483c00d6b61' },
+    ],
+  },
+  {
+    // Reaction-diffusion study with pre-declared evidence checks, asked as a plain request.
+    id: 'science-checks',
+    release: `${scienceChecksExports}studies/`,
+    conversations: [
+      { slug: 'gray-scott', file: 'Gray-Scott-study-session.html', bytes: 15658363,
+        sha256: '4a93c52b97c3b7b1d1d2c84cf0a19475ce037f2567851aba0009d50b149f2784' },
     ],
   },
   {
