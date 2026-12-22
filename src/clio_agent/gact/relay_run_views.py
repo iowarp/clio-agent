@@ -301,19 +301,21 @@ def _describe_view_target(entry: RunViewEntry, *, pvserver: str | None) -> str:
 
 
 def _prepare_namespace(executor: Any, namespace: str) -> bool:
-    """Prepare and mount one lazy MCP namespace the way turns and plugin tabs do."""
+    """Prepare and mount one lazy MCP namespace the way tool calls and plugin tabs do."""
 
-    from clio_agent.gact.mcp_background_prepare import prepare_for_turn  # noqa: PLC0415
+    from clio_agent.gact.mcp_background_prepare import (  # noqa: PLC0415
+        ensure_namespace_ready_for_call,
+    )
 
     specs = getattr(executor, "_clio_namespace_specs", None)
     if not isinstance(specs, Mapping) or namespace not in specs:
         return False
     try:
-        failures = prepare_for_turn(executor, {namespace: specs[namespace]})
+        ensure_namespace_ready_for_call(executor, namespace, specs[namespace])
     except Exception:  # noqa: BLE001
-        logger.debug("relay_run_views prepare_for_turn failed ns=%s", namespace)
+        logger.debug("relay_run_views ensure_namespace_ready_for_call failed ns=%s", namespace)
         return False
-    return namespace not in failures
+    return True
 
 
 def _prepare_matching_view_namespaces(executor: Any, reader: str) -> bool:
