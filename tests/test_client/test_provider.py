@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
 
 from clio_agent.client import ClioOptions, Provider
@@ -71,11 +72,15 @@ def test_a_started_server_gets_the_provider_in_its_environment(
     monkeypatch.setattr(serve, "ensure_server", fake_ensure)
     monkeypatch.setattr(serve, "last_action", lambda: {"reason": "spawned"})
     provider = Provider("anthropic", model="claude-sonnet-5-5", api_key="sk-test")
-    assert conn._start(ClioOptions(url="http://127.0.0.1:9", provider=provider)) is True
+    monkeypatch.setattr(conn, "_answers", lambda *_a: False)
+    http = httpx.Client(base_url="http://127.0.0.1:9")
+    options = ClioOptions(url="http://127.0.0.1:9", provider=provider)
+    assert conn._attach_or_start(options, http, None, {"EXTRA": "1"}).started
     assert seen["env"]["ANTHROPIC_API_KEY"] == "sk-test"
     assert seen["env"]["CLIO_LM_MODEL"] == "claude-sonnet-5-5"
+    assert seen["env"]["EXTRA"] == "1"
     seen.clear()
-    conn._start(ClioOptions(url="http://127.0.0.1:9"))
+    conn._attach_or_start(ClioOptions(url="http://127.0.0.1:9"), http, None, None)
     assert seen["env"] is None  # no provider: the server reads CLIO's own settings
 
 

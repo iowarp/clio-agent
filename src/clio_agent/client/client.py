@@ -22,13 +22,22 @@ from __future__ import annotations
 
 import builtins
 import logging
+from collections.abc import Mapping
 from typing import Any, Literal
 
 import httpx
 
-from clio_agent.client.connection import Connection, close_connection, open_connection
+from clio_agent.client.connection import (
+    Connection,
+    close_connection,
+    open_connection,
+    print_banner,
+    print_connection,
+)
+from clio_agent.client.deploy import Local, Remote, target_options
 from clio_agent.client.errors import ClioConnectionError, error_from_response
 from clio_agent.client.events import EventStream
+from clio_agent.client.inprocess import InProcessServer
 from clio_agent.client.options import ClioOptions
 from clio_agent.client.run_api import RunAPI
 from clio_agent.client.types import (
@@ -76,6 +85,11 @@ class ClioClient(RunAPI):
         transport: Optional ``httpx.BaseTransport`` that serves the API in-process
             (the test-suite drives an ASGI app with it). With one, nothing is
             attached, started or registered.
+        on: Where CLIO runs (:mod:`clio_agent.client.deploy`), in place of the options'
+            ``url``, ``token`` and ``launch``. :func:`~clio_agent.client.deploy.connect`
+            passes it.
+        server_env: Environment for a server this client starts; not used when one
+            already runs.
     """
 
     def __init__(
@@ -86,17 +100,28 @@ class ClioClient(RunAPI):
         stream_read_timeout: float = 60.0,
         retries: int = 0,
         transport: httpx.BaseTransport | None = None,
+        on: Local | Remote | None = None,
+        server_env: Mapping[str, str] | None = None,
     ) -> None:
+        if transport is not None and on is not None:
+            raise ValueError("ClioClient takes transport= or on=, not both")
+        self._on = on
+        self._server_env = dict(server_env or {})
         self.options = options or ClioOptions()
+        if on is not None:
+            self.options = target_options(on, self.options)
+        #: The server to run inside this process, with ``Local(in_process=True)``.
+        self._own_server = InProcessServer() if isinstance(on, Local) and on.in_process else None
         self._retries = max(0, retries)
         self._stream_read_timeout = stream_read_timeout
         self._in_process = transport is not None
-        token = None if self._in_process else self.options.resolved_token()
+        served_here = self._in_process or self._own_server is not None
+        token = None if served_here else self.options.resolved_token()
         self._http = httpx.Client(
             base_url=self.options.base_url,
             timeout=timeout,
             headers={"Authorization": f"Bearer {token}"} if token else None,
-            transport=transport,
+            transport=self._own_server or transport,
         )
         self.connection: Connection | None = None
         self._capabilities: Capabilities | None = None
@@ -123,13 +148,28 @@ class ClioClient(RunAPI):
 
         Raises:
             ServerSetupError: No server answers and none may be started, a server
-                could not start, or it has no model provider. The message names the
-                problem and the fix.
+                could not start, or it is of another CLIO version. The message names
+                the problem and the fix.
         """
 
         if self.connection is None and not self._in_process:
-            self.connection = open_connection(self.options, self._http)
+            self.connection = open_connection(
+                self.options,
+                self._http,
+                on=self._on if isinstance(self._on, Local) else None,
+                server_env=self._server_env,
+                server=self._own_server,
+            )
+            if self.options.banner:
+                # With a target, the caller prints what it runs after the first line.
+                print_banner(self) if self._on is None else print_connection(self)
         return self
+
+    @property
+    def closed(self) -> bool:
+        """Whether :meth:`close` was called: a closed client cannot be opened again."""
+
+        return self._http.is_closed
 
     def close(self) -> None:
         """Let go of the server (stopping one this client started when it was the last

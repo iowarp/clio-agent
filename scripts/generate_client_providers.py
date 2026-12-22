@@ -31,6 +31,7 @@ Example:
 from __future__ import annotations
 
 from clio_agent.client.provider import Provider
+from clio_agent.client.secret import Secret
 '''
 
 
@@ -64,7 +65,7 @@ def _class(entry: Any) -> str:
     if keyed or movable:
         params.append("*")
     if keyed:
-        params.append("api_key: str | None = None")
+        params.append("api_key: str | Secret | None = None")
     if movable:
         params.append("api_base: str | None = None")
     args = [f'"{entry.id}"', "model"]

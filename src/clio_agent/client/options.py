@@ -10,11 +10,12 @@ Example:
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from clio_agent.client.provider import Provider
+from clio_agent.client.secret import Secret, reveal
 
 if TYPE_CHECKING:
     from clio import Agent
@@ -42,7 +43,7 @@ class ClioOptions:
 
     Attributes:
         url: Where to look for a CLIO server. Default: the configured local port.
-        token: Bearer token for that server. Default: the server's credential record
+        token: Bearer token for that server, as text or a ``Secret``. Default: the server's credential record
             for that port, then ``CLIO_GACT_BEARER_TOKEN``.
         launch: Start a local server when none answers (never for a remote ``url``).
         workspace: Folder the runs work in (on the server's machine for a remote
@@ -63,7 +64,7 @@ class ClioOptions:
     """
 
     url: str = ""
-    token: str | None = None
+    token: str | Secret | None = field(default=None, repr=False)
     launch: bool = True
     workspace: str = "."
     agent: str | type[Agent] | None = None
@@ -122,7 +123,7 @@ class ClioOptions:
         servers only), else ``CLIO_GACT_BEARER_TOKEN``."""
 
         if self.token:
-            return self.token
+            return reveal(self.token)
         if self.is_local:
             recorded = _recorded_token(self.port)
             if recorded:
