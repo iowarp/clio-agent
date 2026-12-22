@@ -199,6 +199,7 @@ def build_create_a2ui_surface_tool() -> Any:
     return native_tool(
         create_a2ui_surface,
         name="create_a2ui_surface",
+        bookkeeping=True,
         presentation=surface_presentation,
         domain="surfaces",
         desc=create_a2ui_surface.__doc__,

@@ -516,6 +516,8 @@ def _native(func: Callable[..., Any], *, read_only: bool, title: str, args: dict
         # Everything but a read acts on a web page as the person: it follows the approval
         # mode as an MCP tool does (plan mode refuses it, ask asks, bypass runs).
         outside=not read_only,
+        # A page is a view the agent and the person look at; driving it runs no job.
+        bookkeeping=True,
     )
 
 

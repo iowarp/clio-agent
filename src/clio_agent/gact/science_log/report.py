@@ -856,6 +856,7 @@ def build_write_study_report_tool() -> Any:
         write_study_report,
         presentation="fields:path,version,entries_at_write,error",
         name=WRITE_STUDY_REPORT_TOOL_NAME,
+        bookkeeping=True,
         title="Write study report",
         domain="science",
         desc=(

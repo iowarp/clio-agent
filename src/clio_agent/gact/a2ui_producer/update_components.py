@@ -151,6 +151,7 @@ def build_update_a2ui_components_tool() -> Any:
     return native_tool(
         update_a2ui_components,
         name="update_a2ui_components",
+        bookkeeping=True,
         presentation=surface_presentation,
         desc=update_a2ui_components.__doc__,
         title="Update widget",

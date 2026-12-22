@@ -524,6 +524,7 @@ def build_plan_enter_tool() -> Any:
     return native_tool(
         plan_enter,
         name="plan_enter",
+        bookkeeping=True,
         callers="direct",
         presentation="text",
         domain="planning",
@@ -610,6 +611,7 @@ def build_plan_update_tool() -> Any:
     return native_tool(
         plan_update,
         name="plan_update",
+        bookkeeping=True,
         callers="direct",
         presentation=present,
         domain="planning",

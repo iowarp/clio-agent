@@ -38,6 +38,7 @@ def build_publish_dashboard_report_tool() -> Any:
     return native_tool(
         publish_report,
         name="publish_dashboard_report",
+        bookkeeping=True,
         title="Save dashboard report",
         domain="surfaces",
         presentation="dashboard_report",

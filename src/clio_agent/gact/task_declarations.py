@@ -94,7 +94,13 @@ def _task_read(value: dict[str, Any]) -> CollectedTaskResult:
 
 
 def _tool(
-    function: Any, name: str, args: dict[str, Any], description: str, *, read: bool = False
+    function: Any,
+    name: str,
+    args: dict[str, Any],
+    description: str,
+    *,
+    read: bool = False,
+    bookkeeping: bool = False,
 ) -> Any:
     from clio_agent.gact.task_wait_presentation import wait_start_presentation
 
@@ -117,6 +123,7 @@ def _tool(
         domain="tasks",
         read_only=read,
         callers="direct",  # task, spawn and question controls are steps of the agent
+        bookkeeping=bookkeeping,
     )
 
 
@@ -264,6 +271,7 @@ def build_task_tools() -> list[Any]:
             },
             "Discover authorized tasks and finite Session/Subagent assignments. query matches words, not semantic similarity. Without message bounds it searches readable labels, descriptions and retained transcript text. Optional message_after (inclusive) and message_before (exclusive) require timezone-aware ISO 8601 timestamps and an increasing window. With either bound, only Session/Subagent assignments with retained messages created in that window match; labels/descriptions are excluded, and query may be omitted. Results use assignment creation order, not relevance or message date; inspect returned handles with observe_tasks for passages and dates. Follow cursor with the same query and bounds even after a short or empty page; total=null means the count is unknown. Reading consumes nothing.",
             read=True,
+            bookkeeping=True,
         ),
         _tool(
             observe_tasks,
@@ -293,6 +301,7 @@ def build_task_tools() -> list[Any]:
             },
             "Peek without consuming completion: view progress (default), transcript, recorded summary, or linked artifacts. Transcript preserves typed source rows, IDs and resumable JSON fragments for large rows. history=session requires stable session read rights; assignment stays on the selected run. Content views return immediately; patterns/subscriptions use progress. With notify=true, progress_every_s also wakes you with the task's own status line when it changes, at most once per that many seconds; a running task's line changes on almost every reading, so each window is a full turn. Leave it out for outcomes only; a task you started already wakes you when it ends, fails or asks. Follow cursor while has_more. timeout_s ends only a progress wait; tasks continue.",
             read=True,
+            bookkeeping=True,
         ),
         _tool(
             wait_tasks,
@@ -305,12 +314,14 @@ def build_task_tools() -> list[Any]:
             },
             "Collect independent task outcomes. Tasks that have not finished are listed in unfinished with their own recorded status, such as running or queued, and activity; they continue. With return_when='any', a member error is an available outcome; other handles stay in unfinished. task_state_uncertain requires inspection, not repeated waits for the same receipt. Default wait is unbounded; zero snapshots; positive expiry or Stop ends only this waiter. By default, authorized messages or answers return interrupted=mail_received with the unfinished tasks so you can coordinate before waiting again. Set interrupt_on_mail=false to wait only for task outcomes; task-result notices alone do not interrupt all.",
             read=True,
+            bookkeeping=True,
         ),
         _tool(
             cancel_tasks,
             "cancel_tasks",
             {"tasks": _TASKS},
             "Request cancellation separately from Stop. Subagent/session cancellation closes admission and includes active inherited and descendant work. Acknowledgement is not physical settlement.",
+            bookkeeping=True,
         ),
         _tool(
             get_task_result,
@@ -333,12 +344,14 @@ def build_task_tools() -> list[Any]:
             },
             "Collect retained terminal output and publish its completion notices, or report pending. Optional select lists JSON Pointers, e.g. ['/workflow_state'], returning a pointer-keyed result object without paging unrelated report text. Escape key / as ~1 and ~ as ~0. Unselected dictionary reads list result_keys. Missing paths are errors. A result too big to return whole comes back as result_file (path, size) with its beginning in result_excerpt; read the file for more. An old next_cursor still reads its pages. Delegated evidence reads only its committed snapshot. Later explicit reads remain possible.",
             read=True,
+            bookkeeping=True,
         ),
         _tool(
             send_agent_message,
             "send_agent_message",
             {"target": {"type": "string"}, "message": {"type": "string"}, "reply_to": _STRING},
             "Message an exact authorized task/session. Busy recipients receive it next iteration; eligible idle recipients wake. A terminal agent handle addresses its stable session and may start a linked continuation; messaging alone needs no restart_agent call. Use reply_to only for an actual peer message from that recipient. Omit it for a new message or a response to task results or human controls. Messaging conveys no control rights.",
+            bookkeeping=True,
         ),
     ]
     for name, operation in (
@@ -357,6 +370,7 @@ def build_task_tools() -> list[Any]:
                 name,
                 {"handle": {"type": "string"}},
                 "Control a conversation assignment. Pause holds model execution while background work continues; restart creates a linked handle only after necessary settlement. Restarting a started flow or workflow continues its run: finished calls keep their results and only unfinished ones run again. A target that is still running, including one the service resumed after its own restart, is cancelled first and loses the unfinished work in progress; observe or wait on a running task instead unless that work should be discarded.",
+                bookkeeping=True,
             )
         )
     return tools
@@ -515,6 +529,7 @@ def build_ask_user_tool(agent_def: Any = None) -> Any:
             },
         },
         "Post a durable Question and return its handle immediately. Continue independent work; wait_tasks(handle) explicitly waits for the answer. Stop leaves it open; cancel_tasks dismisses it. Ask what you need now in one call, several questions as `questions`. A question whose answers you can foresee is a choice: its options, the one you recommend set recommended=true (the card marks it), and allowFreeform true so the person can still write their own; freeform alone is for answers you cannot foresee. Never write Recommended or a similar marker into a label or description. For visual context, create a surface first and pass surface_id. Only answer_action submits its answer; other controls remain ordinary feedback.",
+        bookkeeping=True,
     )
 
 
@@ -618,6 +633,7 @@ def build_task_compatibility_tools(requested: list[str]) -> list[Any]:
             args,
             "Legacy delegate retained for one release cycle. Uses shared task authorization, current bounds and result references. Numeric observation cursor 1 starts Core history; returned string cursors resume it. Observation without a pattern returns immediately; timeout_s bounds pattern waiting only. Use the canonical task/session controls in new instructions.",
             read=read,
+            bookkeeping=True,
         )
         for function, name, args, read in declarations
         if name in requested

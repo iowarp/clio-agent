@@ -50,6 +50,7 @@ def build_delete_a2ui_surface_tool() -> Any:
     return native_tool(
         delete_a2ui_surface,
         name="delete_a2ui_surface",
+        bookkeeping=True,
         presentation="surface_deletion",
         title="Delete widget",
         domain="surfaces",
