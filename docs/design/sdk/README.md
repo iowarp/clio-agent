@@ -7,6 +7,7 @@ Design documents for replacing blueprints with Python-defined agents and plugins
 | [megachange-plan.md](megachange-plan.md) | Implementation plan, rules, phases and acceptance |
 | [plugins-and-composition.md](plugins-and-composition.md) | Plugin format, packs, agents as plugin sets, composed prompt, trust |
 | [agent-sdk.md](agent-sdk.md) | Python classes, ownership, resolution and validation |
+| [script-sdk-plan.md](script-sdk-plan.md) | Plan for the script SDK: defining and running an agent from a Python script, with every server capability mapped |
 | [orchestration-semantics.md](orchestration-semantics.md) | Flows, `ctx` primitives on the task layer, plans, research survey |
 | [model-fleet.md](model-fleet.md) | Accounts and models, usage, model choice at every spawn point |
 | [remote-agents-and-protocols.md](remote-agents-and-protocols.md) | A2A, ACP and Academy (context; a later campaign) |
