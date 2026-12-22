@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
@@ -897,6 +897,8 @@ optimizers = [
 
 [package.dev-dependencies]
 install-bootstrap = [
+    { name = "clio-schemas" },
+    { name = "cryptography" },
     { name = "filelock" },
     { name = "httpx" },
     { name = "jinja2" },
@@ -993,6 +995,8 @@ provides-extras = ["optimizers", "adios", "argonne", "desktop", "claude-code", "
 
 [package.metadata.requires-dev]
 install-bootstrap = [
+    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=6c65c1efb7bd786d907476f888acc2b81cf2ee84" },
+    { name = "cryptography", specifier = ">=51.0.1" },
     { name = "filelock", specifier = ">=3.12.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "jinja2", specifier = ">=3.1.6,<4" },
