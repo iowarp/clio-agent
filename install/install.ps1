@@ -2096,7 +2096,7 @@ $KitJob = $null
 $WebJob = $null
 $WebJobUnpacks = $false
 if (-not $ClioKitPackage) {
-    $ClioKitSpec = 'clio-kit==2.14.0'
+    $ClioKitSpec = 'clio-kit==2.15.0'
 } elseif ($ClioKitPackage.Contains('==')) {
     $ClioKitParts = $ClioKitPackage.Split('==', 2)
     $ClioKitSpec = "$($ClioKitParts[0])[science]==$($ClioKitParts[1])"

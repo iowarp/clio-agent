@@ -10,7 +10,7 @@ the same reality *before* the first spawn, from the doctor, with an actionable
 remediation.
 
 The canonical clio-kit tool launcher (``clio-kit mcp-server <name>``) is provisioned by
-``uv tool install clio-kit==2.14.0``; when that launcher is the one missing, the
+``uv tool install clio-kit==2.15.0``; when that launcher is the one missing, the
 remediation names that exact command plus the ``uv tool dir --bin`` PATH step.
 """
 
@@ -33,7 +33,7 @@ WhichChecker = Callable[[str], str | None]
 # install/install.sh + install/install.ps1 (which run this same ``uv tool install``) and
 # the marketplace plugins that launch ``clio-kit mcp-server <name>``.
 _CLIO_KIT_LAUNCHER = "clio-kit"
-CLIO_KIT_INSTALL_COMMAND = "uv tool install clio-kit==2.14.0"
+CLIO_KIT_INSTALL_COMMAND = "uv tool install clio-kit==2.15.0"
 _CLIO_KIT_REMEDIATION = (
     f"{CLIO_KIT_INSTALL_COMMAND}, then ensure the directory reported by "
     "`uv tool dir --bin` is on PATH for the clio-agent process."

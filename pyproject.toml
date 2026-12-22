@@ -68,7 +68,7 @@ dependencies = [
     "websockets>=13.0",
     # Develop can pin clio-kit from git through tool.uv.sources; a release pins
     # the published PyPI version instead (release-clio).
-    "clio-kit==2.14.0",  # Source-locked scientific MCP components and launcher.
+    "clio-kit==2.15.0",  # Source-locked scientific MCP components and launcher.
     # web_fetch turns HTML pages into Markdown (clio_agent.search.fetch).
     "trafilatura>=1.12",
     "fastmcp==4.2.4",  # stable native Tasks integration; adapter contracts are acceptance gates
@@ -401,7 +401,6 @@ disable_error_code = ["import-untyped"]
 exclude = ['src/clio_agent/plugins/builtin/[^/]+/ai\.iowarp\.clio/']
 
 [tool.uv.sources]
-clio-kit = { git = "https://github.com/iowarp/clio-kit.git", rev = "51cbbb646b64ad51e456197d39cc09ccd6733856" }
 clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "6c65c1efb7bd786d907476f888acc2b81cf2ee84" }
 
 

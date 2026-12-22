@@ -915,7 +915,7 @@ requires-dist = [
     { name = "adios2", marker = "sys_platform != 'win32' and extra == 'adios'", specifier = ">=2.10.0" },
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.201" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
-    { name = "clio-kit", git = "https://github.com/iowarp/clio-kit.git?rev=51cbbb646b64ad51e456197d39cc09ccd6733856" },
+    { name = "clio-kit", specifier = "==2.15.0" },
     { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=6c65c1efb7bd786d907476f888acc2b81cf2ee84" },
     { name = "cryptography", specifier = ">=51.0.1" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
@@ -1010,12 +1010,16 @@ install-bootstrap = [
 
 [[package]]
 name = "clio-kit"
-version = "2.14.0"
-source = { git = "https://github.com/iowarp/clio-kit.git?rev=51cbbb646b64ad51e456197d39cc09ccd6733856#51cbbb646b64ad51e456197d39cc09ccd6733856" }
+version = "2.15.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "pyyaml" },
     { name = "tomli-w" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e7/65/0c0345bcef81cc6fe882eae9090f135c06ea87505fea593cd00b7b851165/clio_kit-2.15.0.tar.gz", hash = "sha256:f84f6f30e2aae6168b5911f9eac06a9df2935b58f51a252aa97f9e99b2b61376", size = 292449, upload-time = "2026-12-22T15:12:14.222Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b6/9b/cc10f21efa21a7d353ed4335850e6e2b206ce89b1f4fc046dbf8a57f4ca4/clio_kit-2.15.0-py3-none-any.whl", hash = "sha256:9bff9b24ea489f6d29037bffac70eeae91cde9b3c283249a2ac0ea6dda15274a", size = 329257, upload-time = "2026-12-22T15:12:12.974Z" },
 ]
 
 [[package]]
