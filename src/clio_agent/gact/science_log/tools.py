@@ -221,6 +221,7 @@ def query_log(filter: dict[str, Any] | None = None) -> dict[str, Any]:  # noqa: 
     """
 
     from clio_agent.gact.science_log.measurements import rows  # noqa: PLC0415
+    from clio_agent.gact.science_log.report import report_log_read  # noqa: PLC0415
     from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
 
     app, session_id, _invocation = _context()
@@ -228,6 +229,7 @@ def query_log(filter: dict[str, Any] | None = None) -> dict[str, Any]:  # noqa: 
         study, selected = _select(app, session_id, filter)
     except EntryRejected as refused:
         return refused.to_dict()
+    report_log_read(app, session_id, study)
     return {
         "study": study,
         "branch": session_id,

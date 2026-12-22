@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from types import MethodType
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -230,6 +231,21 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
     stops = [s for s in science_log.get("stops") or () if isinstance(s, dict)]
     labels = human_entry_labels(entries)
     by_id = {str(e.get("id") or ""): e for e in entries}
+    prose_id_re = re.compile(
+        r"(?i)\b(?:(?:question|hypothesis|experiment|observation|evidence|"
+        r"conclusion|check|reframe|conflict)\s+)?(e_[0-9a-f]{6,})\b"
+    )
+
+    def _clean(raw: Any, *, as_status_reason: bool = False) -> str:
+        text_val = str(raw or "").strip()
+        if not text_val:
+            return ""
+        if as_status_reason and text_val in labels:
+            return f"Replaced by {labels[text_val]}"
+        return prose_id_re.sub(
+            lambda m: labels.get(m.group(1).lower(), m.group(0)),
+            text_val,
+        )
 
     questions = [e for e in entries if e.get("type") == "question"]
     active_questions = [
@@ -239,7 +255,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
         active_questions[-1] if active_questions else (questions[-1] if questions else None)
     )
     study_title = (
-        str((title_entry.get("fields") or {}).get("statement") or "Study")
+        _clean((title_entry.get("fields") or {}).get("statement") or "Study")
         if title_entry is not None
         else "Study"
     )
@@ -269,11 +285,9 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
                 if status and status not in {"active", "open", "recorded"}
                 else ""
             )
-            answer_text = str(fields.get("answer") or "").strip()
+            answer_text = _clean(fields.get("answer"))
             claims = [c for c in fields.get("claims") or () if isinstance(c, dict)]
-            unvalidated = [
-                str(u).strip() for u in fields.get("unvalidated") or () if str(u).strip()
-            ]
+            unvalidated = [_clean(u) for u in fields.get("unvalidated") or () if _clean(u)]
             derived_raw = conclusion.get("derived")
             derived: dict[str, Any] = derived_raw if isinstance(derived_raw, dict) else {}
             in_scope_checks = [
@@ -289,7 +303,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
             if claims:
                 card.append("<ul>")
                 for claim in claims:
-                    text = str(claim.get("text") or "").strip()
+                    text = _clean(claim.get("text"))
                     cites = [
                         labels.get(str(cid), "")
                         for cid in claim.get("cites") or ()
@@ -345,16 +359,18 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
                 if isinstance(check.get("derived"), dict)
                 else _checks.check_facts(study_idx, check)
             )
-            statement = str(fields.get("statement") or "")
+            statement = _clean(fields.get("statement"))
             kind_text = check_kind_label(check, current_targets=current_targets)
             runs_count = int(derived.get("runs") or 0)
-            result_text = check_result_label(
-                entries,
-                check,
-                derived=derived,
-                standing_targets=standing_targets,
+            result_text = _clean(
+                check_result_label(
+                    entries,
+                    check,
+                    derived=derived,
+                    standing_targets=standing_targets,
+                )
             )
-            basis_text = _format_criterion(fields)
+            basis_text = _clean(_format_criterion(fields))
             rows_html.append(
                 "<tr>"
                 f"<td>{escape(statement)}</td>"
@@ -374,14 +390,14 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
         blocks.append("<h4>Questions</h4><ul>")
         for q in questions:
             qlabel = labels.get(str(q.get("id") or ""), "Study question")
-            stmt = str((q.get("fields") or {}).get("statement") or "")
+            stmt = _clean((q.get("fields") or {}).get("statement"))
             status = str(q.get("status") or "")
             status_note = f" ({status})" if status and status not in {"open", "active"} else ""
             blocks.append(
                 f"<li><strong>{escape(qlabel)}</strong>{escape(status_note)}: {escape(stmt)}</li>"
             )
         for rf in reframes:
-            rationale = str((rf.get("fields") or {}).get("rationale") or "")
+            rationale = _clean((rf.get("fields") or {}).get("rationale"))
             blocks.append(f"<li><strong>Question changed</strong>: {escape(rationale)}</li>")
         blocks.append("</ul>")
 
@@ -389,9 +405,9 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
         blocks.append("<h4>Ideas</h4><ul>")
         for idea in ideas:
             ilabel = labels.get(str(idea.get("id") or ""), "Idea")
-            idea_claim = str((idea.get("fields") or {}).get("claim") or "")
+            idea_claim = _clean((idea.get("fields") or {}).get("claim"))
             status = str(idea.get("status") or "")
-            reason = str(idea.get("status_reason") or "").strip()
+            reason = _clean(idea.get("status_reason"), as_status_reason=True)
             status_meta = f" — {status}" + (f": {reason}" if reason else "") if status else ""
             blocks.append(
                 f'<li><strong>{escape(ilabel)}</strong>: {escape(idea_claim)}<span class="meta">{escape(status_meta)}</span></li>'
@@ -403,7 +419,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
         for run in runs:
             rlabel = labels.get(str(run.get("id") or ""), "Run")
             fields = run.get("fields") or {}
-            result = str(fields.get("result") or "").strip()
+            result = _clean(fields.get("result"))
             outcome = fields.get("outcome")
             verdict = (
                 str(outcome.get("value") or "") if isinstance(outcome, dict) else str(outcome or "")
@@ -428,7 +444,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
         for stop in stops:
             kind = str(stop.get("kind") or "stop")
             heading = "Decision" if kind == "decision" else "Stopped here"
-            reason = str(stop.get("message") or stop.get("reason") or "").strip()
+            reason = _clean(stop.get("message") or stop.get("reason"))
             by = _format_actor(stop.get("answered_by"))
             by_note = f" (by {by})" if by else ""
             blocks.append(
