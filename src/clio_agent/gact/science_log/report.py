@@ -336,41 +336,30 @@ def _resolved_check_outcome(
     *,
     standing_targets: dict[str, dict[str, Any]],
 ) -> str:
-    """Resolve ``passed | failed | inconclusive | pending`` for a non-waived check."""
+    """Resolve ``passed | failed | mixed | inconclusive | pending`` for a non-waived check."""
 
     state = str(derived.get("state") or "unresolved")
+    if state in {"unresolved", "pending", ""}:
+        return "pending"
+
+    role = str((check.get("fields") or {}).get("role") or "evidence")
+    cid = str(check.get("id") or "")
+    if role == "objective":
+        if standing_conclusion(entries) is not None:
+            target_info = standing_targets.get(cid)
+            return (
+                "passed" if isinstance(target_info, dict) and target_info.get("cited") else "failed"
+            )
+        return "passed" if int(derived.get("passes") or 0) > 0 else "failed"
+
     if state in {"pass", "passed"}:
         return "passed"
     if state in {"fail", "failed"}:
         return "failed"
+    if state == "mixed":
+        return "mixed"
     if state == "inconclusive":
         return "inconclusive"
-    if state in {"unresolved", "pending", ""}:
-        return "pending"
-    # ``mixed``: both passes and failures happened across ideas. If the standing
-    # conclusion cites a passing run for this check, or if its latest standing run
-    # passed, the check stands as met/passed; otherwise failed.
-    cid = str(check.get("id") or "")
-    target_info = standing_targets.get(cid)
-    if isinstance(target_info, dict) and target_info.get("cited"):
-        return "passed"
-    runs = [
-        e
-        for e in entries
-        if e.get("type") == "observation"
-        and any(
-            lk.get("relation") == "check" and lk.get("to") == cid for lk in e.get("links") or ()
-        )
-        and _observation_outcome_value(e)
-    ]
-    if runs:
-        latest_outcome = _observation_outcome_value(runs[-1])
-        if latest_outcome == "pass":
-            return "passed"
-        if latest_outcome == "inconclusive":
-            return "inconclusive"
-        if latest_outcome == "fail":
-            return "failed"
     return "pending"
 
 
@@ -438,6 +427,10 @@ def check_result_label(
         return "No run"
     if resolved == "inconclusive":
         return "Inconclusive"
+    if resolved == "mixed":
+        passes = int(info.get("passes") or 0)
+        failures = int(info.get("failures") or 0)
+        return f"{passes} passed, {failures} failed"
     if resolved == "passed":
         return "Met" if role == "objective" else "Passed"
     summary = _latest_failed_summary(entries, cid)
