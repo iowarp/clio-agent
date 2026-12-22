@@ -14,6 +14,7 @@ import sys
 from collections.abc import Iterator
 from typing import Any
 
+import httpx
 import pytest
 from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
 
@@ -45,6 +46,15 @@ def _asked(clio: Clio, text: str) -> list[dict[str, Any]]:
     """The agent's requests whose latest message from the script holds ``text``."""
 
     return [r for r in clio.model.requests() if text in r["user"] and r["offered"]]
+
+
+def _answers_soon(clio: Clio) -> bool:
+    """Whether the server, which may still be ending an earlier case's work, answers now."""
+
+    try:
+        return bool(clio.get("/v1/health", timeout=0.5))
+    except httpx.HTTPError:
+        return False
 
 
 # Boots one real server (clio-core daemon included) before the first run.
@@ -125,6 +135,8 @@ def test_the_settings_example_runs_and_is_what_the_website_shows(clio: Clio, tmp
         ((), "Review mean.py", "fs_read_file"),
         (("--code-mode",), "In readings.csv", RUN_CODE),
     ):
+        # The script starts a server of its own when none answers within its short check.
+        wait_for(lambda: _answers_soon(clio), 120, "the server to answer promptly")
         done = subprocess.run(  # noqa: S603 - fixed argv
             [
                 sys.executable,
@@ -141,6 +153,7 @@ def test_the_settings_example_runs_and_is_what_the_website_shows(clio: Clio, tmp
         )
         assert done.returncode == 0, f"{done.stdout}\n{done.stderr}{clio.explain()}"
         assert "VERDICT: completed, mean.py unchanged" in done.stdout
+        assert "attached to the CLIO server" in done.stderr
         asked = [r["offered"] for r in _asked(clio, task)]
         assert asked and offered in asked[0], clio.explain()
         assert shell.tools.shell_bash.name not in asked[0]
