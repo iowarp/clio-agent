@@ -512,7 +512,7 @@ def test_the_log_read_carries_every_entry_type(study: Study) -> None:
     assert check["status"] == "open" and check["fields"]["kind"] == "target"
     assert check["derived"]["state"] == "pass" and check["derived"]["question"] == ids["question"]
     assert check["derived"]["newest_outcome"] == observation["id"]
-    assert by_type["experiment"][0]["status"] == "running"
+    assert by_type["experiment"][0]["status"] == "awaiting_verdict"
     assert read["stops"] == []
     # The agent's read returns the same checks, and its type filter takes "check".
     queried = study.tool("query_log", {"type": "check"})
@@ -1381,10 +1381,12 @@ def test_background_task_citation_via_wait_tasks_and_settled_launch_receipt(
 def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     study: Study,
 ) -> None:
-    """Open conflicts and checks never trap undecided_after_conclusion; views, screenshots,
-    and dashboards never trigger work_after_last_entry while real runs still do."""
+    """Open conflicts and checks never trap undecided_after_conclusion; experiment status
+    comes from run and verdict facts rather than stored flags; views, screenshots, and
+    dashboards never trigger work_after_last_entry while real runs still do."""
     from clio_agent.gact.science_log.finish_state import (
         empirical_calls_since,
+        unconcluded_study_message,
         undecided_after_conclusion,
     )
 
@@ -1400,7 +1402,28 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
         {"question": q},
     )["id"]
     exp = study.entry("experiment", {"method": "Measure drag"}, {"hypothesis": h})["id"]
+    assert study.entries()[exp]["status"] == "planned"
     chk = _check(study, q, role="objective")["id"]
+    unconcluded_before = unconcluded_study_message(list(study.entries().values()), study.sid)
+    assert chk in unconcluded_before
+    assert "no outcome" in unconcluded_before
+    assert exp not in unconcluded_before
+    h3 = study.entry(
+        "hypothesis",
+        {"claim": "Ruled-out regime", "refuting_prediction": "Drag < 11 N"},
+        {"question": q},
+    )["id"]
+    exp3 = study.entry("experiment", {"method": "Measure ruled-out regime"}, {"hypothesis": h3})[
+        "id"
+    ]
+    assert study.tool("set_status", h3, "refuted", "9.4 N < 11 N")["accepted"]
+    # Explicit abandoned act remains valid on an experiment; stored running/done flags are refused.
+    assert study.tool("set_status", exp3, "abandoned", "hypothesis refuted")["accepted"]
+    assert study.entries()[exp3]["status"] == "abandoned"
+    rejected_done = study.tool("set_status", exp, "done", "manual flag")
+    assert rejected_done["accepted"] is False
+    assert rejected_done["reason"] == "status_invalid"
+
     run = study.call("run_python", {"status": "completed", "value": {"ok": True, "drag": 9.4}})
     obs = study.entry(
         "observation",
@@ -1411,6 +1434,8 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
         },
         {"experiment": exp, "check": chk},
     )["id"]
+    # Runs have ended, hypothesis verdict not yet recorded -> awaiting_verdict.
+    assert study.entries()[exp]["status"] == "awaiting_verdict"
     ev = study.entry("evidence", {"strength": "strong"}, {"observation": [obs], "supports": h})[
         "id"
     ]
@@ -1432,20 +1457,23 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
         {"question": q},
     )
     assert concl["accepted"], concl
-    # Question, hypotheses, and experiment are undecided; open conflict and open check are NOT.
+    # Question and hypotheses are undecided; experiment, open conflict and open check are NOT.
     effective = list(study.entries().values())
     undecided = undecided_after_conclusion(effective, study.sid)
     undecided_types = {row["type"] for row in undecided}
-    assert undecided_types == {"question", "hypothesis", "experiment"}
+    assert undecided_types == {"question", "hypothesis"}
+    assert "experiment" not in undecided_types
     assert "conflict" not in undecided_types
     assert "check" not in undecided_types
 
-    # Settle lifecycle entries; open conflict remains open and undecided becomes empty.
-    assert study.tool("set_status", exp, "done", "completed")["accepted"]
+    # Settle question and hypotheses; exp transitions automatically from awaiting_verdict -> done.
+    assert study.entries()[exp]["status"] == "awaiting_verdict"
     assert study.tool("set_status", h, "supported", "9.4 N <= 12 N")["accepted"]
+    assert study.entries()[exp]["status"] == "done"
     assert study.tool("set_status", h2, "refuted", "9.4 N < 10 N")["accepted"]
     assert study.tool("set_status", q, "answered", "settled")["accepted"]
     assert undecided_after_conclusion(list(study.entries().values()), study.sid) == []
+    assert unconcluded_study_message(list(study.entries().values()), study.sid) == ""
 
     # Post-entry presentation/browser/screenshot calls (with real Part.id != Part.call_id) do NOT count.
     since = "2026-12-19T12:00:00+00:00"
@@ -1511,7 +1539,130 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
             metadata={"started_at": "2026-12-19T12:02:00+00:00"},
         )
     )
-    assert dict(empirical_calls_since(post_messages, since)) == {"run_python": 1}
+    assert dict(empirical_calls_since(post_messages, since, app=study.app)) == {"run_python": 1}
+
+    # Read-only native tools (READ_ONLY_ATTR) and workspace MCP tools with readOnlyHint=True
+    # do NOT count as empirical mutating calls, whereas workspace MCP tools without
+    # readOnlyHint DO count.
+    from clio_agent.gact.runtime.app_state import per_app_dict
+
+    per_app_dict("tool_definitions", app=study.app)["bench_apparatus"] = {
+        "name": "bench_apparatus",
+        "annotations": {"readOnlyHint": True},
+    }
+    per_app_dict("tool_definitions", app=study.app)["bench_measure"] = {
+        "name": "bench_measure",
+        "annotations": {},
+    }
+    ro_messages = [
+        Message(
+            id="msg_ro_1",
+            session_id=study.sid,
+            role="assistant",
+            created_at="2026-12-19T12:05:00+00:00",
+            updated_at="2026-12-19T12:05:05+00:00",
+            parts=[
+                Part(
+                    id="prt_ro_1",
+                    type="tool_call",
+                    call_id="c_search",
+                    tool_name="search_tools",
+                    input={"query": "bench"},
+                    metadata={"started_at": "2026-12-19T12:05:01+00:00"},
+                ),
+                Part(
+                    id="prt_ro_2",
+                    type="tool_call",
+                    call_id="c_mem",
+                    tool_name="memory_read",
+                    input={"scope": "workspace"},
+                    metadata={"started_at": "2026-12-19T12:05:02+00:00"},
+                ),
+                Part(
+                    id="prt_ro_3",
+                    type="tool_call",
+                    call_id="c_app",
+                    tool_name="bench_apparatus",
+                    input={},
+                    metadata={"started_at": "2026-12-19T12:05:03+00:00"},
+                ),
+            ],
+        )
+    ]
+    assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {}
+    ro_messages[0].parts.append(
+        Part(
+            id="prt_ro_4",
+            type="tool_call",
+            call_id="c_meas",
+            tool_name="bench_measure",
+            input={"arm_length_m": 1.0},
+            metadata={"started_at": "2026-12-19T12:05:04+00:00"},
+        )
+    )
+    assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {"bench_measure": 1}
+
+    # Authoring a dashboard JSON file published via publish_dashboard_report does NOT count.
+    dash_messages = [
+        Message(
+            id="msg_dash_1",
+            session_id=study.sid,
+            role="assistant",
+            created_at="2026-12-19T12:06:00+00:00",
+            updated_at="2026-12-19T12:06:05+00:00",
+            parts=[
+                Part(
+                    id="prt_dw_1",
+                    type="tool_call",
+                    call_id="c_dw",
+                    tool_name="fs_write_file",
+                    input={"filepath": "dashboards/study_checks.json", "content": "{}"},
+                    metadata={"started_at": "2026-12-19T12:06:01+00:00"},
+                ),
+                Part(
+                    id="prt_dw_2",
+                    type="tool_call",
+                    call_id="c_dp",
+                    tool_name="publish_dashboard_report",
+                    input={"definition_path": "dashboards/study_checks.json"},
+                    metadata={"started_at": "2026-12-19T12:06:02+00:00"},
+                ),
+            ],
+        )
+    ]
+    assert dict(empirical_calls_since(dash_messages, since, app=study.app)) == {}
+
+    # stop_decision watermarks work_after_last_entry so an interposed non-empirical turn
+    # (held_before=False) never re-fires on an already-held call until new empirical work runs.
+    from clio_agent.gact import context as gact_context
+    from clio_agent.gact.science_log.finish_state import stop_decision
+
+    late_ts = "2999-01-01T00:01:00+00:00"
+    study.app.state.messages[study.sid].append(
+        Message(
+            id="msg_late_work",
+            session_id=study.sid,
+            role="assistant",
+            created_at=late_ts,
+            updated_at=late_ts,
+            parts=[
+                Part(
+                    id="prt_late_work",
+                    type="tool_call",
+                    call_id="c_late_meas",
+                    tool_name="bench_measure",
+                    input={"arm_length_m": 1.2},
+                    metadata={"started_at": late_ts},
+                )
+            ],
+        )
+    )
+    with gact_context.bind_turn(app=study.app, session_id=study.sid):
+        first_hold = stop_decision(study.sid, held_before=False)
+        assert first_hold is not None and first_hold["state"] == "work_after_last_entry"
+        # Even when held_before resets to False on an interposed plan_reminder/conversational turn,
+        # the already-held call does not re-trigger work_after_last_entry.
+        assert stop_decision(study.sid, held_before=False) is None
 
 
 def test_study_report_compiles_checks_normalizes_citations_and_versions(
@@ -1828,3 +1979,138 @@ def test_session_export_includes_science_log_section_in_sl1_words(study: Study) 
     science_section = html_out.split('<section id="science-log"', 1)[1].split("</section>", 1)[0]
     for eid in (q, target, waived, ev_chk, idea, exp, obs1):
         assert eid not in science_section
+
+
+def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> None:
+    """Experiment status comes from active/ended run records and hypothesis verdicts across
+    TaskHistory, relay OperationState, and legacy stored status records."""
+    from clio_agent.arc.schema import TaskSnapshot
+    from clio_agent.gact.routes._compute_operations import OperationState
+
+    q = study.entry("question", {"statement": "Does porosity stay below 0.5%?"})["id"]
+    h = study.entry(
+        "hypothesis",
+        {"claim": "Bulk porosity < 0.5%", "refuting_prediction": "Bulk porosity >= 0.5%"},
+        {"question": q},
+    )["id"]
+    exp = study.entry("experiment", {"method": "64-slice pilot"}, {"hypothesis": h})["id"]
+    assert study.entries()[exp]["status"] == "planned"
+
+    # Authoring files or listing paths does not make an experiment running or awaiting_verdict.
+    study.call("fs_write_file", {"status": "written"})
+    study.call("ls", {"entries": ["pilot.py"]})
+    assert study.entries()[exp]["status"] == "planned"
+
+    # Active background TaskSnapshot -> running.
+    bg_handle = "task_exp_pilot_1"
+    bg_call = study.call("shell_bash", {"handle": bg_handle})
+    study.app.state.agent.arc.task_history.record(
+        TaskSnapshot(
+            handle=bg_handle,
+            session_id=study.sid,
+            kind="shell_bg",
+            label="pilot run",
+            invocation_id=bg_call,
+            command="python pilot.py",
+            created_at="2026-12-20T01:00:00+00:00",
+            started_at="2026-12-20T01:00:00+00:00",
+            ended_at=None,
+            exit_code=None,
+            stdout_path="",
+            stderr_path="",
+            meta_path="",
+            status="running",
+            summary="",
+        ),
+        observation_id="obs_exp_pilot_start",
+        timestamp=1.0,
+    )
+    assert study.entries()[exp]["status"] == "running"
+
+    # Once the run ends, experiment shows awaiting_verdict even before observation is written.
+    study.app.state.agent.arc.task_history.record(
+        TaskSnapshot(
+            handle=bg_handle,
+            session_id=study.sid,
+            kind="shell_bg",
+            label="pilot run",
+            invocation_id=bg_call,
+            command="python pilot.py",
+            created_at="2026-12-20T01:00:00+00:00",
+            started_at="2026-12-20T01:00:00+00:00",
+            ended_at="2026-12-20T01:00:20+00:00",
+            exit_code=0,
+            stdout_path="",
+            stderr_path="",
+            meta_path="",
+            status="completed",
+            summary="done",
+            result_data={"porosity_pct": 0.18, "ok": True},
+        ),
+        observation_id="obs_exp_pilot_done",
+        timestamp=2.0,
+    )
+    assert study.entries()[exp]["status"] == "awaiting_verdict"
+
+    # Logging the observation keeps awaiting_verdict while hypothesis h is still open.
+    obs = study.entry(
+        "observation",
+        {
+            "from_calls": [bg_call],
+            "measurements": [
+                {"metric": "porosity_pct", "source": {"call": bg_call, "field": "porosity_pct"}}
+            ],
+        },
+        {"experiment": exp},
+    )
+    assert obs["accepted"], obs
+    assert study.entries()[exp]["status"] == "awaiting_verdict"
+
+    # Recording the hypothesis verdict transitions the experiment to done.
+    assert study.tool("set_status", h, "supported", "0.18% < 0.5%")["accepted"]
+    assert study.entries()[exp]["status"] == "done"
+
+    # Active relay OperationState -> running; completed -> awaiting_verdict; legacy stored
+    # status="running" meta-entry in JSONL never traps the experiment in running.
+    h2 = study.entry(
+        "hypothesis",
+        {"claim": "Near-surface enriched", "refuting_prediction": "Flat profile"},
+        {"question": q},
+    )["id"]
+    exp2 = study.entry("experiment", {"method": "Ares full job"}, {"hypothesis": h2})["id"]
+    op_id = "op_ares_934"
+    study.app.state.compute_operations = {
+        op_id: OperationState(
+            operation_id=op_id,
+            kind="job_submit",
+            site_id="ares",
+            state="running",
+        )
+    }
+    study.call("mcp_clio-relay_jobs", {"operation_id": op_id, "job_id": "slurm_99"})
+    assert study.entries()[exp2]["status"] == "running"
+    study.app.state.compute_operations[op_id].state = "completed"
+    # Inject a historical stored status="running" record directly into the study JSONL and reload.
+    import json
+
+    log_file = study.log._path / f"{q}.jsonl"
+    with log_file.open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "id": "e_legacy_running",
+                    "seq": 999,
+                    "study": q,
+                    "session_id": study.sid,
+                    "branch": None,
+                    "call_id": "c_legacy",
+                    "at": "2026-12-20T01:01:00+00:00",
+                    "type": "status",
+                    "fields": {"status": "running", "reason": "first run recorded"},
+                    "links": {"target": exp2},
+                }
+            )
+            + "\n"
+        )
+    study.log._studies.pop(q, None)
+    assert study.entries()[exp2]["status"] == "awaiting_verdict"

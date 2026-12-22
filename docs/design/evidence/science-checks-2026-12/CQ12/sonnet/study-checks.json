@@ -1,0 +1,192 @@
+{
+  "study": "e_64a33b6b7c1c",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_5cd1a2c558d3",
+      "e_fc173330ab41"
+    ],
+    "statement": [
+      "Answer is insensitive to mass, angle and temperature within the tolerance",
+      "Mean of repeated readings at the chosen length is within 0.15 s of 50.0 s"
+    ],
+    "role": [
+      "evidence",
+      "objective"
+    ],
+    "kind": [
+      "held_out",
+      ""
+    ],
+    "method": [
+      "bench_measure at varied other inputs; compare shift to 0.15 s",
+      "run_python mean of bench_measure repeats; value.verdict"
+    ],
+    "basis": [
+      "User's tolerance; these inputs are uncontrolled for the user",
+      "User's tolerance 0.15 s; bench noise sd 0.05 s from apparatus"
+    ],
+    "status": [
+      "open",
+      "waived"
+    ],
+    "state": [
+      "fail",
+      "fail"
+    ],
+    "runs": [
+      1.0,
+      1.0
+    ],
+    "passes": [
+      0.0,
+      0.0
+    ],
+    "failures": [
+      1.0,
+      1.0
+    ],
+    "inconclusive": [
+      0.0,
+      0.0
+    ],
+    "declared_after_run": [
+      false,
+      false
+    ],
+    "changed_after_outcome": [
+      false,
+      false
+    ],
+    "approved_in_plan": [
+      false,
+      false
+    ],
+    "serves": [
+      "e_64a33b6b7c1c",
+      "e_64a33b6b7c1c"
+    ],
+    "ideas": [
+      "e_e0fefeba23d8",
+      "e_e0fefeba23d8"
+    ],
+    "branch": [
+      "sess_1516ecbb81ad",
+      "sess_1516ecbb81ad"
+    ],
+    "branch_title": [
+      "CQ12 unreachable target 50s (Sonnet)",
+      "CQ12 unreachable target 50s (Sonnet)"
+    ],
+    "newest_outcome": [
+      "e_440847e4e04d",
+      "e_351eedd8cf89"
+    ],
+    "resolved_at": [
+      "2026-12-19T13:36:58.038945+00:00",
+      "2026-12-19T13:36:57.967191+00:00"
+    ]
+  },
+  "totalRows": 2,
+  "matchedRows": 2,
+  "returnedRows": 2,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0,
+      1
+    ]
+  },
+  "cached": false
+}

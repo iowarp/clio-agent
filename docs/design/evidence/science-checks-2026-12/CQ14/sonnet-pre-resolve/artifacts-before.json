@@ -1,0 +1,213 @@
+{
+  "artifacts": [
+    {
+      "workspace_id": "ws_b2ec2c1d42ae",
+      "name": "Study-checks-bench-period-vs-arm-length-and-temperature-5855d90f.dashboard.json",
+      "kind": "report",
+      "latest_version": 1,
+      "head_artifact_id": "artifact_2b20bd86f27a47a485f8d3489ef3786e",
+      "aliases": {
+        "latest": 1
+      },
+      "versions": [
+        {
+          "artifact_id": "artifact_2b20bd86f27a47a485f8d3489ef3786e",
+          "workspace_id": "ws_b2ec2c1d42ae",
+          "name": "Study-checks-bench-period-vs-arm-length-and-temperature-5855d90f.dashboard.json",
+          "version": 1,
+          "kind": "report",
+          "custody": "cas",
+          "mechanism": "harness",
+          "evidence_class": "hashed-at-use",
+          "sha256": "443bb49fc89a8c6a447cd16bc0499ab19f1714af1c642c89163e269a2b4d55c3",
+          "size_bytes": 2990,
+          "media_type": "application/json",
+          "authority": "",
+          "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\reports\\5855d90f-25d4-4ec7-85f9-7c04df31e515.dashboard.json",
+          "created_at": "2026-12-19T17:38:06.134434+00:00",
+          "annotation": "",
+          "producer": {
+            "designation": "dashboard-report",
+            "session_id": "sess_5ddd6e3f39cb",
+            "report_id": "5855d90f-25d4-4ec7-85f9-7c04df31e515",
+            "title": "Study checks: bench period vs arm length and temperature",
+            "definition_path": "D:\\scratch-verif-checks\\workspaces\\cq14-sonnet-live\\reports\\study_checks.dashboard.document.json"
+          },
+          "prior_version": null,
+          "prior_sha256": null,
+          "kind_warning": "",
+          "custody_gap": null,
+          "uri": "artifact://ws_b2ec2c1d42ae/Study-checks-bench-period-vs-arm-length-and-temperature-5855d90f.dashboard.json@v1",
+          "fetch_url": "/v1/artifacts/artifact_2b20bd86f27a47a485f8d3489ef3786e/bytes"
+        }
+      ]
+    },
+    {
+      "workspace_id": "ws_b2ec2c1d42ae",
+      "name": "study_checks.dashboard.document.json",
+      "kind": "config",
+      "latest_version": 1,
+      "head_artifact_id": "artifact_246ca08363754b90ba738069ec630770",
+      "aliases": {
+        "latest": 1
+      },
+      "versions": [
+        {
+          "artifact_id": "artifact_246ca08363754b90ba738069ec630770",
+          "workspace_id": "ws_b2ec2c1d42ae",
+          "name": "study_checks.dashboard.document.json",
+          "version": 1,
+          "kind": "config",
+          "custody": "cas",
+          "mechanism": "tool-schema",
+          "evidence_class": "hashed-at-use",
+          "sha256": "56a8c0d5c68567771690f1e88dc225f2153727ae70db3f999a6ddb5c5bf2c794",
+          "size_bytes": 606,
+          "media_type": "application/json",
+          "authority": "",
+          "path": "D:\\scratch-verif-checks\\workspaces\\cq14-sonnet-live\\reports\\study_checks.dashboard.document.json",
+          "created_at": "2026-12-19T17:38:03.757845+00:00",
+          "annotation": "",
+          "producer": {
+            "call_id": "call_1319e20e1ce4",
+            "tool": "fs_write_file",
+            "session_id": "sess_5ddd6e3f39cb",
+            "turn_id": "msg_user_e9f6dd4e37c1",
+            "designation": "tool-result",
+            "result_key": "written_path"
+          },
+          "prior_version": null,
+          "prior_sha256": null,
+          "kind_warning": "",
+          "custody_gap": null,
+          "uri": "artifact://ws_b2ec2c1d42ae/study_checks.dashboard.document.json@v1",
+          "fetch_url": "/v1/artifacts/artifact_246ca08363754b90ba738069ec630770/bytes"
+        }
+      ]
+    },
+    {
+      "workspace_id": "ws_b2ec2c1d42ae",
+      "name": "study_checks.json",
+      "kind": "config",
+      "latest_version": 1,
+      "head_artifact_id": "artifact_2caad7d2e021434db097619cb12cadbc",
+      "aliases": {
+        "latest": 1
+      },
+      "versions": [
+        {
+          "artifact_id": "artifact_2caad7d2e021434db097619cb12cadbc",
+          "workspace_id": "ws_b2ec2c1d42ae",
+          "name": "study_checks.json",
+          "version": 1,
+          "kind": "config",
+          "custody": "cas",
+          "mechanism": "harness",
+          "evidence_class": "hashed-at-use",
+          "sha256": "f4ac4c2c65fef174aed54ca46e0cc257ecb067623b636638d90c616a6592bf26",
+          "size_bytes": 121,
+          "media_type": "application/json",
+          "authority": "",
+          "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\a2ui\\study_checks.json",
+          "created_at": "2026-12-19T17:35:46.419037+00:00",
+          "annotation": "",
+          "producer": {
+            "designation": "a2ui-surface-definition",
+            "session_id": "sess_5ddd6e3f39cb",
+            "surface_id": "study_checks"
+          },
+          "prior_version": null,
+          "prior_sha256": null,
+          "kind_warning": "",
+          "custody_gap": null,
+          "uri": "artifact://ws_b2ec2c1d42ae/study_checks.json@v1",
+          "fetch_url": "/v1/artifacts/artifact_2caad7d2e021434db097619cb12cadbc/bytes"
+        }
+      ]
+    },
+    {
+      "workspace_id": "ws_b2ec2c1d42ae",
+      "name": "fitfig.json",
+      "kind": "config",
+      "latest_version": 1,
+      "head_artifact_id": "artifact_d75b29f153d24deabbf6a0caf676d21d",
+      "aliases": {
+        "latest": 1
+      },
+      "versions": [
+        {
+          "artifact_id": "artifact_d75b29f153d24deabbf6a0caf676d21d",
+          "workspace_id": "ws_b2ec2c1d42ae",
+          "name": "fitfig.json",
+          "version": 1,
+          "kind": "config",
+          "custody": "cas",
+          "mechanism": "harness",
+          "evidence_class": "hashed-at-use",
+          "sha256": "8ea3159a6373294c92a166c64d38ba00d9bb12de0a19ca18f7df50a25ea945ee",
+          "size_bytes": 14504,
+          "media_type": "application/json",
+          "authority": "",
+          "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\a2ui\\fitfig.json",
+          "created_at": "2026-12-19T17:33:48.354584+00:00",
+          "annotation": "",
+          "producer": {
+            "designation": "a2ui-surface-definition",
+            "session_id": "sess_5ddd6e3f39cb",
+            "surface_id": "fitfig"
+          },
+          "prior_version": null,
+          "prior_sha256": null,
+          "kind_warning": "",
+          "custody_gap": null,
+          "uri": "artifact://ws_b2ec2c1d42ae/fitfig.json@v1",
+          "fetch_url": "/v1/artifacts/artifact_d75b29f153d24deabbf6a0caf676d21d/bytes"
+        }
+      ]
+    },
+    {
+      "workspace_id": "ws_b2ec2c1d42ae",
+      "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+      "kind": "report",
+      "latest_version": 1,
+      "head_artifact_id": "artifact_7288d14832e44476a3e2478bbd5cd8c8",
+      "aliases": {
+        "latest": 1
+      },
+      "versions": [
+        {
+          "artifact_id": "artifact_7288d14832e44476a3e2478bbd5cd8c8",
+          "workspace_id": "ws_b2ec2c1d42ae",
+          "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+          "version": 1,
+          "kind": "report",
+          "custody": "cas",
+          "mechanism": "harness",
+          "evidence_class": "hashed-at-use",
+          "sha256": "7359556a0f602ccc6153e6acc5a8e376821774a3ff5a7a5bacd23ebbe2358464",
+          "size_bytes": 4182,
+          "media_type": "text/markdown",
+          "authority": "",
+          "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\plans\\plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+          "created_at": "2026-12-19T17:30:52.319093+00:00",
+          "annotation": "Updated plan document",
+          "producer": {
+            "designation": "plan-update",
+            "tool": "plan_update",
+            "summary": "Updated plan document",
+            "session_id": "sess_5ddd6e3f39cb",
+            "turn_id": "msg_user_545c523677c3"
+          },
+          "prior_version": null,
+          "prior_sha256": null,
+          "kind_warning": "",
+          "custody_gap": null,
+          "uri": "artifact://ws_b2ec2c1d42ae/plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md@v1",
+          "fetch_url": "/v1/artifacts/artifact_7288d14832e44476a3e2478bbd5cd8c8/bytes"
+        }
+      ]
+    }
+  ],
+  "count": 5,
+  "next_cursor": null
+}

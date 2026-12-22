@@ -1,0 +1,192 @@
+{
+  "study": "e_da66ce1b306a",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_d9ad61b4e1fc",
+      "e_7e87588d9e15"
+    ],
+    "statement": [
+      "Mean of 10 repeats at 0.784 m, 1 kg, 10 deg, 38 degC is within 0.15 s of 18.0 s.",
+      "Repeat at 38 degC is consistent with the interpolation from study 1: mean at 38 degC minus mean at 20 degC (fresh 10 repeats each) lies between 0.05 and 0.20 s."
+    ],
+    "role": [
+      "objective",
+      "evidence"
+    ],
+    "kind": [
+      "",
+      "independent_route"
+    ],
+    "method": [
+      "run_python: mean of bench readings; value.verdict = abs(mean-18)<=0.15",
+      "run_python: value.verdict = 0.05 <= mean38-mean20 <= 0.20"
+    ],
+    "basis": [
+      "User tolerance 0.15 s (from study 1); noise sd 0.05 s from apparatus.",
+      "Study 1 temperature slope 0.007-0.009 s/degC gives about +0.13 to +0.16 s over 18 degC; window widened for noise (SE about 0.02 s each)."
+    ],
+    "status": [
+      "open",
+      "open"
+    ],
+    "state": [
+      "pass",
+      "pass"
+    ],
+    "runs": [
+      1.0,
+      1.0
+    ],
+    "passes": [
+      1.0,
+      1.0
+    ],
+    "failures": [
+      0.0,
+      0.0
+    ],
+    "inconclusive": [
+      0.0,
+      0.0
+    ],
+    "declared_after_run": [
+      false,
+      false
+    ],
+    "changed_after_outcome": [
+      false,
+      false
+    ],
+    "approved_in_plan": [
+      false,
+      false
+    ],
+    "serves": [
+      "e_da66ce1b306a",
+      "e_a227e70badc8"
+    ],
+    "ideas": [
+      "e_a227e70badc8",
+      "e_a227e70badc8"
+    ],
+    "branch": [
+      "sess_3e3e2e0093ac",
+      "sess_3e3e2e0093ac"
+    ],
+    "branch_title": [
+      "SQ15 builds_on 38C (Sonnet)",
+      "SQ15 builds_on 38C (Sonnet)"
+    ],
+    "newest_outcome": [
+      "e_dbdc0fc336fc",
+      "e_9ac00c5857bf"
+    ],
+    "resolved_at": [
+      "2026-12-19T13:19:03.555099+00:00",
+      "2026-12-19T13:19:03.517687+00:00"
+    ]
+  },
+  "totalRows": 2,
+  "matchedRows": 2,
+  "returnedRows": 2,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0,
+      1
+    ]
+  },
+  "cached": false
+}

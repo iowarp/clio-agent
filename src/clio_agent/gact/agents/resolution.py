@@ -380,11 +380,18 @@ def session_agent_def(app: Any, session_id: str) -> AgentDef:
     return apply_session_tool_allowlist(app, agent_def, session_id=session_id)
 
 
+def _session_model_field(session: Any, key: str) -> str:
+    raw = getattr(session, "model", None)
+    if isinstance(raw, Mapping):
+        return str(raw.get(key) or "")
+    return str(getattr(raw, key, "") or "")
+
+
 def session_provider_id(app: Any, session_id: str) -> str:
     """The provider id the session's model runs on: the session's own choice, else the
     service's default provider (what an unset choice runs on)."""
     session = app.state.sessions.get(session_id)
-    chosen = str(getattr(getattr(session, "model", None), "provider_id", "") or "")
+    chosen = _session_model_field(session, "provider_id")
     if chosen:
         return chosen
     config = getattr(getattr(app.state, "agent", None), "_provider_config", None)
@@ -395,7 +402,7 @@ def session_model_id(app: Any, session_id: str) -> str:
     """The model id the session runs: the session's own choice, else the service's
     default model (what an unset choice runs)."""
     session = app.state.sessions.get(session_id)
-    chosen = str(getattr(getattr(session, "model", None), "model_id", "") or "")
+    chosen = _session_model_field(session, "model_id")
     if chosen:
         return chosen
     config = getattr(getattr(app.state, "agent", None), "_provider_config", None)

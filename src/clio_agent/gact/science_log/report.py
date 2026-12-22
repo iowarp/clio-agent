@@ -359,8 +359,10 @@ def _format_actor(raw: Any) -> str:
             return name
         kind = str(raw.get("kind") or "").strip()
         actor_id = str(raw.get("id") or "").strip()
-        if kind == "person" and actor_id in {"", "local"}:
+        if kind == "person" and (actor_id in {"", "local"} or actor_id.startswith("human:clio_")):
             return "person"
+        if actor_id.startswith("human:"):
+            return actor_id[6:]
         if actor_id:
             return actor_id
         return kind
@@ -862,10 +864,27 @@ def build_report_prompt(study: str) -> str:
     )
 
 
-def _last_assistant_text(app: "FastAPI", sid: str) -> str:
-    messages = list(app.state.messages.get(sid, []))
+def _side_turn_error(messages: list[Any]) -> str:
     for message in reversed(messages):
         if getattr(message, "role", "") != "assistant":
+            continue
+        err = getattr(message, "error", None)
+        if err is not None:
+            if isinstance(err, dict):
+                return str(err.get("message") or err.get("code") or err)
+            return str(getattr(err, "message", None) or getattr(err, "code", None) or err)
+        for part in getattr(message, "parts", None) or ():
+            if getattr(part, "type", "") == "error" and getattr(part, "text", None):
+                return str(part.text)
+    return ""
+
+
+def _side_turn_assistant_text(messages: list[Any]) -> str:
+    for message in reversed(messages):
+        role = getattr(message, "role", "")
+        if role == "user":
+            break
+        if role != "assistant":
             continue
         chunks: list[str] = []
         for part in getattr(message, "parts", None) or ():
@@ -939,14 +958,32 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
             )
             side_id = side.id
             _SIDE_TURN_RESULTS.pop(side_id, None)
+            copied_ids = {str(getattr(m, "id", "")) for m in app.state.messages.get(side_id, [])}
 
             prompt = build_report_prompt(study)
             await join_off_loop(deps.start_background_user_turn, side_id, side, prompt)
             await app.state.turn_runner.run_pending(side_id)
 
+            side_messages = [
+                m
+                for m in app.state.messages.get(side_id, [])
+                if str(getattr(m, "id", "")) not in copied_ids
+            ]
             saved = _SIDE_TURN_RESULTS.pop(side_id, None)
             if saved is None:
-                fallback_text = _last_assistant_text(app, side_id)
+                turn_err = _side_turn_error(side_messages)
+                if turn_err:
+                    trace.event(
+                        "SCIENCE-REPORT",
+                        "study_report_failed reason=side_turn_error session=%s side=%s "
+                        "study=%s detail=%s",
+                        session_id,
+                        side_id,
+                        study,
+                        turn_err,
+                    )
+                    raise RuntimeError(f"Study report writer turn failed: {turn_err}")
+                fallback_text = _side_turn_assistant_text(side_messages)
                 if not fallback_text:
                     trace.event(
                         "SCIENCE-REPORT",

@@ -324,10 +324,15 @@ def _conflict_touches(study: Study, conflict: dict[str, Any], cited: set[str]) -
     return False
 
 
-def derive(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """``entries`` (statuses and later links applied) with ``derived`` on each check and
-    each conclusion."""
+def derive(entries: list[dict[str, Any]], *, app: Any = None) -> list[dict[str, Any]]:
+    """``entries`` (statuses and later links applied) with fact-derived experiment
+    statuses and ``derived`` on each check and each conclusion."""
 
+    from clio_agent.gact.science_log.experiment_status import (  # noqa: PLC0415
+        apply_experiment_statuses,
+    )
+
+    entries = apply_experiment_statuses(entries, app=app)
     study = Study(entries)
     superseded_by: dict[str, str] = {}
     for entry in entries:
@@ -374,9 +379,10 @@ def gate_conclusion(entries: list[dict[str, Any]], question: str, fields: dict[s
         raise EntryRejected(
             "check_unresolved",
             f"{len(unresolved)} check{'s have' if len(unresolved) != 1 else ' has'} no "
-            f"outcome yet: {_named(unresolved)}. Each needs a run whose result gives its "
-            "verdict: log the observation of that run with a check link and outcome "
-            "{call, field} naming the field of the call's result that holds the verdict.",
+            f"outcome yet: {_named(unresolved)}. Log each run's observation with a check "
+            "link and outcome {call, field} naming the field of the call's result that "
+            "holds the verdict (every run stays on the record under its hypothesis, and "
+            "runs whose outcomes disagree on the same inputs link in a conflict entry).",
             checks=[check["id"] for check in unresolved],
         )
     cited = {str(c) for claim in fields.get("claims") or () for c in claim.get("cites") or ()}

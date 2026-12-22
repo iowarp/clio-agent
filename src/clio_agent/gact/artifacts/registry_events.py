@@ -8,7 +8,9 @@ or a freshly minted payload, and its reconstruction into an
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Optional
 
 from clio_agent.gact.artifacts.records import (
@@ -20,6 +22,8 @@ from clio_agent.gact.artifacts.records import (
     Mechanism,
     new_artifact_id,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,21 @@ def _artifact_event_from_payload(payload: dict[str, Any]) -> Optional[_ArtifactE
         return None
     if version < 1:
         return None
+    raw_path = str(payload.get("path") or "")
+    if raw_path:
+        from clio_agent.runtime.session_scratch import scratch_root  # noqa: PLC0415
+        from clio_agent.tools.file_policy import _is_relative_to  # noqa: PLC0415
+
+        try:
+            resolved_path = Path(raw_path).expanduser().resolve(strict=False)
+            resolved_scratch = scratch_root().expanduser().resolve(strict=False)
+            if _is_relative_to(resolved_path, resolved_scratch):
+                logger.warning(
+                    "artifact fold skipped reason=scratch_path_excluded path=%s", raw_path
+                )
+                return None
+        except OSError:
+            pass
     raw_evidence = payload.get("evidence")
     evidence: dict[str, Any] = raw_evidence if isinstance(raw_evidence, dict) else {}
     return _ArtifactEvent(

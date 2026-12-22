@@ -132,22 +132,26 @@ class ScienceLog:
     def effective(self, study: str) -> list[dict[str, Any]]:
         """The study's findings with status changes and later links applied."""
 
-        entries = self.study_entries(study)
-        if self._pending_experiment_starts(entries):
-            with self.history.serialized(writing=True):
-                if self._record_experiment_starts_locked(study):
-                    entries = self.study_entries(study)
-        return derive(self._applied(entries))
+        return derive(self._applied(self.study_entries(study)), app=self.app)
 
     @staticmethod
     def _applied(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """The findings among ``entries`` with status changes and later links applied."""
 
+        by_id = {entry["id"]: entry for entry in entries if entry.get("id")}
         status: dict[str, dict[str, Any]] = {}
         later: dict[str, list[dict[str, str]]] = {}
         for entry in entries:
             if entry["type"] == "status":
-                status[entry["fields"]["entry"]] = entry
+                target_id = entry["fields"]["entry"]
+                target = by_id.get(target_id)
+                if (
+                    target is not None
+                    and target.get("type") == "experiment"
+                    and entry["fields"].get("status") not in STATUSES["experiment"]
+                ):
+                    continue
+                status[target_id] = entry
             elif entry["type"] == "link":
                 fields = entry["fields"]
                 later.setdefault(fields["from"], []).append(
@@ -225,68 +229,6 @@ class ScienceLog:
                 )
         return rows
 
-    @staticmethod
-    def _pending_experiment_starts(
-        entries: list[dict[str, Any]],
-    ) -> list[tuple[str, dict[str, Any]]]:
-        """Experiments still ``planned`` that already have a linked observation."""
-
-        by_id = {entry["id"]: entry for entry in entries}
-        status: dict[str, dict[str, Any]] = {}
-        first_observation: dict[str, dict[str, Any]] = {}
-        for entry in entries:
-            if entry["type"] == "status":
-                status[entry["fields"]["entry"]] = entry
-            elif entry["type"] == "observation":
-                for row in entry.get("links") or ():
-                    if row.get("relation") == "experiment":
-                        first_observation.setdefault(str(row["to"]), entry)
-        pending: list[tuple[str, dict[str, Any]]] = []
-        for exp_id, obs in first_observation.items():
-            experiment = by_id.get(exp_id)
-            if experiment is None or experiment.get("type") != "experiment":
-                continue
-            change = status.get(exp_id)
-            current = change["fields"]["status"] if change else experiment.get("status")
-            if current != "planned":
-                continue
-            owner = str(obs.get("branch") or obs.get("session") or "")
-            invocation = f"derived:experiment_running:{exp_id}:{obs['id']}"
-            if not owner or entry_id(owner, invocation) in by_id:
-                continue
-            pending.append((exp_id, obs))
-        return pending
-
-    def _record_experiment_starts_locked(self, study: str) -> bool:
-        """Append ``running`` status entries for experiments whose first observation landed."""
-
-        recorded = False
-        for exp_id, obs in self._pending_experiment_starts(self.study_entries(study)):
-            owner = str(obs.get("branch") or obs.get("session") or "")
-            invocation = f"derived:experiment_running:{exp_id}:{obs['id']}"
-            identity = entry_id(owner, invocation)
-            if self._existing(owner, identity) is not None:
-                continue
-            status_entry = {
-                "id": identity,
-                "study": study,
-                "branch": owner,
-                "session": owner,
-                "type": "status",
-                "fields": {
-                    "entry": exp_id,
-                    "status": "running",
-                    "reason": f"first observation {obs['id']} recorded",
-                },
-                "links": [],
-                "status": "recorded",
-                "created_at": str(obs.get("created_at") or datetime.now(timezone.utc).isoformat()),
-                "invocation": invocation,
-            }
-            self._record(owner, study, status_entry)
-            recorded = True
-        return recorded
-
     # ------------------------------------------------------------- writing
     def write(
         self,
@@ -363,8 +305,6 @@ class ScienceLog:
                 "invocation": invocation,
             }
             self._record(session_id, study, entry)
-            if entry_type == "observation":
-                self._record_experiment_starts_locked(study)
             if entry_type == "check":
                 self._record_superseded_locked(session_id, study, entry, decision)
             return entry
@@ -732,10 +672,16 @@ class ScienceLog:
                 changed = visible[fields["entry"]]
                 allowed = STATUSES[changed["type"]]
                 if fields["status"] not in allowed:
-                    raise EntryRejected(
-                        "status_invalid",
-                        f"a {changed['type']} is one of {', '.join(sorted(allowed))}",
+                    detail = (
+                        f"a {changed['type']} is one of {', '.join(sorted(allowed))}"
+                        if changed["type"] != "experiment"
+                        else (
+                            "an experiment's running, awaiting_verdict and done states come "
+                            "from its runs and verdict; set_status only records "
+                            f"{', '.join(sorted(allowed))}"
+                        )
                     )
+                    raise EntryRejected("status_invalid", detail)
                 if changed["type"] == "check":
                     fields = self._check_status(
                         session_id, study, changed, fields, invocation, decision

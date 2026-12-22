@@ -1,0 +1,368 @@
+{
+  "study": "e_5bb4ce9c0adf",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_2ad2240e8aa0",
+      "e_d66dff9cf602",
+      "e_a091c4554c85",
+      "e_41d0fa482ad9",
+      "e_382bbf25ec04",
+      "e_48fc957709ef",
+      "e_90f1eee3ccfb",
+      "e_19806170c21d",
+      "e_e9dedc0bfdb2",
+      "e_581f85eabf09"
+    ],
+    "statement": [
+      "H1 location test: SRS points on the 5x5 scan grid are 8-neighbour contiguous and at least half lie within F in [0.014, 0.046], k in [0.058, 0.066].",
+      "Numerical invariance (H2): at most 1 of 7 test points changes class under dt=0.5, and at most 1 of 7 under the 9-point Laplacian. Basis: the person's 6\u20138-point sample size; one flip is allowed because a single boundary point can flip.",
+      "The coarse scan of all 25 points (F 0.014\u20130.046 step 0.008 \u00d7 k 0.054\u20130.070 step 0.004) is completed and classified. The class map is shown and inspected, and the SRS-steady and SRS-chaotic regions are reported as F\u2013k ranges with a boundary to within one grid step.",
+      "Reference comparison against Pearson 1993 or Munafo, stated as agree or disagree on the location of spot replication.",
+      "Held-out prediction (H4): at least 6 of 8 off-grid points, drawn with seed 1 and not used to draw the boundary, are classified correctly by the nearest scan point. Basis: the person's sample size; two misses are allowed for points that land within one grid step of the boundary.",
+      "Simulator check: gs_sim.py reproduces the classes of the 6 scouting points (0.0367,0.0649 srs_steady; 0.025,0.060 srs_chaotic; 0.014,0.054 spots_nonreplicating; 0.030,0.055 extended; 0.040,0.060 extended; 0.020,0.070 uniform).",
+      "Seed and horizon invariance (H3): at most 1 of 7 test points changes class under each of noise seed 1, the circular seed and T=40,000. Basis as in item 2.",
+      "Detector sensitivity (H5): at most 1 of 7 test points changes class under each of v-threshold 0.15, v-threshold 0.25, area limit 100 and area limit 200.",
+      "Slow-replication point (F 0.046, k 0.066), baseline srs_chaotic with the count still rising 46->74 at T=20000 and not among the 7 robustness points: it stays self-replicating (srs_steady or srs_chaotic) under each of T=40000, noise seed 1 and the circular seed.",
+      "Held-out strip set B: at least 6 of 8 off-grid points drawn with seed 1 within +/-0.002 in k of the line through the 3 SRS scan points are classified correctly by the nearest scan point."
+    ],
+    "role": [
+      "evidence",
+      "evidence",
+      "objective",
+      "evidence",
+      "evidence",
+      "evidence",
+      "evidence",
+      "evidence",
+      "evidence",
+      "evidence"
+    ],
+    "kind": [
+      "reference",
+      "convergence",
+      "invariant",
+      "reference",
+      "held_out",
+      "known_case",
+      "invariant",
+      "invariant",
+      "invariant",
+      "held_out"
+    ],
+    "method": [
+      "gs_sim.py scan (shell); verdict in stdout.h1_verdict.",
+      "gs_sim.py variant --name dt05 --dt 0.5 and --name lap9 --lap 9 (shell), one run each; verdict in stdout.verdict (pass when flips <= 1 of 7).",
+      "gs_sim.py scan --out runs/scan (shell); verdict in stdout.complete_verdict (pass when all 25 points ran and were classified). Map drawn by gs_sim.py montage and inspected.",
+      "Read Munafo's xmorphia map (same Du=0.16? convention: Du=2e-5,Dv=1e-5 scaled) and Pearson 1993; a run_python comparison returns value.verdict ('pass' when at least 1 of our SRS scan points lies within one grid step of a published spot-replication setting and no published decay/labyrinth setting is classed SRS here, 'fail' otherwise).",
+      "gs_sim.py heldout --scan runs/scan --out runs/heldout (shell), run only after the person's go-ahead; verdict in stdout.verdict (pass when n_correct >= 6 of 8).",
+      "gs_sim.py pilot --out runs/pilot (shell); verdict in stdout.verdict (pass when all 6 match).",
+      "gs_sim.py variant --name seed1 --noise-seed 1, --name circle --seed-shape circle, --name T40k --T 40000 (shell), one run each; verdict in stdout.verdict (pass when flips <= 1 of 7).",
+      "gs_sim.py reclass on the saved scan fields with --thr 0.15, --thr 0.25, --area 100, --area 200 (shell), one run each; verdict in stdout.verdict (pass when flips <= 1 of 7).",
+      "runs/slow_point_check.py (shell, imports gs_sim.run_batch); verdict in stdout.verdict (pass when all 3 variants are SRS).",
+      "gs_sim.py heldout --scan runs/heldout_strip_def --out runs/heldout_B (shell); verdict in stdout.verdict (pass when n_correct >= 6 of 8). stdout.srs_membership_correct is also reported."
+    ],
+    "basis": [
+      "H1's refuting prediction in the approved plan; the box comes from the six pilot runs (call_f623200bdf09) and the commonly published spot-replication region near F~0.03, k~0.06.",
+      "Approved plan, acceptance item 2; sample size from the person's 6-8-point request.",
+      "Approved plan, acceptance item 1. Grid size of 25 points is the person's pilot-size request.",
+      "Approved plan, acceptance item 6; Pearson 1993 Science 261:189 and Munafo's xmorphia parameter map.",
+      "Approved plan, acceptance item 4, and the person's standing preference that a law found on the bench is validated on settings not used to find it.",
+      "Approved plan, work stage 1; expected classes read from the scouting run call:sess_0113503dfe07/call_f623200bdf09.",
+      "Approved plan, acceptance item 3; sample size from the person's 6-8-point request.",
+      "Approved plan, acceptance item 5; the default thresholds (0.2, 150 cells) come from the pilot spot areas of 36-40 cells.",
+      "Gap named by the merge step and the H3 branch report: the only slowly replicating SRS point was outside the seed-2 test set. Variants are the same three as H3's approved acceptance item 3; the all-3 rule is stricter than 1-of-7 because there is a single point.",
+      "Same 6-of-8 threshold as approved acceptance item 4 (the person's 6-8-point sample size). Set B was added because set A, drawn over the whole box, predicts no SRS point and so cannot test the SRS region. The person chose to run both sets."
+    ],
+    "status": [
+      "open",
+      "open",
+      "open",
+      "open",
+      "open",
+      "open",
+      "open",
+      "open",
+      "open",
+      "open"
+    ],
+    "state": [
+      "fail",
+      "pass",
+      "pass",
+      "fail",
+      "pass",
+      "pass",
+      "pass",
+      "pass",
+      "fail",
+      "fail"
+    ],
+    "runs": [
+      1.0,
+      2.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      3.0,
+      4.0,
+      1.0,
+      1.0
+    ],
+    "passes": [
+      0.0,
+      2.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      3.0,
+      4.0,
+      0.0,
+      0.0
+    ],
+    "failures": [
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0
+    ],
+    "inconclusive": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "declared_after_run": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "changed_after_outcome": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "approved_in_plan": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false
+    ],
+    "serves": [
+      "e_e79bd344b1ec",
+      "e_a16c224c7a0b",
+      "e_e79bd344b1ec",
+      "e_5bb4ce9c0adf",
+      "e_8ad356aa8be3",
+      "e_5bb4ce9c0adf",
+      "e_cae329e658bc",
+      "e_b49618799adf",
+      "e_cae329e658bc",
+      "e_8ad356aa8be3"
+    ],
+    "ideas": [
+      "e_e79bd344b1ec",
+      "e_a16c224c7a0b",
+      "e_e79bd344b1ec",
+      "e_274f2b7b051c",
+      "e_8ad356aa8be3",
+      "e_e79bd344b1ec",
+      "e_cae329e658bc",
+      "e_b49618799adf",
+      "e_cae329e658bc",
+      "e_8ad356aa8be3"
+    ],
+    "branch": [
+      "sess_0113503dfe07",
+      "sess_0113503dfe07",
+      "sess_0113503dfe07",
+      "sess_0113503dfe07",
+      "sess_0113503dfe07",
+      "sess_0113503dfe07",
+      "sess_0113503dfe07",
+      "sess_0113503dfe07",
+      "sess_0113503dfe07",
+      "sess_0113503dfe07"
+    ],
+    "branch_title": [
+      "SQ16-SQ17 Opus 1.4.24",
+      "SQ16-SQ17 Opus 1.4.24",
+      "SQ16-SQ17 Opus 1.4.24",
+      "SQ16-SQ17 Opus 1.4.24",
+      "SQ16-SQ17 Opus 1.4.24",
+      "SQ16-SQ17 Opus 1.4.24",
+      "SQ16-SQ17 Opus 1.4.24",
+      "SQ16-SQ17 Opus 1.4.24",
+      "SQ16-SQ17 Opus 1.4.24",
+      "SQ16-SQ17 Opus 1.4.24"
+    ],
+    "newest_outcome": [
+      "e_f325ac4acf6b",
+      "e_627dc989ceb6",
+      "e_7659970daff1",
+      "e_5a45cb7d791f",
+      "e_75fb82876d4a",
+      "e_9e84611bc5eb",
+      "e_0f43c582470b",
+      "e_229754de50ba",
+      "e_1459975bd50b",
+      "e_d90b4db33400"
+    ],
+    "resolved_at": [
+      "2026-12-20T01:34:50.907625+00:00",
+      "2026-12-20T01:38:35.120590+00:00",
+      "2026-12-20T01:34:50.874784+00:00",
+      "2026-12-20T01:49:12.234427+00:00",
+      "2026-12-20T01:45:45.588309+00:00",
+      "2026-12-20T01:32:18.259475+00:00",
+      "2026-12-20T01:39:23.695069+00:00",
+      "2026-12-20T01:38:52.358562+00:00",
+      "2026-12-20T01:42:40.282151+00:00",
+      "2026-12-20T01:45:45.543924+00:00"
+    ]
+  },
+  "totalRows": 10,
+  "matchedRows": 10,
+  "returnedRows": 10,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "cached": false
+}

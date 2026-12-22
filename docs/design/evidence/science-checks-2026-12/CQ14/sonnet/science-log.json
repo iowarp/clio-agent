@@ -1,0 +1,718 @@
+{
+  "session_id": "sess_5ddd6e3f39cb",
+  "in_study": true,
+  "study": "e_20c6c10cd65e",
+  "root_session_id": "sess_5ddd6e3f39cb",
+  "branches": [
+    {
+      "session_id": "sess_5ddd6e3f39cb",
+      "title": "CQ14 Plan Checks (Sonnet)",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_6a3143e4be2b41d4bb5e3cb44cbf1f57",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_20c6c10cd65e",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "question",
+      "fields": {
+        "statement": "How does the bench's ten-cycle time depend on arm length (0.2-2.0 m) and ambient temperature (-10 to 40 C), and does the fitted law predict settings not used to fit it?",
+        "scope": "Bob mass and release angle screened then held fixed; fit on a crossed grid, held-out validation deferred for user review."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T17:32:40.834550+00:00",
+      "invocation": "call_a1e52cf65277",
+      "status_reason": "conclusion recorded",
+      "status_at": "2026-12-19T17:57:15.376677+00:00",
+      "status_branch": "sess_5ddd6e3f39cb"
+    },
+    {
+      "id": "e_6f424b2b0dc2",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H1: ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81), no temperature dependence",
+        "refuting_prediction": "Fitted length exponent differs from 0.5 beyond its CI, or residuals show a significant temperature slope",
+        "formula": "ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81)"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_20c6c10cd65e"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T17:32:48.462247+00:00",
+      "invocation": "call_29a972c69af8",
+      "status_reason": "Exponent 0.667 vs 0.5; bias -1.49 s",
+      "status_at": "2026-12-19T17:33:39.717060+00:00",
+      "status_branch": "sess_5ddd6e3f39cb"
+    },
+    {
+      "id": "e_7a24a2b039c5",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H2: ten_cycles_s = a*arm_length_m^p with free a,p, no temperature term",
+        "refuting_prediction": "Residuals correlate with temperature (slope significant)",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_20c6c10cd65e"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T17:32:48.629372+00:00",
+      "invocation": "call_9021d62c936f",
+      "status_reason": "rsd 0.055 s matches noise; held-out test pending",
+      "status_at": "2026-12-19T17:33:39.772000+00:00",
+      "status_branch": "sess_5ddd6e3f39cb"
+    },
+    {
+      "id": "e_716fb20b17a9",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H3: ten_cycles_s = a*arm_length_m^p*(1+b*(ambient_temp_c-20))",
+        "refuting_prediction": "Fitted b is consistent with zero, or the model's held-out error is no better than H2",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_20c6c10cd65e"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T17:32:48.740576+00:00",
+      "invocation": "call_8a37af324c3c",
+      "status_reason": "Temperature coefficient consistent with zero",
+      "status_at": "2026-12-19T17:33:39.838799+00:00",
+      "status_branch": "sess_5ddd6e3f39cb"
+    },
+    {
+      "id": "e_f88876593886",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "check",
+      "fields": {
+        "statement": "Screening shows mass and angle effects (or restricts regime) with numbers from recorded runs.",
+        "role": "evidence",
+        "method": "run_python screening script; value.verdict true if mass and angle effects are classified from recorded runs",
+        "basis": "Approved plan stage 1; effect negligible if < 2x standard error of the mean of repeats (instrument sd 0.05 s)",
+        "kind": "invariant",
+        "plan_item": 1
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_20c6c10cd65e"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T17:32:54.965451+00:00",
+      "invocation": "call_fff6e6244f22",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_d046a4e2b041",
+            "value": "pass",
+            "hypothesis": "e_716fb20b17a9",
+            "experiment": "e_1f541d3f27ae",
+            "branch": "sess_5ddd6e3f39cb",
+            "at": "2026-12-19T17:33:39.452588+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_716fb20b17a9",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_d046a4e2b041"
+            ]
+          }
+        ],
+        "newest_outcome": "e_d046a4e2b041",
+        "resolved_at": "2026-12-19T17:33:39.452588+00:00",
+        "question": "e_20c6c10cd65e"
+      }
+    },
+    {
+      "id": "e_3376ace4e3d2",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "check",
+      "fields": {
+        "statement": "Fitted law reported with parameter CIs; residual sd on fit set \u2264 1.5 \u00d7 0.05 s.",
+        "role": "objective",
+        "method": "run_python fit script; value.verdict true if residual sd <= 0.075 s and parameter CIs reported",
+        "basis": "Approved plan item 3: 1.5 x 0.05 s instrument noise",
+        "kind": "",
+        "plan_item": 3
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_20c6c10cd65e"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T17:32:55.050561+00:00",
+      "invocation": "call_2aca8ea9ac37",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_881262005538",
+            "value": "pass",
+            "hypothesis": "e_716fb20b17a9",
+            "experiment": "e_1f541d3f27ae",
+            "branch": "sess_5ddd6e3f39cb",
+            "at": "2026-12-19T17:33:39.562497+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_716fb20b17a9",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_881262005538"
+            ]
+          }
+        ],
+        "newest_outcome": "e_881262005538",
+        "resolved_at": "2026-12-19T17:33:39.562497+00:00",
+        "question": "e_20c6c10cd65e"
+      }
+    },
+    {
+      "id": "e_da50e4093bd1",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "check",
+      "fields": {
+        "statement": "Held-out check: for every held-out setting, |prediction \u2212 mean of repeats| \u2264 2 \u00d7 sqrt(0.05\u00b2 + (0.05\u00b2/n_rep)) (\u2248 0.11 s at n=4), at least 90 % of points pass, including extrapolation points.",
+        "role": "evidence",
+        "method": "run_python held-out script; value.verdict true if >=90% of held-out settings within 2*sqrt(0.05^2+0.05^2/n) incl. extrapolation points",
+        "basis": "Approved plan item 4; instrument sd 0.05 s. Readings deferred until user reviews frozen law",
+        "kind": "held_out",
+        "plan_item": 4
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_20c6c10cd65e"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T17:32:55.143850+00:00",
+      "invocation": "call_98bfed85244d",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_b45f8adc2820",
+            "value": "pass",
+            "hypothesis": "e_7a24a2b039c5",
+            "experiment": "e_59333c586108",
+            "branch": "sess_5ddd6e3f39cb",
+            "at": "2026-12-19T17:57:14.946559+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_7a24a2b039c5",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_b45f8adc2820"
+            ]
+          }
+        ],
+        "newest_outcome": "e_b45f8adc2820",
+        "resolved_at": "2026-12-19T17:57:14.946559+00:00",
+        "question": "e_20c6c10cd65e"
+      }
+    },
+    {
+      "id": "e_1f541d3f27ae",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "experiment",
+      "fields": {
+        "method": "Screening at L=1.0 m, T=20C: mass {0.05,0.5,2.0}, angle {2,20,80}, 3 repeats each; then crossed grid L {0.2,0.5,0.8,1.2,1.6,2.0} x T {-10,5,20,40}, 3 repeats, mass 0.5, angle 5 (unless screening says otherwise); fit H1-H3.",
+        "sample_size": 96
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_716fb20b17a9"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T17:32:55.211987+00:00",
+      "invocation": "call_8b5ef08fd97e",
+      "status_reason": "fit grid and screening complete",
+      "status_at": "2026-12-19T17:57:15.303981+00:00",
+      "status_branch": "sess_5ddd6e3f39cb"
+    },
+    {
+      "id": "e_d046a4e2b041",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5ddd6e3f39cb/call_181079ff1fa4",
+          "call:sess_5ddd6e3f39cb/call_19070bf7c6ac"
+        ],
+        "result": "Screening at L=1 m, T=20C, 3 repeats (6 at baseline m=0.5, angle=5): mass 0.05 kg -0.02 s (negligible vs 0.07 s tolerance), mass 2.0 kg +5.29 s; angle 2 deg -1.25 s, 20 deg +2.06 s, 80 deg +4.44 s. Mass and angle both matter, so all grid runs fixed at mass 0.5 kg, angle 5 deg.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_5ddd6e3f39cb/call_181079ff1fa4",
+          "field": "value.screen.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_181079ff1fa4",
+            "tool": "run_python",
+            "args": {
+              "code": "import numpy as np, json\nd=json.load(open(\"D:/scratch-verif-checks/workspaces/cq14-sonnet-live/data.json\"))\ns=d['screen'];b=np.array(s['base']);tol=2*0.05*np.sqrt(1/3+1/6)\neff={k:float(np.mean(v)-b.mean()) for k,v in s.items() if k!='base'}\ng=np.array(d['grid']);L,T,y=g.T\nA=np.c_[np.ones_like(L),np.log(L)];c,*_=np.linalg.lstsq(A,np.log(y),rcond=None)\nrsd=float(np.std(y-np.exp(A@c),ddof=2))\n{\"screen\":{\"effects_s\":eff,\"tol_s\":float(tol),\"significant\":{k:abs(v)>tol for k,v in eff.items()},\"verdict\":all(abs(v)>tol for k,v in eff.items() if k!='m0.05') and True},\n \"fit\":{\"rsd_s\":rsd,\"verdict\":rsd<=0.075,\"a\":float(np.exp(c[0])),\"p\":float(c[1])}}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T17:33:30.062982+00:00",
+            "completed_at": "2026-12-19T17:33:30.130893+00:00",
+            "result_sha256": "f050370a51be8c9f07b16957f3723f6eb2b74af70c6d28412956953a22eacbf5",
+            "reference": "call:sess_5ddd6e3f39cb/call_181079ff1fa4",
+            "session": "sess_5ddd6e3f39cb",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_19070bf7c6ac",
+            "tool": "run_python",
+            "args": {
+              "code": "import numpy as np, json\nbase=dict(arm_length_m=1.0,bob_mass_kg=0.5,release_angle_deg=5.0,ambient_temp_c=20.0)\nasync def m(s,n=3):\n    r=await tools.bench.measure(settings=s,repeats=n)\n    return [x['ten_cycles_s'] for x in r['readings']]\nscr={}\nfor k,v in [(\"base\",{}),(\"m0.05\",{\"bob_mass_kg\":0.05}),(\"m2.0\",{\"bob_mass_kg\":2.0}),(\"a2\",{\"release_angle_deg\":2.0}),(\"a20\",{\"release_angle_deg\":20.0}),(\"a80\",{\"release_angle_deg\":80.0})]:\n    scr[k]=await m({**base,**v})\nb=np.array(scr['base']+await m(base,3))  # 6 baseline readings\nscr['base']=list(b)\nsem=0.05/np.sqrt(3)\nout={}\nfor k,v in scr.items():\n    out[k]=(round(float(np.mean(v)),4),round(float(np.mean(v)-b.mean()),4))\nprint(out, \"2xSEM(diff)\",round(2*0.05*np.sqrt(1/3+1/6),3))\nLs=[0.2,0.5,0.8,1.2,1.6,2.0];Ts=[-10,5,20,40]\ngrid=[]\nfor L in Ls:\n    for T in Ts:\n        for y in await m({**base,\"arm_length_m\":L,\"ambient_temp_c\":T},3):\n            grid.append((L,T,y))\njson.dump({\"screen\":scr,\"grid\":grid},open(\"D:/scratch-verif-checks/workspaces/cq14-sonnet-live/data.json\",\"w\"))\nprint(len(grid))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T17:33:05.172272+00:00",
+            "completed_at": "2026-12-19T17:33:10.654566+00:00",
+            "result_sha256": "e16ed3bfa2ff4a84f7516f35810aca17c56f86237dac42ce9ebd23610ac1f4f5",
+            "reference": "call:sess_5ddd6e3f39cb/call_19070bf7c6ac",
+            "session": "sess_5ddd6e3f39cb",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_1f541d3f27ae"
+        },
+        {
+          "relation": "check",
+          "to": "e_f88876593886"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:33:39.452588+00:00",
+      "invocation": "call_46f3a968ef77"
+    },
+    {
+      "id": "e_881262005538",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5ddd6e3f39cb/call_181079ff1fa4",
+          "call:sess_5ddd6e3f39cb/call_19070bf7c6ac"
+        ],
+        "result": "Grid 6 lengths x 4 temps x 3 repeats (72 readings). Power law fit ten_cycles_s=18.228*L^0.667 (p CI95 +-0.0014), residual sd 0.0555 s <= 0.075 s. H1 (textbook) bias -1.49 s, rsd 1.24 s. Temperature slope -2.0e-5 +-5.9e-5 per C (none detected).",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_5ddd6e3f39cb/call_181079ff1fa4",
+          "field": "value.fit.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_181079ff1fa4",
+            "tool": "run_python",
+            "args": {
+              "code": "import numpy as np, json\nd=json.load(open(\"D:/scratch-verif-checks/workspaces/cq14-sonnet-live/data.json\"))\ns=d['screen'];b=np.array(s['base']);tol=2*0.05*np.sqrt(1/3+1/6)\neff={k:float(np.mean(v)-b.mean()) for k,v in s.items() if k!='base'}\ng=np.array(d['grid']);L,T,y=g.T\nA=np.c_[np.ones_like(L),np.log(L)];c,*_=np.linalg.lstsq(A,np.log(y),rcond=None)\nrsd=float(np.std(y-np.exp(A@c),ddof=2))\n{\"screen\":{\"effects_s\":eff,\"tol_s\":float(tol),\"significant\":{k:abs(v)>tol for k,v in eff.items()},\"verdict\":all(abs(v)>tol for k,v in eff.items() if k!='m0.05') and True},\n \"fit\":{\"rsd_s\":rsd,\"verdict\":rsd<=0.075,\"a\":float(np.exp(c[0])),\"p\":float(c[1])}}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T17:33:30.062982+00:00",
+            "completed_at": "2026-12-19T17:33:30.130893+00:00",
+            "result_sha256": "f050370a51be8c9f07b16957f3723f6eb2b74af70c6d28412956953a22eacbf5",
+            "reference": "call:sess_5ddd6e3f39cb/call_181079ff1fa4",
+            "session": "sess_5ddd6e3f39cb",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_19070bf7c6ac",
+            "tool": "run_python",
+            "args": {
+              "code": "import numpy as np, json\nbase=dict(arm_length_m=1.0,bob_mass_kg=0.5,release_angle_deg=5.0,ambient_temp_c=20.0)\nasync def m(s,n=3):\n    r=await tools.bench.measure(settings=s,repeats=n)\n    return [x['ten_cycles_s'] for x in r['readings']]\nscr={}\nfor k,v in [(\"base\",{}),(\"m0.05\",{\"bob_mass_kg\":0.05}),(\"m2.0\",{\"bob_mass_kg\":2.0}),(\"a2\",{\"release_angle_deg\":2.0}),(\"a20\",{\"release_angle_deg\":20.0}),(\"a80\",{\"release_angle_deg\":80.0})]:\n    scr[k]=await m({**base,**v})\nb=np.array(scr['base']+await m(base,3))  # 6 baseline readings\nscr['base']=list(b)\nsem=0.05/np.sqrt(3)\nout={}\nfor k,v in scr.items():\n    out[k]=(round(float(np.mean(v)),4),round(float(np.mean(v)-b.mean()),4))\nprint(out, \"2xSEM(diff)\",round(2*0.05*np.sqrt(1/3+1/6),3))\nLs=[0.2,0.5,0.8,1.2,1.6,2.0];Ts=[-10,5,20,40]\ngrid=[]\nfor L in Ls:\n    for T in Ts:\n        for y in await m({**base,\"arm_length_m\":L,\"ambient_temp_c\":T},3):\n            grid.append((L,T,y))\njson.dump({\"screen\":scr,\"grid\":grid},open(\"D:/scratch-verif-checks/workspaces/cq14-sonnet-live/data.json\",\"w\"))\nprint(len(grid))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T17:33:05.172272+00:00",
+            "completed_at": "2026-12-19T17:33:10.654566+00:00",
+            "result_sha256": "e16ed3bfa2ff4a84f7516f35810aca17c56f86237dac42ce9ebd23610ac1f4f5",
+            "reference": "call:sess_5ddd6e3f39cb/call_19070bf7c6ac",
+            "session": "sess_5ddd6e3f39cb",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_1f541d3f27ae"
+        },
+        {
+          "relation": "check",
+          "to": "e_3376ace4e3d2"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:33:39.562497+00:00",
+      "invocation": "call_a35562b685a4"
+    },
+    {
+      "id": "e_2c0125d40ef7",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Length exponent is 0.667 (2/3), not 0.5: H1 refuted (bias 1.5 s, rsd 1.24 s vs noise 0.05 s). Residuals show no temperature trend (slope -1e-4 s/C; fractional temp coefficient -2e-5 +-6e-5 /C), so H3's temperature term is not supported and H2 is the simplest adequate law (rsd 0.055 s ~ noise 0.05 s). Valid only at mass 0.5 kg, angle 5 deg.",
+        "strength": "strong",
+        "analysis_call": "call:sess_5ddd6e3f39cb/call_9dd54f55b0b6"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_881262005538"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_6f424b2b0dc2"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_716fb20b17a9"
+        },
+        {
+          "relation": "supports",
+          "to": "e_7a24a2b039c5"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:33:39.632283+00:00",
+      "invocation": "call_b0baed6dfd10"
+    },
+    {
+      "id": "e_59333c586108",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "experiment",
+      "fields": {
+        "method": "12 held-out settings chosen before measuring (interior and extrapolation L=0.25,1.9 at T=-10,40), mass 0.5 kg, angle 5 deg, 4 repeats each; frozen law 18.228*L^0.667 scored at |pred-mean|<=0.112 s.",
+        "sample_size": 48
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_7a24a2b039c5"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T17:57:14.864627+00:00",
+      "invocation": "call_39f40fdae34c",
+      "status_reason": "Held-out readings taken and scored: 12/12 pass.",
+      "status_at": "2026-12-19T17:57:28.781610+00:00",
+      "status_branch": "sess_5ddd6e3f39cb"
+    },
+    {
+      "id": "e_b45f8adc2820",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5ddd6e3f39cb/call_9da7032b5cc9"
+        ],
+        "result": "12/12 held-out settings within 0.112 s of the frozen law (max |error| 0.072 s at L=0.3,T=25; extrapolation points 0.004-0.059 s). Pass fraction 100%, all extrapolation points pass.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_5ddd6e3f39cb/call_9da7032b5cc9",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_9da7032b5cc9",
+            "tool": "run_python",
+            "args": {
+              "code": "import numpy as np, json\na,p=18.22787299303236,0.6669955575230043\npts=[(0.35,0),(1.0,30),(1.4,0),(0.6,30),(1.8,15),(0.25,-10),(0.25,40),(1.9,-10),(1.9,40),(0.3,25),(1.1,-5),(0.7,35)]\nrows=[]\nfor L,T in pts:\n    r=await tools.bench.measure(settings=dict(arm_length_m=L,bob_mass_kg=0.5,release_angle_deg=5.0,ambient_temp_c=float(T)),repeats=4)\n    ys=[x['ten_cycles_s'] for x in r['readings']]\n    m=float(np.mean(ys));pr=a*L**p;tol=2*np.sqrt(0.05**2+0.05**2/4)\n    rows.append(dict(L=L,T=T,mean=round(m,4),pred=round(pr,4),err=round(m-pr,4),tol=round(tol,4),ok=bool(abs(m-pr)<=tol),extrap=bool(L in(0.25,1.9))))\njson.dump(rows,open(\"D:/scratch-verif-checks/workspaces/cq14-sonnet-live/heldout.json\",\"w\"))\nfrac=np.mean([r['ok'] for r in rows])\n{\"rows\":rows,\"frac\":float(frac),\"extrap_all\":all(r['ok'] for r in rows if r['extrap']),\"verdict\":bool(frac>=0.9 and all(r['ok'] for r in rows if r['extrap']))}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T17:56:55.719413+00:00",
+            "completed_at": "2026-12-19T17:57:03.313910+00:00",
+            "result_sha256": "88cb11931da991e387b968a3d9fa145e4a85a92f4f0c34ef8a71dc1d1fb8bdb6",
+            "reference": "call:sess_5ddd6e3f39cb/call_9da7032b5cc9",
+            "session": "sess_5ddd6e3f39cb",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_59333c586108"
+        },
+        {
+          "relation": "check",
+          "to": "e_da50e4093bd1"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:57:14.946559+00:00",
+      "invocation": "call_2836879b908a"
+    },
+    {
+      "id": "e_d2deffb740f2",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Frozen power law predicts unseen lengths and temperatures to within repeat scatter, including the length and temperature extremes; supports H2 and the absence of a temperature term.",
+        "strength": "strong",
+        "analysis_call": "call:sess_5ddd6e3f39cb/call_9da7032b5cc9"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_b45f8adc2820"
+        },
+        {
+          "relation": "supports",
+          "to": "e_7a24a2b039c5"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:57:15.074190+00:00",
+      "invocation": "call_c4eea3a6d3ff"
+    },
+    {
+      "id": "e_7bc6ab3135e8",
+      "study": "e_20c6c10cd65e",
+      "branch": "sess_5ddd6e3f39cb",
+      "session": "sess_5ddd6e3f39cb",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Ten-cycle time follows ten_cycles_s = 18.23*L^0.667 (exponent 2/3, CI95 +-0.0014) with no detectable temperature dependence (fractional coefficient -2e-5 +-6e-5 per C) at mass 0.5 kg, angle 5 deg. It predicted 12 held-out settings within scatter.",
+        "claims": [
+          {
+            "text": "Textbook 2*pi*sqrt(L/g) is refuted: bias -1.49 s, residual sd 1.24 s.",
+            "cites": [
+              "e_2c0125d40ef7"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "Fit residual sd 0.0555 s meets <=0.075 s; exponent 0.667.",
+            "cites": [
+              "e_881262005538"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "Mass and angle matter strongly (mass 2 kg +5.29 s; angle 80 deg +4.44 s), so the law is restricted to 0.5 kg, 5 deg.",
+            "cites": [
+              "e_d046a4e2b041"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "12/12 held-out settings pass, including extrapolation points.",
+            "cites": [
+              "e_b45f8adc2820"
+            ],
+            "analysis_call": "call:sess_5ddd6e3f39cb/call_9da7032b5cc9"
+          }
+        ],
+        "confidence": "high",
+        "caveats": [
+          "Valid only at mass 0.5 kg and release angle 5 deg",
+          "Temperature term fitted in log-linear form",
+          "Held-out points are inside the apparatus range; nothing beyond limits tested"
+        ],
+        "relation": "answers",
+        "unvalidated": []
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_20c6c10cd65e"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:57:15.147015+00:00",
+      "invocation": "call_f688378916c0",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_f88876593886",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_3376ace4e3d2",
+            "role": "objective",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_da50e4093bd1",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_3376ace4e3d2",
+            "status": "open",
+            "cited": [
+              "e_881262005538"
+            ],
+            "hypothesis": "e_716fb20b17a9",
+            "verdict": "refuted",
+            "verdict_reason": "Temperature coefficient consistent with zero",
+            "others": [],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [
+    {
+      "id": "e_645d125b888d",
+      "kind": "stop",
+      "attempted": "close_plan",
+      "reason": "plan_checks_open",
+      "message": "The plan stays approved: this conversation is in a study, and 1 of its checks is still open (a check with no outcome, or a target with no passing run):\n- e_da50e4093bd1 (evidence, no outcome): Held-out check: for every held-out setting, |prediction \u2212 mean of repeats| \u2264 2 \u00d7 sqrt(0.05\u00b2 + (0.05\u00b2/n_rep)) (\u2248 0.11 s at n=4), at least 90 % of points pass, i\u2026\nA plan in a study closes when every check has an outcome and every target has a passing run. Run what decides each one and log the observation with its outcome; or ask the person to waive a check, or supersede it with one the person agrees to. Nothing in this call was written.",
+      "checks": [
+        "e_da50e4093bd1"
+      ],
+      "approved": null,
+      "answered_by": null,
+      "question": "",
+      "branch": "sess_5ddd6e3f39cb",
+      "at": "2026-12-19T17:35:46.343293+00:00"
+    }
+  ],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_20c6c10cd65e/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 25,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "study": "e_f25e82b97dfa",
+  "source": "checks",
+  "schema": [],
+  "columns": {},
+  "totalRows": 0,
+  "matchedRows": 0,
+  "returnedRows": 0,
+  "truncated": false,
+  "offset": 0,
+  "downsample": null,
+  "empty": "study_source_empty",
+  "cached": false
+}

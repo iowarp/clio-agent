@@ -115,6 +115,17 @@ def transcript_segments(session: str, scope: str, rows: Sequence[Any]) -> list[S
         )
         return content
 
+    def flush_step(
+        pending_observations: list[dict[str, Any]],
+        pending_after_step: list[dict[str, Any]],
+    ) -> None:
+        for obs in pending_observations:
+            append("observation", obs)
+        pending_observations.clear()
+        for user_seg in pending_after_step:
+            append("user", user_seg)
+        pending_after_step.clear()
+
     for row in model_context_messages(rows):
         if _get(row, "role") == "user":
             turn = str(_get(row, "turn_id") or _row_id(row))
@@ -129,12 +140,20 @@ def transcript_segments(session: str, scope: str, rows: Sequence[Any]) -> list[S
             parts = parts[checkpoint + 1 :]
         telemetry = iter((_get(row, "metadata") or {}).get("tools_called") or [])
         calls: set[str] = set()
+        nested_calls: set[str] = set()
+        pending_observations: list[dict[str, Any]] = []
+        pending_after_step: list[dict[str, Any]] = []
         thought: dict[str, Any] | None = None
+
         for part in parts:
             kind, text = _get(part, "type"), _get(part, "text")
             if kind == "text" and text and _get(row, "role") == "user":
+                flush_step(pending_observations, pending_after_step)
+                calls.clear()
                 append("user", {"text": text}, sent)
             elif kind == "text" and text and _get(row, "role") == "system":
+                flush_step(pending_observations, pending_after_step)
+                calls.clear()
                 append(
                     "user",
                     {"text": text, "actor": "algorithm", "source": "retained_system_context"},
@@ -155,25 +174,35 @@ def transcript_segments(session: str, scope: str, rows: Sequence[Any]) -> list[S
                 else:
                     thought.setdefault("thinking", []).append({"text": text, "continuation": []})
             elif kind == "injection" and text:
-                append("user", {"text": text, "actor": "algorithm", "source": _get(part, "source")})
+                payload = {"text": text, "actor": "algorithm", "source": _get(part, "source")}
+                if calls:
+                    pending_after_step.append(payload)
+                else:
+                    append("user", payload)
             elif kind == "tool_call":
+                part_meta = _get(part, "metadata") or {}
+                identity = str(_get(part, "call_id") or _get(part, "id") or "")
+                if isinstance(part_meta, Mapping) and part_meta.get("parent_call_id"):
+                    if identity:
+                        nested_calls.add(identity)
+                    continue
                 detail: Mapping[str, Any] = next(telemetry, {})
                 arguments = _get(part, "input")
                 if arguments is None:
                     arguments = detail.get("args")
-                identity = str(_get(part, "call_id") or _get(part, "id") or "")
                 name = _get(part, "tool_name") or detail.get("name")
                 if not isinstance(arguments, Mapping) or not isinstance(name, str) or not identity:
-                    append(
-                        "user",
-                        {
-                            "actor": "algorithm",
-                            "source": "recovery_gap",
-                            "text": "A retained tool call lacks its original identity or arguments; it was not replayed.",
-                        },
-                    )
+                    gap = {
+                        "actor": "algorithm",
+                        "source": "recovery_gap",
+                        "text": "A retained tool call lacks its original identity or arguments; it was not replayed.",
+                    }
+                    if calls:
+                        pending_after_step.append(gap)
+                    else:
+                        append("user", gap)
                     continue
-                if not calls:
+                if not calls and not pending_observations:
                     thought = (
                         segments[-1].content
                         if segments and segments[-1].kind == "thought"
@@ -181,8 +210,10 @@ def transcript_segments(session: str, scope: str, rows: Sequence[Any]) -> list[S
                     )
                 append("tool_call", {"id": identity, "name": name, "args": dict(arguments)})
                 calls.add(identity)
+            elif kind == "tool_result" and _get(part, "call_id") in nested_calls:
+                nested_calls.discard(str(_get(part, "call_id")))
             elif kind == "tool_result" and _get(part, "call_id") in calls:
-                identity = _get(part, "call_id")
+                identity = str(_get(part, "call_id"))
                 content = _get(part, "content")
                 if isinstance(content, (list, tuple)):
                     texts = [_get(item, "text") for item in content]
@@ -197,15 +228,17 @@ def transcript_segments(session: str, scope: str, rows: Sequence[Any]) -> list[S
                     )
                 else:
                     value = content if content is not None else _get(part, "text")
-                append(
-                    "observation",
+                pending_observations.append(
                     {
                         "call_id": identity,
                         "text": value if value is not None else "[Retained result unavailable]",
                         "is_error": bool(_get(part, "is_error")) or value is None,
-                    },
+                    }
                 )
                 calls.remove(identity)
+                if not calls:
+                    flush_step(pending_observations, pending_after_step)
+        flush_step(pending_observations, pending_after_step)
         # The context owner marks any orphaned call uncertain before atomic
         # publication. Decoding alone never asserts that its effects succeeded.
     return segments

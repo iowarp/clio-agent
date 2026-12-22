@@ -1,11 +1,12 @@
 """What a study still shows as undecided when a conclusion is written.
 
-A conclusion says the study reached an answer, yet the question it answers, the
-hypotheses it weighed and the experiments it ran keep the status they were given when
-they were written (``open``, ``planned``, ``running``) until ``set_status`` records
-their outcome. A reader of the Science log then sees a concluded study whose question
-is still open. The log does not decide those outcomes; it reports, with the accepted
-conclusion, which entries still wait for one.
+A conclusion says the study reached an answer, yet the question it answers and the
+hypotheses it weighed keep the status they were given when they were written (``open``)
+until ``set_status`` records their outcome. Experiment execution status is derived from
+run records and verdicts, never stored as an open flag. A reader of the Science log
+would otherwise see a concluded study whose question is still open. The log does not
+decide those outcomes; it reports, with the accepted conclusion, which entries still
+wait for one.
 """
 
 from __future__ import annotations
@@ -13,15 +14,14 @@ from __future__ import annotations
 from typing import Any
 
 #: Statuses that mean "nobody has recorded how this ended", per entry type.
-#: Note: ``conflict`` (``open`` = unresolved disagreement kept as a standing caveat) and
+#: Note: ``conflict`` (``open`` = unresolved disagreement kept as a standing caveat),
 #: ``check`` (``open`` = active standing check whose verdict is derived from Observations and
-#: gated at conclusion write time by :func:`clio_agent.gact.science_log.checks.gate_conclusion`)
-#: are intentionally excluded so an honest unresolved conflict or active check is never forced
-#: through ``set_status``.
+#: gated at conclusion write time by :func:`clio_agent.gact.science_log.checks.gate_conclusion`),
+#: and ``experiment`` (whose ``running`` / ``awaiting_verdict`` / ``done`` states come from
+#: run records and hypothesis verdicts) are intentionally excluded.
 UNSETTLED: dict[str, frozenset[str]] = {
     "question": frozenset({"open"}),
     "hypothesis": frozenset({"open"}),
-    "experiment": frozenset({"planned", "running"}),
 }
 LABEL_CHARS = 60
 
@@ -63,8 +63,7 @@ def said(rows: list[dict[str, str]]) -> str:
     )
     return (
         f"Still shown as undecided in this study: {listed}. set_status records how each "
-        "ended (a question answered, a hypothesis supported or refuted, an experiment done "
-        "or abandoned), with the reason."
+        "ended (a question answered, a hypothesis supported or refuted), with the reason."
     )
 
 

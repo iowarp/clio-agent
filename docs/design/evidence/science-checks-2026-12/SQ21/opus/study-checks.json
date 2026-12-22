@@ -1,0 +1,214 @@
+{
+  "study": "e_adafc998b1a5",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_9eff9805d3be",
+      "e_f9a71938437d",
+      "e_1da75e3839b6"
+    ],
+    "statement": [
+      "At the chosen arm length, the mean of a fresh batch of 1000 readings (taken after the length was fixed) lies within 18.0 \u00b1 0.0035 s.",
+      "Repeat confirmation: three further independent fresh batches of 1000 readings at the same fixed length each have a mean within 18.0 \u00b1 0.0035 s, and the pooled 4000-reading mean's 95% interval lies inside the tolerance band.",
+      "Repeat confirmation on independent data only: readings deduplicated by distinct 20-reading call response (the bench replays at most 50 per setting); a local linear fit of ten_cycles_s vs arm length over fresh settings 0.7860\u20130.7880 m (each with its own independent pool) predicts T at the chosen length with a 95% interval inside 18.0 \u00b1 0.0035 s, and the chosen length's own deduplicated mean also lies within the band."
+    ],
+    "role": [
+      "objective",
+      "evidence",
+      "evidence"
+    ],
+    "kind": [
+      "",
+      "convergence",
+      "independent_route"
+    ],
+    "method": [
+      "run_python: bench.measure with repeats=1000 at the fixed settings; value.verdict = |mean - 18.0| <= 0.0035",
+      "run_python: bench.measure repeats=1000 three times; value.verdict = all batches pass and pooled 95% CI within [17.9965, 18.0035]",
+      "run_python: bench.measure 60 calls x 20 at 11 lengths, dedupe identical call responses, weighted linear fit; value.verdict = CI95 of fitted T(L_final) within [17.9965,18.0035] and |dedup mean at L_final \u2212 18| <= 0.0035"
+    ],
+    "basis": [
+      "Target 18.0 s and tolerance 0.0035 s from the person's request; n=1000 because the apparatus states sd 0.05 s per reading, giving a standard error of 0.0016 s so a 95% interval (\u00b10.0031 s) fits inside the tolerance.",
+      "The person asked to repeat the check until it is trusted; batch size and interval from the apparatus's stated 0.05 s noise.",
+      "Person's target 18.0 s \u00b1 0.0035 s and request to repeat until trusted; replay limit found in call_2f3c4a9d677c; per-reading sd 0.05 s from apparatus."
+    ],
+    "status": [
+      "open",
+      "superseded",
+      "open"
+    ],
+    "state": [
+      "pass",
+      "unresolved",
+      "mixed"
+    ],
+    "runs": [
+      2.0,
+      0.0,
+      4.0
+    ],
+    "passes": [
+      2.0,
+      0.0,
+      3.0
+    ],
+    "failures": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "inconclusive": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "declared_after_run": [
+      false,
+      false,
+      false
+    ],
+    "changed_after_outcome": [
+      false,
+      false,
+      false
+    ],
+    "approved_in_plan": [
+      false,
+      false,
+      false
+    ],
+    "serves": [
+      "e_adafc998b1a5",
+      "e_adafc998b1a5",
+      "e_adafc998b1a5"
+    ],
+    "ideas": [
+      "e_3949e15e7d0a, e_e2cd50aa27b7",
+      "",
+      "e_3949e15e7d0a, e_e2cd50aa27b7"
+    ],
+    "branch": [
+      "sess_5d744db8ca4e",
+      "sess_5d744db8ca4e",
+      "sess_5d744db8ca4e"
+    ],
+    "branch_title": [
+      "sq21_opus_t6",
+      "sq21_opus_t6",
+      "sq21_opus_t6"
+    ],
+    "newest_outcome": [
+      "e_eef7847ec31a",
+      "",
+      "e_19ce4c0761b3"
+    ],
+    "resolved_at": [
+      "2026-12-19T15:57:35.317103+00:00",
+      "",
+      "2026-12-19T15:57:35.516012+00:00"
+    ]
+  },
+  "totalRows": 3,
+  "matchedRows": 3,
+  "returnedRows": 3,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0,
+      1,
+      2
+    ]
+  },
+  "cached": false
+}

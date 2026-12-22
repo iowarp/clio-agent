@@ -1,14 +1,14 @@
 ---
 title: "Science log"
-description: "Ask CLIO to answer a question by experiment, then follow its hypotheses, measurements, evidence and conclusions in the Science log."
+description: "Ask CLIO to answer a question by experiment, then follow its ideas, runs, checks, findings and report in the Science log."
 source: https://clio.iowarp.ai/docs/science-log/
 ---
 
 # Science log
 
-Ask CLIO to answer a question by experiment, then follow its hypotheses, measurements, evidence and conclusions in the Science log.
+Ask CLIO to answer a question by experiment, then follow its ideas, runs, checks, findings and report in the Science log.
 
-Some questions are answered by experiment: running code, taking measurements, comparing conditions. An agent with the science log treats such a question as a study. It records what it learns in the study's **science log** as typed, linked entries, and you follow the study in the **Science log** tab. Each claim in the log points to the entries it rests on, and each measurement points to the recorded tool calls that produced it.
+Some questions are answered by experiment: running code, taking measurements, comparing conditions. An agent with the science log treats such a question as a study. It records what it learns in the study's **science log** as typed, linked entries, and you follow the study in the **Science log** tab. Each claim in the log points to the entries it rests on, each measurement points to the recorded tool calls that produced it, and each check records its outcome directly from the run that decided it.
 
 ## Ask for a study
 
@@ -17,45 +17,60 @@ Start a conversation with the **CLIO Science** agent, or with an agent built on 
 Then ask your question in your own words. This study started from a plain request:
 
 ```text
-Does vaccinating the best-connected people stop an epidemic better than
-vaccinating people at random, and by how much? I've read claims ranging from
-'it barely matters' to 'you need ten times fewer vaccines'. Work out who is
-right, and when.
+On the bench, find an arm length whose ten-cycle time is 18.0 seconds, to
+within 0.15 seconds, and tell me how far I can trust it.
 ```
 
 The agent is given a study method that works in any domain. It asks the agent to:
 
-- write the question, then one hypothesis for each competing answer, each with the result that would show it wrong;
-- run the study as a [workflow](docs/flows.md#workflows): one step per hypothesis, each run by a copy of the agent, a merge step after them, and the `review` role as an editor;
-- in each branch, design the experiment, run it, and log every run as an observation that cites the calls behind it;
-- analyze the measurements in its own code, and record the evidence for or against each hypothesis;
-- fork when a branch finds an explanation no hypothesis offered, or decides the question should change;
-- close with a conclusion in which every claim cites entries, and a chart of the comparison.
-
-In the study above, the agent ran a short pilot to size the study, then started a workflow with three hypothesis steps and a merge. The method guides the agent; it does not force a shape. A small study can run in the conversation itself, without a workflow.
+- write the question, declare the target and evidence checks before the runs that decide them, and form one hypothesis (**Idea**) for each competing explanation;
+- run separate hypotheses on separate branches or as a [workflow](docs/flows.md#workflows) when independent exploration helps, or in the conversation itself for a compact study;
+- in each branch, design the experiment, run it, and log every **Run** as an observation that cites the calls behind its measurements and check outcomes;
+- analyze the measurements in its own code, record the evidence for or against each idea, and write a new idea (`arises_from`) when a run reveals behaviour no earlier idea predicted;
+- close with an **Answer** (conclusion) whose claims cite the runs they stand on and explicitly name anything **Not checked** (`unvalidated`).
 
 ## What the log records
 
-| Entry | What it holds |
-|---|---|
-| **Question** | The statement and its scope. The study's first question can also carry a budget. |
-| **Hypothesis** | A claim and the result that would refute it. A law can also be given as a formula. |
-| **Experiment** | The method and the intended sample size. |
-| **Observation** | One run's measurements, each with its unit and the conditions it was taken under, and the recorded calls that produced it. |
-| **Evidence** | The agent's reading of one or more observations, how strong it is, and which hypotheses it supports or refutes. Numbers from an analysis cite the analysis run. |
-| **Reframe** | Why the question should change, linking the old question, the new one and the evidence. |
-| **Conflict** | A disagreement between results that the study did not resolve, linking both sides. |
-| **Conclusion** | Claims that each cite entries, a confidence, caveats, and whether it answers the question, refutes its premise or replaces it. |
+The tools record entries under their log names, while the **Science log** tab and written report show plain reader words:
 
-Nothing in the log is edited in place. When a hypothesis is supported, refuted or superseded, the agent adds a status change with its reason, and the entry shows the new status and **Status reason**.
+| In the log | In the tab | What it holds |
+|---|---|---|
+| **Question** | **Question** | The statement, its scope, optional budget, and optional **Builds on** link to an earlier study in the same workspace. |
+| **Hypothesis** | **Idea** | A testable claim, what result would refute it, an optional formula, and any runs or ideas it came from. Its status and reason appear as its **Verdict**. |
+| **Experiment** | **Experiment** | The method and intended sample size under an idea. |
+| **Check** | **Target** or **Evidence** | A criterion declared before the run that decides it, naming its role (`objective` target or `evidence` check), how it is tested, and where its criterion came from (`basis`), or binding an approved session plan item (`plan_item`). |
+| **Observation** | **Run** | One run's measurements, conditions, recorded tool calls, and optional check outcome copied from a named field of a cited call's result. |
+| **Evidence** | **Evidence** | The agent's reading of one or more runs, how strong it is, and which ideas it supports or refutes. |
+| **Reframe** | **Question changed** | Why the question should change, linking the old question, the new one and the evidence. |
+| **Conflict** | **Conflict** | A disagreement between results (including repeats on the same inputs) that the study did not resolve, linking both sides. |
+| **Conclusion** | **Answer** | The direct answer, claims that cite entries, confidence, caveats, and any **Not checked** (`unvalidated`) lines. |
+
+Nothing in the log is edited in place. When an idea is supported or refuted, or a check is replaced or waived, the log appends a status entry with its reason and who approved it.
+
+## Checks, the conclusion gate, and what is not checked
+
+Checks separate a goal the work was tuned to reach from an independent test of whether the result holds up:
+
+- **Targets (`objective`)** state conditions the answer must meet, such as a period within `18.0 ± 0.15 s` or a defect fraction below a specification limit. A target reads **Met**, **Not met**, or **No run**.
+- **Evidence checks (`evidence`)** test whether the finding can be trusted—an invariant, grid or mesh convergence, reproduction of a known case, a second solver, or a prediction at held-out conditions not used to fit the model. An evidence check reads **Passed**, **Failed**, **Inconclusive**, or **No run**.
+
+**Verdicts come from recorded runs, never from prose.** When an agent resolves a check on a run, it names the cited call and the result field (`ok`, `verdict`, `exit_code`, or a nested JSON field). CLIO copies `pass`, `fail`, or `inconclusive` straight from that recorded call result. Every outcome is kept under the idea its run belongs to, so a failure under another idea never overwrites a passing run, and a lucky run elsewhere never hides a failing repeat on the same inputs.
+
+**Changing or waiving a check asks you.** Before a check has any outcome, the agent can supersede it freely. Once a check has recorded an outcome, replacing or withdrawing it—or waiving a check at any time—pauses and asks you first. Your decision (`yes` or `no`) and attribution are recorded in the log; while the question waits, the header reads **Needs you** and **Findings** places the question at the top. Checks written after their run had already started (`declared_after_run`), changed after an outcome (`changed_after_outcome`), or bound from an approved session plan (`approved_in_plan`) carry fact icons explaining their history on hover.
+
+**The conclusion gate.** When the agent writes a conclusion, CLIO checks three rules over the active question's checks:
+
+1. **No check left open (`check_unresolved`)**: every standing check on the question has at least one recorded outcome (unless waived with your approval).
+2. **Every target met (`objective_unmet`)**: for every standing target check, a claim in the conclusion cites a standing run under its idea whose outcome on that target is `pass`.
+3. **Validation or explicit limits (`validation_missing`)**: either at least one evidence check has a settled `pass` or `fail` outcome, or the conclusion includes **Not checked** (`unvalidated`) lines naming what was not validated and why.
+
+A failed evidence check **informs** the study and never blocks an honest conclusion—for example, refuting a textbook law or narrowing the temperature range over which a setting holds. When a conclusion attempt is refused by the gate (or a session plan is closed early with `plan_checks_open`), CLIO records the stop in the log and shows it in plain words on the **Map**, in **Findings**, and in **Checks**.
 
 > **Note**
 >
-> The log checks shape and references, never correctness. A link must point to an entry of the study, every claim in a conclusion must cite at least one entry, and an observation must cite at least one recorded call its branch may cite. An entry that breaks a rule is refused, and the agent gets the reason. Whether a claim is right is for the evidence, and you, to decide.
+> When a question asks about conditions outside what the apparatus or solver can test—such as extrapolating beyond the bench's longest arm or omitting gust loads—the agent does not invent a fake check. Instead it records what could not be tested under **Not checked** (`unvalidated`), which satisfies `validation_missing` honestly and appears on the Answer card and in the report.
 
-**Every conversation in the study is a branch.** The workflow's steps, the children the agent delegates to, and the forks each write their own entries. Every branch can read the whole study, so a branch can check what the others have measured and claimed before it claims anything. The method asks it to form its own hypothesis and design first, and to say in its evidence when it relied on another branch's result.
-
-**Measurements are data.** The agent can export the study's measurements to a Parquet or CSV file, next to a manifest that lists the observations, the conditions and the file's SHA-256, and analyze that file with its own code. In a workflow with node folders the files go to the node's folder; otherwise they go to a folder named after the session under `.clio/science-log/` in the workspace, which is removed with the session.
+**Every conversation in the study is a branch.** Workflow steps, delegated children, and forks each write their own entries while reading the whole study. Across conversations in the same workspace, a new study can list earlier studies (`list_studies`), read their entries and checks (`query_log(study=...)`), and link its question to an earlier study with **Builds on**, while still citing only its own runs as outcomes and evidence.
 
 ## Open the Science log
 
@@ -65,92 +80,67 @@ Nothing in the log is edited in place. When a hypothesis is supported, refuted o
 
 3. Choose the **Science log** tab. If you closed it, choose **+** in the canvas, labeled "Open a canvas tab", then **Science log**.
 
-The tab appears only for a conversation that belongs to a study: one that wrote the study's question, or one in the same tree of steps, children and forks. Other conversations do not offer it. For more room, choose **Maximize canvas**; the same button restores the conversation beside it.
+Below the research question, the header summarizes the study in one line: its status (**Concluded**, **Needs you**, or **In progress**), targets met, evidence checks passed, items **not checked**, and open conflicts, with **Write report** (or **Open report**) on the right.
 
-The tab has three modes, each using the whole tab:
+The tab has four modes:
 
-- **List**: the study tree and the selected branch's log.
-- **Graph**: every entry and the links between them. Each experiment's observations are drawn as one group.
-- **Views**: the dashboards the study's agent attached, when it has any.
+- **Map**: the study drawn left-to-right from recorded links—questions, ideas, experiments with their runs and outcome marks, verdicts, stops, and the answer.
+- **Findings**: one scrolling reader list—any question waiting on you, the answer and its claims, **Targets**, **Evidence**, **Open** conflicts, **Not checked**, and **Ideas tried**.
+- **Checks**: a matrix of every target and evidence check against every run in time order, with stops and decisions marked above.
+- **Explore**: the study's live dashboards and views, plus branch-by-branch entry exploration.
 
-![Science log tab in List mode with the canvas maximized: the question, three hypotheses with refuted or supported chips, and steps with their delegated children and folders](plugin-asset://guide/captures/docs-science-log-tab.webp)
-*List: the study tree of the Wordle study, with each step's delegated children.*
+## Read the Map
 
-## Read the study tree
+The study opens on **Map** with the **Answer** (or the newest card while running) in view. Each question forms a band: its targets sit on the question card, each **Idea** forms a column below it with its experiment cards and runs in time order, and the idea's **Verdict** sits beneath its runs. Lines connect experiment cards to the **Answer** when its claims cite runs in them. Switch between **Whole study** and **Behind the answer** to prune the map to only the cards on a path to cited entries, choose **Fit the whole study** for an overview, or drag in the minimap to move across large studies.
 
-In **List**, the study tree comes first. It starts with the question, lists the hypotheses under it, and then every branch under its parent: **Step** for a workflow step, **Delegated** for a child the agent started, and **Fork** for a fork. Each node names its kind and its state in words, such as open, supported, refuted, completed or superseded. Forks are framed with a dashed line and reframes with a dotted one. The hypotheses a branch wrote appear under that branch.
+## Inspect Findings and How we know
 
-**Task** on a branch opens its task. **Folder** opens the branch's folder in the Files view (see [Node folders](#node-folders)). When a candidate was derived from an earlier result, the node says **Derived from** and links to it.
+Choose **Findings** to read the outcome from top to bottom: the **Answer** and its reader facts (which idea and runs met the targets, whether multiple versions of a file were used, and whether repeats failed elsewhere), followed by **Targets**, **Evidence**, **Open** conflicts, **Not checked**, and **Ideas tried**.
 
-![Study tree of a bench study: the question, four hypotheses with refuted or supported chips, steps angle, length, temperature, mass and merge with their folders, and Fork temperature~1 framed with a dashed line under the temperature step](plugin-asset://guide/captures/docs-science-log-tree.webp)
-*A study of a simulated bench oscillator. The temperature step forked temperature~1 to pursue a threshold law; the fork has its own folder and hypothesis.*
+Select any claim or check row to open **How we know** beside the list. It walks from the claim to the measured run, the check and basis that decided it, the exact tool call and duration that produced the verdict, any workspace files written, and other checks or earlier runs on the same check.
 
-**Select a node** to open its branch's entries below the tree, under **Log of** and the branch's name with its entry count. A selected hypothesis is brought into view. Selecting never leaves the conversation you are in.
+## Compare runs in Checks
 
-## Read the study as a graph
+Choose **Checks** to inspect every check across every run. Check names and state tags stay pinned on the left while runs scroll horizontally, opening at the newest run. Stops and approval decisions appear on the timeline row above the checks. Select any cell to open that run in the drawer below—showing the measured value, which result field supplied the verdict, whether the check was written before the run or approved in a plan, and links to **Open run**, **How we know**, and **Show in conversation**. Every divider between panes drags, steps with arrow keys, and resets on double-click.
 
-Choose **Graph** to see the whole study at once, from the question down to the conclusion. Select a node to read its record beside the graph; select a group to list its observations. **Selected and linked** narrows the graph to the selected entry and its direct links, and **Entire study** shows everything again. **Show in list** opens the record in its branch's log.
+## Write and comment on a study report
 
-![Science log tab in Graph mode: the question, three hypotheses, three experiments, each experiment's 20 observations as one group, three evidence entries, two conflicts and the conclusion, with the question's record beside the graph](plugin-asset://guide/captures/docs-science-log-graph.webp)
-*Graph: the Wordle study with the question selected.*
+Choose **Write report** in the Science log header to have a read-only side agent write `studies/<study>/report.md` in the workspace without adding turns to your conversation or entries to the log. The report explains what was asked, the answer, what was tried, the checks, and what was not checked in plain reader language:
 
-## Follow a citation
-
-Each entry lists its **Links** and the entries that cite it under **Cited by**. Select one to jump to that entry. When the entry belongs to another branch, its name follows the link, as in "in temperature~1", and the log switches to that branch with the entry outlined.
-
-**View in transcript** on an entry opens the turn that wrote it, in its branch's conversation.
-
-An observation's **Sources** list each call it cites: the tool, its arguments, when it ran, a digest of its result, the conversation that called it, and the files it read or wrote with their SHA-256. **View in transcript** beside a source opens that call in its conversation. When evidence or a conclusion claim cites the analysis run behind its numbers, **Analysis** opens that run the same way.
-
-![An observation with six ten_cycles_s readings and their conditions, its links and Cited by list, and Sources expanded: the bench_measure call with its arguments, run time, result digest and the length branch it was called in](plugin-asset://guide/captures/docs-science-log-sources.webp)
-*An observation and its source: the measurement call it cites, with the arguments and the digest of the result it recorded.*
-
-When the study ends with results that disagree, the merge records a **Conflict** that links both sides. This one names a hypothesis from the temperature step and the fork's competing hypothesis and evidence.
-
-![An open Conflict entry stating that the temperature functional form is unresolved, linking two hypotheses and two evidence entries, one in temperature and two in temperature~1, and cited by the conclusion](plugin-asset://guide/captures/docs-science-log-conflict.webp)
-*An open conflict between the temperature step and its fork. The conclusion cites it, so the disagreement stays visible in the answer.*
+- Every result sentence carries clickable citation chips (such as **Answer**, **Idea 2**, **Run 3**, **Evidence 1**) that focus that entry in the **Science log** tab.
+- The **Checks** table at the foot of the report is compiled by the server directly from `study://<study>/checks`, never hand-typed by the model.
+- The report opens in CLIO's ordinary Markdown viewer, so you can select any sentence and send comments back to the agent. When new runs or entries are added to the study afterward, both the header and the file show **Out of date** with the count of newer entries and offer **Write again** to save a new version.
 
 ## Node folders
 
-The study method starts its workflow with node folders, so branches running side by side do not overwrite each other's files. The run gets `runs/<run-id>/` in the workspace, and each step gets its own folder in it: `runs/<run-id>/<step>/`. A fork gets `<step>~1/` beside its step and starts with a copy of its step's folder. A child's folder is nested in its parent's.
+The study method can run workflows with node folders so branches running side by side do not overwrite each other's files. The run gets `runs/<run-id>/` in the workspace, and each step gets `runs/<run-id>/<step>/`. A fork gets `<step>~1/` beside its step and starts with a copy of its step's folder. A child's folder is nested in its parent's.
 
-A node's shell starts in its folder, and the node may write only there. It can still read the whole workspace. The run's folder is an ordinary workspace folder, so you can browse it in the Files view; **Folder** on a node opens it there.
+A node's shell starts in its folder, and the node may write only there while reading the whole workspace.
 
 > **Caution**
 >
 > Node folders rely on CLIO's write confinement. When it cannot confine writes on your computer, a workflow that asks for node folders does not start, and the agent is told why. Confinement covers what the agent and its shell write, and output paths it passes to tools. A plugin's tool server that writes files on its own is not confined to one node.
 
-## Views and the current law
+## Explore views and the current law
 
-A study's views are dashboards its agent builds and attaches to the study, so you can watch the study and check its conclusion. No plugin decides what a view shows; the agent designs it around the question and can revise it or add another as the study changes course. Choose **Views** at the top of the Science log tab. With several views, a row of their titles switches between them.
+Choose **Explore** to view the dashboards a study's agent built and attached, or to browse branches directly. A view's charts and tables read the study's live sources—`study://<study>/measurements`, `study://<study>/entries`, `study://<study>/checks`, and `study://<study>/records/<view>`—updating automatically as runs and check outcomes land without republishing the surface.
 
-A view's charts and tables can read the study directly: its measurements, its entries, and the records a plugin's tools keep (for example a game's board or a bench's readings). They show new entries as branches log them, without the agent rebuilding the view.
+When an idea states a law as a formula written in the data's own names, such as `ten_cycles_s = 20 * sqrt(arm_length_m)`, the newest live formula is evaluated safely as the study's current law so charts can plot the law beside the readings.
 
-When a hypothesis states a law as a formula written in the data's own names, such as `ten_cycles_s = 20 * sqrt(arm_length_m)`, the newest such hypothesis that has not been refuted, superseded or withdrawn is the study's current law. Each measurement it covers carries the law's value, so a chart can draw the law beside the readings and name it. A wrong law sits away from the readings and a good one settles onto them; the chart redraws when a hypothesis arrives or changes status.
+![A study chart of ten-cycle time against arm length, with measured readings as points and the study's current law drawn beside them](plugin-asset://guide/captures/docs-science-log-views.webp)
+*A live study view plotting measured readings beside the study's current law.*
 
-![Science log tab in Views mode: a chart of the time for ten cycles against arm length, with the readings as points and the current law as a line named in the legend](plugin-asset://guide/captures/docs-science-log-views.webp)
-*A view drawing the readings and the study's current law, named in the legend.*
+## Set a budget and approve forks
 
-## Set a budget
+If you give the study a limit, such as a number of measurements or simulations, the agent records it on the study's question as an amount and a unit. Every run states its cost in that unit, and the log refuses a run that would overspend the budget (`budget_exhausted`).
 
-A budget is optional. If you give the study a limit, such as a number of measurements or games, the agent records it on the study's question as an amount and a unit. Every observation then states its cost in that unit, and the log refuses an observation that would overspend the budget. The question shows **Budget**, and each observation shows **Cost**.
-
-Without a budget, the agent decides when the evidence is enough. The method asks it to state each experiment's intended sample size, so you can see how much evidence stands behind a claim.
-
-## Approve forks and new steps
-
-By default a study's workflow grows on its own: a fork or a step an editor adds runs at once. To decide each one yourself, ask for approval when you request the study, for example "ask me before the study forks or adds a step". When the workflow runs with approval, each fork and each added step waits for your answer to a question such as:
-
-```text
-Fork step 'b' as 'b~1': Give the strongest counterargument in one line. Allow?
-```
-
-Answering no means the fork or step is not made, and the work that asked for it continues. A reframe is a log entry and never needs approval. A fork also counts against the limit on steps a workflow may add. See [Fork a step](docs/flows.md#fork-a-step).
+By default a study's workflow grows on its own; ask for approval in your request (for example, "ask me before the study forks or adds a step") if you want each fork or added step to wait for your confirmation. See [Fork a step](docs/flows.md#fork-a-step).
 
 ## Export a study
 
-Export the conversation from the session's **⋯** menu with **Export session**, as described in [Save and share your work](docs/exports.md#export-the-conversation). The saved review opens in a browser without CLIO and has a **Science log** section with the study's views, its tree, and each branch's entries.
+Export the conversation from the session's **⋯** menu with **Export -> Download HTML**, as described in [Save and share your work](docs/exports.md#export-the-conversation). The exported HTML opens offline in any browser and includes the study's questions, ideas, runs, targets and evidence checks with their states and outcomes, stops and decisions, and the answer's check summary.
 
+- [Follow work in progress](docs/following-work.md#follow-the-session-plan): How acceptance items in an approved session plan become bound study checks.
 - [Flows and workflows](docs/flows.md): How a study's workflow runs its steps, forks and editors.
 - [Subagents](docs/subagents.md): A copy of the agent, the read-only explore, planner and review roles, and forks.
 - [Try another approach](docs/branch-and-rewind.md): Branch a conversation yourself, and see the forks the agent makes.
