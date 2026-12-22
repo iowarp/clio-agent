@@ -780,7 +780,7 @@ wheels = [
 
 [[package]]
 name = "clio-agent"
-version = "0.9.7.8"
+version = "0.10.0"
 source = { editable = "." }
 dependencies = [
     { name = "clio-kit" },
@@ -916,7 +916,7 @@ requires-dist = [
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.201" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
     { name = "clio-kit", specifier = "==2.15.0" },
-    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=6c65c1efb7bd786d907476f888acc2b81cf2ee84" },
+    { name = "clio-schemas", specifier = "==0.9.14" },
     { name = "cryptography", specifier = ">=51.0.1" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
     { name = "dspy", specifier = "==3.4.0" },
@@ -995,7 +995,7 @@ provides-extras = ["optimizers", "adios", "argonne", "desktop", "claude-code", "
 
 [package.metadata.requires-dev]
 install-bootstrap = [
-    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=6c65c1efb7bd786d907476f888acc2b81cf2ee84" },
+    { name = "clio-schemas", specifier = "==0.9.14" },
     { name = "cryptography", specifier = ">=51.0.1" },
     { name = "filelock", specifier = ">=3.12.0" },
     { name = "httpx", specifier = ">=0.28.1" },
@@ -1025,12 +1025,16 @@ wheels = [
 [[package]]
 name = "clio-schemas"
 version = "0.9.14"
-source = { git = "https://github.com/iowarp/clio-schemas.git?rev=6c65c1efb7bd786d907476f888acc2b81cf2ee84#6c65c1efb7bd786d907476f888acc2b81cf2ee84" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
     { name = "jsonschema", extra = ["format"] },
     { name = "pydantic" },
     { name = "referencing" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/be/00/95fbdc5ef22e5223153406885ad6394c2dd411b8bfa1d9b5201c5b60c4d1/clio_schemas-0.9.14.tar.gz", hash = "sha256:3da9036bc8a1873bfddbead9bd0229a08f2916a8095e3cbef810196875dbfec5", size = 421849, upload-time = "2026-12-22T17:30:00.99Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/55/74/a13425ae4aabcce2815c6fc22ceaebe5445755d81c8525876847c48ccaf1/clio_schemas-0.9.14-py3-none-any.whl", hash = "sha256:d7283bcfd94f48c18cf7ad742cec454a3706f80bbbfa15e87ec2bba3be546a5c", size = 404442, upload-time = "2026-12-22T17:29:59.6Z" },
 ]
 
 [[package]]

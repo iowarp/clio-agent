@@ -6,6 +6,40 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+## [0.10.0] - 2026-12-22
+
+### Added
+
+- The 3D Slicer connector ships with clio-kit 2.15.0.
+- MCP sign-ins and API keys are stored in the OS token vault and move there
+  automatically on upgrade, including saved MCP server sign-ins.
+- MCP tools are reconciled against the live server's tool listing when the server
+  connects, and listings refresh when a plugin server's lock or project file changes.
+- Session export streams large sessions as `clio.archive-pieces.v1` pieces and can
+  omit attached document content or images.
+- Claude Opus and Sonnet 5.6 models, with a 1M context window by default and a
+  200K choice per model.
+- A foreground shell command can be handed to a background task while it runs.
+- Telemetry and policy settings, with an Organization template.
+
+### Changed
+
+- Science log reports label a check with mixed results as "N passed, M failed",
+  matching the Science log.
+- Codex sign-ins are not migrated to the vault; Codex users sign in again once.
+
+### Fixed
+
+- On Windows, the relay's first start builds its environment outside the sandbox, so
+  Compute Sites opens on the first click.
+- The Windows desktop runtime is packed without hardlinks, so the packaged desktop
+  starts its backend.
+- An operation the scheduler never received is not recorded as a job.
+
+### Removed
+
+- The Hybrid Computer Use connector; Cua Driver is the desktop connector.
+
 ## [0.9.7.8] - 2026-12-14
 
 ### Fixed

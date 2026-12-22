@@ -1,6 +1,6 @@
 [project]
 name = "clio-agent"
-version = "0.9.7.8"
+version = "0.10.0"
 description = "CLIO Agent — Autonomous AI agent framework for scientific data management. Part of the IOWarp platform."
 authors = [
     { name = "Jaime Cernuda", email = "jcernudagarcia@illinoistech.edu" },
@@ -401,6 +401,5 @@ disable_error_code = ["import-untyped"]
 exclude = ['src/clio_agent/plugins/builtin/[^/]+/ai\.iowarp\.clio/']
 
 [tool.uv.sources]
-clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "6c65c1efb7bd786d907476f888acc2b81cf2ee84" }
 
 
