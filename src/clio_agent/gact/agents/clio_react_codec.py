@@ -123,7 +123,8 @@ def fold_steps(segments: Sequence[Any]) -> list[Message]:
 
     A ``user`` segment is the user message it recorded. A ``thought`` opens a step; its
     ``tool_call`` / ``observation`` segments attach to it, each result matched to its call
-    by ``call_id``; a call with no step open starts its own. A ``summary`` becomes a user
+    by ``call_id``; a call with no step open, or after the open step's results from another
+    recorded step, starts its own. A ``summary`` becomes a user
     message carrying its text, so compacted content still reaches the model. Record kinds
     that are never agent context are skipped by declaration; anything else that cannot be
     folded exactly is a :class:`ContextFoldError`.
@@ -150,7 +151,9 @@ def fold_steps(segments: Sequence[Any]) -> list[Message]:
             close(seg)
             step = _StepFold(content, seg)
         elif kind == "tool_call":
-            if step is None or step.results:  # new step when prior step already has results
+            # The recorder writes a step's calls interleaved with their results; a call
+            # from the same recorded step joins it, so one reply stays one assistant turn.
+            if step is None or (step.results and not step.same_step(seg)):
                 close(seg)
                 step = _StepFold({}, seg)
             step.add_call(content, seg)
@@ -199,6 +202,11 @@ class _StepFold:
             raise ContextFoldError("malformed_thinking", seg, str(exc)) from exc
         self.calls: list[ToolCallPart] = []
         self.results: dict[str, ToolResultPart] = {}
+        self.span = str(getattr(seg, "run_span_id", "") or "")
+
+    def same_step(self, seg: Any) -> bool:
+        """Whether ``seg`` was recorded by this step (its step span; unstamped never is)."""
+        return bool(self.span) and getattr(seg, "run_span_id", "") == self.span
 
     def add_call(self, content: Mapping[str, Any], seg: Any) -> None:
         call_id, name, args = content.get("id"), content.get("name"), content.get("args", {})

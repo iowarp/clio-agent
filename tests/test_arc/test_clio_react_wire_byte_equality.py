@@ -205,6 +205,29 @@ def test_consecutive_calls_are_strict_prefix_extensions(arc):
         assert (cur.system, cur.tools) == (prev.system, prev.tools)
 
 
+def test_parallel_calls_stay_one_reply_on_the_wire(arc):
+    """A reply with several calls and no text (no ``thought`` segment) is ONE assistant
+    message and ONE tool message on the next request, as the model produced it. Split
+    per call, the next request holds two assistant messages after the provider's last
+    reply, so a stateful transport cannot send it as a delta and restarts."""
+    script = [
+        calls(("search", {"q": "alpha"}), ("search", {"q": "beta"})),
+        calls(("submit", {"answer": "F"}), text="done"),
+    ]
+    _, engine = _run_loop(arc, _agent(), script)
+    prev, cur = engine.requests
+    added = cur.messages[len(prev.messages) :]
+    assert cur.messages[: len(prev.messages)] == prev.messages
+    assert [m.role for m in added] == ["assistant", "tool"]
+    assert [p.input for p in added[0].parts if isinstance(p, ToolCallPart)] == [
+        {"q": "alpha"},
+        {"q": "beta"},
+    ]
+    assert [p.id for p in added[1].parts] == [
+        p.id for p in added[0].parts if isinstance(p, ToolCallPart)
+    ]
+
+
 # ---- the formalized shape ----------------------------------------------------------
 
 
