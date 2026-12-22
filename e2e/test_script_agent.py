@@ -1,0 +1,175 @@
+"""Journey: a script defines an agent and runs it with ``Triage.run(...)``.
+
+The script's agent is a shipped one without a plugin. It gets a file from outside the
+workspace, does its work on a real server, and the script reads back the answer, the files
+and who chose each setting. The second case runs out of time; the third runs
+``examples/sdk/triage.py`` itself, whose code the website's first Python page shows.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
+
+from clio import LMStudio, SettingValue
+from clio.deploy import Remote, shared_client
+from clio.marketplace.default import Standard, browser
+
+pytestmark = pytest.mark.e2e
+
+
+class Triage(Standard):
+    """A bug triager that writes down what it finds."""
+
+    without = [browser]
+    conversation = "coding"
+    max_turns = 20
+
+
+@pytest.fixture
+def triage(clio: Clio) -> Iterator[Triage]:
+    target = Remote(clio.url, token=clio.token)
+    with Triage(on=target, model=LMStudio(MODEL_ID), workspace=clio.workspace) as agent:
+        yield agent
+    shared_client(target).close()
+
+
+# Boots one real server (clio-core daemon included) before the first run.
+@pytest.mark.timeout(600)
+def test_a_script_runs_its_agent_and_reads_back_what_it_did(
+    clio: Clio, triage: Triage, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    token = f"osprey-{secrets.token_hex(4)}"
+    log = tmp_path / "crash.log"
+    log.write_text(f"Traceback: {token}\n", encoding="utf-8")
+    clio.model.play(
+        tool_turn(
+            "write down the crash",
+            "write_file",
+            {"path": "finding.md", "content": f"The crash is {token}.\n"},
+            say="Writing it down.",
+            then="Written to finding.md.",
+        )
+    )
+
+    result = triage.run("Read the log and write down the crash.", files=[log], effort="high")
+
+    assert result.status == "completed", f"{result.error}{clio.explain()}"
+    assert result.text.endswith("Written to finding.md."), clio.explain()
+    settings = result.settings
+    assert settings["model"] == SettingValue(f"lm_studio/{MODEL_ID}", "instance")
+    assert settings["workspace"] == SettingValue(str(clio.workspace), "instance")
+    assert settings["conversation"] == SettingValue("coding", "class:Triage")
+    assert settings["max_turns"] == SettingValue(20, "class:Triage")
+    assert settings["effort"] == SettingValue("high", "run")
+    assert settings["mode"] == SettingValue("edit", "server")
+    assert settings["memory"].source == settings["context"].source == "server"
+
+    # The files are read over the API, after the call that ran the agent returned.
+    (change,) = result.changes
+    assert (Path(change.path).name, change.kind) == ("finding.md", "created")
+    written = next(a for a in result.artifacts if a.name.endswith("finding.md"))
+    assert written.read_bytes() == f"The crash is {token}.\n".encode()
+
+    # What the server recorded: the agent, without the plugin, and the run's settings.
+    client = shared_client(triage.on)
+    row = clio.get(f"/v1/sessions/{result.session_id}")
+    assert row["unattended"] if "unattended" in row else row["metadata"]["unattended"]
+    assert row["conversation_mode"] == "coding"
+    recorded = row["metadata"]["script_settings"]
+    assert recorded["max_turns"] == {"value": 20, "source": "class:Triage"}
+    agent = clio.get(f"/v1/sessions/{result.session_id}/agent")
+    resolution = agent.get("resolution", agent)
+    assert resolution["agent"]["ref"] == "script/triage"
+    carried = {plugin["id"] for plugin in resolution["plugins"]}
+    assert "shell" in carried and "browser" not in carried
+    asked = next(m for m in client.messages.list(result.session_id) if m.role == "user")
+    uploads = [part.model_extra or {} for part in asked.parts if part.type == "resource_ref"]
+    assert [part["name"] for part in uploads] == ["crash.log"]
+
+    banner = capfd.readouterr().err
+    assert f"attached to the CLIO server at {clio.url}" in banner
+    assert "script/triage  (standard - browser)" in banner
+    assert re.search(r"model +lm_studio/clio-scripted +instance", banner)
+    assert re.search(r"limits +20 turns +class:Triage", banner)
+    assert "nobody is asked" in banner and clio.token not in banner
+
+    # A conversation keeps the agent's settings, and an earlier session can be continued.
+    with triage.session(id=result.session_id) as chat:
+        again = chat.run("Anything else?")
+        assert again.session_id == result.session_id and again.status == "completed"
+        assert again.settings["max_turns"] == SettingValue(20, "server")
+        assert "banner" in again.settings and capfd.readouterr().err == ""
+
+
+@pytest.mark.timeout(600)
+def test_a_run_that_runs_out_of_time_is_cancelled(clio: Clio, triage: Triage) -> None:
+    clio.model.play(
+        [{"when": {"user": "the long refactor"}, "reply": {"text": "Done.", "delay_s": 60}}]
+    )
+    result = triage.run("Do the long refactor.", timeout=5)
+    assert result.status == "cancelled", f"{result.status}: {result.error}{clio.explain()}"
+    assert result.error is not None and result.error.details["reason"] == "timeout"
+    assert result.settings["timeout"] == SettingValue(5, "run")
+    assert result.duration_s < 45
+    client = shared_client(triage.on)
+    wait_for(
+        lambda: client.sessions.get(result.session_id).status == "cancelled",
+        60,
+        "the cancelled session to settle",
+    )
+
+
+@pytest.mark.timeout(600)
+def test_the_triage_example_runs_and_is_what_the_website_shows(clio: Clio, tmp_path: Path) -> None:
+    source = (REPO / "examples" / "sdk" / "triage.py").read_text(encoding="utf-8")
+    page = REPO / "site" / "src" / "content" / "docs" / "docs" / "python" / "index.mdx"
+    shown = re.findall(r"```python\n(.*?)```", page.read_text(encoding="utf-8"), re.DOTALL)
+    assert shown and all(block in source for block in shown), "the page shows other code"
+
+    clio.model.play(
+        tool_turn(
+            "bug report",
+            "edit_file",
+            {
+                "path": "durations.py",
+                "old_string": "total = int(amount)",
+                "new_string": "total += int(amount)",
+            },
+            say="Fixing the sum.",
+            then="Fixed: the loop overwrote the total.",
+        )
+    )
+    # The example names no server: its default is CLIO's own port, which is this server.
+    env = {
+        **os.environ,
+        "CLIO_PORT": str(clio.port),
+        "CLIO_GACT_BEARER_TOKEN": clio.token,
+        "CLIO_AGENT_HOME": str(clio.home),
+        **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(tmp_path)),  # its demo repository
+    }
+    done = subprocess.run(  # noqa: S603 - fixed argv
+        [
+            sys.executable,
+            str(REPO / "examples" / "sdk" / "triage.py"),
+            *("--model", f"lm_studio/{MODEL_ID}", "--tests", f"{sys.executable} -m unittest -v"),
+        ],
+        cwd=clio.root,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=300,
+        check=False,
+    )
+    assert done.returncode == 0, f"{done.stdout}\n{done.stderr}{clio.explain()}"
+    assert "VERDICT: fixed and verified" in done.stdout
+    assert "attached to the CLIO server" in done.stderr

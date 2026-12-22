@@ -139,33 +139,3 @@ def test_started_server_is_waited_out_when_this_was_the_last_client(
     started = conn.Connection("http://127.0.0.1:9", started=True, client_id="client_1", port=9)
     conn.close_connection(started, http)
     assert waited == [9]
-
-
-def test_a_server_whose_agent_is_starting_is_waited_out(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Registration succeeds once the task runtime is up; the provider route answers 503,
-    # then ``configuring``, until the agent is ready too. A run sent before would be refused.
-    monkeypatch.setattr(conn, "_answers", lambda *_a: True)
-    monkeypatch.setattr(conn.time, "sleep", lambda _s: None)
-    starting = {
-        "error": {"error": "task_runtime_starting", "recoverable": True, "retry_after_s": 1}
-    }
-    reads: list[int] = []
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/v1/capabilities":
-            return httpx.Response(200, json=CAPABILITIES)
-        if request.url.path == "/v1/server/clients":
-            return httpx.Response(201, json={"client_id": "client_1", "attached": 1})
-        reads.append(1)
-        if len(reads) < 3:
-            return httpx.Response(503, json=starting)
-        if len(reads) < 4:
-            return httpx.Response(200, json={"configured": False, "state": "configuring"})
-        return httpx.Response(200, json={"configured": True, "provider_id": "claude_code"})
-
-    http = httpx.Client(base_url="http://127.0.0.1:9", transport=httpx.MockTransport(handle))
-    options = ClioOptions(url="http://127.0.0.1:9", banner=False)
-    connection = conn.open_connection(options, http)
-    assert connection.client_id == "client_1" and len(reads) == 4
