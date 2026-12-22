@@ -11,48 +11,198 @@ and the client sends ``Triage.spec()``: data, never code. :meth:`Agent.spec` imp
 nothing, so the spec names its plugins by id; they resolve against the plugins this
 server has installed, exactly as a marketplace agent's do. A flow is named by id.
 
-Stored as ``<store>/script-agents/<id>.json`` (the spec with its checksum) and
+A class that inherits from an agent a marketplace ships is sent as that agent plus its
+changes instead (:class:`ScriptVariation`: ``extends``, ``add``, ``remove``), so it follows
+the parent this server has installed, not the copy the script was written against.
+
+Stored as ``<store>/script-agents/<id>.json`` (the body sent, with its checksum) and
 addressed as ``script/<id>``. Sending the same id again replaces it: the script is the
 source of truth, and a session pins the resolution it started with.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio.agent import AgentDefinitionError, AgentSpec
-from clio.versions import valid_plugin_id
+from clio.model import Prefers, Requires
+from clio.versions import PluginRef, valid_plugin_id
+from clio_agent.platform_paths import atomic_write_text
+from clio_agent.plugins.records import Diagnostic
+from clio_agent.plugins.resolve import ResolutionError
 
 if TYPE_CHECKING:
-    from clio_agent.plugins.service import AgentEntry, PluginService
+    from clio_agent.plugins.service import AgentEntry, AgentNotFound, PluginService
 
 #: The marketplace name script agents are listed and addressed under.
 SCRIPT_MARKETPLACE = "script"
 _DIRECTORY = "script-agents"
+
+#: The text keys of a :class:`ScriptVariation`; ``role`` is the parent's when absent.
+_TEXT_KEYS = ("id", "version", "name", "description", "role", "extends", "source", "checksum")
+_LIST_KEYS = ("add", "remove")
+_MAPPING_KEYS = ("flow", "requires", "prefers")
+
+
+@dataclass(frozen=True)
+class ScriptVariation:
+    """A script's agent that inherits from an installed one: the parent plus changes.
+
+    Like a :class:`~clio_agent.plugins.user_agent.UserAgent`, plus what only an agent
+    definition may set: ``role``, ``flow``, ``requires`` and ``prefers``. ``body`` is the
+    record as sent, so a key the script left out stays the parent's.
+    """
+
+    id: str
+    extends: str
+    add: tuple[str, ...]
+    remove: tuple[str, ...]
+    body: Mapping[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        """The record as sent, checksum included: what the store keeps."""
+
+        return dict(self.body)
+
+    @classmethod
+    def from_dict(cls, body: Mapping[str, Any]) -> "ScriptVariation":
+        """Check a record field by field.
+
+        Raises:
+            StoreError: ``script_agent_unknown_key`` or ``script_agent_checksum_mismatch``.
+            ValueError: A key is missing or its value is not usable.
+        """
+
+        from clio_agent.plugins.store import StoreError  # noqa: PLC0415 - import cycle
+
+        agent_id = str(body.get("id") or "")
+        unknown = sorted(set(body) - {*_TEXT_KEYS, *_LIST_KEYS, *_MAPPING_KEYS})
+        if unknown:
+            raise StoreError(
+                "script_agent_unknown_key",
+                f"agent {agent_id!r} extends another agent and has key(s) CLIO does not know: "
+                f"{', '.join(unknown)}. Send only id, version, name, description, role, extends, "
+                "add, remove, flow, requires, prefers, source and checksum",
+            )
+        for keys, kind, wanted in (
+            (_TEXT_KEYS, str, "text"),
+            (_LIST_KEYS, list, "a list of plugin references"),
+            (_MAPPING_KEYS, dict, "an object"),
+        ):
+            for key in keys:
+                if key in body and not isinstance(body[key], kind):
+                    raise AgentDefinitionError(f"agent {agent_id!r}: {key} must be {wanted}")
+        unsigned = {key: value for key, value in body.items() if key != "checksum"}
+        blob = json.dumps(unsigned, sort_keys=True, separators=(",", ":"))
+        if hashlib.sha256(blob.encode("utf-8")).hexdigest() != body.get("checksum"):
+            raise StoreError(
+                "script_agent_checksum_mismatch",
+                f"agent {agent_id!r}: the checksum is not the sha256 of the record without it",
+            )
+        parent = PluginRef.parse(body["extends"])
+        if not parent.marketplace:
+            raise AgentDefinitionError(
+                f"agent {agent_id!r}: extends must be <marketplace>/<agent id>, "
+                f"got {body['extends']!r}"
+            )
+        refs = {key: tuple(body.get(key, ())) for key in _LIST_KEYS}
+        for key, values in refs.items():
+            for value in values:
+                if not isinstance(value, str):
+                    raise AgentDefinitionError(
+                        f"agent {agent_id!r}: {key} must be a list of plugin references"
+                    )
+                PluginRef.parse(value)
+        flow = body.get("flow")
+        if flow is not None and not (
+            set(flow) <= {"id", "options"}
+            and isinstance(flow.get("id"), str)
+            and flow["id"]
+            and isinstance(flow.get("options", {}), dict)
+        ):
+            raise AgentDefinitionError(
+                f"agent {agent_id!r}: flow must be {{'id': <flow id>, 'options': {{...}}}}"
+            )
+        Requires.from_dict(body.get("requires"))
+        Prefers.from_dict(body.get("prefers"))
+        return cls(agent_id, body["extends"].strip(), refs["add"], refs["remove"], dict(body))
+
+    def spec_over(self, parent: AgentSpec) -> AgentSpec:
+        """This agent's spec: ``parent``'s plugins and settings under its own identity.
+
+        The changes to the plugin set (``add``, ``remove``) stay a delta, as a user
+        agent's do, so resolution cascades them and records where each plugin came from.
+        """
+
+        body = self.body
+        flow = body.get("flow", parent.flow)
+        return replace(
+            parent,
+            id=self.id,
+            version=body.get("version") or "0.0.0",
+            name=body.get("name") or self.id,
+            description=body.get("description", ""),
+            role=body.get("role", parent.role),
+            flow={"id": flow["id"], "options": dict(flow.get("options") or {})},
+            requires=dict(body.get("requires", parent.requires)),
+            prefers=dict(body.get("prefers", parent.prefers)),
+            source=body.get("source", ""),
+        )
+
+
+ScriptAgent = AgentSpec | ScriptVariation
 
 
 def _directory(store_root: Path) -> Path:
     return store_root / _DIRECTORY
 
 
-def read_script_agents(store_root: Path) -> dict[str, AgentSpec]:
+def _parse(body: dict[str, Any]) -> ScriptAgent:
+    return ScriptVariation.from_dict(body) if "extends" in body else AgentSpec.from_dict(body)
+
+
+def read_script_agents(store_root: Path) -> dict[str, ScriptAgent]:
     """Every stored script agent, keyed ``script/<id>``; an unreadable file is skipped."""
 
+    from clio_agent.plugins.store import StoreError  # noqa: PLC0415 - import cycle
+
     base = _directory(store_root)
-    out: dict[str, AgentSpec] = {}
+    out: dict[str, ScriptAgent] = {}
     for path in sorted(base.glob("*.json")) if base.is_dir() else []:
         try:
-            spec = AgentSpec.from_dict(json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, ValueError, KeyError, TypeError):
+            spec = _parse(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, KeyError, TypeError, StoreError):
             continue
         out[f"{SCRIPT_MARKETPLACE}/{spec.id}"] = spec
     return out
 
 
-def parse_script_agent(body: dict[str, Any]) -> AgentSpec:
-    """The spec a client sent, checked: a valid id, a matching checksum, plugin refs."""
+def script_entry(
+    service: PluginService, ref: str, record: ScriptAgent, *, seen: frozenset[str] = frozenset()
+) -> AgentEntry:
+    """The listed entry of a script agent; a variation takes the parent installed now.
+
+    Raises:
+        AgentNotFound: The variation's parent is not installed, or not at a version its
+            ``extends`` accepts.
+    """
+
+    from clio_agent.plugins.service import AgentEntry  # noqa: PLC0415 - import cycle
+
+    if isinstance(record, AgentSpec):
+        return AgentEntry(ref, SCRIPT_MARKETPLACE, record)
+    parent = service.lookup(record.extends, _seen=seen | {ref})
+    spec = record.spec_over(parent.spec)
+    return AgentEntry(ref, SCRIPT_MARKETPLACE, spec, script_variation=record)
+
+
+def parse_script_agent(body: dict[str, Any]) -> ScriptAgent:
+    """What a client sent, checked: a valid id, a matching checksum, plugin refs."""
 
     if not isinstance(body, dict):
         raise AgentDefinitionError("send the agent's spec: Agent.spec().to_dict()")
@@ -64,9 +214,23 @@ def parse_script_agent(body: dict[str, Any]) -> AgentSpec:
     if not body.get("checksum"):
         raise AgentDefinitionError("the spec has no checksum: send Agent.spec().to_dict()")
     try:
-        return AgentSpec.from_dict(body)
+        return _parse(body)
     except (KeyError, TypeError, ValueError) as exc:
         raise AgentDefinitionError(f"agent spec {agent_id!r} is not valid: {exc}") from exc
+
+
+def _parent_unavailable(
+    service: PluginService, record: ScriptVariation, exc: AgentNotFound
+) -> ResolutionError:
+    """Why ``record``'s parent cannot be used here, as the agent's own diagnostics."""
+
+    message = f"agent {record.id!r} extends {record.extends!r}, "
+    if exc.reason == "agent_version_mismatch":
+        installed = service.lookup(record.extends.partition("@")[0]).spec.version
+        message += f"but version {installed} is installed"
+    else:
+        message += "which is not installed on this server: install or update its marketplace"
+    return ResolutionError([Diagnostic("error", exc.reason, message)])
 
 
 def save_script_agent(service: PluginService, body: dict[str, Any]) -> AgentEntry:
@@ -74,27 +238,32 @@ def save_script_agent(service: PluginService, body: dict[str, Any]) -> AgentEntr
 
     Raises:
         AgentDefinitionError: The spec is malformed.
-        ResolutionError: Its plugins or flow do not resolve on this server (the previous
-            definition under the same id, if any, stays).
+        ResolutionError: Its parent, plugins or flow do not resolve on this server (the
+            previous definition under the same id, if any, stays).
+        StoreError: It has a key CLIO does not know, its checksum does not match, or it
+            would inherit from itself.
     """
 
-    spec = parse_script_agent(body)
+    from clio_agent.plugins.service import AgentNotFound  # noqa: PLC0415 - import cycle
+    from clio_agent.plugins.store import StoreError  # noqa: PLC0415 - import cycle
+
+    record = parse_script_agent(body)
     service.ready()
+    ref = f"{SCRIPT_MARKETPLACE}/{record.id}"
     with service.store.lock:
-        target = _directory(service.store.root) / f"{spec.id}.json"
-        previous = target.read_text(encoding="utf-8") if target.is_file() else None
+        if isinstance(record, ScriptVariation):
+            if record.extends.partition("@")[0] == ref:
+                raise StoreError("user_agent_cycle", f"agent {record.id!r} extends itself")
+            try:
+                service.refuse_cycle(ref, service.lookup(record.extends))
+            except AgentNotFound as exc:
+                raise _parent_unavailable(service, record, exc) from exc
+        entry = script_entry(service, ref, record)
+        service.resolve_entry(entry, pin=False)
+        target = _directory(service.store.root) / f"{record.id}.json"
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(spec.to_dict(), indent=2), encoding="utf-8")
-        ref = f"{SCRIPT_MARKETPLACE}/{spec.id}"
-        try:
-            service.resolve(ref, pin=False)
-        except BaseException:
-            if previous is None:
-                target.unlink(missing_ok=True)
-            else:
-                target.write_text(previous, encoding="utf-8")
-            raise
-        return service.lookup(ref)
+        atomic_write_text(target, json.dumps(record.to_dict(), indent=2))
+        return entry
 
 
 def delete_script_agent(store: Any, agent_id: str) -> bool:
@@ -113,7 +282,9 @@ def delete_script_agent(store: Any, agent_id: str) -> bool:
 __all__ = [
     "delete_script_agent",
     "SCRIPT_MARKETPLACE",
+    "ScriptVariation",
     "parse_script_agent",
     "read_script_agents",
     "save_script_agent",
+    "script_entry",
 ]

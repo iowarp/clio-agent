@@ -35,7 +35,12 @@ from clio_agent.plugins.resolve import (
     resolve_agent,
     resolve_subagent,
 )
-from clio_agent.plugins.script_agents import SCRIPT_MARKETPLACE, read_script_agents
+from clio_agent.plugins.script_agents import (
+    SCRIPT_MARKETPLACE,
+    ScriptVariation,
+    read_script_agents,
+    script_entry,
+)
 from clio_agent.plugins.store import (
     BUILTIN_MARKETPLACE,
     USER_MARKETPLACE,
@@ -97,6 +102,13 @@ class AgentEntry:
     marketplace: str
     spec: AgentSpec
     user_agent: UserAgent | None = None
+    script_variation: ScriptVariation | None = None
+
+    @property
+    def variation(self) -> UserAgent | ScriptVariation | None:
+        """The parent-plus-changes record behind this entry; ``None`` for a whole agent."""
+
+        return self.user_agent or self.script_variation
 
     def to_dict(self) -> dict[str, Any]:
         data = {
@@ -113,12 +125,10 @@ class AgentEntry:
             "spec_checksum": self.spec.checksum,
             "kind": "user" if self.user_agent else _kind(self.marketplace),
         }
-        if self.user_agent:
-            data["extends"] = self.user_agent.extends
-            data["delta"] = {
-                "add": list(self.user_agent.add),
-                "remove": list(self.user_agent.remove),
-            }
+        variation = self.variation
+        if variation is not None:
+            data["extends"] = variation.extends
+            data["delta"] = {"add": list(variation.add), "remove": list(variation.remove)}
         return data
 
 
@@ -451,10 +461,11 @@ class PluginService:
             except AgentNotFound:
                 continue
             out.append(AgentEntry(ref, USER_MARKETPLACE, parent.spec, user_agent))
-        out += [
-            AgentEntry(ref, SCRIPT_MARKETPLACE, spec)
-            for ref, spec in read_script_agents(self.store.root).items()
-        ]
+        for ref, record in read_script_agents(self.store.root).items():
+            try:
+                out.append(script_entry(self, ref, record))
+            except AgentNotFound as exc:
+                logger.info("script agent not listed reason=%s ref=%s: %s", exc.reason, ref, exc)
         return out
 
     def lookup(self, ref: str, *, _seen: frozenset[str] = frozenset()) -> AgentEntry:
@@ -472,10 +483,12 @@ class PluginService:
             parent = self.lookup(user_agent.extends, _seen=_seen | {name})
             return AgentEntry(name, USER_MARKETPLACE, parent.spec, user_agent)
         if name.startswith(f"{SCRIPT_MARKETPLACE}/"):
-            spec = read_script_agents(self.store.root).get(name)
-            if spec is None:
+            if name in _seen:
+                raise AgentNotFound(text, reason="user_agent_cycle")
+            record = read_script_agents(self.store.root).get(name)
+            if record is None:
                 raise AgentNotFound(text)
-            return AgentEntry(name, SCRIPT_MARKETPLACE, spec)
+            return script_entry(self, name, record, seen=_seen | {name})
         specs = self.store.agent_specs()
         if "/" in name:
             matches = [(name, specs[name])] if name in specs else []
@@ -496,14 +509,27 @@ class PluginService:
         return AgentEntry(key, key.split("/", 1)[0], spec)
 
     def _user_delta(self, entry: AgentEntry) -> tuple[Delta, AgentEntry]:
-        """Flatten a chain of user agents into one delta over the shipped root agent."""
+        """Flatten a chain of variations (user or script agents) into one delta over the
+        whole agent at its root."""
 
-        if entry.user_agent is None:
+        variation = entry.variation
+        if variation is None:
             return Delta(), entry
-        parent = self.lookup(entry.user_agent.extends)
-        delta, root = self._user_delta(parent)
-        own = Delta(tuple(entry.user_agent.add), tuple(entry.user_agent.remove))
-        return delta.then(own), root
+        delta, root = self._user_delta(self.lookup(variation.extends))
+        return delta.then(Delta(variation.add, variation.remove)), root
+
+    def refuse_cycle(self, ref: str, parent: AgentEntry) -> None:
+        """Refuse to save the variation ``ref`` when ``parent`` already inherits from it.
+
+        Raises:
+            StoreError: ``user_agent_cycle``.
+        """
+
+        ancestor = parent
+        while ancestor.variation is not None:
+            if ancestor.ref == ref:
+                raise StoreError("user_agent_cycle", "This variation would inherit from itself")
+            ancestor = self.lookup(ancestor.variation.extends)
 
     # ------------------------------------------------------------- resolution
     def _effective_mode(
@@ -554,7 +580,19 @@ class PluginService:
     ) -> Resolution:
         """Resolve an agent (with optional conversation mode and session delta) and pin it."""
 
-        entry = self.lookup(ref)
+        return self.resolve_entry(self.lookup(ref), delta=delta, mode=mode, extra=extra, pin=pin)
+
+    def resolve_entry(
+        self,
+        entry: AgentEntry,
+        *,
+        delta: Delta = NO_DELTA,
+        mode: str | None = None,
+        extra: list[PluginRecord] | None = None,
+        pin: bool = True,
+    ) -> Resolution:
+        """:meth:`resolve` for an entry in hand, such as one that is not stored yet."""
+
         user_delta, root = self._user_delta(entry)
         identity: dict[str, str] = {}
         if entry.user_agent is not None:
@@ -564,6 +602,8 @@ class PluginService:
                 "description": entry.user_agent.description,
                 "parent": root.ref,
             }
+        elif entry.script_variation is not None:
+            identity = {"parent": root.ref}  # its spec already carries its own identity
         # A connector's plugin is added like any plugin; one whose connector is off
         # leaves with a typed ``removed`` row instead of failing (``connectors.follow``).
         from clio_agent.connectors.follow import drop_off  # noqa: PLC0415
@@ -573,7 +613,7 @@ class PluginService:
         effective_mode = self._effective_mode(mode, root=root, catalog=catalog)
         resolution = resolve_agent(
             catalog,
-            root.spec,
+            entry.spec,
             marketplace=root.marketplace,
             delta=applied,
             identity=identity,
@@ -586,12 +626,12 @@ class PluginService:
 
         if gate(resolution) or dropped:
             resolution.digest = resolution_digest(resolution.body())
-        if entry.user_agent is not None:
+        if entry.variation is not None:
             resolution.agent = {
                 **resolution.agent,
                 "ref": entry.ref,
-                "kind": "user",
-                "extends": entry.user_agent.extends,
+                "kind": "user" if entry.user_agent is not None else "script",
+                "extends": entry.variation.extends,
             }
         if pin:
             self.store.save_resolution(resolution.digest, resolution.to_dict())
@@ -655,12 +695,8 @@ class PluginService:
         self.ready()
         with self.store.lock:
             parent = self.lookup(extends)
-            ancestor = parent
-            while ancestor.user_agent is not None:
-                if ancestor.user_agent.id == agent_id:
-                    raise StoreError("user_agent_cycle", "This variation would inherit from itself")
-                ancestor = self.lookup(ancestor.user_agent.extends)
-            if parent.user_agent is None and "@" not in extends:
+            self.refuse_cycle(f"{USER_MARKETPLACE}/{agent_id}", parent)
+            if parent.variation is None and "@" not in extends:
                 major = parent.spec.version.split(".", 1)[0]
                 extends = f"{parent.ref}@^{major}"
             user_agent = UserAgent(
