@@ -66,7 +66,7 @@ Near the sample surface, comparing the two methods on the same 14,611,852 spots 
 
 Testing the wall tracer on nine fixed test cuts matched 4 of 9. In the comparison patch of clean metal, covering about 82,000 voxels, the local check recorded zero dark clusters. CLIO compiled these measurements and their source entries into `report.md`.
 
-![CLIO at 50% split view showing the study summary on the left and the generated study report.md with clickable citation chips on the right](plugin-asset://guide/captures/porosity-ti64-report-50.webp)
-*Left: the study summary. Right: report.md opened in the workbench with clickable links back to each Science log entry.*
+![Generated study report.md maximized to 100% showing the What was tried section with Idea 1, Idea 2, and clickable Science log citation chips](plugin-asset://guide/captures/porosity-ti64-report-100.webp)
+*The generated study report.md maximized in the workbench, with each finding linked back to its Science log entries.*
 
 [Read the whole study, exported from CLIO.](https://github.com/iowarp/clio-agent/blob/develop/docs/design/evidence/science-checks-2026-12/porosity-study/sess_9b2630b9a1f3.html)

@@ -247,6 +247,10 @@
     "source": "site/src/assets/captures/porosity-ti64-map-100.png",
     "hash": "1668b59bafe6b1f2"
   },
+  "porosity-ti64-report-100": {
+    "source": "site/src/assets/captures/porosity-ti64-report-100.png",
+    "hash": "61910a0adef03a8b"
+  },
   "porosity-ti64-report-50": {
     "source": "site/src/assets/captures/porosity-ti64-report-50.png",
     "hash": "83921155ac5f61cf"
