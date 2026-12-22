@@ -23,12 +23,13 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from clio import run_settings, workspaces
-from clio.banner import print_run
+from clio.banner import print_run, print_server
 from clio.run_settings import Run
 from clio.settings import SettingValue, check_settings, known_settings, resolve
 from clio_agent.client.aio import AsyncRunSession, AsyncRunStream, _finish
-from clio_agent.client.connection import print_connection
+from clio_agent.client.connection import ServerSetupError
 from clio_agent.client.deploy import Local, Remote, shared_client
+from clio_agent.client.errors import NotFoundError
 from clio_agent.client.model_check import ModelUse, check_model
 from clio_agent.client.provider import Provider
 from clio_agent.client.run_api import RunSession
@@ -47,6 +48,10 @@ logger = logging.getLogger("clio_agent.client")
 SETTINGS_RECORD = "script_settings"
 #: What a session's ``run`` takes besides the settings that travel with each message.
 _PER_RUN = frozenset({"model", "timeout"})
+
+
+class SessionAttended(ServerSetupError):
+    """The session was started in the app: a run in it would wait there for a person."""
 
 
 # --------------------------------------------------------------------------- #
@@ -112,12 +117,13 @@ def session(agent: Agent, *, id: str | None = None, **settings: Any) -> AgentSes
 
     Args:
         agent: The agent instance.
-        id: Continue this earlier session, made by a script or in the app. It keeps its
-            agent, workspace, memory setting and limits.
+        id: Continue this earlier session of a script. It keeps its agent, workspace,
+            memory setting and limits.
         **settings: Settings for the session (:data:`clio.settings.SETTINGS`).
 
     Raises:
         ValueError: ``id`` with a setting an existing session cannot change.
+        SessionAttended: ``id`` names a conversation started in the app.
     """
 
     return _open(agent, settings, session_id=id)
@@ -356,13 +362,13 @@ def _open(
     named = chosen["model"].value if "model" in chosen else None
     client = shared_client(
         chosen["on"].value if "on" in chosen else None,
-        banner=False,  # printed below, once per instance
+        banner=False,  # printed below, once per server
         server_env=named.server_env() if named is not None else None,
     )
     banner = chosen["banner"].value if "banner" in chosen else True
     printing = banner and state.first()
     if printing:
-        print_connection(client)
+        print_server(client)
 
     if session_id is not None:
         setup, opened, agent_ref = _continued(client, cls, session_id, chosen, named)
@@ -404,6 +410,7 @@ def _continued(
     """An earlier session, set up with those of ``chosen`` it can still take on."""
 
     existing = client.sessions.get(session_id)
+    _refuse_attended(client, existing)
     if named is not None or not (existing.model.provider_id and existing.model.model_id):
         model = check_model(client, named, agent_name=cls.__name__)
     else:
@@ -441,12 +448,33 @@ def _say_what_stays(opened: AgentSession, chosen: Mapping[str, SettingValue]) ->
             " and ".join(differs),
             opened._setup.agent.__name__,
         )
-    if not opened.session.metadata.get("unattended"):
-        logger.warning(
-            "session %s was started by a person: a permission or a question in it waits for "
-            "them in the app reason=session_attended",
-            opened.id,
-        )
+
+
+def _refuse_attended(client: ClioClient, session: Session) -> None:
+    """Refuse to continue a conversation in which the server asks a person.
+
+    The one place that does: a script that answers the agent itself (plan 7.8,
+    ``attended=``) is let through here.
+
+    A fork is what the conversation it came from is, so the root's flag decides, as on the
+    server (``gact/unattended.py::is_unattended``). That is also why the message does not
+    offer a fork: one of an attended conversation is attended too.
+    """
+
+    root, seen = session, {session.id}
+    while root.parent_session_id and root.parent_session_id not in seen:
+        seen.add(root.parent_session_id)
+        try:
+            root = client.sessions.get(root.parent_session_id)
+        except NotFoundError:  # deleted: the server stops here too
+            break
+    if root.metadata.get("unattended"):
+        return
+    raise SessionAttended(
+        f"Session {session.id} was started in the app, so a permission or a question in it "
+        "waits for a person there, and a script's run would wait with it. Continue it in the "
+        "app, or start a new session (without id=) and give it what it needs from this one."
+    )
 
 
 def _refuse_fixed(session_id: str, given: list[str]) -> None:
@@ -518,6 +546,7 @@ def _record(setup: Run) -> dict[str, Any]:
 __all__ = [
     "SETTINGS_RECORD",
     "AgentSession",
+    "SessionAttended",
     "arun",
     "asession",
     "astream",
