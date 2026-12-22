@@ -53,6 +53,7 @@ def _native(func: Any, fields: str, *, read_only: bool = False, **declaration: A
         presentation=f"fields:{fields}",
         domain="science",
         read_only=read_only,
+        bookkeeping=True,  # the study's own record: writing it is not a run
         **declaration,
     )
 

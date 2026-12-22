@@ -81,6 +81,10 @@ READ_ONLY_ATTR = "_clio_tool_read_only"
 #: records (a server, a view the person sees, a connector's state): its calls follow the
 #: session's approval mode like an MCP tool's (:func:`acts_outside`).
 OUTSIDE_ATTR = "_clio_tool_acts_outside"
+#: Marker a native tool construction stamps when it DECLARES its calls start no work of
+#: their own: they keep CLIO's records, show a view, talk to the person, or wait on or
+#: steer work already started (:func:`native_tool`).
+BOOKKEEPING_ATTR = "_clio_tool_bookkeeping"
 PRESENTER_ATTR = "_clio_tool_result_presenter"
 START_PRESENTER_ATTR = "_clio_tool_start_presenter"
 # #1350: the tool's server-declared functional domain (desktop Tools view
@@ -307,6 +311,7 @@ def native_tool(
     read_only: bool = False,
     callers: str | None = None,
     outside: bool = False,
+    bookkeeping: bool = False,
 ) -> Any:
     """Construct a native ``dspy.Tool`` with its DECLARED presentation.
 
@@ -336,6 +341,13 @@ def native_tool(
     unless it is ``read_only`` (:func:`clio_agent.gact.runtime.tool_permission_layers.native_gate`).
     The default is ``False``: CLIO's bookkeeping tools (``search_tools``, ``load_skill``,
     plans, todos) keep running without a question unless a rule or default says otherwise.
+
+    ``bookkeeping`` declares that a call starts no computation, measurement or job of
+    its own, even though it changes state: it keeps CLIO's records (a log, plan, todo
+    list or report), shows or drives a view, talks to the person, or waits on or steers
+    work already started. Checks that ask "did the agent run new work?" (the science
+    log's stop hook) skip such calls. The default is ``False``: a tool that says nothing
+    counts as work.
     """
 
     from clio_agent.gact.agents.native_presenters import validate_declaration
@@ -348,6 +360,7 @@ def native_tool(
     setattr(func, DOMAIN_ATTR, _validated_domain(domain, tool_name=name))
     setattr(func, READ_ONLY_ATTR, bool(read_only))
     setattr(func, OUTSIDE_ATTR, bool(outside))
+    setattr(func, BOOKKEEPING_ATTR, bool(bookkeeping))
     if callers is not None:
         setattr(func, CALLERS_ATTR, check_callers(callers, f"native tool {name!r}"))
     tool = _clio_native_tool_class()(func=func, name=name, desc=desc, args=args)
@@ -437,6 +450,7 @@ def rebuilt_tool(
         DOMAIN_ATTR,
         READ_ONLY_ATTR,
         OUTSIDE_ATTR,
+        BOOKKEEPING_ATTR,
         CALLERS_ATTR,
     ):
         value = getattr(inner_func, attr, None)

@@ -49,6 +49,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Copy, never hardlink, every file uv installs into the runtime. uv's default on Windows
+# hardlinks from its cache, so each installed file has a link count above one, and tar.exe
+# (pack-gact-runtime.ps1) then writes any file it sees under the same file ID as a hardlink
+# entry. The desktop setup's unpacker (gact-tui runtime_unpack.rs) refuses links, so one
+# such entry (pywin32's pythonwin/pywin/Demos/ocx/demoutils.py) stopped every packaged
+# Windows start. build_document_env.py already copies for the same reason.
+$env:UV_LINK_MODE = 'copy'
+
 function Get-DirSizeMB([string] $path) {
   if (-not (Test-Path $path)) { return 0 }
   $sum = (Get-ChildItem -LiteralPath $path -Recurse -File -ErrorAction SilentlyContinue |

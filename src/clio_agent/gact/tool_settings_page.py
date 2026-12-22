@@ -135,10 +135,12 @@ def _native_tool_facts() -> dict[str, dict[str, Any]]:
         build_spawn_skill_task_tool,
     )
     from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
+        BOOKKEEPING_ATTR,
         READ_ONLY_ATTR,
         callable_title,
     )
     from clio_agent.gact.agents.variant_drafts import build_draft_alternatives_tool  # noqa: PLC0415
+    from clio_agent.gact.science_log.report import build_write_study_report_tool  # noqa: PLC0415
     from clio_agent.gact.spawn_tools import build_spawn_runtime_tools  # noqa: PLC0415
     from clio_agent.tools.tool_settings import CALLERS_ATTR, SELF_GATED_ATTR  # noqa: PLC0415
 
@@ -158,6 +160,7 @@ def _native_tool_facts() -> dict[str, dict[str, Any]]:
         build_load_skill_tool(dummy, dummy_skill_runtime),
         build_spawn_skill_task_tool(dummy, dummy_skill_runtime),
         build_draft_alternatives_tool(),
+        build_write_study_report_tool(),
         *build_spawn_runtime_tools(None, dummy),
     ]
     for tool in runtime_tools:
@@ -173,6 +176,7 @@ def _native_tool_facts() -> dict[str, dict[str, Any]]:
         facts[name] = {
             "title": callable_title(tool),
             "read_only": bool(getattr(func, READ_ONLY_ATTR, False)),
+            "bookkeeping": bool(getattr(func, BOOKKEEPING_ATTR, False)),
             "self_gated": bool(getattr(func, SELF_GATED_ATTR, False)),
             "callers": str(getattr(func, CALLERS_ATTR, "") or ""),
             "description": str(getattr(tool, "desc", "") or ""),

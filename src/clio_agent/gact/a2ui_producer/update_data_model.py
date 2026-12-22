@@ -100,6 +100,7 @@ def build_update_a2ui_data_model_tool() -> Any:
     return native_tool(
         update_a2ui_data_model,
         name="update_a2ui_data_model",
+        bookkeeping=True,
         presentation=surface_presentation,
         desc=update_a2ui_data_model.__doc__,
         title="Update widget",

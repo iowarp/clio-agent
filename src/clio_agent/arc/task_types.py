@@ -609,6 +609,9 @@ class QuestionReply(TaskRecord):
     responder_session: str | None = None
     source_action: QuestionAnswerAction | None = None
     action: Literal["accept", "decline", "cancel"] = "accept"
+    #: The person took the option the asker marked recommended: they approved the asker's
+    #: choice rather than proposing their own. Set when the answer is recorded.
+    accepted_recommendation: bool = False
     #: An MCP elicitation answer's comment from the person (not a form value); it reaches
     #: the server as ``_meta["io.iowarp/approval"].comment``.
     comment: str = ""
