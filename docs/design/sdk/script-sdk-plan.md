@@ -1,6 +1,6 @@
 # The CLIO Python SDK: define and run an agent from a script
 
-A plan for discussion. Dec 22, 2026. Branch `claude/amazing-newton-5l6ve3`, on `develop`
+The plan for the script SDK, with its decisions settled (section 17). Dec 22, 2026. Branch `claude/amazing-newton-5l6ve3`, on `develop`
 at `c8387be95` (0.9.7.8).
 
 This plan covers one agent: how a script defines it, runs it, configures everything CLIO
@@ -8,7 +8,7 @@ can do around it, and reads back everything CLIO produced. Orchestration (chains
 workflows written in a script) is left for a later plan; section 14 says where it will
 attach.
 
-Nothing in this plan is built unless a section says so. Each example is marked:
+Nothing in this plan is built unless an example is marked as working today. Each example is marked:
 
 - **[today]** works on this branch as written;
 - **[client]** needs SDK work only (`src/clio/`, `src/clio_agent/client/`);
@@ -36,7 +36,7 @@ Contents:
 14. What this plan leaves out
 15. Server changes
 16. Phases
-17. Decisions needed
+17. Decisions
 18. Found on the way
 
 ---
@@ -2171,11 +2171,12 @@ says what is wrong and what to do.
 | `SettingRefused` | a process setting on a server the script does not own; a managed lock (9.2) | raised before the session |
 | `AgentNotAvailable` | the server cannot resolve the agent: an unknown plugin, an untrusted one, a collision; lists each problem | raised when the agent is sent |
 | `ModelCannotSeeImages` | images sent to a model that takes none (7.2) | raised before the turn |
+| `TypeError` | `Attended(...)` without both callbacks (7.8); a definition attribute passed to an instance (7.1) | raised where it is written |
 | `RunFailed` | from `result.raise_for_status()` | raised on request |
 | `OutputUnavailable` | `result.output` on a run that produced none (8.2) | raised on access |
 | `result.error.code == "output_schema_unmet"` | the typed result did not validate after the retries | returned |
 | `"run_limit_reached"` | a limit was reached (7.5) | returned |
-| `"script_tools_offline"` | a script tool was called after the script exited (5.4) | the tool's result, in the session |
+| `"script_tools_offline"`, `"script_hooks_offline"` | a script tool or a fail-closed script hook was needed after the script exited (5.4, 5.7) | the tool's result, in the session |
 | `"egress_not_allowed"` | a host outside the run's network list (9.5) | the tool's result |
 | `"unattended_no_person"` | something needed a person (1.2); also in `result.refused` | the tool's result |
 
@@ -2193,18 +2194,14 @@ Today the first field is named `error` (`client/types.py::ErrorInfo`), which rea
   own plan. Where it will attach: a flow or workflow is run against the same agent
   classes, sessions and settings defined here, and a flow written in a script would
   travel in the script plugin (5.1).
-- **Attended runs.** A script that answers the agent's questions and permission requests
-  through callbacks. The routes exist (`gact/routes/interactions.py`) and
-  `client.interactions` reaches them, but `run` stays unattended by decision.
-- **Hooks from a script** (5.7).
 - **Narrowing the fence below the workspace, and a fence per session for MCP servers**
   (9.4).
-- **Launchers beyond `Local` and `Ssh`** (11.5), and remote sandbox providers in the
-  sense of Flue's (a rented machine as the agent's workspace).
-- **Packaging.** The agreed names are `clio-sdk` for the SDK and `clio-agent` for the
-  server; splitting the distributions and the repository layout are their own work.
-- **The app's settings dialog** is listed as a phase (16) but designed only as far as
-  "it writes the session settings of 9.2".
+- **Launchers beyond `Local`, `Remote(Ssh(...))` and `Remote(url)`** (11.5), and remote
+  sandbox providers in the sense of Flue's (a rented machine as the agent's workspace).
+- **A separate SDK package.** There is none: the SDK stays in this repository and in the
+  one distribution, `clio-agent`, which provides `import clio`.
+- **The app's settings window** is listed as a phase (16) but designed only as far as
+  "the agent tab becomes a full window that writes the session settings of 9.2".
 
 Against Flue, three earlier gaps turned out to be closed on `develop`: OpenTelemetry
 export exists (9.7); a one-line runner exists (`clio-agent -q "..." --json`,
@@ -2225,7 +2222,7 @@ to two weeks, L is more.
 | S2 | The script plugin: sent with the agent, kept in a `script` marketplace, left out of the library and the + menu, shown in the agent's composition, replaced when the class changes. Carries instructions, skills, MCP servers and subagents | `plugins/script_agents.py`, `plugins/local.py`, `gact/routes/plugins.py` | 5.1 to 5.6 | M |
 | S3 | An agent without `core`: `react` provided by the runtime, core's injections only with core, `submit` only when needed; `bare` removed | `clio/agent.py`, `plugins/resolve.py`, `flows/runner.py`, `injections/declarations.py`, `gact/agents/` | 3.4 | M |
 | S4 | The typed result: an `output` field on `submit` from the request's schema, the correction loop, the typed failure, the value on the final message | a new owner module beside `gact/agents/builders.py`; `gact/message_contract.py`; `gact/hooks/stop_loop.py` | 8.2 | M |
-| S5 | Script tools: a tool whose call waits for the client, published on the session's stream and answered over the API; the offline reason; presentation | a new owner module beside `gact/external_task_inputs.py`; `gact/interaction_types.py`; gact-tui for the rows | 5.4 | L |
+| S5 | Script tools and hooks: a call that waits for the client, published on the session's stream and answered over the API; the offline reasons; presentation of a script tool's row | a new owner module beside `gact/external_task_inputs.py`; `gact/interaction_types.py`; `gact/hooks/`; gact-tui for the rows | 5.4, 5.7 | L |
 | S6 | Session settings: the `settings` block, the session-aware lookup, the declared list of eligible keys, effective values with their sources. First keys: tool permissions and callers, the fast model, subagent model defaults, sampling, turn timeout | a new `gact/session_settings.py`; the readers named in 9.2; `gact/types.py::CreateSessionRequest` | 9.2, 9.3, 6.2 to 6.4 | L |
 | S7 | Launch settings: an overlay layer in `resolve`, passed by the client when it starts a server; `linger` | `conf.py::ConfigStore.resolve`, `serve.py` | 9.2, 11.2 | S |
 | S8 | The fence per run: extra write folders for shell, code and file tools; the list of variables a command may see | `runtime/sandbox_roots.py::effective_write_roots`, `tools/write_scope.py`, `tools/servers/shell_server.py`, `gact/code_mode/kernels.py` | 9.4 | M |
@@ -2237,6 +2234,7 @@ to two weeks, L is more.
 | S14 | Accept a `traceparent` on a message | `telemetry/otel_mapping.py`, `gact/message_contract.py` | 9.7 | S |
 | S15 | A plugin's own MCP server: a tools filter, and a start failure that fails the run unless the server is optional | `plugins/manifest.py`, `tools/mount_failures.py` | 5.5 | S |
 | S16 | Apply the session's effort when a message names none | `gact/turn_reasoning.py::apply_turn_reasoning` | 6.2 | S |
+| S17 | A server with its own home may read the person's vault, without the meaning of a site vault | `vault/paths_internal.py`, `providers/credentials.py` | 11.2 | S |
 
 New code goes in owner modules, as the table says, and not into `turn.py`, `builders.py`
 or `app.py` (`.claude/CLAUDE.md`, "No accretion").
@@ -2252,19 +2250,20 @@ live. Efforts are estimates for one person, and they are rough.
 
 | Phase | Contents | Server | After | Effort |
 | --- | --- | --- | --- | --- |
-| 1 | **Define and run.** Class defaults and checks, `plugins` / `without`, the generated marketplace module, `run` / instance / `session`, model layering and the per-model check, effort, mode, conversation mode, files and images, control, results (artifacts, changes, usage, tasks, trace), the version check, the banner, `on=Local` and `Remote(url)`, errors. The two marketplace agents move to `without` | S1, S16 | | 4 weeks |
+| 1 | **Define and run.** Class defaults and checks, `plugins` / `without`, the generated marketplace module, `run` / instance / `session`, model layering and the per-model check, effort, mode, conversation mode, files and images, control, results (artifacts, changes, usage, tasks, trace), the version check, the banner, `on=Local` (its own process and in the script's) and `Remote(url)`, errors. The two marketplace agents move to `without` | S1, S16, S17 | | 5 weeks |
 | 2 | **Typed result** | S4 | 1 | 1.5 weeks |
 | 3 | **Script content, part 1:** the script plugin, instructions, skills, MCP servers, subagents; marketplaces named in the script | S2, S15 | 1 | 2 weeks |
 | 4 | **Agent without `core`** | S3 | 1 | 1 week |
-| 5 | **Script tools** | S5 | 3 | 3 weeks |
+| 5 | **Script tools and hooks** | S5 | 3 | 3.5 weeks |
 | 6 | **Settings:** session settings and launch settings; `tool_policy`, `fast_model`, `subagent_models`, sampling, timeouts; sources for server-side values | S6, S7, S9 | 1 | 3 weeks |
 | 7 | **Sandbox and network** | S8, S10, S13 | 6 | 4 weeks |
 | 8 | **Outside world:** plugin inputs, `Secret`, `clio-agent setup` and `clio.check`, data sources, compute reads | S12 | 6 | 3 weeks |
-| 9 | **The app's per-session settings dialog** (gact-tui), writing the same session settings | | 6 | 2 weeks |
+| 9 | **The app's settings window** (gact-tui): the agent tab becomes a full window, composition first, then the per-session settings, writing the same session settings | | 6 | 2 weeks |
 | 10 | **Management namespaces** (section 12), a few at a time | S11 | 1 | 2 weeks, alongside |
 | 11 | **`Remote(Ssh(...))`** | | 1 | 2.5 weeks |
+| 12 | **A script that answers the agent** (`attended=Attended(...)`) | | 1 | 1 week |
 
-Phases 2, 3, 4, 6 and 10 can run side by side once phase 1 is in.
+Phases 2, 3, 4, 6, 10, 11 and 12 can run side by side once phase 1 is in.
 
 ### 16.2 How each phase is checked
 
@@ -2289,7 +2288,8 @@ Done when, per phase:
    a server with no default model runs, because it names its model. `timeout=5` returns
    `cancelled`. A file outside the workspace reaches the agent; an artifact's bytes come
    back. `Triage2(Triage)` with `without = [shell]` runs, and the session's agent shows
-   no shell.
+   no shell. The same example with `on=Local(in_process=True)` passes with no
+   `clio-agent serve` process started.
 2. `Triage.run(DEMO_ISSUE, output_schema=Report)` returns a `Report` whose file and line
    match the demo's bug (plain request); the number of corrections over ten runs is
    recorded. A schema the task cannot meet ends in `output_schema_unmet` after the
@@ -2302,6 +2302,8 @@ Done when, per phase:
 5. A plain request ("who reported the login crash?") makes the agent call the script's
    `find_customer`; the call is one readable row in chat and Evidence. After the script
    exits, continuing the session in the web UI shows `script_tools_offline` on the row.
+   A `tool_call` hook in the script refuses a shell command the agent tried, and the
+   agent says so; a `stop` hook sends the agent back once (mechanism).
 6. `ToolPolicy(deny=[shell.tools.shell_bash])`: the recorded request has no `shell_bash`
    and the agent says so (plain request). `ToolPolicy(model=None, code=All)`: the request
    lists `run_code` and no other tool, and a plain request is solved through code.
@@ -2323,6 +2325,10 @@ Done when, per phase:
 11. `Remote(Ssh(...))` against an SSH server on loopback: absent, it installs, starts,
     forwards and runs; present, it connects and does not stop it. A real HPC login node
     is not reachable from a cloud session and is recorded as not verified live.
+12. With `attended=Attended(...)`, a request that needs a file outside the workspace
+    reaches the permission callback, and its refusal is what the agent sees. A callback
+    that never returns is counted as a refusal after the timeout. `Attended()` with one
+    callback missing is a `TypeError`.
 
 ### 16.3 What reading the code could not settle
 
@@ -2344,40 +2350,28 @@ Each needs a run, or a machine this session does not have.
 
 ---
 
-## 17. Decisions needed
+## 17. Decisions
 
-Each has a recommendation; the plan above assumes it.
+Settled with the lead on Dec 22, 2026.
 
-1. **Settings through two general mechanisms** (9.2): session settings for what can
-   differ per session, launch settings for a server the script starts, and a refusal for
-   a process setting on a server it does not own. The alternative is a server change per
-   setting. *Recommended: the two mechanisms.*
-2. **A script's `@tool` runs in the script**, carried over the session's own connection
-   (5.4). The alternatives are a loopback MCP server in the script (no remote servers,
-   bypasses network rules) and copying the function into the plugin (no closures; the
-   script's code runs in the server). *Recommended: in the script, over the connection.*
-3. **A subclass of a shipped agent is sent as that agent plus changes** (3.3), so the
-   server's own copy of the parent is used. *Recommended.*
-4. **`plugins` becomes additive** (3.2), with the marketplace's two agents moved to
-   `without`, the floor commit raised and `min_clio_version` raised in the same release.
-   The alternative keeps `plugins` as a full list and adds `add` and `remove`, the words
-   the server already uses for a session's changes. *Recommended: additive, as settled,
-   with the release steps.*
-5. **"In process"** (11.2): a child process the script owns, as today, with the same
-   process as a later option. *Recommended: the child process.*
-6. **A local server's home** (11.2): the person's by default, its own with `home=` or
-   `isolated=True`. The alternative makes isolation the default, which is safer for CI
-   and loses the person's sign-ins. *Recommended: the person's by default.*
-7. **Names:** `output_schema` and `output_retries`; `fast_model` and `subagent_models`;
-   `ToolPolicy(model=, code=, deny=)`; `sandbox=Sandbox(write=, env=, network=)`;
-   `conversation`; `configure=`; `on=`; `instructions`.
-8. **The default list of variables a command may see** (section 18, item 2): keep everything, as
-   today, or drop credential variables by default for every session. *Recommended: drop
-   the provider key variables the catalog names, for everyone; a script's `env=` list
-   then states exactly what it wants.*
-9. **Remove `bare`** once an agent can drop `core` (3.4). *Recommended.*
-10. **Sites from a script** (10.2): wrap relay's CLI now, and ask relay to publish its
-    site schema as a plugin input. *Recommended: both, in that order.*
+| # | Decision | Outcome |
+| --- | --- | --- |
+| 1 | Settings through session settings and launch settings (9.2) | Yes. Settings were global because CLIO was built around one person in the app; scripts need them per session, and the app gets the same per-session settings in its own window (phase 9) |
+| 2 | Where a script's `@tool` runs (5.4) | In the script, over the session's connection |
+| 3 | A subclass of a shipped agent is sent as that agent plus changes (3.3) | Yes |
+| 4 | `plugins` becomes additive, with the release steps (3.2) | Yes |
+| 5 | In process (11.2) | Supported, as `Local(in_process=True)` |
+| 6 | A local server's home (11.2) | The workspace is the folder the script runs from. The home is the person's by default; a home of its own is optional and keeps the person's sign-ins unless the script asks for an empty vault |
+| 7 | Names: `output_schema`, `output_retries`, `fast_model`, `subagent_models`, `ToolPolicy(model=, code=, deny=)`, `Sandbox(write=, env=, network=)`, `conversation`, `configure=`, `on=`, `instructions` | Yes |
+| 8 | The variables a command may see (section 18, item 2) | `env=` states them for a run. By default, for every session, the provider key variables the catalog names are dropped |
+| 9 | Remove `bare` once an agent can drop `core` (3.4) | Yes |
+| 10 | Sites from a script (10.2) | Wrap relay's CLI now; ask relay to publish its site schema as a plugin input |
+| 11 | Attended runs (7.8) | Unattended by default. Attended only through callbacks, and both must be given or it fails |
+| 12 | Hooks from a script (5.7) | In, with script tools |
+| 13 | Packaging (14) | One repository and one distribution; no separate SDK package |
+
+One point is still the lead's to confirm: which of the two local forms is the default
+(11.2). The plan assumes a process of its own.
 
 ---
 
