@@ -32,6 +32,10 @@ SUBMODULE = REPO / "external" / "clio-agent-marketplace"
 BUILTIN = REPO / "src" / "clio_agent" / "plugins" / "builtin"
 EXTENSION = "ai.iowarp.clio"
 
+#: Second names for plugins whose id is longer than what a script would call them:
+#: ``Python name -> plugin id``.
+ALIASES = {"relay": "clio-relay"}
+
 HEADER = '''"""CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
@@ -317,7 +321,17 @@ def render(marketplace_root: Path) -> str:
         _plugin(plugin_id, source, facts) for plugin_id, (source, facts) in sorted(plugins.items())
     )
     agents = "".join(_agent(klass, marketplace, classes) for klass in classes)
-    names = [*(_class_name(klass) for klass in classes), *map(_python_name, plugins)]
+    if unknown := sorted(set(ALIASES.values()) - set(plugins)):
+        raise SystemExit(f"ALIASES names plugins the marketplace does not have: {unknown}")
+    constants += "".join(
+        f"#: The same plugin as ``{_python_name(plugin_id)}``.\n{name} = {_python_name(plugin_id)}\n"
+        for name, plugin_id in ALIASES.items()
+    )
+    names = [
+        *(_class_name(klass) for klass in classes),
+        *map(_python_name, plugins),
+        *ALIASES,
+    ]
     if len(set(names)) != len(names):
         raise SystemExit("two marketplace entries share a Python name")
     used = [name for name in ("Prefers", "Requires") if f"{name}(" in agents]

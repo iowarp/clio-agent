@@ -1354,6 +1354,8 @@ xlsx = MarketplacePlugin(
     title="Spreadsheets",
     description="Create, edit and analyze spreadsheets and CSV/TSV tables.",
 )
+#: The same plugin as ``clio_relay``.
+relay = clio_relay
 
 
 class Barebone(Agent):
@@ -1717,6 +1719,7 @@ __all__ = [
     "plot",
     "pptx",
     "pubchem",
+    "relay",
     "science_log",
     "scientific_method",
     "shell",
