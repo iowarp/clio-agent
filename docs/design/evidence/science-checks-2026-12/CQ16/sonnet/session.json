@@ -1,0 +1,467 @@
+{
+  "id": "sess_302d97224bb3",
+  "workspace_id": "ws_c9b65ac7561d",
+  "title": "On Ares, run Gray-Scott at L=64 for 2,000 steps and\u2026",
+  "status": "idle",
+  "created_at": "2026-12-21T13:25:55.820125+00:00",
+  "updated_at": "2026-12-21T13:30:29.550516+00:00",
+  "last_interaction_at": "2026-12-21T13:30:29.199951+00:00",
+  "message_count": 3,
+  "parent_session_id": "",
+  "model": {
+    "provider_id": "copilot",
+    "model_id": "claude-sonnet-5.5",
+    "variant": ""
+  },
+  "agent": {
+    "id": "science",
+    "mode": ""
+  },
+  "tokens_input": 1531122,
+  "tokens_output": 5652,
+  "cost_usd": 3.118764,
+  "mode": "edit",
+  "conversation_mode": "science",
+  "edit_mode": "diff",
+  "routing_mode": "auto",
+  "approval_mode": "ask",
+  "metadata": {
+    "agent_ref": "science",
+    "agent_delta": {
+      "add": [
+        "clio/clio-relay"
+      ],
+      "remove": []
+    },
+    "agent_resolution": "80b643fb74e2bf1851adac07e576301e924ffd8aef07311744907fb3ab929276",
+    "composer_queue_paused": false,
+    "loaded_tools": {
+      "pending": [
+        "relay_describe",
+        "relay_run",
+        "relay_packages_read",
+        "relay_exec",
+        "relay_exec_read"
+      ],
+      "listed": []
+    },
+    "context_usage_by_scope": {
+      "science": {
+        "used_tokens": 115516,
+        "source": "provider",
+        "model": "copilot/claude-sonnet-5.5",
+        "cache_read_tokens": 52393,
+        "cache_write_tokens": 65279,
+        "cache_tokens_measured": true,
+        "prompt_breakdown": {
+          "method": "characters_div_4",
+          "tokens_estimated": 74184,
+          "media_items": 0,
+          "sections": [
+            {
+              "id": "system",
+              "label": "System prompt",
+              "tokens_estimated": 10449,
+              "count": 12,
+              "items": [
+                {
+                  "label": "Agent instructions",
+                  "tokens_estimated": 9090,
+                  "id": null
+                },
+                {
+                  "label": "Tools you load when needed",
+                  "tokens_estimated": 1359,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "tools",
+              "label": "Tool definitions",
+              "tokens_estimated": 25322,
+              "count": 50,
+              "items": [
+                {
+                  "label": "relay_run",
+                  "tokens_estimated": 2971,
+                  "id": null
+                },
+                {
+                  "label": "log_entry",
+                  "tokens_estimated": 1668,
+                  "id": null
+                },
+                {
+                  "label": "spawn_agent_task",
+                  "tokens_estimated": 1164,
+                  "id": null
+                },
+                {
+                  "label": "spawn_agents_parallel",
+                  "tokens_estimated": 1110,
+                  "id": null
+                },
+                {
+                  "label": "shell_bash",
+                  "tokens_estimated": 967,
+                  "id": null
+                },
+                {
+                  "label": "run_workflow",
+                  "tokens_estimated": 845,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_connect",
+                  "tokens_estimated": 843,
+                  "id": null
+                },
+                {
+                  "label": "offer_plugin",
+                  "tokens_estimated": 832,
+                  "id": null
+                },
+                {
+                  "label": "run_flow",
+                  "tokens_estimated": 810,
+                  "id": null
+                },
+                {
+                  "label": "create_artifact",
+                  "tokens_estimated": 795,
+                  "id": null
+                },
+                {
+                  "label": "ask_user",
+                  "tokens_estimated": 781,
+                  "id": null
+                },
+                {
+                  "label": "plan_update",
+                  "tokens_estimated": 704,
+                  "id": null
+                },
+                {
+                  "label": "run_python",
+                  "tokens_estimated": 642,
+                  "id": null
+                },
+                {
+                  "label": "relay_exec",
+                  "tokens_estimated": 530,
+                  "id": null
+                },
+                {
+                  "label": "plan_exit",
+                  "tokens_estimated": 514,
+                  "id": null
+                },
+                {
+                  "label": "create_a2ui_surface",
+                  "tokens_estimated": 496,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_open",
+                  "tokens_estimated": 492,
+                  "id": null
+                },
+                {
+                  "label": "spack_spack_site_query",
+                  "tokens_estimated": 472,
+                  "id": null
+                },
+                {
+                  "label": "deploy_remote_clio",
+                  "tokens_estimated": 460,
+                  "id": null
+                },
+                {
+                  "label": "update_a2ui_data_model",
+                  "tokens_estimated": 442,
+                  "id": null
+                },
+                {
+                  "label": "relay_exec_read",
+                  "tokens_estimated": 429,
+                  "id": null
+                },
+                {
+                  "label": "fs_search_text",
+                  "tokens_estimated": 416,
+                  "id": null
+                },
+                {
+                  "label": "fs_git_commit",
+                  "tokens_estimated": 407,
+                  "id": null
+                },
+                {
+                  "label": "update_a2ui_components",
+                  "tokens_estimated": 365,
+                  "id": null
+                },
+                {
+                  "label": "show_in_workbench",
+                  "tokens_estimated": 363,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_download",
+                  "tokens_estimated": 340,
+                  "id": null
+                },
+                {
+                  "label": "load_skill",
+                  "tokens_estimated": 326,
+                  "id": null
+                },
+                {
+                  "label": "fs_read_file",
+                  "tokens_estimated": 315,
+                  "id": null
+                },
+                {
+                  "label": "relay_describe",
+                  "tokens_estimated": 307,
+                  "id": null
+                },
+                {
+                  "label": "fs_edit_file",
+                  "tokens_estimated": 291,
+                  "id": null
+                },
+                {
+                  "label": "query_log",
+                  "tokens_estimated": 290,
+                  "id": null
+                },
+                {
+                  "label": "wait_tasks",
+                  "tokens_estimated": 288,
+                  "id": null
+                },
+                {
+                  "label": "write_todos",
+                  "tokens_estimated": 282,
+                  "id": null
+                },
+                {
+                  "label": "run_remote_clio_turn",
+                  "tokens_estimated": 275,
+                  "id": null
+                },
+                {
+                  "label": "relay_packages_read",
+                  "tokens_estimated": 268,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_release",
+                  "tokens_estimated": 264,
+                  "id": null
+                },
+                {
+                  "label": "plan_enter",
+                  "tokens_estimated": 262,
+                  "id": null
+                },
+                {
+                  "label": "fs_write_file",
+                  "tokens_estimated": 260,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_status",
+                  "tokens_estimated": 237,
+                  "id": null
+                },
+                {
+                  "label": "spack_spack_locate",
+                  "tokens_estimated": 207,
+                  "id": null
+                },
+                {
+                  "label": "spack_spack_info",
+                  "tokens_estimated": 204,
+                  "id": null
+                },
+                {
+                  "label": "fs_glob",
+                  "tokens_estimated": 195,
+                  "id": null
+                },
+                {
+                  "label": "fs_list_directory",
+                  "tokens_estimated": 189,
+                  "id": null
+                },
+                {
+                  "label": "set_status",
+                  "tokens_estimated": 188,
+                  "id": null
+                },
+                {
+                  "label": "search_tools",
+                  "tokens_estimated": 185,
+                  "id": null
+                },
+                {
+                  "label": "spack_spack_search",
+                  "tokens_estimated": 178,
+                  "id": null
+                },
+                {
+                  "label": "spack_spack_find",
+                  "tokens_estimated": 145,
+                  "id": null
+                },
+                {
+                  "label": "submit",
+                  "tokens_estimated": 122,
+                  "id": null
+                },
+                {
+                  "label": "link",
+                  "tokens_estimated": 106,
+                  "id": null
+                },
+                {
+                  "label": "list_studies",
+                  "tokens_estimated": 80,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "skills",
+              "label": "Skills",
+              "tokens_estimated": 13953,
+              "count": 4,
+              "items": [
+                {
+                  "label": "use-relay",
+                  "tokens_estimated": 5733,
+                  "id": null
+                },
+                {
+                  "label": "size-a-run",
+                  "tokens_estimated": 4626,
+                  "id": null
+                },
+                {
+                  "label": "Skill descriptions",
+                  "tokens_estimated": 2854,
+                  "id": null
+                },
+                {
+                  "label": "check-run-as-configured",
+                  "tokens_estimated": 740,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "messages",
+              "label": "Messages",
+              "tokens_estimated": 2047,
+              "count": 22,
+              "items": [
+                {
+                  "label": "Tool calls",
+                  "tokens_estimated": 1521,
+                  "id": null
+                },
+                {
+                  "label": "Assistant messages",
+                  "tokens_estimated": 499,
+                  "id": null
+                },
+                {
+                  "label": "User messages",
+                  "tokens_estimated": 27,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "results",
+              "label": "Tool results",
+              "tokens_estimated": 21987,
+              "count": 17,
+              "items": [
+                {
+                  "label": "wait_tasks",
+                  "tokens_estimated": 13652,
+                  "id": null
+                },
+                {
+                  "label": "search_tools",
+                  "tokens_estimated": 5306,
+                  "id": null
+                },
+                {
+                  "label": "relay_exec_read",
+                  "tokens_estimated": 915,
+                  "id": null
+                },
+                {
+                  "label": "relay_describe",
+                  "tokens_estimated": 738,
+                  "id": null
+                },
+                {
+                  "label": "run_python",
+                  "tokens_estimated": 490,
+                  "id": null
+                },
+                {
+                  "label": "log_entry",
+                  "tokens_estimated": 445,
+                  "id": null
+                },
+                {
+                  "label": "relay_packages_read",
+                  "tokens_estimated": 246,
+                  "id": null
+                },
+                {
+                  "label": "relay_run",
+                  "tokens_estimated": 103,
+                  "id": null
+                },
+                {
+                  "label": "set_status",
+                  "tokens_estimated": 92,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "reasoning",
+              "label": "Reasoning",
+              "tokens_estimated": 426,
+              "count": 7,
+              "items": [
+                {
+                  "label": "Retained reasoning",
+                  "tokens_estimated": 426,
+                  "id": null
+                }
+              ]
+            }
+          ]
+        },
+        "turn_id": "turn_d0c2a678cafc485ca611ffab79e356fb",
+        "recorded_at": "2026-12-21T13:30:29.086535+00:00"
+      }
+    },
+    "science_log_unconcluded_origin": "2026-12-21T13:25:56.178014+00:00",
+    "stop_loop": {
+      "count": 0,
+      "per_hook": {}
+    }
+  },
+  "archived": false
+}
