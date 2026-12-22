@@ -23,7 +23,7 @@
       {
         "name": "dataUri",
         "required": false,
-        "description": "A workspace file path or artifact:// reference; CLIO registers a path as an artifact before validation. Or a live source the view follows: a named artifact at its latest version, artifact://<workspace>/<name>@latest, which updates when a new version of that file is recorded; or a study source, study://<study>/measurements, study://<study>/entries or study://<study>/records/<view>, which updates as the study records entries.",
+        "description": "A workspace file path or artifact:// reference; CLIO registers a path as an artifact before validation. Or a live source the view follows: a named artifact at its latest version, artifact://<workspace>/<name>@latest, which updates when a new version of that file is recorded; or a study source, study://<study>/measurements, study://<study>/entries, study://<study>/checks or study://<study>/records/<view>, which updates as the study records entries.",
         "type": "string"
       },
       {
@@ -71,7 +71,7 @@
       {
         "name": "spec",
         "required": false,
-        "description": "A Vega-Lite spec whose rows come from data/dataUri as the named dataset 'source' — the spec is chart configuration, never a data channel, and the dataset itself is unbounded via dataUri regardless of this cap. This schema already enforces the top-level key allowlist, no url/usermeta key at any depth, no bind.element at any depth (a CSS selector that could mount an input widget anywhere on the host page), and data only as {name: source} at any depth; the renderer additionally enforces the config-size (65536 bytes) and view-count (8) caps that keep the spec itself bounded and abuse-resistant, which JSON Schema cannot express. See a2ui/chart/guard_rules.json.",
+        "description": "A Vega-Lite spec whose rows come from data/dataUri as the named dataset 'source' — the spec is chart configuration, never a data channel, and the dataset itself is unbounded via dataUri regardless of this cap. This schema enforces the top-level key allowlist; the chart guard (clio_schemas.a2ui.chart_spec, run by every consumer and the renderer) also refuses a url, usermeta or href key at any depth, bind.element at any depth (a CSS selector that could mount an input widget anywhere on the host page), data other than {name: source} at any depth, a spec over 65536 bytes and more than 8 views. See a2ui/chart/guard_rules.json.",
         "type": "object"
       },
       {
@@ -124,7 +124,7 @@
       {
         "name": "dataUri",
         "required": false,
-        "description": "A workspace file path or artifact:// reference; CLIO registers a path as an artifact before validation. Or a live source the view follows: a named artifact at its latest version, artifact://<workspace>/<name>@latest, which updates when a new version of that file is recorded; or a study source, study://<study>/measurements, study://<study>/entries or study://<study>/records/<view>, which updates as the study records entries.",
+        "description": "A workspace file path or artifact:// reference; CLIO registers a path as an artifact before validation. Or a live source the view follows: a named artifact at its latest version, artifact://<workspace>/<name>@latest, which updates when a new version of that file is recorded; or a study source, study://<study>/measurements, study://<study>/entries, study://<study>/checks or study://<study>/records/<view>, which updates as the study records entries.",
         "type": "string"
       },
       {
@@ -154,7 +154,7 @@
     ]
   },
   "clio.map.v1": {
-    "description": "Interactive points, ordered trajectories, or GeoJSON geometry on a map.",
+    "description": "Interactive points, ordered trajectories, or GeoJSON geometry on a flat (2D) map. Interactive 3D globes come from a plugin (such as Geo), which offer_plugin's search finds.",
     "properties": [
       {
         "name": "action",
@@ -189,7 +189,7 @@
       {
         "name": "dataUri",
         "required": false,
-        "description": "A workspace file path or artifact:// reference; CLIO registers a path as an artifact before validation. Or a live source the view follows: a named artifact at its latest version, artifact://<workspace>/<name>@latest, which updates when a new version of that file is recorded; or a study source, study://<study>/measurements, study://<study>/entries or study://<study>/records/<view>, which updates as the study records entries. Requires latitudeField/longitudeField/labelField; a referenced dataset is bounded by dataQuery/limit, not the inline point cap.",
+        "description": "A workspace file path or artifact:// reference; CLIO registers a path as an artifact before validation. Or a live source the view follows: a named artifact at its latest version, artifact://<workspace>/<name>@latest, which updates when a new version of that file is recorded; or a study source, study://<study>/measurements, study://<study>/entries, study://<study>/checks or study://<study>/records/<view>, which updates as the study records entries. Requires latitudeField/longitudeField/labelField; a referenced dataset is bounded by dataQuery/limit, not the inline point cap.",
         "type": "string"
       },
       {
@@ -296,6 +296,83 @@
       }
     ]
   },
+  "clio.layered-map.v1": {
+    "description": "Gridded fields, points, tracks and shapes on one flat map with a shared time axis; the person scrubs time, selects features, draws a box, path or point, and moves points.",
+    "properties": [
+      {
+        "name": "action",
+        "required": false,
+        "description": "",
+        "type": "value"
+      },
+      {
+        "name": "actionLabel",
+        "required": false,
+        "description": "",
+        "type": "value"
+      },
+      {
+        "name": "camera",
+        "required": false,
+        "description": "Camera literal or binding; navigation updates a bound camera.",
+        "type": "value"
+      },
+      {
+        "name": "draw",
+        "required": false,
+        "description": "",
+        "type": "value"
+      },
+      {
+        "name": "edits",
+        "required": false,
+        "description": "Where moved points are written: [{layer, id, longitude, latitude}].",
+        "type": "value"
+      },
+      {
+        "name": "height",
+        "required": false,
+        "description": "",
+        "type": "integer"
+      },
+      {
+        "name": "layers",
+        "required": true,
+        "description": "Layers, drawn bottom to top.",
+        "type": "array"
+      },
+      {
+        "name": "selection",
+        "required": false,
+        "description": "Bind to /selection/<key>; the bound value is a SelectionState ({field, values[], source?}). Views bound to the same path share one selection.",
+        "type": "value"
+      },
+      {
+        "name": "selectionField",
+        "required": false,
+        "description": "Field the selected features' ids are written under (required when selection is bound).",
+        "type": "value"
+      },
+      {
+        "name": "time",
+        "required": false,
+        "description": "The shared time: bind to /selection/<key>; the time scrubber writes it and grid layers draw the nearest frame.",
+        "type": "value"
+      },
+      {
+        "name": "timeField",
+        "required": false,
+        "description": "Field name the shared time's SelectionState uses (required when time is bound).",
+        "type": "value"
+      },
+      {
+        "name": "title",
+        "required": false,
+        "description": "",
+        "type": "value"
+      }
+    ]
+  },
   "clio.raster-viewport.v1": {
     "description": "An interactive viewport for a registered grid (one 2-D field, or one frame of a time series), with sampled values, colour scale, and region reference.",
     "properties": [
@@ -361,13 +438,221 @@
       }
     ]
   },
+  "clio.section.v1": {
+    "description": "A field along a path against depth, pressure or height, with contours and the stations along it.",
+    "properties": [
+      {
+        "name": "colormap",
+        "required": false,
+        "description": "Colour ramp; balance is diverging (anomalies, biases).",
+        "type": "string"
+      },
+      {
+        "name": "contourInterval",
+        "required": false,
+        "description": "Spacing of contour lines in the variable's units.",
+        "type": "number"
+      },
+      {
+        "name": "height",
+        "required": false,
+        "description": "",
+        "type": "integer"
+      },
+      {
+        "name": "invertVertical",
+        "required": false,
+        "description": "Draw the vertical increasing downward (default: from the data).",
+        "type": "boolean"
+      },
+      {
+        "name": "pointer",
+        "required": false,
+        "description": "Where the clicked point {distance, vertical, value} is written.",
+        "type": "value"
+      },
+      {
+        "name": "sectionUri",
+        "required": true,
+        "description": "Registered section NetCDF (dimensions distance and a vertical).",
+        "type": "string"
+      },
+      {
+        "name": "selection",
+        "required": false,
+        "description": "Bind to /selection/<key>; the bound value is a SelectionState ({field, values[], source?}). Views bound to the same path share one selection.",
+        "type": "value"
+      },
+      {
+        "name": "selectionField",
+        "required": false,
+        "description": "Field the selected station's profile id is written under.",
+        "type": "value"
+      },
+      {
+        "name": "title",
+        "required": false,
+        "description": "",
+        "type": "value"
+      },
+      {
+        "name": "unit",
+        "required": false,
+        "description": "Unit shown on the colour legend.",
+        "type": "string"
+      },
+      {
+        "name": "valueRange",
+        "required": false,
+        "description": "[low, high] of the colour scale.",
+        "type": "array"
+      },
+      {
+        "name": "variable",
+        "required": false,
+        "description": "Variable shown first.",
+        "type": "value"
+      },
+      {
+        "name": "variables",
+        "required": false,
+        "description": "Variables the person can switch between.",
+        "type": "array"
+      }
+    ]
+  },
+  "clio.profile-stack.v1": {
+    "description": "Many vertical profiles from a table against depth, pressure or height; the person toggles and excludes profiles, switches variable and compares an overlay column.",
+    "properties": [
+      {
+        "name": "action",
+        "required": false,
+        "description": "",
+        "type": "value"
+      },
+      {
+        "name": "actionLabel",
+        "required": false,
+        "description": "",
+        "type": "value"
+      },
+      {
+        "name": "categoryField",
+        "required": false,
+        "description": "Column colouring profiles by category.",
+        "type": "value"
+      },
+      {
+        "name": "data",
+        "required": false,
+        "description": "Inline rows (at most 5000); use dataUri for more.",
+        "type": "array"
+      },
+      {
+        "name": "dataQuery",
+        "required": false,
+        "description": "",
+        "type": "value"
+      },
+      {
+        "name": "dataUri",
+        "required": false,
+        "description": "Registered profile table, one row per sample.",
+        "type": "string"
+      },
+      {
+        "name": "excluded",
+        "required": false,
+        "description": "Where the ids of profiles the person excludes are written (a list).",
+        "type": "value"
+      },
+      {
+        "name": "height",
+        "required": false,
+        "description": "",
+        "type": "integer"
+      },
+      {
+        "name": "invertVertical",
+        "required": false,
+        "description": "",
+        "type": "boolean"
+      },
+      {
+        "name": "labelField",
+        "required": false,
+        "description": "Column holding a profile's label.",
+        "type": "value"
+      },
+      {
+        "name": "overlayField",
+        "required": false,
+        "description": "Second value column drawn dashed on the same profiles (model against observation).",
+        "type": "value"
+      },
+      {
+        "name": "profileField",
+        "required": true,
+        "description": "Column identifying each profile.",
+        "type": "value"
+      },
+      {
+        "name": "selection",
+        "required": false,
+        "description": "Bind to /selection/<key>; the bound value is a SelectionState ({field, values[], source?}). Views bound to the same path share one selection.",
+        "type": "value"
+      },
+      {
+        "name": "selectionField",
+        "required": false,
+        "description": "Field the selected profiles' ids are written under.",
+        "type": "value"
+      },
+      {
+        "name": "title",
+        "required": false,
+        "description": "",
+        "type": "value"
+      },
+      {
+        "name": "unit",
+        "required": false,
+        "description": "Unit of the value axis.",
+        "type": "string"
+      },
+      {
+        "name": "valueField",
+        "required": true,
+        "description": "Column drawn first.",
+        "type": "value"
+      },
+      {
+        "name": "variables",
+        "required": false,
+        "description": "Variables the person can switch between.",
+        "type": "array"
+      },
+      {
+        "name": "verticalField",
+        "required": true,
+        "description": "Column holding depth, pressure or height.",
+        "type": "value"
+      },
+      {
+        "name": "verticalUnit",
+        "required": false,
+        "description": "Unit of the vertical axis (dbar, m, hPa).",
+        "type": "string"
+      }
+    ]
+  },
   "clio.mesh-viewport.v1": {
     "description": "An orbitable 3D view of a registered standard mesh or a CLIO FEA mesh with optional result fields.",
     "properties": [
       {
         "name": "camera",
         "required": false,
-        "description": "Camera position, target, and orientation. Bind it to a data path to retain or coordinate the view.",
+        "description": "Where the view looks from: a literal {position, target, up?, fov?, zoom?} in the model's units, or a data-model binding. Turn the view to a part (an opening, a standoff) by setting it, then capture the view to see it there.",
         "type": "value"
       },
       {
@@ -405,6 +690,12 @@
         "required": true,
         "description": "Reference to a registered mesh artifact, such as artifact://artifact_specimen, or a binding such as /selection/case/values/0 so one viewer follows the case selected in a table or chart. The viewer loads the model from that artifact.",
         "type": "value"
+      },
+      {
+        "name": "nodeOpacity",
+        "required": false,
+        "description": "",
+        "type": "object"
       },
       {
         "name": "showField",
@@ -450,6 +741,59 @@
       }
     ]
   },
+  "clio.compare.v1": {
+    "description": "Interactive before/after image comparison with a draggable split divider and keyboard slider.",
+    "properties": [
+      {
+        "name": "after",
+        "required": true,
+        "description": "Artifact or workspace file URI for the after image.",
+        "type": "value"
+      },
+      {
+        "name": "afterLabel",
+        "required": false,
+        "description": "Short label for the after image (defaults to \"After\").",
+        "type": "value"
+      },
+      {
+        "name": "before",
+        "required": true,
+        "description": "Artifact or workspace file URI for the before image.",
+        "type": "value"
+      },
+      {
+        "name": "beforeLabel",
+        "required": false,
+        "description": "Short label for the before image (defaults to \"Before\").",
+        "type": "value"
+      },
+      {
+        "name": "caption",
+        "required": false,
+        "description": "Optional note shown below the comparison.",
+        "type": "value"
+      },
+      {
+        "name": "initialPosition",
+        "required": false,
+        "description": "Starting divider position as a percentage from 0 to 100 (default 50).",
+        "type": "number"
+      },
+      {
+        "name": "orientation",
+        "required": false,
+        "description": "Split direction: \"horizontal\" (left/right, default) or \"vertical\" (top/bottom).",
+        "type": "string"
+      },
+      {
+        "name": "title",
+        "required": false,
+        "description": "Optional heading describing what changed between the two images.",
+        "type": "value"
+      }
+    ]
+  },
   "clio.mcp-app.v1": {
     "description": "An MCP App view opened by a tool call, with its state linked to the surface's data model.",
     "properties": [
@@ -464,6 +808,12 @@
         "required": false,
         "description": "Height of the view in pixels, from 160 to 2000.",
         "type": "integer"
+      },
+      {
+        "name": "recordingUri",
+        "required": false,
+        "description": "A video of the view (a workspace path or artifact:// reference), played when the live view cannot run.",
+        "type": "string"
       },
       {
         "name": "server",
@@ -580,7 +930,7 @@
     ]
   },
   "clio.steps.v1": {
-    "description": "An interactive protocol or recipe with checkable actions, timers, and separately scaled ingredients.",
+    "description": "An interactive visual step-by-step guide (a 3D model of what is being made, or marked screenshots) with checkable steps, person/agent ownership, timers, and optional scaled ingredients.",
     "properties": [
       {
         "name": "baseAmount",
@@ -617,6 +967,41 @@
         "required": true,
         "description": "",
         "type": "string"
+      }
+    ]
+  },
+  "clio.step-list.v1": {
+    "description": "Ordered numbered steps for a live check or connection run, with optional inline verification prompts and a header Stop control.",
+    "properties": [
+      {
+        "name": "numbered",
+        "required": false,
+        "description": "",
+        "type": "boolean"
+      },
+      {
+        "name": "status",
+        "required": false,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "steps",
+        "required": true,
+        "description": "",
+        "type": "array"
+      },
+      {
+        "name": "stop",
+        "required": false,
+        "description": "",
+        "type": "value"
+      },
+      {
+        "name": "title",
+        "required": false,
+        "description": "",
+        "type": "value"
       }
     ]
   },
@@ -710,6 +1095,290 @@
         "required": false,
         "description": "The selected node id; bind it to follow a selection.",
         "type": "value"
+      }
+    ]
+  },
+  "clio.picker.v1": {
+    "description": "A searchable list, a compact select, or a sortable table of items with a title, subtitle and chips. A pick writes the value binding and fires onPick.",
+    "properties": [
+      {
+        "name": "columns",
+        "required": false,
+        "description": "The table variant's columns, after the title column.",
+        "type": "array"
+      },
+      {
+        "name": "empty",
+        "required": false,
+        "description": "Shown when no item matches.",
+        "type": "string"
+      },
+      {
+        "name": "error",
+        "required": false,
+        "description": "A problem with the pick, shown beneath.",
+        "type": "string"
+      },
+      {
+        "name": "groups",
+        "required": false,
+        "description": "Group headings in order, with a note and a start state.",
+        "type": "array"
+      },
+      {
+        "name": "help",
+        "required": false,
+        "description": "One line of explanation under the label.",
+        "type": "string"
+      },
+      {
+        "name": "hiddenNote",
+        "required": false,
+        "description": "Note explaining items filtered out or hidden by default.",
+        "type": "string"
+      },
+      {
+        "name": "hint",
+        "required": false,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "items",
+        "required": true,
+        "description": "",
+        "type": "array"
+      },
+      {
+        "name": "label",
+        "required": true,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "limit",
+        "required": false,
+        "description": "Without a search, show this many and name the rest.",
+        "type": "integer"
+      },
+      {
+        "name": "onPick",
+        "required": false,
+        "description": "Fired on a pick, with {value} merged into its context.",
+        "type": "value"
+      },
+      {
+        "name": "rowActionLabel",
+        "required": false,
+        "description": "Trailing action button label shown on each row.",
+        "type": "string"
+      },
+      {
+        "name": "search",
+        "required": false,
+        "description": "A search box's placeholder; no search box when absent.",
+        "type": "string"
+      },
+      {
+        "name": "value",
+        "required": true,
+        "description": "The picked item's value. The client writes it on a pick.",
+        "type": "value"
+      },
+      {
+        "name": "variant",
+        "required": false,
+        "description": "",
+        "type": "string"
+      }
+    ]
+  },
+  "clio.choice-table.v1": {
+    "description": "Rows of items that each pick one option per column, with icons and descriptions on the options, an optional defaults row, a row menu and Add. Picks and menu entries are actions; the owner applies them and re-sends the surface.",
+    "properties": [
+      {
+        "name": "add",
+        "required": false,
+        "description": "The Add control under the rows.",
+        "type": "object"
+      },
+      {
+        "name": "columns",
+        "required": true,
+        "description": "The settings, one column each.",
+        "type": "array"
+      },
+      {
+        "name": "defaults",
+        "required": false,
+        "description": "The defaults row; a pick on it sends row \"\".",
+        "type": "object"
+      },
+      {
+        "name": "empty",
+        "required": false,
+        "description": "Shown when there are no rows.",
+        "type": "string"
+      },
+      {
+        "name": "label",
+        "required": true,
+        "description": "Accessible name of the table.",
+        "type": "string"
+      },
+      {
+        "name": "onChoose",
+        "required": false,
+        "description": "Fired on a pick. Its context is the action's context, then the row's context, then {row, column, value}.",
+        "type": "value"
+      },
+      {
+        "name": "rowActionsStyle",
+        "required": false,
+        "description": "How row actions render: 'menu' shows an overflow dropdown (default); 'icons' renders each action as a square icon button with a tooltip.",
+        "type": "string"
+      },
+      {
+        "name": "rowMenu",
+        "required": false,
+        "description": "Entries on every row's menu.",
+        "type": "array"
+      },
+      {
+        "name": "rows",
+        "required": true,
+        "description": "Inline rows (at most 500) or a binding to a data-model array of the same row shape.",
+        "type": "value"
+      }
+    ]
+  },
+  "clio.connect-card.v1": {
+    "description": "Card listing remote MCP servers, storage sources or model providers with app icons, Connected status, and Connect or Use buttons.",
+    "properties": [
+      {
+        "name": "items",
+        "required": true,
+        "description": "Connectors or storage sources to offer with Connect / Use actions.",
+        "type": "array"
+      },
+      {
+        "name": "title",
+        "required": false,
+        "description": "Optional heading above the connector rows (defaults to \"Connectors that could help\").",
+        "type": "value"
+      }
+    ]
+  },
+  "clio.dialog.v1": {
+    "description": "A trigger drawn in the page that opens a modal dialog with optional tabs, a step rail, a status line and a footer of Test, Cancel and confirm.",
+    "properties": [
+      {
+        "name": "activeTab",
+        "required": false,
+        "description": "The id of the tab shown.",
+        "type": "value"
+      },
+      {
+        "name": "alert",
+        "required": false,
+        "description": "Uses alertdialog semantics for destructive confirmations.",
+        "type": "boolean"
+      },
+      {
+        "name": "back",
+        "required": false,
+        "description": "Secondary navigation button at the footer's start.",
+        "type": "object"
+      },
+      {
+        "name": "cancel",
+        "required": false,
+        "description": "With an action it fires the action; without, it closes the dialog and fires onClose.",
+        "type": "object"
+      },
+      {
+        "name": "confirm",
+        "required": false,
+        "description": "The main button. Ctrl+Enter presses it.",
+        "type": "object"
+      },
+      {
+        "name": "content",
+        "required": false,
+        "description": "The body, when the dialog has no tabs.",
+        "type": "value"
+      },
+      {
+        "name": "description",
+        "required": false,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "footerNote",
+        "required": false,
+        "description": "Quiet inline guidance line shown in the footer.",
+        "type": "string"
+      },
+      {
+        "name": "onClose",
+        "required": false,
+        "description": "Fired when the person closes the dialog: Escape, the close button, or a cancel without an action.",
+        "type": "value"
+      },
+      {
+        "name": "onTabChange",
+        "required": false,
+        "description": "Fired when the person switches tabs, with {tab, value} merged into context.",
+        "type": "value"
+      },
+      {
+        "name": "open",
+        "required": true,
+        "description": "A boolean; the dialog is open while it is true. The client sets it when the trigger is pressed and clears it on close.",
+        "type": "value"
+      },
+      {
+        "name": "rail",
+        "required": false,
+        "description": "The numbered steps the dialog walks through.",
+        "type": "object"
+      },
+      {
+        "name": "status",
+        "required": false,
+        "description": "A line above the footer: a test's result or progress.",
+        "type": "object"
+      },
+      {
+        "name": "tabs",
+        "required": false,
+        "description": "",
+        "type": "array"
+      },
+      {
+        "name": "test",
+        "required": false,
+        "description": "At the footer's start. Ctrl+Shift+Enter presses it.",
+        "type": "object"
+      },
+      {
+        "name": "title",
+        "required": true,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "trigger",
+        "required": false,
+        "description": "Drawn in place; pressing it opens the dialog and fires its own action.",
+        "type": "value"
+      },
+      {
+        "name": "width",
+        "required": false,
+        "description": "narrow for a short form, wide for a dialog that walks through steps and lists, such as adding something from a catalog.",
+        "type": "string"
       }
     ]
   },
@@ -841,6 +1510,76 @@
       }
     ]
   },
+  "clio.fact-groups.v1": {
+    "description": "Grouped plain-language facts with secondary technical terms, provenance badges, and explicit unmeasured gaps.",
+    "properties": [
+      {
+        "name": "empty",
+        "required": false,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "groups",
+        "required": true,
+        "description": "",
+        "type": "array"
+      },
+      {
+        "name": "meta",
+        "required": false,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "unknownLabel",
+        "required": false,
+        "description": "",
+        "type": "string"
+      }
+    ]
+  },
+  "clio.markdown.v1": {
+    "description": "A read-only Markdown document, inline or from a referenced artifact.",
+    "properties": [
+      {
+        "name": "dataUri",
+        "required": false,
+        "description": "A workspace file path or artifact:// reference; CLIO registers a path as an artifact before validation. Its file content is the Markdown document.",
+        "type": "string"
+      },
+      {
+        "name": "empty",
+        "required": false,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "markdown",
+        "required": false,
+        "description": "Inline Markdown text; use dataUri instead for a referenced file.",
+        "type": "value"
+      },
+      {
+        "name": "meta",
+        "required": false,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "source",
+        "required": false,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "title",
+        "required": false,
+        "description": "",
+        "type": "string"
+      }
+    ]
+  },
   "clio.artifact.v1": {
     "description": "A reference card for one registered artifact.",
     "properties": [
@@ -964,7 +1703,7 @@
     ]
   },
   "Button": {
-    "description": "A clickable control wrapping one child, firing an action.",
+    "description": "A clickable control wrapping one child (use Icon with accessibility.label or tooltip for an icon-only square button), firing an action.",
     "properties": [
       {
         "name": "action",
@@ -975,6 +1714,18 @@
       {
         "name": "child",
         "required": true,
+        "description": "",
+        "type": "value"
+      },
+      {
+        "name": "tone",
+        "required": false,
+        "description": "",
+        "type": "string"
+      },
+      {
+        "name": "tooltip",
+        "required": false,
         "description": "",
         "type": "value"
       },
@@ -1017,6 +1768,12 @@
         "required": false,
         "description": "",
         "type": "boolean"
+      },
+      {
+        "name": "help",
+        "required": false,
+        "description": "One line of explanation under the label.",
+        "type": "value"
       },
       {
         "name": "label",
@@ -1118,16 +1875,28 @@
     "description": "A single- or multi-line text input.",
     "properties": [
       {
+        "name": "enabled",
+        "required": false,
+        "description": "Whether the field can be edited; shaded when false. Bind it, or compute it, to switch a field on with another choice.",
+        "type": "value"
+      },
+      {
+        "name": "help",
+        "required": false,
+        "description": "One line of explanation under the label.",
+        "type": "value"
+      },
+      {
         "name": "label",
         "required": true,
         "description": "",
         "type": "value"
       },
       {
-        "name": "validationRegexp",
+        "name": "placeholder",
         "required": false,
         "description": "",
-        "type": "string"
+        "type": "value"
       },
       {
         "name": "value",
@@ -1396,7 +2165,13 @@
       {
         "name": "activeTab",
         "required": false,
-        "description": "Exactly a tabs[].child id, optionally bound to a data-model path. For tabs=[{title:'Lifecycle',child:'lifecycleFrame'}], use 'lifecycleFrame', not a nested diagram id or the title. Bind it for agent-driven tab review and shared dashboard navigation.",
+        "description": "A tabs[].id or tabs[].child id, optionally bound to a data-model path. For tabs=[{title:'Lifecycle',child:'lifecycleFrame'}], use 'lifecycleFrame' (or its id), not a nested diagram id or the title. Bind it for agent-driven tab review and shared dashboard navigation.",
+        "type": "value"
+      },
+      {
+        "name": "onTabChange",
+        "required": false,
+        "description": "Fired when the person switches tabs, with {tab, value} merged into context.",
         "type": "value"
       },
       {

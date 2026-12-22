@@ -78,7 +78,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/widgets/action-card.md`: **Action card**. A short pitch with up to six labeled actions.
 - `docs/widgets/approval.md`: **Approval**. A gated decision with one to four actions.
 - `docs/widgets/artifact.md`: **Artifact**. A reference card for one registered artifact.
-- `docs/widgets/button.md`: **Button**. A clickable control wrapping one child, firing an action.
+- `docs/widgets/button.md`: **Button**. A clickable control wrapping one child (use Icon with accessibility.label or tooltip for an icon-only square button), firing an action.
 - `docs/widgets/callout.md`: **Callout**. A short flagged note distinct from plain text (info/warning/error severity).
 - `docs/widgets/carousel.md`: **Carousel**. Browse child views one at a time, such as images, captioned instructions, or video.
 - `docs/widgets/chart.md`: **Chart**. Any chart over tabular rows: a preset or an Altair/Vega-Lite spec.
@@ -95,7 +95,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/widgets/icon.md`: **Icon**. A named or SVG icon glyph.
 - `docs/widgets/image.md`: **Image**. A raster or vector image by URL, sized to a preset variant.
 - `docs/widgets/list.md`: **List**. A vertical or horizontal list of child components, optionally templated from bound data.
-- `docs/widgets/map.md`: **Map**. Interactive points, ordered trajectories, or GeoJSON geometry on a map.
+- `docs/widgets/map.md`: **Map**. Interactive points, ordered trajectories, or GeoJSON geometry on a flat (2D) map. Interactive 3D globes come from a plugin (such as Geo), which offer_plugin's search finds.
 - `docs/widgets/mcp-app.md`: **App view**. An MCP App view opened by a tool call, with its state linked to the surface's data model.
 - `docs/widgets/mermaid.md`: **Diagram**. Mermaid diagrams: workflows, protocols, ER/class models, states, git histories, grammars, trees and 33 supported families. Load this component for syntax and examples.
 - `docs/widgets/mesh-viewport.md`: **3D viewport**. An orbitable 3D view of a registered standard mesh or a CLIO FEA mesh with optional result fields.
@@ -104,11 +104,11 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/widgets/modal.md`: **Modal**. A dialog opened by a trigger component, showing one content component.
 - `docs/widgets/numeric-slider.md`: **Numeric slider**. A fractional-step numeric control, or a two-value range, with typed value boxes.
 - `docs/widgets/progress.md`: **Progress**. A bounded or indeterminate operation's progress.
-- `docs/widgets/raster-viewport.md`: **Raster viewport**. An interactive viewport for a registered grid (one 2-D field, or one frame of a time series), with sampled values, color scale, and region reference.
+- `docs/widgets/raster-viewport.md`: **Raster viewport**. An interactive viewport for a registered grid (one 2-D field, or one frame of a time series), with sampled values, colour scale, and region reference.
 - `docs/widgets/row.md`: **Row**. A horizontal layout container for child components.
 - `docs/widgets/slider.md`: **Slider**. A whole-number range control (see clio.slider.v1 for fractional steps).
 - `docs/widgets/status.md`: **Status**. A single labeled state, e.g. a running step.
-- `docs/widgets/steps.md`: **Steps**. An interactive protocol or recipe with checkable actions, timers, and separately scaled ingredients.
+- `docs/widgets/steps.md`: **Steps**. An interactive visual step-by-step guide (a 3D model of what is being made, or marked screenshots) with checkable steps, person/agent ownership, timers, and optional scaled ingredients.
 - `docs/widgets/tabs.md`: **Tabs**. A tabbed switcher between named child components.
 - `docs/widgets/text.md`: **Text**. A run of text, plain or headed (h1-h5, caption, body).
 - `docs/widgets/text-field.md`: **Text Field**. A single- or multi-line text input.
@@ -134,3 +134,17 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/managed-infrastructure.md`: **Managed infrastructure**. Which model servers and services CLIO can install on Linux, Windows and macOS, with or without a GPU, and what each computer needs.
 - `docs/troubleshooting.md`: **Troubleshooting**. Check your install, read the logs, and fix the problems people hit most often.
 - `docs/contributing.md`: **Contributing**. Set up a development environment, run the checks, and send a change to CLIO.
+
+## Other pages
+
+- `docs/widgets/choice-table.md`: **Choice table**. Rows of items that each pick one option per column, with icons and descriptions on the options, an optional defaults row, a row menu and Add. Picks and menu entries are actions; the owner applies them and re-sends the surface.
+- `docs/widgets/compare.md`: **Image compare**. Interactive before/after image comparison with a draggable split divider and keyboard slider.
+- `docs/widgets/connect-card.md`: **Connect card**. Card listing remote MCP servers, storage sources or model providers with app icons, Connected status, and Connect or Use buttons.
+- `docs/widgets/dialog.md`: **Dialog**. A trigger drawn in the page that opens a modal dialog with optional tabs, a step rail, a status line and a footer of Test, Cancel and confirm.
+- `docs/widgets/fact-groups.md`: **Fact groups**. Grouped plain-language facts with secondary technical terms, provenance badges, and explicit unmeasured gaps.
+- `docs/widgets/layered-map.md`: **Layered map**. Gridded fields, points, tracks and shapes on one flat map with a shared time axis; the person scrubs time, selects features, draws a box, path or point, and moves points.
+- `docs/widgets/markdown.md`: **Markdown**. A read-only Markdown document, inline or from a referenced artifact.
+- `docs/widgets/picker.md`: **Picker**. A searchable list, a compact select, or a sortable table of items with a title, subtitle and chips. A pick writes the value binding and fires onPick.
+- `docs/widgets/profile-stack.md`: **Profile stack**. Many vertical profiles from a table against depth, pressure or height; the person toggles and excludes profiles, switches variable and compares an overlay column.
+- `docs/widgets/section.md`: **Section**. A field along a path against depth, pressure or height, with contours and the stations along it.
+- `docs/widgets/step-list.md`: **Step list**. Ordered numbered steps for a live check or connection run, with optional inline verification prompts and a header Stop control.

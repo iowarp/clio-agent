@@ -1,12 +1,12 @@
 ---
 title: "Button"
-description: "A clickable control wrapping one child, firing an action."
+description: "A clickable control wrapping one child (use Icon with accessibility.label or tooltip for an icon-only square button), firing an action."
 source: https://clio.iowarp.ai/docs/widgets/button/
 ---
 
 # Button
 
-A clickable control wrapping one child, firing an action.
+A clickable control wrapping one child (use Icon with accessibility.label or tooltip for an icon-only square button), firing an action.
 
 Component `Button`. Trigger a named action from a compact control.
 

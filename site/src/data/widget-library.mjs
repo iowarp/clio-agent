@@ -1,7 +1,7 @@
 export const widgetGroups = [
-  { title: 'Data and space', names: ['clio.chart.v1', 'clio.data-table.v1', 'clio.map.v1', 'clio.raster-viewport.v1', 'clio.mesh-viewport.v1', 'clio.mcp-app.v1'] },
-  { title: 'Decisions and work', names: ['clio.weather.v1', 'clio.message-draft.v1', 'clio.steps.v1', 'clio.action-card.v1', 'clio.approval.v1', 'clio.workflow.v1'] },
-  { title: 'Information', names: ['clio.metric.v1', 'clio.status.v1', 'clio.progress.v1', 'clio.callout.v1', 'clio.artifact.v1', 'clio.code.v1', 'clio.diff.v1', 'clio.mermaid.v1'] },
+  { title: 'Data and space', names: ['clio.chart.v1', 'clio.data-table.v1', 'clio.map.v1', 'clio.layered-map.v1', 'clio.raster-viewport.v1', 'clio.section.v1', 'clio.profile-stack.v1', 'clio.mesh-viewport.v1', 'clio.compare.v1', 'clio.mcp-app.v1'] },
+  { title: 'Decisions and work', names: ['clio.weather.v1', 'clio.message-draft.v1', 'clio.steps.v1', 'clio.step-list.v1', 'clio.action-card.v1', 'clio.approval.v1', 'clio.workflow.v1', 'clio.picker.v1', 'clio.choice-table.v1', 'clio.connect-card.v1', 'clio.dialog.v1'] },
+  { title: 'Information', names: ['clio.metric.v1', 'clio.status.v1', 'clio.progress.v1', 'clio.callout.v1', 'clio.fact-groups.v1', 'clio.markdown.v1', 'clio.artifact.v1', 'clio.code.v1', 'clio.diff.v1', 'clio.mermaid.v1'] },
   { title: 'Controls', names: ['Button', 'CheckBox', 'ChoicePicker', 'DateTimeInput', 'Slider', 'TextField', 'clio.slider.v1'] },
   { title: 'Layout and media', names: ['Carousel', 'Column', 'Divider', 'Frame', 'Grid', 'Icon', 'Image', 'List', 'Modal', 'Row', 'Tabs', 'Text', 'Video'] },
 ];
@@ -18,6 +18,12 @@ const labels = {
   'clio.artifact.v1': 'Artifact', 'clio.code.v1': 'Code',
   'clio.diff.v1': 'Diff', 'clio.mermaid.v1': 'Diagram',
   'clio.slider.v1': 'Numeric slider',
+  'clio.layered-map.v1': 'Layered map', 'clio.section.v1': 'Section',
+  'clio.profile-stack.v1': 'Profile stack', 'clio.compare.v1': 'Image compare',
+  'clio.step-list.v1': 'Step list', 'clio.picker.v1': 'Picker',
+  'clio.choice-table.v1': 'Choice table', 'clio.connect-card.v1': 'Connect card',
+  'clio.dialog.v1': 'Dialog', 'clio.fact-groups.v1': 'Fact groups',
+  'clio.markdown.v1': 'Markdown',
 };
 
 export const widgets = widgetGroups.flatMap((group) => group.names.map((name) => ({
@@ -73,6 +79,11 @@ export const widgetUses = {
   Tabs: 'Switch between alternative views of one subject.',
   Text: 'Add a heading, explanation, or concise result to a surface.',
 };
+
+/** A component's "when to use it" line; without a curated one, the catalog's own description. */
+export function widgetPurpose(name, reference) {
+  return widgetUses[name] ?? reference[name]?.description ?? '';
+}
 
 // Plain-language documentation supplements fields whose catalog has no prose.
 // These explanations do not add inputs or change the renderer contract.

@@ -1,5 +1,5 @@
 ---
-import { widgetFor, widgetGroups, widgetUses, widgets } from '../data/widget-library.mjs';
+import { widgetFor, widgetGroups, widgetPurpose, widgets } from '../data/widget-library.mjs';
 import reference from '../data/widget-reference.json';
 import WidgetSectionTabs from './WidgetSectionTabs.astro';
 import WidgetLive from './WidgetLive.astro';
@@ -13,6 +13,7 @@ const widget = widgetFor(name);
 if (!widget) throw new Error(`Unknown widget: ${name}`);
 const contract = (reference as Record<string, Contract>)[name];
 if (!contract) throw new Error(`Missing catalog contract: ${name}`);
+const purpose = widgetPurpose(name, reference);
 const fragments = JSON.parse(readFileSync(resolve('public/widgets/gallery-skills/component-skills.json'), 'utf8')) as Record<string, { call: string; content: string }>;
 const fragment = fragments[name];
 if (!fragment) throw new Error(`Missing agent skill fragment: ${name}`);
@@ -30,7 +31,7 @@ const visualCapture = ['clio.raster-viewport.v1', 'clio.mesh-viewport.v1'].inclu
     })}</optgroup>)}
   </select></label>
   <p class="widget-eyebrow">{widget.group} / {name}</p>
-  <p class="widget-lead">{(widgetUses as Record<string, string>)[name]}</p>
+  <p class="widget-lead">{purpose}</p>
   <div class="widget-detail-tabs" data-widget-detail-tabs>
     <div class="widget-detail-tablist" role="tablist" aria-label={`${widget.label} guide sections`}>
       <button type="button" role="tab" aria-selected="true" aria-controls="widget-detail-example">Live example</button>
@@ -42,7 +43,7 @@ const visualCapture = ['clio.raster-viewport.v1', 'clio.mesh-viewport.v1'].inclu
     </section>
     <section id="widget-detail-guide" role="tabpanel" class="widget-detail-panel" hidden>
       <h2>When to use it</h2>
-      <p>{(widgetUses as Record<string, string>)[name]}</p>
+      <p>{purpose}</p>
       <h2>What the agent supplies</h2>
       <p>{contract.description}</p>
       <p>The agent chooses the content and binds it to the component. CLIO then renders the view and its available controls.</p>

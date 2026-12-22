@@ -1,6 +1,6 @@
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { widgets, widgetUses, widgetFieldHelp } from '../src/data/widget-library.mjs';
+import { widgets, widgetPurpose, widgetFieldHelp } from '../src/data/widget-library.mjs';
 
 const checkout = resolve(process.argv[2] ?? '../external/gact-tui');
 const web = resolve(checkout, 'web');
@@ -48,5 +48,6 @@ for (const file of ['widget-docs.tsx', 'docs-repository.ts', 'simulation-example
   await copyFile(resolve(source, file), resolve(web, 'src', file));
 }
 await copyFile(resolve(source, 'widget-docs.html'), resolve(web, 'widget-docs.html'));
-await writeFile(resolve(web, 'src/docs-widget-guidance.ts'), `export const WIDGET_GUIDANCE: Record<string, {label: string; purpose: string; fields: Record<string, string>}> = ${JSON.stringify(Object.fromEntries(widgets.map((widget) => [widget.name, { label: widget.label, purpose: widgetUses[widget.name], fields: widgetFieldHelp[widget.name] ?? {} }])))};\n`);
+const reference = JSON.parse(await readFile(resolve('src/data/widget-reference.json'), 'utf8'));
+await writeFile(resolve(web, 'src/docs-widget-guidance.ts'), `export const WIDGET_GUIDANCE: Record<string, {label: string; purpose: string; fields: Record<string, string>}> = ${JSON.stringify(Object.fromEntries(widgets.map((widget) => [widget.name, { label: widget.label, purpose: widgetPurpose(widget.name, reference), fields: widgetFieldHelp[widget.name] ?? {} }])))};\n`);
 console.log(`Prepared the native docs widget entry in ${checkout}`);
