@@ -1,184 +1,132 @@
 ---
 title: "Measuring porosity in a Ti-6Al-4V micro-CT scan"
-description: "A real micro-CT porosity investigation on a Ti-6Al-4V titanium sample run from a laptop to the Ares cluster over relay, tracked end to end in CLIO's Science log with overturned ideas, failed checks, and an active 934-slice full-volume run."
+description: "A micro-CT porosity investigation on a Ti-6Al-4V titanium sample run from a laptop to the Ares cluster over relay, tracked in CLIO's Science log with overturned claims, failed checks, and an active full-volume run."
 source: https://clio.iowarp.ai/docs/examples/porosity-ti64/
 ---
 
 # Measuring porosity in a Ti-6Al-4V micro-CT scan
 
-A real micro-CT porosity investigation on a Ti-6Al-4V titanium sample run from a laptop to the Ares cluster over relay, tracked end to end in CLIO's Science log with overturned ideas, failed checks, and an active 934-slice full-volume run.
+A micro-CT porosity investigation on a Ti-6Al-4V titanium sample run from a laptop to the Ares cluster over relay, tracked in CLIO's Science log with overturned claims, failed checks, and an active full-volume run.
 
 :::note[Study in progress — draft showcase]
-This page was drafted while the full 934-slice native scan (Ares job `33603`) was still
-running on `ares-comp-17`. Every number, refuted idea, and check status below comes
-directly from the session's live Science log (`37` ideas, `112` runs). Once job `33603`
-finishes, the five final acceptance checks run, and CLIO writes the study report and
-opens the accepted label volume in 3D Slicer, this page will be updated with the final
-result.
+This page was drafted while the full 934-slice scan (Ares job 33603) was still running.
+Once the job finishes, the five final acceptance checks run, and CLIO writes the study
+report and opens the accepted label volume in 3D Slicer, this page will be updated with
+the final result.
 :::
 
-This page follows a single conversation where a scientist asks CLIO to measure the
-porosity of an additively manufactured Ti-6Al-4V titanium sample from a high-resolution
-micro-CT stack stored on the Ares cluster, working from a laptop over
-[Remote compute](docs/compute/overview.md) and tracking every idea, run, and check in
-CLIO's [Science log](docs/science-log.md).
+## The question, and where the answer stands
 
-## The question and the data
-
-The person opened a session and asked:
+A scientist opened a CLIO session and asked:
 
 *"hey, how much porosity is in this titanium sample? the CT scan is on Ares in
 `/mnt/common/jcernudagarcia/clio-stage-2/data/utah/0-RawImages_VerticalHighRes`"*
 
-Before proposing a number, CLIO inspected the volume on Ares over the relay and verified
-its geometry and acquisition metadata:
+There is **no validated final porosity number yet**. CLIO's first full-volume pass gave
+**1.28% by volume**, but its own sensitivity check overturned that figure: a small shift
+in the grey-level threshold moved the estimate from **0.80% to 1.97%**, well outside the
+one-third stability tolerance set before the run. Closer inspection showed that CT grain
+speckle and near-surface partial volume effects accounted for most of what the global
+threshold called pores.
 
-- **Volume size:** `934` native 16-bit TIFF slices (`934 × 1014 × 985` voxels).
-- **Voxel spacing:** isotropic `5.034986 µm` (`0.005034986 mm`), confirmed against the
-  scan header and the scientist.
-- **Grey-level scale:** air peak around `11,167.0` and solid titanium peak around
-  `21,152.0`.
-- **Field of view:** the specimen intersects the `z−`, `z+`, and `x+` scan boundaries, so
-  this dataset is a zoomed crop of a larger printed Ti-6Al-4V part rather than a
-  whole-part volume. Any porosity estimate applies strictly to the scanned interior, not
-  to the un-imaged part.
+CLIO is now running a 934-slice boundary-guarded analysis on an exclusive 20-core Ares
+node (job 33603). Five acceptance checks and the final report (`report.md`) remain open
+until that run finishes.
 
-## Working from laptop to Ares: pilots before full runs
+## Inspecting the scan and scaling up on Ares
 
-Because the stack is nearly a billion voxels on remote storage, CLIO did not start with a
-blind full-volume batch job. At each stage it staged small pilots on Ares, checked
-timings and controls locally, and only scaled up after the checks passed:
+Working from the scientist's laptop to Ares over [Remote compute](docs/compute/overview.md),
+CLIO first checked the raw volume: 934 16-bit TIFF slices at an isotropic 5.03 µm voxel
+spacing. Because the specimen crosses three faces of the scan box, the stack is a zoomed
+crop of a larger printed Ti-6Al-4V part rather than a whole-part scan, so any porosity
+estimate applies only to the imaged interior.
 
-1. **Central 48-slice pilot** to verify the native TIFF partition, air/metal histogram,
-   and synthetic phantom and blank controls before running the first full-volume pass.
-2. **Parallelization timing pilot (`job 33560`)** after single-core wall-tracking runs
-   averaged roughly `17 s/slice` (and an earlier single-core job, `33486`, hit its `900 s`
-   cap). Using 20 physical cores and one plane fit per slice, job `33560` completed 64
-   owned planes (126 fits, full native raster, readback, and `tmpfs` cleanup) well inside
-   its 30-minute limit and showed that contact checks dominated runtime.
-3. **Production full-volume submission (`job 33603`)**: an initial 8-node job (`33602`)
-   queued behind 21 busy cluster nodes, so the scientist had CLIO cancel `33602` and
-   submit a single exclusive 20-core node (`ares-comp-17`, 8 MPI ranks, 6-hour wall
-   limit). All eight ranks passed startup checks for core pinning, memory headroom, and
-   shared-storage readback before starting the 934-slice run.
+Instead of launching a blind batch job across nearly a billion voxels, CLIO sized each
+stage with a pilot first: a central 48-slice pilot to check air and metal grey levels and
+synthetic controls, then a 64-plane, 20-core timing pilot after single-core runs averaged
+roughly 17 seconds per slice. When an 8-node submission queued behind busy nodes on Ares,
+the scientist had CLIO cancel it and start a single exclusive 20-core node (job 33603,
+six-hour cap), which passed its pinning, memory, and storage readback checks before
+processing the full stack.
 
-![CLIO at 50% split view showing Ares job 33603 running on ares-comp-17 on the left and the Science log Findings tab with five open acceptance checks on the right](plugin-asset://guide/captures/porosity-ti64-findings-50.webp)
-*Left: CLIO monitoring exclusive 20-core Ares job 33603 in real time, reporting honestly that no validated porosity result exists yet. Right: the Science log Findings tab listing the five open acceptance checks for Idea 37.*
+![CLIO at 50% split view showing Ares job 33603 running on the left and the Science log Findings tab with five open acceptance checks on the right](plugin-asset://guide/captures/porosity-ti64-findings-50.webp)
+*Left: CLIO tracking the active 20-core Ares run and stating plainly that no validated porosity result exists yet. Right: the Science log Findings tab listing the five open acceptance checks.*
 
-## Ideas tested — including the ones that failed
+## How the study unfolded
 
-The value of the Science log in this study is that it kept every weak or refuted method
-visible instead of quietly replacing one number with another.
+Every claim CLIO tested — including the ones that failed — stayed visible in the
+[Science log](docs/science-log.md).
 
-### 1. Global threshold (`1.28%` vol) — provisional, failed its stability check
+### A fast global threshold that failed its own check
 
-CLIO's first full 934-slice pass used a nominal global midpoint threshold (`16,159.5`,
-6-neighbor connectivity). That gave **1.28% apparent closed porosity by volume**
-(`8,077,751` closed voxels = `1.031 mm³` inside `630,549,872` part voxels =
-`80.485 mm³`), and an independent 3D Slicer label readback reproduced the exact count.
+The first claim was straightforward: a midpoint threshold between the air and titanium
+peaks should separate closed pores from solid metal. On all 934 slices that gave **1.28%
+closed porosity** (about 1.03 mm³ of void inside 80.5 mm³ of metal), and an independent 3D
+Slicer readback reproduced the exact voxel count.
 
-However, CLIO ran a pre-specified threshold-sensitivity check (`±499.25` grey-level step)
-and a connectivity check before accepting the number:
+Before accepting the result, CLIO perturbed the threshold slightly up and down and
+switched between 6-neighbor and 26-neighbor connectivity:
 
-| Variant | Threshold / connectivity | Apparent closed porosity | Closed void volume |
-| --- | --- | --- | --- |
-| Lower threshold | `15,660.25`, 6-neighbor | **0.80%** (`0.799%`) | `0.645 mm³` |
-| Nominal global | `16,159.50`, 6-neighbor | **1.28%** (`1.281%`) | `1.031 mm³` |
-| Upper threshold | `16,658.75`, 6-neighbor | **1.97%** (`1.972%`) | `1.578 mm³` |
-| 26-neighbor nominal | `16,159.50`, 26-neighbor | **1.03%** (`1.033%`) | — |
+| Variant | Apparent closed porosity |
+| --- | ---: |
+| Lower threshold | **0.80%** |
+| Nominal global threshold | **1.28%** |
+| Upper threshold | **1.97%** |
+| 26-neighbor connectivity | **1.03%** |
 
-Both threshold perturbations shifted the volume fraction by more than the pre-specified
-one-third relative tolerance. **Idea 2 was refuted**, the stability check failed, and the
-Science log recorded `1.28%` (`0.80%–1.97%` sensitivity range, not a confidence interval)
-as a **low-confidence, provisional** baseline.
+Because both threshold shifts moved the answer by more than a third, the global-threshold
+claim was refuted and demoted to a low-confidence, provisional baseline (with 0.80%–1.97%
+as a sensitivity range, not a confidence interval).
 
-### 2. Depth-matched dark clusters vs. CT grain speckle — narrowed, inconclusive
+### Grain speckle, zoomed pore crops, and local darkness
 
-Inspecting Slice 468, the scientist noticed that high-frequency CT grain speckle and
-boundary mottling could masquerade as small pores under a global threshold. They asked
-CLIO to inspect zoomed pore crops side by side and test whether dark clusters beat
-matched bright-outlier controls at the same wall depth.
+Looking at Slice 468, the scientist spotted CT grain speckle that could fool a global
+threshold. CLIO generated four zoomed pore review sheets — showing plain greyscale
+patches beside outlines, neighboring slices, and axial locators — and compared dark
+clusters against bright-speckle controls at the same distance from the specimen surface.
 
-CLIO generated four numbered CT pore review sheets (`13` paired strips showing the plain
-grey-level patch, outline + wall trace, `z − 1` and `z + 1` neighbors, and an axial
-locator) and ran a matched-coverage comparison across `14,611,852` common eligible voxels
-in the `0–20` voxel subsurface band:
-
-- The global mask labeled `613,489` voxels (**4.199%** of the band).
-- Depth-matched local dark clusters labeled only `1,721` voxels (**0.01178%** at `≥ 8`
-  voxels) and `525` voxels (**0.00359%** at `≥ 27` voxels).
-- Every local dark cluster already sat inside the global mask (`local_only = 0`),
-  **refuting Idea 4's omission prediction**.
-- Band-averaged dark excess beat bright-outlier controls across `3/3` height thirds for
-  `8–26` voxel clusters and `2/3` thirds for `≥ 27` voxel clusters, but held-out exposure
-  was only `81,843` voxels (`0.53%`), so physical pore confirmation remained
-  inconclusive.
+In the near-surface band, the global mask labeled roughly 4.2% of voxels as voids,
+whereas local dark clusters accounted for only about 0.01% (and every one of them already
+sat inside the global mask, refuting the claim that a local filter would uncover pores
+the global threshold had missed). Dark clusters beat bright-speckle controls across the
+height of the sample, but too few voxels survived the strict holdout to settle the true
+physical pore fraction.
 
 ![CLIO at 50% split view showing the CT pore review sheet crops-02.png opened in the Files viewer beside the conversation](plugin-asset://guide/captures/porosity-ti64-crops-50.webp)
-*Pore review sheet 2/4 (followup/production/crops-02.png) opened in the workbench: 33 × 33 voxel patches for candidates #05–#08 showing plain greyscale, seed-connected outlines, z − 1 / z + 1 neighbors, and axial locators.*
+*Pore review sheet 2/4 (followup/production/crops-02.png) opened in the workbench: zoomed patches showing plain greyscale, outlines, neighboring slices, and axial locators.*
 
-![Science log Map view maximized to 100% showing refuted and replaced verdict cards feeding into the matched-coverage dark excess answer](plugin-asset://guide/captures/porosity-ti64-map-100.webp)
-*The Science log Map view (Behind the answer) tracing how refuted and replaced ideas fed into the narrowed matched-coverage conclusion rather than disappearing from the record.*
+![Science log Map view maximized to 100% showing how refuted and replaced claims fed into the narrowed conclusion](plugin-asset://guide/captures/porosity-ti64-map-100.webp)
+*The Science log Map view showing how refuted and replaced claims fed into the narrowed conclusion rather than disappearing from the record.*
 
-### 3. Boundary geometry and wall-tracking recipes — ten ideas refuted
+### Wall-tracking recipes that were overturned, and a blocked early stop
 
-Because surface-connected notches and near-wall partial volume effects drove most of the
-disagreement, CLIO reframed the study around the specimen's real geometry: two straight
-wedge-facing titanium flanks, a curved free surface, a guarded interior, and a hard
-`z = 27–906` axial guard.
+Because surface-connected notches and near-wall blur drove most of the disagreement, CLIO
+reframed the study around the specimen's real walls — two straight flanks, a curved free
+surface, and a guarded interior away from the scan boundaries — and tested a series of
+wall-tracking and profile-scoring recipes against fixed native slices and synthetic
+controls with real CT texture.
 
-Across `37` ideas and `112` runs, CLIO tested and **refuted** a sequence of wall-tracking
-and profile-scoring recipes whenever they failed fixed native cuts or CT-textured
-synthetic controls:
+Ten ideas were refuted along the way: raw corridor tracking accepted zero corridors,
+single-core runs timed out, geometry-only passes fell short of the control budget on the
+flanks, and multi-plane and multi-ray pooling recipes failed to separate real wall
+profiles from competing artifacts. When the agent tried to close the study early, CLIO's
+check gate blocked the stop because 13 declared checks were still open.
 
-- **Ares `33477`:** raw corridor tracking accepted `0 / 18,240` corridors.
-- **Ares `33514`:** a guarded deep-interior diagnostic (`10,602,944` eligible centers)
-  found only `4` dark `8–26` voxel candidates (`38` voxels total), compared to `124,300`
-  voxels in the historical global mask.
-- **Ares `33520` and `33528`:** geometry-only 934-slice passes fell short of the 3M
-  voxel matched-control target on the wedge flank.
-- **Ares `33538` and frozen repaired v4:** failed Panel C and flank continuity checks
-  (`4 / 9` native cuts passed: A `1/3`, B `3/3`, C `0/3`).
-- **Multi-plane and multi-ray pooling:** 3-plane pairing dropped valid ordering from
-  `926/1152` to `883/1152` without eliminating overlap; 9-ray pooling, 15-ray pooling,
-  shoulder-anchored, and covariance-weighted recipes were each refuted on the same
-  synthetic fixtures.
+## What has to pass before an answer is released
 
-At one point the agent attempted to close the plan early, and CLIO's check gate
-**blocked the stop** because `13` declared study checks were still open.
+The Science log **Checks** view tracks every check across all 112 runs. For the active
+full-volume run, five acceptance checks must pass before CLIO can release a validated
+closed-pore count and volume fraction:
 
-## What the checks show right now
+1. Geometry identity and independent full-slice readback match the locked workflow and
+   acquisition metadata.
+2. Measured pilot and full-run timings, core pinning, and resource guards are recorded.
+3. Reference and control regions replay cleanly before residuals are scored, with
+   separate exposure, height, and size gates.
+4. Independent 26-neighbor topology and volume readback reproduce the reported pore
+   counts, volume fractions, and wall-depth sensitivity.
+5. The accepted label volume and 3D Slicer scene round-trip in exact native coordinates
+   alongside the linked study report (`report.md`).
 
-The Science log **Checks** matrix tracks every check across all `112` runs so far. For
-the active full-volume question (Idea 37), **five acceptance checks** must pass after
-Ares job `33603` completes before CLIO can release a validated closed-pore count and
-volume fraction:
-
-1. Source and geometry identity, one-fit/one-write, and independent full-XY readback
-   reconcile with frozen v4 and true acquisition context.
-2. Pilot and full-run measured phase costs, pinning, and resource guards are recorded and
-   fit the supported budget.
-3. Reference and control membership replay exactly before residuals, with separated
-   matched-exposure, height, and size gates.
-4. Independent 26-neighbor topology and numerator/denominator readback reproduce the
-   released counts, volume fractions, and `0/1/2/3` depth sensitivity.
-5. The accepted native-grid label volume and 3D Slicer scene round-trip in exact native
-   coordinates alongside the linked Science log report.
-
-![Science log Checks matrix maximized to 100% showing five pending checks for the active full-volume run alongside passed and failed checks from earlier questions](plugin-asset://guide/captures/porosity-ti64-checks-100.webp)
-*The Science log Checks matrix across runs 95–112: five acceptance checks remain pending (No run) while job 33603 runs, above the recorded Passed and Failed checks from earlier phases.*
-
-## Current answer, uncertainty, and report status
-
-- **Validated final porosity:** **none yet.** Job `33603` is actively running the full
-  934-slice native scan on `ares-comp-17`.
-- **Historical global baseline (unqualified):** `1.28%` vol (`0.80%–1.97%` under
-  `±499.25` threshold perturbation; `1.03%` with 26-neighbor connectivity). Retained only
-  as a refuted baseline because it failed its stability check and is sensitive to grain
-  speckle and near-surface boundary effects.
-- **Depth-matched subsurface band (`0–20` voxels):** repeatable band-averaged dark excess
-  (`0.01178%` at `≥ 8` voxels, `0.00359%` at `≥ 27` voxels), but held-out exposure
-  (`0.53%`) was too small to confirm physical closed-pore volume across the sample.
-- **Final report and 3D Slicer view:** `report.md` has not been written yet and no final
-  3D Slicer visualization job has been submitted; both follow once job `33603` and the
-  five acceptance checks complete.
+![Science log Checks matrix maximized to 100% showing five pending checks for the active full-volume run alongside passed and failed checks from earlier phases](plugin-asset://guide/captures/porosity-ti64-checks-100.webp)
+*The Science log Checks matrix: five acceptance checks remain pending while job 33603 runs, above the recorded Passed and Failed checks from earlier phases.*
