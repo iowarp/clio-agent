@@ -11,6 +11,8 @@ this process, for as long as it runs:
 
 - **Environment.** ``CLIO_*`` variables hold the server's settings (its home, the keys it
   was given). They are put back at close.
+- **Logging.** What the server logs goes to a file in its home's state folder
+  (:mod:`clio_agent.client.server_log`); the script's logging stays as it is.
 - **The write fence** is resolved for this process, once per start, and confines the
   child processes the *server* starts; this process itself is not confined.
 - **Signals.** No handler is installed: an interrupt goes to the script, which closes the
@@ -25,17 +27,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import logging
 import os
 import queue
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
 
-logger = logging.getLogger("clio_agent.client")
+from clio_agent.client.server_log import ServerLog, mark_server_thread, serving
 
 _DONE = object()
 #: Seconds the application's own start-up, and its shutdown, may take.
@@ -87,6 +89,9 @@ class StreamingASGITransport(httpx.BaseTransport):
         self._headers = {k.lower().encode(): v.encode() for k, v in (headers or {}).items()}
         self._closed = False
         self._loop = asyncio.new_event_loop()
+        self._loop.set_default_executor(
+            ThreadPoolExecutor(thread_name_prefix="asyncio", initializer=mark_server_thread)
+        )
         self._thread = threading.Thread(
             target=self._run_loop, name="clio-in-process-server", daemon=True
         )
@@ -96,7 +101,9 @@ class StreamingASGITransport(httpx.BaseTransport):
         self._lifespan_events: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self._lifespan_done = {"startup": threading.Event(), "shutdown": threading.Event()}
         self._lifespan_failure: dict[str, str] = {}
-        self._lifespan_task = asyncio.run_coroutine_threadsafe(self._lifespan(), self._loop)
+        self._lifespan_task = serving(
+            asyncio.run_coroutine_threadsafe, self._lifespan(), self._loop
+        )
         self._lifespan_task.add_done_callback(self._lifespan_ended)
         try:
             self._send_lifespan("startup")
@@ -140,6 +147,7 @@ class StreamingASGITransport(httpx.BaseTransport):
             )
 
     def _run_loop(self) -> None:
+        mark_server_thread()
         asyncio.set_event_loop(self._loop)
         self._loop.run_forever()
 
@@ -214,7 +222,9 @@ class StreamingASGITransport(httpx.BaseTransport):
                 if not message.get("more_body", False):
                     chunks.put(_DONE)
 
-        future = asyncio.run_coroutine_threadsafe(self._app(scope, receive, send), self._loop)
+        future = serving(
+            asyncio.run_coroutine_threadsafe, self._app(scope, receive, send), self._loop
+        )
 
         def _on_done(f: Any) -> None:
             if not f.cancelled() and f.exception() is not None:
@@ -308,6 +318,13 @@ class InProcessServer(httpx.BaseTransport):
     def __init__(self) -> None:
         self._transport: StreamingASGITransport | None = None
         self._restore: Callable[[], None] = lambda: None
+        self._log = ServerLog()
+
+    @property
+    def log_path(self) -> str:
+        """The server's log file; empty before it started, or when it has none."""
+
+        return str(self._log.path or "")
 
     def start(self, *, env: Mapping[str, str], unset: tuple[str, ...] = ()) -> None:
         """Build the server as ``clio-agent serve`` does and run its start-up.
@@ -331,8 +348,11 @@ class InProcessServer(httpx.BaseTransport):
                 )
             self._restore = _apply_environment(env, (*unset, *_OWNER_MARKERS))
             try:
-                self._transport = _serve_app()
+                self._log.open()
+                self._transport = serving(_serve_app)
+                self._log.built()
             except BaseException:
+                self._log.close()
                 self._restore()
                 raise
             _used = True
@@ -349,6 +369,7 @@ class InProcessServer(httpx.BaseTransport):
         try:
             transport.close()
         finally:
+            self._log.close()
             self._restore()
 
 
@@ -363,8 +384,6 @@ def _apply_environment(env: Mapping[str, str], unset: tuple[str, ...]) -> Callab
         return {k: v for k, v in os.environ.items() if k.startswith("CLIO_") or k in env}
 
     before = snapshot()
-    log = logging.getLogger("clio_agent")
-    handlers = list(log.handlers)
     for name in unset:
         os.environ.pop(name, None)
     os.environ.update(env)
@@ -375,9 +394,6 @@ def _apply_environment(env: Mapping[str, str], unset: tuple[str, ...]) -> Callab
             if name not in before:
                 del os.environ[name]
         os.environ.update(before)
-        for handler in [h for h in log.handlers if h not in handlers]:
-            log.removeHandler(handler)  # the server's log file, in its own home
-            handler.close()
         _reload_settings()
 
     return restore
@@ -405,7 +421,7 @@ def _serve_app() -> StreamingASGITransport:
     from clio_agent.runtime import trace  # noqa: PLC0415
     from clio_agent.runtime.installation_tools import adopt_installation_tools  # noqa: PLC0415
 
-    trace.configure(install_handler=False)  # the script's own logging stays as it is
+    trace.configure(install_handler=False)  # its log is open (server_log.py)
     relocate_home()
     adopt_installation_tools()
     app = build_app()

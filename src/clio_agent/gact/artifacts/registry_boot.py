@@ -433,11 +433,13 @@ async def boot_fold_artifact_registry_offloop(
             exc.store_path,
             exc.scope,
         )
-        print(
-            f"[clio-agent-gact] artifact registry boot fold STALLED on {exc.store_path} "
+        from clio_agent.gact.process_notice import process_notice  # noqa: PLC0415
+
+        process_notice(
+            app,
+            f"artifact registry boot fold STALLED on {exc.store_path} "
             "(a clio-core GetBlob hung); POST /messages will keep returning 503. "
             "Rotate the ARC store aside or run `clio doctor`.",
-            flush=True,
         )
         return False
     except Exception as exc:
