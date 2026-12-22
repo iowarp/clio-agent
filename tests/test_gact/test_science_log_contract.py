@@ -1983,9 +1983,13 @@ def test_session_export_includes_science_log_section_in_sl1_words(study: Study) 
 
 def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> None:
     """Experiment status comes from active/ended run records and hypothesis verdicts across
-    TaskHistory, relay OperationState, and legacy stored status records."""
-    from clio_agent.arc.schema import TaskSnapshot
-    from clio_agent.gact.routes._compute_operations import OperationState
+    TaskHistory, relay operation state, cold message ledgers, and legacy stored status records."""
+    from types import SimpleNamespace
+
+    from clio_agent.arc.task_types import TaskOwner, TaskSnapshot
+
+    history = study.app.state.task_history
+    owner = TaskOwner(human_id="local", session_id=study.sid, assignment_id="assign_exp_status")
 
     q = study.entry("question", {"statement": "Does porosity stay below 0.5%?"})["id"]
     h = study.entry(
@@ -1998,57 +2002,61 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
 
     # Authoring files or listing paths does not make an experiment running or awaiting_verdict.
     study.call("fs_write_file", {"status": "written"})
-    study.call("ls", {"entries": ["pilot.py"]})
+    study.call("bash", {"entries": ["pilot.py"]}, args={"command": "ls"})
     assert study.entries()[exp]["status"] == "planned"
 
     # Active background TaskSnapshot -> running.
     bg_handle = "task_exp_pilot_1"
-    bg_call = study.call("shell_bash", {"handle": bg_handle})
-    study.app.state.agent.arc.task_history.record(
+    bg_call = study.call("shell_bash", {"handle": bg_handle}, args={"command": "python pilot.py"})
+    t_start = (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat()
+    history.record_snapshot(
         TaskSnapshot(
             handle=bg_handle,
-            session_id=study.sid,
-            kind="shell_bg",
+            kind="Shell",
+            owner=owner,
             label="pilot run",
+            description="python pilot.py",
+            description_missing=False,
             invocation_id=bg_call,
-            command="python pilot.py",
-            created_at="2026-12-20T01:00:00+00:00",
-            started_at="2026-12-20T01:00:00+00:00",
-            ended_at=None,
-            exit_code=None,
-            stdout_path="",
-            stderr_path="",
-            meta_path="",
+            tool="shell_bash",
+            created_at=t_start,
+            updated_at=t_start,
             status="running",
-            summary="",
+            raw_status="running",
         ),
         observation_id="obs_exp_pilot_start",
-        timestamp=1.0,
     )
     assert study.entries()[exp]["status"] == "running"
 
     # Once the run ends, experiment shows awaiting_verdict even before observation is written.
-    study.app.state.agent.arc.task_history.record(
+    t_done = (datetime.now(timezone.utc) + timedelta(seconds=90)).isoformat()
+    result_ref = history.write_content(
+        study.sid,
+        {
+            "status": "completed",
+            "value": {"porosity_pct": 0.18, "ok": True},
+            "value_repr": "{'porosity_pct': 0.18, 'ok': True}",
+        },
+    )
+    history.record_snapshot(
         TaskSnapshot(
             handle=bg_handle,
-            session_id=study.sid,
-            kind="shell_bg",
+            kind="Shell",
+            owner=owner,
             label="pilot run",
+            description="python pilot.py",
+            description_missing=False,
             invocation_id=bg_call,
-            command="python pilot.py",
-            created_at="2026-12-20T01:00:00+00:00",
-            started_at="2026-12-20T01:00:00+00:00",
-            ended_at="2026-12-20T01:00:20+00:00",
-            exit_code=0,
-            stdout_path="",
-            stderr_path="",
-            meta_path="",
+            tool="shell_bash",
+            created_at=t_start,
+            updated_at=t_done,
+            terminal_at=t_done,
             status="completed",
-            summary="done",
-            result_data={"porosity_pct": 0.18, "ok": True},
+            raw_status="completed",
+            settlement="confirmed",
+            result=result_ref,
         ),
         observation_id="obs_exp_pilot_done",
-        timestamp=2.0,
     )
     assert study.entries()[exp]["status"] == "awaiting_verdict"
 
@@ -2058,7 +2066,10 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
         {
             "from_calls": [bg_call],
             "measurements": [
-                {"metric": "porosity_pct", "source": {"call": bg_call, "field": "porosity_pct"}}
+                {
+                    "metric": "porosity_pct",
+                    "source": {"call": bg_call, "field": "value.porosity_pct"},
+                }
             ],
         },
         {"experiment": exp},
@@ -2066,12 +2077,31 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
     assert obs["accepted"], obs
     assert study.entries()[exp]["status"] == "awaiting_verdict"
 
+    # Cold ResidentLedgerSet-style store (peek_resident -> None) must still derive status
+    # from TaskHistory without calling get() to rehydrate multi-MB transcripts.
+    class _ColdLedgerProxy:
+        def __init__(self, inner: dict[str, Any]) -> None:
+            self._inner = inner
+
+        def peek_resident(self, _sid: str) -> None:
+            return None
+
+        def get(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise AssertionError("science-log status must not cold-rehydrate message ledgers")
+
+    orig_messages = study.app.state.messages
+    study.app.state.messages = _ColdLedgerProxy(orig_messages)
+    try:
+        assert study.entries()[exp]["status"] == "awaiting_verdict"
+    finally:
+        study.app.state.messages = orig_messages
+
     # Recording the hypothesis verdict transitions the experiment to done.
     assert study.tool("set_status", h, "supported", "0.18% < 0.5%")["accepted"]
     assert study.entries()[exp]["status"] == "done"
 
-    # Active relay OperationState -> running; completed -> awaiting_verdict; legacy stored
-    # status="running" meta-entry in JSONL never traps the experiment in running.
+    # Active relay operation -> running; completed -> awaiting_verdict; legacy stored
+    # status="running" meta-entry in log never traps the experiment in running.
     h2 = study.entry(
         "hypothesis",
         {"claim": "Near-surface enriched", "refuting_prediction": "Flat profile"},
@@ -2080,39 +2110,34 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
     exp2 = study.entry("experiment", {"method": "Ares full job"}, {"hypothesis": h2})["id"]
     op_id = "op_ares_934"
     study.app.state.compute_operations = {
-        op_id: OperationState(
+        op_id: SimpleNamespace(
             operation_id=op_id,
             kind="job_submit",
             site_id="ares",
             state="running",
+            created_at=(datetime.now(timezone.utc) + timedelta(seconds=120)).isoformat(),
         )
     }
     study.call("mcp_clio-relay_jobs", {"operation_id": op_id, "job_id": "slurm_99"})
     assert study.entries()[exp2]["status"] == "running"
     study.app.state.compute_operations[op_id].state = "completed"
-    # Inject a historical stored status="running" record directly into the study JSONL and reload.
-    import json
-
-    log_file = study.log._path / f"{q}.jsonl"
-    with log_file.open("a", encoding="utf-8") as fh:
-        fh.write(
-            json.dumps(
-                {
-                    "id": "e_legacy_running",
-                    "seq": 999,
-                    "study": q,
-                    "session_id": study.sid,
-                    "branch": None,
-                    "call_id": "c_legacy",
-                    "at": "2026-12-20T01:01:00+00:00",
-                    "type": "status",
-                    "fields": {"status": "running", "reason": "first run recorded"},
-                    "links": {"target": exp2},
-                }
-            )
-            + "\n"
-        )
-    study.log._studies.pop(q, None)
+    # Inject a historical stored status="running" record directly into ScienceLog.
+    study.log._record(
+        study.sid,
+        q,
+        {
+            "id": "e_legacy_running",
+            "study": q,
+            "branch": study.sid,
+            "session": study.sid,
+            "type": "status",
+            "fields": {"entry": exp2, "status": "running", "reason": "first run recorded"},
+            "links": [],
+            "status": None,
+            "created_at": (datetime.now(timezone.utc) + timedelta(seconds=130)).isoformat(),
+            "invocation": "c_legacy",
+        },
+    )
     assert study.entries()[exp2]["status"] == "awaiting_verdict"
 
     # An intermediate relay_describe snapshot that saw state="running" (without a handle)
@@ -2132,48 +2157,44 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
         {"handle": relay_handle, "operation_id": relay_op, "state": "submitted"},
     )
     study.call("relay_describe", {"operation_id": relay_op, "state": "running", "job_id": "33352"})
-    study.app.state.agent.arc.task_history.record(
+    t_relay_start = (datetime.now(timezone.utc) + timedelta(seconds=200)).isoformat()
+    history.record_snapshot(
         TaskSnapshot(
             handle=relay_handle,
-            session_id=study.sid,
-            kind="mcp_bg",
+            kind="MCP",
+            owner=owner,
             label="relay_run",
+            description="relay_run",
+            description_missing=False,
             invocation_id=relay_call,
-            command="",
-            created_at="2026-12-20T02:00:00+00:00",
-            started_at="2026-12-20T02:00:00+00:00",
-            ended_at=None,
-            exit_code=None,
-            stdout_path="",
-            stderr_path="",
-            meta_path="",
+            tool="relay_run",
+            created_at=t_relay_start,
+            updated_at=t_relay_start,
             status="running",
-            summary="",
+            raw_status="running",
         ),
         observation_id="obs_relay_start",
-        timestamp=3.0,
     )
     assert study.entries()[exp3]["status"] == "running"
 
-    study.app.state.agent.arc.task_history.record(
+    t_relay_done = (datetime.now(timezone.utc) + timedelta(seconds=260)).isoformat()
+    history.record_snapshot(
         TaskSnapshot(
             handle=relay_handle,
-            session_id=study.sid,
-            kind="mcp_bg",
+            kind="MCP",
+            owner=owner,
             label="relay_run",
+            description="relay_run",
+            description_missing=False,
             invocation_id=relay_call,
-            command="",
-            created_at="2026-12-20T02:00:00+00:00",
-            started_at="2026-12-20T02:00:00+00:00",
-            ended_at="2026-12-20T03:00:00+00:00",
-            exit_code=0,
-            stdout_path="",
-            stderr_path="",
-            meta_path="",
+            tool="relay_run",
+            created_at=t_relay_start,
+            updated_at=t_relay_done,
+            terminal_at=t_relay_done,
             status="completed",
-            summary="completed",
+            raw_status="completed",
+            settlement="confirmed",
         ),
         observation_id="obs_relay_done",
-        timestamp=4.0,
     )
     assert study.entries()[exp3]["status"] == "awaiting_verdict"

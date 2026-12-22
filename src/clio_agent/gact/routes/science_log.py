@@ -71,7 +71,7 @@ def science_log_view(app: Any, sid: str) -> dict[str, Any]:
     if study is None:
         return {"session_id": sid, "in_study": False}
     raw_entries = log.study_entries(study)
-    entries = log.effective(study)
+    entries = log.effective(study, entries=raw_entries)
     sessions = log.study_sessions(study)
     root = next(
         (e["branch"] for e in entries if e["id"] == study), sessions[0] if sessions else sid
@@ -85,7 +85,7 @@ def science_log_view(app: Any, sid: str) -> dict[str, Any]:
         "branches": [_branch(app, branch, root) for branch in branch_ids],
         "entries": entries,
         "views": study_views(app, entries, root),
-        "stops": log.stops(study),
+        "stops": log.stops(study, entries=raw_entries),
         "builds_on": _builds_on(log, entries),
         "questions": _waiting_questions(app, branch_ids),
         "report": report_status(app, sid, study, raw_entries),
@@ -129,43 +129,59 @@ def _waiting_questions(app: Any, branch_ids: list[str]) -> list[dict[str, Any]]:
     from clio_agent.arc.task_types import QuestionDefinition  # noqa: PLC0415
 
     history = getattr(app.state, "task_history", None)
-    if history is None:
+    if history is None or not branch_ids:
+        return []
+    human = getattr(app.state, "human_principal", "")
+    branch_set = set(branch_ids)
+    index = getattr(history, "index", None)
+    roots = list(
+        dict.fromkeys(
+            str(index.session_root(sid))
+            if index is not None and hasattr(index, "session_root")
+            else sid
+            for sid in branch_ids
+        )
+    )
+    pending_tasks: list[Any] = []
+    seen: set[str] = set()
+    for root_sid in roots:
+        order = history.task_order(
+            "tree", root_sid, human_id=human, kind="Question", active_only=True
+        )
+        for _created, handle in order:
+            if handle in seen:
+                continue
+            task = history.task_snapshot(handle)
+            if (
+                task is None
+                or task.owner.session_id not in branch_set
+                or task.raw_status != "pending"
+                or task.details is None
+            ):
+                continue
+            seen.add(handle)
+            pending_tasks.append(task)
+    if not pending_tasks:
         return []
     rows = []
-    human = getattr(app.state, "human_principal", "")
     with history.serialized():
-        seen: set[str] = set()
-        for session_id in branch_ids:
-            order = history.task_order(
-                "tree", session_id, human_id=human, kind="Question", active_only=True
+        for task in pending_tasks:
+            definition = QuestionDefinition.model_validate(history.read_content(task.details))
+            rows.append(
+                {
+                    "handle": task.handle,
+                    "session_id": task.owner.session_id,
+                    "prompt": definition.prompt,
+                    "source": definition.source,
+                    "options": [
+                        {"label": option.label, "value": option.value}
+                        for option in definition.options
+                    ],
+                    "decision": str(definition.metadata.get("science_decision") or ""),
+                    "check": str(definition.metadata.get("science_check") or ""),
+                    "asked_at": task.created_at,
+                }
             )
-            for _created, handle in order:
-                task = history.task_snapshot(handle)
-                if (
-                    handle in seen
-                    or task is None
-                    or task.owner.session_id not in branch_ids
-                    or task.raw_status != "pending"
-                    or task.details is None
-                ):
-                    continue
-                seen.add(handle)
-                definition = QuestionDefinition.model_validate(history.read_content(task.details))
-                rows.append(
-                    {
-                        "handle": task.handle,
-                        "session_id": task.owner.session_id,
-                        "prompt": definition.prompt,
-                        "source": definition.source,
-                        "options": [
-                            {"label": option.label, "value": option.value}
-                            for option in definition.options
-                        ],
-                        "decision": str(definition.metadata.get("science_decision") or ""),
-                        "check": str(definition.metadata.get("science_check") or ""),
-                        "asked_at": task.created_at,
-                    }
-                )
     return sorted(rows, key=lambda row: str(row["asked_at"]))
 
 
