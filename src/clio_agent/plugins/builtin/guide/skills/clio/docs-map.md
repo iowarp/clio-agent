@@ -124,7 +124,11 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/mcp-servers.md`: **Connect tools and services**. Add capabilities from a trusted tool server, with technical setup for your administrator.
 - `docs/widgets.md`: **Widget gallery**. Explore scientific data through CLIO's interactive views.
 
-## Build with the SDK
+## CLIO from Python
+
+- `docs/python/index.md`: **CLIO from Python: start here**. Install CLIO, define an agent in a Python script, run it, and read what it did.
+
+## Build plugins
 
 - `docs/sdk/index.md`: **Build agents, plugins and flows**. How CLIO agents are made from plugins, what each piece of a plugin does, and how a session turns them into a working agent.
 - `docs/sdk/build-a-plugin.md`: **Build your first plugin**. Build a spectroscopy plugin with a tool, a skill, a prompt fragment, a hook, a subagent and a flow, add an agent that carries it, then check, install, trust and use it.

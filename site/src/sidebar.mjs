@@ -161,7 +161,14 @@ export const sidebar = [
 		],
 	},
 	{
-		label: 'Build with the SDK',
+		label: 'CLIO from Python',
+		collapsed: true,
+		items: [
+			{ label: 'Start here', slug: 'docs/python' },
+		],
+	},
+	{
+		label: 'Build plugins',
 		collapsed: true,
 		items: [
 			{ label: 'How agents and plugins are built', slug: 'docs/sdk' },
