@@ -210,9 +210,15 @@ def active_vault_dir() -> Path:
 def secret_store_dir() -> Path:
     """Return the folder every stored sign-in token and API key lives in (``storage-auth``).
 
-    One folder, so one read rule (``read-stored-secrets``) keeps every secret from tools.
+    ``CLIO_HOME_VAULT_DIR`` puts it elsewhere, for a home that uses another home's vault
+    (:func:`clio_agent.vault.default_home_vault_dir` is the standalone twin). One folder, so one read rule (``read-stored-secrets``) keeps every secret from tools.
     """
-    target = user_config_dir() / "storage-auth"
+    shared = None
+    if os.environ.get("CLIO_HOME_VAULT_DIR", "").strip():
+        from clio_agent.vault.paths_internal import home_vault_override  # noqa: PLC0415
+
+        shared = home_vault_override()
+    target = shared or user_config_dir() / "storage-auth"
     if os.name == "nt" and target.is_dir():
         from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
 
@@ -227,7 +233,7 @@ def secret_file(name: str) -> Path:
     """Return the secret file ``name`` in :func:`secret_store_dir`, moving it there in place
     from the config root, where releases before the read rules kept it."""
     target = secret_store_dir() / name
-    legacy = user_config_dir() / name
+    legacy = secret_store_dir().parent / name
     if not target.exists() and legacy.is_file():
         try:
             target.parent.mkdir(parents=True, exist_ok=True)

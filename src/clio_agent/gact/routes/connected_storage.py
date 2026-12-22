@@ -65,7 +65,7 @@ def register_connected_storage_routes(app: FastAPI) -> None:
 
     service = StorageService(
         resolve_storage_root(paths.user_data_dir() / "connected-sources"),
-        paths.user_config_dir() / "storage-auth" / "credentials.json",
+        paths.secret_store_dir() / "credentials.json",
     )
     app.state.connected_storage = service
     from clio_agent.gact.routes.provider_auth_copilot import install_copilot_token_source

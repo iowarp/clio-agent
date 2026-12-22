@@ -230,6 +230,7 @@ def stored_secrets(config_dir: Path) -> set[str]:
     """Secrets saved in CLIO's token vault, legacy JSON stores, Obsidian, and ``config.yaml``."""
 
     found: set[str] = set()
+    secret_dirs = [config_dir / "storage-auth"]
 
     # 1. Active token Vault (OS keyring, encrypted vault, or owner-only file) — including
     # every OAuth bundle, S3/SFTP key, provider key, MCP secret, and Hub/OTel token.
@@ -243,6 +244,8 @@ def stored_secrets(config_dir: Path) -> set[str]:
             active_config_dir = None
 
         if active_config_dir is not None and config_dir.resolve() == active_config_dir:
+            # ``CLIO_HOME_VAULT_DIR`` may put this home's secret store in another home.
+            secret_dirs = list(dict.fromkeys([*secret_dirs, paths.secret_store_dir()]))
             found.update(get_vault().secret_strings())
         else:
             for candidate_dir in (config_dir / "vault", config_dir / "storage-auth"):
@@ -263,7 +266,7 @@ def stored_secrets(config_dir: Path) -> set[str]:
         "codex_credential.json",
     )
     # The secret store (``storage-auth``), and the config root where older releases kept them.
-    for folder in (config_dir / "storage-auth", config_dir):
+    for folder in (*secret_dirs, config_dir):
         for name in names:
             try:
                 data = json.loads((folder / name).read_text(encoding="utf-8"))
@@ -272,10 +275,10 @@ def stored_secrets(config_dir: Path) -> set[str]:
             found.update(_walk_secret_values(data))
 
     # 3. Managed Obsidian Headless CLI token file (kept outside SecretStore by ob CLI).
-    obsidian_root = config_dir / "storage-auth" / "obsidian"
     for obs_token_path in (
-        obsidian_root / "config" / "obsidian-headless" / "auth_token",
-        obsidian_root / "home" / ".obsidian-headless" / "auth_token",
+        secret_dir / "obsidian" / folder / "auth_token"
+        for secret_dir in secret_dirs
+        for folder in ("config/obsidian-headless", "home/.obsidian-headless")
     ):
         try:
             obs_text = obs_token_path.read_text(encoding="utf-8").strip()

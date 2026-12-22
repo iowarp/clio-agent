@@ -232,6 +232,8 @@ def secret_roots() -> tuple[Path, ...]:
     roots: list[Path] = []
     try:
         roots.append(paths.secret_store_dir())
+        # This home's own folder too, when it uses another home's vault.
+        roots.append(paths.user_config_dir() / "storage-auth")
         roots.append(paths.vault_dir())
     except (paths.HomeDirectoryUnavailable, ValueError):
         pass
