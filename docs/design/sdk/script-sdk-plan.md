@@ -88,12 +88,13 @@ everything else falls through. Precedence for every setting:
 When none supplies a required value, the run fails before it starts with a typed reason
 that says what is missing and how to give it.
 
-**A script run is unattended.** SDK scripts are embedded in larger programs, including
-inside CLIO itself. A run never stops to ask a person. This is today's contract
+**A script run is unattended by default.** SDK scripts are embedded in larger programs,
+including inside CLIO itself. A run never stops to ask a person. This is today's contract
 (`gact/unattended.py`) and it stays: permissions are granted, a person's deny rules still
 apply, questions are answered "the user is not available", and plugins the agent needs
 are trusted and recorded. Whatever needs a person (a sign-in, a key) happens before a
-run, as set-up (10.3).
+run, as set-up (10.3). A script can choose to answer the agent itself, through callbacks
+it must supply (7.8); nothing ever waits on a person who is not there.
 
 **Every value has a recorded source.** Each run records the value of every setting it
 used and where it came from: `run`, `instance`, `class:<Name>` or `server`. The banner
@@ -134,7 +135,7 @@ today" counts routes on `develop`; "Client today" is what `ClioClient` has.
 | --- | --- | --- | --- | --- |
 | Agent definition | agents come from marketplaces; user agents are parent plus delta | on this branch: a class sent as `script/<id>` | the `Agent` class, inheritance, `plugins` / `without` | 3 |
 | Plugins and marketplaces | install, trust, update, pin, inspect (20 routes) | none | imported plugin objects; `Marketplace(...)`; `client.plugins` | 4, 12 |
-| Script content | upload plugin files to the private library (`plugins/local.py::create_local`) | none | `instructions`, `skills`, `tools`, `mcp`, `subagents` on the class | 5 |
+| Script content | upload plugin files to the private library (`plugins/local.py::create_local`) | none | `instructions`, `skills`, `tools`, `hooks`, `mcp`, `subagents` on the class | 5 |
 | Models | session model, per-message effort, fleet accounts, fast model, helper roles | session model only | `model`, `effort`, `sampling`, `fast_model`, `subagent_models`; `client.models` | 6 |
 | Sessions and messages | create, list, patch, delete, post, search, queue, steer | create, list, get, update, delete, fork, post | `run`, `stream`, `session`; `client.sessions` | 7, 12 |
 | Streaming | SSE with resume; 16 typed events and about 35 more | typed events, resume | `stream()` with every event typed | 7.3 |
@@ -160,11 +161,11 @@ today" counts routes on `develop`; "Client today" is what `ClioClient` has.
 | Where CLIO runs | local server; attach to a URL; SSH deploy through Desktop; relay deploy as agent tools | attach, or start locally | `on=Local()`, `Remote(url)`, `Remote(Ssh(...))` | 11 |
 | Schedules | cron, one-shot and delayed turns per session | none | `session.schedule(...)`; `client.schedules` | 12 |
 | Workspaces and files | CRUD, list, read, grants | CRUD | `workspace=`; `client.workspaces` | 12 |
-| Questions and interactions | list, answer, respond | questions only | not used by runs (unattended); `client.interactions` | 12 |
+| Questions and interactions | list, answer, respond | questions only | `attended=Attended(...)` for a script that answers; `client.interactions` | 7.8, 12 |
 | Health and lifecycle | health, capabilities, attached clients, shutdown | health, capabilities | connection lifecycle | 11 |
 
 What a marketplace plugin can declare that a script still cannot after this plan is in
-section 5.7, each with the reason.
+section 5.8, each with the reason.
 
 ---
 
@@ -199,7 +200,7 @@ print(Triage.run("parse_duration('1h30m') returns 1800").text)
 | `plugins` | none of its own | added to what the parent carries (3.2) |
 | `without` | none | dropped from what the parent carries |
 | `requires`, `prefers` | empty | what model the agent needs, and would like (`clio/model.py`) |
-| `instructions`, `skills`, `tools`, `mcp`, `subagents` | none | what the script brings itself (section 5) |
+| `instructions`, `skills`, `tools`, `hooks`, `mcp`, `subagents` | none | what the script brings itself (section 5) |
 
 Today `id` and `role` must be written out, and nothing is checked until `Agent.spec()`
 runs (`clio/agent.py::Agent.spec`). In this plan a class is checked when it is defined,
@@ -431,7 +432,7 @@ clio.AgentDefinitionError: ../our-plugins has no plugin 'fiting'. It has: fittin
 ```
 
 A git marketplace is checked when the agent is sent. A marketplace folder is also the
-way to bring anything section 5 does not cover (5.7).
+way to bring anything section 5 does not cover (5.8).
 
 ### 4.4 Giving a plugin its inputs
 
@@ -468,8 +469,8 @@ Chemist.run("...", configure=[ase(orca=Path("/scratch/orca-dev/orca"))])
 
 ## 5. What a script brings itself
 
-A script can give an agent instructions, skills, tools, MCP servers and subagents of its
-own, with no plugin folder and no marketplace:
+A script can give an agent instructions, skills, tools, hooks, MCP servers and subagents
+of its own, with no plugin folder and no marketplace:
 
 ```python
 import triage_skill                                   # ./triage_skill/SKILL.md
@@ -737,7 +738,56 @@ writes it into the script plugin's `subagents/` as a generated module. The agent
 delegates to it with the delegation tools it already has; the script does not route
 (`.claude/CLAUDE.md`, superseding principle 1).
 
-### 5.7 What still needs a plugin folder
+### 5.7 Hooks
+
+A hook is a function CLIO calls at a point in the agent's loop. It can look, add context,
+or refuse.
+
+```python
+from clio import hook
+
+
+@hook("tool_call", tools="shell_.*", fail_closed=True)
+def no_force_push(event):
+    if "push --force" in event.arguments.get("command", ""):
+        raise PermissionError("Force pushes are not allowed in this job.")
+
+
+@hook("stop")
+def tests_must_pass(event):
+    if not tests_pass():
+        return {"decision": "deny", "reason": "The tests still fail. Fix them before you finish."}
+
+
+class Triage(Standard):
+    """Reproduces a bug report and fixes it."""
+
+    hooks = [no_force_push, tests_must_pass]
+```
+**[server]**, with script tools.
+
+`@hook` exists with 14 events (`clio/hooks.py::hook`, `HOOK_EVENTS`): `tool_call`,
+`tool_result`, `tool_batch`, `prompt_submit`, `stop`, `answer`, `session_start`,
+`session_end`, `subagent_start`, `subagent_stop`, `pre_compact`, `before_model`,
+`after_model` and `prompt_expansion`. A hook returns nothing, or a decision (`allow` or `deny`) with a reason and optional
+context, or raises `PermissionError` to refuse
+(`gact/hooks/plugin_hooks.py::PythonHookAdapter`). A `stop` hook that denies sends the
+agent back to work, up to the server's cap (`gact/hooks/stop_loop.py`).
+
+A script's hook runs in the script, like a script's tool, over the same connection
+(5.4): the server publishes the event, waits, and the client answers with the function's
+return. What that costs and what it needs:
+
+- **One round trip per matching event.** For `tool_call` that is one per tool call, a
+  few milliseconds to a local server and more to a remote one. `tools=` limits which
+  calls match. The model-call events (`before_model`, `after_model`) are the ones to use
+  sparingly.
+- **When the script is gone.** A hook with `fail_closed=True` refuses the call with the
+  typed reason `script_hooks_offline`. Any other hook is skipped, and the skip is
+  recorded with the same reason.
+- **A hook can only tighten.** It cannot grant what a rule or `tool_policy` denies.
+
+### 5.8 What still needs a plugin folder
 
 These are files or server-side code in a plugin today, and this plan does not give them a
 class attribute. A script brings them by pointing at a folder with
@@ -746,7 +796,6 @@ class attribute. A script brings them by pointing at a folder with
 | Component | Why not from the class |
 | --- | --- |
 | Flows and workflows as files | orchestration; section 14 |
-| Hooks (`@hook`, 14 events) | a hook runs inside the server at a point in the loop (`gact/hooks/plugin_hooks.py::PythonHookAdapter`). Running it in the script would put a network round trip inside every tool call. No shipped plugin uses a Python hook, so there is no pressing case |
 | Commands, injections | prompt machinery for a person's session; a script sends its own prompts |
 | Kernel bindings and host calls for `run_code` | code that runs inside the script kernel or the server |
 | A2UI catalogs, tabs, navigation pages | surfaces for a person; a script has none |
@@ -805,7 +854,7 @@ present)? When it cannot:
 clio.ModelNotReachable: Triage runs on anthropic/claude-sonnet-5-5, and the CLIO server
 at http://127.0.0.1:17800 cannot reach it: no API key. Set ANTHROPIC_API_KEY in this
 script's environment, pass Anthropic("claude-sonnet-5-5", api_key=Secret.env("MY_KEY")),
-or run: clio setup
+or run: clio-agent setup
 ```
 **[client]**, reading `GET /v1/fleet` and `GET /v1/auth/subjects/model:<provider>`.
 
@@ -922,7 +971,7 @@ Where the key goes depends on whose server it is (section 11):
   server's memory for that session tree and never written to the vault. The field for
   the reference exists and is unused (`gact/types.py::AgentDef.credential_ref`).
   **[server]**. Until then, a key for an attached server is refused with a typed error
-  that says to save it once with `clio setup`.
+  that says to save it once with `clio-agent setup`.
 
 Providers a person signs in to (`ClaudeCode`, `Codex`, `Copilot`, the ALCF gateways)
 take no key. Section 10.3 covers their sign-in.
@@ -988,6 +1037,7 @@ The settings an instance, a session or a run accepts:
 | `configure` | inputs of the agent's plugins | 10.1 |
 | `data` | data sources the workspace must have | 10.4 |
 | `on` | where CLIO runs | 11 |
+| `attended`, `approval` | callbacks that answer the agent, and the approval mode they answer under | 7.8 |
 | `title`, `metadata`, `banner` | the session's title and free metadata; the start-up banner | |
 
 ### 7.2 Giving the run files and images
@@ -1137,6 +1187,53 @@ clio: nobody is asked: permissions are granted (deny rules apply), questions get
 clio: tools open_issue, tickets run in this script, outside CLIO's write fence.
 ```
 **[client]**
+
+### 7.8 A script that answers the agent itself
+
+By default nobody is asked anything (1.2). A script that wants to decide, for example a
+host program with rules of its own, supplies callbacks, and the run is then attended by
+the script:
+
+```python
+from clio import Allow, Attended, Deny
+
+
+def on_question(question):                 # .prompt, .options, .session_id
+    return "Use the staging database."
+
+
+def on_permission(request):                # .tool, .summary, .path, .host, .session_id
+    if request.tool.startswith("fs_"):
+        return Allow()
+    return Deny("This job may only edit files.")
+
+
+result = Triage.run(
+    "Migrate the schema",
+    attended=Attended(question=on_question, permission=on_permission),
+    approval="ask",
+)
+```
+**[client]**, over routes that exist.
+
+- **Both callbacks are required.** `Attended(...)` without `question` or without
+  `permission` is a `TypeError` when it is built. There is no attended run that might
+  wait for someone who is not there.
+- **How it works.** The session is created attended, with the approval mode the script
+  chose (`ask`, `auto-edits`, `ai-review`; `gact/sessions.py::Session.approval_mode`).
+  The client watches the session tree's pending interactions
+  (`GET /v1/sessions/{root}/interactions`, subagents included), calls the callback and
+  posts its answer (`POST .../interactions/{id}/respond`,
+  `gact/routes/interactions.py`).
+- **Other requests.** A tool's own input form and a connector that needs setting up go
+  to an optional third callback, `input=`. Without it they are declined, as in an
+  unattended run.
+- **A callback that fails or is slow.** An exception refuses the request with the
+  exception's text, and the run goes on. A callback that has not answered within
+  `Attended(timeout=...)`, 60 seconds by default, counts as a refusal. The server itself
+  waits for an answer with no deadline (`gact/permission_timeout.py`), so the client is
+  what guarantees one.
+- **When the script stops,** the client cancels the run, so no request is left waiting.
 
 ---
 
@@ -1626,7 +1723,7 @@ A missing one fails before the run:
 
 ```
 clio.MissingSetting: Steward uses home_assistant, which needs 'token' (a secret).
-Give it: home_assistant(token=Secret.env("HA_TOKEN")), or save it once: clio setup
+Give it: home_assistant(token=Secret.env("HA_TOKEN")), or save it once: clio-agent setup
 ```
 
 ### 10.2 Compute
@@ -1675,11 +1772,11 @@ A script that runs inside another program has no desktop and no browser. Whateve
 person is done once, before any run, from a terminal:
 
 ```bash
-uvx --from clio-sdk clio setup triage.py
+uvx clio-agent setup triage.py
 ```
 
 ```
-clio setup: checking what triage.py needs on this machine.
+clio-agent setup: checking what triage.py needs on this machine.
 
   model      anthropic/claude-sonnet-5-5     no API key
   plugin     home_assistant                  needs 'token'
@@ -1693,7 +1790,7 @@ Done. Run it:  python triage.py
 ```
 **[client]**, over routes that exist.
 
-- `clio setup` imports the script without running it, collects what its agents need
+- `clio-agent setup` imports the script without running it, collects what its agents need
   (models, plugin inputs, data sources), asks the server which are missing, and walks
   through each. It drives the server's one sign-in surface,
   `/v1/auth/subjects/{subject}/start|complete` (`gact/routes/auth_unified.py`), whose
@@ -1706,13 +1803,13 @@ Done. Run it:  python triage.py
 clio.SetupRequired: triage.py cannot run on this machine yet:
   - model anthropic/claude-sonnet-5-5: no API key
   - data source globus 9d6d...: no Globus sign-in
-Run: clio setup triage.py     (or give the key in the script: api_key=Secret.env("..."))
+Run: clio-agent setup triage.py     (or give the key in the script: api_key=Secret.env("..."))
 ```
 
 - A host program with its own interface calls the same steps: `clio.check(Triage)`
   returns the list, and `clio.setup(Triage, on_prompt=ask)` calls back for each value.
 - `clio-agent auth seed <provider> --from-env VAR` already stores a key or a token with
-  no server running (`ui/auth_cli.py::_cmd_seed`); `clio setup --from-env` uses it for CI.
+  no server running (`ui/auth_cli.py::_cmd_seed`); `clio-agent setup --from-env` uses it for CI.
 
 What can be done with no person at all:
 
@@ -1725,7 +1822,7 @@ What can be done with no person at all:
 | ALCF | a token in the environment, or one pasted-code sign-in | Globus tokens expire |
 | Vertex, Bedrock | yes: the machine's own credentials | |
 | A plugin's secret | yes: `Secret` | person-wide until run-scoped secrets exist (10.1) |
-| A plugin's or MCP server's OAuth | no: a person opens a URL once | `clio setup` runs the loopback receiver the Desktop app runs today |
+| A plugin's or MCP server's OAuth | no: a person opens a URL once | `clio-agent setup` runs the loopback receiver the Desktop app runs today |
 | GitHub data | yes, with a token | |
 | Globus, Drive, NDP data | a seeded token (it expires), or one sign-in | |
 | S3, SFTP | yes: keys in the source | |
@@ -1803,6 +1900,7 @@ from clio.deploy import Local, Remote, Ssh
 
 # 1. On this machine: a server the script starts and owns. Nothing to write.
 Triage.run("Reproduce the crash in parse_duration")
+Triage(on=Local(in_process=True)).run("...")           # the same, inside this process
 
 # 2. Remote, launched: connect if CLIO is there, start it over SSH if it is not.
 polaris = Remote(Ssh("polaris"))                       # Host polaris in ~/.ssh/config
@@ -1820,7 +1918,8 @@ there, connect.
 
 | Mode | What exists today | Status |
 | --- | --- | --- |
-| On this machine | the client attaches to the local port, or starts `clio-agent serve` and stops it when the last client leaves (`client/connection.py::open_connection`, `serve.py::ensure_server`) | **[today]**; `on=Local(...)` is **[client]** |
+| On this machine, its own process | the client attaches to the local port, or starts `clio-agent serve` and stops it when the last client leaves (`client/connection.py::open_connection`, `serve.py::ensure_server`) | **[today]**; `on=Local(...)` is **[client]** |
+| On this machine, in the script's process | the client can drive the server's application directly; the test suite does (`ClioClient(transport=...)`, `tests/test_client/conftest.py::StreamingASGITransport`) | **[client]**: `Local(in_process=True)` |
 | Remote, connected | the client attaches to a URL with a token; a remote URL that does not answer raises `ServerUnavailable` | **[today]**; `on=Remote(url)` is **[client]** |
 | Remote, launched over SSH | the server knows how to claim a port, install this CLIO version, start it and check it (`gact/infrastructure/clio_agent_deploy.py`, `remote_install_guard.py`), but the SSH connection is the Desktop app's: without Desktop attached nothing runs (`gact/infrastructure/transport.py::TransportUnavailableError`) | **[client]**, substantial: an SSH runner and a port forward in the SDK |
 
@@ -1843,24 +1942,54 @@ Local(telemetry=Telemetry(...))          # launch settings (9.2, 9.7)
 - **What "owned" allows.** Launch settings, and so process settings such as
   `sandbox=False` (9.2). A server counts as owned when this script started it and no
   other kind of client is attached (`gact/attached_clients.py` lists them).
-- **Home.** By default a local server uses the person's CLIO home, so it has their
-  sign-ins, keys and plugins, and their settings are its defaults. `home=` or
-  `isolated=True` gives it its own (`CLIO_AGENT_HOME`, `paths.py`): nothing of the
-  person's, which is what CI and an embedding program usually want. Keys then come from
-  the script's environment or `Secret`; `claude_code` still works, because the Claude
-  CLI keeps its own sign-in.
+- **Workspace and home are two folders.** The *workspace* is where the agent works, and
+  it defaults to the folder the script is run from (7.6). The *home* is where CLIO keeps
+  its own state: settings, sessions, installed plugins, saved servers
+  (`paths.py`, `CLIO_AGENT_HOME`). By default a local server uses the person's home, so
+  the person's settings are its defaults and its sessions show up in their CLIO.
+  `home=` or `isolated=True` gives it one of its own, which is what CI and an embedding
+  program usually want.
+- **Sign-ins are not lost by isolation.** Today the vault of keys and sign-ins sits
+  inside the home (`vault/paths_internal.py::default_home_vault_dir`,
+  `<home>/storage-auth`), so a separate home would start with none. That is an accident
+  of where the folder is, and this plan removes it: a server with its own home still
+  reads the person's vault, unless the script asks for an empty one with
+  `Local(home=..., own_vault=True)`. The existing way to point a server at another vault
+  (`CLIO_VAULT_DIR`) means "a site's vault" and turns off keys from the environment
+  (`providers/credentials.py::_is_site_vault`), so sharing the person's vault needs its
+  own small setting (S17, section 15).
+- **Project settings.** A server also reads `.clio-agent/shared/config.yaml` and
+  `.clio-agent/shared/mcp.yaml` from the folder it was started in (`conf.py`,
+  `_WORKSPACE_CONFIG_RELPATH`), and a server the script starts is started in the script's
+  folder. So a project can already carry settings beside its scripts. That layer cannot
+  set protected keys such as the sandbox or tool permissions
+  (`conf.py::WORKSPACE_PROTECTED_KEYS`); launch settings can (9.2).
 - **Environment.** A started server inherits the script's whole environment
   (`serve.py::ensure_server`). That is how a key in the environment reaches it, and it is
   also why 9.4's `env=` matters.
 
-**In the same process?** The client can drive the server's application directly, with no
-port and no HTTP: `ClioClient(transport=...)` exists as a test seam
-(`client/client.py::ClioClient.__init__`). As a mode it would be `Local(in_process=True)`.
-It saves starting a process and polling for health, about a second. It does not save the
-server's own start-up (imports, stores, building the agent), which is most of the wait,
-and it puts CLIO's threads, event loop and signal handling inside the host program. The
-plan keeps a child process as the default and treats in-process as a later option; this
-is a decision for the lead (section 17, item 5).
+**In the script's own process.** `Local(in_process=True)` runs the server inside the
+script, with no second process, no port and no HTTP, the way a LangChain program holds
+everything in one process. The client already has the seam
+(`client/client.py::ClioClient.__init__`, `transport=`), and the test suite drives the
+real application through it, start-up included
+(`tests/test_client/conftest.py::StreamingASGITransport`); that transport moves into the
+client.
+
+| | Its own process (default) | In the script's process |
+| --- | --- | --- |
+| Starts | a process, then waits for health | nothing to wait for but the server's own start-up |
+| The server's own start-up (imports, stores, building the agent) | the same | the same; it is most of the wait |
+| When the script exits or crashes | the server finishes writing and stops | the server stops with it; a turn in flight is recovered at the next start, as after any restart (`gact/conversation_recovery.py`) |
+| Shared with other scripts and the app | yes | no: it has no port |
+| `linger` | yes | no |
+| CLIO's threads, event loop and signal handling | in the server | in the host program |
+| The fence | set once for the server | set once for the host process (`runtime/sandbox.py::install_sandbox`) |
+| Launch settings | yes | yes: the script is the launcher |
+
+Both are supported. The default stays a process of its own, because a script that ends
+should not take a half-written session with it, and because several scripts can then
+share one server.
 
 ### 11.3 Remote, connected: `Remote(url)`
 
@@ -1914,8 +2043,9 @@ It is reachable only as three agent tools today. As a launcher it would be
 
 ### 11.5 Room for other launchers
 
-`Local`, `Ssh` and later ones implement one small protocol, so a cloud or container
-target can be added without changing the SDK's shape:
+The launchers in this plan are `Local` (in its own process, or in the script's),
+`Remote(Ssh(...))`, and `Remote(url)`, which launches nothing. They implement one small
+protocol, so a cloud or container target can be added without changing the SDK's shape:
 
 ```python
 class Launcher(Protocol):
@@ -1924,7 +2054,7 @@ class Launcher(Protocol):
     def stop(self) -> None: ...
 ```
 
-Nothing beyond `Local` and `Ssh` is designed here.
+Nothing beyond these is designed here.
 
 ### 11.6 Start-up time
 
@@ -2129,7 +2259,7 @@ live. Efforts are estimates for one person, and they are rough.
 | 5 | **Script tools** | S5 | 3 | 3 weeks |
 | 6 | **Settings:** session settings and launch settings; `tool_policy`, `fast_model`, `subagent_models`, sampling, timeouts; sources for server-side values | S6, S7, S9 | 1 | 3 weeks |
 | 7 | **Sandbox and network** | S8, S10, S13 | 6 | 4 weeks |
-| 8 | **Outside world:** plugin inputs, `Secret`, `clio setup` and `clio.check`, data sources, compute reads | S12 | 6 | 3 weeks |
+| 8 | **Outside world:** plugin inputs, `Secret`, `clio-agent setup` and `clio.check`, data sources, compute reads | S12 | 6 | 3 weeks |
 | 9 | **The app's per-session settings dialog** (gact-tui), writing the same session settings | | 6 | 2 weeks |
 | 10 | **Management namespaces** (section 12), a few at a time | S11 | 1 | 2 weeks, alongside |
 | 11 | **`Remote(Ssh(...))`** | | 1 | 2.5 weeks |
@@ -2183,7 +2313,7 @@ Done when, per phase:
    outside the list fails at once with `egress_not_allowed`, and the result says whether
    the machine enforces the rule.
 8. With no key and no terminal, a script stops before its session with `SetupRequired`
-   listing everything. Under a pseudo-terminal `clio setup` asks for each. `data.folder`
+   listing everything. Under a pseudo-terminal `clio-agent setup` asks for each. `data.folder`
    and a public `data.s3` source are attached and used from a plain request. Sign-ins
    that need a browser cannot be completed from a cloud session and are recorded as not
    verified live.
