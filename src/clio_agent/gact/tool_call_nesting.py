@@ -39,6 +39,10 @@ def started_call_fields(call_id: str) -> dict[str, Any]:
     from clio_agent.gact.artifacts.observer_bridge import MODEL_CALL_SLOT  # noqa: PLC0415
 
     fields = nested_call_fields()
+    if fields:
+        from clio_agent.gact.approval_wait_timing import register_call_parent  # noqa: PLC0415
+
+        register_call_parent(call_id, str(fields["parent_call_id"]))
     slot = MODEL_CALL_SLOT.get() or {}
     scope = context.active_react_scope()
     if fields or slot.get("call_id") != call_id or not slot.get("model_call_id") or not scope:

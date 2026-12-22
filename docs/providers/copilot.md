@@ -13,8 +13,7 @@ per GACT session (`src/clio_agent/providers/copilot/`).
 ## What CLIO switches off
 
 Every Copilot agent feature that could act on the machine or read ambient state
-is disabled explicitly in `providers/copilot/options.py`, and
-`tests/test_providers/test_copilot_options.py` pins each flag:
+is disabled explicitly in `providers/copilot/options.py`:
 
 - no built-in or MCP tools, no skills, memory, hooks, custom instructions or
   config discovery; the only tools are CLIO's own, allowlisted as client tools
@@ -48,12 +47,17 @@ import. So a full send (the first call, a reset, after compaction) carries the
 transcript as a prose record ("I ran the tool X with arguments ..."), never as
 call syntax a model could copy.
 
-## Sign-in: one GitHub account for sources and Copilot
+## Sign-in: one GitHub link for sources, Copilot and the agent's `gh`
 
 Copilot does not have its own login in CLIO. It uses the GitHub account CLIO
 already signs in to for GitHub sources (the `clio-agent` GitHub App device flow;
 the token lives in CLIO's credential vault). Signing in from the Copilot row and
-signing in from **Settings › Sources › GitHub** are the same sign-in:
+signing in from **Settings › Sources › GitHub** are the same sign-in, and the
+agent's `gh` uses it too (see
+[the agent's gh](../source-access-runtime.md#the-agents-gh-uses-clios-one-github-link)).
+All three read it through `clio_agent.gact.storage.github_link`, which answers
+with the token or a typed reason (`github_link` on the GitHub row of
+`GET /v1/storage/providers`):
 
 - The Copilot row's **Sign in** starts the GitHub device flow when CLIO is not
   signed in to GitHub yet, and reuses the existing sign-in when it is.
@@ -103,7 +107,12 @@ The sign-in still comes from CLIO's GitHub account in the vault. Sign in once
 through Desktop/Web, or through the generic provider sign-in API:
 `POST /v1/providers/copilot/auth` with `{"action": "start"}` returns the device
 code, then `{"action": "status", "flow_id": "..."}` polls until GitHub confirms
-it. There is no environment-variable token, and the machine's `copilot login`
+it (`pending`, `complete` or `failed`). `{"action": "status"}` without a
+`flow_id` asks whether CLIO is signed in to GitHub: `signed_in` or `signed_out`,
+with `is_authenticated`. A `flow_id` the server does not hold (already
+finished, or lost when the agent restarted) gets the same `signed_in` /
+`signed_out` answer; `failed` is only for a real failure of a flow the server
+knows, such as an expired or denied code. There is no environment-variable token, and the machine's `copilot login`
 is never used.
 
 ## Runtime selection

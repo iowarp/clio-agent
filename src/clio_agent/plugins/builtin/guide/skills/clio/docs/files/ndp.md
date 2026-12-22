@@ -39,11 +39,6 @@ exists only in an Endpoint's local catalog may not have been published to the
 central catalog. NDP's [Endpoint guide](https://nationaldataplatform.org/documentation/getting-started/endpoints/using-endpoint/)
 explains that distinction.
 
-> **Note: Development build**
->
-> NDP support is available in development builds and is not in a published installer.
-> See [Features and versions](docs/versions.md).
-
 ## Find and select data
 
 1. Open **+ → Attach**, then **Connect** beside **National Data Platform**.

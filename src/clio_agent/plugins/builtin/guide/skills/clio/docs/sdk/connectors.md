@@ -8,11 +8,6 @@ source: https://clio.iowarp.ai/docs/sdk/connectors/
 
 The connector entry format, the plugin field that ties a plugin to a connector, and the CLIO-specific parts of an MCP App.
 
-> **Note: Development build**
->
-> Connectors and the app features on this page are in the development build. v0.9.6.6
-> does not have them. See [Features and versions](docs/versions.md).
-
 A [connector](docs/connectors.md) is data: one entry in a YAML file and, optionally, a
 logo. Adding one needs no Python or TypeScript. A plugin can follow a connector, to give
 the agent skills for its tools. This page covers both, and then what an MCP App server
@@ -28,6 +23,7 @@ connection (below). People never see that plugin; they add the connector.
 catalogs/connectors/
   connector.schema.json the JSON Schema every file is checked against
   burette.yaml
+  cua.yaml
   burette.svg
   earthdata.yaml
   geo.yaml
@@ -65,6 +61,8 @@ lists each problem under `diagnostics`, with the file, the entry and a code:
       PARAVIEW_ADDRESS: ${need.address}
       PARAVIEW_VIA: ${need.via}
       PARAVIEW_PREPARE: ${need.prepare}
+      PARAVIEW_PVSERVER: ${need.pvserver}
+      PARAVIEW_VERSION: ${need.version}
   needs:
     - key: address
       kind: address
@@ -83,6 +81,18 @@ lists each problem under `diagnostics`, with the file, the entry and a code:
       required: false
       agent_settable: true
       help: For example "module load paraview".
+    - key: pvserver
+      kind: address
+      label: ParaView server to join
+      required: false
+      agent_settable: true
+      help: A running pvserver as host:port, for example the local port a relay service gives. Leave empty to join one on port 11111 where ParaView runs, if there is one.
+    - key: version
+      kind: value
+      label: ParaView version
+      required: false
+      agent_settable: true
+      help: The ParaView to fetch for this machine when none is installed. It must match the server it joins, for example 5.13.1.
   plugin: paraview
 ```
 
@@ -108,6 +118,10 @@ A remote server is a URL, with optional headers:
 | `needs` | No | What the person or the agent supplies. See below. Default: none. |
 | `logo` | No | An SVG file name beside the entry. Without one, CLIO shows a monogram. |
 | `plugin` | No | The plugin that follows this connector, shown on the card as **Agent guidance** with the plugin's title. |
+| `group` | No | The domain **Discover** groups the connector under, up to 40 characters, such as `Desktop control`. |
+| `requires` | No | What must already be installed on this computer for it to work, in words, up to 300 characters. A start failure for a command that names a missing file is followed by this sentence. |
+| `outside_sandbox` | No | What the server starts that CLIO's sandbox would block, in words, up to 300 characters, such as a desktop application or a user-scope installer. The first time the agent calls one of the connector's tools, the person is asked once whether the server may run outside the sandbox. The answer is kept for that connector and that server declaration, so a changed command asks again. A script run asks nothing: the server stays in the sandbox unless a person allowed it earlier. |
+| `desktop` | No | The desktop sessions it works on: a list of `x11`, `wayland`, `windows` and `macos`. See [Entries that need a desktop](#entries-that-need-a-desktop). |
 | `tools` | No | The server's tools this connector offers. Absent means all. The others are hidden from the agent and from `search_tools`. A listed name the server lacks is reported, not silently dropped. |
 | `hide_tools` | No | Glob patterns of the server's tools this connector does not offer, such as `sim_*`. The connector's proxy lists none of them and refuses each by name, so they reach no agent. Use it to leave out what another connector does better, without changing the server. |
 
@@ -244,6 +258,153 @@ agent then calls the tool again. **Not now** is a refusal, and the same needs ar
 asked again in that conversation. So say in your tool's failure what a key would add
 and by which variable, and give the need a `help` line that says the same.
 
+## Entries that need a desktop
+
+A connector whose server operates the person's desktop sets `desktop`, the session kinds
+it works on:
+
+```yaml title="catalogs/connectors/cua.yaml"
+- id: cua
+  name: Cua Driver
+  group: Desktop control
+  logo: cua.svg
+  description: Operates desktop apps through their accessibility tree and the screen, behind your own window where the application allows, so you can keep working
+  desktop: [x11, wayland, windows, macos]
+  requires: A signed-in desktop session and Cua Driver. CLIO's agent can install it for you.
+  outside_sandbox: It reads other applications' windows and sends them mouse and keyboard input.
+  server:
+    command: ${need.driver}
+    args: [mcp]
+    env:
+      # The driver records pseudonymous usage metadata unless this is off (ledger DN11).
+      CUA_DRIVER_RS_TELEMETRY_ENABLED: "0"
+      # Its native Wayland backend is off unless this is in the driver's own environment
+      # (its LINUX.md, section Wayland; ledger DN12). It changes nothing elsewhere.
+      CUA_DRIVER_RS_ENABLE_WAYLAND: "1"
+  needs:
+    - key: driver
+      kind: value
+      label: Where the driver is
+      required: true
+      agent_settable: true
+      help: The full path to cua-driver (cua-driver.exe on Windows). CLIO's agent fills this in when it installs the driver.
+  plugin: cua
+```
+
+CLIO reads the desktop of the computer it runs on, the same fact the Infrastructure
+probe shows. The connector is available when that desktop is one of the listed kinds and
+CLIO can reach it. Otherwise it is not available, and nothing starts its server.
+
+Each row of `GET /v1/connectors` carries `desktop` (the entry's list, or null) and
+`unavailable`, null when the connector can be used here:
+
+```json
+"unavailable": {
+  "reason": "desktop_kind_not_supported",
+  "message": "This computer runs a Wayland session, and this connector works on X11, Windows and macOS.",
+  "desktop": {"kind": "wayland", "reachable": true}
+}
+```
+
+| `reason` | Meaning |
+|---|---|
+| `no_desktop_session` | This computer has no desktop session. |
+| `desktop_kind_not_supported` | Its desktop is a kind the entry does not list. |
+| `desktop_not_reachable` | Its desktop is a listed kind, but CLIO is not running inside it and cannot reach it from where it runs. |
+| `desktop_unreadable` | CLIO could not read whether this computer has a desktop session. A computer that could not be read is never reported as having none. |
+
+`desktop` is `{kind, reachable}`, where `kind` is `none`, `x11`, `wayland`, `windows` or
+`macos`, or null when it could not be read.
+
+- **Enabling is refused.** `POST /v1/connectors/{id}/enable` for an unavailable connector answers `409` with
+  the reason as its error code and the same message.
+- **The offer returns a typed result and shows no card.** `offer_plugin` for an
+  unavailable connector returns the refusal `connector_not_available_on_this_computer`
+  with `connector`, `connector_name`, `reason`, `message`, `desktop` and `supports` (the
+  entry's list). For an available connector, the offer's results carry `desktop` too, so
+  an agent learns the session kind from the offer.
+- **The server starts with the session's variables.** When CLIO runs outside the session on
+  Linux, as it does when started over SSH, it gives the server `DISPLAY`, `XAUTHORITY`,
+  `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS` and `WAYLAND_DISPLAY` for the session it
+  found, each only when the server's own environment lacks it and the session has it.
+  Windows and macOS add nothing.
+
+The desktop is also a fact of every infrastructure target. `GET /v1/infrastructure/catalog`
+returns it as `facts.desktop`, with the same `kind` and `reachable`. It is null for a
+target that could not be read. The Infrastructure page shows it on the computer's card, for
+example **Desktop: X11 session** or **No desktop session**.
+
+## Offer a connector with values
+
+`offer_plugin` takes `values`, a map of need key to value, for the connector it offers:
+
+```json
+{"plugin": "cua", "reason": "...", "values": {"driver": "C:\\Users\\you\\AppData\\Local\\Programs\\Cua\\cua-driver\\bin\\cua-driver.exe"}}
+```
+
+- **What it accepts.** Only needs marked `agent_settable` with the kind `value` or
+  `address`, checked as `set_connector_value` checks them. A secret, a sign-in, a need the
+  person alone sets, an unknown key or an invalid value is refused, and nothing is offered.
+  `values` need a connector named in `plugin`. Given with `search`, `category`, no
+  `plugin` or a plugin that is not a connector, the call returns the error
+  `offer_values_not_applicable`.
+- **What the card shows.** The row of each offered need carries `offered`, the value
+  filled in, with the words "The agent suggested this value." The person can change or
+  clear it. Nothing starts or restarts a server before **Add**.
+- **What Add applies.** The offered values, with whatever the person changed over them.
+  The card sends back only what the person changed, so CLIO keeps the offered values with
+  the card and applies each one the person did not touch. An emptied field clears an
+  offered value. No server starts before Add, and none starts without the values.
+- **What the result says.** After **Add**, the result carries `values`:
+
+| Key | Meaning |
+|---|---|
+| `offered` | The values the agent offered, by need key. |
+| `kept` | The keys the person left as offered. |
+| `changed` | The keys the person changed, with the value they gave. |
+| `cleared` | The keys the person emptied. |
+
+For a connector that is already in the conversation, the offered values are applied to
+the conversation at once, with no card.
+
+### What an offer returns
+
+| Result | When | Shows a card |
+|---|---|---|
+| `connector_offer_declined` (`refusal`) | The person chose **Not now**. Nothing changed. For a plugin that is not a connector, `plugin_offer_declined`. | Answered |
+| `plugin_offer_shown` (`outcome`) | The offer was not `required`. The card is on screen and the turn goes on. | Yes |
+| `plugin_offer_pending` (`outcome`) | The same offer's card is already on screen. Its `values_offered` lists the offered values. | Already |
+| `connector_not_available_on_this_computer` (`refusal`) | The connector's `desktop` rules this computer out. | No |
+| `unattended_no_person` (`refusal`) | A script run has nobody to answer a card, and the connector is not on, or is on and still needs a value. `needs_missing` lists the keys. | No |
+| `connector_need_unknown`, `connector_sign_in_not_a_value`, `connector_secret_not_agent_settable`, `connector_need_not_agent_settable`, `connector_value_invalid` (`refusal`) | `values` the agent may not set. `values_refused` lists the keys. | No |
+| `offer_values_not_applicable` (`error`) | `values` given where no connector's needs can take them. | No |
+
+An offer for a connector that is already on and complete, in a script run, adds it to the
+conversation as in any other run.
+
+## When the server does not start
+
+A command server that cannot start gets a typed reason in place of a stack trace or an
+exception's name. It is recognized from the error itself, never from its text.
+
+| Code | Meaning | `detail` |
+|---|---|---|
+| `launcher_missing` | The declared command names no program: no file at the path, a folder, or a name that is not on `PATH`. | The command. |
+
+A `launcher_missing` message for a path that names no file is followed by the entry's
+`requires` sentence.
+
+The same code appears in three places:
+
+- the connector row's `state.error`, as `{message, code, detail}`;
+- the note the agent reads when a connector's server did not mount, as the message followed
+  by `(reason: <code>)`, and in the error of a tool call;
+- the result of an offer, in its `state.error`, once the person adds the connector.
+
+The reason is reliable when CLIO starts the program directly. A server started inside the
+sandbox reports the sandbox launcher's exit instead, since the launcher, not the refused
+file, is what CLIO started.
+
 ## For MCP App authors
 
 CLIO hosts MCP Apps by the [MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps)
@@ -332,16 +493,6 @@ ParaView declares the scene's id, so a view first opened with `new: true` reopen
 scene the person built. Make your opening tool restore from these arguments; CLIO
 keeps no copy of the view's state.
 
-An address in these arguments that a relay `serve` published (a port's `host:port`,
-or the `host:port` of a port URL) is not replayed as saved. A served port can move
-when the relay agent restarts and its forward binds a new local port. CLIO remembers
-which served operation and port each address came from. On reopen it asks the same
-relay server's `describe` for that operation and puts the port's current address in
-its place, and keeps every other argument, the scene included. This holds for every
-link relay carries a port on. If the service has ended or no longer lists the port,
-the reopen fails with `served_address_unavailable` and says why, instead of dialling
-the old port.
-
 **`ai.iowarp.clio/paths`**, in a tool's definition (`tools/list`), not a result. Which
 arguments are paths, and on which machine:
 
@@ -357,33 +508,6 @@ arguments are paths, and on which machine:
 records a remote read in the result's provenance without trying to read the file
 here. A server whose machine is a setting computes this when it lists its tools; CLIO
 restarts it when the setting changes.
-
-When another argument of the call picks the machine (a server address, a host, a
-session), name that argument in `remote_when_set`:
-
-```json
-"path": {"machine": "local", "access": "read", "remote_when_set": "pvserver"}
-```
-
-If a call gives `pvserver` a non-empty value, `path` is a file on the machine that
-value reaches: CLIO treats it as `remote` and shows the value as its host. It asks for
-no folder on this computer, and records the read as a remote input. If the call leaves
-`pvserver` out or empty, the entry's own `machine` applies. `access` is the same either
-way. The value must be the name of an argument; anything else (not a string, empty,
-more than one line) makes CLIO ignore that entry with `path_declaration_invalid`.
-`remote_when_set` always names a top-level argument of the call.
-
-A path inside an object argument is declared by its dotted key. For a call with
-`{"view": {"path": "/data/run_*.vtr"}}`, declare `"view.path"`:
-
-```json
-"view.path": {"machine": "local", "access": "read", "remote_when_set": "pvserver"}
-```
-
-CLIO first looks for an argument named exactly `view.path`, so an argument whose name
-has a dot keeps working. Otherwise it follows `view`, then `path`. If a step is missing
-or is not an object, the call doesn't set that path. Folder access, provenance and the
-sandbox note all read the path the same way.
 
 ### Looks and comments
 

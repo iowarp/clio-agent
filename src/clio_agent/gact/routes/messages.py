@@ -37,15 +37,10 @@ from fastapi.responses import JSONResponse
 
 from clio_agent.gact import session_warmup
 from clio_agent.gact.events import Event
-from clio_agent.gact.message_submission import accept_message_async
 from clio_agent.gact.message_wire import normalize_thought_ownership
-from clio_agent.gact.messaging import raise_on_reserved_metadata
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, transcript_entities
 from clio_agent.gact.routes.response_feedback import register_response_feedback_routes
-from clio_agent.gact.routes.session_a2ui_preservation import preserve_a2ui
-from clio_agent.gact.session_auto_title import title_from_first_message
-from clio_agent.gact.transcript_pages import PageCursorNotFound, read_message_page
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -149,6 +144,10 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
 
             await run_off_loop(withdraw_message_inputs, app, sid, [message_id])
             removed = msgs.pop(i)
+            from clio_agent.gact.routes.session_a2ui_preservation import (  # noqa: PLC0415
+                preserve_a2ui,
+            )
+
             retained = preserve_a2ui(sid, msgs, [removed], "message_delete")
             await run_off_loop(deps.replace_session_messages, app, sid, retained)  # #1334
             if sess is not None:
@@ -219,6 +218,129 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             tool_presentation_content, app, sid, call_id, block_id, cursor, result_sha256
         )
 
+    def _active_message_ids(sid: str, sess: Any) -> frozenset[str]:
+        """The message whose tool calls a live owner still runs (none when idle)."""
+
+        live_id = str((getattr(app.state, "live_assistant_message_ids", {}) or {}).get(sid) or "")
+        turn_task = app.state.in_flight_turns.get(sid)
+        runner = getattr(app.state, "turn_runner", None)
+        # The turn runner owns the segment's reservation; ``in_flight_turns`` is a
+        # legacy view it no longer fills, so reading only that left every running
+        # call projected as ``unknown``.
+        owns_turn = (turn_task is not None and not turn_task.done()) or (
+            runner is not None and runner.busy(sid)
+        )
+        paused = sess.status in {"waiting_user", "waiting_permission"}
+        return frozenset({live_id}) if live_id and (owns_turn or paused) else frozenset()
+
+    @app.get("/v1/sessions/{sid}/injections")
+    async def get_injection_bodies(sid: str, ids: str, message_id: str = "") -> dict[str, Any]:
+        """Full injection blocks that the transcript list names by reference."""
+
+        from clio_agent.gact.injection_bodies import MAX_INJECTION_BODIES, injection_bodies
+
+        sess = app.state.sessions.get(sid)
+        if sess is None:
+            raise _session_not_found(sid)
+        part_ids = list(dict.fromkeys(value for value in ids.split(",") if value))
+        if not part_ids or len(part_ids) > MAX_INJECTION_BODIES:
+            raise HTTPException(
+                status_code=422,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="validation_error",
+                        message=f"ids must name 1 to {MAX_INJECTION_BODIES} injections",
+                        details={"session_id": sid, "count": len(part_ids)},
+                        recoverable=True,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        live = _live_assistant_message(sid)
+        return await run_off_loop(
+            lambda: injection_bodies(app, sid, part_ids, message_id=message_id, live=live)
+        )
+
+    @app.get("/v1/sessions/{sid}/tools")
+    async def get_tool_bodies(sid: str, ids: str, message_id: str = "") -> dict[str, Any]:
+        """The whole rows of tool calls the transcript list names by reference.
+
+        ``ids`` is a comma-separated list of call ids (at most
+        :data:`~clio_agent.gact.tool_bodies.MAX_TOOL_BODIES`); ``message_id`` names
+        the message holding them when known. Returns ``{tools, missing}``.
+        """
+
+        from clio_agent.gact.tool_bodies import MAX_TOOL_BODIES, tool_bodies
+
+        sess = app.state.sessions.get(sid)
+        if sess is None:
+            raise _session_not_found(sid)
+        call_ids = list(dict.fromkeys(value for value in ids.split(",") if value))
+        if not call_ids or len(call_ids) > MAX_TOOL_BODIES:
+            raise HTTPException(
+                status_code=422,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="validation_error",
+                        message=f"ids must name 1 to {MAX_TOOL_BODIES} tool calls",
+                        details={"session_id": sid, "count": len(call_ids)},
+                        recoverable=True,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        live = _live_assistant_message(sid)
+        active_ids = _active_message_ids(sid, sess)
+        return await run_off_loop(
+            lambda: tool_bodies(
+                app,
+                sid,
+                call_ids,
+                message_id=message_id,
+                live=live,
+                active_message_ids=active_ids,
+            )
+        )
+
+    @app.get("/v1/sessions/{sid}/tools/{call_id}/media/{block_id}")
+    async def get_tool_media(
+        sid: str,
+        call_id: str,
+        block_id: str,
+        message_id: str = "",
+        result_sha256: str | None = None,
+    ) -> Response:
+        """One media block's bytes, read from the result content block that holds them."""
+
+        from clio_agent.gact.inline_safety import inline_safe
+        from clio_agent.gact.tool_bodies import ToolMediaNotFound, tool_media
+
+        if app.state.sessions.get(sid) is None:
+            raise _session_not_found(sid)
+        live = _live_assistant_message(sid)
+        try:
+            data, media_type = await run_off_loop(
+                lambda: tool_media(
+                    app,
+                    sid,
+                    call_id,
+                    block_id,
+                    message_id=message_id,
+                    result_sha256=result_sha256,
+                    live=live,
+                )
+            )
+        except ToolMediaNotFound:
+            raise HTTPException(status_code=404, detail="Tool media not found in session") from None
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return inline_safe(
+            Response(
+                content=data,
+                media_type=media_type,
+                headers={"Cache-Control": "private, max-age=3600"},
+            ),
+            media_type,
+        )
+
     @app.get("/v1/sessions/{sid}/messages/search")
     async def search_messages(sid: str, q: str = "") -> dict[str, Any]:
         """Case-insensitive substring search across stored messages.
@@ -285,6 +407,12 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         streaming UX, and no way to surface progress to the user.
         """
 
+        # Hold optional background installs behind this first user message even
+        # while model discovery or agent startup finishes before the turn spawns.
+        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+        first_chat_gate.note_message_submitted(app)
+
         # #1057 B2 (BLOCKER): reject — never strip — any client metadata that
         # collides with an internal turn-control key. A smuggled ``hook_defer_resume``
         # bypasses the UserPromptSubmit hook; the rest are equivalent escalation
@@ -292,6 +420,8 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # markers, ...). Server-side producers (`_stage_resume_turn`, the scheduler,
         # the steer fold) build their metadata internally and never route through
         # this body, so they are unaffected.
+        from clio_agent.gact.messaging import raise_on_reserved_metadata  # noqa: PLC0415
+
         raise_on_reserved_metadata(sid, req.metadata)
         # The whole acceptance decision — provider readiness, model selection,
         # part/resource validation, idempotent replay, and start-vs-steer delivery —
@@ -303,9 +433,18 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # reference-carrying POST no longer hashes files and folds evidence
         # ledgers on the event loop.
         # #1448: a message naming a pending question IS that question's answer.
+        from clio_agent.gact.message_submission import accept_message_async  # noqa: PLC0415
+        from clio_agent.gact.session_auto_title import (  # noqa: PLC0415
+            schedule_fast_title,
+            title_from_first_message,
+        )
+
         ack, status_code = await accept_message_async(app, deps, sid, req)
         if status_code == 202:
-            await join_off_loop(title_from_first_message, app, sid, req.extract_text())
+            text = req.extract_text()
+            immediate = await join_off_loop(title_from_first_message, app, sid, text)
+            if immediate:
+                schedule_fast_title(app, sid, text, immediate)
         del background_tasks
         response.status_code = status_code
         return ack
@@ -344,6 +483,14 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         ``next_cursor`` is the id of the OLDEST message in the returned page when
         ``limit`` truncated the result (older messages remain beyond this page);
         otherwise it stays ``null``.
+
+        A paged (``limit``) GACT 0.3 read is also bounded by size
+        (``limits.transcript_page_chars``):
+        whole messages join it newest first until their projected rows exceed the
+        budget, at least one always does, and ``next_cursor`` names where the rest
+        begin. A tool row inlines a small output and presentation and names a larger
+        one by reference (``body``), read whole from ``GET /v1/sessions/{sid}/tools``;
+        a media block names its bytes by ``uri``.
         """
 
         sess = app.state.sessions.get(sid)
@@ -382,6 +529,19 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # (gact.transcript_pages): opening a conversation never materializes it.
         page = None
         if limit is not None and (sess.message_count > 0 or has_persisted_ledger):
+            from clio_agent.gact.protocol.constants import GACT_V2, GACT_V3  # noqa: PLC0415
+            from clio_agent.gact.protocol.v3.tool_reference import (  # noqa: PLC0415
+                transcript_page_chars,
+            )
+            from clio_agent.gact.transcript_pages import (  # noqa: PLC0415
+                PageCursorNotFound,
+                read_message_page,
+            )
+
+            is_v3_req = str(getattr(request.state, "protocol_version", GACT_V2)) == GACT_V3
+            page_max_bytes = (
+                max(4 * transcript_page_chars(), 4 * 1024 * 1024) if is_v3_req else None
+            )
             try:
                 page = await run_off_loop(
                     read_message_page,
@@ -390,6 +550,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                     limit=limit,
                     before=before,
                     include_system=include_system,
+                    max_bytes=page_max_bytes,
                 )
             except PageCursorNotFound:
                 raise _before_not_found(sid, before or "") from None
@@ -465,60 +626,113 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # tool_call.thought reloads with the redundant copy cleared (op-identity,
         # never a string compare); a no-op for post-S2 rows.
         def project_v3() -> JSONResponse:
-            subagent_links: dict[str, dict[str, Any]] = {}
-            from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
-
-            history = getattr(app.state, "task_history", None)
-            visible = {
-                part.handle_id
-                for row in rows
-                for part in row.parts
-                if part.type == "expert_handoff" and part.handle_id
-            }
-            if history is not None and visible:
-                access = TaskAccess(
-                    history, TaskCaller(sid, app.state.human_principal, human_action=True)
-                )
-                for handle in visible:
-                    try:
-                        task = access.require(handle, "read")
-                    except TaskAccessDenied:
-                        continue  # Retained handoff text grants no child-session disclosure.
-                    if task.kind == "Subagent":
-                        subagent_links[handle] = {"child_session_id": task.owner.session_id}
-            # ``rows`` is newest-first for the 0.2 page; the v3 projection is
-            # ledger-ordered and preserves what it is given, so hand it the
-            # chronological view rather than making it re-sort by wall clock.
             from clio_agent.gact.a2ui_catalogs.activation import (  # noqa: PLC0415
                 session_catalog_resolver,
             )
-
-            live_id = str(
-                (getattr(app.state, "live_assistant_message_ids", {}) or {}).get(sid) or ""
+            from clio_agent.gact.permission_delivery import overlay_waiting_calls
+            from clio_agent.gact.protocol.v3.tool_reference import (
+                approximate_chars,
+                stamp_body_revisions,
+                transcript_page_chars,
             )
-            turn_task = app.state.in_flight_turns.get(sid)
-            runner = getattr(app.state, "turn_runner", None)
-            # The turn runner owns the segment's reservation; ``in_flight_turns`` is a
-            # legacy view it no longer fills, so reading only that left every running
-            # call projected as ``unknown``.
-            owns_turn = (turn_task is not None and not turn_task.done()) or (
-                runner is not None and runner.busy(sid)
-            )
-            paused = sess.status in {"waiting_user", "waiting_permission"}
-            active_ids = frozenset({live_id}) if live_id and (owns_turn or paused) else frozenset()
-            snapshot = transcript_entities(
-                list(reversed(rows)),
-                sid,
-                subagent_links=subagent_links,
-                catalogs=session_catalog_resolver(app, sid),
-                active_message_ids=active_ids,
-            )
+            from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
             from clio_agent.gact.tool_execution_projection import join_task_executions
 
-            snapshot["tools"] = join_task_executions(app, sid, snapshot["tools"])
-            from clio_agent.gact.permission_delivery import overlay_waiting_calls
+            nonlocal rows, next_cursor
+            history = getattr(app.state, "task_history", None)
+            catalogs = session_catalog_resolver(app, sid)
+            active_ids = _active_message_ids(sid, sess)
 
+            def _subagent_links(page_rows: list[Message]) -> dict[str, dict[str, Any]]:
+                links: dict[str, dict[str, Any]] = {}
+                visible = {
+                    part.handle_id
+                    for row in page_rows
+                    for part in row.parts
+                    if part.type == "expert_handoff" and part.handle_id
+                }
+                if history is not None and visible:
+                    access = TaskAccess(
+                        history, TaskCaller(sid, app.state.human_principal, human_action=True)
+                    )
+                    for handle in visible:
+                        try:
+                            task = access.require(handle, "read")
+                        except TaskAccessDenied:
+                            continue  # Retained handoff text grants no child-session disclosure.
+                        if task.kind == "Subagent":
+                            links[handle] = {"child_session_id": task.owner.session_id}
+                return links
+
+            from clio_agent.gact.protocol.v3.artifact_projection import (  # noqa: PLC0415
+                artifact_created_at_lookup,
+            )
+
+            artifact_created_at = artifact_created_at_lookup(app)
+
+            def project(
+                page_rows: list[Message],
+                *,
+                wires: list[dict[str, Any]] | None = None,
+            ) -> dict[str, Any]:
+                # ``page_rows`` is newest-first for the 0.2 page; the v3 projection is
+                # ledger-ordered and preserves what it is given, so hand it the
+                # chronological view rather than making it re-sort by wall clock.
+                return transcript_entities(
+                    list(reversed(wires if wires is not None else page_rows)),
+                    sid,
+                    subagent_links=_subagent_links(page_rows),
+                    catalogs=catalogs,
+                    active_message_ids=active_ids,
+                    bodies=False,
+                    artifact_created_at=artifact_created_at,
+                )
+
+            # A paged read is bounded by size as well as count: one message holds
+            # a whole turn. Whole messages join newest first until the budget is
+            # spent (at least one always does); the rest page in by ``next_cursor``.
+            # A read without ``limit`` keeps its full-ledger meaning.
+            if limit is not None:
+                budget = transcript_page_chars()
+                kept_wires: list[dict[str, Any]] = []
+                spent = 0
+                for row in rows:
+                    wire = row.to_wire()
+                    single = transcript_entities(
+                        [wire],
+                        sid,
+                        subagent_links=_subagent_links([row]),
+                        catalogs=catalogs,
+                        active_message_ids=active_ids,
+                        bodies=False,
+                        artifact_created_at=artifact_created_at,
+                    )
+                    tool_rows = {str(tool["id"]): tool for tool in single["tools"]}
+                    size = 0
+                    for projected_row in single["messages"]:
+                        size += approximate_chars(projected_row)
+                        for block in projected_row.get("blocks") or []:
+                            tool = tool_rows.get(str(block.get("tool_id") or ""))
+                            if tool is not None:
+                                size += approximate_chars(tool)
+                    if kept_wires and spent + size > budget:
+                        break
+                    spent += size
+                    kept_wires.append(wire)
+                if len(kept_wires) < len(rows):
+                    rows = rows[: len(kept_wires)]
+                    next_cursor = rows[-1].id
+                snapshot = project(rows, wires=kept_wires)
+            else:
+                snapshot = project(rows)
+            message_ids = {
+                part.call_id: row.id for row in rows for part in row.parts if part.call_id
+            }
+            snapshot["tools"] = join_task_executions(
+                app, sid, snapshot["tools"], message_ids=message_ids
+            )
             snapshot["tools"] = overlay_waiting_calls(app, sid, snapshot["tools"])
+            stamp_body_revisions(snapshot["tools"])
             # Replay from before materialization so a concurrent task change is not lost.
             snapshot["cursor"] = projection_cursor
             # The paging cursor is a MESSAGE id and a different fact from the
@@ -527,12 +741,17 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             snapshot["next_cursor"] = next_cursor
             return JSONResponse(content=snapshot)
 
+        from clio_agent.gact.protocol.v3.injection_reference import bound_v2_message_wire
+
         return await run_off_loop(
             project_for_request,
             request,
             v3=project_v3,
             v2=lambda: {
-                "messages": [normalize_thought_ownership(m).to_wire() for m in rows],
+                "messages": [
+                    bound_v2_message_wire(normalize_thought_ownership(m).to_wire(), sid)
+                    for m in rows
+                ],
                 "next_cursor": next_cursor,
             },
         )

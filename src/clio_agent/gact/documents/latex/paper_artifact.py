@@ -344,16 +344,17 @@ def mint_paper(
 def paper_entry(
     app: FastAPI, session_id: str, version: ArtifactVersion
 ) -> tuple[ArtifactRecord, ArtifactVersion] | None:
-    """The entry ``.tex`` a paper version builds from, at its current version.
+    """The entry ``.tex`` a paper version builds from, looked up without writing versions.
 
     ``None`` when ``version`` is not a paper or its entry is no longer in the workspace.
     """
     from clio_agent.gact.artifacts.registry import get_registry  # noqa: PLC0415
     from clio_agent.gact.documents.comment_targets import (  # noqa: PLC0415
         CommentTargetError,
-        register_target,
+        find_target,
     )
 
+    del session_id
     if not is_paper(version):
         return None
     found = get_registry(app).get_by_artifact_id(str(version.producer.get("source_artifact_id")))
@@ -362,6 +363,6 @@ def paper_entry(
     if not workspace_id or not entry:
         return found
     try:
-        return register_target(app, session_id, workspace_id, entry, designation="latex-source")
+        return find_target(app, workspace_id, entry) or found
     except CommentTargetError:
         return found

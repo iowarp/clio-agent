@@ -115,6 +115,7 @@ def plugin_row(record: PluginRecord, *, trusted: bool, pending: bool = False) ->
 
     return {
         "id": record.id,
+        "title": str(record.host.get("title") or ""),
         "ref": f"{record.marketplace}/{record.id}",
         "version": record.version,
         "description": record.description,
@@ -248,29 +249,48 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.get("/v1/plugins/marketplaces")
     async def list_marketplaces() -> dict[str, Any]:
+        from clio_agent.plugins.marketplace_updates import marketplace_row_dict  # noqa: PLC0415
+
         service = plugin_service(app)
 
         def rows() -> list[dict[str, Any]]:
             service.ready()
-            out = []
-            for name, entry in sorted(service.store.marketplaces().items()):
-                out.append(
-                    {
-                        "name": name,
-                        "source": entry.get("source", ""),
-                        "commit": entry.get("commit", ""),
-                        "format": entry.get("format", ""),
-                        "trusted": bool(entry.get("trusted")),
-                        "trust_reason": entry.get("trust_reason", ""),
-                        "default": bool(entry.get("default")),
-                        "parent": entry.get("parent", ""),
-                        "installed_at": entry.get("installed_at", ""),
-                        "diagnostics": entry.get("diagnostics") or [],
-                    }
-                )
-            return out
+            return [
+                marketplace_row_dict(name, entry)
+                for name, entry in sorted(service.store.marketplaces().items())
+            ]
 
         return {"marketplaces": await _call(rows)}
+
+    @app.get("/v1/plugins/marketplaces/updates")
+    async def check_marketplace_updates(name: str = "") -> dict[str, Any]:
+        """Check git-backed marketplaces for newer commits without blocking startup."""
+        from clio_agent.plugins.marketplace_updates import check_all_updates  # noqa: PLC0415
+
+        service = plugin_service(app)
+
+        def check_updates() -> dict[str, Any]:
+            service.ready()
+            return check_all_updates(service.store, name=name)
+
+        return await _call(check_updates)
+
+    @app.patch("/v1/plugins/marketplaces/{name}")
+    async def update_marketplace_settings(name: str, request: Request) -> dict[str, Any]:
+        """Configure a marketplace's followed branch (``ref``) or pin lock (``pinned``)."""
+        from clio_agent.plugins.marketplace_updates import configure_marketplace  # noqa: PLC0415
+
+        body = await json_body(request, route="PATCH /v1/plugins/marketplaces/{name}")
+        ref = str(body["ref"]) if "ref" in body and body["ref"] is not None else None
+        pinned: bool | None = None
+        if "pinned" in body and body["pinned"] is not None:
+            if not isinstance(body["pinned"], bool):
+                raise _error(422, "invalid_request", "pinned must be a boolean")
+            pinned = body["pinned"]
+        service = plugin_service(app)
+        await _call(service.ready)
+        row = await _call(configure_marketplace, service.store, name, ref=ref, pinned=pinned)
+        return {"marketplace": row}
 
     @app.post("/v1/plugins/marketplaces/default/retry")
     async def retry_default_marketplace() -> dict[str, Any]:
@@ -328,7 +348,8 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.post("/v1/plugins/marketplaces/{name}/update")
     async def update_marketplace(name: str) -> dict[str, Any]:
         summary = await _call(plugin_service(app).store.update, name)
-        installed_changed()
+        if summary.get("updated", True):
+            installed_changed()
         summary.pop("federated_pins", None)
         return summary
 
@@ -374,22 +395,47 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         return {"agents": [entry.to_dict() for entry in entries]}
 
     @app.get("/v1/agents/resolve")
-    async def resolve_agent_preview(request: Request, ref: str = "") -> dict[str, Any]:
+    async def resolve_agent_preview(
+        request: Request, ref: str = "", conversation_mode: str | None = None
+    ) -> dict[str, Any]:
         """Resolve an agent with an optional delta (``?add=..&remove=..``) without pinning."""
 
+        from clio_agent.gact.agents.resolution import default_conversation_mode  # noqa: PLC0415
+        from clio_agent.plugins.modes import parse_conversation_mode  # noqa: PLC0415
+
+        mode = (
+            await _call(parse_conversation_mode, conversation_mode)
+            if conversation_mode is not None and conversation_mode != ""
+            else default_conversation_mode(app)
+        )
         service = plugin_service(app)
-        resolution = await _call(service.resolve, ref, delta=_query_delta(request), pin=False)
+        resolution = await _call(
+            service.resolve, ref, delta=_query_delta(request), mode=mode, pin=False
+        )
         return resolution_view(resolution)
 
     @app.post("/v1/agents/preview-removal")
     async def preview_removal(request: Request) -> dict[str, Any]:
+        from clio_agent.gact.agents.resolution import default_conversation_mode  # noqa: PLC0415
+        from clio_agent.plugins.modes import parse_conversation_mode  # noqa: PLC0415
+
         body = await json_body(request, route="POST /v1/agents/preview-removal")
         plugin = str(body.get("plugin") or "").strip()
         if not plugin:
             raise _error(422, "invalid_request", "plugin is required")
+        raw_mode = body.get("conversation_mode")
+        mode = (
+            await _call(parse_conversation_mode, raw_mode)
+            if raw_mode is not None and raw_mode != ""
+            else default_conversation_mode(app)
+        )
         delta = await _call(_delta_from, body.get("delta") or {})
         return await _call(
-            plugin_service(app).preview_removal, str(body.get("ref") or ""), plugin, delta=delta
+            plugin_service(app).preview_removal,
+            str(body.get("ref") or ""),
+            plugin,
+            delta=delta,
+            mode=mode,
         )
 
     @app.post("/v1/agents/user", status_code=201)
@@ -479,8 +525,11 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
         view["prompt"] = {**view["prompt"], "text": text}
         view["session_scope"] = "delegated" if delegated else "root"
+        from clio_agent.gact.agents.resolution import session_conversation_mode  # noqa: PLC0415
+
         body = {
             "session_id": sid,
+            "conversation_mode": session_conversation_mode(app, sid),
             "delta": session_delta(app, sid).to_dict(),
             "subagent": bool(metadata.get(SUBAGENT_KEY)),
             "resolution": view,
@@ -508,19 +557,37 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         prompt_basis`): ``now`` (default), ``compact`` or ``note``.
         """
 
+        from clio_agent.gact.agents.resolution import session_conversation_mode  # noqa: PLC0415
+        from clio_agent.gact.events import Event  # noqa: PLC0415
+        from clio_agent.gact.types import Session  # noqa: PLC0415
+        from clio_agent.plugins.modes import parse_conversation_mode  # noqa: PLC0415
+
         sess = _session_or_404(sid)
         body = await json_body(request, route="PATCH /v1/sessions/{sid}/agent")
         apply = str(body.get("apply") or "now")
         if apply not in prompt_basis.APPLY_MODES:
             raise _error(422, "invalid_request", f"apply must be one of {prompt_basis.APPLY_MODES}")
         ref = str(body.get("ref") or "").strip() or None
+        prior_mode = session_conversation_mode(app, sid)
+        conversation_mode = (
+            await _call(parse_conversation_mode, body["conversation_mode"])
+            if "conversation_mode" in body and body["conversation_mode"] is not None
+            else None
+        )
         delta = (
             await _call(_delta_from, body)
             if "add" in body or "remove" in body
             else session_delta(app, sid)
         )
         previous = str((sess.metadata or {}).get(AGENT_RESOLUTION_KEY) or "")
-        resolution = await _call(pin_session_agent, app, sid, ref=ref, delta=delta)
+        resolution = await _call(
+            pin_session_agent,
+            app,
+            sid,
+            ref=ref,
+            delta=delta,
+            conversation_mode=conversation_mode,
+        )
         compaction: dict[str, Any] | None = None
         if apply == "now":
             await _call(prompt_basis.settle_basis, app, sid)
@@ -535,9 +602,19 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
         session_agent_changed(app, sid)
         sess = app.state.sessions.get(sid)
+        current_mode = session_conversation_mode(app, sid)
+        if sess is not None and current_mode != prior_mode:
+            app.state.bus.publish(
+                Event(
+                    type="session.updated",
+                    session_id=sid,
+                    payload=Session(**sess.to_wire()).model_dump(exclude_none=True),
+                )
+            )
         metadata = sess.metadata if sess is not None and isinstance(sess.metadata, Mapping) else {}
         return {
             "session_id": sid,
+            "conversation_mode": current_mode,
             "delta": dict(metadata.get(AGENT_DELTA_KEY) or {}),
             "subagent": False,
             "resolution": resolution_view(resolution),

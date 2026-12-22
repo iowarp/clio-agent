@@ -22,7 +22,6 @@ from typing import Any
 
 from filelock import FileLock
 
-from clio_agent import paths
 from clio_agent.providers.dependencies import _uv_executable
 from clio_agent.runtime.document_office import (
     office_profile_templates,
@@ -49,6 +48,12 @@ from clio_agent.runtime.execution_environment import (
     bundled_root,
     publish_environment,
 )
+from clio_agent.runtime.package_preparation import (
+    document_runtime_cache_root,
+    ensure_recorded,
+    record_javascript_failure,
+)
+from clio_agent.runtime.runtime_packages.layout import ensure_python_additions_pth
 
 STACK_ROOT = Path(__file__).resolve().parent / "document_stack"
 PNPM_VERSION = "12.9.1"
@@ -143,7 +148,7 @@ def _fingerprint() -> str:
     digest.update(f"{sys.implementation.cache_tag}:{sysconfig.get_platform()}".encode())
     for name in ("pyproject.toml", "uv.lock", "package.json", "pnpm-lock.yaml"):
         digest.update((STACK_ROOT / name).read_bytes())
-    return digest.hexdigest()[:20]
+    return digest.hexdigest()[:8]
 
 
 def _probe(
@@ -250,6 +255,27 @@ def inspect_execution_runtime(workspace: Path) -> dict[str, Any]:
 PRELAID_STAMP = "clio-prelaid.json"
 
 
+def _unpack_bundles_for_document_env() -> None:
+    """Unpack the runtime bundles the document environment layers on, in this process.
+
+    The document venv sees the runtime's packages, and the larger ones ship packed in
+    ``optional/site-extras.tar``. Unpacking here, before the venv starts, means its
+    import probe never has to unpack them itself from inside an import.
+    """
+    runtime = bundled_root()
+    if runtime is None:
+        return
+    from clio_agent.runtime.bundled_archives import ensure_bundled_archive  # noqa: PLC0415
+
+    for name in ("site-extras", "documents"):
+        try:
+            ensure_bundled_archive(name, runtime=runtime)
+        except Exception as exc:  # noqa: BLE001 - reported to the caller with its cause
+            raise DocumentRuntimeError(
+                f"could not unpack the runtime's bundled {name} for documents: {exc}"
+            ) from exc
+
+
 def _adopt_prelaid(name: str, target: Path) -> bool:
     """Move a tree the runtime build laid out for this exact stack into ``target``.
 
@@ -263,6 +289,15 @@ def _adopt_prelaid(name: str, target: Path) -> bool:
     if runtime is None or os.path.lexists(target):
         return False
     tree = runtime / "documents" / name
+    if not tree.is_dir():
+        from clio_agent.runtime.bundled_archives import ensure_bundled_archive  # noqa: PLC0415
+
+        try:
+            extracted = ensure_bundled_archive("documents", runtime=runtime)
+        except Exception:  # noqa: BLE001 - recorded in the bundle status; installs as usual
+            extracted = None
+        if extracted is not None:
+            tree = extracted / name
     try:
         stamp = json.loads((tree / PRELAID_STAMP).read_text(encoding="utf-8"))
         if not isinstance(stamp, dict) or stamp.get("fingerprint") != _fingerprint():
@@ -275,8 +310,30 @@ def _adopt_prelaid(name: str, target: Path) -> bool:
     return True
 
 
+def adopt_prelaid_python() -> bool:
+    """Adopt a prelaid ``documents/python`` tree into the document cache before parallel workers run.
+
+    Playwright's browser setup reuses ``nodejs_wheel/node.exe`` from the document
+    environment. Moving the tree into its permanent cache path before ``browser``
+    starts avoids launching ``node.exe`` inside ``documents/python`` while the
+    document installer tries to rename that directory on Windows.
+    """
+    environment = document_runtime_cache_root() / _fingerprint() / "py"
+    if os.path.lexists(environment):
+        return False
+    if _adopt_prelaid("python", environment):
+        _set_environment_home(environment)
+        return True
+    return False
+
+
 def _python_runtime(
-    cache: Path, uv: str, *, discovery_only: bool = False, defer_probe: bool = False
+    cache: Path,
+    uv: str,
+    *,
+    discovery_only: bool = False,
+    defer_probe: bool = False,
+    force_resync: bool = False,
 ) -> tuple[Path, dict[str, Any]]:
     """The prepared document environment's Python and its probed inventory.
 
@@ -284,11 +341,11 @@ def _python_runtime(
     the inventory is then only the managed Node.js path, found without starting a process,
     and the environment is probed here only when that path cannot be found.
     """
-    project = cache / "project"
+    project = cache / "pj"
     project.mkdir(parents=True, exist_ok=True)
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copyfile(STACK_ROOT / name, project / name)
-    environment = cache / "python"
+    environment = cache / "py"
     python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not os.path.lexists(environment) and _adopt_prelaid("python", environment):
         _set_environment_home(environment)
@@ -304,11 +361,12 @@ def _python_runtime(
             ) from error
 
     def probe() -> dict[str, Any]:
+        ensure_python_additions_pth(environment)
         if defer_probe and (node := _managed_node(environment)) is not None:
             return {"node": str(node)}
         return _probe(python, discovery_only=True) if discovery_only else _probe(python)
 
-    if repair:
+    if repair and not force_resync:
         try:
             return python, probe()
         except (DocumentRuntimeError, ValueError):
@@ -419,6 +477,8 @@ def _prepared_pnpm(
     node: str,
     env: dict[str, str],
     progress: Callable[[str], None] | None,
+    *,
+    npm_target: Path | None = None,
 ) -> Path:
     """The pinned pnpm, from the installer's downloads or else the registry."""
     package = tools / "node_modules" / "pnpm"
@@ -445,7 +505,7 @@ def _prepared_pnpm(
     if node_root.name == "bin":
         node_root = node_root.parent
     try:
-        npm = managed_npm(node_root)
+        npm = managed_npm(node_root, target_root=npm_target)
     except (OSError, tarfile.TarError) as exc:
         raise DocumentRuntimeError(f"Managed Node.js could not lay out npm: {exc}") from exc
     if not npm.is_file():
@@ -479,29 +539,36 @@ def _javascript_runtime(
     inventory: dict[str, Any],
     *,
     progress: Callable[[str], None] | None = None,
-) -> tuple[Path, Path]:
+) -> tuple[Path, Path | None]:
     node = node_path(str(inventory["node"]))
-    tools = Path(node_path(str(cache / "javascript-tools")))
+    tools = Path(node_path(str(cache / "js")))
     # Besides its store, pnpm keeps a metadata cache, its state and a global folder in the
     # user's XDG folders (~/.cache/pnpm, ~/.local/state/pnpm, ~/.local/share/pnpm). They are
     # this pnpm's, so they go in CLIO's cache, which uninstall --purge-caches removes. npm,
     # which installs pnpm itself, ignores XDG: its cache is ~/.npm unless named (live, Linux
     # Desktop: 31 MB of pnpm tarballs left in ~/.npm after a full uninstall).
-    pnpm_home = Path(node_path(str(cache / "pnpm-home")))
+    pnpm_home = Path(node_path(str(cache.parent / "pm")))
     env = {
         **os.environ,
         "PATH": str(Path(node).parent) + os.pathsep + os.environ.get("PATH", ""),
-        "XDG_CACHE_HOME": str(pnpm_home / "cache"),
-        "XDG_STATE_HOME": str(pnpm_home / "state"),
-        "XDG_DATA_HOME": str(pnpm_home / "data"),
-        "npm_config_cache": str(pnpm_home / "npm-cache"),
+        "XDG_CACHE_HOME": str(pnpm_home / "c"),
+        "XDG_STATE_HOME": str(pnpm_home / "s"),
+        "XDG_DATA_HOME": str(pnpm_home / "d"),
+        "npm_config_cache": str(cache.parent / "nc"),
     }
     work = Path(node_path(str(scratch_root(workspace) / "javascript")))
-    store = node_path(str(cache / "pnpm-store"))
-    # pnpm is needed only to install or repair the packages. It is prepared and
-    # checked while prelaid packages are adopted and probed, rather than before.
+    store = node_path(str(cache.parent / "ps"))
+    # pnpm is needed only to install or repair the packages; when the runtime archive
+    # ships prebuilt node_modules that pass both probes, skip installing pnpm entirely.
+    pnpm: Path | None = None
+
+    def ensure_pnpm() -> Path:
+        nonlocal pnpm
+        if pnpm is None:
+            pnpm = _prepared_pnpm(tools, node, env, progress, npm_target=cache / "n")
+        return pnpm
+
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="clio-node") as running:
-        pnpm_ready = running.submit(_prepared_pnpm, tools, node, env, progress)
         work.mkdir(parents=True, exist_ok=True)
         for name in ("package.json", "pnpm-lock.yaml"):
             target = work / name
@@ -522,7 +589,7 @@ def _javascript_runtime(
             _run(
                 [
                     node,
-                    str(pnpm_ready.result()),
+                    str(ensure_pnpm()),
                     "install",
                     "--frozen-lockfile",
                     "--ignore-scripts",
@@ -560,7 +627,7 @@ def _javascript_runtime(
             _run(
                 [
                     node,
-                    str(pnpm_ready.result()),
+                    str(ensure_pnpm()),
                     "install",
                     "--force",
                     "--frozen-lockfile",
@@ -574,7 +641,6 @@ def _javascript_runtime(
             _run(probe, cwd=work, env=env)
             modules_checked = running.submit(_run, module_probe, cwd=work, env=env)
         modules_checked.result()
-        pnpm = pnpm_ready.result()
     return work, pnpm
 
 
@@ -583,7 +649,7 @@ def _javascript_or_error(
     workspace: Path,
     inventory: dict[str, Any],
     progress: Callable[[str], None] | None,
-) -> tuple[Path, Path] | DocumentRuntimeError:
+) -> tuple[Path, Path | None] | DocumentRuntimeError:
     """Prepare Node.js; a failure is returned so the verified Python stack stays usable."""
     try:
         return _javascript_runtime(cache, workspace, inventory, progress=progress)
@@ -598,6 +664,7 @@ def prepare_document_runtime(
     progress: Callable[[str], None] | None = None,
     discovery_only: bool = False,
     office_checked: bool = False,
+    force_python_resync: bool = False,
     timings: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Prepare and probe an isolated document runtime without changing Clio's interpreter.
@@ -630,9 +697,13 @@ def prepare_document_runtime(
         raise DocumentRuntimeError(
             "uv is unavailable on the execution host; install uv or use a Clio runtime bundle that includes it"
         )
-    cache = (cache_root or paths.user_cache_dir() / "document-runtime") / _fingerprint()
+    cache = document_runtime_cache_root(cache_root) / _fingerprint()
     cache.mkdir(parents=True, exist_ok=True)
-    with FileLock(str(cache / "prepare.lock"), timeout=240):
+    with (
+        FileLock(str(cache / "prepare.lock"), timeout=240),
+        ensure_recorded(cache_root, force=force_python_resync),
+    ):
+        _unpack_bundles_for_document_env()
         if progress is not None:
             progress("Preparing and checking Python document packages...")
         started = time.monotonic()
@@ -640,10 +711,14 @@ def prepare_document_runtime(
         # everything it does, and starting both Python and Node.js cold before that
         # held Node and the full probe back (16.5 s of an installer's 97 s prepare).
         python, inventory = _python_runtime(
-            cache, uv, discovery_only=True, defer_probe=not discovery_only
+            cache,
+            uv,
+            discovery_only=True,
+            defer_probe=not discovery_only,
+            force_resync=force_python_resync,
         )
         lap("python_environment", started)
-        javascript: tuple[Path, Path] | DocumentRuntimeError
+        javascript: tuple[Path, Path | None] | DocumentRuntimeError
         if discovery_only:
             if progress is not None:
                 progress("Python document packages are ready. Preparing Node.js packages...")
@@ -712,26 +787,31 @@ def prepare_document_runtime(
             }
         )
         if isinstance(javascript, DocumentRuntimeError):
-            inventory["javascript"] = {"status": "failed", "error": str(javascript)}
-            inventory["status"] = "partial"
+            record_javascript_failure(inventory, str(javascript))
         else:
             work, pnpm = javascript
             inventory["node"] = node_path(str(inventory["node"]))
-            inventory["javascript"] = {
+            js_info: dict[str, Any] = {
                 "status": "ready",
                 "workspace": str(work),
                 "node_argv": [inventory["node"]],
-                "pnpm_argv": [inventory["node"], str(pnpm)],
-                "script_argv": [
-                    inventory["node"],
-                    str(pnpm),
-                    "--dir",
-                    str(work),
-                    "exec",
-                    inventory["node"],
-                ],
+                "script_argv": (
+                    [
+                        inventory["node"],
+                        str(pnpm),
+                        "--dir",
+                        str(work),
+                        "exec",
+                        inventory["node"],
+                    ]
+                    if pnpm is not None
+                    else [inventory["node"]]
+                ),
                 "packages": json.loads((STACK_ROOT / "package.json").read_text())["dependencies"],
             }
+            if pnpm is not None:
+                js_info["pnpm_argv"] = [inventory["node"], str(pnpm)]
+            inventory["javascript"] = js_info
         started = time.monotonic()
         publish_environment(workspace, inventory, cache)
         lap("publish", started)

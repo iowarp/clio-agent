@@ -390,7 +390,7 @@ def in_use(executor: Any, namespace: str) -> str:
     for probe in probes:
         try:
             reason = probe(executor, namespace)
-        except Exception as exc:  # noqa: BLE001 - an unreadable probe never blocks a call
+        except namespace_holders.CALLBACK_FAILURES as exc:  # never blocks a call
             trace.event("TOOLS", "mcp_namespace_in_use_probe_failed error=%r", exc)
             continue
         if reason:
@@ -430,7 +430,7 @@ def _views(proxy: Any, namespace: str) -> str:
         for probe in probes:
             try:
                 reason = probe(executor, namespace)
-            except Exception as exc:  # noqa: BLE001 - an unreadable probe keeps nothing
+            except namespace_holders.CALLBACK_FAILURES as exc:  # keeps nothing
                 trace.event("TOOLS", "mcp_namespace_in_use_probe_failed error=%r", exc)
                 continue
             if reason:
@@ -456,7 +456,7 @@ def holding_views(proxy: Any) -> list[str]:
             for namer in namers:
                 try:
                     found = namer(executor, key[1])
-                except Exception as exc:  # noqa: BLE001 - an unreadable namer names nothing
+                except namespace_holders.CALLBACK_FAILURES as exc:  # names nothing
                     trace.event("TOOLS", "mcp_namespace_view_namer_failed error=%r", exc)
                     continue
                 labels.extend(label for label in found if label not in labels)

@@ -22,11 +22,18 @@ _PROXY_CLASS = "_LazyModule"
 
 
 def load_proxies() -> None:
-    """Load every module DSPy left in ``sys.modules`` as an unloaded lazy proxy."""
-    for module in list(sys.modules.values()):
+    """Remove unloaded DSPy lazy proxies from ``sys.modules``.
+
+    Evicting an unloaded ``_LazyModule`` proxy lets subsequent submodule imports
+    (``openai.types``, ``numpy.linalg``, ``anyio.abc``) go through Python's
+    normal importer on demand without eagerly importing ``openai`` (~3.5 s warm /
+    ~29 s cold) or ``numpy`` during boot. DSPy's own module-level proxy
+    references still trigger ``_load()`` cleanly if DSPy accesses them later.
+    """
+    for name, module in list(sys.modules.items()):
         kind = type(module)
         if kind.__module__ == _PROXY_MODULE and kind.__name__ == _PROXY_CLASS:
-            module._load()  # the proxy's own loader (what its ``__getattr__`` calls)
+            sys.modules.pop(name, None)
 
 
 class _LoadProxiesAfterDspy(importlib.abc.MetaPathFinder):

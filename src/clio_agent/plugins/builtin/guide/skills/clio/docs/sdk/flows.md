@@ -10,10 +10,6 @@ Write a procedure in Python that calls tools, subagents and agents, in parallel 
 
 A flow is a procedure written in Python. It calls tools, subagents, other agents and other flows through `ctx`, and every call is a CLIO task. That gives every step of your procedure a handle you can follow, Stop and cancel that work, and recovery after a restart, without any code of your own.
 
-> **Caution: Development build**
->
-> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
-
 ## When to write a flow
 
 Choose the lightest form that expresses the work:
@@ -149,6 +145,19 @@ A call returns a `CallResult`:
 | `result.<name>` | Another output of the child, or else a section of its `workflow_state`. |
 | `result["<name>"]` | Another output of the child. |
 | `result.workflow_state` | The child's typed `workflow_state`. |
+
+## Continuing a child: `ctx.follow_up`
+
+```python
+revised = await ctx.follow_up(result.handle, correction, evidence=None, key="")
+```
+
+Sends a follow-up turn to a child that already ran, identified by its task handle, and returns a `CallResult` like `ctx.call`. Use it when a child should correct or continue its own work—for example after an audit finds a bad quote or missing check—so it keeps its own conversation history, reasoning context, and model rather than starting a fresh child with the first attempt attached only as evidence.
+
+- Runs on the same task handle, conversation, and model, and is recorded as a further turn of that child in the run view rather than a new step.
+- `evidence` optionally pins additional finished task handles for this turn; earlier pins stay on the conversation without being re-injected.
+- `key` gives the turn a stable durable identity, as in `ctx.call`. Replays resolve each turn's own settled result deterministically.
+- If the handle cannot take another turn (cancelled, failed, busy, missing, or not a subagent child of this flow), `ctx.follow_up` raises a typed `FlowOutcome` (`CallCancelled`, `CallRefused`, `CallInterrupted`, or `TaskStateUncertain`)—it never silently spawns a new child.
 
 ## Running calls together
 

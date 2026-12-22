@@ -88,6 +88,7 @@ from clio_agent.providers.copilot.sessions import (
     event_type,
     require_copilot_sdk,
 )
+from clio_agent.providers.phase_bounds import ProviderPhaseTimeout
 from clio_agent.providers.stateful_common import stateful_reset_payload
 from clio_agent.providers.stream_stall import (
     StreamSilence,
@@ -152,6 +153,19 @@ class AsyncCopilotEngine:
         self, request: Request, system: str, cwd: str, identity: tuple[str, ...], kept: bool
     ) -> AsyncGenerator[Any, None]:
         await asyncio.to_thread(require_copilot_sdk)
+        from clio_schemas.vault import VaultError  # noqa: PLC0415
+
+        from clio_agent.providers.copilot.auth import (  # noqa: PLC0415
+            get_vault_copilot_credential,
+        )
+        from clio_agent.vault import get_vault  # noqa: PLC0415
+
+        vault_cred = None
+        try:
+            vault_cred = await asyncio.to_thread(get_vault_copilot_credential)
+        except VaultError:
+            SESSION_POOL.release_all()
+            raise
         gact_session = active_gact_session_id()
         pool_key = gact_session if kept else side_key(gact_session)
         entry = SESSION_POOL.entry_for(pool_key)
@@ -242,12 +256,22 @@ class AsyncCopilotEngine:
             if exc.reading is not None:
                 attach_reading(refused, *exc.reading)
             raise refused from exc
-        except CopilotError:
+        except CopilotError as exc:
             _reset(entry, send)
+            if vault_cred is not None and (
+                getattr(exc, "status_code", None) == 401
+                or type(exc).__name__ == "CopilotAuthRequiredError"
+            ):
+                await asyncio.to_thread(get_vault().rejected, vault_cred)
+                SESSION_POOL.release_all()
             raise
         except CopilotStreamSilent as exc:
             _reset(entry, send)
             _show_silence_failed(exc, self.model, self.reasoning_effort)
+            raise LMTimeoutError(f"{exc} (model={self.model})") from exc
+        except ProviderPhaseTimeout as exc:
+            _reset(entry, send)
+            _show_phase_failed(exc, self.model, self.reasoning_effort)
             raise LMTimeoutError(f"{exc} (model={self.model})") from exc
         except TimeoutError as exc:
             _reset(entry, send)
@@ -308,6 +332,23 @@ def _show_silence_failed(exc: CopilotStreamSilent, model: str, effort: str | Non
         f"though its runtime still answered. The call was ended and can be retried.",
         silent_s=round(exc.silent_s, 1),
         limit_s=exc.limit_s,
+        model=model,
+        reasoning_effort=effort or "",
+        action="fail",
+    )
+
+
+def _show_phase_failed(exc: ProviderPhaseTimeout, model: str, effort: str | None) -> None:
+    """Tell the person a silent Copilot setup/send phase was ended."""
+    thinking = f" at reasoning effort {effort}" if effort else ""
+    stall_notice(
+        "copilot",
+        f"GitHub Copilot ({model}{thinking}) stopped responding after {duration(exc.silent_s)} "
+        f"during {exc.phase}. The call was ended so you can retry.",
+        phase=exc.phase,
+        silent_s=round(exc.silent_s, 1),
+        limit_s=exc.limit_s,
+        ping_failed=exc.ping_failed,
         model=model,
         reasoning_effort=effort or "",
         action="fail",

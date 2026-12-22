@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from clio_agent.gact.a2ui import project_a2ui_parts
+from clio_agent.gact.approval_wait_timing import projected_timing_fields
 from clio_agent.gact.command_presentation import legacy_goal_receipt
 from clio_agent.gact.evidence import _bounded_tool_call_result
 from clio_agent.gact.memory.presentation import memory_used_projection
@@ -17,8 +18,13 @@ from clio_agent.gact.protocol.v3.comment_presentation import (
     comment_chip_label,
     merge_artifact_review,
 )
+from clio_agent.gact.protocol.v3.injection_reference import (
+    dedup_v3_injection_blocks,
+    injection_reference,
+)
 from clio_agent.gact.protocol.v3.summon_presentation import summon_presentation
 from clio_agent.gact.protocol.v3.tool_outcome import MISSING_EXECUTION_OUTCOME, tool_execution_state
+from clio_agent.gact.protocol.v3.tool_reference import tool_reference
 from clio_agent.gact.reasoning_timing import reasoning_timing
 from clio_agent.gact.summarization_record import WIRE_METADATA_KEYS, legacy_compaction_block
 from clio_agent.gact.tool_result_presentation import project_presentation, recorded_presentation
@@ -480,6 +486,8 @@ class _TranscriptProjection:
     wire: Mapping[str, Any]
     subagent_links: Mapping[str, Mapping[str, Any]]
     active_message_ids: frozenset[str] | None = None
+    bodies: bool = True
+    artifact_created_at: Callable[[str], str | None] | None = None
     tools: dict[str, dict[str, Any]] = field(default_factory=dict)
     tasks: dict[str, dict[str, Any]] = field(default_factory=dict)
     subagents: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -497,6 +505,15 @@ def _project_tool(context: _TranscriptProjection, part: Mapping[str, Any], part_
     failed = bool(part.get("is_error"))
     part_type = str(part.get("type") or "")
     state = tool_execution_state(context.wire, part, context.active_message_ids)
+    # Never downgrade an already-recorded terminal result back to unknown/running
+    # if a duplicate or late tool_call part for the same call_id is projected.
+    if part_type == "tool_call" and current.get("state") in {
+        "succeeded",
+        "failed",
+        "cancelled",
+        "denied",
+    }:
+        state = str(current["state"])
     output = current.get("output")
     if part_type == "tool_result":
         for key in ("structured_content", "content_blocks", "content", "text"):
@@ -510,6 +527,7 @@ def _project_tool(context: _TranscriptProjection, part: Mapping[str, Any], part_
         tool_id,
         running=state == "running",
         tool_name=str(part.get("tool_name") or current.get("name") or ""),
+        message_id=str(context.wire.get("id") or ""),
     ) or current.get("presentation")
     metadata = _mapping(part.get("metadata"))
     carried = {  # timing, and the call a nested call was made from (run_code)
@@ -529,13 +547,10 @@ def _project_tool(context: _TranscriptProjection, part: Mapping[str, Any], part_
         ),
         "state": state,
         "input": current.get("input", part.get("input")),
-        "output": _bounded_tool_call_result(output),
+        # The list's reference form bounds or defers the output (tool_reference).
+        "output": _bounded_tool_call_result(output) if context.bodies else output,
         **({"presentation": presentation} if presentation is not None else {}),
-        "duration_ms": (
-            part["duration_ms"]
-            if part.get("duration_ms") is not None
-            else current.get("duration_ms")
-        ),
+        **projected_timing_fields(part, current),
         **carried,
         **(
             {"error": str(part.get("text") or _ERROR_FALLBACK.get(state, "Tool failed"))}
@@ -616,9 +631,20 @@ def subagent_from_part(part: Mapping[str, Any], session_id: str) -> dict[str, An
 def _project_artifact(
     context: _TranscriptProjection, part: Mapping[str, Any], part_id: str
 ) -> None:
+    metadata = _mapping(part.get("metadata"))
+    artifact_id_hint = str(metadata.get("artifact_id") or part.get("uri") or part_id)
+    resolved_created_at = (
+        context.artifact_created_at(artifact_id_hint)
+        if context.artifact_created_at is not None and artifact_id_hint
+        else None
+    )
     created_at = str(context.wire.get("created_at") or utcnow_iso())
     artifact_id, entity = artifact_entity(
-        part, part_id, session_id=context.session_id, created_at=created_at
+        part,
+        part_id,
+        session_id=context.session_id,
+        created_at=created_at,
+        artifact_created_at=resolved_created_at,
     )
     context.artifacts[artifact_id] = entity
 
@@ -641,12 +667,17 @@ def transcript_entities(
     subagent_links: Mapping[str, Mapping[str, Any]] | None = None,
     catalogs: "CatalogResolver | None" = None,
     active_message_ids: frozenset[str] | None = None,
+    bodies: bool = True,
+    artifact_created_at: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Return a normalized transcript snapshot and its referenced entities.
 
     ``active_message_ids`` supplies authoritative runtime ownership when known;
     an empty set marks unfinished historical calls as Unknown, including when
     failed persistence left no terminal stop reason.
+
+    ``bodies=False`` is the list page's form: a tool's larger output and
+    presentation are named by reference (:mod:`.tool_reference`), not inlined.
 
     ``messages`` MUST arrive in ledger order (oldest first) and that order is
     PRESERVED. The projection used to re-sort by the ``created_at`` string, which
@@ -674,14 +705,16 @@ def transcript_entities(
     transcript_parts: list[tuple[str, int, Any]] = []
 
     for message in messages:
-        projected = message_to_v3(message)
-        projected_messages.append(projected)
         wire = message.to_wire() if hasattr(message, "to_wire") else dict(message)
+        projected = message_to_v3(wire)
+        projected_messages.append(projected)
         context = _TranscriptProjection(
             session_id=session_id,
             wire=wire,
             subagent_links=subagent_links or {},
             active_message_ids=active_message_ids,
+            bodies=bodies,
+            artifact_created_at=artifact_created_at,
         )
         raw_parts = _list(wire.get("parts"))
         created_at = str(projected.get("created_at") or wire.get("created_at") or "")
@@ -698,6 +731,16 @@ def transcript_entities(
             if projector is not None:
                 projector(context, part, part_id)
 
+        if not bodies:
+            message_id = str(wire.get("id") or "")
+            raw_blocks = projected.get("blocks")
+            if isinstance(raw_blocks, list):
+                projected["blocks"] = [
+                    injection_reference(block, message_id)
+                    for block in dedup_v3_injection_blocks(raw_blocks)
+                ]
+            for tool_id, tool in context.tools.items():
+                context.tools[tool_id] = tool_reference(tool, message_id)
         tools.update(context.tools)
         tasks.update(context.tasks)
         subagents.update(context.subagents)

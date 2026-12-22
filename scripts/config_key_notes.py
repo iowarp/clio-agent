@@ -766,6 +766,10 @@ KEY_NOTES: dict[str, str] = {
     "gact.resident_ledgers.sweep_interval_s": (
         "Seconds between the idle sweeps that release unused sessions from memory."
     ),
+    "gact.resident_ledgers.active_session_arc_bytes": (
+        "Bytes of context a conversation in use keeps in memory; context it has not read "
+        "recently is dropped above this and re-read from clio-core when needed."
+    ),
     "gact.recall_index.rebuild_delay_s": (
         "Seconds a conversation's transcript must be quiet before its recall search digest is "
         "rebuilt; until then searches read that conversation's transcript instead."
@@ -891,6 +895,18 @@ KEY_NOTES: dict[str, str] = {
         "Seconds a shell command may run when the caller passes no timeout; 0 (default) means "
         "no timeout: the command runs until it exits or the turn is cancelled."
     ),
+    "limits.shell_foreground_background_after_s": (
+        "Seconds a foreground shell command runs before it moves to a background task and the "
+        "call returns its handle and the output so far; the command keeps running and nothing "
+        "is stopped. 0 never moves it. A positive timeout_s from the caller that is shorter "
+        "still kills it first. Default 60."
+    ),
+    "limits.shell_leftover_background_after_s": (
+        "Seconds a foreground shell command whose own process has exited waits for the "
+        "programs it started (an application, a server) before the call returns; the command "
+        "then becomes a background task that still owns them, so cancel ends them. 0 waits "
+        "until they have all exited. Default 3."
+    ),
     "limits.shell_max_command_chars": (
         "Max character length of a shell command string the tool accepts; stays under the "
         "Windows 32,767-char command line. Longer scripts: write a file, then run it."
@@ -913,6 +929,12 @@ KEY_NOTES: dict[str, str] = {
         "Character bound on the transcript/evidence-metadata preview of a tool result; raise to "
         "keep more result text visible in the transcript. Not what the model is shown "
         "(tools.result_share)."
+    ),
+    "limits.transcript_page_chars": (
+        "Size bound (characters of projected rows) on one paged GACT 0.3 transcript read "
+        "(limit=N): whole "
+        "messages join it newest first until it is spent, at least one always does, and older "
+        "ones page in by cursor. Larger tool bodies and media are read on demand; nothing is cut."
     ),
     "limits.transient_provider_retry_delays": (
         "Comma-separated backoff delays (seconds) between retries of a transient provider error; "
@@ -1025,6 +1047,10 @@ KEY_NOTES: dict[str, str] = {
     "lm.thinking_level": (
         "Provider-generic reasoning level (off/low/medium/high); set to raise or lower reasoning "
         'effort, or "off" to actively disable it.'
+    ),
+    "lm.plan_thinking_level": (
+        "Reasoning level for turns in plan mode when the message names none; unset uses the "
+        "highest level the turn's model offers."
     ),
     "lm.top_k": (
         "Sets the top-k sampling param (via extra_body on llama.cpp/LM Studio); tune for reasoning "
@@ -1418,6 +1444,10 @@ KEY_NOTES: dict[str, str] = {
         "Seconds deleting a conversation waits for the turn and tasks it stopped to settle "
         "before refusing with 409; raise for servers that take long to cancel."
     ),
+    "sessions.fast_auto_title": (
+        "Run a fast model in parallel to replace the first-line placeholder title when a "
+        "conversation's first human message is long; turn off to keep the first-line cut."
+    ),
     "spotter.clearance_progress_timeout_s": (
         "No-progress window (seconds) between observable SPOTTER watcher signals before a "
         "protected tool call fails closed; active checks never trip it."
@@ -1705,6 +1735,10 @@ KEY_NOTES: dict[str, str] = {
     "tools.mcp.provision_max_wait_s": (
         "Ceiling (seconds) on building one MCP server's environment before it starts (uv sync, "
         "clio-kit --prepare); a build that stops making progress fails sooner, typed."
+    ),
+    "tools.mcp.provisioned_direct": (
+        "Start a provisioned uv run --project MCP server from its built environment instead of "
+        "through uv at every spawn; set false to keep the declared uv run."
     ),
     "tools.mcp.install_prebuild": (
         "Build a trusted page plugin's MCP server environments (byte-compiled) in the background "

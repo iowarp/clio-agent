@@ -110,7 +110,7 @@ class ManagedObsidianClient:
             if node_root.name == "bin":
                 node_root = node_root.parent
             try:
-                npm = managed_npm(node_root)
+                npm = managed_npm(node_root, target_root=self.root / "n")
             except (OSError, tarfile.TarError) as exc:
                 raise ObsidianClientError("CLIO's Node.js environment needs repair.") from exc
             if not npm.is_file():

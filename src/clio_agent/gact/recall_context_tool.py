@@ -24,6 +24,11 @@ start of a word), best match first, and ``limit`` counts those steps. Records wi
 text (an input's delivery bookkeeping) and reasoning are left out; a cut is stated with
 what to ask for next.
 
+Each step's header says when it was produced, in UTC and how long before the recall
+(:mod:`~clio_agent.gact.recorded_time`): a message by when it was sent, any other step
+by when clio-core recorded it, "time not recorded" where no time was kept. The result
+opens with the time now, so a step from an hour ago reads as an hour old.
+
 A recall result has a fixed size in characters (``tools.recall_result_chars``), not a
 share of the context window: on a 1M-token window a share is 125k tokens, and whole
 compactions came back inline (64-195 KB a call, L1R). Past it, or past the window's own
@@ -37,12 +42,14 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
 from clio_agent.arc.schema import segment_text
 from clio_agent.errors import ClioError
+from clio_agent.gact.recorded_time import describe, step_time, utc
 from clio_agent.tools.result_room import ResultRoom
 
 __all__ = [
@@ -161,6 +168,7 @@ def _row(scope: str, seg: Any, history: Any, session: str) -> dict[str, Any]:
         "compacted": seg.status != "live",
         "text": "\n\n".join(t for t in (_readable(s) for s in shown) if t),
         "logical_time": getattr(seg, "logical_time", 0),
+        "when": step_time(seg, history, session),
     }
 
 
@@ -228,12 +236,21 @@ def recall_atoms(
 
 
 def recall_text(
-    rows: list[dict[str, Any]], *, left_out: int, rest: list[str], ranked: bool = False
+    rows: list[dict[str, Any]],
+    *,
+    left_out: int,
+    rest: list[str],
+    ranked: bool = False,
+    now: float | None = None,
 ) -> str:
     """The steps as the agent reads them: one block per step, oldest first (a query's
-    ``ranked`` rows best match first)."""
+    ``ranked`` rows best match first), each headed by when it was recorded."""
+    now = time.time() if now is None else now
     total = len(rows) + len(rest)
-    head = [f"{len(rows)} of {total} steps, {'best match' if ranked else 'oldest'} first."]
+    head = [
+        f"{len(rows)} of {total} steps, {'best match' if ranked else 'oldest'} first.",
+        f"Now {utc(now)}.",
+    ]
     if left_out:
         head.append(
             f"{left_out} records without text left out (input delivery bookkeeping, input "
@@ -243,11 +260,18 @@ def recall_text(
         head.append(f"Not shown, by id: recall_context(ids={json.dumps(rest)})")
     blocks = [
         f"--- {r['id']} ({_LABELS.get(r['kind'], r['kind'])}"
-        + (", compacted)" if r["compacted"] else ")")
+        + (", compacted" if r["compacted"] else "")
+        + f"; {_when(r, now)})"
         + f"\n{r['text']}"
         for r in rows
     ]
     return "\n".join([" ".join(head), *blocks]) if rows else " ".join(head)
+
+
+def _when(row: dict[str, Any], now: float) -> str:
+    """When a row's step was sent or recorded, as its header says it."""
+    verb, times = row.get("when") or ("recorded", ())
+    return describe(verb, times, now)
 
 
 def recall_result_chars() -> int:

@@ -87,8 +87,6 @@ except Exception:  # noqa: BLE001 - a warm-up failure must not block the suite
 
 import contextlib  # noqa: E402
 import tempfile  # noqa: E402
-from collections.abc import Iterator  # noqa: E402
-from typing import Any  # noqa: E402
 
 import pytest  # noqa: E402
 import yaml  # noqa: E402
@@ -292,68 +290,6 @@ def _no_real_provider_dependency_install(request, monkeypatch):
     monkeypatch.setattr(_dependencies, "_install_command", _refuse)
 
 
-@pytest.fixture
-def claude_sdk_installed(monkeypatch):
-    """Make ``find_spec("claude_agent_sdk")`` succeed without the real SDK.
-
-    Claude Code readiness and binding gate on the SDK being importable. Tests
-    that pin bind/default semantics declare that precondition here instead of
-    depending on the suite venv's install state (CI syncs without the
-    claude-code extra, and real installs are refused suite-wide).
-    """
-    import importlib.machinery as _machinery
-    import sys as _sys
-    from types import ModuleType as _ModuleType
-
-    sdk = _ModuleType("claude_agent_sdk")
-    sdk.__spec__ = _machinery.ModuleSpec("claude_agent_sdk", None)
-    monkeypatch.setitem(_sys.modules, "claude_agent_sdk", sdk)
-    return sdk
-
-
-@pytest.fixture
-def codex_test_login():
-    """Write a test Codex CLI login into this test's own ``$CODEX_HOME``.
-
-    Codex direct reads ``$CODEX_HOME/auth.json`` when CLIO holds no sign-in of its
-    own. Every test gets an empty home (``allow_pytest_tmp_path``), so a test that
-    builds the Codex wire declares the login it needs here -- never the developer's
-    real one (found 2026-10-01: the wire ignored ``CODEX_HOME`` and these tests
-    passed only on the real login).
-    """
-    import json as _json
-
-    home = Path(os.environ["CODEX_HOME"])
-    home.mkdir(parents=True, exist_ok=True)
-    auth = home / "auth.json"
-    auth.write_text(
-        _json.dumps({"tokens": {"access_token": "test-codex-token", "account_id": "acct-test"}}),
-        encoding="utf-8",
-    )
-    return auth
-
-
-@pytest.fixture
-def globus_sdk_installed(monkeypatch):
-    """Make ``find_spec("globus_sdk")`` succeed without the real SDK.
-
-    ALCF status reports ``install_required`` before any auth check runs when
-    the 'argonne' extra is missing (G: Install must show regardless of
-    sign-in state). Tests that pin the auth/token states declare this
-    precondition here instead of depending on the suite venv's install state
-    (CI syncs without the argonne extra, and real installs are refused
-    suite-wide).
-    """
-    import importlib.machinery as _machinery
-    import sys as _sys
-    from types import ModuleType as _ModuleType
-
-    sdk = _ModuleType("globus_sdk")
-    sdk.__spec__ = _machinery.ModuleSpec("globus_sdk", None)
-    monkeypatch.setitem(_sys.modules, "globus_sdk", sdk)
-    return sdk
-
-
 @pytest.fixture(scope="session", autouse=True)
 def _clio_private_cte_daemon():
     """Point this suite run's cte-leg tests at a PRIVATE clio-core daemon.
@@ -423,6 +359,11 @@ def _clio_process_hygiene_audit(request, _clio_private_cte_daemon):
     yield
     # Deterministic release first, THEN audit what remains.
     release_this_process_client()
+    # The network byte pump is a helper child shared by every test that forwarded bytes;
+    # it lives until its server ends, which for the suite is now.
+    from clio_agent.runtime.net_pump import shutdown_pump  # noqa: PLC0415
+
+    shutdown_pump()
     # Reap the PRIVATE daemon before auditing: an eager attach that fails
     # mid-spawn (a port race under xdist workers) leaves a clio_run child with
     # ZERO registered clients and NO pidfile — last-one-out never stops it and
@@ -896,41 +837,6 @@ def clio_core_namespace(request, allow_pytest_tmp_path, monkeypatch):
         store.clear()
 
 
-@pytest.fixture
-def clio_core_plane(tmp_path: Path) -> Iterator[Any]:
-    """Give bare model tests the production Core writer, MCP roots and a real session."""
-    from fastapi.testclient import TestClient  # noqa: PLC0415
-
-    from clio_agent.arc.memory import ARCMemory  # noqa: PLC0415
-    from clio_agent.arc.storage import make_arc_store  # noqa: PLC0415
-    from clio_agent.gact import context as gact_context  # noqa: PLC0415
-    from clio_agent.gact.app import build_app  # noqa: PLC0415
-    from tests.test_gact.task_records import (  # noqa: PLC0415
-        active_turn_fixture,
-        record_assignment_fixture,
-    )
-    from tests.test_gact.test_post_messages import FakeClioAgent  # noqa: PLC0415
-
-    arc = ARCMemory(store=make_arc_store(backend="cte"))
-    app = build_app(sessions_path=tmp_path / "plane-sessions.json", arc=arc, agent=FakeClioAgent())
-    with TestClient(app):
-        app.state.workspaces.update("ws_default", root_path=str(tmp_path))
-        session = app.state.sessions.create(workspace_id="ws_default", title="Model test context")
-        record_assignment_fixture(app, session.id)
-        tokens = [
-            gact_context.set_app(app),
-            gact_context.set_session_id(session.id),
-            gact_context.set_react_scope("agent"),
-            gact_context.set_react_session(session.id),
-        ]
-        try:
-            with active_turn_fixture(app, session.id):
-                yield app
-        finally:
-            for token in reversed(tokens):
-                gact_context.reset(token)
-
-
 def _path_under(path: Path, base: Path) -> bool:
     try:
         Path(path).resolve().relative_to(Path(base).resolve())
@@ -955,99 +861,3 @@ def host_agent_executor(monkeypatch):
     from tests._harness import install_host_agent_executor
 
     install_host_agent_executor(monkeypatch)
-
-
-@pytest.fixture
-def sample_hdf5(tmp_path):
-    """Create a synthetic HDF5 file for testing.
-
-    Structure:
-        /simulation/temperature  - 100x100 float64, gzip compressed, chunked (10,10)
-        /simulation/pressure     - 100x100 float64, not compressed, chunked (25,25)
-        /timestamps              - 1000 int64, contiguous (no chunks, no compression)
-
-    Attributes:
-        /simulation/temperature.units = "Kelvin"
-        /simulation/temperature.description = "Surface temperature"
-        /.created_by = "clio-agent-test"
-        /.version = "1.0"
-
-    Returns:
-        str: Path to the temporary HDF5 file
-    """
-    import h5py
-    import numpy as np
-
-    filepath = tmp_path / "test_data.h5"
-    rng = np.random.default_rng(42)  # Deterministic for reproducibility
-
-    with h5py.File(filepath, "w") as f:
-        # Group: /simulation
-        sim = f.create_group("simulation")
-
-        # Dataset: temperature (100x100 float64, gzip compressed)
-        temp = sim.create_dataset(
-            "temperature",
-            data=rng.standard_normal((100, 100)),
-            compression="gzip",
-            compression_opts=6,
-            chunks=(10, 10),
-        )
-        temp.attrs["units"] = "Kelvin"
-        temp.attrs["description"] = "Surface temperature"
-
-        # Dataset: pressure (100x100 float64, no compression, chunked)
-        sim.create_dataset(
-            "pressure",
-            data=rng.standard_normal((100, 100)),
-            chunks=(25, 25),
-        )
-
-        # Dataset: timestamps (1000 int64, contiguous)
-        f.create_dataset("timestamps", data=np.arange(1000))
-
-        # Root attributes
-        f.attrs["created_by"] = "clio-agent-test"
-        f.attrs["version"] = "1.0"
-
-    return str(filepath)
-
-
-@pytest.fixture
-def sample_parquet(tmp_path):
-    """Create a synthetic Parquet file for testing.
-
-    Structure:
-        id          - int64, sequential 0-99
-        temperature - float64, random 15.0-35.0
-        city        - string, random from ["NYC", "LA", "Chicago", "Houston", "Phoenix"]
-
-    100 rows total.
-
-    Returns:
-        str: Path to the temporary Parquet file
-    """
-    import numpy as np
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
-    rng = np.random.default_rng(42)  # Deterministic for reproducibility
-
-    cities = ["NYC", "LA", "Chicago", "Houston", "Phoenix"]
-    n_rows = 100
-
-    table = pa.table(
-        {
-            "id": pa.array(range(n_rows), type=pa.int64()),
-            "temperature": pa.array(rng.uniform(15.0, 35.0, size=n_rows), type=pa.float64()),
-            "city": pa.array(
-                [cities[i % len(cities)] for i in rng.integers(0, len(cities), size=n_rows)],
-                type=pa.string(),
-            ),
-        }
-    )
-
-    filepath = tmp_path / "test_data.parquet"
-    pq.write_table(table, filepath)
-
-    return str(filepath)

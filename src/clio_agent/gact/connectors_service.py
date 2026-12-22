@@ -40,8 +40,15 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from clio_agent.connectors import (
+    desktop_availability,
+    listing,
+    materialize,
+    outside_sandbox,
+    secrets,
+    state,
+)
 from clio_agent.connectors import entries as entries_mod
-from clio_agent.connectors import listing, materialize, outside_sandbox, secrets, state
 from clio_agent.connectors import refresh as saved_copy
 from clio_agent.connectors.entries import Entry, Need
 from clio_agent.connectors.overlay import value_problem
@@ -69,7 +76,7 @@ def entry(connector_id: str) -> Entry:
 
 
 def _sign_in_storage(found: Entry, values: Mapping[str, str]) -> Any:
-    from clio_agent.tools.mcp_oauth_storage import DurableFileTokenStorage  # noqa: PLC0415
+    from clio_agent.tools.mcp_durable_oauth import DurableFileTokenStorage  # noqa: PLC0415
 
     url = materialize.resolved(found, values).get("url") or ""
     return DurableFileTokenStorage(str(url), connection_id=found.id)
@@ -204,6 +211,65 @@ def unreachable_reason(found: Entry, declared: Mapping[str, Any], detail: str) -
     return f"{found.name} could not be started or reached: {detail}"
 
 
+def unreachable_error(
+    found: Entry,
+    declared: Mapping[str, Any],
+    detail: str,
+    structured: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Structured ``{message, code, detail, exit_code?, stderr?}`` for an unreachable connector."""
+
+    where = str(declared.get("url") or declared.get("command") or found.name)
+    if declared.get("url"):
+        parts = urlsplit(where)
+        where = f"{parts.scheme}://{parts.netloc}{parts.path}"
+    code = str((structured or {}).get("code") or "")
+    raw_detail = str((structured or {}).get("detail") or detail)
+    extras: dict[str, Any] = {}
+    if structured:
+        if isinstance(structured.get("exit_code"), int):
+            extras["exit_code"] = structured["exit_code"]
+        stderr_text = str(structured.get("stderr") or "").strip()
+        if stderr_text:
+            extras["stderr"] = stderr_text
+    if _REFUSED.search(detail):
+        return {
+            "message": f"Nothing answered at {where}: the connection was refused.",
+            "code": code or "connection_refused",
+            "detail": raw_detail,
+            **extras,
+        }
+    if "name or service not known" in detail.lower() or "nodename" in detail.lower():
+        return {
+            "message": f"The address {where} could not be found.",
+            "code": code or "dns_not_found",
+            "detail": raw_detail,
+            **extras,
+        }
+    if structured and str(structured.get("message") or "").strip():
+        message = str(structured["message"]).strip()
+        from clio_agent.tools import start_failure  # noqa: PLC0415
+
+        if (
+            code == start_failure.LAUNCHER_MISSING_CODE
+            and found.requires
+            and start_failure.names_a_path(raw_detail)
+        ):  # DC5: a path that names no file is followed by the entry's own words
+            message = f"{message} {found.requires}"
+        return {
+            "message": message,
+            "code": code,
+            "detail": raw_detail,
+            **extras,
+        }
+    return {
+        "message": unreachable_reason(found, declared, detail),
+        "code": code,
+        "detail": raw_detail,
+        **extras,
+    }
+
+
 def _fleet_tools(owners: list[tuple[Any, Any]], namespace: str) -> list[Any] | None:
     """``namespace``'s tools read over a fleet's own connection to the server it runs
     now (``None`` when no fleet runs one). A server without tasks has no kept-alive task
@@ -233,11 +299,12 @@ async def _live_tools(
     of its own: joining a start in flight waits on that start, whose connect reports
     stalls."""
 
+    from clio_agent.gact import tool_host  # noqa: PLC0415
     from clio_agent.gact.connector_rebind import live_owners  # noqa: PLC0415
 
     app_state = getattr(app, "state", None)
     external = getattr(app_state, "external_tasks", None)
-    agent = getattr(app_state, "agent", None)
+    agent = tool_host.fleet_host(app)
     if external is None or agent is None:
         return None
     # Off the loop: it takes the workspace-fleet lock, which a fleet being built
@@ -353,7 +420,7 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
     from mcp.shared.exceptions import MCPError  # noqa: PLC0415
 
     from clio_agent.gact.routes.mcp_configuration import (  # noqa: PLC0415
-        _probe_user_mcp_server,
+        _probe_user_mcp_server_result,
     )
     from clio_agent.tools.mcp_server_progress import (  # noqa: PLC0415
         NoProgressTimeout,
@@ -361,7 +428,7 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
     )
 
     declared = materialize.resolved(found, choice.values)
-    live, error = None, None
+    live, error, structured_error = None, None, None
     for attempt in range(2):
         try:
             live = await _live_tools(app, found, declared)
@@ -371,11 +438,31 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
             # proxy route) is no answer at all: it reads once more, over the fleet's
             # route to that server (``_fleet_tools``), or starts one when none runs.
             live, error = None, f"{type(exc).__name__}: {exc}"
-            if attempt == 0:
+            structured_error = {
+                "message": str(exc) or error,
+                "code": type(exc).__name__,
+                "detail": error,
+            }
+            lower_exc = str(exc).lower()
+            process_exited = isinstance(exc, FileNotFoundError) or any(
+                token in lower_exc
+                for token in (
+                    "connection closed",
+                    "exited",
+                    "broken pipe",
+                    "eof",
+                    "not on path",
+                    "no such file",
+                    "cannot find the file",
+                    "file not found",
+                )
+            )
+            if attempt == 0 and not process_exited:
                 trace.event("TOOLS", "connector_probe_live_retry connector=%s", found.id)
                 continue
         else:
             error = None
+            structured_error = None
         break
     if live is not None:
         tools: list[Any] = live
@@ -396,15 +483,26 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
                 publish_changed(app, found.id, [])
 
         try:
-            tools, error = await wait_while_server_works(
-                _probe_user_mcp_server(declared, details=True),
+            tools, error, structured_error = await wait_while_server_works(
+                _probe_user_mcp_server_result(declared, details=True),
                 op_name="connector check",
                 on_stall=stalled,
                 on_work=working,
             )
         except NoProgressTimeout as exc:  # no process of it is alive: it never started
             tools, error = [], str(exc)
-    result: dict[str, Any] = {"key": key, "tool_count": None, "status": "ready", "reason": None}
+            structured_error = {
+                "message": str(exc),
+                "code": "mcp_no_progress_timeout",
+                "detail": str(exc),
+            }
+    result: dict[str, Any] = {
+        "key": key,
+        "tool_count": None,
+        "status": "ready",
+        "reason": None,
+        "error": None,
+    }
     if error is None:
         result["tool_count"] = len(listing.offered(found.id, list(tools)))
         listing.remember(found.id, [tool for tool in tools if isinstance(tool, dict)])
@@ -413,6 +511,7 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
     else:
         result["status"] = "unreachable"
         result["reason"] = unreachable_reason(found, declared, error)
+        result["error"] = unreachable_error(found, declared, error, structured_error)
         trace.event("TOOLS", "connector_unreachable connector=%s", found.id)
     _probes(app)[found.id] = result
     publish_changed(app, found.id, [])  # a list read while it ran showed ``starting``
@@ -450,7 +549,7 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
     if cached and cached["key"] != key:
         cached = None  # checked under another configuration (a sign-in since, a new value)
     pending = _pending(app, found, key) if choice.enabled else None
-    status, needs, reason = "ready", [need.key for need in absent], None
+    status, needs, reason, error_info = "ready", [need.key for need in absent], None, None
     extra: dict[str, Any] = {}
     if absent and not any(need.kind == "sign-in" for need in absent):
         status = "needs"
@@ -458,7 +557,7 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
         status, reason = pending.pop("status"), pending.pop("reason")
         extra, cached = pending, None
     elif cached and cached["status"] == "unreachable":
-        status, reason = "unreachable", cached["reason"]
+        status, reason, error_info = "unreachable", cached["reason"], cached.get("error")
     elif absent:
         status = "needs"
     elif cached and cached["status"] == "needs_sign_in":
@@ -467,9 +566,15 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
             status, needs = "needs", sign_in
         else:
             status, reason = "unreachable", "The server asks for a sign-in."
+            error_info = {
+                "message": reason,
+                "code": "mcp_auth_required",
+                "detail": reason,
+            }
     from clio_agent.connectors.follow import plugin_refs  # noqa: PLC0415
 
     records = _records(app)
+    why = desktop_availability.unavailable(found)
     return {
         "id": found.id,
         "name": found.name,
@@ -484,6 +589,9 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
         "requires": found.requires or None,
         # What its server starts outside the sandbox, and the person's decision on it.
         "outside_sandbox": outside_sandbox.wire(found.id),
+        # The desktop sessions it works on, and why it cannot be used on this computer (HS2).
+        "desktop": list(found.desktop) or None,
+        "unavailable": why.to_dict() if why else None,
         "enabled": choice.enabled,
         "plugin": _plugin(records, found),
         # What a conversation's plugin picker adds for this connector (CN9 *Amended*).
@@ -493,6 +601,7 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
             "status": status,
             "needs": needs if status == "needs" else [],
             "reason": reason,
+            "error": error_info,
             **extra,
         },
         "needs": [need_row(found, choice, need) for need in found.needs],
@@ -506,6 +615,8 @@ def check_soon(app: Any, found: Entry, choice: state.Choice, *, force: bool = Fa
     """
 
     if not choice.enabled or any(n.kind != "sign-in" for n in missing(found, choice)):
+        return
+    if desktop_availability.unavailable(found):  # its row says why; no server is started
         return
     key = _probe_key(found, choice)
     cached = _probes(app).get(found.id)
@@ -540,15 +651,27 @@ def publish_changed(app: Any, connector_id: str, sessions: list[str]) -> None:
         )
 
 
-async def apply(app: Any, found: Entry, *, keep_if_unchanged: bool = False) -> dict[str, Any]:
+async def apply(
+    app: Any,
+    found: Entry,
+    *,
+    keep_if_unchanged: bool = False,
+    wait_for_probe: bool = True,
+) -> dict[str, Any]:
     """Apply the connector's current choices everywhere (CN7) and return its row.
 
     ``keep_if_unchanged``: the connector was on already, so when its saved connection is
     unchanged the running servers keep running (see below).
+    ``wait_for_probe``: when ``False`` (used by ``create_custom``), start the background
+    probe without blocking the HTTP response so the row returns immediately as ``starting``
+    and delivers the verdict via ``connector.changed``.
     """
 
     from clio_agent.gact.connector_follow import follow_in_open_sessions  # noqa: PLC0415
-    from clio_agent.gact.connector_rebind import rebind_namespace  # noqa: PLC0415
+    from clio_agent.gact.connector_rebind import (  # noqa: PLC0415
+        install_rebound_namespace,
+        relist_rebound_namespace,
+    )
     from clio_agent.gact.routes.mcp_configuration import (  # noqa: PLC0415
         _refresh_agent_tool_gateway,
     )
@@ -578,17 +701,38 @@ async def apply(app: Any, found: Entry, *, keep_if_unchanged: bool = False) -> d
             and cached.get("status") == "ready"
             and cached.get("key") == _probe_key(found, choice)
         )
-        agent = getattr(app.state, "agent", None)
+        from clio_agent.gact import tool_host  # noqa: PLC0415
+
+        agent = tool_host.fleet_host(app)
         steps: list[Coroutine[Any, Any, Any]] = []
         relist_failed: dict[str, str] = {}
         if agent is not None:
-            steps.append(asyncio.to_thread(rebind_namespace, agent, found.id, saved, relist_failed))
+            rebound = await asyncio.to_thread(install_rebound_namespace, agent, found.id, saved)
+            if rebound:
+                steps.append(
+                    asyncio.to_thread(relist_rebound_namespace, found.id, rebound, relist_failed)
+                )
         # A server already checked under these exact choices is not started again to check it.
-        if not checked and not any(need.kind != "sign-in" for need in missing(found, choice)):
-            steps.append(probe(app, found, choice, force=True))
+        needs_probe = not checked and not any(
+            need.kind != "sign-in" for need in missing(found, choice)
+        )
+        if needs_probe:
+            if wait_for_probe:
+                steps.append(probe(app, found, choice, force=True))
+            else:
+                task = start_check(app, found, choice, _probe_key(found, choice)).task
+
+                async def _probe_briefly(
+                    t: asyncio.Future[dict[str, Any]] = task,
+                ) -> None:
+                    if not t.done():
+                        await asyncio.wait({t}, timeout=0.4)
+
+                steps.append(_probe_briefly())
         # The running servers' rebind and the probe are separate processes: run them
         # together, so a value change costs one server start, not two in a row.
-        await asyncio.gather(*steps)
+        if steps:
+            await asyncio.gather(*steps)
         if relist_failed:
             _relist_failed(app, found, choice, saved, relist_failed)
     sessions = await asyncio.to_thread(follow_in_open_sessions, app)
@@ -680,13 +824,19 @@ async def set_values(
         await asyncio.to_thread(secrets.save, found.id, secret)
     if plain:
         await asyncio.to_thread(state.update, found.id, values=plain)
-    return await apply(app, found)
+    return await apply(app, found, keep_if_unchanged=True)
 
 
-async def enable(app: Any, connector_id: str) -> dict[str, Any]:
+async def enable(app: Any, connector_id: str, *, wait_for_probe: bool = True) -> dict[str, Any]:
     """Install and ready the connector; it joins no conversation by itself (CN10)."""
 
     found = entry(connector_id)
+    why = await asyncio.to_thread(desktop_availability.unavailable, found)
+    if why is not None:
+        trace.event(
+            "TOOLS", "connector_enable_refused connector=%s reason=%s", found.id, why.reason
+        )
+        raise ConnectorError(why.reason, why.message, 409)
     if saved_connection(found.id) is None:
         from clio_agent.gact.mcp_user_configuration import get_user_mcp_server  # noqa: PLC0415
 
@@ -698,7 +848,7 @@ async def enable(app: Any, connector_id: str) -> dict[str, Any]:
             )
     was_enabled = state.choice(found.id).enabled
     await asyncio.to_thread(state.update, found.id, enabled=True)
-    return await apply(app, found, keep_if_unchanged=was_enabled)
+    return await apply(app, found, keep_if_unchanged=was_enabled, wait_for_probe=wait_for_probe)
 
 
 async def disable(app: Any, connector_id: str) -> dict[str, Any]:
@@ -708,10 +858,29 @@ async def disable(app: Any, connector_id: str) -> dict[str, Any]:
     found = entry(connector_id)
     await asyncio.to_thread(state.update, found.id, enabled=False)
     _probes(app).pop(found.id, None)
-    for (connector_id, _key), check in list(_flights(app).items()):
-        if connector_id == found.id:
+    for (cid, _key), check in list(_flights(app).items()):
+        if cid == found.id:
             check.task.cancel()
     return await apply(app, found)
+
+
+async def remove_custom(app: Any, connector_id: str, *, remove_saved: bool = True) -> None:
+    """Remove a custom connector and its saved MCP server together (S3)."""
+
+    from clio_agent.gact.mcp_user_configuration import remove_user_mcp_server  # noqa: PLC0415
+    from clio_agent.gact.routes.mcp_configuration import (  # noqa: PLC0415
+        _forget_ephemeral_duplicates,
+        _refresh_agent_tool_gateway,
+    )
+
+    await disable(app, connector_id)
+    await asyncio.to_thread(state.forget, connector_id)
+    await asyncio.to_thread(secrets.forget, connector_id)
+    if remove_saved:
+        await asyncio.to_thread(remove_user_mcp_server, connector_id)
+        _forget_ephemeral_duplicates(app, connector_id)
+        await _refresh_agent_tool_gateway(app)
+    publish_changed(app, connector_id, [])
 
 
 # ------------------------------------------------------------------- custom
@@ -800,4 +969,4 @@ async def create_custom(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
     await asyncio.to_thread(state.save_custom, raw)
     if values:
         await asyncio.to_thread(state.update, connector_id, values=values)
-    return await enable(app, connector_id)
+    return await enable(app, connector_id, wait_for_probe=False)

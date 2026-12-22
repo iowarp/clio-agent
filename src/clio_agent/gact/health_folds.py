@@ -52,26 +52,42 @@ def agent_rows(app: Any) -> list[IntegrationStatus]:
 
 
 def default_marketplace_rows(app: Any) -> list[IntegrationStatus]:
-    """Whether the shipped default agents are installed (none before boot installed them).
+    """Status of the shipped default marketplace (syncs in the background).
 
-    Without the default marketplace no conversation can start with the default agent
-    (``agent 'clio/standard' is not installed``), so a failed install is a degraded,
-    required row carrying its typed reason, never a server that reports itself ready.
+    A new conversation's first message waits (bounded) for this sync, which upgrades it
+    from the built-in bootstrap agent. While syncing, this row exposes live progress; on
+    failure, it reports ``degraded`` with the retry endpoint.
     """
     service = getattr(app.state, "plugin_service", None)
     task = getattr(app.state, "plugin_sync_task", None)
-    if service is None or task is None or not task.done():
+    if service is None or task is None:
         return []
+    if not task.done():
+        return [
+            IntegrationStatus(
+                name="default_marketplace",
+                state=IntegrationState.DEGRADED,
+                summary="Setting up additional skills and tools in the background; "
+                "a new conversation's first message waits for it.",
+                config_source="plugin store (default marketplace)",
+                next_action="",
+                details={
+                    "reason": "default_marketplace_syncing",
+                    "status": "syncing",
+                    "background": True,
+                },
+            )
+        ]
     error = getattr(service, "ready_error", None)
     if error:
         return [
             IntegrationStatus(
                 name="default_marketplace",
                 state=IntegrationState.DEGRADED,
-                summary="CLIO's default agents are not installed, so conversations cannot "
-                f"start with them: {error.get('message', '')}",
+                summary="Additional skills and tools could not be set up yet; "
+                f"you can keep chatting: {error.get('message', '')}",
                 config_source=str(error.get("source", "")),
-                next_action="Fix the cause above, then retry the install (POST "
+                next_action="Fix the cause above, then retry the setup (POST "
                 f"{DEFAULT_MARKETPLACE_RETRY_PATH}); restarting CLIO retries it too.",
                 details=dict(error),
             )
@@ -80,7 +96,7 @@ def default_marketplace_rows(app: Any) -> list[IntegrationStatus]:
         IntegrationStatus(
             name="default_marketplace",
             state=IntegrationState.READY,
-            summary="CLIO's default agents are installed.",
+            summary="Skills and tools are ready.",
             config_source="plugin store (default marketplace)",
             next_action="",
         )

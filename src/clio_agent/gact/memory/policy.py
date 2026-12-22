@@ -106,6 +106,27 @@ class MemoryPolicy:
         return ""
 
 
+def _session_or_ancestor_memory_off(app: Any, session: Any) -> bool:
+    """Whether ``session`` or an ancestor session was started with **Memory off**."""
+    seen: set[str] = set()
+    current = session
+    sessions = getattr(getattr(app, "state", None), "sessions", None)
+    while current is not None:
+        sid = str(getattr(current, "id", "") or "")
+        if sid:
+            if sid in seen:
+                break
+            seen.add(sid)
+        metadata = getattr(current, "metadata", {}) or {}
+        if metadata.get(SESSION_MEMORY_OFF):
+            return True
+        parent_id = str(getattr(current, "parent_session_id", "") or "")
+        if not parent_id or sessions is None:
+            break
+        current = sessions.get(parent_id)
+    return False
+
+
 def session_policy(app: Any, session: Any) -> MemoryPolicy:
     """The memory rights of ``session``."""
     metadata = getattr(session, "metadata", {}) or {}
@@ -114,7 +135,7 @@ def session_policy(app: Any, session: Any) -> MemoryPolicy:
     reason = ""
     if not memory_enabled():
         reason = "memory_disabled"
-    elif metadata.get(SESSION_MEMORY_OFF):
+    elif _session_or_ancestor_memory_off(app, session):
         reason = "session_memory_off"
     return MemoryPolicy(
         enabled=not reason,

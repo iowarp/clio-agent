@@ -419,13 +419,15 @@ jobs:
           # The desktop bundle must compile the CLIO brand, not the neutral
           # connect-mode default that shipped before #841. Two independent
           # signals: the generated backend descriptor is managed-mode, and the
-          # web dist carries a CLIO-distinctive marker string.
+          # web dist carries a CLIO-distinctive marker string, read from the
+          # CLIO brand itself so copy edits cannot drift from this check.
           gen="external/gact-tui/desktop/src-tauri/gen/brand-backend.json"
           jq -e '.mode == "managed" and .sidecarName == "clio-agent"' "$gen" >/dev/null \
             || { echo "::error::brand assert: $gen is not managed/clio-agent (neutral connect-mode build)"; exit 1; }
           dist="external/gact-tui/web/dist"
-          if ! grep -rqI 'Gnosis Research Center' "$dist"; then
-            echo "::error::brand assert: CLIO marker absent from $dist (neutral web build)"
+          marker="$(jq -er '.landing.headline' branding/clio/brand.json)"
+          if ! grep -rqIF -- "$marker" "$dist"; then
+            echo "::error::brand assert: CLIO marker '$marker' absent from $dist (neutral web build)"
             exit 1
           fi
       - name: Check CLIO icon set completeness
@@ -606,12 +608,13 @@ jobs:
           // Signed auto-update (v0.9.4.1): the CLIO brand overlay already
           // sets bundle.createUpdaterArtifacts + plugins.updater.pubkey (the
           // CLIO minisign key) -- leave both exactly as the brand declared
-          // them. Every installed desktop consumes the lightweight updater:
-          // the initial bundled installer owns first-run provisioning, while
-          // later desktop and agent updates remain independently selectable.
+          // them. CLIO publishes only the bundled desktop, so the feed serves
+          // the bundled installer: an update replaces the app and its runtime
+          // pack together. latest-lite.json stays a copy of the same manifest
+          // for installations up to 0.9.7.3, which request that name.
           if (config.plugins?.updater) {
             config.plugins.updater.endpoints = [
-              "https://github.com/iowarp/clio-agent/releases/latest/download/latest-lite.json",
+              "https://github.com/iowarp/clio-agent/releases/latest/download/latest.json",
             ];
           }
           // The brand keeps ad hoc "-" for local builds; a macOS release is
@@ -805,7 +808,7 @@ jobs:
               done
           fi
           # Payload floor: a bundled installer embeds the clio-agent Python
-          # runtime, so it is much larger than the ~10-20 MB lite Tauri bundle.
+          # runtime, so it is much larger than the ~10-20 MB bare Tauri bundle.
           # A bundled artifact under the floor means the runtime never got
           # embedded (the connect-mode regression behind #841) -- fail loudly.
           # `.sig` files are excluded: a detached signature is a few hundred
@@ -871,9 +874,11 @@ jobs:
             pack_args=()
             if [ "${{ runner.os }}" = "Windows" ]; then
               pack_args=(--runtime-pack external/gact-tui/desktop/src-tauri/gact-runtime.pack.json)
-              # The source install's Office tree, in a plan of its own: the desktop and
-              # runtime installs fetch every bundled-plan line, and their archive has Office.
+              # The prepared Office tree (139 MB pre-pruned, pre-seeded): fetched in parallel
+              # with the runtime archive during bundled installs, and also published as
+              # office-plan.<triple>.txt for source installs.
               office_pack="$RUNNER_TEMP/office-tree/office-tree.pack.json"
+              [ ! -f "$office_pack" ] || pack_args+=(--office-pack "$office_pack")
               [ ! -f "$office_pack" ] || "$py" scripts/release_install_plan.py --target "${{ matrix.target }}" \
                 --office-pack "$office_pack" --only office --output "$stage/office-plan.${{ matrix.target }}.txt"
               # The source install's prebuilt dependencies, likewise in a plan of their own.
@@ -949,7 +954,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          # A frozen-tag verify_macos dispatch must validate the published DMG
+          # with the current smoke tooling from the dispatch ref.
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || env.RELEASE_TAG }}
       - uses: astral-sh/setup-uv@v5
       - name: Verify and boot the release DMG
         env:
@@ -1018,11 +1025,13 @@ jobs:
             python3 -c 'import os; from scripts.check_release_completeness import expected_assets; expected_assets(os.environ["TAG"], True)'
             manifest_args=(--allow-missing darwin-aarch64,darwin-x86_64)
           fi
-          # Existing bundled clients still request latest.json. Point that
-          # compatibility name at the lite installer so their first update
-          # also transitions to independent Desktop/CLIO lifecycle control.
-          python3 scripts/gen_tauri_update_manifest.py --tag "$TAG" --variant lite --out latest.json "${manifest_args[@]}"
-          python3 scripts/gen_tauri_update_manifest.py --tag "$TAG" --variant lite --out latest-lite.json "${manifest_args[@]}"
+          # CLIO publishes only the bundled desktop. Both feed names serve the
+          # bundled installer: latest.json (new installations) and
+          # latest-lite.json (installations up to 0.9.7.3). A lite manifest
+          # here once moved bundled installations onto the lite installer,
+          # which left the old runtime pack in place ("Update did not finish").
+          python3 scripts/gen_tauri_update_manifest.py --tag "$TAG" --variant bundled --out latest.json "${manifest_args[@]}"
+          python3 scripts/gen_tauri_update_manifest.py --tag "$TAG" --variant bundled --out latest-lite.json "${manifest_args[@]}"
           gh release upload "$TAG" latest.json latest-lite.json --clobber
       - name: Assert release asset completeness
         env:
@@ -1085,20 +1094,27 @@ jobs:
         run: python3 scripts/github_release.py publish --tag "$TAG"
       - name: Verify the public updater feed resolves to this release
         # The whole point of draft-first: the moment this release is latest,
-        # releases/latest/download/latest-lite.json must serve ITS manifest.
+        # releases/latest/download/latest.json and latest-lite.json must
+        # serve ITS manifest.
         if: steps.publish.outputs.made_latest == 'true'
         run: |
           set -euo pipefail
-          url="https://github.com/${{ github.repository }}/releases/latest/download/latest-lite.json"
           want="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from gen_tauri_update_manifest import encode_version; print(encode_version(sys.argv[1]))' "$TAG")"
-          for attempt in 1 2 3 4 5 6; do
-            got="$(curl -fsSL "$url" | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])' || true)"
-            if [ "$got" = "$want" ]; then
-              echo "OK: $url serves version $got"
-              exit 0
+          for feed in latest.json latest-lite.json; do
+            url="https://github.com/${{ github.repository }}/releases/latest/download/$feed"
+            ok=false
+            for attempt in 1 2 3 4 5 6; do
+              got="$(curl -fsSL "$url" | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])' || true)"
+              if [ "$got" = "$want" ]; then
+                echo "OK: $url serves version $got"
+                ok=true
+                break
+              fi
+              echo "::warning::$url served version '${got}' (want $want), attempt $attempt/6"
+              sleep 10
+            done
+            if [ "$ok" != true ]; then
+              echo "::error::$url does not serve $TAG's manifest after publish"
+              exit 1
             fi
-            echo "::warning::$url served version '${got}' (want $want), attempt $attempt/6"
-            sleep 10
           done
-          echo "::error::$url does not serve $TAG's manifest after publish"
-          exit 1

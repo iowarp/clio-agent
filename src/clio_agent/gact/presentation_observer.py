@@ -16,6 +16,18 @@ from clio_agent.tools.tool_observation import REFUSED_BY
 logger = logging.getLogger(__name__)
 
 
+def _combine_message_detail(mapping: Mapping[str, Any]) -> str:
+    """Keep ``detail`` alongside a generic ``message`` without duplicating it."""
+
+    raw_message = mapping.get("message")
+    raw_detail = mapping.get("detail")
+    message = raw_message.strip() if isinstance(raw_message, str) else ""
+    detail = raw_detail.strip() if isinstance(raw_detail, str) else ""
+    if message and detail and detail not in message:
+        return f"{message} ({detail})"
+    return message or detail
+
+
 def _human_execution_error(error: str) -> str:
     """Project a structured execution failure to a useful primary message.
 
@@ -45,7 +57,7 @@ def _human_execution_error(error: str) -> str:
                 "from the current workspace."
             )
         return "This memory request is outside the permitted session and workspace scope."
-    message = str(envelope.get("message") or "").strip()
+    message = _combine_message_detail(envelope)
     return message or error.strip()
 
 
@@ -54,14 +66,14 @@ def _result_error_message(result: Any) -> str:
 
     if not isinstance(result, Mapping):
         return ""
-    message = result.get("message") or result.get("detail")
-    if isinstance(message, str) and message.strip():
-        return message.strip()
+    message = _combine_message_detail(result)
+    if message:
+        return message
     envelope = result.get("error")
     if isinstance(envelope, Mapping):
-        nested = envelope.get("message") or envelope.get("detail")
-        if isinstance(nested, str) and nested.strip():
-            return nested.strip()
+        nested = _combine_message_detail(envelope)
+        if nested:
+            return nested
     return ""
 
 
@@ -174,14 +186,39 @@ def completed_presentation(
                         "type": "text",
                         "label": "Request failed",
                         "severity": "error",
-                        "text": _result_error_message(result) or _human_execution_error(error),
+                        "text": _result_error_message(result)
+                        # A failed MCP result's text twin is dropped; its structured value
+                        # carries the tool's own reason.
+                        or _result_error_message(structured)
+                        or _human_execution_error(error),
                     }
                 )
         if terminal_output:
             for block in presentation["blocks"]:
                 if block["type"] == "terminal":
                     block["text"] = terminal_output
+        _bound_presentation_blocks(presentation)
     except Exception:
         logger.exception("Tool presentation failed: %s", name)
         presentation = {"summary": "", "blocks": [], "diagnostic": "presentation_failed"}
     return result, presentation
+
+
+def _bound_presentation_blocks(presentation: dict[str, Any]) -> None:
+    """Bound oversized text/detail fields on presentation blocks (head+tail, schema-safe)."""
+    from clio_agent.tools.mcp_result_projection import (  # noqa: PLC0415
+        head_tail_preview,
+        transcript_tool_result_chars,
+    )
+
+    blocks = presentation.get("blocks")
+    if not isinstance(blocks, list) or not blocks:
+        return
+    limit = transcript_tool_result_chars()
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        for field in ("text", "detail"):
+            value = block.get(field)
+            if isinstance(value, str) and len(value) > limit:
+                block[field] = head_tail_preview(value, limit)

@@ -5,9 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.gact.artifacts.cas import CASStore, ingest_identity
-from clio_agent.gact.artifacts.lineage import build_lineage
-from clio_agent.gact.artifacts.records import Custody
 from clio_agent.gact.provenance.protocol import ProviderReceipt
 from clio_agent.platform_paths import win_extended_path
 
@@ -27,6 +24,8 @@ class NativeArtifactStore:
 
     def ingest(self, path: Path, *, workspace_root: Path | None) -> "IngestedIdentity":
         """Use the existing single-pass CLIO identity/CAS ingestion path."""
+        from clio_agent.gact.artifacts.cas import ingest_identity
+
         return ingest_identity(path, workspace_root=workspace_root)
 
     def resolve_owned_path(
@@ -36,6 +35,9 @@ class NativeArtifactStore:
         workspace_root: Path | None,
     ) -> Path | None:
         """Resolve a present CAS blob; referenced workspace bytes are not owned."""
+        from clio_agent.gact.artifacts.cas import CASStore
+        from clio_agent.gact.artifacts.records import Custody
+
         if workspace_root is None or version.custody is not Custody.CAS or not version.sha256:
             return None
         blob = CASStore(workspace_root).blob_path(version.sha256)
@@ -74,6 +76,7 @@ class NativeArtifactProvenanceProvider:
         complete: bool = False,
     ) -> dict[str, Any] | None:
         """Build the established normalized graph from the live registry."""
+        from clio_agent.gact.artifacts.lineage import build_lineage
         from clio_agent.gact.artifacts.registry import get_registry
 
         return build_lineage(

@@ -3,7 +3,6 @@ title: "Write a paper"
 description: Ask for a LaTeX paper, read its source beside the built PDF, comment on either and follow its versions.
 ---
 
-import PreviewGuide from '../../../components/docs/PreviewGuide.astro';
 import { Aside, Steps } from "@astrojs/starlight/components";
 import Capture from "../../../components/overview/Capture";
 import { captureImage } from "../../../lib/captures";
@@ -28,8 +27,6 @@ import wtfpComment from "../../../assets/captures/papers/wtfp-comment-applied.pn
 CLIO writes LaTeX papers as projects: a `main.tex` that brings in one file per section,
 a bibliography and figures. It builds the project to PDF and gives you the result as one
 **paper**, shown by its title, that opens with its source and its PDF side by side.
-
-<PreviewGuide features="Papers, the LaTeX workspace and paper templates" since="v0.9.6.1" />
 
 ## Ask for a paper
 

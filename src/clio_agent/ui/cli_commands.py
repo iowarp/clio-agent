@@ -24,6 +24,10 @@ def handle_local_command(arguments: Sequence[str]) -> bool:
         from clio_agent.gact.store_reset_command import main as store_reset_main
 
         exit_released(store_reset_main(arguments[0], arguments[1:]))
+    if arguments[0] == "auth":
+        from clio_agent.ui.auth_cli import run_auth_cli
+
+        raise SystemExit(run_auth_cli(arguments[1:]))
     if arguments[0] == "plugin":
         from clio_agent.plugins.cli import run_plugin_cli
 

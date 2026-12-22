@@ -19,6 +19,8 @@ copies of the "where is Clio installed" rules, and they have drifted. Several pa
   install can't be run again.
 - **Repair does nothing.** The desktop sets `CLIO_FORCE`, but no installer reads it.
 - **Bundled installs update to lite installers.** Both update feeds come from the lite build.
+  (Fixed for 0.9.7.4: both feeds serve the bundled installer, and the release builds no lite
+  desktop.)
 - **Upgrades and retries aren't safe.** Release mode deletes the venv before reinstalling, and downloads
   aren't checksum-verified.
 - **No CI job runs the script, the launcher, uninstall, upgrade, repair or SSH deployment.**
@@ -336,7 +338,9 @@ The same model is in the design document; it is repeated here so this plan reads
   Mac and Windows ARM. The desktop job consumes that artifact.
   `check_release_completeness.py` is updated to match.
 - **The lite desktop variant is deleted**, since every installer carries the runtime. That leaves one
-  update feed per platform, pointing at the bundled installer.
+  update feed per platform, pointing at the bundled installer. (Done for 0.9.7.4 in the release
+  matrix and manifests; `latest-lite.json` stays as a copy of `latest.json` for installations up to
+  0.9.7.3.)
 - **Deleted:**
   - `build-gact-runtime.sh` and `.ps1`, `pack-gact-runtime.ps1`;
   - the lite matrix;

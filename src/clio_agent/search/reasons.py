@@ -16,7 +16,6 @@ from clio_agent.runtime import trace
 SEARCH_REASONS: dict[str, str] = {
     "search_disabled": "Web search is turned off (search.enabled is false).",
     "search_no_source": "No web source is enabled; turn one on in Settings → Web search.",
-    "search_waiting_for_person": "A question about search is waiting for the person's answer.",
     "search_not_approved": "The person declined to send queries to this source.",
     "search_stopped_by_person": "The person chose to stop searching when an allowance ran out.",
     "search_source_rate_limited": "The source answered too-many-requests; it cools down.",
@@ -60,7 +59,10 @@ class SearchNote:
     def as_dict(self) -> dict[str, Any]:
         """The note as it appears in a tool result."""
 
-        row: dict[str, Any] = {"code": self.code, "message": SEARCH_REASONS[self.code]}
+        message = SEARCH_REASONS[self.code]
+        if self.code == "fetch_failed" and self.detail:
+            message = f"{message.rstrip('.')}: {self.detail}"
+        row: dict[str, Any] = {"code": self.code, "message": message}
         if self.source:
             row["source"] = self.source
         if self.detail:

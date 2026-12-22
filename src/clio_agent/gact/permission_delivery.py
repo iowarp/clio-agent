@@ -286,3 +286,45 @@ def record_resolved_permission(
             },
         )
     return pid
+
+
+def implicit_tool_allow(
+    app: "FastAPI", sid: str, name: str, args: Mapping[str, Any], subject: str
+) -> bool:
+    """Allow, on the record, calls already covered by a page click, view grant, or site grant."""
+
+    from clio_agent.gact import mcp_app_view_grants, surface_consent  # noqa: PLC0415
+    from clio_agent.gact.browser import host_gate as browser_host_gate  # noqa: PLC0415
+    from clio_agent.gact.mcp_app_calls import replaying  # noqa: PLC0415
+
+    consent = surface_consent.page_click(name)
+    if consent is not None:
+        record_resolved_permission(
+            app,
+            session_id=sid,
+            tool_name=name,
+            args=args,
+            status="auto_approved",
+            action="allow",
+            summary=f"{subject} {name!r} allowed by a click on {consent.server_title}'s page",
+            reason=surface_consent.REASON_PAGE_CLICK,
+        )
+        return True
+    if replaying():
+        reused = mcp_app_view_grants.reuse(app, sid, name, args)
+        if reused is not None:
+            moved = " on its service's new address" if reused["endpoint_changed"] else ""
+            record_resolved_permission(
+                app,
+                session_id=sid,
+                tool_name=name,
+                args=args,
+                status="auto_approved",
+                action="allow",
+                summary=f"{subject} {name!r} reopens a view the person allowed{moved}",
+                reason=mcp_app_view_grants.REASON,
+            )
+            return True
+    return browser_host_gate.allow_tool_if_covered(
+        app, sid, name, args, record_resolved=record_resolved_permission
+    )

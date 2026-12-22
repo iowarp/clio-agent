@@ -19,11 +19,6 @@ import marketplaces from '../../../assets/captures/connectors/marketplaces.png';
 import earthdata from '../../../assets/captures/connectors/earthdata-results.png';
 import agentLoad from '../../../assets/captures/connectors/agent-load-card.png';
 
-<Aside type="note" title="Development build">
-Connectors are in the development build. v0.9.6.6 does not have them. See
-[Features and versions](/docs/versions/).
-</Aside>
-
 CLIO gives the agent new abilities in two forms:
 
 - A **connector** is an MCP server packaged for CLIO: a molecule viewer, a PDF viewer,
@@ -381,6 +376,13 @@ nothing in a frame 600 pixels wide or narrower; open it in a tab and widen the p
 Runs [ltspice-mcp](https://github.com/cognitohazard/ltspice-mcp) 0.8.0 through `uvx`,
 and plots waveforms in the conversation. Install ngspice, or LTspice on Windows, first.
 It does not support macOS.
+
+### Cua Driver
+
+Operates desktop applications on this computer in the background, so you can keep using
+it, on X11, Wayland, Windows and macOS. It needs its driver program, which CLIO's agent can
+install with your approval, and it asks once whether its server may run outside the
+sandbox. See [Let CLIO operate desktop applications](/docs/desktop-control/).
 
 ## Plugins CLIO includes
 

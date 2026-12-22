@@ -6,6 +6,144 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+## [0.9.7.8] - 2026-12-14
+
+### Fixed
+
+- The first message of a new conversation no longer comes back as
+  `503 agent_bootstrap_syncing` while the default marketplace syncs, and no
+  longer delays that sync by up to 90 s. `POST /v1/sessions/{id}/messages`
+  starts the sync at once and holds the message (up to 20 s) until the
+  conversation is upgraded; only a longer sync returns the typed, recoverable
+  503.
+- After an in-app update, a provider whose support packages are being restored
+  no longer reads as signed out or replaces the person's chosen default model.
+
+## [0.9.7.7] - 2026-12-14
+
+### Fixed
+
+- On packaged macOS startup, the first chat now waits until bootstrap-standard
+  upgrades to the default marketplace agent surface before accepting the turn.
+  This prevents first-turn tool drift where `read_file` could be absent during
+  background marketplace sync after Gatekeeper quarantine relaunch.
+- `scripts/smoke_first_chat.py` again enforces the real packaged behavior by
+  requiring `read_file` in first-chat tool offers (no `run_python` fallback).
+
+## [0.9.7.6] - 2026-12-14
+
+### Changed
+
+- Pin clio-schemas 0.9.7 from PyPI, Desktop and Web from gact-tui v0.16.1, and
+  CLIO Marketplace v0.11.1 (clio-relay 2.0.8).
+- The Compute page and other plugin pages open before a model is chosen. Plugin
+  actions that really need a model now return a plain-language "Choose a model
+  first" message instead of a runtime traceback.
+- Compute and task rows project relay jobs as per-job runs and carry relay
+  scheduler details (`scheduler` and `partitions`) at top level in the shared
+  site record path.
+
+### Fixed
+
+- The Windows installer unpacks the release runtime again when the console uses UTF-8 (chcp 65001 or Windows' "Use Unicode UTF-8" setting). It used to fall back to a slower PyPI install. A setup step that ended on its own no longer aborts the install, and running the installer again after an interrupted install now works.
+- Relay job-log reads now pass the relay `op` identifier through to files_read,
+  and UI MCP polling traffic no longer appears as misleading "Runs" rows.
+
+## [0.9.7.5] - 2026-12-10
+
+Version 0.9.7.4 was tagged but not released: only its ghcr.io container images were published, from the same source with outdated built-in guide pages. 0.9.7.5 ships the changes below with the guide pages re-exported.
+
+### Added
+
+- `GET /v1/schedules` lists every scheduled run, `GET /v1/schedules/{schedule_id}/runs`
+  returns its run history, and `POST /v1/schedules/{schedule_id}/run` runs it now.
+- Marketplace updates run in the background. A pinned marketplace commit is the
+  floor a marketplace can update from, a marketplace can follow a branch, and a
+  marketplace that declares `min_clio_version` above the running CLIO keeps its last
+  compatible revision. Marketplace rows carry `floor_commit`.
+- A plugin tool that needs a connection the person has not made returns a
+  `connection_required` error, and one whose connector is turned off returns
+  `connector_disabled`, each naming what to connect or turn on.
+
+### Changed
+
+- `run_code` is now `run_python` ("Run Python"). Existing `run_code` permission
+  grants keep working. `/v1/tools` carries each MCP tool's declared title.
+- Pin clio-schemas 0.9.6 from PyPI. The picker gains a table variant with
+  collapsible row groups, a field's enabled state can follow a bound value, and a
+  Connect card row can be a model provider. The A2UI ad names the schemas release,
+  so a plugin server sends these only to a host that validates them; an older host
+  keeps the list picker.
+- Desktop and Web include gact-tui v0.16.0.
+- Pin CLIO Marketplace v0.11.0 (66ecd70), which carries clio-relay 2.0.1 and its
+  Compute catalog with the picker table rows.
+
+### Fixed
+
+- CLIO Desktop updates install the bundled installer again. The update feed had
+  served the lite installer since 0.9.4.3, which left a bundled installation's
+  runtime behind, so the update reported "Update did not finish". Both
+  `latest.json` and `latest-lite.json` now serve the bundled installer, and new
+  builds read `latest.json`. Linux deb and rpm installations get their own
+  update entries; the Arch package still updates by hand.
+- On Windows, the memory store keeps its shared-memory files (about 3 GB) with
+  CLIO's runtime state instead of the system temporary folder, so they follow
+  the drive CLIO is installed on. A store started by an earlier version keeps
+  its folder until it restarts, and the uninstaller cleans both places.
+- The installers download and unpack into a `_staging` folder inside the install
+  location instead of the system temporary folder, so an install on D: no longer
+  needs about 600 MB free on C:. It is removed when the install ends, and an
+  interrupted install's leftovers are cleared by the next install or the uninstaller.
+- CLIO's bundled runtime no longer imports packages from the person's own Python
+  user folder (`pip install --user`). A user copy of Playwright used to take the
+  place of the bundled one, so the browser tool fetched Chromium for the wrong
+  version. Other Python installations on the machine are unaffected.
+- A shell command can run uv with another Python version again
+  (`"$CLIO_UV" run --python 3.11 ...`). uv keeps those Pythons in one folder of
+  CLIO's that every session shares and the sandbox lets shells write, not in the
+  person's own uv folder, which the sandbox refused ("Access is denied" on its
+  `.lock`). They are not added to the person's PATH or registry. In the Windows
+  sandbox the first download still ends with "Failed to create Python minor
+  version link directory" (the sandbox blocks that shortcut); the Python is
+  installed and the next run uses it.
+- Linking GitHub once is enough. The agent's `gh` in shells and kernels now uses
+  the same GitHub link as GitHub Copilot and GitHub data sources, through a `gh`
+  config folder CLIO owns (`GH_CONFIG_DIR`; the short-lived access token only,
+  removed on sign-out). When the link cannot serve one of them (not linked,
+  expired, missing OAuth access such as `repo`, or a host `GH_TOKEN` that `gh`
+  prefers), CLIO says which access is missing and how to link again.
+  `GET /v1/storage/providers` adds `github_link` to the GitHub row: `linked`,
+  `link_step`, `account_url`, and per consumer (`copilot`, `sources`,
+  `agent_gh`) `usable`, `reason`, `message`, `token_kind`, `missing_access`,
+  `access_limit` and `link_step`.
+
+### Removed
+
+- Lite (attach-only) CLIO Desktop installers. CLIO publishes only the bundled
+  desktop, which carries its backend, and the standalone Web interface. The
+  Windows-on-ARM and Intel macOS desktop builds go with it (no bundled build
+  exists for those hosts); use Web there. `latest-lite.json` is still published,
+  with the same bundled content as `latest.json`, for installations up to 0.9.7.3.
+
+## [0.9.7.3] - 2026-12-08
+
+No GACT-contract surface change; same pins as 0.9.7.2. 0.9.7.2 reached PyPI
+and ghcr but its desktop bundles failed the release build's brand check, which
+still looked for the removed "Gnosis Research Center" tagline, so its GitHub
+release was never published. The check now reads its marker from
+`branding/clio/brand.json`.
+
+## [0.9.7.2] - 2026-12-08
+
+Ships iowarp/gact-tui v0.15.0, CLIO Marketplace 0.10.0 (with clio-relay 2.0.0)
+and clio-schemas 0.9.0. The agent can now run work on HPC sites through
+clio-relay, reach many more tools and data sources through connectors, look at
+the views it produces, and be driven from Python. Its generality is not yet
+proven: one recorded end-to-end case is complete (a wing designed in CAD, then its
+airflow simulated on the Ares cluster), and a second in another field (copper and
+CO2, relaxed with Quantum ESPRESSO on Ares) is still running. Treat datasets,
+codes and sites beyond these as untested.
+
 ### Added
 
 - A plugin's page and tabs can name their title in other languages: an optional
@@ -77,28 +215,53 @@ TUI/HTTP surface aren't tracked here.
   `browser_close`, `browser_evaluate`) follow the session's approval mode, as an MCP
   tool does: plan mode refuses them, `ask` asks, `bypass` runs them. Called from a
   `run_code` script they had run unasked in every mode. Its reads are unchanged.
+- Pin `clio-kit==2.14.0` from PyPI (main 968b602d), in the lock and in the launcher
+  that `install.sh` and `install.ps1` provision, which had stayed on 2.12.7. 2.14.0
+  adds `mcp-server --prepare` and self-heals half-built server environments, and
+  drops Clio Coder support (iowarp/clio-kit#449). It carries 2.13.1's paraview
+  3.3.0, which joins a
+  running pvserver, keeps its last picture when its server stops and says
+  "stopped" plainly, with 2.13.0's ocean, weather, grids and copernicus servers.
+  It carries the 2.12.x fixes: every MCP server picks up opentelemetry-api 1.45.2
+  (CVE-2026-126360); the adios and paraview servers install ADIOS2 from wheels on
+  macOS; the hdf5 server keeps its metrics under its granted cache directory
+  instead of creating `~/.hdf5_mcp`; every Python server runs on Python 3.12; and
+  the ADIOS server no longer builds ADIOS2 from source on Windows (no Windows
+  wheels exist), so its ADIOS2 tools report `Adios2Unavailable` there and the
+  first ADIOS prepare on a new Windows install takes seconds, not minutes.
+- Pin clio-schemas 0.9.0 from PyPI (tag v0.9.0, iowarp/clio-schemas#64). A surface's
+  `approval.respond` now goes to the agent, never the permission lane, so a surface
+  control can no longer answer a pending tool-call permission. A2UI messages that
+  use the `regex` function or `TextField.validationRegexp`, an `href` in a chart
+  spec, a nested GeoJSON `GeometryCollection`, or a `theme` key other than
+  `primaryColor` are refused with a typed validation error. The chart guard runs
+  on every door (#2398) in place of the schema's recursive chart rules. New
+  components: `clio.choice-table.v1`, `clio.dialog.v1` and `clio.picker.v1`.
+- Desktop and Web include gact-tui v0.15.0 (tag on main 47c1e64, iowarp/gact-tui#1384).
+- The default marketplace is CLIO Marketplace v0.10.0 (tag on main f651889,
+  iowarp/clio-agent-marketplace#159): the `clio-relay` plugin (1.6.284, on
+  clio-relay 2.0.0) and Compute page,
+  `spack`, `cad` and `teardown`; the `ssh` plugin is retired.
 
 ### Removed
 
+- The `ssh_execute` built-in. Remote work goes through the `clio-relay` plugin.
 - `routing_mode` in the Python client, and the `"main"` default of a session
   request's `agent.id`.
 
-- Pin `clio-kit==2.13.1` (802172ea, clio-kit#448): paraview 3.3.0, which joins a
-  running pvserver, keeps its last picture when its server stops and says
-  "stopped" plainly, with 2.13.0's ocean, weather, grids and copernicus servers.
-
-- Pin `clio-kit==2.12.7`. Every MCP server picks up opentelemetry-api 1.45.2
-  (CVE-2026-126360). The adios and paraview servers install ADIOS2 from wheels
-  on macOS, the hdf5 server keeps its metrics under its granted cache directory
-  instead of creating `~/.hdf5_mcp`, and every Python server runs on Python
-  3.12. `install.sh` keeps its own pin.
-- Pin `clio-kit==2.12.5`. The ADIOS server no longer builds ADIOS2 from source on
-  Windows (no Windows wheels exist); its ADIOS2 tools report `Adios2Unavailable`
-  there instead. This cuts the first ADIOS prepare on a new Windows install from
-  minutes to seconds. `install.sh` keeps its own pin.
-
 ### Fixed
 
+- `GET /v1/spotter/availability` no longer fails with a 500 on Windows. Each check
+  rewrote the provenance handoff file, and concurrent rewrites (or a rewrite while
+  a reader had the file open) hit `PermissionError` (WinError 5). Writers now take
+  turns, an unchanged file is not rewritten, and the replace retries a transient
+  Windows sharing violation.
+- When a person types or picks a computer in a plugin dialog and clicks Test, that
+  click approves the connections the plugin resolves for it (the host and any
+  ProxyJump hops) for 120 s, recorded as `permission.resolved` with reason
+  `person_picked`. A resolver that fails or takes over 10 s approves nothing, and
+  other destinations still ask. The clio-relay side lands with clio-relay 2.0.1;
+  with 2.0.0 Test still asks, as before.
 - `prepare_document` now accepts files CLIO's own tools saved for the workspace, such
   as a PDF that `web_fetch` downloaded into the workspace's `tool-output/` state. It
   used to refuse them as "not inside the active workspace", so the agent had to copy

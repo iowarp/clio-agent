@@ -62,7 +62,8 @@ PLAN_PERSON_EDIT_SOURCE = "plan_person_edit"
 PLAN_TRUNCATED_SOURCE = "plan_truncated"
 #: Statuses in which the plan is offered as working state.
 ACTIVE_STATUSES = frozenset({"draft", "approved", "active"})
-_SETTABLE = frozenset({"done", "abandoned"})
+_CLOSED = frozenset({"done", "abandoned"})
+_SETTABLE = frozenset({"active", "done", "abandoned"})
 
 
 class PlanError(ValueError):
@@ -250,6 +251,83 @@ def enter_plan(app: Any, session_id: str, reason: str = "") -> str:
     return f"{head}\n\n{reminder}".strip()
 
 
+def _record_plan_version(
+    app: Any,
+    session_id: str,
+    path: Path,
+    *,
+    source: str = "plan_update",
+) -> None:
+    """Record a plan write as an immutable artifact version at the moment it happens."""
+    if not path.is_file():
+        return
+    try:
+        from clio_agent.gact import context as _ctx  # noqa: PLC0415
+        from clio_agent.gact.artifacts.minting import (  # noqa: PLC0415
+            _session_workspace_id,
+            _workspace_root,
+            mint_artifact_outcome,
+        )
+        from clio_agent.gact.artifacts.records import ArtifactKind, Mechanism  # noqa: PLC0415
+        from clio_agent.gact.artifacts.storage import ingest_artifact_identity  # noqa: PLC0415
+        from clio_agent.gact.plan_reuse import SAVED_PLAN_KIND  # noqa: PLC0415
+
+        workspace_id = _session_workspace_id(app, session_id)
+        if not workspace_id:
+            return
+        root = _workspace_root(app, workspace_id)
+        if root is None:
+            return
+        ingested = ingest_artifact_identity(app, path, workspace_root=root)
+        is_person = source == "person_edit"
+        turn_id = "" if is_person else (_ctx.active_turn_id() or "")
+        trace_id = "" if is_person else (_ctx.active_trace_id() or "")
+        summary = "Edited plan document" if is_person else "Updated plan document"
+        producer: dict[str, Any] = (
+            {
+                "designation": "plan-person-edit",
+                "actor": "user",
+                "summary": summary,
+                "session_id": session_id,
+                "turn_id": "",
+            }
+            if is_person
+            else {
+                "designation": "plan-update",
+                "tool": "plan_update",
+                "summary": summary,
+                "session_id": session_id,
+                "turn_id": turn_id,
+            }
+        )
+        mint_artifact_outcome(
+            app,
+            session_id,
+            name=path.name,
+            workspace_id=workspace_id,
+            evidence=ingested.evidence,
+            kind=ArtifactKind(SAVED_PLAN_KIND),
+            mechanism=Mechanism.HARNESS,
+            producer=producer,
+            custody=ingested.custody,
+            path=str(path),
+            annotation=summary,
+            turn_id=turn_id,
+            trace_id=trace_id,
+            ingested=ingested,
+            not_ingested_size=ingested.not_ingested_size,
+        )
+    except Exception:  # noqa: BLE001 - plan writes must not fail on artifact indexing
+        import logging  # noqa: PLC0415
+
+        logging.getLogger(__name__).warning(
+            "plan artifact version skipped reason=plan_version_mint_failed session=%s path=%s",
+            session_id,
+            path,
+            exc_info=True,
+        )
+
+
 def update_plan(
     app: Any,
     session_id: str,
@@ -261,6 +339,7 @@ def update_plan(
     evidence: list[Any] | None = None,
     waiting_on: Any = None,
     reason: str | None = None,
+    source: str = "plan_update",
 ) -> dict[str, Any]:
     """Write the plan or one exact passage of it, record checklist evidence, set its status.
 
@@ -278,7 +357,7 @@ def update_plan(
             "plan_update_empty",
         )
     if status and status not in _SETTABLE:
-        raise PlanError("status may be done or abandoned.", "plan_status_invalid")
+        raise PlanError("status may be active, done, or abandoned.", "plan_status_invalid")
     if status == "abandoned" and not (reason or "").strip():
         raise PlanError(
             "Status abandoned needs reason: what was reached, and how the work changed course "
@@ -311,8 +390,16 @@ def update_plan(
         change, after = "passage", before.replace(old, new, 1)
     metadata = getattr(session, "metadata", None) or {}
     current = str(metadata.get(PLAN_STATUS_KEY) or "")
-    reopened = bool(change) and (current in _SETTABLE or not current)
-    if waits and not (after.strip() and (reopened or current not in _SETTABLE)):
+    reopened = (
+        (bool(change) and (current in _CLOSED or not current))
+        or (status == "active" and current in _CLOSED)
+        or (
+            current == "abandoned"
+            and status != "abandoned"
+            and (evidence is not None or waiting_on is not None)
+        )
+    )
+    if waits and not (after.strip() and (reopened or current not in _CLOSED)):
         raise PlanError(
             f"The plan is {current or 'not written'}, so there is no open plan to wait for.",
             "plan_wait_no_open_plan",
@@ -331,6 +418,7 @@ def update_plan(
             )
     if change:
         path.write_text(after, encoding="utf-8")
+        _record_plan_version(app, session_id, path, source=source)
     if reopened:
         checklist.clear_evidence(app, session_id)
         session = _session(app, session_id)
@@ -339,18 +427,15 @@ def update_plan(
     if status:
         next_status = status
     elif reopened or not current:
-        # Writing a plan after it was closed (or before any) makes it current again.
+        # Writing or resuming a plan after it was closed (or before any) makes it current again.
         next_status = "draft" if str(getattr(session, "mode", "")) == "plan" else "active"
     else:
         next_status = current
     if next_status != current and next_status in {"draft", "active"}:
-        app.state.sessions.update(
-            session_id,
-            metadata_patch={
-                PLAN_STATUS_KEY: next_status,
-                PLAN_ORIGIN_KEY: _ORIGIN_BY_STATUS[next_status],
-            },
-        )
+        patch: dict[str, Any] = {PLAN_STATUS_KEY: next_status}
+        if not metadata.get(PLAN_ORIGIN_KEY):
+            patch[PLAN_ORIGIN_KEY] = _ORIGIN_BY_STATUS[next_status]
+        app.state.sessions.update(session_id, metadata_patch=patch)
     elif next_status != current:
         set_plan_status(app, session_id, next_status)
     if status or reopened:
@@ -517,7 +602,8 @@ def build_plan_update_tool() -> Any:
             "progress: keep those with write_todos. The plan's acceptance checklist is the "
             "section headed 'Acceptance checklist' (a heading or a bold line); its items are "
             "that section's top-level list items or table rows, numbered from 1. A plan being "
-            "carried out ends in one of two ways. Status done needs evidence for every item: "
+            "carried out ends in one of two ways. Status active reopens a saved or abandoned plan "
+            "you are carrying out without rewriting it. Status done needs evidence for every item: "
             'give evidence=[{"item": <number>, "evidence": "what showed it"}], with done or '
             "before it as you check each item. Status abandoned is for when the work changed "
             "course from the plan (findings changed the question, or the person told you to "
@@ -532,7 +618,7 @@ def build_plan_update_tool() -> Any:
             "content": {"type": "string", "description": "The whole plan, as Markdown."},
             "old": {"type": "string", "description": "A passage that appears once in the plan."},
             "new": {"type": "string", "description": "What replaces old."},
-            "status": {"type": "string", "enum": ["done", "abandoned"]},
+            "status": {"type": "string", "enum": ["active", "done", "abandoned"]},
             "reason": {
                 "type": "string",
                 "description": "With status abandoned: what was reached, and how the work "

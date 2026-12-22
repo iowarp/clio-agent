@@ -255,6 +255,33 @@ def load_raster(
     return RasterGrid(plane, (0.0, 0.0, float(plane.shape[1]), float(plane.shape[0])))
 
 
+def _sample_cells(
+    grid: RasterGrid, *, width: int, height: int, extent: tuple[float, float, float, float]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Nearest source row and column of each output cell, and which fall inside the grid.
+
+    Every plane of one grid (the values, and an overlay on the same cells) is sampled
+    through this, so they stay aligned cell for cell.
+    """
+    left, top, right, bottom = extent
+    source_left, source_top, source_right, source_bottom = grid.bounds
+    rows, columns = grid.values.shape
+    x_centers = left + (np.arange(width) + 0.5) * (right - left) / width
+    y_centers = top + (np.arange(height) + 0.5) * (bottom - top) / height
+    x_index = np.floor((x_centers - source_left) / (source_right - source_left) * columns).astype(
+        int
+    )
+    y_index = np.floor((y_centers - source_top) / (source_bottom - source_top) * rows).astype(int)
+    inside_x = (x_index >= 0) & (x_index < columns)
+    inside_y = (y_index >= 0) & (y_index < rows)
+    return (
+        np.clip(y_index, 0, rows - 1),
+        np.clip(x_index, 0, columns - 1),
+        inside_y,
+        inside_x,
+    )
+
+
 def resample_raster(
     grid: RasterGrid,
     *,
@@ -274,18 +301,9 @@ def resample_raster(
         raise RasterQueryError(
             "raster_extent_invalid", "Extent vertical bounds are in the wrong order."
         )
-    x_centers = left + (np.arange(width) + 0.5) * (right - left) / width
-    y_centers = top + (np.arange(height) + 0.5) * (bottom - top) / height
-    x_index = np.floor(
-        (x_centers - source_left) / (source_right - source_left) * grid.values.shape[1]
-    ).astype(int)
-    y_index = np.floor(
-        (y_centers - source_top) / (source_bottom - source_top) * grid.values.shape[0]
-    ).astype(int)
-    inside_x = (x_index >= 0) & (x_index < grid.values.shape[1])
-    inside_y = (y_index >= 0) & (y_index < grid.values.shape[0])
-    x_index = np.clip(x_index, 0, grid.values.shape[1] - 1)
-    y_index = np.clip(y_index, 0, grid.values.shape[0] - 1)
+    y_index, x_index, inside_y, inside_x = _sample_cells(
+        grid, width=width, height=height, extent=(left, top, right, bottom)
+    )
     sampled = grid.values[np.ix_(y_index, x_index)].astype("float64", copy=True)
     sampled[~inside_y, :] = np.nan
     sampled[:, ~inside_x] = np.nan

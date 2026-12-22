@@ -5,7 +5,6 @@ description: Query task status, follow incremental output, and collect results a
 
 import { Steps } from '@astrojs/starlight/components';
 import TasksGuideNav from '../../../../components/TasksGuideNav.astro';
-import TasksPreview from '../../../../components/TasksPreview.astro';
 import GuideScreenshot from '../../../../components/GuideScreenshot.astro';
 
 <TasksGuideNav active="wait" />
@@ -14,8 +13,6 @@ Use **observe** when you want to check progress and keep working. Use **wait**
 when the next action depends on a result. Both accept the same task handles,
 including downloads, indexing, shell commands, MCP tasks, subagents and finite
 session runs.
-
-<TasksPreview />
 
 ## Ask for the progress you need
 

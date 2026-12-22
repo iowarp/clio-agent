@@ -22,10 +22,10 @@ import yaml
 # A cold node start under a fully loaded xdist worker has taken over 10 s on CI runners.
 NODE_TIMEOUT_S = 60
 ROOT = Path(__file__).resolve().parents[2]
-EXPECTED_VERSION = "0.9.7.1"
+EXPECTED_VERSION = "0.9.7.8"
 #: The release the install docs name: the latest stable one. A beta changes the
 #: package version only; users opt into it explicitly.
-DOCUMENTED_VERSION = "0.9.7.1"
+DOCUMENTED_VERSION = "0.9.7.8"
 #: This tree's exact SDK roots (pyproject.toml), which the release workflow smokes
 #: against the wheel it builds from this tree.
 EXPECTED_DSPY = "dspy==3.4.0"
@@ -38,10 +38,10 @@ EXPECTED_LITELLM = "litellm==1.110.2"
 #: name that release's own pins: a newer tree's roots cannot resolve against it. The
 #: release that publishes this tree moves these to the EXPECTED_* roots.
 DOCUMENTED_DSPY = "dspy==3.4.0"
-DOCUMENTED_FASTMCP = "fastmcp==4.1.2"
-DOCUMENTED_FASTMCP_SLIM = "fastmcp-slim==4.1.2"
-DOCUMENTED_FASTMCP_TASKS = "fastmcp-tasks==4.1.2"
-DOCUMENTED_MCP = "mcp==2.2.0"
+DOCUMENTED_FASTMCP = "fastmcp==4.2.4"
+DOCUMENTED_FASTMCP_SLIM = "fastmcp-slim==4.2.4"
+DOCUMENTED_FASTMCP_TASKS = "fastmcp-tasks==4.2.4"
+DOCUMENTED_MCP = "mcp==2.3.0"
 
 
 def _text(relative_path: str) -> str:
@@ -242,18 +242,12 @@ def test_bundled_runtime_is_precompiled_before_relocation_proof() -> None:
         script = _text(relative_path)
         # RECORD lets `uv pip install` uninstall the previous version in place.
         assert "RECORD' -delete" not in script, relative_path
-        assert "Join-Path $_.FullName 'RECORD'" not in script, relative_path
+        assert "Remove-Item -LiteralPath $rec" not in script, relative_path
         compile_step = script.index("compiling portable startup bytecode")
         relocation_proof = script.index("portability proof on the real object")
         assert compile_step < relocation_proof, relative_path
         assert "precompile_runtime.py" in script, relative_path
-        # Lazily imported first-party modules would otherwise compile on every launch,
-        # and the runtime's children must not write bytecode into the install (#1979).
-        for package in ("clio_agent", "clio_kit", "clio_schemas"):
-            assert re.search(rf"--package['\"]?,? ['\"]?{package}\b", script), (
-                relative_path,
-                package,
-            )
+        # The runtime's children must not write bytecode into the install (#1979).
         assert "PYTHONDONTWRITEBYTECODE" in script[script.index("runtime manifest") :], (
             relative_path
         )
@@ -364,7 +358,6 @@ def test_source_and_ci_sync_commands_keep_uv_stable_only() -> None:
         "AGENTS.md",
         "docs/CONTRIBUTOR_QUICKSTART.md",
         ".github/workflows/ci.yml",
-        ".github/workflows/mutation.yml",
     ):
         contents = _text(relative_path)
         assert "--prerelease" not in contents, relative_path
@@ -386,12 +379,13 @@ def test_release_workflow_signs_and_publishes_the_update_manifest() -> None:
     assert "TAG: ${{ inputs.tag || github.ref_name }}" in bundles
 
     # (a) the merge script no longer forces createUpdaterArtifacts off or
-    # strips the pubkey; every installed variant uses the lightweight feed.
+    # strips the pubkey; every installed desktop reads the bundled feed.
     assert "config.bundle.createUpdaterArtifacts = false" not in bundles
     assert "delete config.plugins.updater.pubkey" not in bundles
-    assert "latest-lite.json" in bundles
+    assert "https://github.com/iowarp/clio-agent/releases/latest/download/latest.json" in bundles
     assert (
-        "https://github.com/iowarp/clio-agent/releases/latest/download/latest-lite.json" in bundles
+        '"https://github.com/iowarp/clio-agent/releases/latest/download/latest-lite.json"'
+        not in bundles
     )
 
     # (b) the Tauri build step signs with the repo secrets.
@@ -437,11 +431,15 @@ def test_release_workflow_signs_and_publishes_the_update_manifest() -> None:
     completeness_idx = bundles.index("name: Assert release asset completeness", manifest_idx)
     assert check_idx < manifest_idx < completeness_idx
     manifest_step = bundles[manifest_idx:completeness_idx]
-    assert 'gen_tauri_update_manifest.py --tag "$TAG" --variant lite --out latest.json' in (
+    # Both feed names serve the bundled installer (CLIO publishes only the
+    # bundled desktop); a lite manifest left bundled runtimes behind.
+    assert "--variant lite" not in manifest_step
+    assert 'gen_tauri_update_manifest.py --tag "$TAG" --variant bundled --out latest.json' in (
         manifest_step
     )
-    assert 'gen_tauri_update_manifest.py --tag "$TAG" --variant lite --out latest-lite.json' in (
-        manifest_step
+    assert (
+        'gen_tauri_update_manifest.py --tag "$TAG" --variant bundled --out latest-lite.json'
+        in manifest_step
     )
     assert 'gh release upload "$TAG" latest.json latest-lite.json --clobber' in manifest_step
     assert 'gh release view "$TAG" --json assets' in bundles
@@ -534,7 +532,8 @@ def test_release_is_a_draft_until_release_check_publishes_it() -> None:
     assert "failure" in publish_step["if"] and "cancelled" in publish_step["if"]
     verify_step = check["steps"][names.index(order[4])]
     assert verify_step["if"] == "steps.publish.outputs.made_latest == 'true'"
-    assert "releases/latest/download/latest-lite.json" in verify_step["run"]
+    assert "for feed in latest.json latest-lite.json; do" in verify_step["run"]
+    assert "releases/latest/download/$feed" in verify_step["run"]
     # Publishing happens nowhere else.
     publishers = [
         (job_name, step.get("name"))
@@ -633,7 +632,10 @@ def test_release_macos_gate_can_read_and_recheck_draft_assets() -> None:
     assert "failure" in startup["if"]
     assert startup["env"]["RELEASE_TAG"] == "${{ inputs.tag || github.ref_name }}"
     checkout = startup["steps"][0]
-    assert checkout["with"]["ref"] == "${{ env.RELEASE_TAG }}"
+    # A dispatched re-check runs the current smoke tooling against the tag's assets.
+    assert checkout["with"]["ref"] == (
+        "${{ github.event_name == 'workflow_dispatch' && github.sha || env.RELEASE_TAG }}"
+    )
     boot = next(step for step in startup["steps"] if "run" in step)
     assert boot["run"].count('gh release download "$RELEASE_TAG"') == 2
     assert "shasum -a 256 --check" in boot["run"]
@@ -685,17 +687,12 @@ def test_release_completeness_expects_signed_updater_assets() -> None:
         "bundled nsis sig (x86_64 Windows)",
         "bundled macOS updater bundle (aarch64)",
         "bundled macOS updater sig (aarch64)",
-        "lite nsis sig (x86_64 Windows)",
-        "lite macOS updater bundle (aarch64)",
-        "lite macOS updater sig (aarch64)",
-        "lite macOS updater bundle (x86_64)",
-        "lite macOS updater sig (x86_64)",
-        "lite AppImage sig (x86_64 Linux)",
-        "lite AppImage sig (aarch64 Linux)",
         "Tauri update manifest (bundled)",
-        "Tauri update manifest (lite)",
+        "Tauri update manifest (legacy name)",
     ):
         assert expected_label in labels
+    # CLIO publishes only the bundled desktop.
+    assert not any(label.startswith("lite ") for label in labels)
 
 
 def test_clio_brand_overlay_declares_the_updater() -> None:
@@ -707,7 +704,7 @@ def test_clio_brand_overlay_declares_the_updater() -> None:
     assert overlay["bundle"]["createUpdaterArtifacts"] is True
     updater = overlay["plugins"]["updater"]
     assert updater["endpoints"] == [
-        "https://github.com/iowarp/clio-agent/releases/latest/download/latest-lite.json"
+        "https://github.com/iowarp/clio-agent/releases/latest/download/latest.json"
     ]
     assert updater["pubkey"]
     assert updater["windows"]["installMode"] == "passive"

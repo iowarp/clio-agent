@@ -12,6 +12,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from clio_agent.errors import ClioError
 from clio_agent.runtime import trace
 
 #: ``holder(proxy)``: why work kept on ``proxy``'s server holds it ("" when none does).
@@ -19,6 +20,18 @@ Holder = Callable[[Any], str]
 
 _LOCK = threading.Lock()
 _HOLDERS: list[Holder] = []
+
+
+#: What a failing holder, probe or namer raises; it is traced and counts as keeping nothing.
+CALLBACK_FAILURES = (
+    AttributeError,
+    ClioError,
+    LookupError,
+    OSError,
+    RuntimeError,
+    TypeError,
+    ValueError,
+)
 
 
 def add_holder(holder: Holder) -> Callable[[], None]:
@@ -43,7 +56,7 @@ def held(proxy: Any) -> str:
     for holder in holders:
         try:
             reason = holder(proxy)
-        except Exception as exc:  # noqa: BLE001 - an unreadable holder keeps nothing
+        except CALLBACK_FAILURES as exc:  # an unreadable holder keeps nothing
             trace.event("TOOLS", "mcp_namespace_holder_failed error=%r", exc)
             continue
         if reason:

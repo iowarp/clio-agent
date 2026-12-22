@@ -176,7 +176,7 @@ class RunAPI:
         """
 
         steps = [
-            dataclasses.replace(step, target=self._agent_ref(step.target))
+            dataclasses.replace(step, target=self._agent_ref(step.target) or "")
             if isinstance(step.target, type)
             else step
             for step in workflow.steps

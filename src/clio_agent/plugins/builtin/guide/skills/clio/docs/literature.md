@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/literature/
 
 Search scholarly sources for papers, preprints, reports and datasets, follow references and citations, and ask for a literature review with verified sources.
 
-> **Preview:** Literature search and the Literature settings (since v0.9.7). Availability depends on your build.
-
 CLIO searches scholarly sources directly, without a key. Ask for papers the way
 you would ask a colleague:
 

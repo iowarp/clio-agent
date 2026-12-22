@@ -16,6 +16,7 @@ model. Nothing here names a particular plugin or server.
 from __future__ import annotations
 
 import asyncio
+import builtins
 import logging
 import threading
 import weakref
@@ -32,6 +33,7 @@ from clio_agent.gact.a2ui import (
 from clio_agent.gact.events import Event
 from clio_agent.gact.plugin_page_startup import page_startups
 from clio_agent.gact.plugin_tab_revisions import carry_revisions, new_lifecycle
+from clio_agent.gact.runtime import egress_declared
 from clio_agent.gact.server_actions import (
     ServerActionError,
     deliver_server_action,
@@ -180,7 +182,7 @@ def declared_tabs(app: Any, session_id: str) -> list[dict[str, Any]]:
     return tabs
 
 
-def _tab_wire(declared: Mapping[str, Any], *, reason: str = "") -> dict[str, Any]:
+def _tab_wire(declared: Mapping[str, Any], reason: str = "", detail: str = "") -> dict[str, Any]:
     keys = ("id", "plugin", "icon", "server", "resource")
     row = {key: declared[key] for key in keys}
     row["title"] = request_locale.localized(declared.get("titles"), str(declared["title"]))
@@ -189,6 +191,8 @@ def _tab_wire(declared: Mapping[str, Any], *, reason: str = "") -> dict[str, Any
         row["plugin_title"] = declared["plugin_title"]
     row["available"] = reason not in (SERVER_UNAVAILABLE, RESOURCE_FAILED)
     row["reason"] = reason
+    if detail:
+        row["detail"] = detail
     return row
 
 
@@ -220,10 +224,7 @@ class PluginTabs:
         with self._lock:
             failures = dict(self._failures)
         return [
-            _tab_wire(
-                tab,
-                reason=failures.get((session_id, tab["plugin"], tab["tab"]), ("", ""))[0],
-            )
+            _tab_wire(tab, *failures.get((session_id, tab["plugin"], tab["tab"]), ("", "")))
             for tab in declared_tabs(self._app, session_id)
             if tab.get("placement", "tab") == "tab"
         ]
@@ -316,12 +317,12 @@ class PluginTabs:
 
     # -- reading -----------------------------------------------------------------
 
-    def _fold_contents(self, state: TabState, contents: list[Any]) -> tuple[Surfaces, str, str]:
+    def _fold_contents(
+        self, state: TabState, contents: builtins.list[Any]
+    ) -> tuple[Surfaces, str, str]:
         """The tab's surfaces from one ``resources/read``, or ``({}, reason, detail)``."""
 
-        from clio_agent.gact.a2ui_catalogs.activation import (  # noqa: PLC0415
-            session_catalog_resolver,
-        )
+        from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
 
         surfaces: Surfaces = {}
         uri = str(state.declared["resource"])
@@ -342,7 +343,7 @@ class PluginTabs:
                     surfaces,
                     state.session_id,
                     messages,
-                    catalogs=session_catalog_resolver(self._app, state.session_id),
+                    catalogs=activation.session_catalog_resolver(self._app, state.session_id),
                     producible=state.scope.producible,
                     owner=state.scope.owner,
                     part_id=lifecycle,
@@ -427,7 +428,7 @@ class PluginTabs:
             detail = f"server {declared['server']!r} is not mounted in this session"
             self._unavailable(key, SERVER_UNAVAILABLE, detail)
             return {
-                "tab": _tab_wire(declared, reason=SERVER_UNAVAILABLE),
+                "tab": _tab_wire(declared, reason=SERVER_UNAVAILABLE, detail=detail),
                 "surfaces": [],
                 "revision": 0,
             }
@@ -445,7 +446,7 @@ class PluginTabs:
                 # The records stay, so the tab's next read keeps their revisions rising.
                 state.reason, state.detail = exc.reason, str(exc)
             return {
-                "tab": _tab_wire(declared, reason=exc.reason),
+                "tab": _tab_wire(declared, reason=exc.reason, detail=str(exc)),
                 "surfaces": [],
                 "revision": state.revision,
             }
@@ -466,7 +467,7 @@ class PluginTabs:
             # per URI, so a client shared by several sessions watches it once.
             state.subscribed = await self._subscribe(state, subscribed=True)
         return {
-            "tab": _tab_wire(declared, reason=reason),
+            "tab": _tab_wire(declared, reason=reason, detail=detail),
             "surfaces": [record.to_wire() for record in state.live()],
             "revision": state.revision,
         }
@@ -544,7 +545,7 @@ class PluginTabs:
             # What the server reaches may have changed with what it shows.
             refresh_soon(self._app, namespace, loop)
 
-    def _start_refreshes(self, keys: list[TabKey]) -> None:
+    def _start_refreshes(self, keys: builtins.list[TabKey]) -> None:
         for key in keys:
             task = asyncio.ensure_future(self.refresh(key))
             self._tasks.add(task)
@@ -571,8 +572,27 @@ class PluginTabs:
             for key in keys:
                 self._open[key].subscribed = False
                 self._open[key].watch_proxy = None
-        if keys and reason in REMOUNT_REASONS:
-            loop.call_soon_threadsafe(self._start_rebinds, keys)
+        if not keys:
+            return
+        if reason in REMOUNT_REASONS:
+            to_rebind = keys
+        else:
+            from clio_agent.gact import plugin_page_fleet  # noqa: PLC0415
+
+            to_rebind = [
+                key
+                for key in keys
+                if plugin_page_fleet.should_rebind_on_drop(self._app, key[0], key[1], key[2])
+            ]
+        if to_rebind:
+            loop.call_soon_threadsafe(self._start_rebinds, to_rebind)
+
+    def watching_proxy(self, key: TabKey, proxy: Any) -> bool:
+        """Whether open tab ``key`` is currently watching ``proxy``."""
+
+        with self._lock:
+            state = self._open.get(key)
+            return state is not None and state.watch_proxy is proxy
 
     def session_agent_changed(self, session_id: str) -> None:
         """The session's agent changed: watch each open tab's server as mounted now."""
@@ -585,7 +605,7 @@ class PluginTabs:
         if keys:
             loop.call_soon_threadsafe(self._start_rebinds, keys)
 
-    def _start_rebinds(self, keys: list[TabKey]) -> None:
+    def _start_rebinds(self, keys: builtins.list[TabKey]) -> None:
         for key in keys:
             task = asyncio.ensure_future(self.rebind(key))
             self._tasks.add(task)
@@ -659,12 +679,10 @@ class PluginTabs:
 
     # -- actions -----------------------------------------------------------------
 
-    def _apply_result(self, key: TabKey, raw_result: Any) -> list[PayloadOutcome] | None:
+    def _apply_result(self, key: TabKey, raw_result: Any) -> builtins.list[PayloadOutcome] | None:
         """Apply a server result's A2UI to the tab (HS2 for tab surfaces)."""
 
-        from clio_agent.gact.a2ui_catalogs.activation import (  # noqa: PLC0415
-            session_catalog_resolver,
-        )
+        from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
 
         resources = a2ui_resources(result_blocks(raw_result))
         if not resources:
@@ -685,7 +703,7 @@ class PluginTabs:
                         before,
                         state.session_id,
                         messages,
-                        catalogs=session_catalog_resolver(self._app, state.session_id),
+                        catalogs=activation.session_catalog_resolver(self._app, state.session_id),
                         producible=state.scope.producible,
                         owner=state.scope.owner,
                         part_id=lifecycle,
@@ -720,9 +738,7 @@ class PluginTabs:
             compute_idempotency_key,
             new_record_id,
         )
-        from clio_agent.gact.a2ui_catalogs.activation import (  # noqa: PLC0415
-            session_catalog_resolver,
-        )
+        from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
 
         key: TabKey = (session_id, plugin, tab)
         if set(body) - {"message", "correlation", "metadata"}:
@@ -733,9 +749,7 @@ class PluginTabs:
         if not isinstance(message, Mapping):
             raise PluginTabError(422, "validation_error", "A2UI action message is required")
         raw_action = message.get("action")
-        surface_id = (
-            str(raw_action.get("surfaceId") or "") if isinstance(raw_action, Mapping) else ""
-        )
+        surface_id = str(raw_action.get("surfaceId") or "") if isinstance(raw_action, dict) else ""
         with self._lock:
             known = key in self._open
         if not known:
@@ -756,7 +770,7 @@ class PluginTabs:
             action = validate_client_action(
                 message,
                 surface_id=surface_id,
-                catalog_entry=session_catalog_resolver(self._app, session_id).get(
+                catalog_entry=activation.session_catalog_resolver(self._app, session_id).get(
                     surface.catalog_id
                 ),
             )
@@ -789,6 +803,7 @@ class PluginTabs:
                     "context": login_context(self._app, session_id),
                 }
             else:
+                await egress_declared.approve_click(self._app, session_id, state, surface, action)
                 outcome = await deliver_server_action(
                     self._app,
                     session_id,

@@ -17,7 +17,7 @@ import asyncio
 import time
 from typing import Any
 
-from clio_agent.gact.browser.settings import BrowserError
+from clio_agent.gact.browser.settings import BrowserError, errors
 from clio_agent.gact.browser.targets import describe, locator_for
 
 __all__ = ["QUIET_S", "REASON_MISSING", "resolve"]
@@ -59,7 +59,7 @@ async def _ready_states(page: Any) -> tuple[str, ...]:
     for frame in page.frames:
         try:
             states.append(await frame.evaluate("document.readyState"))
-        except Exception:  # noqa: BLE001 - a frame navigating away is still loading
+        except errors(RuntimeError):  # a frame navigating away is still loading
             states.append("navigating")
     return tuple(states)
 

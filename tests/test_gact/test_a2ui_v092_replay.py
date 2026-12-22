@@ -27,7 +27,7 @@ This proves two distinct things:
 2. LEGACY DISPATCH: the OLD action-envelope event names still dispatch
    through TODAY's destination-routed dispatcher — ``agent.submit``/
    ``form.submit`` (undeclared -> agent lane), ``approval.respond``
-   (sidecar-declared -> permission lane), ``run.cancel``/``run.retry``
+   (sidecar-declared -> agent lane since clio-schemas#60), ``run.cancel``/``run.retry``
    (sidecar-declared -> run lane) — per the clio-workspace catalog's own
    ``catalog.clio.json`` events map.
 """
@@ -182,9 +182,15 @@ def test_legacy_form_submit_and_agent_submit_dispatch_to_the_agent_lane(
         assert len(captured_inputs) == 2, "both legacy names must actually reach the agent lane"
 
 
-def test_legacy_approval_respond_dispatches_to_the_permission_lane(tmp_path: Path) -> None:
+def test_legacy_approval_respond_dispatches_to_the_agent_lane(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Since clio-schemas#60 the sidecar routes ``approval.respond`` to the agent:
+    a surface control never answers a pending permission, even one naming it."""
+
     client, app, sid = _replayed_session(tmp_path)
     with client:
+        captured_inputs = capture_inputs(app, monkeypatch)
         now = datetime.now(timezone.utc).isoformat()
         app.state.permissions["perm_legacy"] = {
             "id": "perm_legacy",
@@ -206,8 +212,9 @@ def test_legacy_approval_respond_dispatches_to_the_permission_lane(tmp_path: Pat
         )
 
         assert response.status_code == 200, response.text
-        assert response.json()["delivery"] == "permission"
-        assert app.state.permissions["perm_legacy"]["status"] == "resolved"
+        assert response.json()["delivery"] == "steer"
+        assert app.state.permissions["perm_legacy"]["status"] == "pending"
+        assert len(captured_inputs) == 1
 
 
 def test_legacy_run_cancel_dispatches_to_the_run_lane(tmp_path: Path) -> None:

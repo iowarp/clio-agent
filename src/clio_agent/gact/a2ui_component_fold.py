@@ -2,7 +2,7 @@
 
 Owner module for the `updateComponents` half of `gact/a2ui.py`'s message
 fold (`_apply_staged_message`) -- split out so the fix does not grow that
-file (`scripts/check_file_size.py`'s ratchet).
+file.
 
 G2 merge-gate finding (iowarp/gact-tui#513 comment 5937313752, reproduced
 twice against a real server): the OLD compaction rule dropped an earlier

@@ -87,8 +87,8 @@ class ScopeResidency(Protocol):
     def scope_dropped(self, session_id: str, scope: str) -> None:
         """A scope's cached copy was dropped (the record is unchanged in clio-core)."""
 
-    def scope_touched(self, session_id: str) -> None:
-        """A cached scope of the session was read (keeps it from going idle)."""
+    def scope_touched(self, session_id: str, scope: str) -> None:
+        """A cached scope of the session was read (keeps it, and the session, in use)."""
 
 
 class ScopeWriteObserver(Protocol):
@@ -175,7 +175,7 @@ class ScopeCache:
         residency = self._residency
         if key in self._loaded:
             if residency is not None:
-                residency.scope_touched(session_id)
+                residency.scope_touched(session_id, scope)
             return self._scopes[key]
         try:  # an old-format record raises typed (ChunkFormatUnsupportedError)
             parsed = read_chunk(self._store, "segments", self._record_name(session_id, scope))
@@ -352,6 +352,22 @@ class ScopeCache:
         self._index.drop_scope(session_id, scope)
         if self._residency is not None:
             self._residency.scope_dropped(session_id, scope)
+
+    def shed_scope(self, session_id: str, scope: str) -> bool:
+        """Drop one cached scope of a session that stays in use (write-through: nothing
+        is lost; the next read reloads clio-core's record, the same content under a fresh
+        view generation). The residency owner calls this to bound a pinned session's
+        working set to the scopes it is actually reading. Returns whether a copy was
+        dropped (``False``: not cached, a pseudo scope, or staged on this thread)."""
+        if is_pseudo_scope(scope):
+            return False
+        key = (session_id, scope)
+        with self._lock_for(session_id, scope):
+            group = active_group(self)
+            if key not in self._loaded or (group is not None and key in group.pending):
+                return False
+            self._discard_scope(session_id, scope)
+        return True
 
     def note_invocation(self, session_id: str) -> None:
         """Count one invocation-index entry against its session (``ARCMemory``)."""

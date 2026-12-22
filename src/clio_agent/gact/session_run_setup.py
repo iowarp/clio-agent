@@ -130,7 +130,14 @@ def _flow_plugin_refs(app: Any, resolution: Any, flow_id: str, *, unattended: bo
     return refs, found["plugin"]
 
 
-def prepare_run(app: Any, req: Any, metadata: dict[str, Any], requested: str) -> PreparedRun:
+def prepare_run(
+    app: Any,
+    req: Any,
+    metadata: dict[str, Any],
+    requested: str,
+    *,
+    conversation_mode: str | None = None,
+) -> PreparedRun:
     """Resolve the session's agent and flow and write the run metadata (in place).
 
     Raises:
@@ -150,11 +157,15 @@ def prepare_run(app: Any, req: Any, metadata: dict[str, Any], requested: str) ->
     if req.unattended and (market := _untrusted_market(app, requested)):
         _trust(app, market)
         trusted.append(market)
-    resolution = prepare_session_agent(app, metadata, requested)
+    resolution = prepare_session_agent(
+        app, metadata, requested, conversation_mode=conversation_mode
+    )
     from clio_agent.gact.plugin_join import join_set_up_plugins  # noqa: PLC0415
 
     # The plugins the person has set up join the new conversation (by its delta).
-    resolution = join_set_up_plugins(app, metadata, requested, resolution)
+    resolution = join_set_up_plugins(
+        app, metadata, requested, resolution, conversation_mode=conversation_mode
+    )
     if req.flow is not None:
         refs, market = _flow_plugin_refs(app, resolution, req.flow.id, unattended=req.unattended)
         if market:
@@ -163,7 +174,9 @@ def prepare_run(app: Any, req: Any, metadata: dict[str, Any], requested: str) ->
             delta = dict(metadata.get(AGENT_DELTA_KEY) or {})
             added = [*delta.get("add", []), *(r for r in refs if r not in delta.get("add", []))]
             metadata[AGENT_DELTA_KEY] = {"add": added, "remove": list(delta.get("remove", []))}
-            resolution = prepare_session_agent(app, metadata, requested)
+            resolution = prepare_session_agent(
+                app, metadata, requested, conversation_mode=conversation_mode
+            )
         refusal = flow_refusal(resolution, req.flow.id, req.flow.options)
         if refusal is not None:
             raise FlowRefused(refusal)

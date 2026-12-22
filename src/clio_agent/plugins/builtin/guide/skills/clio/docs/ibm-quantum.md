@@ -8,10 +8,6 @@ source: https://clio.iowarp.ai/docs/ibm-quantum/
 
 Turn on the IBM Quantum connector, let the agent write and simulate Qiskit programs on this machine, see circuits, layouts, results and devices in views, and run on IBM quantum computers within your time.
 
-> **Note: Development build**
->
-> The IBM Quantum connector is in the development build.
-
 The IBM Quantum connector lets the agent write quantum programs with
 [Qiskit](https://www.ibm.com/quantum/qiskit) and run them. It simulates them on this
 machine with nothing to install and no account: exactly, with ideal shots, or with the

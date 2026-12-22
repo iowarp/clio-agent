@@ -22,7 +22,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
-from clio_agent.providers.api_key_store import ProviderApiKeyStore
+from clio_schemas.vault import VaultError
+
 from clio_agent.search import broker, http, web_sources
 from clio_agent.search.http import SourceError
 from clio_agent.search.reasons import SearchNote, note
@@ -46,6 +47,7 @@ from clio_agent.search.terms import terms_of
 from clio_agent.search.web_sources import WebQuery
 from clio_agent.tools.result_errors import ToolFailure
 from clio_agent.tools.servers.web_limits import SEARCH_LIMITS
+from clio_agent.vault import get_vault
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _RESTING_FOR_ALLOWANCE = (http.ALLOWANCE_USED,)
@@ -76,9 +78,10 @@ class SearchFailure(Exception):
 
 def source_key(source: str) -> str:
     """The person's saved key for ``source`` (``""`` when none)."""
-
-    # load() reads an unreadable or mismatched store as "no key"; it does not raise.
-    return ProviderApiKeyStore().load(key_ref(source))
+    try:
+        return (get_vault().secret(f"provider-key/{key_ref(source)}") or "").strip()
+    except VaultError:
+        return ""
 
 
 def check_query(query: WebQuery) -> None:
@@ -125,7 +128,6 @@ async def web_search(query: WebQuery) -> dict[str, Any]:
 
     Raises:
         broker.AskPerson: the person must answer a question first.
-        broker.WaitingForPerson: another caller's question is still unanswered.
         SearchFailure: no source could answer.
     """
 

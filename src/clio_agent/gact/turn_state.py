@@ -21,6 +21,7 @@ Slice 0 (this file's introduction) only stands the dataclass up and threads
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Literal, Optional
 
@@ -167,6 +168,7 @@ class TurnState:
     retry_attempt_id: str
     native_images: list[Any]
     native_files: list[Any] = field(default_factory=list)
+    started_at_monotonic: float = field(default_factory=time.monotonic)
 
     # --- Turn-scoped infra (set once, early, in the linear body) ---
     transcript: "TurnTranscript" = field(init=False)

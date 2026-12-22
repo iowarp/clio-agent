@@ -13,12 +13,12 @@ works across all recent sessions.
    before reading anything; a few sessions can be read here, more go to the
    `optimize-scan` flow as in the global run below.
 2. **Read.** `session_record` with those session ids, then read the records in
-   `run_code`. Look for:
+   `run_python`. Look for:
    - the skill not loaded when the session needed it (a trigger miss);
    - a correction the person had to repeat;
    - a hook that refused what it should have allowed, or let through what it should
      have refused;
-   - `run_code` written around one of the plugin's tools;
+   - `run_python` written around one of the plugin's tools;
    - a step the person added by hand every time;
    - a fragment the agent ignored.
 3. **Falling through to capture.** When the evidence shows a procedure the plugin does
@@ -54,7 +54,7 @@ works across all recent sessions.
    `optimize` fleet role. Each child writes its session's record, reads it in code and
    returns findings with evidence. A session whose scan did not finish is listed with
    its reason; do not drop it. With few sessions or without `run_flow`, scan them here
-   yourself in `run_code`.
+   yourself in `run_python`.
 3. **Attribute.** Each finding goes to one place:
    - a plugin part that was involved and went wrong (a skill followed into a mistake, a
      tool that failed or was worked around, a hook that refused wrongly or let through

@@ -43,6 +43,11 @@ from clio_agent.runtime.stream_audit import stream_audit
 
 logger = logging.getLogger(__name__)
 
+#: Dedicated EventBus channel for ``GET /v1/events`` (non-session server events).
+#: Distinct from ``""`` (which broadcasts to every open session stream, e.g. for
+#: ``lm.provider.changed``), while still receiving ``""`` broadcasts in replay/live.
+GLOBAL_EVENT_STREAM = "__global__"
+
 
 def _utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -173,6 +178,9 @@ class EventBus:
         self._history_cap = history_per_session
         # session_id -> list of subscriber queues
         self._subs: dict[str, list[asyncio.Queue[Event]]] = defaultdict(list)
+        # session_id -> time.monotonic() when the last SSE subscriber detached
+        # (cleared while a subscriber is attached; absent if never subscribed).
+        self._last_subscriber_left: dict[str, float] = {}
         # Subscriber queues (by id) that missed events since their reader last
         # looked: the reader yields one ``stream.gap`` so the client reconciles
         # from the persisted transcript instead of silently missing them.
@@ -473,6 +481,7 @@ class EventBus:
             )
         q: asyncio.Queue[Event] = asyncio.Queue(maxsize=self._capacity)
         self._subs[session_id].append(q)
+        self._last_subscriber_left.pop(session_id, None)
         try:
             # Replay the buffered tail first. This matters for the
             # happy path too: the TUI creates a session, immediately
@@ -504,12 +513,26 @@ class EventBus:
                 pass
             if not self._subs[session_id]:
                 del self._subs[session_id]
+                self._last_subscriber_left[session_id] = time.monotonic()
 
     def subscriber_count(self, session_id: str) -> int:
         """How many SSE clients are currently attached to ``session_id``.
         Useful for /v1/health diagnostics + tests."""
 
         return len(self._subs.get(session_id, []))
+
+    def last_subscriber_disconnected_ago(self, session_id: str) -> float | None:
+        """Seconds since the last SSE subscriber for ``session_id`` detached.
+
+        Returns ``None`` when a subscriber is currently attached or when no
+        subscriber has ever attached to ``session_id`` on this server.
+        """
+        if self._subs.get(session_id):
+            return None
+        left = self._last_subscriber_left.get(session_id)
+        if left is None:
+            return None
+        return max(0.0, time.monotonic() - left)
 
     @property
     def history_capacity(self) -> int:

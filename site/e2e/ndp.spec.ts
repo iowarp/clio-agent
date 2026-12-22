@@ -12,7 +12,6 @@ for (const theme of ['light', 'dark']) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       await expect(page).toHaveURL(/\/docs\/files\/ndp\/$/);
       await expect(page.getByRole('heading', { level: 1, name: 'Work with National Data Platform' })).toBeVisible();
-      await expect(page.locator('.starlight-aside')).toContainText('not in a published installer');
       const capture = page.getByRole('button', { name: /^View larger: NDP dataset search/ });
       await capture.scrollIntoViewIfNeeded();
       await capture.click();
@@ -34,7 +33,6 @@ for (const theme of ['light', 'dark']) {
       await page.screenshot({ path: test.info().outputPath(`ndp-example-${width}-${theme}.png`) });
       const media = await (await page.request.get('/media/guides.json')).json();
       const ndp = media.guides.find((guide: { id: string }) => guide.id === 'docs/files/ndp');
-      expect(ndp.availability).toBe('development');
       expect(ndp.media).toEqual([
         expect.objectContaining({ kind: 'image', alt: expect.stringMatching(/^Actual NDP catalog/) }),
         expect.objectContaining({ kind: 'image', alt: expect.stringMatching(/^Actual Alta-Collins search/) }),

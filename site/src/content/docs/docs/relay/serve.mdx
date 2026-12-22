@@ -10,11 +10,16 @@ import serveRendezvous from '../../../../assets/captures/relay/serve-rendezvous.
 import serveRendezvousPhone from '../../../../assets/captures/relay/serve-rendezvous-phone.png';
 
 `serve` starts a service on an endpoint and forwards its ports to your computer. A
-service is a job with ports: it runs like a [`run`](/docs/relay/#the-five-tools) job,
+service is a job with ports: it runs like a [`run`](/docs/relay/#the-tools) job,
 on a login or compute node, but stays up until it is stopped.
 
 `serve` works on [SSH](/docs/relay/ssh/), [Worker](/docs/relay/worker/) and
-[Local](/docs/relay/local/) endpoints.
+[Local](/docs/relay/local/) endpoints. A Tapis endpoint serves through its SSH or
+Worker protocol.
+
+A service can also be a [JARVIS](/docs/relay/jarvis/) package started beside a run,
+such as a ParaView server for a live view. See
+[Run a study on a cluster](/docs/relay/running-a-study/).
 
 ## What you can serve
 

@@ -10,7 +10,9 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import mcp_types
+from anyio import BrokenResourceError, ClosedResourceError
 from fastmcp_tasks.client_models import ClientGetTaskResult
+from mcp.shared.exceptions import MCPError
 
 from clio_agent.arc.task_types import (
     QuestionDefinition,
@@ -129,15 +131,18 @@ def _record_reply(
             return
         details = self._details(current)
         requests = details.setdefault("requests", {})
+        requests_changed = False
         for key, value in (reply.input_requests or {}).items():
             if key in requests and requests[key] != value:
                 raise ValueError("Server reused an input key with changed content")
-            requests[key] = value
+            if key not in requests:
+                requests[key] = value
+                requests_changed = True
         if requests:
             self.flagged.asked(current.handle)
         detail_ref = (
             self.history.write_content(current.owner.session_id, details)
-            if reply.input_requests
+            if requests_changed
             else current.details
         )
         updates = {
@@ -213,6 +218,14 @@ def _record_reply(
             observed.handle,
             reply.result,
         )
+    from clio_agent.gact.relay_run_views import observe_task  # noqa: PLC0415
+
+    observe_task(
+        self.app,
+        host.backend.server,
+        observed,
+        reply_result=reply.result if isinstance(reply.result, dict) else None,
+    )
 
 
 def _request_meta(
@@ -254,9 +267,15 @@ async def _answered_or_left(
                 continue  # nothing to poll; the question alone decides
             try:
                 reply = await call.task.status()
-            except Exception as error:  # noqa: BLE001 - a failed poll just retries
+            except (
+                MCPError,
+                OSError,
+                RuntimeError,
+                BrokenResourceError,
+                ClosedResourceError,
+            ) as error:
                 logger.debug("External input poll failed task=%s: %s", task.handle, error)
-                continue
+                continue  # a failed poll just retries
             if reply.status != "input_required":
                 return reply.status
             if key not in (reply.input_requests or {}):

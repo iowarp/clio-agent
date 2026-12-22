@@ -1,8 +1,10 @@
 """Export boundary for A2UI producer tools: workspace file paths become artifacts.
 
 A surface is rendered by a viewer that may run on another machine than this
-service (a desktop or web client connected to a remote CLIO), so a URL-keyed
-component property (``url`` / ``uri`` / ``dataUri``) that names a file on the
+service (a desktop or web client connected to a remote CLIO), so a URL-valued
+component field (``url`` / ``uri`` / ``dataUri``, or a media field the
+validator lists in ``A2UI_MEDIA_URL_FIELDS`` such as ``clio.compare.v1``'s
+``before``/``after``) that names a file on the
 service's disk can never be fetched as-is. Rendering a workspace file in a UI
 is *exporting* it, and CLIO mints artifact identity at the export boundary
 (``docs/design/artifacts-research-2026-07.md``: registration, not authorship).
@@ -41,10 +43,12 @@ from clio_agent.gact.a2ui_catalogs.media_sources import (
     insecure_url_detail,
 )
 from clio_agent.gact.a2ui_catalogs.validation import (
-    A2UI_URL_KEYS,
     OPEN_URL_FUNCTION,
+    field_label,
     is_allowed_a2ui_url,
     is_loopback_link,
+    is_url_field,
+    media_url_field,
 )
 from clio_agent.gact.a2ui_producer._refusal import refusal
 
@@ -111,8 +115,11 @@ class _Exporter:
         self.external: list[dict[str, Any]] = []
         self._minted: dict[Path, dict[str, Any]] = {}
 
-    def resolve(self, raw: str, path: str) -> Path | dict[str, Any]:
-        """Return the contained existing file for ``path``, or a typed refusal."""
+    def resolve(self, raw: str, path: str, *, where: str = "") -> Path | dict[str, Any]:
+        """Return the contained existing file for ``path``, or a typed refusal.
+
+        ``where`` names the field ``raw`` was given in, so the refusal says which one.
+        """
 
         from clio_agent.gact.artifacts.minting import _contained  # noqa: PLC0415
 
@@ -124,18 +131,19 @@ class _Exporter:
                 resolved = candidate.resolve(strict=False)
                 if resolved.is_file():
                     return resolved
-            where = f"this session's workspace ({self.root})"
+            where_root = f"this session's workspace ({self.root})"
         else:
-            where = "this session's workspace (none is bound, so nothing can be exported)"
+            where_root = "this session's workspace (none is bound, so nothing can be exported)"
         return refusal(
             "a2ui_url_unresolved",
             detail=(
+                f"{where + ': ' if where else ''}"
                 f"{raw!r} is neither a URL the viewer can fetch nor an existing file "
-                f"inside {where}. A surface is rendered by a viewer that may run on "
+                f"inside {where_root}. A surface is rendered by a viewer that may run on "
                 "another machine, so it cannot read paths on this service's disk: a "
                 "file inside the workspace is exported as an artifact when referenced "
-                "by its path, and anything else needs an https:, artifact: or "
-                "resource: URL."
+                "by its path, and anything else needs an https: URL or an artifact:, "
+                "resource: or plugin-asset: reference."
             ),
         )
 
@@ -202,16 +210,26 @@ class _Exporter:
         self.exported.append(entry)
         return str(entry["uri"])
 
-    def walk(self, value: Any, component_id: str, *, link: bool = False) -> dict[str, Any] | None:
+    def walk(
+        self,
+        value: Any,
+        component_id: str,
+        *,
+        link: bool = False,
+        component: str = "",
+        field: tuple[str | int, ...] = (),
+    ) -> dict[str, Any] | None:
         """Rewrite path literals in ``value`` in place; return a refusal to stop.
 
         ``link`` marks an ``openUrl`` call's ``args``, whose ``url`` may be a loopback
-        ``http:`` page (:func:`is_loopback_link`), kept as written.
+        ``http:`` page (:func:`is_loopback_link`), kept as written. ``component`` and
+        ``field`` locate ``value`` inside its component, so a media field whose name
+        says nothing about URLs (``clio.compare.v1``'s ``before``) is found too.
         """
 
         if isinstance(value, list):
-            for item in value:
-                stop = self.walk(item, component_id)
+            for index, item in enumerate(value):
+                stop = self.walk(item, component_id, component=component, field=(*field, index))
                 if stop is not None:
                     return stop
             return None
@@ -219,14 +237,18 @@ class _Exporter:
             return None
         open_url = value.get("call") == OPEN_URL_FUNCTION
         for key, item in value.items():
-            if isinstance(item, str) and key.lower() in A2UI_URL_KEYS:
+            child = (*field, key)
+            if isinstance(item, str) and is_url_field(component, child):
                 if link and key == "url" and is_loopback_link(item):
                     continue
+                where = field_label(component, component_id, child)
                 parts = urlsplit(item.strip())
                 scheme = parts.scheme.lower()
                 if scheme == "http":
-                    return refusal("a2ui_url_unresolved", detail=insecure_url_detail(item))
-                if is_allowed_a2ui_url(item):
+                    return refusal(
+                        "a2ui_url_unresolved", detail=f"{where}: {insecure_url_detail(item)}"
+                    )
+                if is_allowed_a2ui_url(item, media=media_url_field(component, child)):
                     if scheme == "https":
                         self.external.append(
                             {
@@ -241,7 +263,7 @@ class _Exporter:
                 if path is None:
                     continue
                 path, live = _live_path(path, key)
-                resolved = self.resolve(item, path)
+                resolved = self.resolve(item, path, where=where)
                 if isinstance(resolved, dict):
                     return resolved
                 reference = self.mint(
@@ -251,7 +273,13 @@ class _Exporter:
                     return reference
                 value[key] = reference
             else:
-                stop = self.walk(item, component_id, link=open_url and key == "args")
+                stop = self.walk(
+                    item,
+                    component_id,
+                    link=open_url and key == "args",
+                    component=component,
+                    field=child,
+                )
                 if stop is not None:
                     return stop
         return None
@@ -282,7 +310,8 @@ def export_workspace_paths(
     exporter = _Exporter(app, session_id)
     for component in rewritten:
         component_id = str(component.get("id") or "") if isinstance(component, dict) else ""
-        stop = exporter.walk(component, component_id)
+        name = str(component.get("component") or "") if isinstance(component, dict) else ""
+        stop = exporter.walk(component, component_id, component=name)
         if stop is not None:
             return stop
     report: dict[str, Any] = {}

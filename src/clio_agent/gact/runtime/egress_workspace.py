@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.errors import ClioError
 from clio_agent.runtime.net_refusals import EgressDenial
 
 if TYPE_CHECKING:
@@ -34,6 +35,8 @@ REASON_EGRESS_STORE_UNRESOLVED = "egress_gate_store_unresolved"
 REASON_EGRESS_DECISION_ERROR = "egress_gate_decision_error"
 REASON_EGRESS_PROMPT_UNWRITABLE = "egress_gate_prompt_unwritable"
 REASON_EGRESS_DENIED_THIS_TURN = "egress_denied_this_turn"
+#: The program closed its connection while its ask waited, so nobody waits on the answer.
+REASON_EGRESS_CLIENT_GONE = "egress_client_gone"
 #: N2 write-gate typed reasons (never a silent path). A write-gate decision that RAISES fails
 #: CLOSED (deny) for a write-shaped egress — a wiring bug must not silently allow a write; a
 #: matching ``deny`` host policy on a write is recorded distinctly from the deny-mode read deny.
@@ -69,8 +72,13 @@ def _record_egress_denied(
         from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
             NETWORK_EGRESS_REQUEST_KIND,
         )
+        from clio_agent.gact.trace_attribution import workspace_trace_id  # noqa: PLC0415
 
-        session_id = session_id or _active_session_for_workspace(app, workspace_id)
+        session_id = (
+            session_id
+            or _active_session_for_workspace(app, workspace_id)
+            or workspace_trace_id(workspace_id)
+        )
         _emit_semantic_event(
             app,
             session_id,
@@ -86,8 +94,9 @@ def _record_egress_denied(
                 "host": host,
                 "workspace_id": workspace_id,
             },
+            workspace_id=workspace_id,
         )
-    except Exception as exc:  # noqa: BLE001
+    except (ClioError, OSError, RuntimeError, ValueError) as exc:  # the denial stands unrecorded
         logger.debug("egress deny record skipped error=%r", exc)
     return EgressDenial(reason, rule)
 

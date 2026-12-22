@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from clio_agent.arc.task_types import (
@@ -18,7 +21,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
 )
 from clio_agent.errors import ClioError
-from clio_agent.gact import conversation_stop_hold
+from clio_agent.gact import conversation_restart_hold, conversation_stop_hold
 from clio_agent.gact.auth import configured_bearer_token, has_valid_bearer
 from clio_agent.gact.fleet.child_model import recorded_choice
 from clio_agent.gact.human_controls import intervene
@@ -150,6 +153,7 @@ def agent_task_view(app: Any, task: dict[str, Any]) -> dict[str, Any]:
         "created_at": task["created_at"],
         "updated_at": task["updated_at"],
         "run_label": task["label"],
+        "wake_trigger": task.get("wake_trigger"),
         "error_reason": process["error_reason"],
         "model_choice": process["model_choice"],
     }
@@ -199,6 +203,7 @@ def register_task_routes(app: FastAPI) -> None:
         message_before: str | None = None,
         relation: str = "tree",
         order: Literal["oldest", "newest"] = "oldest",
+        updated_since: str | None = None,
     ) -> dict[str, Any]:
         try:
             return await run_off_loop(
@@ -220,6 +225,7 @@ def register_task_routes(app: FastAPI) -> None:
                 # The runs list's "active" means queued, running or waiting, not merely open.
                 underway_only=active_only,
                 order=order,
+                updated_since=updated_since,
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
@@ -302,19 +308,54 @@ def register_task_routes(app: FastAPI) -> None:
                 successor = restarted_as(app.state.task_history, task.handle)
                 if successor:
                     run["restarted_as"] = successor
-                run["usage"] = {"calls": call_models(app, run["calls"])}
-                # The diagram needs timestamps, not one full agent projection per node.
-                # Read these from the same authorized task view and history lane.
-                handles = {task.handle, *(row["handle"] for row in run["calls"] if row["handle"])}
+                # The diagram needs timestamps and models for every step, not one
+                # full agent projection per node. Read these from the same
+                # authorized task view and history lane.
+                handles: set[str] = {task.handle}
+
+                def _collect_handles(rows: Any) -> None:
+                    if not isinstance(rows, list):
+                        return
+                    for row in rows:
+                        if isinstance(row, dict) and row.get("handle"):
+                            handles.add(str(row["handle"]))
+
+                _collect_handles(run.get("calls"))
+                _collect_handles(run.get("execution"))
+                _collect_handles((run.get("view") or {}).get("steps"))
+                authorized_handles: list[str] = []
                 run["timings"] = {}
                 for child_handle in handles:
                     snapshot = app.state.task_history.task_snapshot(child_handle)
                     if snapshot is not None and snapshot.owner.human_id == task.owner.human_id:
+                        authorized_handles.append(child_handle)
                         run["timings"][child_handle] = {
                             "created_at": snapshot.created_at,
                             "updated_at": snapshot.updated_at,
                             "terminal_at": snapshot.terminal_at,
                         }
+                run["usage"] = {
+                    "calls": call_models(
+                        app,
+                        run["calls"],
+                        extra_handles=tuple(h for h in authorized_handles if h != task.handle),
+                    )
+                }
+                step_usage: dict[str, Any] = {}
+                for step in run.get("steps") or []:
+                    inv = str(step.get("invocation") or "")
+                    if not inv:
+                        continue
+                    if step.get("started_at"):
+                        run["timings"][inv] = {
+                            "created_at": step["started_at"],
+                            "updated_at": step.get("completed_at") or step["started_at"],
+                            "terminal_at": step.get("completed_at"),
+                        }
+                    if step.get("usage"):
+                        step_usage[inv] = step["usage"]
+                if step_usage:
+                    run["usage"]["steps"] = step_usage
             return task.owner.session_id, run
 
         try:
@@ -352,21 +393,47 @@ def register_task_routes(app: FastAPI) -> None:
 
         return await app.state.task_history.io.run(project)
 
-    @app.get("/v1/sessions/{sid}/async-processes")
+    @app.get("/v1/sessions/{sid}/async-processes", response_model=dict[str, Any])
     async def processes(
         sid: str,
+        request: Request,
         cursor: str | None = None,
         limit: int = 50,
         active_only: bool = False,
         include_descendants: bool = True,
-    ) -> dict[str, Any]:
+        order: Literal["oldest", "newest"] = "oldest",
+        updated_since: str | None = None,
+    ) -> Response:
         """Project retained work; the Work pane explicitly requests direct children."""
+        rev = app.state.task_history.revision
+        sig = hashlib.sha256(
+            json.dumps(
+                [
+                    rev,
+                    sid,
+                    cursor,
+                    limit,
+                    active_only,
+                    include_descendants,
+                    order,
+                    updated_since,
+                ],
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()[:16]
+        etag = f'"rev-{rev}-{sig}"'
+        if_none_match = request.headers.get("if-none-match")
+        if if_none_match and any(tag.strip() in {etag, "*"} for tag in if_none_match.split(",")):
+            return Response(status_code=304, headers={"ETag": etag})
+
         page = await tasks(
             sid,
             cursor=cursor,
             limit=limit,
             active_only=active_only,
             relation="tree" if include_descendants else "direct",
+            order=order,
+            updated_since=updated_since,
         )
 
         def project() -> dict[str, Any]:
@@ -375,7 +442,26 @@ def register_task_routes(app: FastAPI) -> None:
                 **{key: value for key, value in page.items() if key != "tasks"},
             }
 
-        return await app.state.task_history.io.run(project)
+        body = await app.state.task_history.io.run(project)
+        body_rev = body.get("revision", rev)
+        if body_rev != rev:
+            sig = hashlib.sha256(
+                json.dumps(
+                    [
+                        body_rev,
+                        sid,
+                        cursor,
+                        limit,
+                        active_only,
+                        include_descendants,
+                        order,
+                        updated_since,
+                    ],
+                    sort_keys=True,
+                ).encode()
+            ).hexdigest()[:16]
+            etag = f'"rev-{body_rev}-{sig}"'
+        return JSONResponse(content=body, headers={"ETag": etag})
 
     @app.get("/v1/sessions/{sid}/agent-tasks")
     async def agent_tasks(
@@ -445,6 +531,7 @@ def register_task_routes(app: FastAPI) -> None:
             raise HTTPException(400, str(error)) from error
         if action != "pause":
             conversation_stop_hold.resume(app.state.sessions, sid)
+            conversation_restart_hold.release(app.state.sessions, sid)
         return {
             **effect,
             "session_id": task.owner.session_id,

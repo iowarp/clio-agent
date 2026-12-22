@@ -698,6 +698,20 @@ class ScheduleStore:
             self._recompute_next_fire(sch, ref)
             self._flush()
 
+    def record_manual_fire(self, sid: str, *, now: Optional[datetime] = None) -> Optional[Schedule]:
+        """Record an explicit human-triggered Run now without altering enabled or next_fire_at."""
+        ref = (now or _utcnow()).astimezone(timezone.utc)
+        with self._lock:
+            sch = self._schedules.get(sid)
+            if sch is None:
+                return None
+            sch.last_fired_at = _iso(ref)
+            sch.fire_count += 1
+            sch.retry_count = 0
+            sch.last_error = ""
+            self._flush()
+            return sch
+
     def record_fire_failure(self, sid: str, error: str, *, now: Optional[datetime] = None) -> None:
         """Deferred-not-dropped retry/backoff for a failed fire (never silent).
 

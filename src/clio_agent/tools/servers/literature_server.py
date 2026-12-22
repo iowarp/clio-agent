@@ -27,7 +27,7 @@ Field_ = Literal[
 ]
 
 
-@literature_server.tool(annotations=_WEB_ANNOTATIONS)
+@literature_server.tool(annotations={**_WEB_ANNOTATIONS, "title": "Search the literature"})
 async def search(
     ctx: Context,
     query: Annotated[
@@ -43,15 +43,15 @@ async def search(
     OSTI.gov and DataCite together.
 
     Use keyword queries (the main terms of the topic, no filler words). With the
-    default ``field="any"`` every broad source is asked; a ``field`` narrows the
+    default `field="any"` every broad source is asked; a `field` narrows the
     search to the sources that cover it (physical/computing: arXiv; chemistry:
     ChemRxiv; life: Europe PMC; energy, engineering, earth, physical: OSTI.gov);
-    ``kind=preprint`` adds arXiv, ChemRxiv and Europe PMC; ``kind=dataset`` asks
-    DataCite for datasets. A source that did not answer is named in ``notes``
+    `kind=preprint` adds arXiv, ChemRxiv and Europe PMC; `kind=dataset` asks
+    DataCite for datasets. A source that did not answer is named in `notes`
     with what to do about it. Each work has ids (DOI, arXiv, PMID), authors, year, venue, a short
-    abstract, ``readable_url`` (read it with web_fetch), ``found_in`` (which
-    sources returned it) and ``versions`` (preprint and published versions).
-    ``payload_file`` holds every work found with full abstracts.
+    abstract, `readable_url` (read it with Fetch a web page), `found_in` (which
+    sources returned it) and `versions` (preprint and published versions).
+    `payload_file` holds every work found with full abstracts.
     """
 
     return await answered_run(
@@ -62,7 +62,7 @@ async def search(
     )
 
 
-@literature_server.tool(annotations=_WEB_ANNOTATIONS)
+@literature_server.tool(annotations={**_WEB_ANNOTATIONS, "title": "Look up a paper"})
 async def lookup(
     ctx: Context,
     id: Annotated[  # noqa: A002 - the work's identifier, as the model writes it
@@ -80,7 +80,7 @@ async def lookup(
 
     Use it to follow a paper's references backward and its citations forward, to
     find the published version of a preprint (or the preprint of a paper), and
-    to get the best ``readable_url`` before reading the text with web_fetch.
+    to get the best `readable_url` before reading the text with Fetch a web page.
     """
 
     return await answered_run(ctx, lambda: literature_lookup(id, list(include), limit))

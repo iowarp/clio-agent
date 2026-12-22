@@ -13,11 +13,14 @@ prompts and the plugin update remount are the tab machinery's
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.gact.plugin_tabs import PluginTabError, plugin_tabs
 from clio_agent.tools.request_locale import localized
+
+logger = logging.getLogger(__name__)
 
 #: Session metadata marking a page's context: ``{"plugin", "page"}``.
 PAGE_METADATA_KEY = "plugin_page"
@@ -66,7 +69,15 @@ def declared_pages(app: Any) -> list[dict[str, Any]]:
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
 
     service = plugin_service(app)
-    service.ready()
+    # On a real server boot, marketplace sync runs in the background behind
+    # first_chat_gate; serve already-installed pages immediately without blocking
+    # boot or waiting on an in-flight background marketplace sync.
+    sync_task = getattr(app.state, "plugin_sync_task", None)
+    sync_running = sync_task is not None and not sync_task.done()
+    if not getattr(app.state, "server_boot", False) or (
+        getattr(app.state, "first_chat_gate_released", None) is not None and not sync_running
+    ):
+        service.ready()
     store = service.store
     pages: dict[str, dict[str, Any]] = {}
     for record in store.records():
@@ -200,8 +211,11 @@ class PluginPages:
             context = contexts.get((row["plugin"], row["page"]))
             row["context_session_id"] = context
             failure = tabs.failure(context, row["plugin"], row["page"]) if context else ""
-            if row["available"] and failure:
+            if row["available"] and failure and context:
                 row["available"], row["reason"] = False, failure
+                detail = tabs.failure_detail(context, row["plugin"], row["page"])
+                if detail:
+                    row["detail"] = detail
         return pages
 
     async def _row(self, plugin: str, page: str) -> dict[str, Any]:
@@ -243,8 +257,20 @@ class PluginPages:
                 context = await run_off_loop(_create_context, self._app, row)
             except SessionAgentUnavailable as exc:
                 raise PluginTabError(422, exc.reason, str(exc)) from exc
-        # Start the plugin's servers now, as for any new session.
-        session_warmup.start_session_warmup(self._app, context, trigger="session_created")
+        # Start the plugin's servers now unless a live conversation fleet already has it.
+        from clio_agent.gact import plugin_page_fleet  # noqa: PLC0415
+
+        server = str(row.get("server") or "")
+        if server and plugin_page_fleet.has_live_server_fleet(self._app, server):
+            logger.info(
+                "plugin_page_warmup_skipped_live_fleet plugin=%s page=%s server=%s context=%s",
+                plugin,
+                page,
+                server,
+                context,
+            )
+        else:
+            session_warmup.start_session_warmup(self._app, context, trigger="session_created")
         return context
 
     async def open(self, plugin: str, page: str) -> dict[str, Any]:

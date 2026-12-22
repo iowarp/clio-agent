@@ -59,12 +59,10 @@ would violate one of them, stop and reconsider the design.
 
 When you add or split a module in `clio_agent.gact`:
 
-- **< 800 lines.** New modules must stay under the 800-line cap. The cap is
-  enforced (warn-only for now, then blocking) by `scripts/check_file_size.py`.
-  `app.py` is temporarily allowlisted while it is decomposed.
+- **< 800 lines.** New modules should stay under 800 lines; split by
+  responsibility instead of growing a file.
 - **No classes defined inside functions.** Lift types to module scope so they
-  are importable, typeable, and testable. Enforced by
-  `scripts/check_no_class_in_function.py` (warn-only for now, then blocking).
+  are importable, typeable, and testable.
 - **Respect import layering.** Lower layers must not import upward:
   `app.py` (assembly) → `routes/` → `runtime/` + `agents/` + `emit/` →
   `context.py` / `catalog.py` / `agents/resolution.py` / `permissions.py` /
@@ -72,9 +70,8 @@ When you add or split a module in `clio_agent.gact`:
   does not depend on routers. Avoid cycles; if you need a symbol from a higher
   layer, the dependency probably points the wrong way.
 
-See `scripts/check_file_size.py` and `scripts/check_no_class_in_function.py` for
-the enforced guardrails, and the CI `warn:` steps in `.github/workflows/ci.yml`
-that run them. Tracking issue: iowarp/clio-agent#714.
+These are review rules (tracking issue: iowarp/clio-agent#714); CI does not
+ratchet them.
 
 ## Protocol bindings
 

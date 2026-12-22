@@ -66,6 +66,10 @@ export const sidebar = [
 					{ label: 'Relay', slug: 'docs/relay' },
 					{ label: 'Install relay', slug: 'docs/relay/install' },
 					{ label: 'The Compute page', slug: 'docs/compute' },
+					{ label: 'Sign-ins and other machines', slug: 'docs/credentials' },
+					{ label: 'Run a study', slug: 'docs/relay/running-a-study' },
+					{ label: 'JARVIS on a cluster', slug: 'docs/relay/jarvis' },
+					{ label: 'Site facts', slug: 'docs/relay/site-facts' },
 					{
 						label: 'Protocols', collapsed: true,
 						items: [
@@ -135,6 +139,7 @@ export const sidebar = [
 			{ label: 'A branched study', slug: 'docs/examples/branched-study' },
 			{ label: 'A hybrid quantum classifier', slug: 'docs/examples/hybrid-qml' },
 			{ label: 'Computational chemistry', slug: 'docs/examples/chemistry' },
+			{ label: 'Live airflow past a wing', slug: 'docs/examples/wing-airflow' },
 			{ label: 'Research a question in depth', slug: 'docs/examples/deep-research' },
 			{ label: 'Find a decision in research notes', slug: 'docs/examples/research-notes' },
 			{ label: 'Create a report and slides', slug: 'docs/examples/reports-and-slides' },
@@ -145,9 +150,10 @@ export const sidebar = [
 		collapsed: true,
 		items: [
 			{ label: 'Connectors', slug: 'docs/connectors' },
+			{ label: 'Let CLIO operate desktop applications', slug: 'docs/desktop-control' },
 			{ label: 'Agents and plugins', slug: 'docs/agents-and-plugins' },
 			{ label: 'Turn your work into a plugin', slug: 'docs/capture' },
-			{ label: 'Extensions preview', slug: 'docs/extensions' },
+			{ label: 'Extensions', slug: 'docs/extensions' },
 			{ label: 'Plugin marketplaces', slug: 'docs/marketplaces' },
 			{ label: 'Add and manage marketplaces', slug: 'docs/marketplaces/manage' },
 			{ label: 'Connect tools and services', slug: 'docs/mcp-servers' },

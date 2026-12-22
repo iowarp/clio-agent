@@ -21,6 +21,7 @@ from collections.abc import Sequence
 from typing import Any, Mapping
 
 from clio_agent.arc.schema import Segment
+from clio_agent.gact.recorded_time import epoch
 from clio_agent.gact.summarization_record import as_summarization, row_summarization
 
 __all__ = ["model_context_messages"]
@@ -97,7 +98,7 @@ def transcript_segments(session: str, scope: str, rows: Sequence[Any]) -> list[S
     segments: list[Segment] = []
     turn = ""
 
-    def append(kind: Any, content: dict[str, Any]) -> dict[str, Any]:
+    def append(kind: Any, content: dict[str, Any], at: float = 0.0) -> dict[str, Any]:
         number = len(segments) + 1
         segments.append(
             Segment(
@@ -109,6 +110,7 @@ def transcript_segments(session: str, scope: str, rows: Sequence[Any]) -> list[S
                 order=float(number),
                 logical_time=number,
                 turn_id=turn,
+                created_at=at,  # a person's or system row's time; parts carry none
             )
         )
         return content
@@ -116,6 +118,7 @@ def transcript_segments(session: str, scope: str, rows: Sequence[Any]) -> list[S
     for row in model_context_messages(rows):
         if _get(row, "role") == "user":
             turn = str(_get(row, "turn_id") or _row_id(row))
+        sent = epoch(_get(row, "created_at"))
         summary = row_summarization(row)
         parts = list(_get(row, "parts") or [])
         if summary is not None and summary.text:
@@ -130,11 +133,12 @@ def transcript_segments(session: str, scope: str, rows: Sequence[Any]) -> list[S
         for part in parts:
             kind, text = _get(part, "type"), _get(part, "text")
             if kind == "text" and text and _get(row, "role") == "user":
-                append("user", {"text": text})
+                append("user", {"text": text}, sent)
             elif kind == "text" and text and _get(row, "role") == "system":
                 append(
                     "user",
                     {"text": text, "actor": "algorithm", "source": "retained_system_context"},
+                    sent,
                 )
             elif kind in {"text", "thinking"} and text:
                 if (

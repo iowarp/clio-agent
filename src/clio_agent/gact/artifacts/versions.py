@@ -354,6 +354,15 @@ def emit_version_added(
         summary = f"Artifact {name} v{version.version} added"
         if version.prior_version is not None:
             summary += f" (revises v{version.prior_version})"
+        gap_reason = (
+            str(version.custody_gap.get("reason") or "")
+            if isinstance(version.custody_gap, dict)
+            else ""
+        )
+        if gap_reason == "undesignated_overwrite":
+            summary += " (observed on-disk change outside CLIO)"
+        elif gap_reason == "relink_by_hash":
+            summary += " (observed on-disk revert to an earlier version)"
         _emit_semantic_event(
             app,
             sid,
@@ -645,6 +654,7 @@ def reconcile_designated_path(
         if lease_clean is None
         else lease_clean
     )
+    observed_summary = "Observed on-disk change outside CLIO"
     return mint_artifact_outcome(
         app,
         sid,
@@ -653,9 +663,15 @@ def reconcile_designated_path(
         evidence=evidence,
         kind=record.locked_kind or ArtifactKind.OTHER,
         mechanism=mechanism,
-        producer={"designation": "reconcile-observed", "session_id": sid, "turn_id": turn_id},
+        producer={
+            "designation": "reconcile-observed",
+            "summary": observed_summary,
+            "session_id": sid,
+            "turn_id": turn_id,
+        },
         custody=Custody.WORKSPACE_REFERENCED,
         path=str(resolved),
+        annotation=observed_summary,
         turn_id=turn_id,
         trace_id=trace_id,
         producing=False,

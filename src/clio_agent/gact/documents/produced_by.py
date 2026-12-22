@@ -197,7 +197,7 @@ def _produced_by(
     root = _workspace_root(app, workspace_id)
     tool = record.instrument.tool or "a tool"
     call = record.call_id
-    if tool.endswith("run_code"):
+    if tool.endswith(("run_python", "run_code")):
         return _cell(record, noun)
     script = _script(record, registry, root)
     reads = _reads(record, script, root)
@@ -213,7 +213,7 @@ def _produced_by(
     if tool.endswith("create_artifact"):
         writer = _writer(app, version, record)
         registered = f" (the file was then registered with create_artifact call {call})"
-        if writer is not None and writer.instrument.tool.endswith("run_code"):
+        if writer is not None and writer.instrument.tool.endswith(("run_python", "run_code")):
             return _cell(writer, noun, registered)
         declared = _declared(record, root)
         named = next((n for n in declared if Path(n).suffix.lower() in _SCRIPT_SUFFIXES), "")

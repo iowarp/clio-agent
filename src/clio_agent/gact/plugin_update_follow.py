@@ -22,6 +22,7 @@ import logging
 from collections.abc import Iterable
 from typing import Any, cast
 
+from clio_agent.gact.tool_host import fleet_host
 from clio_agent.runtime import trace
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,7 @@ def _restart_fleet(
         RESTART_RESTARTED_LIVE,
     )
 
-    agent = getattr(app.state, "agent", None)
+    agent = fleet_host(app)
     reaper = getattr(agent, "_workspace_reaper", None)
     if reaper is None:
         return RESTART_NO_RESIDENT
@@ -198,7 +199,7 @@ def stale_fleets(app: Any, records: Iterable[Any]) -> list[str]:
 
     from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
 
-    agent = getattr(getattr(app, "state", None), "agent", None)
+    agent = fleet_host(app)
     state = getattr(agent, "_workspace_state", None)
     if not callable(state):
         return []
@@ -229,7 +230,7 @@ def stale_fleets(app: Any, records: Iterable[Any]) -> list[str]:
 def _restart_stale_fleets(app: Any, store: Any, restarted: set[str] | None = None) -> None:
     from clio_agent.tools.reaper import restart_every_fleet_at  # noqa: PLC0415
 
-    agent = getattr(getattr(app, "state", None), "agent", None)
+    agent = fleet_host(app)
     reaper = getattr(agent, "_workspace_reaper", None)
     if reaper is None:
         return

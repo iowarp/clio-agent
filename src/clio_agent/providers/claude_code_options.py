@@ -34,7 +34,7 @@ def require_claude_agent_sdk() -> Any:
     The single SDK-transport import/selection seam: every ``sdk`` path gets a
     typed reason (``ClaudeCodeCLIUnavailableError``) rather than a raw
     ``ImportError`` trace. The SDK installs via the ``claude-code`` extra; from
-    0.2.187 (the floor) it accepts the mcp-2 core directly (CLIO uses the SDK
+    0.2.187 it accepts the mcp-2 core directly (CLIO uses the SDK
     purely as an LLM provider and never touches its SDK-MCP-server bridging
     surface).
     """
@@ -112,12 +112,33 @@ def build_sdk_options(
             writes (only piped by the SDK when this is set). ``None`` disables it.
     """
     from claude_agent_sdk import ClaudeAgentOptions  # noqa: PLC0415
+    from clio_schemas.vault import (  # noqa: PLC0415
+        Bearer,
+        CredentialExpired,
+        CredentialMissing,
+    )
 
     from clio_agent.providers.claude_code_runtime import (  # noqa: PLC0415
         MAX_BUFFER_SIZE,
         QUIET_ENV,
         resolve_cli_path,
     )
+    from clio_agent.vault import get_vault  # noqa: PLC0415
+
+    env_map: dict[str, str] = {**_claude_isolated_env(), **QUIET_ENV}
+    site_vault = bool(os.environ.get("CLIO_VAULT_DIR", "").strip())
+    try:
+        cred = get_vault().get("claude_code")
+    except CredentialExpired as exc:
+        raise PermissionError(f"Claude Code credential has expired: {exc}") from exc
+    except CredentialMissing as exc:
+        if site_vault:
+            raise PermissionError(
+                "Claude Code credential is not available in the site vault."
+            ) from exc
+        cred = None
+    if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token.strip():
+        env_map["CLAUDE_CODE_OAUTH_TOKEN"] = cred.secret.token.strip()
 
     kwargs: dict[str, Any] = {
         "tools": [],
@@ -144,8 +165,9 @@ def build_sdk_options(
         "setting_sources": [],
         "cwd": cwd,
         # B11: quiet environment (telemetry/update-check network calls skipped at
-        # CLI startup). Merged by the SDK with the inherited process env.
-        "env": dict(QUIET_ENV),
+        # CLI startup) + CLIO-home cache/data/temp dirs so claude never writes
+        # caches to the user's C: profile. Merged by the SDK with inherited env.
+        "env": env_map,
         # B12: pinned bundled CLI (``None`` restores the SDK's own discovery when
         # this platform's wheel does not vendor one).
         "cli_path": resolve_cli_path(),
@@ -176,6 +198,12 @@ def build_sdk_options(
         if effort is not None:
             kwargs["effort"] = effort
     return ClaudeAgentOptions(**kwargs)
+
+
+def _claude_isolated_env() -> dict[str, str]:
+    from clio_agent.runtime.tool_isolation import claude_env_overrides  # noqa: PLC0415
+
+    return claude_env_overrides()
 
 
 def system_prompt_file(text: str) -> Path:

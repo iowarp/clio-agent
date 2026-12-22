@@ -47,7 +47,7 @@ def configured_endpoints() -> list[tuple[str, int]]:
     from clio_agent.runtime.net_connect import _split_authority  # noqa: PLC0415
 
     try:
-        raw = conf.resolve(
+        raw: list[str] = conf.resolve(
             "sandbox.forward_tcp", env="CLIO_SANDBOX_FORWARD_TCP", default=[], cast=conf.as_csv
         )
     except (TypeError, ValueError) as exc:

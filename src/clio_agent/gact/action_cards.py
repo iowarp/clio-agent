@@ -39,6 +39,7 @@ from clio_agent.gact.events import Event
 from clio_agent.gact.parts import Part
 from clio_agent.gact.task_access import TaskAccess
 from clio_agent.runtime import trace
+from clio_agent.tools.result_errors import ToolFailure
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -338,18 +339,21 @@ def build_raise_alert_card_tool(agent_def: Any) -> Any:
             )
             logger.warning("raise_alert_card_dropped reason=%s session=%s", error, sid)
             trace.event("SPOTTER", "raise_alert_card_dropped reason=%s session=%s", error, sid)
-            return {
-                "error": error,
-                "message": (
-                    "raise_alert_card requires a spawned-child session with a live "
-                    "parent assignment; this session has "
-                    + (
-                        "no parent session at all."
-                        if error == ALERT_CARD_NO_PARENT_ERROR
-                        else "a parent, but no permitted active assignment."
-                    )
-                ),
-            }
+            # No card was raised: the call declares its failure (the payload is unchanged).
+            return ToolFailure(
+                {
+                    "error": error,
+                    "message": (
+                        "raise_alert_card requires a spawned-child session with a live "
+                        "parent assignment; this session has "
+                        + (
+                            "no parent session at all."
+                            if error == ALERT_CARD_NO_PARENT_ERROR
+                            else "a parent, but no permitted active assignment."
+                        )
+                    ),
+                }
+            )
 
         actions: list[dict[str, Any]] = [
             {

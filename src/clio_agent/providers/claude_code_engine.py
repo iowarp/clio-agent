@@ -28,8 +28,10 @@ This engine carries the typed request across:
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
+import os
 import re
 import threading
 import uuid
@@ -177,9 +179,30 @@ class AsyncClaudeCodeEngine:
     async def _query(
         self, request: Request, system: str, cwd: str, identity: tuple[str, ...], kept: bool
     ) -> AsyncGenerator[Any, None]:
-        # The one SDK import seam: installs once when absent, else a typed
-        # ClaudeCodeCLIUnavailableError -- never a raw ImportError mid-call.
+        # The one SDK import seam: installs once when absent (joining any background
+        # worker install via tool_install_lock), else a typed ClaudeCodeCLIUnavailableError.
+        if importlib.util.find_spec("claude_agent_sdk") is None:
+            logger.info("Preparing Claude Code support (waiting for install if in progress)...")
         await asyncio.to_thread(require_claude_agent_sdk)
+        from clio_schemas.vault import (  # noqa: PLC0415
+            CredentialExpired,
+            CredentialMissing,
+        )
+
+        from clio_agent.vault import get_vault  # noqa: PLC0415
+
+        vault_cred = None
+        site_vault = bool(os.environ.get("CLIO_VAULT_DIR", "").strip())
+        try:
+            vault_cred = await asyncio.to_thread(get_vault().get, "claude_code")
+        except CredentialExpired:
+            _STREAM_CLIENT_POOL.release_all_nonblocking()
+            raise
+        except CredentialMissing:
+            if site_vault:
+                _STREAM_CLIENT_POOL.release_all_nonblocking()
+                raise
+            vault_cred = None
         gact_session = _active_gact_session_id()
         # One-shot calls run on the session's side client: never on an agent's conversation.
         pool_key = gact_session if kept else side_key(gact_session)
@@ -297,8 +320,15 @@ class AsyncClaudeCodeEngine:
                     entry, "provider_truncated" if turn.provider_compacted else "provider_error"
                 )
             raise
-        except BaseException:
+        except BaseException as exc:
             _reset(entry, send)
+            if vault_cred is not None and (
+                getattr(exc, "status_code", None) == 401
+                or getattr(exc, "status", None) == 401
+                or type(exc).__name__ in {"ClaudeCodeAuthError", "AuthenticationError"}
+            ):
+                await asyncio.to_thread(get_vault().rejected, vault_cred)
+                _STREAM_CLIENT_POOL.release_all_nonblocking()
             raise
         finally:
             emit_call_usage(

@@ -34,6 +34,7 @@ from clio_agent.errors import ClioError
 
 Category = Literal["profile", "preferences", "topics", "areas", "people", "environments"]
 Source = Literal["user", "inferred", "imported", "tool"]
+MemoryTier = Literal["core", "index"]
 
 #: Categories in the order the memory page lists them.
 CATEGORIES: tuple[str, ...] = get_args(Category)
@@ -50,7 +51,15 @@ CATEGORY_MEANINGS = (
     "environments (machines, allocations, accounts, software setups)"
 )
 
-_FRONTMATTER_KEYS = ("name", "description", "category", "aliases", "updated", "forgotten")
+_FRONTMATTER_KEYS = (
+    "name",
+    "description",
+    "category",
+    "aliases",
+    "pinned",
+    "updated",
+    "forgotten",
+)
 _REQUIRED_KEYS = ("name", "description", "category", "updated")
 _ANNOTATION_KEYS = ("id", "source", "session", "message", "at", "superseded_by")
 _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -103,6 +112,7 @@ class MemoryDocument:
     aliases: tuple[str, ...] = ()
     facts: tuple[Fact, ...] = ()
     forgotten: tuple[str, ...] = field(default=())
+    pinned: bool | None = None
 
     @property
     def live_facts(self) -> tuple[Fact, ...]:
@@ -112,6 +122,20 @@ class MemoryDocument:
     def fact(self, fact_id: str) -> Fact | None:
         """The fact with ``fact_id``, or ``None``."""
         return next((fact for fact in self.facts if fact.id == fact_id), None)
+
+
+def default_tier_for_category(category: str) -> MemoryTier:
+    """Default prompt tier for ``category`` when ``pinned`` is unset."""
+    return "core" if category in SINGLETON_CATEGORIES else "index"
+
+
+def document_tier(document: MemoryDocument) -> MemoryTier:
+    """Effective prompt tier (``core`` vs ``index``) for ``document``."""
+    if document.pinned is True:
+        return "core"
+    if document.pinned is False:
+        return "index"
+    return default_tier_for_category(document.category)
 
 
 def now_stamp() -> str:
@@ -206,6 +230,8 @@ def serialize(document: MemoryDocument) -> str:
     ]
     if document.aliases:
         lines.append(f"aliases: {_list_text(document.aliases)}")
+    if document.pinned is not None:
+        lines.append(f"pinned: {'true' if document.pinned else 'false'}")
     lines.append(f"updated: {_single_line(document.updated, 'updated')}")
     if document.forgotten:
         lines.append(f"forgotten: {_list_text(document.forgotten)}")
@@ -289,6 +315,11 @@ def parse(text: str) -> MemoryDocument:
     missing = [key for key in _REQUIRED_KEYS if key not in meta]
     if missing:
         raise MemoryDocumentError(f"frontmatter is missing {', '.join(missing)}")
+    pinned: bool | None = None
+    if "pinned" in meta:
+        if meta["pinned"] not in ("true", "false"):
+            raise MemoryDocumentError("pinned must be true or false")
+        pinned = meta["pinned"] == "true"
     facts = tuple(
         _parse_fact(raw, number) for number, raw in enumerate(lines[end + 1 :], start=end + 2)
     )
@@ -300,6 +331,7 @@ def parse(text: str) -> MemoryDocument:
         aliases=_parse_list(meta["aliases"], "aliases", 0) if "aliases" in meta else (),
         facts=facts,
         forgotten=_parse_list(meta["forgotten"], "forgotten", 0) if "forgotten" in meta else (),
+        pinned=pinned,
     )
     if serialize(document) != text:
         raise MemoryDocumentError("the document does not round-trip; write it canonically")
@@ -316,6 +348,11 @@ def search_text(document: MemoryDocument) -> str:
 def with_fact(document: MemoryDocument, fact: Fact, *, updated: str) -> MemoryDocument:
     """``document`` with ``fact`` appended."""
     return replace(document, facts=(*document.facts, fact), updated=updated)
+
+
+def with_pinned(document: MemoryDocument, pinned: bool | None, *, updated: str) -> MemoryDocument:
+    """``document`` with ``pinned`` set (``True``=Core, ``False``=Index, ``None``=default)."""
+    return replace(document, pinned=pinned, updated=updated)
 
 
 def superseding(
@@ -377,8 +414,11 @@ __all__ = [
     "Fact",
     "MemoryDocument",
     "MemoryDocumentError",
+    "MemoryTier",
     "Source",
     "check_slug",
+    "default_tier_for_category",
+    "document_tier",
     "forgetting",
     "new_fact_id",
     "now_stamp",
@@ -388,5 +428,6 @@ __all__ = [
     "superseding",
     "today",
     "with_fact",
+    "with_pinned",
     "without_fact",
 ]

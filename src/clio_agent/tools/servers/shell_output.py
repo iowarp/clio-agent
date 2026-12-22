@@ -132,6 +132,23 @@ class StreamCapture:
         self._ends_with_newline = True
         self._file: IO[bytes] | None = None
 
+    def snapshot(self, spill_path: Path) -> "StreamCapture":
+        """A copy of what has been captured so far, for a result built while the command
+        runs on. It shares no file with this capture: if the copy must spill, it writes
+        ``spill_path``; a stream already spilled keeps naming this capture's file."""
+
+        copy = StreamCapture(
+            self.stream, inline_limit=self.inline_limit, spill_path=self.spill_path
+        )
+        if self.spill_status is None:
+            copy.spill_path = spill_path
+        copy.total_bytes, copy.spill_status = self.total_bytes, self.spill_status
+        copy.spill_error = self.spill_error
+        copy._head, copy._tail = bytearray(self._head), bytearray(self._tail)
+        copy._tail_prev_newline, copy._newlines = self._tail_prev_newline, self._newlines
+        copy._ends_with_newline = self._ends_with_newline
+        return copy
+
     # -- feeding ----------------------------------------------------------- #
 
     def feed(self, chunk: bytes) -> bytes:

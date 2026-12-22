@@ -8,8 +8,6 @@ source: https://clio.iowarp.ai/docs/following-work/
 
 See what is running, what is waiting for you and which results are ready to inspect.
 
-> **Preview:** The compact activity rows, current todos and child follow-ups shown here (in development builds). Availability depends on your build.
-
 While CLIO works, its latest activity group opens so you can follow its operations.
 A newer visible entry folds the earlier automatic group. Groups you open or close
 yourself keep that choice, including when you reopen a panel. Completed history
@@ -145,7 +143,8 @@ While a plan is open, the agent is reminded of it when it changes and after its 
 is compacted. If an active plan goes 25 steps without an update to it or to the todo
 list, the agent gets a
 one-line note and decides whether the plan needs one. When the agent marks a plan done,
-CLIO tells it how many todos are still not completed.
+CLIO tells it how many threads the plan still marks as open or active, or that no thread
+carries a state such as `[open]` or `[closed]`.
 
 ## Focus on current todos
 

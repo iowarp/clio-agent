@@ -13,6 +13,7 @@ import dspy
 
 from clio_agent.arc.memory_document import MemoryDocumentError, check_slug
 from clio_agent.errors import ClioError
+from clio_agent.providers.stateful_common import outside_stateful_scope
 
 
 class MemoryRouteError(ClioError):
@@ -81,9 +82,10 @@ def held_fact(*, fact: str, facts: list[tuple[str, str]]) -> str:
         return ""
     if dspy.settings.lm is None:
         raise MemoryRouteError("memory_route_no_model", "no session model to compare the fact")
-    prediction = dspy.Predict(SameMemoryFact)(
-        fact=fact, facts=[f"{fact_id}: {text}" for fact_id, text in facts]
-    )
+    with outside_stateful_scope():
+        prediction = dspy.Predict(SameMemoryFact)(
+            fact=fact, facts=[f"{fact_id}: {text}" for fact_id, text in facts]
+        )
     if not bool(getattr(prediction, "held", False)):
         return ""
     same = str(getattr(prediction, "fact_id", "") or "").strip()
@@ -105,12 +107,13 @@ def route_fact(
     if lm is None:
         raise MemoryRouteError("memory_route_no_model", "no session model to route the fact")
     names = {name for name, _ in documents}
-    prediction = dspy.Predict(RouteMemoryFact)(
-        fact=fact,
-        subject=subject or fact,
-        category=category,
-        documents=[f"{name}: {description}" for name, description in documents],
-    )
+    with outside_stateful_scope():
+        prediction = dspy.Predict(RouteMemoryFact)(
+            fact=fact,
+            subject=subject or fact,
+            category=category,
+            documents=[f"{name}: {description}" for name, description in documents],
+        )
     existing = str(getattr(prediction, "existing", "") or "").strip()
     if bool(getattr(prediction, "use_existing", False)):
         if existing not in names:

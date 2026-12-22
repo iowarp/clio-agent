@@ -8,11 +8,6 @@ source: https://clio.iowarp.ai/docs/apps/
 
 See a connector's live view in the conversation, open it in a tab, show it to the agent, comment on it, link it to a table in a dashboard, and reopen it later.
 
-> **Note: Development build**
->
-> Apps in tabs, comments on apps and apps in dashboards are in the development build.
-> v0.9.6.6 does not have them. See [Features and versions](docs/versions.md).
-
 Some tools answer with a live view instead of text: stations on a globe you can turn,
 a paper you can page through, a ParaView scene you can rotate. CLIO calls these apps.
 An app comes from a [connector](docs/connectors.md), a plugin or another MCP server, and
@@ -150,7 +145,9 @@ any other tool.
 - If a reopen fails, the card or tab gives the reason and the call it tried, with
   **Retry**.
 
-Reopening calls the tool again, so it may ask for your permission. What the view shows
+Reopening calls the tool again. If you allowed the view when it opened, reopening it does
+not ask again, even when its service is now reached on another port; a view of other
+data, or of a service on another site, asks as any call does. What the view shows
 afterwards is what the service returns. ParaView brings back the scene with its
 filters, colouring and time step; Geo brings back its layers and styles.
 

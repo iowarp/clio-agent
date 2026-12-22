@@ -47,9 +47,8 @@ presentation via :func:`declared_tool_representation` /
 :func:`declared_tool_title` — a registry populated at the assembly seam, never
 a name-matching heuristic.
 
-CI guard: ``scripts/check_tool_instrumentation.py`` (baseline 0) fails any new
-bare ``dspy.Tool(`` construction outside this factory and the execution-boundary
-bridge, so a future tool cannot be born invisible.
+Every tool is built by this factory or the execution-boundary bridge, never as a
+bare ``dspy.Tool(``, so a future tool cannot be born invisible.
 """
 
 from __future__ import annotations
@@ -356,16 +355,24 @@ def native_tool(
     return tool
 
 
-def plugin_tool(func: Callable[..., Any], *, name: str, desc: str | None, read_only: bool) -> Any:
+def plugin_tool(
+    func: Callable[..., Any],
+    *,
+    name: str,
+    desc: str | None,
+    read_only: bool,
+    title: str = "",
+) -> Any:
     """Construct a plugin's Python tool (``clio.tool``), instrumented by definition.
 
-    A plugin tool declares only its name, description and read-only posture; its
-    arguments come from the function signature, it renders as a plain ``row``
-    titled by its name, and it carries no native domain.
+    A plugin tool declares its name, optional plain title, description and read-only
+    posture; its arguments come from the function signature, it renders as a plain
+    ``row`` titled by its declared title (or its name when none is given), and it
+    carries no native domain.
     """
 
     setattr(func, REPRESENTATION_ATTR, DEFAULT_REPRESENTATION)
-    setattr(func, TITLE_ATTR, sanitize_tool_title(name))
+    setattr(func, TITLE_ATTR, sanitize_tool_title(title) or sanitize_tool_title(name))
     setattr(func, READ_ONLY_ATTR, bool(read_only))
     return _clio_native_tool_class()(func=func, name=name, desc=desc)
 

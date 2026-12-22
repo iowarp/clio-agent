@@ -429,16 +429,17 @@ def _seed_document(path: Path) -> None:
 def _publish_profile(work: Path, template: Path) -> None:
     """Keep a verified first-start profile under its Office build's key."""
     pdf = work / "seed.pdf"
-    settings = work / "profile" / "user" / "registrymodifications.xcu"
+    profile_src = work / "p"
+    settings = profile_src / "user" / "registrymodifications.xcu"
     if not pdf.is_file() or not pdf.stat().st_size:
         raise DocumentError("LibreOffice returned without converting the seed document")
     if "MacroSecurityLevel" not in settings.read_text(encoding="utf-8", errors="replace"):
         raise DocumentError("LibreOffice dropped the private profile's macro security setting")
     shutil.rmtree(template, ignore_errors=True)
-    template.mkdir(parents=True)
+    template.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(20):
         try:
-            (work / "profile").rename(template / "profile")
+            profile_src.rename(template)
             return
         except OSError as error:
             if getattr(error, "winerror", None) not in {5, 32} or attempt == 19:
@@ -500,6 +501,8 @@ def _verify_office(
     # A first launch can be slow: Windows checks thousands of freshly installed files and
     # macOS assesses the freshly copied app once. The probe waits for Office to answer, so
     # a slow start is never reported as a missing or broken Office; stopping the turn ends it.
+    key: str | None = None
+    lock: FileLock | None = None
     if profile_templates is not None:
         profile_templates.mkdir(parents=True, exist_ok=True)
         key = office_profile_key(executable_path)
@@ -514,12 +517,12 @@ def _verify_office(
             return
         seed = profile_templates is not None
         temporary = tempfile.TemporaryDirectory(
-            prefix="lo-seed-" if seed else "lo-version-",
+            prefix="s-" if seed else "v-",
             dir=profile_templates if seed else None,
         )
         try:
             work = Path(temporary.name).resolve()
-            profile = work / "profile"
+            profile = work / "p"
             if seed:
                 # The kept profile must stay readable to confined document workers.
                 inherit_parent_access(work)
@@ -539,12 +542,12 @@ def _verify_office(
                 ],
                 cwd=cwd,
             )
-            if profile_templates is not None:
+            if profile_templates is not None and key is not None:
                 _publish_profile(work, profile_templates / key)
         finally:
             _cleanup_profile(temporary)
     finally:
-        if profile_templates is not None:
+        if lock is not None:
             lock.release()
 
 
@@ -625,13 +628,69 @@ def _lay_image(image: Path, staging: Path, source: Callable[[], Path]) -> None:
             raise DocumentError(f"LibreOffice extraction failed: {exc}") from exc
 
 
+def _publish_starter_profile(
+    starter: Path,
+    executable_path: Path,
+    profile_templates: Path,
+) -> bool:
+    """Publish a release-seeded ``office-profile.zip`` directly without re-running LibreOffice."""
+    profile_templates.mkdir(parents=True, exist_ok=True)
+    key = office_profile_key(executable_path)
+    template = profile_templates / key
+    with FileLock(str(profile_templates / f"{key}.lock"), timeout=600):
+        if office_profile_template(executable_path, profile_templates) is not None:
+            return True
+        temporary = tempfile.TemporaryDirectory(prefix="s-", dir=profile_templates)
+        try:
+            work = Path(temporary.name).resolve()
+            inherit_parent_access(work)
+            profile = work / "p"
+            with zipfile.ZipFile(starter) as archive:
+                archive.extractall(profile)
+            settings = profile / "user" / "registrymodifications.xcu"
+            if not settings.is_file() or "MacroSecurityLevel" not in settings.read_text(
+                encoding="utf-8", errors="replace"
+            ):
+                logger.warning("reason=office_profile_starter_unusable: missing MacroSecurityLevel")
+                return False
+            shutil.rmtree(template, ignore_errors=True)
+            for attempt in range(20):
+                try:
+                    profile.rename(template)
+                    return True
+                except OSError as error:
+                    if getattr(error, "winerror", None) not in {5, 32} or attempt == 19:
+                        logger.warning("reason=office_profile_starter_publish_failed: %s", error)
+                        return False
+                    time.sleep(0.1)
+        except (OSError, zipfile.BadZipFile) as error:
+            logger.warning("reason=office_profile_starter_unusable: %s", error)
+            return False
+        finally:
+            _cleanup_profile(temporary)
+    return False
+
+
 def _finish_image(image: Path, root: Path, profile_templates: Path | None) -> None:
     try:
         inherit_parent_access(image)
         candidate = executable(image)
         if candidate is None:
             raise DocumentError("LibreOffice image contains no supported executable")
-        _verify_office(candidate, cwd=image, profile_templates=profile_templates)
+        starter = image / PROFILE_STARTER
+        if (
+            profile_templates is not None
+            and starter.is_file()
+            and _publish_starter_profile(starter, candidate, profile_templates)
+        ):
+            _publish_image(image, root)
+            return
+        _verify_office(
+            candidate,
+            cwd=image,
+            profile_templates=profile_templates,
+            profile_starter=starter if starter.is_file() else None,
+        )
         _publish_image(image, root)
     except (OSError, ValueError, tarfile.TarError) as exc:
         raise DocumentError(f"LibreOffice extraction failed: {exc}") from exc
@@ -694,6 +753,7 @@ def ensure_office(
     profile_templates: Path | None = None,
     profile_starter: Path | None = None,
     timings: dict[str, float] | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> str:
     """Download, verify and extract the renderer once under an owned cache root.
 
@@ -710,6 +770,8 @@ def ensure_office(
         existing = executable(root)
         if existing:
             if office_compat.supported():
+                if progress is not None:
+                    progress("Setting up Office support files...")
                 office_compat.prepare(root, download=_download, deb_data=_deb_data)
                 existing = executable(root)
                 if existing is None:
@@ -717,6 +779,8 @@ def ensure_office(
                         "Private LibreOffice launcher disappeared during preparation"
                     )
             inherit_parent_access(root)
+            if progress is not None:
+                progress("Getting Office ready (first time only)...")
             started = time.monotonic()
             _verify_office(
                 existing,
@@ -727,11 +791,14 @@ def ensure_office(
             _lap(timings, "office_seed", started)
             return str(existing)
         prepared = installer_prepared_tree()
-        if prepared is not None and _lay_prepared(prepared, root, profile_templates, timings):
-            candidate = executable(root)
-            if candidate is None:
-                raise DocumentError("LibreOffice renderer disappeared after provisioning")
-            return str(candidate)
+        if prepared is not None:
+            if progress is not None:
+                progress("Unpacking Office...")
+            if _lay_prepared(prepared, root, profile_templates, timings):
+                candidate = executable(root)
+                if candidate is None:
+                    raise DocumentError("LibreOffice renderer disappeared after provisioning")
+                return str(candidate)
         url, name, checksum = asset()
         downloads = root.parent / "downloads"
         downloads.mkdir(exist_ok=True)
@@ -743,9 +810,13 @@ def ensure_office(
             inherit_parent_access(staging)
             image = staging / "image"
             image.mkdir()
+            if progress is not None:
+                progress("Downloading and unpacking Office...")
             started = time.monotonic()
             _lay_image(image, staging, lambda: _office_archive(archive, name, checksum, url))
             _lap(timings, "office_unpack", started)
+            if progress is not None:
+                progress("Getting Office ready (first time only)...")
             started = time.monotonic()
             _finish_image(image, root, profile_templates)
             _lap(timings, "office_seed", started)

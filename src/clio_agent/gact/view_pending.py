@@ -87,8 +87,12 @@ class _Lease:
     async def is_disconnected(self) -> bool:
         if self.cancelled:
             return True
-        if self._request is not None:
-            return bool(await self._request.is_disconnected())
+        request = self._request
+        if request is not None:
+            gone = bool(await request.is_disconnected())
+            if self._request is request:
+                return gone
+            # Detached while probing: the disconnect seen is the 202 answer's own close.
         if time.monotonic() - self.polled > LEASE_S:
             logger.info("%s reason=lease_expired", PENDING_KEY)
             self.cancelled = True

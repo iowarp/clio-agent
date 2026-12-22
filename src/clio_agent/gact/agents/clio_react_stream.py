@@ -35,31 +35,30 @@ __all__ = [
 ]
 
 #: Engines that register their own kill handle for a session cancel (no double count).
-_SELF_REGISTERING_MODELS = ("claude_code/",)
+_SELF_REGISTERING_MODELS = ("claude_code/", "copilot/")
 
 
 def route_pieces(pieces: list[Piece], *, unclosed: bool = False) -> None:
-    """Send one chunk's routed pieces to the live lanes."""
+    """Send one chunk's routed pieces to the live lanes.
+
+    ``turn_stream.emit_chunk`` (scheduled by ``note_lm_answer_delta`` and
+    ``note_lm_provider_thinking_delta``) is the single owner of the durable
+    ``lm.token.delta`` semantic event, carrying full actor/provider attribution.
+    """
     from clio_agent.lm.call_timing import first_piece  # noqa: PLC0415
     from clio_agent.runtime.lm_activity import (  # noqa: PLC0415
         note_lm_activity,
         note_lm_answer_delta,
         note_lm_provider_thinking_delta,
-        note_lm_token_event,
     )
 
     first_piece()
     note_lm_activity()
-    text = thinking = ""
     for piece in pieces:
         if piece.kind == THINKING:
             note_lm_provider_thinking_delta(piece.text, provider=f"model:{piece.source}")
-            thinking += piece.text
         else:
             note_lm_answer_delta(piece.text, field="next_thought")
-            text += piece.text
-    if text or thinking:
-        note_lm_token_event(text, thinking, field="next_thought")
     if unclosed:
         from clio_agent.runtime.stream_audit import stream_audit  # noqa: PLC0415
 

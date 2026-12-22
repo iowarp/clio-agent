@@ -17,6 +17,7 @@ from clio_agent.arc.task_types import (
     MailItem,
     RecipientInput,
 )
+from clio_agent.gact.child_wait_notice import is_waiting_notice
 from clio_agent.gact.native_work import now
 from clio_agent.gact.restart_interruptions import note_resumed_turn
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
@@ -46,6 +47,62 @@ def _budget() -> int:
     from clio_agent.tools.result_room import result_room  # noqa: PLC0415
 
     return result_room().chars
+
+
+def _format_mail_body(kind: str, value: Any) -> str:
+    """Render a mail payload concisely without raw MCP/notify protocol envelopes."""
+    if kind in {"human", "composer"} and isinstance(value, dict):
+        return str(value.get("text", ""))
+    if isinstance(value, str):
+        return value
+    if not isinstance(value, dict):
+        return json.dumps(value, ensure_ascii=False)
+    if kind == "approval" and isinstance(value.get("text"), str) and value["text"].strip():
+        return value["text"]
+    if kind == "task_change" and isinstance(value.get("message"), str):
+        return value["message"]
+    if kind == "attention" and value.get("type") == "clio.code.notify":
+        lines: list[str] = []
+        for task in value.get("tasks") or ():
+            if not isinstance(task, dict):
+                continue
+            label = str(task.get("label") or task.get("handle") or "task")
+            for note in task.get("notifies") or ():
+                if not isinstance(note, dict):
+                    continue
+                msg = str(note.get("message") or "").strip()
+                data = note.get("data")
+                line = f"{label}: {msg}" if msg else label
+                if data is not None:
+                    line += f" ({json.dumps(data, ensure_ascii=False, default=str)})"
+                lines.append(line)
+        if lines:
+            return "\n".join(lines)
+    if kind == "task_result":
+        # Strip MCP protocol envelope fields and extract the actual result content.
+        result = value.get("result")
+        parts: list[str] = []
+        if isinstance(result, dict):
+            content = result.get("content")
+            if isinstance(content, list):
+                for item in content:
+                    if isinstance(item, dict) and isinstance(item.get("text"), str):
+                        parts.append(item["text"])
+            if not parts and result.get("structuredContent") is not None:
+                parts.append(
+                    json.dumps(result["structuredContent"], ensure_ascii=False, default=str)
+                )
+        elif isinstance(result, str) and result.strip():
+            parts.append(result)
+        elif isinstance(value.get("message"), str) and value["message"].strip():
+            parts.append(value["message"])
+        elif isinstance(value.get("status_message"), str) and value["status_message"].strip():
+            parts.append(value["status_message"])
+        if value.get("network_refused"):
+            parts.append(str(value["network_refused"]))
+        if parts:
+            return "\n".join(parts)
+    return json.dumps(value, ensure_ascii=False)
 
 
 class MailText(str):
@@ -102,6 +159,7 @@ class SessionMail:
                 if item.handle is not None and item.kind in {
                     "task_result",
                     "task_progress",
+                    "task_change",
                     "attention",
                     "question_answer",
                 }:
@@ -112,13 +170,7 @@ class SessionMail:
                     items.append(item)
                     continue
                 value = self.history.read_content(item.content)
-                rendered = (
-                    str(value.get("text", ""))
-                    if item.kind in {"human", "composer"} and isinstance(value, dict)
-                    else value
-                    if isinstance(value, str)
-                    else json.dumps(value, ensure_ascii=False)
-                )
+                rendered = _format_mail_body(item.kind, value)
                 sender = (
                     f"Human {item.sender_human}"
                     if item.sender_human
@@ -130,6 +182,7 @@ class SessionMail:
                 if item.handle is not None and item.kind in {
                     "task_result",
                     "task_progress",
+                    "task_change",
                     "attention",
                     "question_answer",
                 }:
@@ -176,7 +229,8 @@ class SessionMail:
         """Inspect authorized, eligible coordination/input without consuming any mail.
 
         Selected-task completion notices do not interrupt an all-wait. Actual
-        messages and question answers can require the waiting model's attention;
+        messages and question answers can require the waiting model's attention, and so
+        does a child that has started waiting on the person (``child_wait_notice``);
         their existing recipient-input commitment remains the delivery owner.
         """
         with self.history.serialized():
@@ -184,7 +238,10 @@ class SessionMail:
             return tuple(
                 item.id
                 for item in self.history.pending_mail(caller.session_id)
-                if item.kind in {"peer", "human", "composer", "question_answer"}
+                if (
+                    item.kind in {"peer", "human", "composer", "question_answer"}
+                    or is_waiting_notice(item.kind, item.episode)
+                )
                 and item.delivery == "eligible"
                 and self.eligible(caller.session_id, item)
                 and self._authorized(item, access)
@@ -309,6 +366,7 @@ class SessionMail:
                 if item.handle is not None and item.kind in {
                     "task_result",
                     "task_progress",
+                    "task_change",
                     "attention",
                     "question_answer",
                 }:
@@ -438,6 +496,17 @@ class SessionMail:
         if item.kind == "task_progress" and item.handle is not None:
             task = self.history.task_snapshot(item.handle)
             return task is not None and {"read", "observe"} <= recipient.rights(task)
+        if item.kind == "task_change" and item.handle is not None:
+            task = self.history.task_snapshot(item.handle)
+            return (
+                task is not None
+                and {"read", "observe"} <= recipient.rights(task)
+                and any(
+                    subscription.enabled
+                    and subscription.recipient_session == item.recipient_session
+                    for subscription in self.history.subscriptions(task.handle)
+                )
+            )
         if item.kind in {"task_result", "attention", "question_answer"} and item.handle is not None:
             task = self.history.task_snapshot(item.handle)
             if task is None or "read" not in recipient.rights(task):

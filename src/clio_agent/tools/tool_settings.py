@@ -105,6 +105,13 @@ def _read(read: Callable[[], Mapping[str, Any]], key: str) -> Mapping[str, Any]:
         return {}
 
 
+def _with_legacy_aliases(mapping: dict[str, str]) -> dict[str, str]:
+    """Preserve saved settings written under a tool's legacy name (``run_code`` -> ``run_python``)."""
+    if "run_code" in mapping and "run_python" not in mapping:
+        return {**mapping, "run_python": mapping["run_code"]}
+    return mapping
+
+
 def configured_callers() -> dict[str, str]:
     """``tools.callers``: tool name to ``direct``, ``code`` or ``both``."""
     raw = _read(
@@ -116,7 +123,7 @@ def configured_callers() -> dict[str, str]:
         ),
         "tools.callers",
     )
-    return _valid(raw, CALLERS, "tools.callers")
+    return _with_legacy_aliases(_valid(raw, CALLERS, "tools.callers"))
 
 
 def configured_permissions() -> dict[str, str]:
@@ -130,7 +137,7 @@ def configured_permissions() -> dict[str, str]:
         ),
         "tools.permissions",
     )
-    return _valid(raw, PERMISSIONS, "tools.permissions")
+    return _with_legacy_aliases(_valid(raw, PERMISSIONS, "tools.permissions"))
 
 
 def annotation_permission(read_only: bool, destructive: bool) -> str:

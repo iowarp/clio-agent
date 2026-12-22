@@ -34,7 +34,8 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from clio_agent.arc.clio_core_config import ensure_core_memfd_dir, pin_core_child_env
+from clio_agent.arc.clio_core_config import pin_core_child_env
+from clio_agent.arc.clio_core_memfd import ensure_core_memfd_dir
 
 logger = logging.getLogger(__name__)
 

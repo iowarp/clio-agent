@@ -112,10 +112,11 @@ class UsageCounters:
             return
         with self._write_lock:
             for subject in sorted(set(buffered.loaded) | set(buffered.read)):
-                reads = buffered.read.get(subject, 0)
+                reads = 1 if buffered.read.get(subject, 0) else 0
+                loaded = 1 if buffered.loaded.get(subject, 0) else 0
                 self._apply(
                     subject,
-                    loaded=buffered.loaded.get(subject, 0),
+                    loaded=loaded,
                     read=reads,
                     success=reads if completed else 0,
                 )

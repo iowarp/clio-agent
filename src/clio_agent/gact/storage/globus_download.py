@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
@@ -9,8 +10,10 @@ from typing import BinaryIO, Iterator, cast
 from urllib.parse import urlsplit
 
 import globus_sdk
+import httpx
+from clio_schemas.vault import CredentialExpired, CredentialMissing, VaultError
 from globusfs import GlobusFileSystem
-from globusfs.credentials import CallableToken
+from globusfs.credentials import AnonymousCredentials, CallableToken, GlobusCredentials
 from globusfs.transfer import TransferMetadata
 
 from clio_agent.gact.storage.auth import StorageAuth
@@ -18,6 +21,9 @@ from clio_agent.gact.storage.globus import GlobusSource
 from clio_agent.gact.storage.globus_consent import GlobusConsentRequired
 from clio_agent.gact.storage.models import FileEntry
 from clio_agent.gact.storage.names import resolve_remote
+from clio_agent.gact.storage.transfers import check_grant_active
+
+logger = logging.getLogger(__name__)
 
 
 class GlobusDownload:
@@ -56,21 +62,76 @@ class GlobusDownload:
             "high_assurance"
         ):
             self.scopes.append(f"https://auth.globus.org/scopes/{self.collection}/data_access")
-        self._token(self.collection)
+        https_base = address.rstrip("/")
+        self._anonymous_https = False
+        credentials: GlobusCredentials
+        try:
+            self._token(self.collection)
+            credentials = CallableToken(self._token)
+        except (GlobusConsentRequired, CredentialMissing):
+            if not self._supports_public_guest_https(endpoint, https_base):
+                raise
+            self._anonymous_https = True
+            credentials = AnonymousCredentials()
         self.fs = GlobusFileSystem(
             collection_id=self.collection,
-            https_url=address.rstrip("/"),
+            https_url=https_base,
             metadata=TransferMetadata(source.client),
-            credentials=CallableToken(self._token),
+            credentials=credentials,
             skip_instance_cache=True,
             allow_redirects=False,
         )
 
+    def _supports_public_guest_https(self, endpoint: object, https_base: str) -> bool:
+        """Return whether a public GCSv5 guest collection serves HTTPS reads without collection consent."""
+        if not isinstance(endpoint, globus_sdk.GlobusHTTPResponse):
+            return False
+        if not bool(endpoint.get("public")):
+            return False
+        if endpoint.get("entity_type") != "GCSv5_guest_collection":
+            return False
+        root = "/" + self.source.record.source.root.strip("/")
+        probe_url = f"{https_base}{root}" if root != "/" else f"{https_base}/"
+        try:
+            response = httpx.head(probe_url, timeout=10.0, follow_redirects=False)
+        except httpx.HTTPError as exc:
+            logger.info(
+                "globus_download_public_guest_probe_failed collection=%s https_url=%s error=%s",
+                self.collection,
+                https_base,
+                exc,
+            )
+            return False
+        if response.status_code in {401, 403}:
+            logger.info(
+                "globus_download_public_guest_requires_consent collection=%s https_url=%s status=%s",
+                self.collection,
+                https_base,
+                response.status_code,
+            )
+            return False
+        logger.info(
+            "globus_download_public_guest_https collection=%s https_url=%s probe_status=%s",
+            self.collection,
+            https_base,
+            response.status_code,
+        )
+        return True
+
     def _token(self, collection: str) -> str:
+        check_grant_active("globus")
         if collection != self.collection:
             raise PermissionError("The credential belongs to another collection")
         try:
             return self.auth.token(self.source.record, resource_server=collection)
+        except (CredentialMissing, CredentialExpired) as exc:
+            raise CredentialMissing(
+                "globus",
+                f"The Globus credential does not include a collection HTTPS token for "
+                f"{self.collection}; authorize scope {self.scopes[0]} and delegate again. ({exc})",
+            ) from exc
+        except VaultError:
+            raise
         except PermissionError:
             raise GlobusConsentRequired(self.scopes) from None
 
@@ -81,21 +142,27 @@ class GlobusDownload:
         cancelled: Callable[[], bool] | None = None,
     ) -> list[FileEntry]:
         """Retain bounded native metadata traversal and special-file validation."""
+        check_grant_active("globus")
         return self.source.entries(progress=progress, cancelled=cancelled)
 
     def open_read(self, entry: FileEntry) -> BinaryIO:
         """Delegate ranged reads, buffering and backend retries to globusfs."""
+        check_grant_active("globus")
         entry = FileEntry.model_validate(entry.model_dump())
         path = self.source.record.source.root.rstrip("/") + "/" + entry.source_path
+        open_kwargs: dict[str, object] = {
+            "size": entry.size,
+            "block_size": 1024 * 1024,
+        }
+        if not self._anonymous_https:
+            # HTTPFile's small-file path also needs the collection credential.
+            open_kwargs["headers"] = {"Authorization": "Bearer " + self._token(self.collection)}
         return cast(
             BinaryIO,
             self.fs.open(
                 f"globus://{self.collection}{path}",
                 "rb",
-                size=entry.size,
-                block_size=1024 * 1024,
-                # HTTPFile's small-file path also needs the collection credential.
-                headers={"Authorization": "Bearer " + self._token(self.collection)},
+                **open_kwargs,
             ),
         )
 
@@ -103,6 +170,8 @@ class GlobusDownload:
         """Delegate linked writes to globusfs's authenticated PUT and DELETE methods."""
         if self.source.record.linked_access == "read_only":
             raise PermissionError("This Globus link is read only")
+        if self._anonymous_https:
+            raise GlobusConsentRequired(self.scopes)
         FileEntry(path=path, kind="file")
         current = next((row for row in self.entries() if row.path == path), None)
         if (current.revision if current else None) != expected:

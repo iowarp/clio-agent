@@ -185,6 +185,8 @@ lm.max_request_images: 0
 # lm.model:  # default unset; resolved in code
 
 # CLIO_LM_PLAN_THINKING_LEVEL  (str)  <- src/clio_agent/gact/plan_reasoning.py
+# Reasoning level for turns in plan mode when the message names none; unset
+# uses the highest level the turn's model offers.
 # lm.plan_thinking_level:  # default unset; resolved in code
 
 # CLIO_LM_PRESENCE_PENALTY  (float)  <- src/clio_agent/config.py
@@ -383,6 +385,21 @@ limits.shell_default_output_bytes: 32768
 # cancelled.
 limits.shell_default_timeout_s: 0.0
 
+# CLIO_SHELL_FOREGROUND_BACKGROUND_AFTER_S  (float)  <- src/clio_agent/tools/servers/shell_server.py
+# Seconds a foreground shell command runs before it moves to a background
+# task and the call returns its handle and the output so far; the command
+# keeps running and nothing is stopped. 0 never moves it. A positive
+# timeout_s from the caller that is shorter still kills it first. Default
+# 60.
+limits.shell_foreground_background_after_s: 60.0
+
+# CLIO_SHELL_LEFTOVER_BACKGROUND_AFTER_S  (float)  <- src/clio_agent/tools/servers/shell_server.py
+# Seconds a foreground shell command whose own process has exited waits for
+# the programs it started (an application, a server) before the call
+# returns; the command then becomes a background task that still owns them,
+# so cancel ends them. 0 waits until they have all exited. Default 3.
+limits.shell_leftover_background_after_s: 3.0
+
 # CLIO_SHELL_MAX_COMMAND_CHARS  (int)  <- src/clio_agent/tools/servers/shell_server.py
 # Max character length of a shell command string the tool accepts; stays
 # under the Windows 32,767-char command line. Longer scripts: write a file,
@@ -412,7 +429,14 @@ limits.tool_result_chars: 12000
 # larger payloads show an envelope with reason
 # structured_content_over_wire_cap. The call's tool.call.completed event in
 # clio-core keeps the whole value.
-limits.tool_structured_bytes: 262144
+limits.tool_structured_bytes: 32768
+
+# CLIO_TRANSCRIPT_PAGE_CHARS  (int)  <- src/clio_agent/gact/protocol/v3/tool_reference.py
+# Size bound (characters of projected rows) on one paged GACT 0.3 transcript
+# read (limit=N): whole messages join it newest first until it is spent, at
+# least one always does, and older ones page in by cursor. Larger tool
+# bodies and media are read on demand; nothing is cut.
+limits.transcript_page_chars: 1048576
 
 # CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS  (list)  <- src/clio_agent/agent.py
 # Comma-separated backoff delays (seconds) between retries of a transient
@@ -847,6 +871,15 @@ gact.port: 17800
 # instead.
 gact.recall_index.rebuild_delay_s: 2.0
 
+# CLIO_RESIDENT_LEDGERS_ACTIVE_ARC_BYTES  (int)  <- src/clio_agent/gact/resident_ledgers.py
+# Bytes of context a conversation in use keeps in memory; context it has not
+# read recently is dropped above this and re-read from clio-core when
+# needed.
+gact.resident_ledgers.active_session_arc_bytes: 67108864
+
+# CLIO_RESIDENT_LEDGERS_ACTIVE_LEDGER_BYTES  (int)  <- src/clio_agent/gact/resident_ledgers.py
+gact.resident_ledgers.active_session_ledger_bytes: 67108864
+
 # CLIO_RESIDENT_LEDGERS_TTL_S  (float)  <- src/clio_agent/gact/resident_ledgers.py
 # Seconds a session nobody views and nothing runs in keeps its transcript
 # and context in memory before release (re-read from clio-core on next use);
@@ -975,6 +1008,12 @@ sessions.cache_records: 1024
 # settle before refusing with 409; raise for servers that take long to
 # cancel.
 sessions.delete_settle_s: 60.0
+
+# CLIO_SESSIONS_FAST_AUTO_TITLE  (bool)  <- src/clio_agent/gact/session_auto_title.py
+# Run a fast model in parallel to replace the first-line placeholder title
+# when a conversation's first human message is long; turn off to keep the
+# first-line cut.
+sessions.fast_auto_title: true
 
 # CLIO_TRANSCRIPT_FILE  (bool)  <- src/clio_agent/gact/transcript_file.py
 # Keep the per-session messages/<sid>.json copy of every transcript next to
@@ -1679,6 +1718,9 @@ tools.instructions_chars: 1000
 # described as it is now; 0 turns the refresh off.
 tools.instructions_refresh_s: 2.0
 
+# CLIO_MAX_INLINE_RESULT_TOKENS  (int)  <- src/clio_agent/tools/result_room.py
+tools.max_inline_result_tokens: 6000
+
 # CLIO_MCP_CALL_TIMEOUT_S  (float)  <- src/clio_agent/tools/execution.py
 # Runaway backstop seconds for one synchronous MCP tool call before it's
 # abandoned; not the real per-tool clock -- raise only if tools hit it.
@@ -1791,6 +1833,9 @@ tools.mcp.probe_timeout_retries: 3
 tools.mcp.provision_max_wait_s: 900.0
 
 # CLIO_MCP_PROVISIONED_DIRECT  (bool)  <- src/clio_agent/tools/uv_provisioned_launch.py
+# Start a provisioned uv run --project MCP server from its built environment
+# instead of through uv at every spawn; set false to keep the declared uv
+# run.
 tools.mcp.provisioned_direct: true
 
 # CLIO_MCP_RESPONSE_CACHE_ENABLED  (bool)  <- src/clio_agent/tools/mcp_runtime.py
@@ -1849,7 +1894,7 @@ tools.mcp_cache.temp_max_age_days: 3.0
 # CLIO_TOOLS_NEVER_DEFER  (list)  <- src/clio_agent/gact/agents/deferred_tools.py
 # Tools never deferred behind search_tools whatever a plugin declares (the
 # core loop); an entry ending in * names a prefix, such as fs_*.
-tools.never_defer: ["search_tools", "ask_user", "load_skill", "submit", "run_code", "wait_tasks", "spawn_agent_task", "spawn_agents_parallel", "write_todos", "plan_enter", "plan_update", "plan_exit", "fs_*", "shell_*", "memory_search", "memory_read", "workflow_add_step", "workflow_cancel_step"]
+tools.never_defer: ["search_tools", "ask_user", "load_skill", "submit", "run_python", "run_code", "wait_tasks", "spawn_agent_task", "spawn_agents_parallel", "write_todos", "plan_enter", "plan_update", "plan_exit", "fs_*", "shell_*", "memory_search", "memory_read", "create_memory", "workflow_add_step", "workflow_cancel_step"]
 
 # CLIO_TOOLS_PERMISSIONS  (mapping)  <- src/clio_agent/tools/tool_settings.py
 # The deployment's default permission per tool name: allow, ask or deny.
@@ -1893,7 +1938,7 @@ tools.search_max: 20
 # again by name; the prompt entry names them all.
 tools.search_miss_names: 40
 
-# CLIO_WINDOWS_SHELL_BACKEND  (str)  <- src/clio_agent/tools/servers/shell_server.py
+# CLIO_WINDOWS_SHELL_BACKEND  (str)  <- src/clio_agent/tools/builtin_annotations.py
 # Which interpreter the Windows shell tool runs commands through
 # (powershell/bash/cmd); match it to your commands' shell.
 tools.shell.windows_backend: "powershell"
@@ -2180,6 +2225,9 @@ provenance.agentic.flowcept.persistence_owner: "client"
 # only when the Flowcept backend is trusted with full content.
 provenance.agentic.flowcept.privacy: "metadata"
 
+# CLIO_PROVENANCE_FLOWCEPT_SPOOL_MAX_MB  (int)  <- src/clio_agent/gact/provenance/flowcept_spool.py
+provenance.agentic.flowcept.spool_max_mb: 256
+
 # CLIO_FLOWCEPT_WORKFLOW_SCOPE  (str)  <- src/clio_agent/gact/provenance/factory.py
 # Whether a Flowcept workflow record spans one session or the process
 # ("session" default); change to correlate sessions as one workflow.
@@ -2190,20 +2238,28 @@ provenance.agentic.flowcept.workflow_scope: "session"
 # then the workspace default -- redirects provenance output.
 # provenance.agentic.jsonl.path:  # default unset; resolved in code
 
-# CLIO_PROVENANCE_PROVIDERS  (list)  <- src/clio_agent/provenance_config.py
-# Comma-separated agentic provenance providers to run (default ["jsonl"]);
-# add "flowcept" for external tooling, or clear to disable.
-provenance.agentic.providers: ["jsonl"]
+# CLIO_PROVENANCE_MAX_REMOTE_TIER  (str)  <- src/clio_agent/gact/routes/policy.py
+provenance.agentic.max_remote_tier: "metadata"
 
-# CLIO_PROVENANCE_QUERY_DEFAULT  (str)  <- src/clio_agent/gact/provenance/handoff.py
-# Which provenance provider name /v1/provenance queries answer from by
-# default ("native"); change to make Flowcept the default source.
-provenance.agentic.query_default: "native"
+# CLIO_PROVENANCE_NATIVE_MAX_SEGMENT_MB  (float)  <- src/clio_agent/gact/provenance/jsonl_rotation.py
+provenance.agentic.native.max_segment_mb: 50.0
+
+# CLIO_PROVENANCE_NATIVE_MAX_TOTAL_MB  (float)  <- src/clio_agent/gact/provenance/jsonl_rotation.py
+provenance.agentic.native.max_total_mb: 1024.0
+
+# CLIO_PROVENANCE_NATIVE_PATH  (str)  <- src/clio_agent/provenance_config.py
+# provenance.agentic.native.path:  # default unset; resolved in code
+
+# CLIO_PROVENANCE_NATIVE_RETENTION_DAYS  (int)  <- src/clio_agent/gact/provenance/jsonl_rotation.py
+provenance.agentic.native.retention_days: 30
 
 # CLIO_PROVENANCE_QUEUE_SIZE  (int)  <- src/clio_agent/gact/provenance/factory.py
 # Max buffered events in the provenance dispatcher's async queue before
 # backpressure; raise on high event-rate sessions.
 provenance.agentic.queue_size: 4096
+
+# CLIO_PROVENANCE_AGENTIC_STORE  (str)  <- src/clio_agent/provenance_config.py
+provenance.agentic.store: "native"
 
 # CLIO_CMF_ARTIFACT_ROOT  (str)  <- src/clio_agent/gact/artifacts/provenance/cmf_mode.py
 # Filesystem path where the CMF artifact-provenance backend stores artifact
@@ -2262,6 +2318,11 @@ provenance.artifacts.native.storage: "file"
 # (Common Metadata Framework); switch to integrate with CMF.
 provenance.artifacts.provider: "native"
 
+# CLIO_PROVENANCE_ARTIFACTS_PROVIDER  (str)  <- src/clio_agent/telemetry/exporter.py
+# Which backend records artifact lineage: 'native' (built-in) or 'cmf'
+# (Common Metadata Framework); switch to integrate with CMF.
+provenance.artifacts.provider: "native"
+
 # CLIO_ARTIFACT_PROVENANCE_QUEUE_SIZE  (int)  <- src/clio_agent/gact/artifacts/provenance/factory.py
 # Max queued artifact-provenance events awaiting async dispatch; raise if a
 # slow provider causes drops under bursty activity.
@@ -2285,6 +2346,9 @@ provenance.attention: "false"
 # template (files only) for attention ranges; set for air-gapped nodes or
 # custom templates.
 # provenance.attention.tokenizer:  # default unset; resolved in code
+
+# CLIO_PROVENANCE_DEV_FACTORY  (str)  <- src/clio_agent/provenance_config.py
+# provenance.dev_factory.callable:  # default unset; resolved in code
 
 # CLIO_PROVENANCE_KVNORM  (bool)  <- src/clio_agent/provenance_config.py
 # Stamp the vLLM response id (chatcmpl-*) onto each lm.call provenance
@@ -2333,3 +2397,54 @@ spotter.max_clearance_events: 256
 # Installed agent (marketplace/id) that runs as the SPOTTER standing watcher
 # child session; change to point spotter-ai at a custom watcher agent.
 spotter.watcher_agent: "clio/spotter-ai"
+
+# ==========================================================================
+# Unassigned -- add these to scripts/config_key_notes.py
+
+# CLIO_HUB_ENABLED  (bool)  <- src/clio_agent/hub/routes.py
+hub.enabled: false
+
+# CLIO_SECRETS_ALLOW_ENV_CREDENTIAL_SEEDING  (bool)  <- src/clio_agent/policy/loader.py
+secrets.allow_env_credential_seeding: true
+
+# CLIO_SECRETS_ALLOW_REMOTE_GRANT_FORWARDING  (bool)  <- src/clio_agent/policy/loader.py
+secrets.allow_remote_grant_forwarding: true
+
+# CLIO_SECRETS_FORBID_PLAINTEXT_FILE_FALLBACK  (bool)  <- src/clio_agent/policy/loader.py
+secrets.forbid_plaintext_file_fallback: false
+
+# CLIO_SECRETS_MAX_REMOTE_GRANT_TTL_S  (str)  <- src/clio_agent/policy/loader.py
+# secrets.max_remote_grant_ttl_s:  # default unset; resolved in code
+
+# CLIO_SECRETS_MODE  (str)  <- src/clio_agent/policy/loader.py
+secrets.mode: "os_preferred"
+
+# CLIO_SECRETS_REQUIRE_REVOKE_ON_SIGNOUT  (bool)  <- src/clio_agent/policy/loader.py
+secrets.require_revoke_on_signout: true
+
+# CLIO_TELEMETRY_ENABLED  (bool)  <- src/clio_agent/gact/routes/policy.py
+telemetry.enabled: false
+
+# CLIO_TELEMETRY_EXPORT_TIMEOUT_S  (float)  <- src/clio_agent/telemetry/config.py
+telemetry.export_timeout_s: 5.0
+
+# CLIO_TELEMETRY_FLUSH_INTERVAL_S  (float)  <- src/clio_agent/telemetry/config.py
+telemetry.flush_interval_s: 15.0
+
+# CLIO_TELEMETRY_IDENTITY_MODE  (str)  <- src/clio_agent/telemetry/config.py
+telemetry.identity_mode: "anonymous"
+
+# CLIO_TELEMETRY_ORG_UNIT  (str)  <- src/clio_agent/telemetry/config.py
+# telemetry.org_unit:  # default unset; resolved in code
+
+# CLIO_TELEMETRY_ROLLOUT_RING  (str)  <- src/clio_agent/telemetry/config.py
+telemetry.rollout_ring: "general"
+
+# CLIO_TELEMETRY_SPOOL_MAX_AGE_DAYS  (int)  <- src/clio_agent/telemetry/config.py
+telemetry.spool.max_age_days: 7
+
+# CLIO_TELEMETRY_SPOOL_MAX_MB  (int)  <- src/clio_agent/telemetry/config.py
+telemetry.spool.max_mb: 128
+
+# CLIO_TELEMETRY_SUBJECT_ID  (str)  <- src/clio_agent/telemetry/config.py
+# telemetry.subject_id:  # default unset; resolved in code

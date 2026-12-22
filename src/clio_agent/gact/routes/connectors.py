@@ -154,7 +154,5 @@ def register_connector_routes(app: FastAPI) -> None:
                     "connector_not_custom", "Only a connector added by address can be removed"
                 )
             )
-        await service.disable(app, connector_id)
-        await asyncio.to_thread(service.state.forget, connector_id)
-        await asyncio.to_thread(service.secrets.forget, connector_id)
+        await service.remove_custom(app, connector_id)
         return {"id": connector_id, "removed": True}

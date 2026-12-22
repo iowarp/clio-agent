@@ -141,6 +141,9 @@ class NDPSource:
         **_: object,
     ) -> list[FileEntry]:
         """Expose only approved resources under stable, portable names."""
+        from clio_agent.gact.storage.transfers import check_grant_active  # noqa: PLC0415
+
+        check_grant_active("ndp")
         if cancelled and cancelled():
             raise InterruptedError("NDP indexing cancelled")
         return [
@@ -168,6 +171,9 @@ class NDPSource:
     ) -> tuple[httpx.Response, httpx.Client]:
         """GET ``selected`` on its documented route (redirects checked, bearer only beneath
         the person's Endpoint), with ``extra`` headers on every hop; the caller closes both."""
+        from clio_agent.gact.storage.transfers import check_grant_active  # noqa: PLC0415
+
+        check_grant_active("ndp")
         url, params = resource_route(self.dataset.endpoint, selected)
         protected = urlsplit(selected.url).scheme in {"pelican", "osdf", "s3"}
         if protected and not credential_target(self.dataset.endpoint, url):
@@ -180,6 +186,7 @@ class NDPSource:
         response: httpx.Response | None = None
         try:
             for attempt in range(6):
+                check_grant_active("ndp")
                 headers = dict(extra)
                 if credential_target(self.dataset.endpoint, url):
                     if self.token is None:

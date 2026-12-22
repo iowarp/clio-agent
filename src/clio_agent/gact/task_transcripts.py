@@ -214,7 +214,9 @@ def _artifact_rows(app: Any, task: TaskSnapshot, messages: list[Any]) -> list[di
         ):
             rows.append({"id": identity, "artifact_id": identity, "available": False})
             continue
-        rows.append({"id": identity, **_version_wire(record.workspace_id, record.name, version)})
+        rows.append(
+            {"id": identity, **_version_wire(record.workspace_id, record.name, version, app=app)}
+        )
     return rows
 
 

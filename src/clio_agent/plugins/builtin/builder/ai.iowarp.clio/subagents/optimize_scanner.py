@@ -10,6 +10,6 @@ optimize_scanner = Subagent(
         "evidence, attributed to a plugin part, a gap, or something no plugin can fix. "
         "Started by the optimize-scan flow, one per session."
     ),
-    tools=["session_record", "run_code", "load_skill"],
+    tools=["session_record", "run_python", "load_skill"],
     prefers=Prefers(role="optimize"),
 )

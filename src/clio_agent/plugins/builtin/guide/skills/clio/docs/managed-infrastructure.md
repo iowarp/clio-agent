@@ -14,7 +14,7 @@ From the **Infrastructure** page, CLIO can install, start, stop, check and remov
 - a model router: LiteLLM Proxy
 - provenance capture: Flowcept and HPE CMF
 
-It installs them on the computer running CLIO or on a Linux server you reach over SSH, such as a cluster node. From the same page CLIO can also install CLIO itself on a Linux server over SSH, and the CLIO Relay tool on a cluster.
+It installs them on the computer running CLIO or on a Linux server you reach over SSH, such as a cluster node. From the same page CLIO can also install CLIO itself on a Linux server over SSH.
 
 ## How CLIO installs a service
 
@@ -34,7 +34,7 @@ Each table lists the options CLIO offers for one kind of computer, with the vers
 | Service | Installs directly | Also available with Docker, Podman or Apptainer |
 | --- | --- | --- |
 | vLLM | Native CUDA (0.28.0); Native CUDA + attention (0.27.0) | NVIDIA CUDA (0.28.0); CPU (0.28.0) |
-| Model router | LiteLLM Proxy (native) (1.102.2) | Nothing more |
+| Model router | LiteLLM Proxy (native) (1.110.2) | Nothing more |
 | llama.cpp | NVIDIA CUDA (native) (b11206); CPU (native) (b11206); Vulkan (AMD, Intel or NVIDIA) (native) (b11206) | NVIDIA CUDA (b11206); Vulkan (b11206); CPU (b11206) |
 | Ollama | NVIDIA CUDA (native) (0.34.4); CPU (native) (0.34.4); Vulkan (AMD, Intel or NVIDIA) (native) (0.34.4) | CPU (0.34.4); NVIDIA CUDA (0.34.4) |
 | Flowcept | Native application + native/site databases (e638b4e2) | Native application + container databases (1.0.3) |
@@ -45,7 +45,7 @@ Each table lists the options CLIO offers for one kind of computer, with the vers
 | Service | Installs directly | Also available with Docker, Podman or Apptainer |
 | --- | --- | --- |
 | vLLM | Not available | AMD ROCm (0.28.0); CPU (0.28.0) |
-| Model router | LiteLLM Proxy (native) (1.102.2) | Nothing more |
+| Model router | LiteLLM Proxy (native) (1.110.2) | Nothing more |
 | llama.cpp | CPU (native) (b11206); Vulkan (AMD, Intel or NVIDIA) (native) (b11206) | Vulkan (b11206); CPU (b11206) |
 | Ollama | AMD ROCm (native) (0.34.4); CPU (native) (0.34.4); Vulkan (AMD, Intel or NVIDIA) (native) (0.34.4) | CPU (0.34.4); AMD ROCm (0.34.4) |
 | Flowcept | Native application + native/site databases (e638b4e2) | Native application + container databases (1.0.3) |
@@ -56,7 +56,7 @@ Each table lists the options CLIO offers for one kind of computer, with the vers
 | Service | Installs directly | Also available with Docker, Podman or Apptainer |
 | --- | --- | --- |
 | vLLM | Native Intel XPU (host); Native Intel XPU + attention (host) | CPU (0.28.0) |
-| Model router | LiteLLM Proxy (native) (1.102.2) | Nothing more |
+| Model router | LiteLLM Proxy (native) (1.110.2) | Nothing more |
 | llama.cpp | Vulkan (AMD, Intel or NVIDIA) (native) (b11206); CPU (native) (b11206) | CPU (b11206) |
 | Ollama | Vulkan (AMD, Intel or NVIDIA) (native) (0.34.4); CPU (native) (0.34.4) | CPU (0.34.4) |
 | Flowcept | Native application + native/site databases (e638b4e2) | Native application + container databases (1.0.3) |
@@ -67,7 +67,7 @@ Each table lists the options CLIO offers for one kind of computer, with the vers
 | Service | Installs directly | Also available with Docker, Podman or Apptainer |
 | --- | --- | --- |
 | vLLM | Not available | CPU (0.28.0) |
-| Model router | LiteLLM Proxy (native) (1.102.2) | Nothing more |
+| Model router | LiteLLM Proxy (native) (1.110.2) | Nothing more |
 | llama.cpp | CPU (native) (b11206) | CPU (b11206) |
 | Ollama | CPU (native) (0.34.4) | CPU (0.34.4) |
 | Flowcept | Native application + native/site databases (e638b4e2) | Native application + container databases (1.0.3) |
@@ -78,7 +78,7 @@ Each table lists the options CLIO offers for one kind of computer, with the vers
 | Service | Installs directly | Also available with Docker, Podman or Apptainer |
 | --- | --- | --- |
 | vLLM | Native CUDA (0.28.0); Native CUDA + attention (0.27.0) | NVIDIA CUDA (0.28.0) |
-| Model router | LiteLLM Proxy (native) (1.102.2) | Nothing more |
+| Model router | LiteLLM Proxy (native) (1.110.2) | Nothing more |
 | llama.cpp | CPU (native) (b11206); Vulkan (AMD, Intel or NVIDIA) (native) (b11206) | NVIDIA CUDA (b11206); Vulkan (b11206); CPU (b11206) |
 | Ollama | NVIDIA CUDA (native) (0.34.4); CPU (native) (0.34.4); Vulkan (AMD, Intel or NVIDIA) (native) (0.34.4) | CPU (0.34.4); NVIDIA CUDA (0.34.4) |
 | Flowcept | Not available | Native application + container databases (1.0.3) |
@@ -89,7 +89,7 @@ Each table lists the options CLIO offers for one kind of computer, with the vers
 | Service | Installs directly | Also available with Docker, Podman or Apptainer |
 | --- | --- | --- |
 | vLLM | Not available | Nothing more |
-| Model router | LiteLLM Proxy (native) (1.102.2) | Nothing more |
+| Model router | LiteLLM Proxy (native) (1.110.2) | Nothing more |
 | llama.cpp | CPU (native) (b11206) | CPU (b11206) |
 | Ollama | CPU (native) (0.34.4) | CPU (0.34.4) |
 | Flowcept | Not available | Native application + container databases (1.0.3) |
@@ -144,7 +144,7 @@ Each table lists the options CLIO offers for one kind of computer, with the vers
 | Service | Installs directly | Also available with Docker, Podman or Apptainer |
 | --- | --- | --- |
 | vLLM | Not available | Nothing more |
-| Model router | LiteLLM Proxy (native) (1.102.2) | Nothing more |
+| Model router | LiteLLM Proxy (native) (1.110.2) | Nothing more |
 | llama.cpp | Apple Metal (native) (b11206) | CPU (b11206) |
 | Ollama | Apple Metal (native) (0.34.4) | CPU (0.34.4) |
 | Flowcept | Not available | Nothing more |
@@ -155,7 +155,7 @@ Each table lists the options CLIO offers for one kind of computer, with the vers
 | Service | Installs directly | Also available with Docker, Podman or Apptainer |
 | --- | --- | --- |
 | vLLM | Not available | CPU (0.28.0) |
-| Model router | LiteLLM Proxy (native) (1.102.2) | Nothing more |
+| Model router | LiteLLM Proxy (native) (1.110.2) | Nothing more |
 | llama.cpp | CPU (native) (b11206) | CPU (b11206) |
 | Ollama | CPU (native) (0.34.4) | CPU (0.34.4) |
 | Flowcept | Not available | Nothing more |

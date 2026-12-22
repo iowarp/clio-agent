@@ -15,6 +15,12 @@ from collections.abc import Awaitable, Callable
 
 from anyio.to_thread import run_sync
 
+from clio_agent.gact.infrastructure.desktop_probe import (
+    POSIX_DESKTOP_PROBE,
+    POWERSHELL_DESKTOP_PROBE,
+    parse_desktop_lines,
+    read_local,
+)
 from clio_agent.gact.infrastructure.gpu_inventory import (
     POSIX_GPU_PROBE,
     POWERSHELL_GPU_PROBE,
@@ -136,6 +142,7 @@ def _local_facts(target: InfrastructureTarget) -> TargetFacts:
     return TargetFacts(
         target_id=target.id,
         label=target.label,
+        label_key=target.label_key,
         os=_normalize_os(platform.system()),
         arch=_normalize_arch(platform.machine() or os.environ.get("PROCESSOR_ARCHITECTURE", "")),
         accelerator=accelerator,
@@ -149,6 +156,7 @@ def _local_facts(target: InfrastructureTarget) -> TargetFacts:
         agent_data_root=str(user_data_dir()),
         hostname=platform.node().split(".")[0],
         gpus=local_gpus(accelerator, _resolve_command),
+        desktop=read_local().fact,
     )
 
 
@@ -239,7 +247,9 @@ async def probe_target(
                 "Select-Object -ExpandProperty PNPDeviceID) -join ' ';"
                 "if($pci -match 'VEN_1002'){$gpu='amd'}elseif($pci -match 'VEN_8086'){$gpu='intel'}};"
                 "Write-Output ('windows|'+$env:PROCESSOR_ARCHITECTURE+'|'+$gpu+'|'+"
-                "[int][bool]$d+'|'+[int]$ready+'|'+[int][bool]$u);" + POWERSHELL_GPU_PROBE,
+                "[int][bool]$d+'|'+[int]$ready+'|'+[int][bool]$u);"
+                + POWERSHELL_GPU_PROBE
+                + POWERSHELL_DESKTOP_PROBE,
             ],
             timeout_seconds=20,
         )
@@ -265,6 +275,8 @@ async def probe_target(
                 + POSIX_GPU_PROBE
                 + "; "
                 + POSIX_RUNTIME_PROBE
+                + "; "
+                + POSIX_DESKTOP_PROBE
                 + '; agent_data="${CLIO_AGENT_DATA_DIR:-${CLIO_AGENT_HOME:+$CLIO_AGENT_HOME/data}}"; '
                 + 'agent_data="${agent_data:-${CLIO_USER_DIR:+$CLIO_USER_DIR/data}}"; '
                 + 'if [ -z "$agent_data" ]; then '
@@ -310,4 +322,5 @@ async def probe_target(
         ),
         hostname=hostname,
         gpus=parse_gpu_lines(stdout.splitlines()),
+        desktop=parse_desktop_lines(stdout),
     )

@@ -344,7 +344,7 @@ class BuiltinBoundary:
             ("shell", "Shell", "bash")
             if name in {"bash", "shell_bash"}
             else ("code", "Code", "run_code_task")
-            if name == "run_code"
+            if name in {"run_python", "run_code"}
             else ("storage", "Download", name)
             if name == "connected_data_download"
             else ("storage", "Indexing", name)
@@ -441,7 +441,12 @@ class BuiltinBoundary:
                 source = await self.app.state.task_history.io.run(
                     self.app.state.connected_storage.get, session.workspace_id, public["source_id"]
                 )
-                metadata["summary"] = f"Download {source.source.label}"
+                target_site = str(public.get("site") or "").strip()
+                metadata["summary"] = (
+                    f"Stage {source.source.label} to {target_site}"
+                    if target_site
+                    else f"Download {source.source.label}"
+                )
             gate = (
                 getattr(self.app.state, "pending_permission_gate", None)
                 or self.app.state.make_permission_gate()
@@ -530,9 +535,19 @@ class BuiltinBoundary:
         original = copy.copy(tool)
 
         def owner() -> tuple[BuiltinBoundary, asyncio.AbstractEventLoop]:
-            boundary = getattr(
-                getattr(context.active_app(), "state", None), "builtin_boundary", None
-            )
+            app = context.active_app()
+            boundary = getattr(getattr(app, "state", None), "builtin_boundary", None)
+            if boundary is None:
+                task = getattr(getattr(app, "state", None), "native_tools_task", None)
+                if task is not None and not task.done():
+                    from clio_agent.gact.task_runtime import (  # noqa: PLC0415
+                        ensure_native_tools_ready,
+                    )
+
+                    asyncio.run_coroutine_threadsafe(
+                        ensure_native_tools_ready(app), task.get_loop()
+                    ).result(timeout=30.0)
+                    boundary = getattr(getattr(app, "state", None), "builtin_boundary", None)
             if boundary is None or boundary._loop is None:
                 raise RuntimeError("Built-in MCP transport is not ready")
             return boundary, boundary._loop
@@ -572,6 +587,19 @@ async def submit_native_tool(name: str, arguments: dict[str, Any]) -> Any:
     app = context.active_app()
     if app is None:
         raise ValueError("Native tasks require the product application")
+    if getattr(app.state, "builtin_boundary", None) is None:
+        task = getattr(app.state, "native_tools_task", None)
+        if task is not None and not task.done():
+            from clio_agent.gact.task_runtime import ensure_native_tools_ready  # noqa: PLC0415
+
+            if asyncio.get_running_loop() is task.get_loop():
+                await ensure_native_tools_ready(app)
+            else:
+                await asyncio.wrap_future(
+                    asyncio.run_coroutine_threadsafe(
+                        ensure_native_tools_ready(app), task.get_loop()
+                    )
+                )
     boundary = app.state.builtin_boundary
     coroutine = boundary.native_call(name, arguments, contextvars.copy_context())
     if asyncio.get_running_loop() is boundary._loop:

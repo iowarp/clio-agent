@@ -6,7 +6,7 @@ use: thousands of conversations, most of them flow children, long transcripts wi
 ``lm.call`` records, plus work left open when Clio stopped -- open tasks, unread mail,
 interrupted turns. This script builds such a store through Clio's real write paths:
 the GACT app and task layer run for real against a private clio-core, and only the
-model is scripted (deterministic answers of a chosen size), as in ``tests/test_flows``.
+model is scripted (deterministic answers of a chosen size).
 
 What it writes, under ``--out``:
 

@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Optional, cast
 
+from clio_agent.gact import approval_wait_timing as _wait_timing
 from clio_agent.gact import context as _ctx
 from clio_agent.gact import view_call_transcript
 from clio_agent.gact.artifacts.ingest_edges import join_call_to_serving_child
@@ -22,7 +23,6 @@ from clio_agent.gact.artifacts.observer_provenance import tool_provenance_metada
 from clio_agent.gact.artifacts.provenance_presentation import with_provenance_blocks
 from clio_agent.gact.call_effects import effects_result, record_call_effects
 from clio_agent.gact.cancellation_check import call_cancel_requested
-from clio_agent.gact.delegation import _expert_handoff_fields
 from clio_agent.gact.events import Event
 from clio_agent.gact.evidence import _bounded_tool_call_result
 from clio_agent.gact.permission_gate import (
@@ -54,11 +54,13 @@ from clio_agent.gact.tool_call_merge import (
 )
 from clio_agent.gact.tool_completion_delivery import terminal_tool_delivery
 from clio_agent.gact.tool_observer_parts import (
+    bound_tools_called_row,
     completed_tool_metadata,
     completed_tool_outcome,
     completed_tool_text,
 )
 from clio_agent.gact.tool_progress import ToolProgressRegistry
+from clio_agent.gact.tool_route_context import _emit_live_tool_route_context
 from clio_agent.gact.types import Message, Part
 from clio_agent.runtime import trace
 from clio_agent.runtime.lm_activity import in_live_chunk_order
@@ -224,6 +226,10 @@ def _install_tool_runtime_hooks(app: "FastAPI") -> None:
 
     interceptor = getattr(app.state, "pending_tool_interceptor", None) or pre_tool_interceptor
     post_tool = getattr(app.state, "pending_post_tool", None) or make_post_tool_hook(app)
+    from clio_agent.gact.runtime.app_state import resolve_tool_runtime  # noqa: PLC0415
+    from clio_agent.tools.execution import set_tool_runtime_resolver  # noqa: PLC0415
+
+    set_tool_runtime_resolver(resolve_tool_runtime)
     app.state.pending_cancellation_checker = checker
     app.state.pending_permission_gate = gate
     app.state.pending_tool_interceptor = interceptor
@@ -397,94 +403,6 @@ def _agent_tool_owner(app: "FastAPI", tool_name: str) -> tuple[str, str]:
     return "", ""
 
 
-def _routing_event_once(app: "FastAPI", sid: str, key: str) -> bool:
-    """Once-per-turn guard for routing events (the part-once key store, reused)."""
-
-    transcript = _session_turn_transcript(app, sid)
-    if transcript is not None:
-        if transcript.has_part_key(key):
-            return False
-        transcript.mark_part_key(key)
-        return True
-    live_keys = getattr(app.state, "live_assistant_part_keys", None)
-    if live_keys is None:
-        live_keys = {}
-        app.state.live_assistant_part_keys = live_keys
-    session_keys = live_keys.setdefault(sid, set())
-    if key in session_keys:
-        return False
-    session_keys.add(key)
-    return True
-
-
-def _emit_live_tool_route_context(app: "FastAPI", sid: str, tool_name: str) -> None:
-    """Emit route/handoff context immediately before a live tool call."""
-
-    public_agent, owner = _agent_tool_owner(app, tool_name)
-    if not public_agent or public_agent in {"chat", "none"}:
-        return
-    # Clean-wire rule (owner 2026-08-05): a routing decision is OBSERVABILITY,
-    # not conversation — it rides the semantic highway (trace + obs SSE), never
-    # a transcript part. Same once-per-turn key the part used.
-    if not _routing_event_once(app, sid, f"route:{public_agent}"):
-        return
-    from clio_agent.gact.runtime.globals import (  # noqa: PLC0415
-        _active_semantic_trace_id,
-        _active_semantic_turn_id,
-        _emit_semantic_event,
-    )
-
-    _emit_semantic_event(
-        app,
-        sid,
-        "routing.decision",
-        turn_id=_active_semantic_turn_id(),
-        trace_id=_active_semantic_trace_id(),
-        status="completed",
-        summary=f"routed to {public_agent}",
-        actor={"agent_id": "main", "role": "orchestrator"},
-        subject={"selected_agent": public_agent},
-        payload={
-            "selected_agent": public_agent,
-            "rationale": f"Agent planner selected {public_agent} for tool {tool_name}.",
-            "route_source": "live_tool_observer",
-            "route_reason": f"Resolved from live tool owner {owner}.",
-            "execution_path": f"orchestrator -> {public_agent}",
-        },
-    )
-    if owner and owner != public_agent:
-        row = {
-            "agent_id": owner,
-            "parent_id": public_agent,
-            "dispatch_target": owner,
-            "status": "running",
-            "stage": "tool.started",
-            "delegation_lifecycle": "sync",
-            "execution_mode": "tool",
-            "depth": 1,
-            # #880: pending state rides the typed status/stage fields, not prose.
-        }
-        handoff_fields = _expert_handoff_fields(row)
-        _append_live_assistant_part_once(
-            app,
-            sid,
-            f"handoff:{public_agent}:{owner}",
-            Part(
-                id=f"live_handoff_{public_agent}_{owner}",
-                type="expert_handoff",
-                # Structured fields are the contract; ``text`` is a short label only.
-                # The parent (decider) generates the handoff.
-                agent_id=public_agent,
-                parent_agent=handoff_fields["parent_agent"],
-                child_agent=handoff_fields["child_agent"],
-                stage=handoff_fields["stage"],
-                status=handoff_fields["status"],
-                text=f"{public_agent} -> {owner}",
-                metadata={**row, "stream_source": "live", "route_source": "live_tool_observer"},
-            ),
-        )
-
-
 def _make_tool_observer(app: "FastAPI"):
     """Build a callable suitable for MCPToolBridge.tool_observer.
 
@@ -643,9 +561,8 @@ def _make_tool_observer(app: "FastAPI"):
         elif phase == "completed":
             call_id = _OBSERVER_CALL_IDS.get() or ""
             terminal_output = progress_registry.completed(call_id)
-            t0 = _OBSERVER_CALL_T0.get()
-            completed_epoch = time.time()
-            duration_ms = (completed_epoch - t0) * 1000 if t0 else 0.0
+            t0, completed_epoch = _OBSERVER_CALL_T0.get(), time.time()
+            call_timing_fields = _wait_timing.finalize_timing_fields(call_id, t0, completed_epoch)
             _OBSERVER_CALL_T0.set(None)  # The tool returned, even if recording fails.
             completed_after_cancel = call_cancel_requested(app, sid)
             completion_error = error
@@ -701,7 +618,7 @@ def _make_tool_observer(app: "FastAPI"):
                 "ok": ok,
                 **({"outcome": outcome} if outcome else {}),
                 "presentation": presentation,
-                "duration_ms": duration_ms,
+                **call_timing_fields,
                 "cached": False,
                 "telemetry_source": "live_observer",
                 **representation_fields,
@@ -720,9 +637,9 @@ def _make_tool_observer(app: "FastAPI"):
                     {
                         "name": name,
                         "call_id": call_id,
-                        "args": dict(args),
+                        "args": bounded_tool_call_input(name, args),
                         "ok": ok,
-                        "duration_ms": duration_ms,
+                        **call_timing_fields,
                         "cached": False,
                         "telemetry_source": "live_observer",
                         **representation_fields,
@@ -770,12 +687,9 @@ def _make_tool_observer(app: "FastAPI"):
                             call_id=call_id,
                             tool_name=name,
                             is_error=not ok,
-                            duration_ms=duration_ms,
+                            **call_timing_fields,
                             cached=False,
-                            # #1190: the structured copy is a TOP-LEVEL part field (the UI
-                            # render ladder's contract) — ONE home, never mirrored into
-                            # ``metadata``. Wire-only: the model's observation is the
-                            # separate ``model_text`` built at the execution boundary.
+                            # #1190: top-level wire structured copy (not mirrored into metadata).
                             structured_content=structured_content,
                             presentation=presentation,
                             content_blocks=content_blocks_for_wire(result),  # #1188
@@ -850,7 +764,7 @@ def _sanitize_tools_called_metadata(rows: list[dict[str, Any]]) -> list[dict[str
         if not name or name in _INTERNAL_METADATA_TOOL_NAMES:
             dropped_internal += 1
             continue
-        row = dict(raw_row)
+        row = bound_tools_called_row(name, dict(raw_row))
         key = _tool_metadata_name_args_key(row)
         existing_index = by_key.get(key)
         if existing_index is None:
@@ -916,12 +830,8 @@ def _handoff_part_metadata(row: Mapping[str, Any]) -> dict[str, Any]:
     cleaned.pop("tools_called", None)
     children = cleaned.get("children")
     if isinstance(children, list):
-        display_children: list[Any] = []
-        for child in children:
-            if isinstance(child, Mapping):
-                child_clean = _handoff_part_metadata(child)
-                display_children.append(child_clean)
-            else:
-                display_children.append(child)
-        cleaned["children"] = display_children
+        cleaned["children"] = [
+            _handoff_part_metadata(child) if isinstance(child, Mapping) else child
+            for child in children
+        ]
     return cleaned

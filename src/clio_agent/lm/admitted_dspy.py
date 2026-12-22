@@ -8,9 +8,12 @@ before any output. Its cooldown is shared with every other caller on the account
 
 from __future__ import annotations
 
+import os
+from datetime import timedelta
 from typing import Any
 
 import dspy
+from clio_schemas.vault import ApiKey, Bearer, Credential
 from dspy.clients.call_context import adapter_fallback_scope
 
 from clio_agent.lm.admission import (
@@ -21,12 +24,73 @@ from clio_agent.lm.admission import (
     queue_timeout,
     wait_notice,
 )
+from clio_agent.vault import get_vault
+
+_VAULT_MIN_LIFE = timedelta(minutes=5)
+
+
+def _is_auth_401(exc: BaseException) -> bool:
+    if getattr(exc, "status_code", None) == 401 or getattr(exc, "status", None) == 401:
+        return True
+    return type(exc).__name__ in {"AuthenticationError", "HTTPStatusError"} and (
+        getattr(exc, "status_code", None) == 401
+        or getattr(getattr(exc, "response", None), "status_code", None) == 401
+        or type(exc).__name__ == "AuthenticationError"
+    )
 
 
 class AdmittedLM(dspy.LM):
     """Bound calls across fresh LMs, copies, threads, event loops and models."""
 
+    def _provider_credential_key(self, call_kwargs: dict[str, Any]) -> str:
+        api_base = str(call_kwargs.get("api_base") or self.kwargs.get("api_base") or "").lower()
+        if "inference-api.alcf.anl.gov" in api_base or "alcf" in api_base:
+            return "argonne"
+        cfg = getattr(self, "_clio_provider_config", None)
+        if cfg is not None:
+            pid = str(getattr(cfg, "provider_id", "") or getattr(cfg, "provider", "") or "").strip()
+            if pid:
+                return pid
+        pid_attr = str(getattr(self, "_clio_provider_id", "") or "").strip()
+        if pid_attr:
+            return pid_attr
+        model_name = str(getattr(self, "model", "") or "").lower()
+        if "/" in model_name:
+            return model_name.split("/", 1)[0]
+        return ""
+
+    def _resolve_vault_credential(self, call_kwargs: dict[str, Any]) -> Credential | None:
+        """Resolve a fresh Vault credential for this LM call when applicable.
+
+        On site vaults (``CLIO_VAULT_DIR`` set), for rotating providers (e.g.
+        ``argonne``), or whenever the provider has an entry in the Vault, reads
+        from :func:`get_vault` before every call so lease expiration, recall,
+        and token rotation take effect immediately without rebuilding the LM.
+        """
+        if call_kwargs.get("api_key"):
+            return None
+        cred_key = self._provider_credential_key(call_kwargs)
+        if not cred_key:
+            return None
+
+        vault = get_vault()
+        is_site_vault = bool(os.environ.get("CLIO_VAULT_DIR", "").strip())
+        if not is_site_vault and cred_key != "argonne" and not vault.list(provider=cred_key):
+            return None
+
+        cred = vault.get(cred_key, min_life=_VAULT_MIN_LIFE)
+        token = ""
+        if isinstance(cred.secret, ApiKey):
+            token = cred.secret.key.strip()
+        elif isinstance(cred.secret, Bearer):
+            token = cred.secret.token.strip()
+        if token:
+            call_kwargs["api_key"] = token
+            self.kwargs["api_key"] = token
+        return cred
+
     def __call__(self, prompt: Any = None, *, messages: Any = None, **kwargs: Any) -> Any:
+        cred = self._resolve_vault_credential(kwargs)
         key = endpoint_key(self, kwargs)
         for attempt in range(2):
             lease = RequestLease(key)
@@ -36,6 +100,8 @@ class AdmittedLM(dspy.LM):
                     try:
                         return super().__call__(prompt, messages=messages, **kwargs)
                     except Exception as exc:
+                        if cred is not None and _is_auth_401(exc):
+                            get_vault().rejected(cred)
                         if not self._capacity_recovery(exc, lease, progress.emitted, attempt):
                             raise
             finally:
@@ -43,6 +109,7 @@ class AdmittedLM(dspy.LM):
         raise AssertionError("capacity recovery exhausted without a result or exception")
 
     async def acall(self, prompt: Any = None, *, messages: Any = None, **kwargs: Any) -> Any:
+        cred = self._resolve_vault_credential(kwargs)
         key = endpoint_key(self, kwargs)
         for attempt in range(2):
             lease = RequestLease(key)
@@ -52,6 +119,8 @@ class AdmittedLM(dspy.LM):
                     try:
                         return await super().acall(prompt, messages=messages, **kwargs)
                     except Exception as exc:
+                        if cred is not None and _is_auth_401(exc):
+                            get_vault().rejected(cred)
                         if not self._capacity_recovery(exc, lease, progress.emitted, attempt):
                             raise
             finally:

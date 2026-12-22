@@ -218,7 +218,7 @@ class _ReplaceSessionMessages(Protocol):
 class _CancellationAttemptSummary(Protocol):
     """Callable seam projecting a cancellation attempt into its wire summary.
 
-    ``_cancellation_attempt_summary`` (in :mod:`clio_agent.gact.app`) reduces the
+    ``_cancellation_attempt_summary`` (in :mod:`clio_agent.gact.cancellation_attempts`) reduces the
     in-memory cancellation-attempt record to the bounded summary published on
     ``session.status_changed``. The turn engine reuses it when settling a cancelled
     envelope, so it stays single-sourced in ``gact.app`` and travels here for the

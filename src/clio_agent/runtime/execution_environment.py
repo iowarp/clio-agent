@@ -76,12 +76,22 @@ def publish_environment(workspace: Path, runtime: dict[str, Any], cache: Path) -
     directories = [str(tools), str(Path(runtime["uv"]).parent)]
     javascript = runtime["javascript"]
     if javascript["status"] == "ready":
-        _wrapper(tools / "pnpm", javascript["pnpm_argv"])
+        if javascript.get("pnpm_argv"):
+            _wrapper(tools / "pnpm", javascript["pnpm_argv"])
         directories.append(str(Path(runtime["node"]).parent))
+    from clio_agent.runtime.runtime_packages.layout import npm_additions_dir  # noqa: PLC0415
+
+    npm_modules = npm_additions_dir() / "node_modules"
+    npm_bin = npm_modules / ".bin"
+    if npm_bin.is_dir():
+        directories.append(str(npm_bin))
+    existing_node_path = os.environ.get("NODE_PATH", "")
+    node_path_parts = [str(npm_modules), *(p for p in existing_node_path.split(os.pathsep) if p)]
     environment = {
         "PATH": os.pathsep.join([*directories, os.environ.get("PATH", "")]),
         "CLIO_EXECUTION_PATH": os.pathsep.join(directories),
         "CLIO_EXECUTION_PYTHON": runtime["python"],
+        "NODE_PATH": os.pathsep.join(node_path_parts),
         "CLIO_DOCUMENT_OFFICE_ROOT": runtime["office_root"],
         **(
             {"CLIO_DOCUMENT_OFFICE_PROFILES": runtime["office_profiles"]}
@@ -135,6 +145,11 @@ def shell_environment(
     from clio_agent.runtime.fence_ssh import fence_ssh_environment  # noqa: PLC0415
 
     environment.update(fence_ssh_environment(environment))
+    from clio_agent.runtime.github_cli_account import linked_config_dir  # noqa: PLC0415
+
+    # GitHub linked in CLIO: the agent's gh reads that one link from CLIO's gh config.
+    if (gh_config := linked_config_dir()) is not None:
+        environment["GH_CONFIG_DIR"] = str(gh_config)
     path = environment.get("PATH", os.environ.get("PATH", ""))
     if shutil.which("gh", path=path):
         return environment
@@ -166,7 +181,14 @@ def _bundled_git(environment: dict[str, str]) -> None:
 
 
 #: The variables naming CLIO's own interpreter and uv in every shell and kernel.
-CLIO_TOOL_VARIABLES = ("CLIO_PYTHON", "CLIO_UV", "UV_CACHE_DIR")
+CLIO_TOOL_VARIABLES = (
+    "CLIO_PYTHON",
+    "CLIO_UV",
+    "UV_CACHE_DIR",
+    "UV_PYTHON_INSTALL_DIR",
+    "UV_PYTHON_INSTALL_BIN",
+    "UV_PYTHON_INSTALL_REGISTRY",
+)
 
 
 def _clio_tools(
@@ -176,27 +198,67 @@ def _clio_tools(
 
     ``CLIO_PYTHON`` is the interpreter ``run_code`` runs on (the prepared execution
     Python, else CLIO's own); ``CLIO_UV`` is CLIO's uv (bundled first, see
-    ``clio_tool``). uv's cache stays CLIO's, never the person's own: the prepared
-    workspace scratch, else :func:`shared_uv_cache`. A read-only shell writes only its
-    scratch, so its cache stays there.
+    ``clio_tool``). uv's cache and the Pythons it installs stay CLIO's, never the
+    person's own: the prepared workspace scratch, else :func:`shared_uv_cache` and
+    :func:`shared_uv_python`. uv locks its Python folder even to look a Python up, so
+    the folder must be one the shell's fence grants. A read-only shell writes only its
+    scratch, so both stay there. An installed Python is not added to the person's
+    ``PATH`` or registry: the shell's fence does not grant either.
     """
     from clio_agent.gact.infrastructure.native_service_platform import clio_tool  # noqa: PLC0415
+    from clio_agent.runtime.tool_isolation import apply_tool_isolation  # noqa: PLC0415
 
     python = environment.get("CLIO_EXECUTION_PYTHON") or sys.executable
-    tools = {"CLIO_PYTHON": python}
+    tools: dict[str, str] = {"CLIO_PYTHON": python}
     uv = clio_tool("uv", python)
     if uv:
         tools["CLIO_UV"] = uv
-    if "UV_CACHE_DIR" not in environment:
-        if read_only is None:
-            from clio_agent.tools.write_scope import active_tool_read_only  # noqa: PLC0415
+    if read_only is None:
+        from clio_agent.tools.write_scope import active_tool_read_only  # noqa: PLC0415
 
-            read_only = active_tool_read_only()
+        read_only = active_tool_read_only()
+    scratch = Path(environment["TMPDIR"]) if environment.get("TMPDIR") else None
+    uv_cache: Path | None = None
+    uv_python: Path | None = None
+    if "UV_CACHE_DIR" not in environment:
         if workspace is not None and not read_only:
-            tools["UV_CACHE_DIR"] = str(shared_uv_cache(workspace))
-        elif environment.get("TMPDIR"):
-            tools["UV_CACHE_DIR"] = str(Path(environment["TMPDIR"]) / "uv-cache")
+            uv_cache = shared_uv_cache(workspace)
+        elif scratch is not None:
+            uv_cache = scratch / "uv-cache"
+    if "UV_PYTHON_INSTALL_DIR" not in environment:
+        if workspace is not None and not read_only:
+            uv_python = shared_uv_python(workspace)
+        elif scratch is not None:
+            uv_python = scratch / "uv-python"
+    isolated: dict[str, str] = {"PATH": environment.get("PATH") or os.environ.get("PATH", "")}
+    preserve = [k for k in ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR") if k in environment]
+    apply_tool_isolation(
+        isolated,
+        uv_cache=uv_cache,
+        uv_python=uv_python,
+        preserve_keys=preserve,
+        interpreter=python,
+    )
+    tools.update(isolated)
     return tools
+
+
+def shared_uv_python(workspace: Path) -> Path:
+    """The folder a writable shell of ``workspace`` installs uv's Pythons into.
+
+    Every workspace's shells share :func:`clio_agent.paths.shared_uv_python_dir`, so a
+    Python one session installs serves the next. The shell fence grants it like the
+    uv cache (:func:`shared_uv_cache`); it is created here, before the shell is
+    confined. If it cannot be, the workspace's sandbox cache is used and the reason
+    is traced.
+    """
+    from clio_agent import paths  # noqa: PLC0415
+
+    return _shared_folder(
+        paths.shared_uv_python_dir(),
+        paths.workspace_cache_dir(workspace) / "uv-python",
+        "shared_uv_python",
+    )
 
 
 def shared_uv_cache(workspace: Path) -> Path:
@@ -213,15 +275,23 @@ def shared_uv_cache(workspace: Path) -> Path:
     """
     from clio_agent import paths  # noqa: PLC0415
 
-    shared = paths.shared_uv_cache_dir()
+    return _shared_folder(
+        paths.shared_uv_cache_dir(),
+        paths.workspace_cache_dir(workspace) / "uv-cache",
+        "shared_uv_cache",
+    )
+
+
+def _shared_folder(shared: Path, fallback: Path, kind: str) -> Path:
+    """Create ``shared`` before the fence rules on it, else trace why ``fallback`` is used."""
     try:
         shared.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        fallback = paths.workspace_cache_dir(workspace) / "uv-cache"
         trace.event(
             "SHELL-ENV",
-            "shared_uv_cache_unavailable reason=shared_uv_cache_create_failed "
-            "dir=%s fallback=%s error=%s: %s",
+            "%s_unavailable reason=%s_create_failed dir=%s fallback=%s error=%s: %s",
+            kind,
+            kind,
             shared,
             fallback,
             type(exc).__name__,

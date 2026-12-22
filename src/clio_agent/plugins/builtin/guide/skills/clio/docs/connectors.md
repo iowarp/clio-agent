@@ -8,11 +8,6 @@ source: https://clio.iowarp.ai/docs/connectors/
 
 Find connectors and plugins, bring them into the conversations that need them, let the agent offer the one a request needs, and add your own MCP server.
 
-> **Note: Development build**
->
-> Connectors are in the development build. v0.9.6.6 does not have them. See
-> [Features and versions](docs/versions.md).
-
 CLIO gives the agent new abilities in two forms:
 
 - A **connector** is an MCP server packaged for CLIO: a molecule viewer, a PDF viewer,
@@ -343,6 +338,13 @@ Runs [ltspice-mcp](https://github.com/cognitohazard/ltspice-mcp) 0.8.0 through `
 and plots waveforms in the conversation. Install ngspice, or LTspice on Windows, first.
 It does not support macOS.
 
+### Cua Driver
+
+Operates desktop applications on this computer in the background, so you can keep using
+it, on X11, Wayland, Windows and macOS. It needs its driver program, which CLIO's agent can
+install with your approval, and it asks once whether its server may run outside the
+sandbox. See [Let CLIO operate desktop applications](docs/desktop-control.md).
+
 ## Plugins CLIO includes
 
 These plugins bring skills together with an MCP server, and are enabled the same way.
@@ -373,13 +375,15 @@ can ask the agent to show a change without saving it.
 
 Brings a skill for working with scenes and the server that opens your data in ParaView
 and shows it in a live view in a tab. It needs ParaView 6.0 or later where ParaView
-runs. Its server has three settings, all optional, and the agent can set each:
+runs. Its server has five settings, all optional, and the agent can set each:
 
 | Row | What to enter |
 |---|---|
 | **Where ParaView runs** | Empty for this machine. Otherwise an SSH host name, including an alias from your `~/.ssh/config`. |
 | **Jump host** | A host to go through, when your SSH configuration does not already give one. |
 | **Command to run first** | A line that puts `pvpython` on the path, for example `module load paraview`. |
+| **ParaView server to join** | A running `pvserver` as `host:port`, for example the local port a relay service gives for a job's `pvserver`. Empty joins one on port 11111 where ParaView runs, if there is one. |
+| **ParaView version** | The ParaView to fetch for this machine when none is installed. It must match the server it joins, for example `5.13.1`. |
 
 On this machine, CLIO looks for `pvpython` after running the first command. If there is
 none, the first scene request says so and tells the agent how to point ParaView at

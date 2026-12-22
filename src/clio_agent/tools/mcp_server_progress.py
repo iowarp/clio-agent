@@ -186,6 +186,9 @@ def install_spawn_tracking() -> None:
     of the stdio transport, looked up at call time). Idempotent.
     """
     global _SPAWN_TRACKING_INSTALLED
+    from clio_agent.tools.mcp_launch_job import install_launch_breakaway  # noqa: PLC0415
+
+    install_launch_breakaway()
     if _SPAWN_TRACKING_INSTALLED:
         return
     import mcp.client.stdio as sdk_stdio  # noqa: PLC0415
@@ -299,6 +302,10 @@ async def wait_while_server_works(
                     on_work(waited)
                 continue
             if not await run_preparation_step(tree.alive):
+                # The answer can land during the samples above (a queued connect takes
+                # the lock and finishes, clearing its queue mark): it is not a dead server.
+                if task.done():
+                    return task.result()
                 raise NoProgressTimeout(op_name, NO_PROGRESS, waited, window)
             logger.warning(
                 "%s op=%s reason=no_answer_no_measured_work waited_s=%.0f roots=%s "

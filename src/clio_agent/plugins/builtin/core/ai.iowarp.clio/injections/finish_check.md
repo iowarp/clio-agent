@@ -5,7 +5,7 @@ description: Once per turn, after a run of calls in a root session on a Claude p
 x_kind: reminder
 x_active: true
 x_trigger: after `after` calls in one turn of a root session whose provider is one of `providers`; at most once per turn
-x_variables: calls
+x_variables: calls, tools
 x_param_after: 10
 x_param_providers: claude_code,anthropic
 x_required: in live runs the turn-start reminder faded over a long turn and the answer again listed years not rerun and plots not inspected

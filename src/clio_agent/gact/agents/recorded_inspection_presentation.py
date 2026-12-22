@@ -10,6 +10,7 @@ from clio_agent.gact.agents.native_presenters_inspection import INSPECTION_PRESE
 _CONTRACTS = {
     "prepare_execution_runtime": "runtime_inventory",
     "prepare_document_runtime": "runtime_inventory",
+    "manage_runtime_package": "runtime_package_change",
     "prepare_document": "document_inspection",
     "get_weather_forecast": "weather_forecast",
     "inspect_a2ui_surface": "surface_inspection",

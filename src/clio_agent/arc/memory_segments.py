@@ -65,11 +65,13 @@ class SegmentPlane:
         turn_id: str = "",
         expert_span_id: str = "",
         run_span_id: str = "",
+        created_at: float | None = None,
     ) -> Any:
         """Append one segment to a scope's live context (append = insert at end).
 
         ``turn_id`` / ``expert_span_id`` / ``run_span_id`` are optional
-        trajectory-correlation span ids stamped on the new segment (default ``""``)."""
+        trajectory-correlation span ids stamped on the new segment (default ``""``);
+        ``created_at`` is a copied step's original recorded time (default now)."""
         return self._segments.append(
             session_id,
             scope,
@@ -81,6 +83,7 @@ class SegmentPlane:
             turn_id=turn_id,
             expert_span_id=expert_span_id,
             run_span_id=run_span_id,
+            created_at=created_at,
         )
 
     def append_segments(

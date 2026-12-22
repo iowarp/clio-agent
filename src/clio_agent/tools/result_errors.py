@@ -49,6 +49,17 @@ def observed_value(value: Any) -> Any:
     return str(value) if isinstance(value, FailedObservation) else value
 
 
+def mcp_tool_result(value: Any) -> Any:
+    """``value`` as a built-in MCP server returns it: a :class:`ToolFailure` carries
+    ``isError``, the payload the model reads unchanged; any other value as it is."""
+
+    if not isinstance(value, ToolFailure):
+        return value
+    from fastmcp.tools import ToolResult  # noqa: PLC0415
+
+    return ToolResult(structured_content=dict(value), is_error=True)
+
+
 def structured_tool_result_error(result: Any) -> str | None:
     """The failure text of a call whose transport says it failed, else ``None``.
 
@@ -62,11 +73,12 @@ def structured_tool_result_error(result: Any) -> str | None:
     if isinstance(result, FailedObservation):
         return str(result).strip()[:_TEXT_LIMIT] or "tool_result_is_error"
     result_map = result if isinstance(result, Mapping) else {}
-    explicitly_failed = getattr(
-        result,
-        "is_error",
-        getattr(result, "isError", result_map.get("isError", result_map.get("is_error"))),
-    )
+    # Read the current name first: the SDK's camelCase alias warns as deprecated.
+    explicitly_failed = getattr(result, "is_error", None)
+    if explicitly_failed is None:
+        explicitly_failed = getattr(result, "isError", None)
+    if explicitly_failed is None:
+        explicitly_failed = result_map.get("isError", result_map.get("is_error"))
     if explicitly_failed is not True:
         return None
     # A failed result's own text (e.g. a ToolError's code and message) beats a bare flag.
@@ -100,6 +112,7 @@ __all__ = [
     "FailedObservation",
     "ToolFailure",
     "declared_failure",
+    "mcp_tool_result",
     "observed_value",
     "structured_tool_result_error",
 ]

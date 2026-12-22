@@ -251,7 +251,7 @@ def _artifact_results(app: "FastAPI", workspace_id: str) -> list[dict[str, Any]]
                 ref_id=version.artifact_id,
                 label=record.name,
                 detail=f"{record.name} v{version.version} ({version.kind.value})",
-                media_type=mime_for(version, record.name),
+                media_type=mime_for(version, record.name, app=app, workspace_id=workspace_id),
                 revision=f"v{version.version}",
                 navigation={
                     "workspace_id": workspace_id,

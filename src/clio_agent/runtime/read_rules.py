@@ -226,14 +226,23 @@ def _resolve(path: Path | str) -> Path:
 
 
 def secret_roots() -> tuple[Path, ...]:
-    """Where stored secrets live: CLIO's ``storage-auth`` and the sign-ins it relies on."""
+    """Where stored secrets live: CLIO's vault, ``storage-auth``, and sign-ins it relies on."""
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
     roots: list[Path] = []
     try:
-        roots.append(paths.user_config_dir() / "storage-auth")
+        roots.append(paths.secret_store_dir())
+        roots.append(paths.vault_dir())
     except (paths.HomeDirectoryUnavailable, ValueError):
         pass
+    try:
+        roots.append(paths.site_vault_dir())
+        roots.append(Path.home() / ".config" / "clio" / "vault")
+    except (RuntimeError, ValueError):
+        pass
+    env_vault = os.environ.get("CLIO_VAULT_DIR", "").strip()
+    if env_vault:
+        roots.append(Path(env_vault).expanduser())
     roots.append(
         Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian-headless"
         if sys.platform == "linux"
@@ -336,13 +345,20 @@ def runtime_read_roots() -> tuple[Path, ...]:
 
     keep = [Path(sys.prefix), Path(sys.base_prefix), Path(__file__).resolve().parents[1]]
     try:
+        from clio_agent.gact.storage.cluster_resource_graph import (  # noqa: PLC0415
+            resolve_storage_root,
+        )
+
+        default_sources = paths.user_data_dir() / "connected-sources"
+        resolved_sources = resolve_storage_root(default_sources)
         keep += [
             paths.user_cache_dir(),
             paths.mcp_build_cache_dir(),
             paths.shared_uv_cache_dir(),
             paths.plugin_store_dir(),
             paths.service_data_root() / "services",
-            paths.user_data_dir() / "connected-sources",
+            default_sources,
+            *([] if resolved_sources == default_sources else [resolved_sources]),
         ]
     except (paths.HomeDirectoryUnavailable, ValueError):
         pass

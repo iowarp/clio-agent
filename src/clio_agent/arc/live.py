@@ -53,6 +53,7 @@ from clio_agent.arc.schema import Conversation, Invocation, Message
 # segment write path can coerce content without a circular import) and is re-exported
 # here so the event path (:func:`build_event_content`) and existing importers of
 # ``clio_agent.arc.live._encode_safe`` keep their surface unchanged.
+from clio_agent.arc.segment_cache import transient_reads
 from clio_agent.arc.segments import SegmentStore, _encode_safe
 
 # Reserved scope that holds ARC's ONE persisted semantic-event log. It is its OWN
@@ -359,6 +360,14 @@ class LiveRuntimeContext:
 
     # ---- read / replay -------------------------------------------------
 
+    def _render_chunk(self, session_id: str, scope: str) -> list[Any]:
+        """One ``_events`` chunk's live view, read without caching a chunk this process
+        has not cached: a whole-log replay must not pin the session's history in memory.
+        The returned list is built before any caller iterates it (never yield inside
+        :func:`transient_reads`: its flag is per-thread)."""
+        with transient_reads():
+            return self._segments.render(session_id, scope)
+
     def iter_session_event_segments(self, session_id: str) -> Iterator[Any]:
         """Yield a session's semantic-event segments in canonical log order.
 
@@ -368,12 +377,12 @@ class LiveRuntimeContext:
         Yields:
             Persisted semantic-event segments, oldest first across ordered chunks.
 
-        The chunks are found by the dense walk (one point read per chunk), not by
-        listing every blob in the ``segments`` tag: a per-session read must cost
-        O(this session), never O(the whole store).
+        The chunks are found by batched size probes, not by listing every blob in the
+        ``segments`` tag: a per-session read must cost O(this session), never O(the
+        whole store). Each chunk is read transiently (:meth:`_render_chunk`).
         """
         for scope in lane_chunking.lane_scopes(self._segments, session_id, EVENTS_SCOPE):
-            for segment in self._segments.render(session_id, scope):
+            for segment in self._render_chunk(session_id, scope):
                 if segment.kind == "semantic_event" and isinstance(segment.content, dict):
                     yield segment
 
@@ -391,7 +400,7 @@ class LiveRuntimeContext:
         order, so the concatenation equals the old single-scope render byte-for-byte."""
         segments: list[Any] = []
         for scope in self.events_scopes(session_id):
-            segments.extend(self._segments.render(session_id, scope))
+            segments.extend(self._render_chunk(session_id, scope))
         grouped: "OrderedDict[str, list[Any]]" = OrderedDict()
         for seg in segments:
             if seg.kind != "semantic_event":

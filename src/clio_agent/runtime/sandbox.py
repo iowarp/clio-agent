@@ -593,7 +593,7 @@ def _compose_fence_prefix(
         if mechanism == MECHANISM_LANDLOCK:
             from clio_agent.runtime import landlock_exec, sandbox_landlock  # noqa: PLC0415
 
-            refused = (
+            refused = sorted(
                 sandbox_landlock.clio_server_ports()
                 if int(state.details.get("landlock_abi", 0)) >= landlock_exec.ABI_NET
                 else set()
@@ -719,6 +719,8 @@ def wrap_confined(
         cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env)
         env_overlay.update(forward_env)
         container_env = _mxc_container_env(write_roots, state=resolved_state, chosen=container_env)
+        if _is_mxc(resolved_state):
+            container_env = {**container_env, **sandbox_net.container_proxy_env(net_env)}
         if container_env:
             cmd, arg_list = _with_container_env(cmd, arg_list, container_env)
         try:
@@ -789,6 +791,12 @@ def install_sandbox(*, env: Optional[Mapping[str, str]] = None) -> SandboxResult
     every config knob (a typo fails boot loud).
     """
     global _STATE
+    if sys.platform == "win32":
+        from clio_agent.runtime.sandbox_codex import (
+            migrate_windows_tool_cache_acls,  # noqa: PLC0415
+        )
+
+        migrate_windows_tool_cache_acls()
     result = _resolve_backend(env=env)
     _STATE = result
     logger.info(

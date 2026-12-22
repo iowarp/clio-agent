@@ -242,11 +242,13 @@ def startup_failure(app: Any) -> dict[str, str] | None:
 def readiness(app: Any) -> tuple[Literal["starting", "ready", "failed"], list[str]]:
     """``("ready", [])`` once the startup row is up, else ``("starting", <pending items>)``.
 
-    The startup row is what makes every later request correct: the task runtime
-    (clio-core attached, conversations and tasks indexed), the default marketplace,
-    and the agent when one is configured. Work owed from the last stop is not part of
-    it (the obligations lane resumes that after ready). An agent that failed to build is
-    not pending: that is a failure, reported by the health rows.
+    The startup row is what makes the first chat work: the task runtime (clio-core
+    attached, conversations and tasks indexed) and the agent when one is configured.
+    The default marketplace syncs in the background (with status and retries) while
+    the built-in ``clio/standard`` agent serves the first chat immediately. Work owed
+    from the last stop is not part of it (the obligations lane resumes that after
+    ready). An agent that failed to build is not pending: that is a failure, reported
+    by the health rows.
 
     A task runtime whose start failed never becomes ready, so it is ``("failed", [])``
     rather than pending forever (:func:`startup_failure` says why).
@@ -257,9 +259,6 @@ def readiness(app: Any) -> tuple[Literal["starting", "ready", "failed"], list[st
     pending: list[str] = []
     if "task_runtime_ready" not in timeline(app).snapshot()["marks"]:
         pending.append("task_runtime")
-    marketplace = getattr(state, "plugin_sync_task", None)
-    if marketplace is not None and not marketplace.done():
-        pending.append("marketplace")
     if (
         getattr(state, "want_agent", False)
         and getattr(state, "agent", None) is None

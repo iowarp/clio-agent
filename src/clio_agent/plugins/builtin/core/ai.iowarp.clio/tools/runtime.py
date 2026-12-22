@@ -35,7 +35,10 @@ set_connector_value = native_tool("set_connector_value")
 offer_plugin = native_tool("offer_plugin", defer=False)
 # The pixels and the last report of an app view open in the conversation (CM1).
 look_at_view = native_tool("look_at_view", defer=True)
-run_code = native_tool("run_code")
+# Bring a browser tab, workspace file/folder, or artifact on screen when the person asks.
+show_in_workbench = native_tool("show_in_workbench", defer=False)
+run_python = native_tool("run_python")
+manage_runtime_package = native_tool("manage_runtime_package")
 
 # Goals, loops and schedules.
 set_goal = native_tool("set_goal")
@@ -54,3 +57,8 @@ workspace_resource_wait = native_tool("workspace_resource_wait")
 workspace_resource_read = native_tool("workspace_resource_read")
 workspace_resource_search = native_tool("workspace_resource_search")
 workspace_resource_structure = native_tool("workspace_resource_structure")
+
+# Site-agnostic remote CLIO deployment over clio-relay + JARVIS + unified grants.
+deploy_remote_clio = native_tool("deploy_remote_clio", defer=False)
+run_remote_clio_turn = native_tool("run_remote_clio_turn", defer=False)
+stop_remote_clio = native_tool("stop_remote_clio", defer=True)

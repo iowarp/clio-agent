@@ -52,11 +52,39 @@ def _applies(loop: Any) -> bool:
     return applies
 
 
+def _has_shared_browser() -> bool:
+    """Whether the active session currently has an open page in the shared Browser."""
+    from clio_agent.gact import context as _ctx  # noqa: PLC0415
+    from clio_agent.gact.browser import service as _browser_service  # noqa: PLC0415
+
+    session_id = _ctx.active_session_id() or ""
+    current = _browser_service._SERVICE
+    if current is None or not session_id:
+        return False
+    return any(
+        not page.closed and page.session_id == session_id for page in list(current.pages.values())
+    )
+
+
+def _in_plan_mode() -> bool:
+    """Whether the active session is currently in plan mode."""
+    from clio_agent.gact import context as _ctx  # noqa: PLC0415
+
+    app, session_id = _ctx.active_app(), _ctx.active_session_id() or ""
+    if app is None or not session_id:
+        return False
+    sessions = getattr(app, "sessions", None)
+    if sessions is None or not hasattr(sessions, "get"):
+        return False
+    rec = sessions.get(session_id)
+    return getattr(rec, "mode", None) == "plan"
+
+
 def note_call_run(loop: Any, call_names: list[str]) -> None:
     """Count a step's calls; past the threshold with no view, note it once per turn."""
-    if getattr(loop, "_clio_view_noted", False) or not call_names:
+    if getattr(loop, "_clio_view_noted", False) or not call_names or _in_plan_mode():
         return
-    if VIEW_TOOLS & set(call_names):
+    if VIEW_TOOLS & set(call_names) or _has_shared_browser():
         loop._clio_view_calls = 0
         return
     count = getattr(loop, "_clio_view_calls", 0) + len(call_names)
@@ -67,6 +95,6 @@ def note_call_run(loop: Any, call_names: list[str]) -> None:
     if after <= 0 or count < after or not _applies(loop):
         return
     loop._clio_view_noted = True
-    text = injections.render(VIEW_NUDGE_SOURCE, {"calls": count})
-    if text:  # an event note: recorded even when an earlier turn's note had these words
-        loop.recorder.injections([(VIEW_NUDGE_SOURCE, injections.fired(text))])
+    text = injections.render(VIEW_NUDGE_SOURCE, {})
+    if text:  # state-deduplicated: at most one view_nudge stays live in context
+        loop.recorder.injections([(VIEW_NUDGE_SOURCE, text)])

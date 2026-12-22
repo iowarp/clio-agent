@@ -37,6 +37,8 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
+from clio_agent.errors import ClioError
+
 logger = logging.getLogger(__name__)
 
 _LOCK = threading.Lock()
@@ -92,14 +94,14 @@ def prebuild(app: Any, record: Any) -> dict[str, str]:
     outcomes: dict[str, str] = {}
     try:
         specs = _plugin_specs(app, record)
-    except Exception as exc:  # noqa: BLE001 - a prebuild never fails an install
+    except Exception as exc:  # noqa: BLE001 - forwards: the skipped outcome returned
         logger.warning("plugin prebuild skipped plugin=%s error=%r", record.id, exc)
         return {"*": f"skipped: {exc}"}
     for name, spec in specs.items():
         compiled = replace(spec, env={"UV_COMPILE_BYTECODE": "1", **dict(spec.env)})
         try:
             outcomes[name] = mcp_prepare.provision(name, compiled)
-        except Exception as exc:  # noqa: BLE001 - the first start builds it again
+        except Exception as exc:  # noqa: BLE001 - forwards: the failed outcome returned
             outcomes[name] = f"failed: {exc}"
             logger.warning(
                 "plugin prebuild failed plugin=%s server=%s error=%r", record.id, name, exc
@@ -133,10 +135,19 @@ def prestart(app: Any, record: Any) -> str | None:
     loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
     if seconds <= 0 or not isinstance(loop, asyncio.AbstractEventLoop) or not _has_page(record):
         return None
-    from clio_agent.gact import session_warmup  # noqa: PLC0415
+    from clio_agent.gact import plugin_page_fleet, session_warmup  # noqa: PLC0415
     from clio_agent.gact.plugin_pages import plugin_pages  # noqa: PLC0415
 
     page = str(record.host["navigation"]["id"])
+    server = str(record.host["navigation"].get("server") or "")
+    if server and plugin_page_fleet.has_live_server_fleet(app, server):
+        logger.info(
+            "plugin_page_prestart_skipped_live_fleet plugin=%s page=%s server=%s",
+            record.id,
+            page,
+            server,
+        )
+        return None
     opening = plugin_pages(app).context(str(record.id), page, create=True)
     context = asyncio.run_coroutine_threadsafe(opening, loop).result(timeout=120)
     # A context made now has started its servers; one that existed has not.
@@ -180,13 +191,35 @@ def _pending(app: Any) -> list[Any]:
 
 
 def schedule_once(app: Any) -> threading.Thread | None:
-    """:func:`schedule` the first time it is called in this process; never raises."""
+    """:func:`schedule` the first time it is called in this process; never raises.
+
+    On a real server boot (``app.state.server_boot``), defers behind
+    :mod:`clio_agent.gact.first_chat_gate` so plugin ``uv sync`` prebuilds and
+    page prestarts never compete with or block the first chat reply.
+    """
 
     global _LISTED  # noqa: PLW0603 - one process-wide flag
     with _LOCK:
         if _LISTED:
             return None
         _LISTED = True
+    if (
+        getattr(app.state, "server_boot", False)
+        and getattr(app.state, "first_chat_gate_released", None) is None
+    ):
+        loop = getattr(app.state, "mcp_app_loop", None)
+        if loop is not None and loop.is_running():
+
+            async def _deferred() -> None:
+                from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+                await first_chat_gate.wait_for_background_slot(app)
+                schedule(app)
+
+            loop.call_soon_threadsafe(
+                lambda: loop.create_task(_deferred(), name="clio-plugin-prebuild-deferred")
+            )
+            return None
     return schedule(app)
 
 
@@ -196,14 +229,14 @@ def schedule(app: Any) -> threading.Thread | None:
     try:
         if not enabled():
             return None
-    except Exception as exc:  # noqa: BLE001 - a prebuild never fails an install
+    except (ClioError, OSError, RuntimeError, ValueError) as exc:  # never fails an install
         logger.warning("plugin prebuild not scheduled error=%r", exc)
         return None
 
     def run() -> None:
         try:
             records = _pending(app)
-        except Exception as exc:  # noqa: BLE001 - a prebuild never fails an install
+        except (ClioError, OSError, RuntimeError, ValueError) as exc:  # never fails an install
             logger.warning("plugin prebuild not started error=%r", exc)
             return
         for record in records:
@@ -211,7 +244,7 @@ def schedule(app: Any) -> threading.Thread | None:
                 continue
             try:
                 prestart(app, record)
-            except Exception as exc:  # noqa: BLE001 - the first open starts it as before
+            except (ClioError, OSError, RuntimeError, ValueError) as exc:  # first open starts it
                 logger.warning("plugin page prestart failed plugin=%s error=%r", record.id, exc)
 
     thread = threading.Thread(target=run, name="clio-plugin-prebuild", daemon=True)

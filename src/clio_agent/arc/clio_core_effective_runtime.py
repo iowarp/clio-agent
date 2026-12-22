@@ -27,6 +27,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from clio_agent import conf
 from clio_agent.arc import clio_core_config, clio_core_liveness
@@ -127,6 +128,96 @@ def resolve_effective_runtime(
     else:
         port = clio_core_liveness._resolve_runtime_port(config_path)
     return EffectiveClioCoreRuntime(state, config_path, source, port)
+
+
+def requested_port(store: conf.ConfigStore, runtime: EffectiveClioCoreRuntime) -> int:
+    """The port this install asked for, so a daemon on another port is reported, not hidden.
+
+    CLIO's generated config is seeded with ``arc.core_port`` and moved to a free block when
+    another daemon holds that port (:mod:`clio_agent.arc.runtime_ownership`), so its request
+    is ``arc.core_port``. A hand-written config is never moved: its port is the request.
+    """
+    from clio_agent.arc import runtime_ownership  # noqa: PLC0415 - avoid import cycle
+
+    if not runtime_ownership.generated_config(runtime.config_path):
+        return runtime.port
+    raw = store.resolve(
+        "arc.core_port",
+        env="CLIO_CORE_PORT",
+        default=str(clio_core_config._DEFAULT_CTE_CORE_PORT),
+        cast=conf.as_str,
+    ).strip()
+    try:
+        return int(raw)
+    except ValueError:
+        return runtime.port
+
+
+def port_report(requested: int, port: int) -> tuple[dict[str, object], str]:
+    """Details and a plain sentence for the port in use versus the one requested."""
+    details: dict[str, object] = {
+        "port": port,
+        "requested_port": requested,
+        "port_differs": requested != port,
+    }
+    if requested == port:
+        return details, ""
+    return details, (
+        f" It is using port {port}, not the requested port {requested}: that port was not "
+        "free for this home's daemon."
+    )
+
+
+@dataclass(frozen=True)
+class ClioCoreRuntimeHealth:
+    """Observed state of the production clio-core runtime.
+
+    The production deployment is the pip ``iowarp_core`` package plus the
+    shared ``clio_run`` daemon (see :mod:`clio_agent.arc.storage`); this is the
+    single reality both ``RuntimeProbe.probe_arc`` (clio-core backend) and
+    ``RuntimeProbe.probe_clio_core`` gate on. ``port`` is the port the daemon's
+    config declares, the one in use; ``requested_port`` is what this install asked for.
+    """
+
+    installed: bool
+    port: int
+    requested_port: int
+    config_path: str
+    config_source: str
+    daemon_alive: bool
+    daemon_pid: int | None
+    daemon_pid_alive: bool | None
+    log_path: str
+    log_tail: list[str]
+    reason: str | None
+
+    @property
+    def healthy(self) -> bool:
+        """Whether the pip runtime is present and the daemon is listening."""
+        return self.installed and self.daemon_alive
+
+    @property
+    def port_note(self) -> str:
+        """A sentence saying the port in use differs from the requested one, else empty."""
+        return port_report(self.requested_port, self.port)[1]
+
+    def to_details(self) -> dict[str, Any]:
+        """Shared structured detail payload for doctor statuses."""
+        details: dict[str, Any] = {
+            "iowarp_core_installed": self.installed,
+            **port_report(self.requested_port, self.port)[0],
+            "config_path": self.config_path,
+            "config_source": self.config_source,
+            "daemon_alive": self.daemon_alive,
+        }
+        if self.daemon_pid is not None:
+            details["daemon_pid"] = self.daemon_pid
+            details["daemon_pid_alive"] = self.daemon_pid_alive
+        if self.reason is not None:
+            details["reason"] = self.reason
+            details["log_path"] = self.log_path
+            details["log_tail"] = self.log_tail
+        return details
 
 
 def read_daemon_pid(state_dir: Path) -> tuple[int | None, bool | None]:

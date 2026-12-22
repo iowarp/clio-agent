@@ -27,20 +27,26 @@ turn that goes silent for the whole window is wedged and aborted (see
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact._params import _gact_turn_timeout_s
 from clio_agent.gact.runtime.globals import _TurnTimedOut
+from clio_agent.providers.phase_bounds import consume_detached_task, teardown_timeout_s
 from clio_agent.runtime.commitment_activity import (
     commitment_wait_in_flight as _commitment_wait_in_flight,
 )
 from clio_agent.runtime.commitment_activity import observe_completions
 from clio_agent.runtime.lm_activity import lm_call_in_flight as _lm_call_in_flight
+from clio_agent.runtime.stream_audit import stream_audit
 
 if TYPE_CHECKING:
     from clio_agent.gact.turn_state import TurnState
+
+logger = logging.getLogger(__name__)
 
 
 def make_turn_cancel_event(state: "TurnState") -> None:
@@ -84,28 +90,66 @@ def cancel_requested(state: "TurnState") -> bool:
     return state.turn_cancel_event.is_set()
 
 
-async def await_turn_work(state: "TurnState", awaitable: Any) -> Any:
-    """Await turn work under the no-progress watchdog (behavior-preserving)."""
+async def _retire_watchdog_task(
+    state: "TurnState", task: asyncio.Task[Any], *, phase: str, reason: str
+) -> bool:
+    """Cancel ``task`` and await its exit up to ``teardown_timeout_s()``; detach if wedged."""
+    task.cancel()
+    bound_s = teardown_timeout_s()
+    deadline = asyncio.get_running_loop().time() + bound_s
+    while not task.done():
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            turn_id = str(getattr(state, "turn_id", "") or "")
+            consume_detached_task(task)
+            logger.error(
+                "turn watchdog task did not retire within %.1fs; detaching "
+                "reason=%s session=%s turn_id=%s phase=%s",
+                bound_s,
+                reason,
+                state.sid,
+                turn_id,
+                phase,
+            )
+            stream_audit(
+                "turn.watchdog.detached",
+                session_id=state.sid,
+                turn_id=turn_id,
+                phase=phase,
+                reason=reason,
+                timeout_s=round(bound_s, 1),
+            )
+            return False
+        try:
+            done, _ = await asyncio.wait({task}, timeout=remaining)
+            if done:
+                break
+        except asyncio.CancelledError:
+            if task.done():
+                break
+    if task.done() and not task.cancelled():
+        with contextlib.suppress(BaseException):
+            _ = task.exception()
+    return True
+
+
+async def await_turn_work(state: "TurnState", awaitable: Any, *, phase: str = "execute") -> Any:
+    """Await turn work under the no-progress watchdog, detaching wedged workers."""
 
     if state.turn_progress_timeout_s <= 0:
         return await awaitable
     with observe_completions(state.sid) as completed_wait:
-        return await _await_observed_work(state, awaitable, completed_wait)
+        return await _await_observed_work(state, awaitable, completed_wait, phase=phase)
 
 
 async def _await_observed_work(
-    state: "TurnState", awaitable: Any, completed_wait: Callable[[], float]
+    state: "TurnState",
+    awaitable: Any,
+    completed_wait: Callable[[], float],
+    *,
+    phase: str = "execute",
 ) -> Any:
     """Apply the existing watchdog with active and just-completed owner waits."""
-    # Drive the work as a task and poll for completion. asyncio.wait (unlike
-    # wait_for) does NOT cancel the task when the poll interval elapses, so a
-    # still-running turn is never disturbed by the watchdog tick. We seed the
-    # no-progress clock at "now" so a turn that publishes nothing at all is
-    # still bounded by one window; every bus publish for THIS session
-    # refreshes it via EventBus.last_publish_monotonic. Progress is
-    # attributed per-session on purpose: folding other sessions' publishes
-    # in (the old global "" stamp) kept a genuinely wedged session alive as
-    # long as any other session was busy (iowarp/clio-agent#761).
     state.bus = state.app.state.bus
     task = asyncio.ensure_future(awaitable)
     last_progress = time.monotonic()
@@ -117,66 +161,28 @@ async def _await_observed_work(
             heartbeat = max(state.bus.last_publish_monotonic(state.sid), completed_wait())
             if heartbeat > last_progress:
                 last_progress = heartbeat
-            # An LM call that is actively generating IS progress, even when it
-            # publishes no bus events for the watchdog to see -- a deep-
-            # reasoning model streams its chain-of-thought on a separate
-            # channel (invisible to DSPy's answer-content listeners) and an
-            # expert child runs the call synchronously in an executor (no live
-            # deltas at all). Treating an in-flight LM call as progress stops
-            # the watchdog from killing a working model mid-think; a per-call
-            # ceiling inside lm_call_in_flight() still lets it abort a truly
-            # wedged provider. See clio_agent.runtime.lm_activity.
-            #
-            # Scoped to THIS session (like the bus-progress stamp above): only
-            # an LM call owned by this turn's session counts as its progress,
-            # so a busy neighbor session's in-flight call can no longer keep a
-            # genuinely wedged session alive (iowarp/clio-agent#761 defect 2).
             if _lm_call_in_flight(state.sid):
                 last_progress = time.monotonic()
-            # #1230: a declared wait_for_terminal commitment (#1225, unbounded
-            # at the MCP-call layer) is an HONEST wait, not a stall -- treating
-            # it as progress pauses the turn ceiling for exactly as long as the
-            # commitment is open, so it remains a runaway backstop for turns
-            # burning wall-clock OUTSIDE a commitment, never a bound on one.
-            # Same per-session scoping as the LM-activity check above.
             if _commitment_wait_in_flight(state.sid):
                 last_progress = time.monotonic()
             if time.monotonic() - last_progress >= state.turn_progress_timeout_s:
-                # The worker unwinds on the turn's cooperative token, but nobody
-                # stopped it: the token is withdrawn once the work has retired, so
-                # the turn settles as its typed timeout failure and its outcome
-                # reaches the owner. A person's Stop meanwhile keeps the token.
                 runner = state.app.state.turn_runner
                 runner.begin_timeout_stop(state.sid)
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    if not task.done():
-                        raise  # this wrapper was cancelled (a person's Stop): retire below
-                except BaseException:  # noqa: BLE001,S110 - the work's own unwind
-                    pass
+                retired = await _retire_watchdog_task(
+                    state, task, phase=phase, reason="turn_timeout_detach"
+                )
                 runner.end_timeout_stop(state.sid)
-                raise _TurnTimedOut(state.turn_progress_timeout_s) from None
+                raise _TurnTimedOut(
+                    state.turn_progress_timeout_s,
+                    phase=phase,
+                    worker_detached=not retired,
+                ) from None
     except asyncio.CancelledError:
-        # If the work already finished, the cancellation targeted *us* (the
-        # watchdog wrapper) after the result was ready -- e.g. event-loop
-        # teardown cancelling pending tasks. Surface the completed result
-        # rather than masking a finished turn as a cancellation.
         if task.done() and not task.cancelled():
             exc = task.exception()
             if exc is None:
                 return task.result()
-        task.cancel()
-        # Stop cancels this wrapper as well as its inner waiter. Retire the
-        # actual work before turn finalization can publish a settled envelope.
-        # The inner session owner retains any synchronous worker until exit.
-        while not task.done():
-            try:
-                await asyncio.shield(task)
-            except asyncio.CancelledError:
-                if task.done():
-                    break
-        if not task.cancelled():
+        retired = await _retire_watchdog_task(state, task, phase=phase, reason="turn_cancel_detach")
+        if retired and task.done() and not task.cancelled():
             task.result()
         raise

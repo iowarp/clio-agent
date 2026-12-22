@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from clio_agent.arc.lane_chunking import lane_segments
 from clio_agent.arc.lane_generations import current_base, pointer_scope
+from clio_agent.gact.a2ui_surface_index import surface_index
 from clio_agent.gact.messages import retained_message_position
 from clio_agent.gact.metrics_counters import conversation_count, counts_toward_conversation
 from clio_agent.gact.part_atoms import (
@@ -168,6 +169,11 @@ def project_message(
             else len(rows)
         )
         rows.insert(position, message)
+    index = surface_index(app)
+    if index is not None:
+        index.note_message(
+            session_id, message, rows, newly_recorded=newly_recorded, ordered=ordered
+        )
     counters = getattr(app.state, "metrics_counters", None)
     if newly_recorded and counters is not None:
         counters.add_message(session_id, message)

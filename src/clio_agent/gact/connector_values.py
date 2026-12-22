@@ -37,8 +37,11 @@ import threading
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from mcp.shared.exceptions import MCPError
+
 from clio_agent.connectors import overlay, state
 from clio_agent.connectors.entries import Entry
+from clio_agent.errors import ClioError
 from clio_agent.runtime import trace
 
 #: Typed reason: the session's fleet variant could not be resolved (plain fleet used).
@@ -108,6 +111,23 @@ def session_choice(app: Any, sid: str, found: Entry) -> state.Choice:
     if not own:
         return choice
     return dataclasses.replace(choice, values={**choice.values, **own})
+
+
+def choice_in_effect(found: Entry) -> state.Choice:
+    """The choice for ``found`` as the running call's conversation sees it.
+
+    The conversation's values over the person's (:func:`session_choice`) when a
+    conversation's tool call is running in this context; the person's choice otherwise
+    (a listing made outside any conversation).
+    """
+
+    from clio_agent.gact import context  # noqa: PLC0415
+
+    app = context.active_app()
+    sid = str(context.active_tool_session_id() or context.active_session_id() or "")
+    if app is None or not sid:
+        return state.choice(found.id)
+    return session_choice(app, sid, found)
 
 
 def write_overlay(
@@ -227,7 +247,7 @@ def move_tree_turns(app: Any, sid: str, namespace: str, resolve: Any) -> int:
             merge = getattr(executor, "merge_namespace_tools", None)
             if callable(merge):
                 merge(namespace, ensure_namespace(namespace, spec))
-        except Exception as exc:  # noqa: BLE001 - that turn keeps its tools; typed
+        except (ClioError, MCPError, OSError, RuntimeError, ValueError) as exc:  # keeps its tools
             trace.event(
                 "TOOLS",
                 "connector_values_tree_move_failed session=%s namespace=%s error=%r",

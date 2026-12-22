@@ -696,9 +696,16 @@ class TaskOperations:
         include_state: bool = False,
         pattern: re.Pattern[str] | None = None,
     ) -> dict[str, Any]:
-        return read_observations(
+        result = read_observations(
             self.history, caller, handles, previous, row_limit, include_state, pattern
         )
+        if self.app is not None and isinstance(result, dict):
+            from clio_agent.gact.relay_run_views import view_evidence  # noqa: PLC0415
+
+            views_by_handle = {h: ev for h in handles if (ev := view_evidence(self.app, h))}
+            if views_by_handle:
+                result["views"] = views_by_handle
+        return result
 
     def _subscribe(
         self,
@@ -756,7 +763,7 @@ class TaskOperations:
                     owner = task_owner_recipient(self.history, current)
                     for item in self.history.pending_mail(caller.session_id):
                         if item.handle == current.handle and (
-                            item.kind == "task_progress"
+                            item.kind in {"task_progress", "task_change"}
                             or owner != caller.session_id
                             and item.kind in {"task_result", "attention", "question_answer"}
                         ):

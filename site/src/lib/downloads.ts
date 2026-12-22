@@ -6,8 +6,8 @@
  *
  * Only "bundled" installers are offered: they embed the CLIO backend and run
  * on their own, and their names carry `-bundled` just before the extension.
- * The release also carries attach-only ("lite") builds, which the desktop's
- * updater uses; they are not offered as downloads.
+ * Releases up to 0.9.7.3 also carry attach-only ("lite") builds; they are
+ * never offered as downloads.
  */
 
 export type OS = 'windows' | 'macos' | 'linux';

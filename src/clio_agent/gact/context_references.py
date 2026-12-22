@@ -410,7 +410,9 @@ def _resolve_artifact(app: "FastAPI", workspace_id: str, part: Part) -> tuple[Pa
             recorded_sha256=recorded_sha,
             actual_sha256=actual_sha,
         )
-    media_type = mime_for(version, record.name)
+    media_type = mime_for(
+        version, record.name, source=path, app=app, workspace_id=record.workspace_id
+    )
     metadata = {
         "kind": "artifact",
         "ref_id": part.ref_id,

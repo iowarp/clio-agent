@@ -59,6 +59,7 @@ __all__ = [
     "MCPAuthConfig",
     "MCPServerSpec",
     "MCPConfigError",
+    "LauncherNotFound",
     "MCPSpawnError",
     "BUILTIN_SERVER_NAMES",
     "expand_env",
@@ -128,6 +129,18 @@ class MCPSpawnError(RuntimeError):
     downstream as an opaque ``_UnsupportedSessionAgent`` / "tools unavailable" — the
     exact undiagnosable chain the gact-tui team hit on a default deployment.
     """
+
+
+class LauncherNotFound(MCPSpawnError):
+    """The declared launcher names no program: ``command`` is what the entry declares.
+
+    Carries the command so the start failure is typed from the error itself
+    (:mod:`clio_agent.tools.start_failure`), not from its text.
+    """
+
+    def __init__(self, message: str, *, command: str) -> None:
+        super().__init__(message)
+        self.command = command
 
 
 @dataclass(frozen=True, repr=False)
@@ -590,15 +603,20 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
         if bundled is not None:
             resolved, resolved_args, launcher_env = bundled
         if not resolved:
-            raise MCPSpawnError(
+            raise LauncherNotFound(
                 f"MCP server {spec.name!r}: launcher command {spec.command!r} not found on "
                 f"PATH (cannot spawn the stdio subprocess). Ensure it is installed and on "
-                f"PATH for the clio-agent process. source={spec.source or 'unknown'}"
+                f"PATH for the clio-agent process. source={spec.source or 'unknown'}",
+                command=spec.command,
             )
 
         # Preserve the host environment beneath explicit server overrides.
         env = stdio_environment(spec.env, command=spec.command, args=spec.args)
         env.update(launcher_env)
+        # A desktop connector's server outside the session CLIO found gets its variables.
+        from clio_agent.connectors.desktop_session import with_desktop_session  # noqa: PLC0415
+
+        with_desktop_session(spec.connector or "", env)
         if cwd:
             # Pin clio-kit's artifacts root to the workspace so staged resources
             # and generated artifacts land in the workspace even when the
@@ -667,10 +685,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
         from clio_agent.tools.fleet_serving import own_server_channel  # noqa: PLC0415
 
         own_server_channel(transport, confined)
-        desktop_log = dmr.desktop_mcp_log_file(spec.name)
-        if desktop_log is not None and hasattr(transport, "log_file"):
-            transport.log_file = desktop_log
-        return transport
+        return dmr.attach_desktop_log(transport, spec.name, spec=spec)
 
     from fastmcp.client.transports import SSETransport, StreamableHttpTransport  # noqa: PLC0415
 
@@ -779,9 +794,7 @@ def transport_from_spec(spec: Mapping[str, Any]) -> Any:
         confined = confine_spec_server(name, command, list(raw_args), base_env)
         if confined.env_overlay:
             base_env.update(confined.env_overlay)
-        return dmr.build_confined_stdio_transport(
-            confined, base_env, str(spec.get("name") or "configured")
-        )
+        return dmr.build_confined_stdio_transport(confined, base_env, name, spec=spec)
     if transport_kind in _HTTP_TRANSPORTS:
         url = str(spec.get("url") or "").strip()
         if not url:

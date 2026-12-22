@@ -1,45 +1,27 @@
 ---
 title: CLI reference
-description: Every clio-relay command, what it does and its options, as printed by clio-relay --help.
+description: Every clio-relay command, what it does and its options.
 ---
 
-import Capture from '../../../../components/overview/Capture';
-import { captureImage } from '../../../../lib/captures';
-import cliHelp from '../../../../assets/captures/relay/cli-help.png';
-import cliHelpPhone from '../../../../assets/captures/relay/cli-help-phone.png';
-import cliAdapters from '../../../../assets/captures/relay/cli-adapters.png';
-import cliAdaptersPhone from '../../../../assets/captures/relay/cli-adapters-phone.png';
-
-`clio-relay` serves relay to an MCP client and manages its endpoints, sign-ins and
-rendezvous from a terminal. The CLI and the [Compute page](/docs/compute/) edit the
+`clio-relay` serves the relay to an MCP client and manages its endpoints, sign-ins
+and rendezvous from a terminal. The CLI and the [Compute page](/docs/compute/) edit the
 same files, so a change in one shows in the other.
 
 The CLI calls endpoints *sites*. Run any command with `--help` for its options.
 
-```text
-Usage: clio-relay [OPTIONS] COMMAND [ARGS]...
-
-Relay: run work on the sites you use.
-
-Commands:
-  serve       Serve relay as an MCP server.
-  connect     Forward a running service's ports to this machine and hold them open.
-  adapters    List installed adapters and their verbs.
-  site        Add, edit and remove sites.
-  rendezvous  Where services meet relay's forwards.
-  asks        See and answer what relay is asking, and sign in.
-  worker      Set up and run the worker adapter: clusters, endpoint, session,
-              queue, scheduler.
-```
-
-<Capture client:visible image={await captureImage(cliHelp)}
-  alt="The output of clio-relay --help, listing the serve, connect, adapters, site, rendezvous, asks and worker commands"
-  caption="clio-relay --help lists its seven commands."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
-<Capture client:visible image={await captureImage(cliHelpPhone)}
-  alt="The output of clio-relay --help, listing the serve, connect, adapters, site, rendezvous, asks and worker commands, on a phone-width terminal"
-  sizes="(min-width: 50rem) 24rem, 100vw" />
+| Command | Does |
+| --- | --- |
+| `serve` | Serve the relay as an MCP server |
+| `connect <handle>` | Forward a running service's ports to this machine and hold them open |
+| `describe [site]` | Describe one site, or all of them, as the `describe` tool does |
+| `cancel <operation>` | Cancel a job from `run`, or stop a service from `serve` |
+| `shutdown --site <site>` or `--all` | Stop the relay's long-lived processes. Jobs keep running. |
+| `adapters` | List the installed protocols and the tools each one takes |
+| `site` | Add, edit, remove and clean sites |
+| `rendezvous` | Where services meet the relay's forwards |
+| `asks` | See and answer what the relay is asking, and sign in |
+| `vault` | Deliver, list, or release shared CLIO vault credentials on a site |
+| `worker` | The worker the relay places on a site. Nobody runs it by hand. |
 
 ## Where it keeps its files
 
@@ -62,7 +44,7 @@ Serve relay as an MCP server. Over stdio unless `--http` is given.
 | `--port` | `8766` | |
 | `--path` | `/mcp` | |
 | `--token-file` | | File holding the HTTP bearer token |
-| `--grant-file PROVIDER=PATH` | | A grant file the host keeps current. Repeatable. See [Asks and sign-in](/docs/relay/asks/#sign-ins-from-the-host). |
+| `--grant-file PROVIDER=PATH` | | A grant file an external host keeps current. Repeatable. See [Asks and sign-in](/docs/relay/asks/#sign-ins-shared-from-clio). |
 | `--tls-cert`, `--tls-key` | | Certificate and key, for HTTPS |
 
 ## connect
@@ -83,18 +65,9 @@ code behind a protocol; the CLI uses its short name, such as `ssh` or `sky`.
 | Adapter | Tools |
 | --- | --- |
 | `local`, `ssh`, `worker` | describe, exec, files, run, serve |
-| `globus`, `iri`, `tapis` | describe, files, run |
+| `tapis` | describe, exec, files, run |
+| `globus`, `iri` | describe, files, run |
 | `sky` | describe, run |
-| `fixture` | describe, exec, files, run. A test adapter, not for real work. |
-
-<Capture client:visible image={await captureImage(cliAdapters)}
-  alt="The output of clio-relay adapters: each installed adapter and the tools it implements, as JSON"
-  caption="clio-relay adapters prints each installed adapter and its tools."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
-<Capture client:visible image={await captureImage(cliAdaptersPhone)}
-  alt="The output of clio-relay adapters: each installed adapter and the tools it implements, as JSON, on a phone-width terminal"
-  sizes="(min-width: 50rem) 24rem, 100vw" />
 
 ## site
 
@@ -108,6 +81,8 @@ code behind a protocol; the CLI uses its short name, such as `ssh` or `sky`.
 | `site edit <site> <changes>` | Change an endpoint's top-level fields, given as JSON or YAML |
 | `site switch <site> <adapter>` | Make one of the endpoint's other protocols the one in use |
 | `site remove <site>` | Remove an endpoint. Its operations stay on record. |
+| `site defaults [--adapter] [--policy] [--spend]` | Show or change what new endpoints start with |
+| `site clean <site>` | Remove the relay's deployment on a site, after asking. See [Clean a site](/docs/relay/running-a-study/#clean-a-site). |
 
 Each command prints the endpoints it touched as JSON.
 
@@ -115,12 +90,21 @@ Each command prints the endpoints it touched as JSON.
 
 | Option | Default | |
 | --- | --- | --- |
-| `--adapter` | required | The protocol in use |
+| `--adapter` | from `site defaults` | The protocol in use |
 | `--config` | `{}` | The protocol's settings, as JSON or YAML |
 | `--name` | | A display name |
-| `--policy` | `guarded` | `open` or `guarded`. See [Guardrails](/docs/relay/guardrails/). |
-| `--spend` | `always` | `always`, `never`, or a node-hour threshold |
+| `--policy` | from `site defaults` (`guarded`) | `open` or `guarded`. See [Guardrails](/docs/relay/guardrails/). |
+| `--spend` | from `site defaults` (`always`) | `always`, `never`, or a node-hour threshold |
 | `--skill` | | A skill name, or the path of your own Markdown skill |
+
+`site clean` options:
+
+| Option | |
+| --- | --- |
+| `--remove-spack` | Delete the Spack store too. Rebuilding it takes hours. |
+| `--forget-decisions` | Delete JARVIS's recorded install answers, so they are asked again |
+| `--remove-outputs` | Delete what the relay's runs wrote outside its folders too |
+| `--yes` | Approve here instead of answering an ask |
 
 For example:
 
@@ -157,21 +141,24 @@ See [The rendezvous](/docs/relay/serve/#the-rendezvous).
 | `asks page <ask>` | Print a fresh address of relay's page for one ask |
 | `asks identities` | Show each sign-in relay knows, and where its token comes from |
 | `asks sign-in <provider>` | Sign in from this terminal: `globus`, `github` or `tacc` |
-| `asks sign-out <provider>` | Forget relay's own sign-in. A host's grant file stays the host's. |
+| `asks sign-out <provider>` | Forget relay's own sign-in. Sign-ins shared from CLIO are taken back in CLIO. |
 | `asks probe <provider>` | Try every endpoint a sign-in unlocks, and say which work |
 
 See [Asks and sign-in](/docs/relay/asks/).
 
-## worker
+## vault
 
-Set up and run the [Worker](/docs/relay/worker/) protocol. Most of these run on the
-cluster, where the worker lives.
+CLIO uses `vault` to place, renew and remove shared credentials on a site; you can also
+inspect or release them from a terminal. See [Sign-ins and other machines](/docs/credentials/).
 
 | Command | Does |
 | --- | --- |
-| `worker status` | Show registered worker capacity and leases |
-| `worker init` | Create the local queue, spool and cluster registry files |
-| `worker install-frp` | Download and install frp on this computer |
-| `worker installation-info` | Print the installed package and the cluster's install receipt |
-| `worker installation-write-receipt` | Write an install receipt for this installation |
-| `worker endpoint`, `relay-host`, `cluster`, `api`, `session`, `queue`, `scheduler` | Groups for the worker's own parts. `worker api start` runs the worker on a cluster. |
+| `vault where <site>` | Show where the site keeps its CLIO credential vault and whether it is supported |
+| `vault list <site>` | List shared credential entries currently stored on the site (metadata only, never secrets) |
+| `vault receive <site> [--handoff-file <path>]` | Deliver a delegated credential bundle to the site's vault |
+| `vault release <site> --delegation <id>` | Delete a shared delegation's entries from the site's vault |
+
+## worker
+
+`worker site-serve` is the worker the [Worker](/docs/relay/worker/) protocol places on
+a cluster. Signing in starts it, so you never run it yourself.

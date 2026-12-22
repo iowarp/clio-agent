@@ -85,6 +85,75 @@ class _WriteProgress:
 
 _TRACE_WRITE_PROGRESS = _WriteProgress()
 
+#: The record field the writer stamps with its write order (:func:`_next_journal_seq`).
+JOURNAL_SEQ = "journal_seq"
+
+# The last write order given out. The one writer thread stamps every record it appends,
+# so the order is the append order across every journal; it is seeded from the highest
+# stamp already on disk (:func:`_seed_journal_seq`), so a restart continues it.
+_JOURNAL_SEQ = 0
+_JOURNAL_SEQ_LOCK = threading.Lock()
+
+
+def _next_journal_seq() -> int:
+    global _JOURNAL_SEQ  # noqa: PLW0603
+    with _JOURNAL_SEQ_LOCK:
+        _JOURNAL_SEQ += 1
+        return _JOURNAL_SEQ
+
+
+def _seed_journal_seq(paths: list[Path]) -> None:
+    """Continue the write order past the newest stamped record already in ``paths``."""
+    global _JOURNAL_SEQ  # noqa: PLW0603
+    newest = 0
+    for path in paths:
+        for line in reversed_lines(path):
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(record, dict):
+                stamp = record.get(JOURNAL_SEQ)
+                newest = max(newest, stamp if isinstance(stamp, int) else 0)
+                break
+    with _JOURNAL_SEQ_LOCK:
+        _JOURNAL_SEQ = max(_JOURNAL_SEQ, newest)
+
+
+#: Bytes read per step while walking a journal back from its end.
+_REVERSE_BLOCK = 1024 * 1024
+
+
+def reversed_lines(path: Path) -> Iterator[bytes]:
+    """The complete lines of ``path``, newest first, read back from the file's end.
+
+    A journal is append-only, so its newest records are its last lines: a reader of a
+    page costs the page, not the file. A line still being written (no newline yet) is
+    left for a later read. A missing or unreadable file yields nothing.
+    """
+    try:
+        stream = Path(win_extended_path(os.path.abspath(path))).open("rb")
+    except OSError:
+        return
+    with stream:
+        position = stream.seek(0, os.SEEK_END)
+        carry = b""
+        at_end = True
+        while position > 0:
+            step = min(_REVERSE_BLOCK, position)
+            position -= step
+            stream.seek(position)
+            pieces = (stream.read(step) + carry).split(b"\n")
+            # The last piece follows the final newline: empty, or a line still being written.
+            if at_end:
+                pieces.pop()
+                at_end = False
+            # The first piece may begin before this block; the next block completes it.
+            carry = pieces.pop(0) if position > 0 else b""
+            for line in reversed(pieces):
+                if line.strip():
+                    yield line
+
 
 # Kept open per session trace (reopening per event was a tenth of the writer's time on
 # P7, 2026-11-02); a deleted session's trace is reopened, not written unlinked.
@@ -104,7 +173,14 @@ def _trace_writer_loop() -> None:
                 # Serialize HERE (off the turn loop): json.dumps of a full event
                 # (reasoning + tool results) is non-trivial CPU; doing it on the
                 # caller's event-loop thread destabilizes turns under the portal.
-                _TRACE_HANDLES.write(path, json.dumps(event.to_dict("full"), sort_keys=True))
+                record = event.to_dict("full")
+                record[JOURNAL_SEQ] = _next_journal_seq()
+                _TRACE_HANDLES.write(path, json.dumps(record, sort_keys=True))
+                from clio_agent.gact.provenance.jsonl_rotation import (  # noqa: PLC0415
+                    rotate_if_needed,
+                )
+
+                rotate_if_needed(path, release_handle=_TRACE_HANDLES.release)
             except Exception as exc:  # noqa: BLE001 - kept and raised by the backend (typed)
                 from clio_agent.runtime import trace  # noqa: PLC0415
 
@@ -149,6 +225,15 @@ class FileSemanticTraceBackend:
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        if path.suffix.lower() in self._FILE_SUFFIXES:
+            _seed_journal_seq([path])
+        elif path.is_dir():
+            _seed_journal_seq(sorted(path.glob("*.semantic.jsonl")))
+            from clio_agent.gact.provenance.jsonl_rotation import (  # noqa: PLC0415
+                register_retention_root,
+            )
+
+            register_retention_root(path)
         _ensure_trace_writer()
 
     # A configured path is a single JSONL file ONLY when it carries a recognised
@@ -162,7 +247,10 @@ class FileSemanticTraceBackend:
     def _path_for(self, event: SemanticEvent) -> Path:
         if self.path.suffix.lower() in self._FILE_SUFFIXES:
             return self.path
-        return self.path / f"{event.session_id}.semantic.jsonl"
+        from clio_agent.gact.trace_attribution import resolve_trace_scope  # noqa: PLC0415
+
+        scope = resolve_trace_scope(event.session_id, event.workspace_id)
+        return self.path / f"{scope}.semantic.jsonl"
 
     def emit(self, event: SemanticEvent) -> None:
         # Near-zero work on the caller (which may be the turn's event-loop thread):
@@ -192,11 +280,18 @@ class FileSemanticTraceBackend:
         _TRACE_HANDLES.release(path)
         _TRACE_WRITE_FAILURES.pop(path, None)
         target = Path(win_extended_path(os.path.abspath(path)))
+        removed_active = False
         try:
             target.unlink()
+            removed_active = True
         except FileNotFoundError:
-            return False
-        return True
+            removed_active = False
+        from clio_agent.gact.provenance.jsonl_rotation import (  # noqa: PLC0415
+            forget_rotated_segments,
+        )
+
+        removed_rotated = forget_rotated_segments(self.path, session_id)
+        return removed_active or removed_rotated > 0
 
     def flush(self) -> None:
         """Block until events enqueued before this call are written; raise a failed write."""

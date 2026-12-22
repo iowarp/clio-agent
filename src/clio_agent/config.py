@@ -60,9 +60,9 @@ def _dspy():
     """
     global _dspy_cache  # noqa: PLW0603
     if _dspy_cache is None:
-        import dspy  # noqa: PLC0415
+        from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
 
-        _dspy_cache = dspy
+        _dspy_cache = ensure_dspy_preloaded()
     return _dspy_cache
 
 
@@ -150,7 +150,7 @@ class LMProviderConfig:
         temperature: Sampling temperature
         max_tokens: Maximum tokens per response
         environment: Deployment environment (dev/staging/production)
-        codex_transport: Codex transport: "websocket" (default, A.6) or "sse"
+        codex_transport: Codex transport: "sse" (legacy "websocket" migrates to "sse")
     """
 
     # ProviderKind (the dialect selector, not an identity -- Part 3): the
@@ -188,7 +188,7 @@ class LMProviderConfig:
     seed: int | None = None
     context_length: int = 0
     environment: str = "dev"
-    codex_transport: Literal["websocket", "sse"] = "websocket"
+    codex_transport: Literal["sse"] = "sse"
     # "sdk" (the only transport since v0.8.0): the in-process Claude Agent SDK
     #   with a persistent CLI session — no per-call spawn, streaming-capable, and
     #   setting_sources=[] keeps the user's ~/.claude/CLAUDE.md out of the prompt.
@@ -314,10 +314,11 @@ class LMProviderConfig:
             Literal["bounded", "single_attempt"],
             defaults.get("parse_retry_capability", "bounded"),
         )
-        if self.codex_transport not in {"websocket", "sse"}:
-            raise ValueError(
-                f"codex_transport must be 'websocket' or 'sse' (got {self.codex_transport!r})"
-            )
+        if self.codex_transport == "websocket":  # type: ignore[comparison-overlap]
+            logger.info("reason=codex_transport_migrated_to_sse")
+            self.codex_transport = "sse"
+        if self.codex_transport != "sse":
+            raise ValueError(f"codex_transport must be 'sse' (got {self.codex_transport!r})")
         if self.claude_code_transport != "sdk":
             raise ValueError(
                 "claude_code_transport 'exec' was removed in the v0.8.0 cleanup — "
@@ -463,7 +464,7 @@ def load_config_from_env() -> LMProviderConfig:
         ``lm.temperature`` / CLIO_LM_TEMPERATURE: Override reasoner/chat temperature
         ``lm.max_tokens`` / CLIO_LM_MAX_TOKENS: Override max tokens
         ``lm.top_p`` / ``lm.top_k`` / ``lm.min_p`` / ``lm.presence_penalty``: sampling
-        ``lm.codex_transport`` / CLIO_CODEX_TRANSPORT: direct codex transport (websocket/sse)
+        ``lm.codex_transport`` / CLIO_CODEX_TRANSPORT: Codex transport ("sse"; legacy "websocket" migrates to "sse")
         ``lm.claude_code_transport`` / CLIO_CLAUDE_CODE_TRANSPORT: Claude Code transport
         ``lm.context_window`` / CLIO_LM_CONTEXT_WINDOW: Override effective context window
             (tokens); 0 = auto-derive from handshake (default). Set to assert a larger
@@ -637,28 +638,82 @@ def has_explicit_model_override(env: Mapping[str, str] | None = None) -> bool:
 # Each line is a plain re-export whose name is imported for side-effect (so
 # ``config.<name>`` and the monkeypatch seams keep resolving); ``# noqa: E402,
 # F401`` marks the intentional after-code, imported-but-unused re-export.
-from clio_agent.lm.adapters import (
-    _ContextOverflowError,  # noqa: E402, F401
-    _fix_guided_schema,  # noqa: E402, F401
-    _guided_output_enabled,  # noqa: E402, F401
-    _signature_strict_response_format,  # noqa: E402, F401
-    _strict_guided_json_adapter_cls,  # noqa: E402, F401
-    create_chat_adapter,  # noqa: E402, F401
-)
-from clio_agent.lm.factory import (
-    _construct_lm,  # noqa: E402, F401
-    _is_argonne_sophia,  # noqa: E402, F401
-    _resolve_lm_studio_model_if_needed,  # noqa: E402, F401
-    _resolve_model_name,  # noqa: E402, F401
-    create_lm,  # noqa: E402, F401
-)
-from clio_agent.lm.request_builder import build_request_kwargs  # noqa: E402, F401
-from clio_agent.providers.lmstudio_discovery import (
-    LMStudioDiscoveryError,  # noqa: E402, F401
-    _openai_compatible_api_base,  # noqa: E402, F401
-    list_lm_studio_models,  # noqa: E402, F401
-    select_models_for_agents,  # noqa: E402, F401
-)
+_LAZY_CONFIG_REEXPORTS: dict[str, tuple[str, str]] = {
+    name: (mod, name)
+    for mod, names in (
+        (
+            "clio_agent.lm.adapters",
+            "_ContextOverflowError _fix_guided_schema _guided_output_enabled "
+            "_signature_strict_response_format _strict_guided_json_adapter_cls create_chat_adapter",
+        ),
+        (
+            "clio_agent.lm.factory",
+            "_construct_lm _is_argonne_sophia _resolve_lm_studio_model_if_needed "
+            "_resolve_model_name create_lm",
+        ),
+        ("clio_agent.lm.request_builder", "build_request_kwargs"),
+        (
+            "clio_agent.providers.lmstudio_discovery",
+            "LMStudioDiscoveryError _openai_compatible_api_base "
+            "list_lm_studio_models select_models_for_agents",
+        ),
+    )
+    for name in names.split()
+}
+
+if TYPE_CHECKING:  # pragma: no cover
+    # The lazy re-exports above, typed for checkers (runtime stays lazy).
+    from clio_agent.lm.adapters import (
+        _ContextOverflowError as _ContextOverflowError,
+    )
+    from clio_agent.lm.adapters import (
+        _fix_guided_schema as _fix_guided_schema,
+    )
+    from clio_agent.lm.adapters import (
+        _guided_output_enabled as _guided_output_enabled,
+    )
+    from clio_agent.lm.adapters import (
+        _signature_strict_response_format as _signature_strict_response_format,
+    )
+    from clio_agent.lm.adapters import (
+        _strict_guided_json_adapter_cls as _strict_guided_json_adapter_cls,
+    )
+    from clio_agent.lm.adapters import create_chat_adapter as create_chat_adapter
+    from clio_agent.lm.factory import _construct_lm as _construct_lm
+    from clio_agent.lm.factory import _is_argonne_sophia as _is_argonne_sophia
+    from clio_agent.lm.factory import (
+        _resolve_lm_studio_model_if_needed as _resolve_lm_studio_model_if_needed,
+    )
+    from clio_agent.lm.factory import _resolve_model_name as _resolve_model_name
+    from clio_agent.lm.factory import create_lm as create_lm
+    from clio_agent.lm.request_builder import build_request_kwargs as build_request_kwargs
+    from clio_agent.providers.lmstudio_discovery import (
+        LMStudioDiscoveryError as LMStudioDiscoveryError,
+    )
+    from clio_agent.providers.lmstudio_discovery import (
+        _openai_compatible_api_base as _openai_compatible_api_base,
+    )
+    from clio_agent.providers.lmstudio_discovery import (
+        list_lm_studio_models as list_lm_studio_models,
+    )
+    from clio_agent.providers.lmstudio_discovery import (
+        select_models_for_agents as select_models_for_agents,
+    )
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY_CONFIG_REEXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import importlib  # noqa: PLC0415
+
+    value = getattr(importlib.import_module(target[0]), target[1])
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_LAZY_CONFIG_REEXPORTS))
 
 
 def setup_dspy(model: Optional[str] = None, verbose: bool = True) -> dspy.LM:
@@ -681,6 +736,9 @@ def setup_dspy(model: Optional[str] = None, verbose: bool = True) -> dspy.LM:
         >>> # Use with model override
         >>> lm = setup_dspy(model="mistral:7b")
     """
+    from clio_agent.lm.adapters import create_chat_adapter  # noqa: PLC0415
+    from clio_agent.lm.factory import create_lm  # noqa: PLC0415
+
     try:
         config = load_config_from_env()
         if model:

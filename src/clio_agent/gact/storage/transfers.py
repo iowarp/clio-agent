@@ -12,6 +12,8 @@ from pathlib import Path
 from time import monotonic
 from typing import Literal
 
+from clio_schemas.vault import CredentialExpired, CredentialMissing, VaultError
+
 from clio_agent.gact.storage.adapters import SourceAdapter, file_hash, safe_child
 from clio_agent.gact.storage.filesystem import is_link, walk
 from clio_agent.gact.storage.models import FileEntry, Manifest, SourceRecord, TransferOperation
@@ -33,6 +35,21 @@ def check_cancel(store: SourceStore, operation_id: str) -> None:
     """Observe durable cancellation between reads and file operations."""
     if store.get("operation", operation_id, TransferOperation).cancel_requested:
         raise TransferCancelled("Transfer cancelled")
+
+
+def check_grant_active(provider: str) -> None:
+    """Fail closed when a delegated site credential covering ``provider`` is missing or expired."""
+    from clio_agent.vault import get_vault  # noqa: PLC0415
+
+    vault = get_vault()
+    if vault.identity.role != "site":
+        return
+    if vault.catalog.get(provider) is None:
+        return
+    try:
+        vault.get(provider)
+    except (CredentialMissing, CredentialExpired):
+        raise
 
 
 def snapshot_revision(entries: list[FileEntry]) -> str:
@@ -165,8 +182,10 @@ def materialize(
         os.mkdir(win_extended_path(stage))
         hashes: dict[str, str] = {}
         seen: set[str] = set()
+        check_grant_active(source.provider)
         for entry in entries:
             check_cancel(store, operation.id)
+            check_grant_active(source.provider)
             collision_key = entry.path.casefold()
             if collision_key in seen:
                 raise ValueError(
@@ -192,8 +211,19 @@ def materialize(
                 adapter.open_read(entry) as reader,
                 open(win_extended_path(destination), "xb") as writer,
             ):
-                while chunk := reader.read(1024 * 1024):
+                check_grant_active(source.provider)
+                while True:
                     check_cancel(store, operation.id)
+                    check_grant_active(source.provider)
+                    try:
+                        chunk = reader.read(1024 * 1024)
+                    except Exception:
+                        # Surface missing/expired vault credentials rather than a bare IO error.
+                        check_grant_active(source.provider)
+                        raise
+                    if not chunk:
+                        check_grant_active(source.provider)
+                        break
                     file_bytes += len(chunk)
                     if globus_size is not None and file_bytes > globus_size:
                         raise ValueError(
@@ -219,11 +249,13 @@ def materialize(
             hashes[entry.path] = digest.hexdigest()
             if entry.sha256 and hashes[entry.path] != entry.sha256:
                 raise ValueError("Source bytes changed during transfer; refresh to try again")
+        check_grant_active(source.provider)
         if snapshot_revision(adapter.entries()) != revision:
             raise ValueError(
                 "The source changed during transfer; refresh to obtain a consistent copy"
             )
         check_cancel(store, operation.id)
+        check_grant_active(source.provider)
         atomic_replace(stage, baseline)
         manifest = Manifest(
             id=baseline_id, source_id=source.id, revision=revision, entries=entries, hashes=hashes
@@ -271,7 +303,7 @@ def materialize(
         store.put("source", source.id, record)
         settled_state = "completed"
         return record
-    except (OSError, ValueError, RuntimeError) as exc:
+    except (OSError, ValueError, RuntimeError, VaultError) as exc:
         settled_state = "cancelled" if isinstance(exc, TransferCancelled) else "failed"
         settled_error = plain_error(exc)
         record.source = source.model_copy(

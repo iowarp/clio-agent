@@ -9,10 +9,6 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import ValidationError as SchemaValidationError
-from referencing import Registry
-
 from clio_agent.arc.task_types import (
     BackendReference,
     QuestionDefinition,
@@ -22,9 +18,11 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
     question_surface_resource,
 )
+from clio_agent.gact import child_wait_notice
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_history import TaskHistory
 from clio_agent.gact.task_publication import publish_task_notice
+from clio_agent.search import broker as search_decisions
 
 
 def _now() -> str:
@@ -162,6 +160,8 @@ class QuestionCommands:
         ):
             raise ValueError("Question contains an internal parser marker; submit a clean question")
         if definition.requested_schema is not None:
+            from jsonschema import Draft202012Validator  # noqa: PLC0415
+
             Draft202012Validator.check_schema(definition.requested_schema)
         if definition.kind != "freeform" and not definition.options:
             raise ValueError("Choice and confirmation Questions require offered options")
@@ -244,7 +244,10 @@ class QuestionCommands:
             if self.on_change is not None:
                 self.on_change(posted)
             reply = self.auto_reply(posted, definition) if self.auto_reply is not None else None
-            return self.answer(posted.handle, reply) if reply is not None else posted
+            if reply is not None:
+                return self.answer(posted.handle, reply)
+            child_wait_notice.question_posted(self.history, posted, definition)
+            return posted
 
     def annotate(self, handle: str, metadata: dict[str, Any]) -> TaskSnapshot:
         """Record trusted routing facts without replacing a Question's input contract."""
@@ -383,6 +386,12 @@ class QuestionCommands:
             ):
                 raise ValueError("Question answer is empty")
             if definition.requested_schema is not None and reply.action == "accept":
+                from jsonschema import Draft202012Validator  # noqa: PLC0415
+                from jsonschema.exceptions import (  # noqa: PLC0415
+                    ValidationError as SchemaValidationError,
+                )
+                from referencing import Registry  # noqa: PLC0415
+
                 try:
                     Draft202012Validator(definition.requested_schema, registry=Registry()).validate(
                         reply.metadata
@@ -457,6 +466,9 @@ class QuestionCommands:
         if self.on_change is not None:
             self.on_change(closed)
         publish_task_notice(self.history, closed)
+        # A search decision asked once for every caller: closing its question unanswered
+        # releases the callers waiting on it, so one of them asks again.
+        search_decisions.question_closed(self._definition(current).prompt)
         return closed
 
     def _question(self, handle: str) -> TaskSnapshot:

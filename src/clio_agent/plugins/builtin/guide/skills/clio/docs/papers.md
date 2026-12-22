@@ -12,8 +12,6 @@ CLIO writes LaTeX papers as projects: a `main.tex` that brings in one file per s
 a bibliography and figures. It builds the project to PDF and gives you the result as one
 **paper**, shown by its title, that opens with its source and its PDF side by side.
 
-> **Preview:** Papers, the LaTeX workspace and paper templates (since v0.9.6.1). Availability depends on your build.
-
 ## Ask for a paper
 
 1. Say what the paper is about, where it is going and how you want it laid out.

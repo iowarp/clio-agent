@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 from clio_agent import paths
@@ -103,24 +105,61 @@ def unwire_egress_policy(app: FastAPI) -> None:
     clear_egress_hooks(gate, recorder)
 
 
-def start_plugin_sync(app: FastAPI) -> asyncio.Task:
-    """Install or refresh the shipped default marketplace off the loop, as a timed step.
+_MARKETPLACE_RETRY_BACKOFF_S: tuple[float, ...] = (2.0, 5.0)
 
-    A turn that resolves before it finishes waits on the same lock (PluginService.ready).
-    A failed install is recorded on ``ready_error`` (it does not raise): the step's
-    outcome names it instead of reporting ok.
+
+def start_plugin_sync(app: FastAPI) -> asyncio.Task:
+    """Install or refresh the shipped default marketplace in the background.
+
+    Does not hold ``/v1/health`` readiness: ``PluginService`` serves installed and
+    built-in plugins immediately while this task syncs marketplace plugins off the event
+    loop, with bounded automatic retries on transient failure and visible status on
+    ``/v1/health``. It waits behind the first-chat gate, which a new conversation's first
+    message opens at once because that message waits for this sync
+    (``message_submission.await_toolset_upgrade``).
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
     plugins = app.state.plugin_service
-    task = asyncio.create_task(
-        boot_timing.timed(
+    if hasattr(plugins, "mark_background_sync_started"):
+        plugins.mark_background_sync_started()
+
+    async def _run_with_retries() -> None:
+        await asyncio.to_thread(plugins.ready)
+        for attempt, delay in enumerate(_MARKETPLACE_RETRY_BACKOFF_S, start=2):
+            if getattr(plugins, "ready_error", None) is None:
+                break
+            logger.warning(
+                "default marketplace sync failed; retrying in %.1fs (attempt %d/%d): %s",
+                delay,
+                attempt,
+                len(_MARKETPLACE_RETRY_BACKOFF_S) + 1,
+                plugins.ready_error.get("message", ""),
+            )
+            await asyncio.sleep(delay)
+            await asyncio.to_thread(plugins.retry_ready)
+        if getattr(plugins, "ready_error", None) is None:
+            from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+                upgrade_bootstrap_sessions,
+            )
+
+            try:
+                await asyncio.to_thread(upgrade_bootstrap_sessions, app)
+            except Exception:  # noqa: BLE001 - never swallow background upgrade errors
+                logger.exception("bootstrap_session_upgrade_failed reason=unexpected_error")
+
+    async def _deferred_marketplace() -> None:
+        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+        await first_chat_gate.wait_for_background_slot(app)
+        await boot_timing.timed(
             app,
             "marketplace",
-            asyncio.to_thread(plugins.ready),
+            _run_with_retries(),
             lambda _: (plugins.ready_error or {}).get("reason", "ok"),
         )
-    )
+
+    task = asyncio.create_task(_deferred_marketplace(), name="clio-marketplace-sync")
     app.state.plugin_sync_task = task
     return task
 
@@ -148,15 +187,361 @@ def start_browser_prepare(app: FastAPI) -> asyncio.Task:
     return task
 
 
+def start_managed_packages_prepare(app: FastAPI) -> asyncio.Task | None:
+    """Kick off detached managed-package preparation (Office, document stack) on first launch.
+
+    Only runs in the real server (``app.state.server_boot``), never in in-process test apps.
+    If the installer already spawned the background worker or the receipt is current, this
+    resolves immediately without spawning a duplicate process.
+    """
+    if not getattr(app.state, "server_boot", False):
+        return None
+    from clio_agent.gact import boot_timing  # noqa: PLC0415
+    from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415
+    from clio_agent.runtime.legacy_cache_cleanup import (  # noqa: PLC0415
+        start_legacy_cache_cleanup,
+    )
+
+    start_legacy_cache_cleanup()
+
+    def judge(outcome: dict[str, Any]) -> str:
+        return "ok" if outcome["status"] == "ready" else str(outcome.get("reason", "unknown"))
+
+    task = asyncio.create_task(
+        boot_timing.timed(
+            app,
+            "managed_packages",
+            asyncio.wrap_future(managed_packages_bg.prepare_at_start()),
+            judge,
+        ),
+        name="clio-managed-packages-prepare",
+    )
+    app.state.managed_packages_prepare_task = task
+    return task
+
+
+_OPENAI_PRELOAD_LOCK = threading.Lock()
+_OPENAI_PRELOADED = False
+
+
+def ensure_openai_preloaded() -> None:
+    """Materialize the ``openai`` SDK once under a single-flight lock.
+
+    Prevents DSPy's lazy loader from racing LiteLLM / provider worker threads and
+    exposing a partial ``openai`` namespace (missing ``openai.Omit``), without
+    blocking ``import clio_agent.gact.app`` on first launch before uvicorn binds.
+    """
+    global _OPENAI_PRELOADED  # noqa: PLW0603
+    if _OPENAI_PRELOADED:
+        return
+    with _OPENAI_PRELOAD_LOCK:
+        if _OPENAI_PRELOADED:
+            return
+        from clio_agent.runtime.blas_threads import single_thread_pool  # noqa: PLC0415
+
+        with single_thread_pool():  # numpy loads OpenBLAS; see blas_threads
+            import numpy  # noqa: F401, PLC0415
+        import openai  # noqa: F401, PLC0415
+
+        from clio_agent._dspy_lazy_proxies import load_proxies  # noqa: PLC0415
+
+        load_proxies()
+        _OPENAI_PRELOADED = True
+
+
+_LITELLM_PRELOAD_LOCK = threading.Lock()
+_LITELLM_PRELOADED = False
+
+
+def ensure_litellm_preloaded() -> None:
+    """Import ``litellm`` once behind a lock, only when a LiteLLM provider needs it.
+
+    Native SDK providers (``copilot``, ``claude_code``, ``codex``) never use
+    ``litellm``, so deferring its ~2-8s import out of ``_construct_agent_async``
+    keeps it off the boot readiness gate and lets ``install_lazy_cl100k`` run first.
+    """
+    global _LITELLM_PRELOADED  # noqa: PLW0603
+    if _LITELLM_PRELOADED:
+        return
+    with _LITELLM_PRELOAD_LOCK:
+        if _LITELLM_PRELOADED:
+            return
+        ensure_openai_preloaded()
+        import litellm  # noqa: F401, PLC0415
+
+        _LITELLM_PRELOADED = True
+
+
+_MCP_SDK_PRELOAD_LOCK = threading.Lock()
+_MCP_SDK_PRELOADED = False
+
+
+def ensure_mcp_sdk_preloaded() -> None:
+    """Import ``mcp``, ``mcp.client`` submodules, and ``fastmcp`` once under a lock.
+
+    ``mcp`` 2.x eagerly imports ``mcp.client`` and its submodules from package
+    ``__init__`` files (including ``mcp.client.auth``). When two boot worker
+    threads concurrently enter different ``mcp.client.*`` or ``fastmcp`` entry
+    points, Python's per-module ``_ModuleLock`` raises ``_DeadlockError``.
+    Serializing the first import under a normal lock completes the package
+    graph once before any concurrent worker touches it.
+    """
+    global _MCP_SDK_PRELOADED  # noqa: PLW0603
+    if _MCP_SDK_PRELOADED:
+        return
+    with _MCP_SDK_PRELOAD_LOCK:
+        if _MCP_SDK_PRELOADED:
+            return
+        for attempt in range(1, _MCP_SDK_IMPORT_ATTEMPTS + 1):
+            try:
+                _import_mcp_sdk()
+                break
+            except _IMPORT_DEADLOCK as exc:
+                # A thread outside this lock imported an ``mcp`` submodule first and holds
+                # its module lock while it waits for the package this import is running.
+                # Python breaks that cycle by failing this side; the other import then
+                # completes, and importing again finds the modules it loaded.
+                if attempt == _MCP_SDK_IMPORT_ATTEMPTS:
+                    raise
+                logger.warning(
+                    "MCP SDK import met a concurrent import reason=mcp_sdk_import_deadlock "
+                    "attempt=%d; importing again: %s",
+                    attempt,
+                    exc,
+                )
+                time.sleep(0.05 * attempt)
+
+        _MCP_SDK_PRELOADED = True
+
+
+_MCP_SDK_IMPORT_ATTEMPTS = 5
+#: CPython's import-lock cycle error (``importlib._bootstrap._DeadlockError``).
+_IMPORT_DEADLOCK: type[BaseException] = getattr(
+    sys.modules["importlib._bootstrap"], "_DeadlockError", RuntimeError
+)
+
+
+def _import_mcp_sdk() -> None:
+    import fastmcp  # noqa: F401, PLC0415
+    import fastmcp.client.client  # noqa: F401, PLC0415
+    import mcp  # noqa: F401, PLC0415
+    import mcp.client  # noqa: F401, PLC0415
+    import mcp.client._probe  # noqa: F401, PLC0415
+    import mcp.client.auth  # noqa: F401, PLC0415
+    import mcp.client.auth.oauth2  # noqa: F401, PLC0415
+    import mcp.client.session  # noqa: F401, PLC0415
+    import mcp.client.stdio  # noqa: F401, PLC0415
+
+
+_DSPY_PRELOAD_LOCK = threading.Lock()
+_DSPY_PRELOADED = False
+
+
+def ensure_dspy_preloaded() -> Any:
+    """Import ``dspy`` and ``dspy.lm15`` once under a single-flight lock.
+
+    ``dspy/__init__.py`` eagerly executes ``from dspy import lm15 as lm15``
+    while holding Python's ``_ModuleLock('dspy')``. When another boot worker
+    concurrently imports a submodule directly (such as
+    ``from dspy.lm15 import ...`` in ``providers.codex.sse_wire`` during
+    startup provider discovery), Python acquires ``_ModuleLock('dspy.lm15')``
+    before importing the parent ``dspy`` package, inverting lock order and
+    raising ``_DeadlockError: deadlock detected by _ModuleLock('dspy.lm15')``.
+    Serializing the first import under a normal lock completes the package
+    graph top-down once before any concurrent worker touches it.
+    """
+    global _DSPY_PRELOADED  # noqa: PLW0603
+    if _DSPY_PRELOADED:
+        import dspy  # noqa: PLC0415
+
+        return dspy
+    with _DSPY_PRELOAD_LOCK:
+        if not _DSPY_PRELOADED:
+            import dspy  # noqa: PLC0415
+            import dspy.lm15  # noqa: F401, PLC0415
+
+            _DSPY_PRELOADED = True
+            return dspy
+    import dspy  # noqa: PLC0415
+
+    return dspy
+
+
+def ensure_agent_sdk_preloaded() -> Any:
+    """Serialize the heavy SDK imports required to construct ``ClioAgent``.
+
+    Always loads ``mcp``/``fastmcp`` before ``dspy`` so every agent-build entry
+    point (boot construction, auto-default provider selection, session host,
+    tool host, and ``PUT /v1/providers/lm``) uses one defined order and never
+    races package ``_ModuleLock`` graphs.
+    """
+    ensure_mcp_sdk_preloaded()
+    return ensure_dspy_preloaded()
+
+
+async def await_task_runtime_ready(app: FastAPI) -> bool:
+    """Wait for ``app.state.task_runtime_start``; return ``False`` if startup failed."""
+    starting = getattr(app.state, "task_runtime_start", None)
+    if starting is None:
+        return True
+    try:
+        await asyncio.shield(starting)
+    except asyncio.CancelledError:
+        raise
+    except BaseException:  # noqa: BLE001 - startup_failure is already recorded on readiness
+        logger.warning("agent startup stopped before post-ready hooks because task runtime failed")
+        return False
+    return True
+
+
+def start_task_runtime(
+    app: FastAPI,
+    readiness: asyncio.Future[None],
+    runtime_stop: asyncio.Event,
+) -> asyncio.Task[tuple[BaseException, ...]]:
+    """Import and run ``task_runtime.run_lifespan`` asynchronously after ``serving``.
+
+    Importing ``task_runtime`` inside the task rather than synchronously before
+    ``lifespan`` yields lets uvicorn bind and serve ``/v1/health`` immediately.
+    Any failure before ``run_lifespan`` settles ``readiness`` so waiters never
+    hang forever and ``/v1/health`` + API refusals report the failure in plain
+    words.
+    """
+    app.state.task_runtime_readiness = readiness
+
+    async def _run() -> tuple[BaseException, ...]:
+        import importlib  # noqa: PLC0415
+
+        from clio_agent.gact import boot_timing  # noqa: PLC0415
+
+        def _load_task_runtime() -> Any:
+            ensure_mcp_sdk_preloaded()
+            return importlib.import_module("clio_agent.gact.task_runtime")
+
+        try:
+            task_runtime = await boot_timing.timed(
+                app,
+                "task_runtime_import",
+                asyncio.to_thread(_load_task_runtime),
+            )
+            return await task_runtime.run_lifespan(app, readiness, runtime_stop)
+        except asyncio.CancelledError:
+            if not readiness.done():
+                readiness.cancel()
+            raise
+        except BaseException as error:  # noqa: BLE001 - settle readiness so startup never hangs
+            logger.exception("Task runtime unavailable reason=task_runtime_import_failed")
+            if not readiness.done():
+                readiness.set_exception(error)
+                readiness.exception()
+            return (error,)
+        finally:
+            if not readiness.done():
+                unsettled = RuntimeError("Task runtime exited before reporting readiness")
+                readiness.set_exception(unsettled)
+                readiness.exception()
+
+    return asyncio.create_task(_run(), name="clio-task-resources")
+
+
+def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.Task[None]:
+    """Start background prep only after ``task_runtime_ready`` completes.
+
+    Provider support restores start at once: a recorded provider's chat needs them.
+    Chromium, Office/document-stack preparation and bundled archives also wait for
+    the first chat (``first_chat_gate``), so they never compete with first-launch boot.
+    """
+
+    async def _run() -> None:
+        try:
+            await asyncio.shield(readiness)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            return
+        from clio_agent.gact import first_chat_gate, provider_support_boot  # noqa: PLC0415
+
+        # Restoring the support a recorded provider lost (an update replaced the
+        # runtime) is what the person's first chat needs, so it is not queued
+        # behind the first chat with the optional work.
+        provider_support_boot.run_claimed(app)
+        await first_chat_gate.wait_for_background_slot(app)
+        from clio_agent.runtime import bundled_archives  # noqa: PLC0415
+
+        app.state.bundled_archives_task = asyncio.get_running_loop().create_task(
+            asyncio.to_thread(bundled_archives.extract_all_bundled_archives),
+            name="clio-bundled-archives",
+        )
+        start_browser_prepare(app)
+        start_managed_packages_prepare(app)
+
+    task = asyncio.create_task(_run(), name="clio-post-ready-prepare")
+    app.state.post_ready_prepare_task = task
+    return task
+
+
+def _prepare_copilot_runtime_early() -> None:
+    """Extract or stage the Copilot runtime in parallel with boot, before first chat.
+
+    On a bundled Windows install, ``copilot-runtime.tar`` lives beside the
+    runtime and extracts in <0.5 s; doing it here (rather than waiting for
+    ``start_after_ready``) ensures ``select_first_ready_provider_if_unconfigured``
+    sees Copilot Ready on a clean home. On an unbundled/dev clean home where the
+    user is already signed in via ``gh``, stage the runtime binary now so the
+    first message never 503s with ``copilot_no_runtime``.
+    """
+    try:
+        from clio_agent.runtime.bundled_archives import ensure_bundled_archive  # noqa: PLC0415
+
+        ensure_bundled_archive("copilot-runtime")
+    except Exception:  # noqa: BLE001 - best-effort; catalog still probes honestly
+        logger.debug("early copilot-runtime archive extract skipped", exc_info=True)
+    try:
+        from clio_agent.providers.copilot.auth import (
+            signed_in as copilot_signed_in,  # noqa: PLC0415
+        )
+        from clio_agent.providers.copilot.runtime import staged_runtime_path  # noqa: PLC0415
+
+        if staged_runtime_path() is None and copilot_signed_in():
+            from clio_agent.providers.dependencies import ensure_provider_support  # noqa: PLC0415
+
+            ensure_provider_support("copilot")
+    except Exception:  # noqa: BLE001 - best-effort; catalog still probes honestly
+        logger.debug("early copilot-runtime support stage skipped", exc_info=True)
+
+
 def start_provider_catalog(app: FastAPI) -> asyncio.Task | None:
     """Refresh provider discovery off the request path when enabled for this server."""
     if not getattr(app.state, "refresh_provider_catalog_on_startup", False):
         return None
+    from clio_agent.gact import boot_timing  # noqa: PLC0415
+    from clio_agent.gact.providers.auto_default import (  # noqa: PLC0415
+        select_first_ready_provider_if_unconfigured,
+    )
     from clio_agent.providers.model_discovery.refresh import (  # noqa: PLC0415
         refresh_subscription_catalogs_at_startup,
     )
 
-    task = asyncio.create_task(refresh_subscription_catalogs_at_startup())
+    async def _try_auto_default(_rec: dict[str, Any] | None = None) -> None:
+        try:
+            await boot_timing.timed(
+                app, "auto_default_lm", select_first_ready_provider_if_unconfigured(app)
+            )
+        except Exception:  # noqa: BLE001 - never swallow background startup failures silently
+            logger.exception("auto_default_lm_startup_error reason=unexpected_error")
+
+    async def _run() -> None:
+        await boot_timing.timed(
+            app, "copilot_runtime_early", asyncio.to_thread(_prepare_copilot_runtime_early)
+        )
+        await boot_timing.timed(
+            app,
+            "provider_catalog_startup",
+            refresh_subscription_catalogs_at_startup(on_provider_ready=_try_auto_default),
+        )
+        await _try_auto_default()
+
+    task = asyncio.create_task(_run())
     app.state.provider_catalog_startup_task = task
     return task
 
@@ -180,6 +565,9 @@ def mark_real_server(app: "FastAPI") -> None:
     """
     app.state.server_boot = True
     app.state.owns_process = True
+    from clio_agent.runtime.log_sources import ensure_server_file_log  # noqa: PLC0415
+
+    ensure_server_file_log()
     from clio_agent.gact.runtime.default_network_rules import (  # noqa: PLC0415
         seed_default_network_rules,
     )
@@ -222,7 +610,10 @@ async def close_request_owners(app: "FastAPI") -> None:
     sign_ins = getattr(app.state, "mcp_sign_ins", None)
     if sign_ins is not None:
         await sign_ins.close()
-    await asyncio.to_thread(app.state.document_store.close)
+    # Created lazily by the first document request (get_document_store); none to close otherwise.
+    document_store = getattr(app.state, "document_store", None)
+    if document_store is not None:
+        await asyncio.to_thread(document_store.close)
 
 
 _PROCESS_ARC_LOCK = threading.Lock()
@@ -291,8 +682,9 @@ def _construct_process_arc(app: "FastAPI") -> Any:
 
 
 def _record_context_mode(app: "FastAPI", mode: Any) -> None:
-    """Record which context mode this boot runs in (a trace-only boot event, sid ``""``)."""
+    """Record which context mode this boot runs in (a trace-only boot event)."""
     from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
+    from clio_agent.gact.trace_attribution import SYSTEM_TRACE_ID  # noqa: PLC0415
 
     summary = (
         f"CLIO runs in History mode ({mode.reason}): context in memory only, nothing durable."
@@ -301,7 +693,7 @@ def _record_context_mode(app: "FastAPI", mode: Any) -> None:
     )
     _emit_semantic_event(
         app,
-        "",
+        SYSTEM_TRACE_ID,
         "context.mode",
         status="completed",
         summary=summary,
@@ -342,18 +734,21 @@ async def process_arc_off_loop(app: "FastAPI") -> Any:
 
     from clio_agent.gact.sandbox_setup import prepare_sandbox_before_tools  # noqa: PLC0415
 
-    await prepare_sandbox_before_tools(app)
+    sandbox_wait = asyncio.create_task(prepare_sandbox_before_tools(app))
     task: asyncio.Task[Any] | None = getattr(app.state, "arc_boot_task", None)
     if task is not None and not task.done():
-        return await asyncio.shield(task)
+        arc_result, _ = await asyncio.gather(asyncio.shield(task), sandbox_wait)
+        return arc_result
     arc = getattr(app.state, "arc", None)
     ready = getattr(app.state, "transcript_boot_ready", None)
     if arc is not None and (ready is None or ready.is_set()):
+        await sandbox_wait
         return arc
     if task is None or (task.done() and (task.cancelled() or task.exception() is not None)):
         task = asyncio.get_running_loop().create_task(_construct(app))
         app.state.arc_boot_task = task
-    return await asyncio.shield(task)
+    arc_result, _ = await asyncio.gather(asyncio.shield(task), sandbox_wait)
+    return arc_result
 
 
 def start_openapi_warm(app: "FastAPI") -> None:
@@ -368,6 +763,8 @@ def start_openapi_warm(app: "FastAPI") -> None:
     async def _warm() -> None:
         from clio_agent.gact import boot_timing  # noqa: PLC0415
 
+        # Yield the GIL during the first-chat window; a reader before this still builds on demand.
+        await asyncio.sleep(15.0)
         try:
             await boot_timing.timed(app, "openapi_schema", asyncio.to_thread(app.openapi))
         except Exception as exc:  # noqa: BLE001 - the first reader builds it instead
@@ -397,12 +794,13 @@ def start(app: "FastAPI") -> None:
         app.state.sessions.expect_store()  # reads wait for the clio-core attach below
     from clio_agent.gact import provider_support_boot  # noqa: PLC0415
 
-    provider_support_boot.start(app)  # recorded provider support a runtime change removed
+    # Claim synchronously so the first provider catalog read shows support_restoring;
+    # the actual install runs in start_after_ready after task_runtime_ready.
+    provider_support_boot.claim_at_boot(app)
     from clio_agent.gact.routes import health_boot  # noqa: PLC0415 - routes import this module
     from clio_agent.gact.routes.system import collect_boot_health_report  # noqa: PLC0415
 
     health_boot.start_boot_collection(app, collect_boot_health_report)
-    start_openapi_warm(app)
     from clio_agent.gact import session_scratch_sweep  # noqa: PLC0415
 
     session_scratch_sweep.start(app)  # stale per-session scratch folders (TD56)

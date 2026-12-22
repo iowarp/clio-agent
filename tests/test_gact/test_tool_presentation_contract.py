@@ -136,6 +136,36 @@ def test_paged_content_is_scoped_to_session_call_and_block() -> None:
         assert client.get(path.replace("body", "wrong")).status_code == 404
 
 
+def test_media_is_served_once_by_reference_within_its_session() -> None:
+    import base64
+
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\nimage").decode()
+    result = {"content": [{"type": "image", "mimeType": "image/png", "data": png}]}
+    view = present_mcp_result("third_party", {}, result)
+    assert view is not None and png not in json.dumps(view)
+    part = Part(
+        type="tool_result",
+        call_id="call",
+        presentation=view,
+        content_blocks=result["content"],
+    )
+    app = FastAPI()
+    app.state.sessions = {"owner": object(), "other": object()}
+    app.state.messages = {"owner": [SimpleNamespace(id="m", parts=[part])]}
+    deps: Any = SimpleNamespace()
+    register_messages_routes(app, deps)
+    block_id = view["blocks"][0]["id"]
+    with TestClient(app) as client:
+        path = f"/v1/sessions/owner/tools/call/media/{block_id}?message_id=m"
+        response = client.get(path)
+        assert response.status_code == 200, response.text
+        assert response.content == b"\x89PNG\r\n\x1a\nimage"
+        assert response.headers["content-type"] == "image/png"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert client.get(path.replace("owner", "other")).status_code == 404
+        assert client.get(path.replace(block_id, "wrong")).status_code == 404
+
+
 def test_adapter_failure_keeps_original_result_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     original = {"structuredContent": {"answer": [1, 2, 3]}}
     before = json.dumps(original)

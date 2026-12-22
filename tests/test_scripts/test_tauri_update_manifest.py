@@ -41,20 +41,30 @@ def _write_sig(
 
 # Real staged names (post clio-bundles.yml "Stage artifacts" rename: +N -> .N,
 # the -bundled token, and the target-triple suffix on the unversioned macOS
-# .app.tar.gz) satisfying every LITE platform in PLATFORM_PATTERNS.
-_LITE_INSTALLERS: dict[str, str] = {
-    "windows-x86_64": "CLIO.Desktop_0.9.4.1_x64-setup.exe",
-    "darwin-aarch64": "CLIO.Desktop-aarch64-apple-darwin.app.tar.gz",
-    "darwin-x86_64": "CLIO.Desktop-x86_64-apple-darwin.app.tar.gz",
-    "linux-x86_64": "CLIO.Desktop_0.9.4.1_amd64.AppImage",
-    "linux-aarch64": "CLIO.Desktop_0.9.4.1_aarch64.AppImage",
-}
-
-# Same platforms, BUNDLED variant naming.
+# .app.tar.gz) satisfying every platform in PLATFORM_PATTERNS. Linux ships
+# deb/rpm (no AppImage), keyed by the updater's installer suffix.
 _BUNDLED_INSTALLERS: dict[str, str] = {
     "windows-x86_64": "CLIO.Desktop_0.9.4.1_x64-setup-bundled.exe",
     "darwin-aarch64": "CLIO.Desktop-aarch64-apple-darwin-bundled.app.tar.gz",
+    "linux-x86_64-deb": "CLIO.Desktop_0.9.4.1_amd64-bundled.deb",
+    "linux-aarch64-deb": "CLIO.Desktop_0.9.4.1_arm64-bundled.deb",
+    "linux-x86_64-rpm": "CLIO.Desktop-0.9.4.1-1.x86_64-bundled.rpm",
+    "linux-aarch64-rpm": "CLIO.Desktop-0.9.4.1-1.aarch64-bundled.rpm",
 }
+
+# Lite desktop assets that releases up to 0.9.7.3 carry beside the bundled
+# ones. A manifest for such a release must never pick one of them.
+_LEGACY_LITE_ASSETS = (
+    "CLIO.Desktop_0.9.4.1_x64-setup.exe",
+    "CLIO.Desktop-aarch64-apple-darwin.app.tar.gz",
+    "CLIO.Desktop-x86_64-apple-darwin.app.tar.gz",
+    "CLIO.Desktop_0.9.4.1_amd64.AppImage",
+    "CLIO.Desktop_0.9.4.1_aarch64.AppImage",
+    "CLIO.Desktop_0.9.4.1_amd64.deb",
+    "CLIO.Desktop_0.9.4.1_arm64.deb",
+    "CLIO.Desktop-0.9.4.1-1.x86_64.rpm",
+    "CLIO.Desktop-0.9.4.1-1.aarch64.rpm",
+)
 
 
 def _assets_for(installers: dict[str, str]) -> list[dict[str, str]]:
@@ -81,11 +91,11 @@ def test_manifest_version_encodes_fourth_part_as_build_metadata(tmp_path: Path) 
     with pytest.raises(ValueError):
         encode_version("v0.9.4.1.2")
 
-    sig_dir = _sig_dir_for(tmp_path, _LITE_INSTALLERS)
+    sig_dir = _sig_dir_for(tmp_path, _BUNDLED_INSTALLERS)
     manifest, missing = build_manifest(
         tag=TAG,
-        variant="lite",
-        assets=_assets_for(_LITE_INSTALLERS),
+        variant="bundled",
+        assets=_assets_for(_BUNDLED_INSTALLERS),
         sig_dir=str(sig_dir),
         allow_missing=set(),
     )
@@ -114,21 +124,21 @@ def test_beta_hotfix_keeps_numeric_prerelease_and_build_metadata() -> None:
 
 
 def test_manifest_maps_every_platform_from_asset_names(tmp_path: Path) -> None:
-    """Every LITE platform PLATFORM_PATTERNS declares gets a signature + url."""
+    """Every platform PLATFORM_PATTERNS declares gets a signature + url."""
 
-    sig_dir = _sig_dir_for(tmp_path, _LITE_INSTALLERS)
+    sig_dir = _sig_dir_for(tmp_path, _BUNDLED_INSTALLERS)
     manifest, missing = build_manifest(
         tag=TAG,
-        variant="lite",
-        assets=_assets_for(_LITE_INSTALLERS),
+        variant="bundled",
+        assets=_assets_for(_BUNDLED_INSTALLERS),
         sig_dir=str(sig_dir),
         allow_missing=set(),
     )
 
     assert missing == []
     assert manifest is not None
-    assert set(manifest["platforms"]) == set(PLATFORM_PATTERNS["lite"])
-    for platform, installer_name in _LITE_INSTALLERS.items():
+    assert set(manifest["platforms"]) == set(PLATFORM_PATTERNS["bundled"])
+    for platform, installer_name in _BUNDLED_INSTALLERS.items():
         entry = manifest["platforms"][platform]
         assert entry["url"].endswith(installer_name)
         assert entry["signature"]  # the .sig file's contents, non-empty
@@ -137,14 +147,14 @@ def test_manifest_maps_every_platform_from_asset_names(tmp_path: Path) -> None:
 def test_missing_signature_fails_loud(tmp_path: Path) -> None:
     """A platform with an installer asset but NO readable .sig is a hard failure, named."""
 
-    sig_dir = _sig_dir_for(tmp_path, _LITE_INSTALLERS)
+    sig_dir = _sig_dir_for(tmp_path, _BUNDLED_INSTALLERS)
     # Delete just the darwin-aarch64 signature; its installer asset stays listed.
-    (sig_dir / f"{_LITE_INSTALLERS['darwin-aarch64']}.sig").unlink()
+    (sig_dir / f"{_BUNDLED_INSTALLERS['darwin-aarch64']}.sig").unlink()
 
     manifest, missing = build_manifest(
         tag=TAG,
-        variant="lite",
-        assets=_assets_for(_LITE_INSTALLERS),
+        variant="bundled",
+        assets=_assets_for(_BUNDLED_INSTALLERS),
         sig_dir=str(sig_dir),
         allow_missing=set(),
     )
@@ -154,13 +164,13 @@ def test_missing_signature_fails_loud(tmp_path: Path) -> None:
 
     out = tmp_path / "latest-lite.json"
     assets_file = tmp_path / "assets.json"
-    assets_file.write_text(json.dumps(_assets_for(_LITE_INSTALLERS)), encoding="utf-8")
+    assets_file.write_text(json.dumps(_assets_for(_BUNDLED_INSTALLERS)), encoding="utf-8")
     rc = main(
         [
             "--tag",
             TAG,
             "--variant",
-            "lite",
+            "bundled",
             "--out",
             str(out),
             "--assets-json",
@@ -177,86 +187,57 @@ def test_missing_signature_fails_loud(tmp_path: Path) -> None:
 def test_missing_installer_asset_is_also_a_named_failure(tmp_path: Path) -> None:
     """A platform with no matching installer asset at all is named too (not just a missing sig)."""
 
-    installers = dict(_LITE_INSTALLERS)
-    del installers["linux-aarch64"]
+    installers = dict(_BUNDLED_INSTALLERS)
+    del installers["linux-aarch64-deb"]
     sig_dir = _sig_dir_for(tmp_path, installers)
 
     manifest, missing = build_manifest(
         tag=TAG,
-        variant="lite",
+        variant="bundled",
         assets=_assets_for(installers),
         sig_dir=str(sig_dir),
         allow_missing=set(),
     )
 
     assert manifest is None
-    assert missing == ["linux-aarch64"]
+    assert missing == ["linux-aarch64-deb"]
 
 
 def test_allow_missing_skips_a_legitimately_excluded_platform(tmp_path: Path) -> None:
     """--allow-missing lets an operator ship without a platform the matrix legitimately dropped."""
 
-    installers = dict(_LITE_INSTALLERS)
-    del installers["linux-aarch64"]
+    installers = dict(_BUNDLED_INSTALLERS)
+    del installers["linux-aarch64-deb"]
     sig_dir = _sig_dir_for(tmp_path, installers)
 
     manifest, missing = build_manifest(
         tag=TAG,
-        variant="lite",
+        variant="bundled",
         assets=_assets_for(installers),
         sig_dir=str(sig_dir),
-        allow_missing={"linux-aarch64"},
+        allow_missing={"linux-aarch64-deb"},
     )
 
     assert missing == []
     assert manifest is not None
-    assert "linux-aarch64" not in manifest["platforms"]
+    assert "linux-aarch64-deb" not in manifest["platforms"]
     assert set(manifest["platforms"]) == set(installers)
 
 
-def test_lite_variant_uses_lite_assets(tmp_path: Path) -> None:
-    """With BOTH bundled and lite assets in the same release, --variant lite picks the lite ones.
+def test_bundled_variant_ignores_legacy_lite_assets(tmp_path: Path) -> None:
+    """A release that still lists lite assets yields only the -bundled payloads.
 
-    The bundled windows-x86_64 name (``..._x64-setup-bundled.exe``) must never satisfy the lite
-    pattern (``..._x64-setup.exe$``), and vice versa -- proves the -bundled token really
-    disambiguates the two variants' updater payloads.
+    The lite names (``..._x64-setup.exe``, the unbundled ``.app.tar.gz``, the
+    plain deb/rpm) must never satisfy a bundled pattern: a lite installer
+    applied over a bundled desktop leaves its runtime behind.
     """
 
-    # NOTE: _LITE_INSTALLERS and _BUNDLED_INSTALLERS share platform KEYS with
-    # DIFFERENT filename VALUES -- {**a, **b} would collapse to one filename
-    # per shared key and silently lose the other variant's .sig fixture, so
-    # sig files are written from the concatenated VALUES of both dicts.
-    all_assets = _assets_for(_LITE_INSTALLERS) + _assets_for(_BUNDLED_INSTALLERS)
+    legacy = {name: name for name in _LEGACY_LITE_ASSETS}
+    assert set(PLATFORM_PATTERNS) == {"bundled"}
+    all_assets = _assets_for(legacy) + _assets_for(_BUNDLED_INSTALLERS)
     sig_dir = tmp_path / "sigs"
     sig_dir.mkdir()
-    for name in [*_LITE_INSTALLERS.values(), *_BUNDLED_INSTALLERS.values()]:
-        _write_sig(sig_dir, name)
-
-    manifest, missing = build_manifest(
-        tag=TAG,
-        variant="lite",
-        assets=all_assets,
-        sig_dir=str(sig_dir),
-        allow_missing=set(),
-    )
-
-    assert missing == []
-    assert manifest is not None
-    windows_url = manifest["platforms"]["windows-x86_64"]["url"]
-    assert windows_url.endswith(_LITE_INSTALLERS["windows-x86_64"])
-    assert "-bundled" not in windows_url
-    darwin_url = manifest["platforms"]["darwin-aarch64"]["url"]
-    assert darwin_url.endswith(_LITE_INSTALLERS["darwin-aarch64"])
-    assert "-bundled" not in darwin_url
-
-
-def test_bundled_variant_uses_bundled_assets(tmp_path: Path) -> None:
-    """The mirror of the lite test: --variant bundled picks the -bundled-token assets."""
-
-    all_assets = _assets_for(_LITE_INSTALLERS) + _assets_for(_BUNDLED_INSTALLERS)
-    sig_dir = tmp_path / "sigs"
-    sig_dir.mkdir()
-    for name in [*_LITE_INSTALLERS.values(), *_BUNDLED_INSTALLERS.values()]:
+    for name in [*_LEGACY_LITE_ASSETS, *_BUNDLED_INSTALLERS.values()]:
         _write_sig(sig_dir, name)
 
     manifest, missing = build_manifest(
@@ -270,16 +251,16 @@ def test_bundled_variant_uses_bundled_assets(tmp_path: Path) -> None:
     assert missing == []
     assert manifest is not None
     assert set(manifest["platforms"]) == set(PLATFORM_PATTERNS["bundled"])
-    windows_url = manifest["platforms"]["windows-x86_64"]["url"]
-    assert windows_url.endswith(_BUNDLED_INSTALLERS["windows-x86_64"])
+    for platform, installer_name in _BUNDLED_INSTALLERS.items():
+        assert manifest["platforms"][platform]["url"].endswith(installer_name)
 
 
 def test_main_writes_manifest_and_reports_platforms(tmp_path: Path, capsys: Any) -> None:
     """The CLI writes valid JSON and prints a success summary naming the platforms."""
 
-    sig_dir = _sig_dir_for(tmp_path, _LITE_INSTALLERS)
+    sig_dir = _sig_dir_for(tmp_path, _BUNDLED_INSTALLERS)
     assets_file = tmp_path / "assets.json"
-    assets_file.write_text(json.dumps(_assets_for(_LITE_INSTALLERS)), encoding="utf-8")
+    assets_file.write_text(json.dumps(_assets_for(_BUNDLED_INSTALLERS)), encoding="utf-8")
     out = tmp_path / "latest-lite.json"
 
     rc = main(
@@ -287,7 +268,7 @@ def test_main_writes_manifest_and_reports_platforms(tmp_path: Path, capsys: Any)
             "--tag",
             TAG,
             "--variant",
-            "lite",
+            "bundled",
             "--out",
             str(out),
             "--assets-json",
@@ -300,7 +281,7 @@ def test_main_writes_manifest_and_reports_platforms(tmp_path: Path, capsys: Any)
     assert rc == 0
     written = json.loads(out.read_text(encoding="utf-8"))
     assert written["version"] == "0.9.4+1"
-    assert set(written["platforms"]) == set(PLATFORM_PATTERNS["lite"])
+    assert set(written["platforms"]) == set(PLATFORM_PATTERNS["bundled"])
     assert "CHANGELOG" in written["notes"]
     captured = capsys.readouterr()
     assert "OK: wrote" in captured.out
@@ -317,13 +298,13 @@ def test_manifest_urls_are_tag_addressed_not_copied_from_a_draft_listing(tmp_pat
             "url": "https://github.com/iowarp/clio-agent/releases/download/untagged-0f1e2d/"
             + asset["name"],
         }
-        for asset in _assets_for(_LITE_INSTALLERS)
+        for asset in _assets_for(_BUNDLED_INSTALLERS)
     ]
-    sig_dir = _sig_dir_for(tmp_path, _LITE_INSTALLERS)
+    sig_dir = _sig_dir_for(tmp_path, _BUNDLED_INSTALLERS)
 
     manifest, missing = build_manifest(
         tag=TAG,
-        variant="lite",
+        variant="bundled",
         assets=draft_assets,
         sig_dir=str(sig_dir),
         allow_missing=set(),
@@ -331,7 +312,7 @@ def test_manifest_urls_are_tag_addressed_not_copied_from_a_draft_listing(tmp_pat
 
     assert missing == []
     assert manifest is not None
-    for platform, installer_name in _LITE_INSTALLERS.items():
+    for platform, installer_name in _BUNDLED_INSTALLERS.items():
         url = manifest["platforms"][platform]["url"]
         expected = f"https://github.com/iowarp/clio-agent/releases/download/{TAG}/{installer_name}"
         assert url == expected
@@ -396,10 +377,10 @@ def test_unreadable_signature_is_reported_and_counts_as_missing(
 
     assets = [
         {**asset, "apiUrl": f"https://x/{i}"}
-        for i, asset in enumerate(_assets_for(_LITE_INSTALLERS))
+        for i, asset in enumerate(_assets_for(_BUNDLED_INSTALLERS))
     ]
     manifest, missing = build_manifest(
-        tag=TAG, variant="lite", assets=assets, sig_dir=None, allow_missing=set()
+        tag=TAG, variant="bundled", assets=assets, sig_dir=None, allow_missing=set()
     )
     assert manifest is None
-    assert missing == sorted(_LITE_INSTALLERS)
+    assert missing == sorted(_BUNDLED_INSTALLERS)

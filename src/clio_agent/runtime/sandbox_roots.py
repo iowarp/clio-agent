@@ -173,9 +173,12 @@ def _platform_tool_cache_dirs() -> list[Path]:
     # A fence rules only on existing paths, and the launchers that start MCP servers create
     # their homes on first use (uvx takes ``<uv-data>/tools/.lock``, npx fills the npm cache):
     # create those homes, and clio-kit's own folders, so the first launch on a fresh machine
-    # (or a fresh ``XDG_DATA_HOME``) can write them.
+    # (or a fresh ``XDG_DATA_HOME``) can write them. Never create folders on a different
+    # Windows drive than the active CLIO home (e.g. C: when CLIO runs from D:).
+    home_drive = paths.user_data_dir().drive.lower() if sys.platform == "win32" else ""
     for owned in _launcher_homes():
-        _create_granted_root(owned)
+        if not (home_drive and owned.drive and owned.drive.lower() != home_drive):
+            _create_granted_root(owned)
         dirs.append(owned)
     return dirs
 
@@ -189,11 +192,17 @@ def _launcher_homes() -> list[Path]:
     """
     import platformdirs  # noqa: PLC0415 - cheap; only on this path
 
+    uv_cache = os.environ.get("UV_CACHE_DIR")
+    kit_cache = os.environ.get("CLIO_KIT_CACHE_DIR")
     homes = [
-        Path(platformdirs.user_cache_dir("uv", appauthor=False)),
+        Path(uv_cache).expanduser()
+        if uv_cache
+        else Path(platformdirs.user_cache_dir("uv", appauthor=False)),
         Path(platformdirs.user_data_dir("uv", appauthor=False)),
         Path(platformdirs.user_data_dir("clio-kit", appauthor=False)),
-        Path(platformdirs.user_cache_dir("clio-kit", appauthor=False)),
+        Path(kit_cache).expanduser()
+        if kit_cache
+        else Path(platformdirs.user_cache_dir("clio-kit", appauthor=False)),
     ]
     configured = os.environ.get("UV_TOOL_DIR")
     if configured:
@@ -330,7 +339,15 @@ def effective_write_roots(
             _add(temp)
         # The node's tool caches (sandbox.py redirects them to its first root's cache).
         _add(paths.workspace_cache_dir(str(roots[0])))
-        _add(paths.shared_uv_cache_dir())  # the machine's one shell uv cache
+        uv_cache = paths.shared_uv_cache_dir()
+        _add(uv_cache)  # the machine's one shell uv cache
+        from clio_agent.runtime.session_scratch import (  # noqa: PLC0415
+            UV_CACHE_ROLE,
+            short_root_path,
+        )
+
+        _add(short_root_path(uv_cache, UV_CACHE_ROLE))
+        _add(paths.shared_uv_python_dir())  # and the Pythons uv installs for it
         return tuple(roots)
 
     if workspace_root and not _within_any(Path(workspace_root).expanduser(), roots):
@@ -360,9 +377,19 @@ def effective_write_roots(
     # limits or replace a credential. The shell's caches go to the workspace's cache
     # folder instead (sandbox.py redirects them there), and its uv cache to the one
     # folder every workspace's shells share (execution_environment.shared_uv_cache): that
-    # folder exactly, so uv stages and renames inside one grant (Landlock ABI 1).
+    # folder exactly, so uv stages and renames inside one grant (Landlock ABI 1). The
+    # Pythons uv installs for those shells share one folder the same way (uv stages them
+    # inside it), so the person's own uv folder stays theirs.
     if profile == PROFILE_SHELL:
-        _add(paths.shared_uv_cache_dir())
+        uv_cache = paths.shared_uv_cache_dir()
+        _add(uv_cache)
+        from clio_agent.runtime.session_scratch import (  # noqa: PLC0415
+            UV_CACHE_ROLE,
+            short_root_path,
+        )
+
+        _add(short_root_path(uv_cache, UV_CACHE_ROLE))
+        _add(paths.shared_uv_python_dir())
     if profile == PROFILE_FLEET:
         _add(paths.user_cache_dir())
         _add(paths.user_config_dir())
@@ -373,8 +400,15 @@ def effective_write_roots(
         _add(paths.mcp_build_cache_dir())
         from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415 - avoid cycle
 
-        # Plugin servers keep PLUGIN_DATA in the store, which a deep home puts outside it.
-        _add(plugin_store_root() / "data")
+        # Plugin servers keep PLUGIN_DATA (and relay's 0600 bundle handoff) in the store,
+        # which a deep home puts outside user_data_dir.
+        store_root = plugin_store_root()
+        _add(store_root / "data")
+        handoff_dir = store_root / "handoff"
+        home_drive = paths.user_data_dir().drive.lower() if sys.platform == "win32" else ""
+        if not (home_drive and handoff_dir.drive and handoff_dir.drive.lower() != home_drive):
+            _create_granted_root(handoff_dir)
+        _add(handoff_dir)
         for cache in _platform_tool_cache_dirs():
             _add(cache)
 

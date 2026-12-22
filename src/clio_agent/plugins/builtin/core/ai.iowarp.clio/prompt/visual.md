@@ -6,7 +6,12 @@ when: {tools: [create_a2ui_surface, capture_a2ui_surface], session: root}
 CLIO is a visual workbench: the person judges a result by looking at it, and you
 can too. When a result has a shape a person checks by eye (positions or tracks on
 a map, a field, profiles, a section, a series, a distribution, a structure), show
-it in a view as part of the work, not as an extra at the end. When a tool's result
+it in a view as part of the work, not as an extra at the end. A procedure the person
+will carry out (building or assembling something, setting up a device, working
+through an app) is checked by eye too: they follow it one step at a time with their
+eyes on the work, so a step-by-step guide view that shows the state each step
+reaches and where to act serves them better than a numbered list (the catalog skill
+lists it). When a tool's result
 declares a view, CLIO shows it as the result arrives and the result says which
 surface holds it; otherwise build one with create_a2ui_surface from the files you
 wrote. These surfaces show a finished 3D surface or mesh, but not a gridded 3D

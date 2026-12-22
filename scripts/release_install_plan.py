@@ -40,6 +40,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OFFICE = ROOT / "src/clio_agent/runtime/document_stack/office.py"
 DOCUMENT_RUNTIME = ROOT / "src/clio_agent/runtime/document_runtime.py"
+MANAGED_PACKAGES_BG = ROOT / "src/clio_agent/runtime/managed_packages_bg.py"
 TARGETS = {
     "aarch64-apple-darwin": (("Darwin", "aarch64"), "darwin-arm64"),
     "x86_64-apple-darwin": (("Darwin", "x86_64"), "darwin-x64"),
@@ -66,6 +67,14 @@ def _constants(path: Path, *names: str) -> dict[str, object]:
 def capability() -> str:
     """What this release's app does with the installer's downloads (one word)."""
     return str(_constants(OFFICE, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"])
+
+
+def capabilities() -> list[str]:
+    """Plan capability words declared by this release."""
+    defer = str(
+        _constants(MANAGED_PACKAGES_BG, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"]
+    )
+    return [capability(), defer]
 
 
 def _named_asset(manifest: dict[str, object], what: str) -> tuple[str, str, str]:
@@ -107,17 +116,18 @@ def entries(
     else:
         plan = []
     if office_pack is not None:
-        if key[0] == "Darwin" or (key[0] == "Windows" and pack is not None):
+        if key[0] == "Darwin":
             raise SystemExit(f"no prepared Office tree in {target}'s install plan")
         plan.append(("office", *_named_asset(office_pack, "Office tree")))
     elif pack is None or key[0] != "Windows":
         plan.append(("office", checksum, name, str(office["MIRROR"]).format(build=build) + name))
-    packages: dict[str, str] = pnpm["PNPM_PACKAGES"]  # type: ignore[assignment]
-    for package in ("pnpm", f"@pnpm/exe.{pnpm_host}"):
-        if package in packages:
-            tarball = f"{package.rsplit('/', 1)[-1]}-{pnpm['PNPM_VERSION']}.tgz"
-            url = f"https://registry.npmjs.org/{package}/-/{tarball}"
-            plan.append(("npm", packages[package], tarball, url))
+    if pack is None:
+        packages: dict[str, str] = pnpm["PNPM_PACKAGES"]  # type: ignore[assignment]
+        for package in ("pnpm", f"@pnpm/exe.{pnpm_host}"):
+            if package in packages:
+                tarball = f"{package.rsplit('/', 1)[-1]}-{pnpm['PNPM_VERSION']}.tgz"
+                url = f"https://registry.npmjs.org/{package}/-/{tarball}"
+                plan.append(("npm", packages[package], tarball, url))
     return plan
 
 
@@ -125,15 +135,13 @@ def browser_entries(manifest: dict[str, object]) -> list[tuple[str, str, str, st
     """``(kind, sha256, name, url, bytes)`` for the browser archives a runtime fetches.
 
     ``manifest`` is the built runtime's ``playwright/driver/clio-node.json``
-    (``install/stage_playwright_node.py``): the Node.js archive Playwright's driver runs on
-    and, where it is pinned, the Chromium archive. The installers fetch them while the
-    runtime archive downloads, so the install's browser step finds them on disk
-    (``clio_agent.gact.browser.driver.installer_archive``).
+    (``install/stage_playwright_node.py``). Playwright's driver reuses the runtime's
+    bundled Node.js (``nodejs-wheel-binaries``), so only the pinned Chromium archive
+    needs prefetching during install.
     """
     found = []
-    for record in (manifest, manifest.get("chromium")):
-        if not isinstance(record, dict):
-            continue
+    record = manifest.get("chromium")
+    if isinstance(record, dict):
         url, sha, size = record.get("url"), record.get("sha256"), record.get("size")
         if not (isinstance(url, str) and url.startswith("https://") and isinstance(sha, str)):
             raise SystemExit("the browser manifest names an archive without its URL or SHA-256")
@@ -202,8 +210,13 @@ def main(argv: list[str] | None = None) -> int:
             return int(office_pack["archive_bytes"])
         return 0 if args.no_sizes else remote_size(url)
 
+    cap_lines = (
+        [f"capability {cap}" for cap in capabilities()]
+        if args.only is None
+        else [f"capability {capability()}"]
+    )
     lines = (
-        [f"capability {capability()}"]
+        cap_lines
         + [
             f"{kind} {sha} {size(kind, url)} {name} {url}"
             for kind, sha, name, url in entries(args.target, pack, office_pack)

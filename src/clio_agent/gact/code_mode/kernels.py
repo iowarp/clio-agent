@@ -27,6 +27,7 @@ from __future__ import annotations
 import atexit
 import collections
 import concurrent.futures
+import contextvars
 import json
 import queue
 import subprocess
@@ -148,6 +149,7 @@ class Kernel:
         #: it rather than taking the starting kernel for a dead one and replacing it.
         self._start_lock = threading.Lock()
         self._start_state = "pending"  # "pending", "started" or the KernelError text
+        self._used = False
         self._own_processes = 0
 
     @property
@@ -155,16 +157,19 @@ class Kernel:
         """Registered, but its first start has not finished yet."""
         return self._start_state == "pending"
 
-    def ensure_started(self) -> None:
+    def ensure_started(self, *, call_ids: tuple[str, ...] = ()) -> None:
         """Start the kernel once; a concurrent caller waits for that start and shares its
         outcome (a failed start raises for every caller, and the next script replaces it)."""
+        from clio_agent.gact.approval_wait_timing import track_startup  # noqa: PLC0415
+
         with self._start_lock:
             if self._start_state == "started":
                 return
             if self._start_state != "pending":
                 raise KernelError(self._start_state)
             try:
-                self.start()
+                with track_startup("python_kernel", label="Python kernel", call_ids=call_ids):
+                    self.start()
             except KernelError as error:
                 self._start_state = str(error) or "the Python kernel did not start"
                 raise
@@ -348,12 +353,14 @@ def _replaced_because(kernel: Kernel, workspace: Path, read_only: bool) -> str:
     return f"replaced_mode_changed (read_only={read_only})"
 
 
-def kernel_for(session_id: str, scope: str, workspace: Path, *, read_only: bool = False) -> Kernel:
-    """The scope's running kernel, started when there is none (or it died).
-
-    A kernel started in the other mode is replaced: a plan-mode script never runs in a
-    kernel that can write the workspace, and its variables do not carry across. A
-    replacement carries the typed reason in :attr:`Kernel.replaced`."""
+def _get_or_register_kernel(
+    session_id: str,
+    scope: str,
+    workspace: Path,
+    *,
+    read_only: bool = False,
+) -> tuple[Kernel, bool]:
+    """Return ``(kernel, created)`` for ``(session_id, scope)`` under ``_LOCK``."""
     key = (session_id, scope)
     with _LOCK:
         kernel = _KERNELS.get(key)
@@ -364,18 +371,81 @@ def kernel_for(session_id: str, scope: str, workspace: Path, *, read_only: bool 
             and kernel.read_only == read_only
         ):
             kernel.last_used = time.monotonic()
-        else:
-            replaced = _DETACHED.pop(key, "")
-            if kernel is not None:
-                why = _replaced_because(kernel, workspace, read_only)
-                kernel.stop(why)
-                replaced = why.split(" ", 1)[0]
-            kernel = Kernel(key, workspace, read_only=read_only)
-            kernel.replaced = replaced
-            _KERNELS[key] = kernel
-            _start_reaper()
+            return kernel, False
+        replaced = _DETACHED.pop(key, "")
+        if kernel is not None:
+            why = _replaced_because(kernel, workspace, read_only)
+            kernel.stop(why)
+            replaced = why.split(" ", 1)[0]
+        kernel = Kernel(key, workspace, read_only=read_only)
+        kernel.replaced = replaced
+        _KERNELS[key] = kernel
+        _start_reaper()
+        return kernel, True
+
+
+def kernel_for(session_id: str, scope: str, workspace: Path, *, read_only: bool = False) -> Kernel:
+    """The scope's running kernel, started when there is none (or it died).
+
+    A kernel started in the other mode is replaced: a plan-mode script never runs in a
+    kernel that can write the workspace, and its variables do not carry across. A
+    replacement carries the typed reason in :attr:`Kernel.replaced`."""
+    kernel, _ = _get_or_register_kernel(session_id, scope, workspace, read_only=read_only)
+    kernel._used = True
     kernel.ensure_started()
     return kernel
+
+
+def prewarm_kernel(
+    session_id: str,
+    scope: str,
+    workspace: Path,
+    *,
+    read_only: bool = False,
+    call_ids: tuple[str, ...] = (),
+) -> Kernel | None:
+    """Start the scope's empty confined kernel on a background thread while approval waits.
+
+    No user or agent code runs until ``kernel.send({"type": "exec", ...})`` after approval.
+    Returns the newly created kernel (for cleanup if approval is denied) or ``None`` if a
+    matching live/starting kernel already exists.
+    """
+    kernel, created = _get_or_register_kernel(session_id, scope, workspace, read_only=read_only)
+    if not created:
+        return None
+
+    ctx = contextvars.copy_context()
+
+    def _start() -> None:
+        try:
+            ctx.run(kernel.ensure_started, call_ids=call_ids)
+        except BaseException:  # noqa: BLE001 - ensure_started records failure for foreground caller
+            pass
+
+    threading.Thread(
+        target=_start,
+        name=f"clio-kernel-prewarm-{session_id[:8]}",
+        daemon=True,
+    ).start()
+    return kernel
+
+
+def cancel_prewarm(kernel: Kernel | None) -> None:
+    """Stop an unused prewarmed kernel off-thread when approval was denied or cancelled."""
+    if kernel is None:
+        return
+
+    def _cleanup() -> None:
+        with kernel._start_lock:
+            if kernel._used:
+                return
+        discard(kernel, "approval_not_granted")
+
+    threading.Thread(
+        target=_cleanup,
+        name=f"clio-kernel-cancel-{kernel.key[0][:8]}",
+        daemon=True,
+    ).start()
 
 
 def detach(kernel: Kernel, reason: str) -> None:

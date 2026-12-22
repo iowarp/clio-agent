@@ -98,6 +98,8 @@ class ResultRoom:
         """Whether ``text`` is shown whole."""
         if not text:
             return True
+        if _looks_binary(text):
+            return False
         if len(text) > max(self.tokens, 1) * _MAX_CHARS_PER_TOKEN:
             return False
         # Every count CLIO uses spends at least one UTF-8 byte a token (a byte-level BPE
@@ -107,6 +109,33 @@ class ResultRoom:
         if len(text) <= self.tokens and len(text.encode("utf-8")) <= self.tokens:
             return True
         return self.measure(text) <= self.tokens
+
+
+def _looks_binary(text: str) -> bool:
+    """True when ``text`` contains NUL bytes or a high ratio of non-printable control chars."""
+    sample = text[:4096]
+    if "\x00" in sample:
+        return True
+    if len(sample) < 64:
+        return False
+    ctrl = sum(1 for ch in sample if ord(ch) < 32 and ch not in "\t\n\r")
+    return ctrl / len(sample) > 0.10
+
+
+def max_inline_result_tokens() -> int:
+    """Hard ceiling on one tool result kept inline in model context.
+
+    Large fetches and dumps above this cap are saved to disk with head/tail and path.
+    """
+    value = conf.resolve(
+        "tools.max_inline_result_tokens",
+        env="CLIO_MAX_INLINE_RESULT_TOKENS",
+        default=6_000,
+        cast=conf.as_int,
+    )
+    if value < 1:
+        raise ValueError(f"tools.max_inline_result_tokens must be at least 1, not {value}")
+    return value
 
 
 _PINNED: ContextVar[ResultRoom | None] = ContextVar("clio_result_room", default=None)
@@ -178,8 +207,9 @@ def window_share_tokens() -> int | None:
 
 def _measure() -> ResultRoom:
     window = _window()
+    inline_cap = max_inline_result_tokens()
     if window <= 0:
-        tokens = unknown_window_result_tokens()
+        tokens = min(unknown_window_result_tokens(), inline_cap)
         trace.event(
             "TOOLS",
             "%s: one result is shown up to %d tokens (tools.unknown_window_result_tokens)",
@@ -187,7 +217,7 @@ def _measure() -> ResultRoom:
             tokens,
         )
         return _from_tokens(tokens, TOOL_RESULT_WINDOW_UNKNOWN, 0)
-    share = int(window * result_share())
+    share = min(int(window * result_share()), inline_cap)
     left = room_left()
     if left is not None and left < share:
         trace.event(

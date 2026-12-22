@@ -6,6 +6,7 @@ import hashlib
 import json
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterator, Sequence
+from datetime import datetime, timezone
 from heapq import merge
 from itertools import islice
 from typing import TYPE_CHECKING, Any, get_args
@@ -19,6 +20,31 @@ from clio_agent.gact.tool_observation import CollectedTaskResult
 
 if TYPE_CHECKING:
     from clio_agent.gact.task_operations import TaskOperations
+
+
+def _parse_iso_ts(raw: str) -> datetime | None:
+    """Parse an ISO-8601 timestamp, tolerating ``Z`` and space-decoded ``+`` offsets."""
+    text = raw.strip()
+    if not text:
+        return None
+    if "T" in text and " " in text.split("T", 1)[1]:
+        head, tail = text.split("T", 1)
+        text = f"{head}T{tail.replace(' ', '+', 1)}"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _is_not_newer(updated_at: str, since_raw: str, since_dt: datetime | None) -> bool:
+    if since_dt is not None:
+        cur_dt = _parse_iso_ts(updated_at)
+        if cur_dt is not None:
+            return cur_dt <= since_dt
+    return updated_at <= since_raw
 
 
 def _ordered_after(
@@ -103,6 +129,7 @@ def query_tasks(
     relation: str = "tree",
     underway_only: bool = False,
     order: str = "oldest",
+    updated_since: str | None = None,
 ) -> dict[str, Any]:
     """Return authorized filtered snapshots; pages never disclose hidden counts.
 
@@ -149,6 +176,8 @@ def query_tasks(
         filters["underway_only"] = True
     if newest:  # oldest-first cursors keep their released signature
         filters["order"] = order
+    if updated_since is not None:
+        filters["updated_since"] = updated_since
     if start is not None or end is not None:
         filters.update(
             message_after=start.isoformat() if start is not None else None,
@@ -195,6 +224,7 @@ def query_tasks(
             and status is None
             and tool is None
             and agent is None
+            and updated_since is None
             and not content_filter
             else None
         )
@@ -218,6 +248,7 @@ def query_tasks(
         candidates = list(islice(merge(*streams, reverse=newest), scan_limit + 1))
     page, previous, last = [], None, None
     last_readable, scanned = False, 0
+    updated_since_dt = _parse_iso_ts(updated_since) if updated_since is not None else None
     for key in candidates[:scan_limit]:
         scanned += 1
         access = TaskAccess(self.history, caller)
@@ -248,6 +279,10 @@ def query_tasks(
             or (active_only and current.terminal_at is not None)
             or (underway_only and not underway(current))
             or (
+                updated_since is not None
+                and _is_not_newer(current.updated_at, updated_since, updated_since_dt)
+            )
+            or (
                 content_filter
                 and not self._matches_text(
                     caller, current, query, message_after=start, message_before=end
@@ -276,11 +311,31 @@ def query_tasks(
             access.rights(task)
         ):
             raise TaskAccessDenied("Task query visibility changed; restart the query")
+    latest_updated_at = max((task.updated_at for task in page), default=updated_since)
+    projected: list[dict[str, Any]] = []
+    from clio_agent.gact.relay_job_runs import expand_relay_job_runs  # noqa: PLC0415
+
+    expand_runs = handle is None and relation != "direct"
+    for task in page:
+        task_view = access.view(task)
+        projected.append(task_view)
+        if expand_runs:
+            projected.extend(
+                expand_relay_job_runs(
+                    task_view,
+                    active_only=active_only,
+                    underway_only=underway_only,
+                    status_filter=status,
+                    updated_since_raw=updated_since,
+                    updated_since_dt=updated_since_dt,
+                )
+            )
     value = {
-        "tasks": [access.view(task) for task in page],
+        "tasks": projected,
         "total": total,
         "cursor": next_cursor,
         "revision": self.history.revision,
+        "latest_updated_at": latest_updated_at,
     }
     return CollectedTaskResult(
         value,

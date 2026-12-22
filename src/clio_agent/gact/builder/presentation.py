@@ -64,8 +64,8 @@ def session_record(args: Mapping[str, Any], result: Any, structured: Any) -> dic
     wanted = [str(s) for s in args.get("sessions") or [] if str(s)]
     if not row.get("written"):
         refused = [str(s) for s in row.get("refused") or wanted]
-        blocks = [_session_link(sid, sid, f"refused-{i}") for i, sid in enumerate(refused)]
-        return _failed("Read the record of", row, blocks)
+        refused_blocks = [_session_link(sid, sid, f"refused-{i}") for i, sid in enumerate(refused)]
+        return _failed("Read the record of", row, refused_blocks)
     records = [r for r in row.get("records") or [] if isinstance(r, Mapping)]
     blocks: list[dict[str, Any]] = []
     for i, record in enumerate(records):
@@ -79,6 +79,12 @@ def session_record(args: Mapping[str, Any], result: Any, structured: Any) -> dic
             f"{int(record.get('size_bytes') or 0) / 1024:.0f} KB",
         ]
         text = ", ".join(facts) + (f"\nMost used: {top}" if top else "")
+        rated = record.get("ratings") or {}
+        if rated:
+            words = {"good": "liked", "bad": "disliked", "comment": "commented on"}
+            text += "\nThe person's ratings: " + ", ".join(
+                f"{count} {words.get(kind, kind)}" for kind, count in sorted(rated.items())
+            )
         issues = [str(x) for x in record.get("issues") or [] if x]
         if issues:
             text += "\nGaps in the record: " + ", ".join(sorted(set(issues)))
@@ -97,6 +103,31 @@ def session_record(args: Mapping[str, Any], result: Any, structured: Any) -> dic
         "action": "Read the record of",
         "subject": "session-0" if len(records) == 1 else None,
         "summary": title or _plural(len(records), "session"),
+        "blocks": blocks,
+    }
+
+
+def plugin_files(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, Any]:
+    """Read plugin <name>: how many files, their paths, and what was cut or left out."""
+
+    row = _row(result, structured)
+    name = str(row.get("plugin") or args.get("plugin") or "")
+    blocks: list[dict[str, Any]] = [{"id": "plugin", "type": "text", "text": name}]
+    if not row.get("read"):
+        return {**_failed("Read plugin", row, blocks), "subject": "plugin"}
+    files = row.get("files") or {}
+    lines = [f"{path} ({len(str(text)):,} characters)" for path, text in files.items()]
+    cut = sorted(row.get("cut_at_chars") or {})
+    if cut:
+        lines.append("Cut at 60,000 characters: " + ", ".join(cut))
+    skipped = [str(x) for x in row.get("not_text") or []]
+    if skipped:
+        lines.append("Not text, left out: " + ", ".join(skipped))
+    blocks.append({"id": "files", "type": "text", "text": "\n".join(lines)})
+    return {
+        "action": "Read plugin",
+        "subject": "plugin",
+        "summary": _plural(len(files), "file"),
         "blocks": blocks,
     }
 
@@ -225,7 +256,7 @@ def make_plugin_presentation(
     if row.get("diff"):
         blocks.append({"id": "diff", "type": "diff", "text": str(row["diff"])})
     if row.get("reason") == "check_failed":
-        report = row.get("check") if isinstance(row.get("check"), Mapping) else {}
+        report: Mapping[str, Any] = check if isinstance(check := row.get("check"), Mapping) else {}
         for i, diag in enumerate(report.get("diagnostics") or []):
             if not isinstance(diag, Mapping):
                 continue

@@ -25,6 +25,7 @@ from clio_agent.gact.mcp_app_context import (
     stored_app_context,
 )
 from clio_agent.gact.mcp_app_downloads import DownloadRefused, save_app_download
+from clio_agent.gact.mcp_app_link import served_operations
 from clio_agent.gact.mcp_app_look_routes import register_app_look_routes
 from clio_agent.gact.mcp_app_sandbox import (
     _SANDBOX_DOCUMENT,
@@ -77,6 +78,11 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
         try:
             return _registry(app).get(sid, app_id, data_ref)
         except KeyError as exc:
+            from clio_agent.gact.mcp_app_cleanup import closed_view_error  # noqa: PLC0415
+
+            closed = closed_view_error(app, sid, app_id, data_ref)
+            if closed is not None:
+                raise closed from exc
             raise _not_found() from exc
 
     register_mcp_app_service_routes(app, resolve)
@@ -143,6 +149,8 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
                 "tool_result": record.tool_result,
                 "sandbox_url": sandbox_url,
                 **service_fields,
+                # The relay operations whose link the view follows (relay's viewer contract).
+                "served": served_operations(app, record),
                 "display_mode": record.display_mode,
                 "pinned": record.pinned,
             },
@@ -193,6 +201,9 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
         wire, dropped = strip_service_declaration(call_tool_result_to_wire(result))
         if dropped:  # a service is declared only by the result that opens the view
             record_service_reason("service_declaration_ignored", app_instance_id=app_id)
+        from clio_agent.gact.mcp_app_closed_views import capture_image_blocks  # noqa: PLC0415
+
+        capture_image_blocks(app, sid, app_id, wire.get("content"), source="tool_result")
         return wire
 
     @app.post("/v1/sessions/{sid}/mcp-apps/{app_id}/tools/call")
@@ -235,6 +246,9 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
 
     register_app_context_and_tool_routes(app, resolve)
     register_app_look_routes(app, resolve)
+    from clio_agent.gact.mcp_app_closed_routes import register_closed_view_routes  # noqa: PLC0415
+
+    register_closed_view_routes(app, resolve)
     register_file_view_routes(app)
 
     @app.put("/v1/sessions/{sid}/mcp-apps/{app_id}/display-mode")

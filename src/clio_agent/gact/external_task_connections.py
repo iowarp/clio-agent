@@ -11,6 +11,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from anyio import BrokenResourceError, ClosedResourceError
 from fastmcp import Client
 from fastmcp.client.transports import FastMCPTransport, SSETransport, StdioTransport
 from fastmcp_tasks.client_models import ClientGetTaskResult
@@ -27,6 +28,7 @@ from clio_agent.gact.native_work import now
 from clio_agent.runtime import net_refusals
 from clio_agent.tools import fleet_close_listeners, namespace_instances, shared_direct_connections
 from clio_agent.tools.mcp_runtime import enter_connection
+from clio_agent.tools.mcp_stderr import format_failure_reason, uncertain_fields  # noqa: F401
 from clio_agent.tools.namespace_holders import add_holder
 from clio_agent.tools.server_exit import MCP_STDIO_SERVER_EXITED, relaunch, server_exited
 from clio_agent.tools.task_client import AcceptedNativeCall, TaskAwareClient
@@ -240,6 +242,10 @@ async def connection(
                 raise
             self.connections[key] = host
             await _retire_superseded(self, host)
+            if pool is not None:
+                from clio_agent.gact import plugin_page_fleet  # noqa: PLC0415
+
+                plugin_page_fleet.schedule_handover(self.app, server)
             return host
 
         opening = asyncio.create_task(open_client())
@@ -396,7 +402,8 @@ async def live_client(self: ExternalTasks, server: str, owners: Iterable[Any]) -
     host = max(ready, key=lambda candidate: candidate.holders)
     try:
         await revive(host, by="reader")
-    except Exception as error:  # a reader only needs a server that answers now
+    except (MCPError, OSError, RuntimeError, BrokenResourceError, ClosedResourceError) as error:
+        # a reader only needs a server that answers now
         logger.info("external_mcp_live_client_relaunch_failed server=%s error=%r", server, error)
         return None
     return host.client
@@ -691,14 +698,21 @@ def watch_fleets(self: ExternalTasks) -> None:
         owners = {f"in-process:{id(proxy):x}" for proxy in proxies}
         asyncio.run_coroutine_threadsafe(retire_owned(tasks, owners, root, reason), loop)
 
-    def held(proxies: tuple[Any, ...]) -> bool:  # on the reaper's thread: reads only
+    def held(proxies: tuple[Any, ...]) -> str:  # on the reaper's thread: reads only
         tasks = owner()
         if tasks is None or tasks._closing:
-            return False
+            return ""
         owners = {f"in-process:{id(proxy):x}" for proxy in proxies}
-        return any(
-            _owned(host, owners) and _working(host) for host in tuple(tasks.connections.values())
-        )
+        working = [
+            host
+            for host in tuple(tasks.connections.values())
+            if _owned(host, owners) and _working(host)
+        ]
+        # A call waiting on its reply fails if its server stops; an accepted task is
+        # reattached on the restarted server (``ExternalTasks._reattach``).
+        if any(host.rpcs for host in working):
+            return fleet_close_listeners.HOLD_CALLS
+        return fleet_close_listeners.HOLD_TASKS if working else ""
 
     unlisten = fleet_close_listeners.listen(dropped)
     unhold = fleet_close_listeners.hold(held)
@@ -780,10 +794,7 @@ async def retire_owned(self: ExternalTasks, owners: set[str], root: str, reason:
 
 def failure_reason(host: ExternalConnection, error: BaseException) -> str:
     """The recorded reason of a failed submission; a stopped connection's is typed."""
-    text = str(error) or type(error).__name__
-    if not host.superseded:
-        return text
-    return f"{host.stop_reason or EXTERNAL_MCP_CONNECTION_SUPERSEDED}: {text}"
+    return format_failure_reason(host, error, EXTERNAL_MCP_CONNECTION_SUPERSEDED)
 
 
 async def retire_connection(

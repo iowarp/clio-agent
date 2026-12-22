@@ -10,10 +10,6 @@ Write a procedure as a list of steps and what each waits on, let editors extend 
 
 A workflow is a procedure written as data: a list of steps, each naming who runs it, what it receives, and which steps it waits on. Because it is data, it can be read before it runs, shown while it runs, and written by the agent itself. The `workflow` flow, which every agent has, runs it.
 
-> **Caution: Development build**
->
-> The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
-
 [Flows and workflows](docs/flows.md#workflows) describes workflows from the person's side: asking for one, approving edits, and following the run. This page is for writing them.
 
 ## A workflow

@@ -34,10 +34,14 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from clio_agent.arc.blob_frame import BlobDecodeError
 from clio_agent.arc.store_protocol import ARCStore
+from clio_agent.runtime import trace
 
 LOOKUP_KIND = "task_lookup"
 OPEN_KIND = "task_open"
+#: An open record whose stored bytes cannot be read (a write cut short by a killed process).
+OPEN_RECORD_UNDECODABLE = "open_record_undecodable"
 INDEX_VERSION = 1
 MARKER = "meta.task_index"
 _SAFE = re.compile(r"[A-Za-z0-9_-]{1,96}")
@@ -177,6 +181,8 @@ class TaskIndex:
         self._open: dict[str, dict[str, Any]] | None = None
         self._open_lock = threading.Lock()
         self.open_listings = 0
+        #: Names of open records that could not be read at the last listing.
+        self.undecodable_open: list[str] = []
         # Group commit (gact.task_history_group): rows staged by the writer thread, and
         # lookup names known absent (identities this process just minted).
         self._staging: tuple[int, dict[tuple[str, str], bytes]] | None = None
@@ -364,8 +370,17 @@ class TaskIndex:
             mirror = self._open
         if mirror is None:
             listed: dict[str, dict[str, Any]] = {}
-            for name, raw in self.store.scan(OPEN_KIND, ""):
-                value = json.loads(raw) if raw else None
+            for name in self.store.scan_names(OPEN_KIND, ""):
+                try:
+                    raw = self.store.get(OPEN_KIND, name)
+                    value = json.loads(raw) if raw else None
+                except (BlobDecodeError, ValueError) as torn:
+                    # A record half-written when the process was killed. It names an
+                    # obligation nobody can read; one such record must not keep every
+                    # conversation from starting. It stays in the store and is named.
+                    self.undecodable_open.append(name)
+                    trace.event("TASKS", "%s name=%s error=%s", OPEN_RECORD_UNDECODABLE, name, torn)
+                    continue
                 if isinstance(value, dict):
                     listed[name] = value
             self.open_listings += 1

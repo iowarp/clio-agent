@@ -406,3 +406,29 @@ revisions and the step file that took it.
 | `ocean-weather/profiles.png` | A profile stack CLIO showed from an Argo fetch's result, without the agent building it: one curve excluded, another picked (light, 1440 x 900 at 2x). | `scripts/cloud/checks/apps/profile_stack_pick.mjs` |
 | `ocean-weather/grid-editor.png` | The grid editor on a regional model's bathymetry (dark, 1440 x 900 at 1x, from the qualification run). | — |
 | `../carousel/oceanography/section-{dark,light}.webp` | The same section and T-S diagram for the home page, sidebar collapsed (1280 x 800 at 1.25x). | `scripts/cloud/checks/apps/view_slide.mjs` |
+
+## Credential vault and cross-machine sign-ins
+
+The `vault/` images belong to [Sign-ins and other machines](../../content/docs/docs/credentials.mdx),
+[Choose a model](../../content/docs/docs/connect-a-model.mdx), and
+[Connect a data source](../../content/docs/docs/files/connect.mdx). They are untouched
+dark-mode browser captures from an isolated Windows stack (`clio-agent` `a135c068b`,
+`gact-tui` `1e729737e` / `356627646`) backed by Windows Credential Manager (`security-file-fallback.png` captured at `gact-tui` `356627646` with keyring disabled), showing the production
+Settings panels and Share dialog at 1440 x 900 and 390 x 844. Multi-node Slurm reading
+and live GitHub-App forced-renewal fan-out were verified separately on Ares (`gh api user`
+before and after rotation).
+
+| File | Viewport | What it shows |
+| --- | --- | --- |
+| `vault/security-active-share.png` | 1440 x 900 | Settings, Security: Windows Credential Manager active store, Ares Working with Anthropic and GitHub expanded, and Migrate saved credentials. |
+| `vault/security-active-share-phone.png` | 390 x 844 | The same Settings, Security view on a phone. |
+| `vault/security-file-fallback.png` | 1440 x 900 | Settings, Security when no OS keyring is available: Active store flagged Unencrypted file, the Sign-ins are saved in an unencrypted file warning, and Use an encrypted vault. |
+| `vault/providers.png` | 1440 x 900 | Settings, Providers: vault storage badges, On other machines behavior labels, and per-provider sharing switches. |
+| `vault/data-sources.png` | 1440 x 900 | Settings, Data sources: signed-in accounts above On other machines. |
+| `vault/share-dialog.png` | 1440 x 900 | Share sign-ins with a machine dialog: Ares selected, Anthropic and GitHub checked, neutral Renews through this computer, and Share sign-ins. |
+| `vault/share-dialog-phone.png` | 390 x 844 | The same Share dialog sheet on a phone. |
+| `vault/share-renew-tooltip.png` | 1440 x 900 | The info tooltip on Renews through this computer explaining how rotating sign-ins renew. |
+| `vault/needs-this-computer.png` | 1440 x 900 | Ares Working alongside Cloud Host showing amber Needs this computer after an unreachable GitHub renewal push. |
+| `vault/needs-this-computer-phone.png` | 390 x 844 | The same Working and Needs this computer rows on single lines at 390 px. |
+| `vault/after-takeback.png` | 1440 x 900 | After Take back: Ares moved to Ended under ended sharing records, and unreachable Cloud Host marked Taking back. |
+

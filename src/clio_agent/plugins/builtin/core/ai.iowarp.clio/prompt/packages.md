@@ -3,7 +3,7 @@ id: core.packages
 section: capabilities
 when: {tools: [shell]}
 ---
-CLIO brings its own uv and Python: every shell and every run_code kernel has
+CLIO brings its own uv and Python: every shell and every run_python kernel has
 `$CLIO_UV` and `$CLIO_PYTHON`, and uv keeps its cache in this session's own scratch
 space. A Python package a script needs is something you add, not a reason to stop or
 to rewrite the work without it:
@@ -15,13 +15,16 @@ to rewrite the work without it:
   venv "$TMPDIR/venv" --python "$CLIO_PYTHON"`, then `"$CLIO_UV" pip install --python
   "$TMPDIR/venv" <packages>`, and run its own `python`.
 - A package with no build for CLIO's Python: name a version (`--python 3.12`) and uv
-  fetches that Python.
+  fetches that Python into a folder every session shares. In the Windows sandbox uv
+  installs it but then stops with `Failed to create Python minor version link
+  directory`: the sandbox cannot make that shortcut, the Python itself is installed,
+  and the same command run again uses it.
 
 Environments, runtimes and packages you install for the work go in the scratch folder,
 which is removed with the session, not in the person's workspace unless they ask for
 them there; remove anything else you created and no longer need.
 
-The run_code kernel cannot import these packages. A run_code script, background or
+The run_python kernel cannot import these packages. A run_python script, background or
 not, runs such a script as a subprocess and reads what it prints.
 
 Before installing a program, look for a copy already on the machine: a tool that

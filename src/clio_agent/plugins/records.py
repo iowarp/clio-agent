@@ -53,6 +53,7 @@ class ToolRecord:
     module: str = ""
     attr: str = ""
     description: str = ""
+    title: str = ""
     read_only: bool = False
     defer: bool | None = None
     #: Declared ``direct`` / ``code`` / ``both``; None: not declared.

@@ -19,7 +19,13 @@ from typing import TYPE_CHECKING, Any
 from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact.artifacts.registry import get_registry
-from clio_agent.gact.documents.latex.paper import build_row, locate_row, outline_row, paper_of
+from clio_agent.gact.documents.latex.paper import (
+    build_row,
+    locate_row,
+    outline_row,
+    paper_of,
+    source_paper,
+)
 from clio_agent.gact.documents.latex.paper_artifact import is_paper, paper_entry
 from clio_agent.gact.documents.latex.rendition import is_latex
 
@@ -106,13 +112,17 @@ def register_latex_routes(app: FastAPI, deps: GactDeps) -> None:
         if template:
             row = build_row(app, session_id, record, version, entry=entry, venue=template)
         paper = paper_of(app, row)
+        if paper is None and version.path:
+            paper = source_paper(Path(version.path))
         texts: dict[str, str] = {}
+        omitted_large: list[str] = []
         if paper is not None:
             budget = _TEXT_BUDGET
             for name in sorted(paper.texts):
                 text = paper.texts[name]
                 if len(text) > budget:
-                    break  # the rest are listed in files; the view says it cannot show them
+                    omitted_large.append(name)
+                    continue
                 texts[name] = text
                 budget -= len(text)
         return {
@@ -122,6 +132,7 @@ def register_latex_routes(app: FastAPI, deps: GactDeps) -> None:
             "outline": outline_row(paper, entry) if paper is not None else None,
             "files": sorted(paper.texts) if paper is not None else [],
             "texts": texts,
+            "omitted_large": omitted_large,
             "page_sizes": _page_sizes(paper.pdf) if paper is not None and paper.pdf else [],
         }
 

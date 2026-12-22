@@ -28,7 +28,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from clio_agent.gact.a2ui_catalogs.validation import A2UI_URL_KEYS
+from clio_agent.gact.a2ui_catalogs.validation import A2UI_MEDIA_URL_FIELDS, A2UI_URL_KEYS
 
 #: The recovery step, worded once: the agent saves the file with the tools
 #: it already has (a shell or a fetch tool); CLIO adds no download tool.
@@ -51,7 +51,11 @@ def _collect(schema: Any, found: set[str]) -> None:
 
 
 def url_properties(file: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """Return ``(component, property)`` for every URL-valued property a catalog declares."""
+    """Return ``(component, property)`` for every URL-valued property a catalog declares.
+
+    A media field named in :data:`A2UI_MEDIA_URL_FIELDS` is listed by its path
+    (``steps[].visual.uri``) even when its name says nothing about URLs.
+    """
 
     components = file.get("components")
     if not isinstance(components, Mapping):
@@ -60,6 +64,8 @@ def url_properties(file: Mapping[str, Any]) -> list[tuple[str, str]]:
     for name in sorted(components):
         found: set[str] = set()
         _collect(components[name], found)
+        for pattern in A2UI_MEDIA_URL_FIELDS.get(str(name), ()):
+            found.add(".".join(pattern).replace(".*", "[]"))
         pairs.extend((str(name), prop) for prop in sorted(found))
     return pairs
 

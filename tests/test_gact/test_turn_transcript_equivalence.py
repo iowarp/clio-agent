@@ -66,6 +66,29 @@ _VOLATILE_KEY_TOKENS = (
     "definition_path",
 )
 
+# The installed marketplace decides which plugins and tools an agent resolves; the
+# goldens pin the turn's wire shape, not the catalog shipped with the pinned packs.
+_INSTALLED_CATALOG_FIELDS = ("plugins", "digest")
+
+
+def _without_installed_catalog(value: Any) -> Any:
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, val in value.items():
+            if key == "agent_runtime" and isinstance(val, dict):
+                runtime = {k: v for k, v in val.items() if k != "tools"}
+                resolution = runtime.get("agent_resolution")
+                if isinstance(resolution, dict):
+                    runtime["agent_resolution"] = {
+                        k: v for k, v in resolution.items() if k not in _INSTALLED_CATALOG_FIELDS
+                    }
+                val = runtime
+            out[key] = _without_installed_catalog(val)
+        return out
+    if isinstance(value, list):
+        return [_without_installed_catalog(item) for item in value]
+    return value
+
 
 class _Normalizer:
     """Rewrite volatile ids to stable tokens in order of first appearance."""
@@ -100,7 +123,10 @@ def _normalized_trace(app: Any, client: TestClient, sid: str) -> dict[str, Any]:
 
     normalizer = _Normalizer()
     events = [
-        {"type": event.type, "payload": normalizer.normalize(event.payload)}
+        {
+            "type": event.type,
+            "payload": _without_installed_catalog(normalizer.normalize(event.payload)),
+        }
         for event in app.state.bus._history.get(sid, [])
         if event.type in _EVENT_TYPES_UNDER_TEST
     ]
@@ -319,7 +345,8 @@ def _assert_matches_golden(name: str, trace: dict[str, Any]) -> None:
     assert trace == golden, (
         f"wire behavior diverged from the recorded baseline for {name!r}: "
         "same turn must emit the identical SSE event sequence and persist "
-        "the identical assistant parts"
+        "the identical assistant parts; the observed trace follows, for review:\n"
+        + json.dumps(trace, indent=2, sort_keys=True)
     )
 
 

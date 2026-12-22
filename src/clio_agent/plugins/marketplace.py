@@ -57,6 +57,7 @@ class MarketplaceContents:
     name: str
     format: str
     description: str = ""
+    min_clio_version: str = ""
     plugins: list[PluginRecord] = field(default_factory=list)
     agents: list[AgentSpec] = field(default_factory=list)
     git_plugins: list[GitPin] = field(default_factory=list)
@@ -162,6 +163,11 @@ def read_claude_marketplace(root: Path, name_hint: str = "") -> MarketplaceConte
         name=name,
         format="claude-code",
         description=str((data.get("metadata") or {}).get("description") or ""),
+        min_clio_version=str(
+            data.get("min_clio_version")
+            or (data.get("metadata") or {}).get("min_clio_version")
+            or ""
+        ).strip(),
     )
     for entry in data.get("plugins") or []:
         plugin_name = str(entry.get("name") or "")
@@ -279,6 +285,7 @@ def _native_index(root: Path, name_hint: str) -> MarketplaceContents:
         name=str(name_hint or index.get("name") or root.name),
         format="agent-plugins",
         description=str(index.get("description") or ""),
+        min_clio_version=str(index.get("min_clio_version") or "").strip(),
     )
     # A package kept in another repository is listed in the index, pinned by commit,
     # in the same shape a Claude Code marketplace uses ({"source": "git-subdir", ...}).

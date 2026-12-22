@@ -34,7 +34,12 @@ def task_flow_summary(history: Any, task: dict[str, Any], flow_id: str) -> dict[
                 if outcome is not None
                 else None
             )
-            return {**summary, "status": run["status"], "outcome": detail}
+            return {
+                **summary,
+                "status": run["status"],
+                "outcome": detail,
+                **({"verdict": run["verdict"]} if run.get("verdict") else {}),
+            }
         snapshot = history.task_snapshot(task["handle"])
         if task["status"] == "completed" and snapshot is not None and snapshot.details is not None:
             details = AssignmentDetails.model_validate(history.read_content(snapshot.details))

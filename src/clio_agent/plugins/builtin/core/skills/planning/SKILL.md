@@ -10,7 +10,7 @@ A plan is what the person approves before anything changes: what will be made, h
 and how each result will be checked. `plan_enter` puts the session in **Plan Mode**.
 There the project, the deliverables and outside systems (jobs, installs, remote state)
 stay unchanged, and `plan_update` is the one write. Everything that finds things out
-stays open: reading and searching, the web and literature, `run_code` in its scratch
+stays open: reading and searching, the web and literature, `run_python` in its scratch
 folder, child agents and `ask_user`.
 
 Planning pays when the person asks for a plan, or when the work is costly or hard to
@@ -34,7 +34,7 @@ work to match the request's wording.
   `fs_search_text` finds definitions, callers and tests. A truncated search cannot
   establish absence; narrow it. Tests can exercise a feature without naming its helpers,
   so read their bodies before calling coverage missing.
-- `run_code` in scratch settles what a calculation, a parse or a small trial can answer:
+- `run_python` in scratch settles what a calculation, a parse or a small trial can answer:
   sizes, formats, whether a file reads, how long a step takes on this machine.
 - When the work spans several areas that each need judgement to read, `explore` children
   (one per area, in one `spawn_agents_parallel` call with `wait=true`) read them in

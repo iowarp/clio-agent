@@ -45,22 +45,36 @@ def _rootless_lease_target(server_set: str) -> str:
     return serving_fleet_key("", server_set)
 
 
-async def _finish_fleet_lease_change(change: asyncio.Task[Any]) -> bool:
-    """Join an off-loop lease change even when cancellation arrives during it."""
+async def _finish_fleet_lease_change(change: asyncio.Task[Any]) -> tuple[bool, bool]:
+    """Join an off-loop lease change up to ``teardown_timeout_s()``; return ``(cancelled, done)``."""
+    from clio_agent.providers.phase_bounds import (  # noqa: PLC0415
+        consume_detached_task,
+        teardown_timeout_s,
+    )
+
     cancelled = False
+    deadline = asyncio.get_running_loop().time() + teardown_timeout_s()
     while not change.done():
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            consume_detached_task(change)
+            return cancelled, False
         try:
-            await asyncio.shield(change)
+            done, _ = await asyncio.wait({change}, timeout=remaining)
+            if done:
+                break
         except asyncio.CancelledError:
             cancelled = True
-    change.result()
-    return cancelled
+    if change.done() and not change.cancelled():
+        change.result()
+    return cancelled, True
 
 
 @asynccontextmanager
-async def _async_tool_session_context(sid: str) -> AsyncIterator[None]:
+async def _async_tool_session_context(sid: str, *, turn_state: Any = None) -> AsyncIterator[None]:
     """Pin the existing fleet off-loop, keeping tool ContextVars on the caller."""
     from clio_agent.gact.agents.resolution import session_server_set  # noqa: PLC0415
+    from clio_agent.gact.turn_watchdog import await_turn_work  # noqa: PLC0415
 
     app = _ctx.active_app()
     root = _tool_workspace_root(sid) or _rootless_lease_target(
@@ -77,21 +91,36 @@ async def _async_tool_session_context(sid: str) -> AsyncIterator[None]:
     scope = lease(root)
     entering = asyncio.create_task(asyncio.to_thread(scope.__enter__))
     try:
-        await asyncio.shield(entering)
+        if turn_state is not None:
+            await await_turn_work(turn_state, asyncio.shield(entering), phase="setup")
+        else:
+            await asyncio.shield(entering)
         with _tool_session_context(sid, lease_fleet=False):
             yield
     finally:
         # Cancelling to_thread cannot cancel a blocked lock acquisition. Join it
-        # before releasing, including repeated Stop/shutdown cancellation.
-        cancelled = await _finish_fleet_lease_change(entering)
-        leaving = asyncio.create_task(asyncio.to_thread(scope.__exit__, None, None, None))
-        cancelled |= await _finish_fleet_lease_change(leaving)
+        # within teardown grace before releasing; if still wedged, release on completion.
+        cancelled, entered_done = await _finish_fleet_lease_change(entering)
+        if entered_done and not entering.cancelled() and entering.exception() is None:
+            leaving = asyncio.create_task(asyncio.to_thread(scope.__exit__, None, None, None))
+            left_cancelled, _ = await _finish_fleet_lease_change(leaving)
+            cancelled |= left_cancelled
+        elif not entered_done:
+            entering.add_done_callback(
+                lambda done: (
+                    scope.__exit__(None, None, None)
+                    if not done.cancelled() and done.exception() is None
+                    else None
+                )
+            )
         if cancelled:
             raise asyncio.CancelledError
 
 
 @contextmanager
-def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[None]:
+def _tool_session_context(
+    sid: str, *, lease_fleet: bool = True, residency: bool = False
+) -> Iterator[None]:
     """Bind the tool session id + workspace root + plugin MCP server set for the turn.
 
     The four tool-runtime hooks are resolved per tool call by the installed
@@ -104,6 +133,10 @@ def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[Non
     ``ClioAgent._active_tool_executor`` mounts exactly the servers of the
     session's resolved plugins into the per-workspace gateway, never every
     installed plugin's servers and never at boot.
+
+    Pass ``residency=True`` for non-turn work (background warmups, plugin-page
+    reads, view calls, server reconnects) so the fleet stays pinned against idle
+    reaping without masquerading as an active user turn.
     """
     from clio_agent.gact.agents.resolution import session_server_set  # noqa: PLC0415
     from clio_agent.gact.node_folders import session_node_folder  # noqa: PLC0415
@@ -112,6 +145,7 @@ def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[Non
         tool_server_set_context,
         tool_workspace_context,
     )
+    from clio_agent.tools.reaper import residency_lease  # noqa: PLC0415
     from clio_agent.tools.write_scope import (  # noqa: PLC0415
         tool_read_only_context,
         tool_write_root_context,
@@ -137,8 +171,13 @@ def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[Non
     lease_target = workspace_root or _rootless_lease_target(server_set)
     try:
         if lease_fleet and lease_target and callable(lease):
+            lease_ctx = (
+                residency_lease(agent, lease_target, wait=True)
+                if residency
+                else lease(lease_target)
+            )
             with (
-                lease(lease_target),
+                lease_ctx,
                 tool_workspace_context(workspace_root),
                 tool_write_root_context(node_folder),
                 tool_read_only_context(read_only),

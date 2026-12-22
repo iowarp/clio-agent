@@ -27,16 +27,18 @@ def register_tool_settings_routes(app: FastAPI) -> None:
     from clio_agent.plugins.store import StoreError  # noqa: PLC0415
 
     @app.get("/v1/settings/tools")
-    async def get_tool_settings(ref: str = "", server: str = "") -> dict[str, Any]:
+    async def get_tool_settings(
+        ref: str = "", server: str = "", refresh: bool = False
+    ) -> dict[str, Any]:
         if bool(ref) == bool(server):
             raise HTTPException(422, detail="Name either a plugin (ref) or an MCP server (server)")
         if server:
             try:
-                return await asyncio.to_thread(page.server_tools_view, app, server)
+                return await page.server_tools_view_async(app, server, refresh=refresh)
             except ValueError as exc:
                 raise HTTPException(422, detail=str(exc)) from exc
         try:
-            return await asyncio.to_thread(page.tools_view, app, ref)
+            return await page.tools_view_async(app, ref, refresh=refresh)
         except StoreError as exc:
             raise HTTPException(404, detail=str(exc)) from exc
 

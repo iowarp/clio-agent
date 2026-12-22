@@ -192,7 +192,7 @@ def register_artifact_alias_routes(app: FastAPI) -> None:
         )
         _audit(app, route="move_artifact_alias", workspace_id=wid, name=name, alias=alias)
         return {
-            "artifact": _record_wire(record, registry),
+            "artifact": _record_wire(record, registry, app=app),
             "alias": alias,
             "from_version": from_version,
             "to_version": to_version,

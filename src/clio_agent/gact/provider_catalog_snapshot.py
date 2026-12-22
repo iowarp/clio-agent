@@ -100,8 +100,12 @@ def clear_checking(app: "FastAPI", provider_ids: "Iterable[str]") -> None:
 
 
 def checking_provider_ids(app: "FastAPI") -> frozenset[str]:
-    """Provider ids with a background probe in flight right now."""
-    return frozenset(_checking(app))
+    """Provider ids with a background probe or unified AuthEngine check in flight right now."""
+    checking = set(_checking(app))
+    engine = getattr(getattr(app, "state", None), "auth_engine", None)
+    if engine is not None:
+        checking.update(engine.checking_dependent_targets())
+    return frozenset(checking)
 
 
 def provider_seq(app: "FastAPI", provider_id: str, api_base: str) -> int:
@@ -141,12 +145,9 @@ def commit(app: "FastAPI", payload: dict[str, Any], provider_ids: list[str]) -> 
 
 
 def publish(app: "FastAPI", payload: dict[str, Any]) -> None:
-    """Tell every session the catalog changed."""
+    """Broadcast catalog updates globally (reaches ``/v1/events`` and every active session stream)."""
 
-    for session_id in app.state.sessions.ids():  # the index alone: no record is read
-        app.state.bus.publish(
-            Event(type="provider_catalog.refreshed", session_id=session_id, payload=payload)
-        )
+    app.state.bus.publish(Event(type="provider_catalog.refreshed", session_id="", payload=payload))
 
 
 def _payload(providers: list[dict[str, Any]]) -> dict[str, Any]:
@@ -245,7 +246,7 @@ def _saved_servers() -> list[tuple[str, "LMProviderPreset"]]:
     A custom server (``server-<slug>``) is reached through the preset it was
     saved with (the OpenAI-compatible ``vllm`` one), at its own address and
     under its own id, so discovery lists its models and the fleet sees it as an
-    account. Its key is resolved by id (``providers.api_key_store``). Returns
+    account. Its key is resolved by id via ``clio_agent.vault``. Returns
     ``(id of the preset it is reached through, its own preset)`` pairs. Never
     raises: an unreadable configuration lists no servers.
     """

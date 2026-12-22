@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import mimetypes
 from copy import deepcopy
 from typing import Any
 
 from clio_agent.gact.agents.recorded_inspection_presentation import legacy_inspection_presentation
 from clio_agent.gact.agents.skill_presentation import legacy_skill_presentation
 from clio_agent.gact.protocol.v3.message import transcript_entities
+from clio_agent.gact.resource_mime import DEFAULT_MEDIA_TYPE, detect_media_type
 from clio_agent.gact.storage.ndp_recorded_presentation import legacy_ndp_presentation
 
 
@@ -108,9 +108,16 @@ def with_minted_artifacts(views: dict[str, Any], manifest: dict[str, Any]) -> di
         if any(isinstance(item, dict) and item.get("id") == artifact_id for item in known):
             continue
         name = str(entry.get("name") or artifact_id)
-        media_type = (
-            mimetypes.guess_type(name)[0] or mimetypes.guess_type(str(entry.get("path") or ""))[0]
-        )
+        media_type = str(entry.get("media_type") or entry.get("encodingFormat") or "")
+        if not media_type:
+            detected, source = detect_media_type(name, b"")
+            if source != "fallback":
+                media_type = detected
+            else:
+                path_name = str(entry.get("path") or "")
+                media_type = (
+                    detect_media_type(path_name, b"")[0] if path_name else DEFAULT_MEDIA_TYPE
+                )
         size = (entry.get("evidence") or {}).get("size_bytes")
         known.append(
             {
@@ -118,7 +125,7 @@ def with_minted_artifacts(views: dict[str, Any], manifest: dict[str, Any]) -> di
                 "session_id": sid,
                 "workspace_id": str(entry.get("workspace_id") or ""),
                 "name": name,
-                "media_type": media_type or "application/octet-stream",
+                "media_type": media_type or DEFAULT_MEDIA_TYPE,
                 "uri": f"artifact://{artifact_id}",
                 **({"version": entry["version"]} if isinstance(entry.get("version"), int) else {}),
                 **({"size": size} if isinstance(size, int) else {}),

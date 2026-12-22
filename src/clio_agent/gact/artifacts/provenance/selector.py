@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.provenance.dispatcher import ProvenanceDispatcher
+from clio_agent.gact.provenance.tiers import PrivacyTier, normalize_tier
 
 if TYPE_CHECKING:
     from clio_agent.gact.artifacts.provenance.protocol import (
@@ -37,11 +38,20 @@ class ArtifactProvenanceDispatcher:
         *,
         include_events: frozenset[str] = DEFAULT_ARTIFACT_EVENTS,
         queue_size: int = 4096,
+        privacy_tier: PrivacyTier | None = None,
+        policy_max_remote_tier: PrivacyTier | None = None,
     ) -> None:
         self.provider = provider
         self.store: ArtifactStore = provider.store
         self.include_events = include_events
-        self._dispatcher = ProvenanceDispatcher([provider], queue_size=queue_size)
+        default_tier: PrivacyTier = "full" if provider.name == "native" else "redacted"
+        resolved = normalize_tier(privacy_tier, default=default_tier)
+        self._dispatcher = ProvenanceDispatcher(
+            [provider],
+            queue_size=queue_size,
+            provider_tiers={provider.name: resolved},
+            policy_max_remote_tier=policy_max_remote_tier if provider.name != "native" else None,
+        )
 
     @property
     def provider_name(self) -> str:

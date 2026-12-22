@@ -110,18 +110,30 @@ def _structured(result: Any) -> Mapping[str, Any]:
     return row if isinstance(row, Mapping) else {}
 
 
+def _combine_message_detail(mapping: Mapping[str, Any]) -> str:
+    """Return a readable error line without dropping ``detail`` behind a generic ``message``."""
+
+    raw_message = mapping.get("message")
+    raw_detail = mapping.get("detail")
+    message = raw_message.strip() if isinstance(raw_message, str) else ""
+    detail = raw_detail.strip() if isinstance(raw_detail, str) else ""
+    if message and detail and detail not in message:
+        return f"{message} ({detail})"
+    return message or detail
+
+
 def _semantic_error_message(value: Any, fallback: str) -> str:
     """Return readable text from a typed tool-error envelope."""
 
     if isinstance(value, Mapping):
-        message = value.get("message") or value.get("detail")
-        if isinstance(message, str) and message.strip():
-            return message.strip()
+        message = _combine_message_detail(value)
+        if message:
+            return message
         error = value.get("error")
         if isinstance(error, Mapping):
-            nested = error.get("message") or error.get("detail")
-            if isinstance(nested, str) and nested.strip():
-                return nested.strip()
+            nested = _combine_message_detail(error)
+            if nested:
+                return nested
         if error:
             return str(error)
     return fallback
@@ -165,18 +177,40 @@ def standard_mcp_presentation(result: Any) -> dict[str, Any]:
             if not duplicate:
                 blocks.append({"id": block_id, "type": "text", "text": text})
         elif item.get("type") in {"image", "audio"}:
-            blocks.append(
-                {
-                    "id": block_id,
-                    "type": "media" if item.get("data") else "text",
-                    "media_type": str(item.get("mimeType") or ""),
-                    "label": str(item["type"]).capitalize()
-                    + (f" ({item['mimeType']})" if item.get("mimeType") else ""),
-                    "text": str(
-                        item.get("data") or "Media payload unavailable in the retained tool result."
-                    ),
-                }
+            label = str(item["type"]).capitalize() + (
+                f" ({item['mimeType']})" if item.get("mimeType") else ""
             )
+            # The bytes stay once, in the result's own content block; the view
+            # names that block rather than copying its base64.
+            if item.get("path"):
+                blocks.append(
+                    {
+                        "id": block_id,
+                        "type": "link",
+                        "target": "file",
+                        "path": str(item["path"]),
+                        "media_type": str(item.get("mimeType") or ""),
+                        "label": label,
+                    }
+                )
+            else:
+                blocks.append(
+                    {
+                        "id": block_id,
+                        "type": "media",
+                        "media_type": str(item.get("mimeType") or ""),
+                        "label": label,
+                        "content_index": index,
+                    }
+                    if item.get("data")
+                    else {
+                        "id": block_id,
+                        "type": "text",
+                        "media_type": str(item.get("mimeType") or ""),
+                        "label": label,
+                        "text": "Media payload unavailable in the retained tool result.",
+                    }
+                )
         elif item.get("type") in {"resource", "resource_link"}:
             resource = item.get("resource", item)
             if isinstance(resource, Mapping):
@@ -202,13 +236,15 @@ def standard_mcp_presentation(result: Any) -> dict[str, Any]:
         )
     if failed and not blocks:
         message = result.get("message") if isinstance(result, Mapping) else None
+        fallback = str(message or semantic_error or "The tool reported an error.")
         blocks.append(
             {
                 "id": "semantic-error",
                 "type": "text",
                 "label": "Request failed",
+                # A failed result's text twin is dropped; its structured value says why.
                 "text": _semantic_error_message(
-                    result, str(message or semantic_error or "The tool reported an error.")
+                    result, _semantic_error_message(_structured(result), fallback)
                 ),
                 "severity": "error",
             }
@@ -361,10 +397,38 @@ def _diff(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, Any]
     }
 
 
+def _moved_blocks(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What a command handed to a background task says: why it moved, and its task."""
+    if row.get("status") != "moved_to_background":
+        return []
+    handle = str(row.get("handle") or "")
+    blocks: list[dict[str, Any]] = [
+        {"id": "moved", "type": "text", "text": str(row.get("moved") or "")},
+        {
+            "id": "task",
+            "type": "text",
+            "text": f"Runs in the background as task {handle}; its progress and a cancel "
+            "control are in Work, under Background tasks.",
+        },
+    ]
+    if handle:
+        blocks.append(
+            {
+                "id": "open-task",
+                "type": "link",
+                "target": "task",
+                "uri": handle,
+                "label": "Show the task in Work",
+            }
+        )
+    return blocks
+
+
 def _terminal(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, Any]:
     del snapshot
     # A native shell call settles as a task envelope; its output is the reply inside.
     row = _structured(settled_tool_result(result) or result)
+    moved = row.get("status") == "moved_to_background"
     exit_code = row.get("exit_code")
     timed_out = bool(row.get("timed_out"))
     limit = row.get("timeout_s")
@@ -375,7 +439,9 @@ def _terminal(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, 
             else {}
         ),
         # The reply's own fact; a non-zero exit already shows as the terminal's exit code.
-        "summary": (
+        "summary": "Moved to the background"
+        if moved
+        else (
             f"Timed out at its {limit:g} s limit"
             if isinstance(limit, int | float) and limit > 0
             else "Timed out"
@@ -383,6 +449,7 @@ def _terminal(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, 
         if timed_out
         else "",
         "blocks": [
+            *_moved_blocks(row),
             {
                 "id": "terminal",
                 "type": "terminal",
@@ -406,9 +473,13 @@ for _name, _action in (("fs_write_file", "Write"), ("fs_edit_file", "Edit")):
             _diff, _capture_write, start=_file_start, action=_action, subject="file-link"
         ),
     )
+from clio_agent.tools.builtin_annotations import shell_tool_title
+
 register_presentation_adapter(
     "shell_bash",
-    PresentationAdapter(_terminal, start=lambda args: _terminal(args, {}, None), action="Run"),
+    PresentationAdapter(
+        _terminal, start=lambda args: _terminal(args, {}, None), action=shell_tool_title()
+    ),
 )
 
 # The file-inspection presenters (read, search, glob, list) live in their own module;

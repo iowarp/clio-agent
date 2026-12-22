@@ -60,6 +60,7 @@ from clio_agent.gact.compaction_session import compaction_slot, usage_after_fold
 from clio_agent.gact.compaction_summarizer import Summarize, raise_if_stopped, summarizing
 from clio_agent.gact.conversation_projection import model_context_messages
 from clio_agent.gact.delegation import _compact_exact_evidence_index
+from clio_agent.gact.recorded_time import sent_record
 from clio_agent.gact.runtime.context_tokens import _estimate_text_tokens
 from clio_agent.gact.runtime.globals import _active_semantic_turn_id, _emit_semantic_event
 from clio_agent.gact.summarization_record import (
@@ -243,13 +244,20 @@ def _plan(app: Any, sid: str, scope: str, open_turn: str) -> _ScopePlan | None:
         ContextReadError,
     )
     from clio_agent.gact.agents.context_reader import model_context_segments  # noqa: PLC0415
+    from clio_agent.gact.working_state import active_working_state_sources  # noqa: PLC0415
 
     live = list(app.state.arc.render_working_set(sid, scope))
     history = getattr(app.state, "task_history", None)
     read = history.read_content if history is not None else None
+    session = app.state.sessions.get(sid)
+    active_ws = active_working_state_sources(app, sid, session) if session is not None else None
     try:  # the budget measures a confirmed input's content, not its reference
         decision = post_compaction_context(
-            live, open_turn_id=open_turn, policy=keep_policy(), read_content=read
+            live,
+            open_turn_id=open_turn,
+            policy=keep_policy(),
+            read_content=read,
+            active_working_state=active_ws,
         )
         replaced = [s for s in live if s.id in set(decision.summarize)]
         if not replaced or all(s.kind == "summary" for s in replaced):
@@ -262,8 +270,7 @@ def _plan(app: Any, sid: str, scope: str, open_turn: str) -> _ScopePlan | None:
         return None
     folded = transcript_rows(live, decision.summarize)
     kept = transcript_rows(live, decision.keep)
-    # The summarizer reads the agent's own context; these lines feed the exact-evidence
-    # index computed by code and the pre-compact hook's size.
+    # The summarizer reads the agent's own context; these lines feed code-built indexes.
     return _ScopePlan(scope, decision.summarize, folded, kept, "\n".join(lines))
 
 
@@ -646,8 +653,8 @@ def _summary(app: Any, sid: str, plan: _ScopePlan, focus: str, summarize: Summar
         raise CompactionError(
             502, "empty_summary", "the summary LM returned no text; nothing was compacted"
         )
-    evidence_index = _compact_exact_evidence_index(plan.transcript)
-    return summary.strip() + (f"\n\n{evidence_index}" if evidence_index else "")
+    parts = (summary.strip(), _compact_exact_evidence_index(plan.transcript))
+    return "\n\n".join(p for p in (*parts, sent_record(app, sid, plan.scope, plan.summarize)) if p)
 
 
 def _scope_summarize(app: Any, sid: str, scope: str, agent: Any) -> Summarize:
@@ -881,7 +888,7 @@ def _notice_above_threshold(app: Any, sid: str, scope: str, compaction_id: str) 
     )
     try:
         write_notice(app, sid, notice)
-    except Exception as exc:  # noqa: BLE001 - audited typed: the skip must be visible
+    except Exception as exc:  # noqa: BLE001 - forwards: into the visible stream audit
         message = f"auto compaction waits above its floor but its notice was not written: {exc!r}"
         stream_audit(
             AUDIT_AUTO_FAILED,

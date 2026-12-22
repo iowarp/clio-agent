@@ -15,6 +15,8 @@ from datetime import datetime
 from typing import Any
 
 from clio_agent.flows.execution_view import execution_view
+from clio_agent.flows.result_view import normalize_result
+from clio_agent.flows.workflow_fold import STALL_STEP_TIMEOUT
 
 #: Call statuses after which the call no longer waits on anything.
 _SETTLED = frozenset({"completed", "failed", "cancelled", "task_state_uncertain"})
@@ -34,12 +36,51 @@ def flow_run(
     calls = dict(content.get("calls") or {})
     if reconcile_children:
         calls = _confirmed_children(history, handle, content, calls)
+    events = list((content.get("events") or {}).values())
     view = content.get("view")
     if isinstance(view, dict) and isinstance(view.get("steps"), list):
-        steps = [_step(row, calls) for row in view["steps"]]
-        view = {**view, "steps": [row for step in steps for row in (step, *_forks(history, step))]}
+        steps = _annotate_workflow_steps(
+            [_step(row, calls) for row in view["steps"]],
+            calls,
+            events,
+            view.get("editors"),
+        )
+        view = {
+            **view,
+            "steps": [row for step in steps for row in (step, *_forks(history, step))],
+        }
     status = str(content.get("status") or "running")
-    result = content.get("result")
+    raw_result = content.get("result")
+    verdict = (
+        str(raw_result.get("verdict") or "").strip()
+        if status == "completed" and isinstance(raw_result, dict)
+        else ""
+    )
+    projected_calls = [
+        {
+            "invocation": invocation,
+            "kind": row.get("kind", ""),
+            "target": row.get("target", ""),
+            **({"label": row["label"]} if row.get("label") else {}),
+            **({"title": row["title"]} if row.get("title") else {}),
+            "handle": row.get("handle", ""),
+            "status": row.get("status", ""),
+            **({"turn": int(row["turn"])} if row.get("turn") else {}),
+            **(
+                {"turns": _project_turns(history, str(row.get("handle") or ""), row["turns"])}
+                if isinstance(row.get("turns"), list) and row["turns"]
+                else {}
+            ),
+            **({"outcome": row["outcome"]} if row.get("outcome") else {}),
+            **({"reason": row["reason"]} if row.get("reason") else {}),
+            **({"recovered": True} if row.get("recovered") else {}),
+            **({"returned_after_stop": True} if row.get("returned_after_stop") else {}),
+            # Calls started together (one ``gather``) share the first one's invocation.
+            **({"together": row["together"]} if row.get("together") else {}),
+            **({"gather_limit": row["gather_limit"]} if row.get("gather_limit") else {}),
+        }
+        for invocation, row in calls.items()
+    ]
     projected = {
         "run_id": content.get("run_id", ""),
         "flow": content["flow"],
@@ -49,34 +90,31 @@ def flow_run(
         "max_concurrency": int(content.get("max_concurrency") or 0),
         "root_handle": content.get("root_handle", handle),
         "entries": int(content.get("entries") or 0),
+        "input": content.get("request"),
         "view": view,
-        "calls": [
+        "calls": projected_calls,
+        "steps": [
             {
                 "invocation": invocation,
-                "kind": row.get("kind", ""),
-                "target": row.get("target", ""),
-                **({"label": row["label"]} if row.get("label") else {}),
-                "handle": row.get("handle", ""),
-                "status": row.get("status", ""),
-                **({"recovered": True} if row.get("recovered") else {}),
-                **({"returned_after_stop": True} if row.get("returned_after_stop") else {}),
-                # Calls started together (one ``gather``) share the first one's invocation.
-                **({"together": row["together"]} if row.get("together") else {}),
-                **({"gather_limit": row["gather_limit"]} if row.get("gather_limit") else {}),
+                "name": row.get("name", ""),
+                **({"started_at": row["started_at"]} if row.get("started_at") else {}),
+                **({"completed_at": row["completed_at"]} if row.get("completed_at") else {}),
+                **({"usage": row["usage"]} if row.get("usage") else {}),
             }
-            for invocation, row in calls.items()
+            for invocation, row in (content.get("steps") or {}).items()
         ],
         "questions": [
             {"handle": row.get("handle", ""), "question": row.get("target", "")}
             for row in calls.values()
             if row.get("kind") == "ask" and row.get("status") not in _SETTLED
         ],
-        "events": list((content.get("events") or {}).values()),
-        "outcome": result if status not in {"running", "completed"} else None,
-        "result": result if status == "completed" else None,
+        "events": events,
+        "outcome": raw_result if status not in {"running", "completed"} else None,
+        "result": normalize_result(content),
+        **({"verdict": verdict} if verdict else {}),
     }
     if content["flow"] not in {"workflow", "council", "arena"}:
-        projected["execution"] = execution_view(content, projected["calls"])
+        projected["execution"] = execution_view(content, projected_calls)
     return projected
 
 
@@ -187,10 +225,160 @@ def _forks(history: Any, step: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def _project_turns(history: Any, handle: str, raw_turns: list[Any]) -> list[dict[str, Any]]:
+    """Project journaled follow-up turns of one handle, enriching timestamps from task details."""
+    from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
+
+    recorded_by_turn: dict[int, tuple[str, str]] = {}
+    if handle:
+        snapshot = history.task_snapshot(handle)
+        if (
+            snapshot is not None
+            and snapshot.kind in {"Session", "Subagent"}
+            and snapshot.details is not None
+        ):
+            try:
+                details = AssignmentDetails.model_validate(history.read_content(snapshot.details))
+            except Exception:  # noqa: BLE001 - best-effort timestamp enrichment on read-only view
+                details = None
+            if details is not None:
+                for entry in details.turns:
+                    recorded_by_turn[entry.turn] = (entry.started_at, entry.terminal_at or "")
+                if snapshot.turn not in recorded_by_turn:
+                    recorded_by_turn[snapshot.turn] = (
+                        details.active_turn_started_at or snapshot.created_at,
+                        snapshot.terminal_at or "",
+                    )
+    projected: list[dict[str, Any]] = []
+    for entry in raw_turns:
+        if not isinstance(entry, dict):
+            continue
+        turn_no = int(entry.get("turn") or len(projected) + 1)
+        started_default, completed_default = recorded_by_turn.get(turn_no, ("", ""))
+        started = str(entry.get("started_at") or started_default)
+        completed = str(entry.get("completed_at") or completed_default)
+        item: dict[str, Any] = {
+            "turn": turn_no,
+            "invocation": str(entry.get("invocation") or ""),
+            "handle": str(entry.get("handle") or handle),
+            "status": str(entry.get("status") or ""),
+        }
+        if started:
+            item["started_at"] = started
+        if completed:
+            item["completed_at"] = completed
+        if entry.get("outcome"):
+            item["outcome"] = entry["outcome"]
+        projected.append(item)
+    return projected
+
+
 def _step(row: dict[str, Any], calls: dict[str, dict[str, Any]]) -> dict[str, Any]:
     call = calls.get(str(row.get("invocation") or "")) or {}
     return {
         **row,
         "handle": row.get("handle") or call.get("handle", ""),
         "task_status": call.get("status", ""),
+        **({"turn": int(call["turn"])} if call.get("turn") else {}),
+        **(
+            {"turns": call["turns"]}
+            if isinstance(call.get("turns"), list) and call["turns"]
+            else {}
+        ),
     }
+
+
+def _repair_editor(
+    event: dict[str, Any],
+    orig_step: str,
+    calls: dict[str, dict[str, Any]],
+    editors: Any,
+) -> str:
+    explicit = str(event.get("editor") or "").strip()
+    if explicit:
+        return explicit
+    prefix = f":key=repair:{orig_step}:"
+    completed_target = ""
+    fallback = ""
+    for invocation, row in calls.items():
+        if prefix not in invocation or not isinstance(row, dict):
+            continue
+        target = str(row.get("target") or "").strip()
+        if not target:
+            continue
+        if row.get("status") == "completed":
+            completed_target = target
+        else:
+            fallback = target
+    if completed_target:
+        return completed_target
+    if fallback:
+        return fallback
+    if isinstance(editors, list) and len(editors) == 1 and str(editors[0]).strip():
+        return str(editors[0]).strip()
+    return "editor"
+
+
+def _annotate_workflow_steps(
+    steps: list[dict[str, Any]],
+    calls: dict[str, dict[str, Any]],
+    events: list[Any],
+    editors: Any,
+) -> list[dict[str, Any]]:
+    """Keep replaced and replacement workflow steps as honest separate steps.
+
+    Derived strictly from recorded ``step_failed`` and ``step_added`` events:
+    - The failed/timed-out original step keeps its honest failure or timeout status
+      with ``replaced_by`` and ``detail: "Replaced by <new>"``.
+    - The editor's replacement step carries ``added_by``, ``replaces``, and
+      ``detail: "Added by <editor> for <orig>"``.
+    """
+
+    failed_by_step: dict[str, dict[str, Any]] = {}
+    replaced_by: dict[str, str] = {}
+    added_for: dict[str, tuple[str, str]] = {}
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        kind = event.get("event")
+        if kind == "step_failed":
+            step_id = str(event.get("step") or "").strip()
+            if step_id:
+                failed_by_step[step_id] = event
+        elif kind == "step_added":
+            new_step = str(event.get("step") or "").strip()
+            by = str(event.get("by") or "").strip()
+            orig_step = str(event.get("repairing") or "").strip()
+            if not orig_step and by.startswith("repair:"):
+                orig_step = by.removeprefix("repair:").strip()
+            if new_step and orig_step and new_step != orig_step:
+                editor = _repair_editor(event, orig_step, calls, editors)
+                replaced_by[orig_step] = new_step
+                added_for[new_step] = (editor, orig_step)
+
+    annotated: list[dict[str, Any]] = []
+    for step in steps:
+        row = dict(step)
+        sid = str(row.get("id") or "")
+        failed_event = failed_by_step.get(sid)
+        timed_out = bool(
+            failed_event and str(failed_event.get("stall") or "") == STALL_STEP_TIMEOUT
+        )
+        if sid in replaced_by or row.get("status") == "repaired":
+            row["status"] = "timed_out" if timed_out else "failed"
+        elif timed_out and row.get("status") == "failed":
+            row["status"] = "timed_out"
+        notes: list[str] = []
+        if sid in added_for:
+            editor, orig = added_for[sid]
+            row["added_by"] = editor
+            row["replaces"] = orig
+            notes.append(f"Added by {editor} for {orig}")
+        if sid in replaced_by:
+            replacement = replaced_by[sid]
+            row["replaced_by"] = replacement
+            notes.append(f"Replaced by {replacement}")
+        if notes:
+            row["detail"] = ". ".join(notes)
+        annotated.append(row)
+    return annotated

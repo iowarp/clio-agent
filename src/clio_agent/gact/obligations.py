@@ -33,6 +33,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.errors import ClioError
+from clio_agent.gact import conversation_restart_hold
 from clio_agent.gact.conversation_recovery import open_work_sessions, restore_session
 
 if TYPE_CHECKING:
@@ -71,6 +72,7 @@ class Obligations:
         self._running: set[asyncio.Task[None]] = set()
         self.held: set[str] = set()  # not yet recovered and released
         self.recovered = 0
+        self.done = False
 
     async def hold(self) -> None:
         """Hold exactly the conversations with open work, then open admission for the rest."""
@@ -96,35 +98,52 @@ class Obligations:
             self._wake.set()
 
     async def run(self) -> None:
-        """Recover every held conversation, then release it within the concurrency bound."""
+        """Recover every held conversation without auto-starting turns from pre-restart mail."""
         conversations = self.conversations
         history = conversations.history
         from clio_agent.gact.conversation_recovery import (  # noqa: PLC0415
             _repair_workflow_references,
         )
 
-        await history.io.run(_repair_workflow_references, conversations)
-        await conversations.app.state.question_events.restore_gates()
-        while self._queue and not conversations._closing:
-            if history.requires_recovery:
-                logger.warning(
-                    "obligations paused reason=core_recovery_required remaining=%d",
-                    len(self._queue),
+        try:
+            await history.io.run(_repair_workflow_references, conversations)
+            await conversations.app.state.question_events.restore_gates()
+            while self._queue and not conversations._closing:
+                if history.requires_recovery:
+                    logger.warning(
+                        "obligations paused reason=core_recovery_required remaining=%d",
+                        len(self._queue),
+                    )
+                    conversations._restoring = True  # Core recovery reruns the whole restore.
+                    return
+                session_id = self._next()
+                await self._close_interrupted(session_id)
+                await restore_session(conversations, session_id)
+                self.recovered += 1
+                await self._release(session_id)
+            interrupted = getattr(conversations.app.state, "restart_interruptions", None)
+            for session_id in interrupted.pending() if interrupted is not None else ():
+                if conversations._closing:
+                    break
+                await self._close_interrupted(session_id)
+            # Mark any remaining session with pending mail (e.g. a parent that received a
+            # subagent restart notice during another session's restore_session) BEFORE
+            # lifting the startup recovery guard so nothing auto-starts a turn on restart.
+            pending_sessions = await history.io.run(history.pending_sessions)
+            for session_id in pending_sessions:
+                if conversations._closing:
+                    break
+                await history.io.run(
+                    conversation_restart_hold.hold,
+                    conversations.app,
+                    session_id,
+                    boot_id=conversations._boot_id,
+                    restarted_at=conversations._boot_started_at,
                 )
-                conversations._restoring = True  # Core recovery reruns the whole restore.
-                return
-            session_id = self._next()
-            await self._close_interrupted(session_id)
-            await restore_session(conversations, session_id)
-            self.recovered += 1
-            await self._release(session_id)
-        interrupted = getattr(conversations.app.state, "restart_interruptions", None)
-        for session_id in interrupted.pending() if interrupted is not None else ():
-            if conversations._closing:
-                break
-            await self._close_interrupted(session_id)
-        if self._running:
-            await asyncio.wait(set(self._running))
+            if self._running:
+                await asyncio.wait(set(self._running))
+        finally:
+            self.done = True
         conversations.signal_pending()
 
     async def _close_interrupted(self, session_id: str) -> None:
@@ -155,10 +174,31 @@ class Obligations:
         return self._queue.pop(0)
 
     async def _release(self, session_id: str) -> None:
-        """Let a recovered conversation run its owed work, within the concurrency bound."""
+        """Release a recovered conversation; pre-restart queued mail waits for the person."""
         conversations = self.conversations
         history = conversations.history
         owed = await history.io.run(history.pending_mail, session_id)
+        has_post_boot_person = any(
+            conversation_restart_hold.is_post_boot_person_action(
+                item, conversations._boot_started_at
+            )
+            for item in owed
+        )
+        if owed and not has_post_boot_person:
+            await history.io.run(
+                conversation_restart_hold.hold,
+                conversations.app,
+                session_id,
+                boot_id=conversations._boot_id,
+                restarted_at=conversations._boot_started_at,
+            )
+            self._wanted.discard(session_id)
+            self.held.discard(session_id)
+            resident = getattr(conversations.app.state, "messages", None)
+            release = getattr(resident, "release", None)
+            if callable(release):
+                release(session_id, "obligation_done")
+            return
         if session_id in self._wanted or not owed:
             # Someone is waiting, or nothing is owed: no slot needed.
             self._wanted.discard(session_id)

@@ -61,11 +61,6 @@ export const GET: APIRoute = async () => {
             ?.trim()
             .replace(/^["']|["']$/g, "") || id,
         url: `/${id}/`,
-        availability:
-          source.includes("<PreviewGuide") ||
-          source.includes('title="Development build"')
-            ? "development"
-            : undefined,
         media,
       });
   }

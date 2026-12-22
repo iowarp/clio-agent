@@ -33,6 +33,7 @@ diagnostic and provenance records.
 | Prompts, files you attach, and tool results sent to the model | Every model call | Only the provider you chose. With a local provider such as LM Studio or Ollama, this stays on your machine. |
 | Requests made by tools and tool servers | When you add a tool or tool server that uses the network | Whatever that tool contacts |
 | NDP catalog searches, selected resource reads and Endpoint operations | When you use the NDP connection | The catalog, selected resource host or approved Endpoint; SSH operations go through the chosen remote computer. Captured responses stay on the CLIO machine and can be sent to the selected model when used in conversation. |
+| Sign-ins you share with another machine | Only when you choose **Share with a machine…** (or approve a sharing prompt) | Sent over that endpoint's relay connection into a private vault folder on the chosen machine until the expiry time or **Take back**; refresh tokens stay on this computer. See [Sign-ins and other machines](docs/credentials.md). |
 | Update check by the `clio` command | About once a day, on macOS and Linux | PyPI, to see whether a newer `clio-agent` exists |
 | Model information catalog | When CLIO needs model limits, cached for 24 hours | models.dev |
 | Update check by the desktop app | When the app checks for updates | GitHub releases |
@@ -51,7 +52,7 @@ The desktop app checks GitHub releases for its own updates. That check is separa
 
 ## File access limits
 
-The agent's tools read anywhere on the computer except stored sign-in tokens and API keys, which CLIO keeps in its secret store. A read there fails with `read_blocked` for the file tools, shell commands and tool servers alike, and cannot be approved. Both are rules in Settings > Permissions: turn **read anywhere** off and tools ask before reading outside the permitted folders. The file tools write only in certain folders. By default these are the workspace folder, the folder CLIO was started in, and your system's temp folder. A write outside them asks you first, or fails with `outside_allowed_roots` where nobody can be asked. Symbolic links are not followed unless you turn that on, and there is a maximum file size.
+The agent's file tools can only use certain folders. By default these are the workspace folder, the folder CLIO was started in, and your system's temp folder. A path outside them fails with `outside_allowed_roots`. Symbolic links are not followed unless you turn that on, and there is a maximum file size.
 
 Change these with `CLIO_ALLOWED_ROOTS`, `CLIO_ALLOW_SYMLINKS`, and `CLIO_MAX_FILE_SIZE_BYTES`. See [Configuration](docs/configuration.md). For what the agent may write or run, and protected execution and source-access restrictions, see [Permissions and sandbox](docs/permissions.md).
 
@@ -72,4 +73,5 @@ Requests addressed to a host name other than `localhost`, `127.0.0.1`, or `[::1]
 ## Next steps
 
 - [Connect a model](docs/connect-a-model.md): Choose a provider that fits your data.
+- [Sign-ins and other machines](docs/credentials.md): See how the credential vault stores sign-ins and shares scoped copies with remote machines.
 - [Permissions and sandbox](docs/permissions.md): Control what the agent can write and run.

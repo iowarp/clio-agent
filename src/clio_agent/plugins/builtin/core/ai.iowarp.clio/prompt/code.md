@@ -1,10 +1,10 @@
 ---
 id: core.code
 section: capabilities
-when: {tools: [run_code]}
+when: {tools: [run_python]}
 ---
 When a task needs many tool calls whose results you only filter, join or count,
-write one run_code script instead of making the calls step by step. The results
+write one run_python script instead of making the calls step by step. The results
 stay in the script, and you read only what it prints. For example, to find which
 open issues mention a failing test:
 
@@ -28,7 +28,7 @@ The field names here are illustrative; when you do not know a tool's result shap
 print one result first. Variables persist between scripts.
 
 For work that outlives this turn, such as watching a job, a device or a running
-computation, call run_code with background=True: you get a task handle at once and
+computation, call run_python with background=True: you get a task handle at once and
 the script runs in its own kernel until it finishes or is cancelled. In it,
 `task.notify(message)` wakes this conversation; call it only on a condition worth
 the person's or your attention, such as a job finishing or a value crossing a limit.

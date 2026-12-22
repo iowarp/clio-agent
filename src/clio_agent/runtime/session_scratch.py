@@ -298,14 +298,44 @@ def short_root_budget(role: ShortRootRole) -> int:
     return min(limits[name] - room for name, room in role.limits if name in limits)
 
 
-def _base_dir(kind: str) -> Path | None:
+def _windows_drive(path: Path) -> str:
+    """Return normalized Windows drive like ``'D:'`` (stripping verbatim ``\\\\?\\``), or ``''``."""
+
+    from pathlib import PureWindowsPath  # noqa: PLC0415
+
+    drive = path.drive or PureWindowsPath(str(path)).drive
+    for prefix in ("\\\\?\\", "\\??\\"):
+        if drive.startswith(prefix):
+            drive = drive[len(prefix) :]
+    return drive if len(drive) == 2 and drive[1] == ":" else ""
+
+
+def _same_drive_base(base: Path, target: Path | None) -> Path:
+    """Keep ``base`` on ``target``'s Windows drive (``<drive>:\\.clio-s`` when they differ)."""
+
+    if _host_os() != "windows" or target is None:
+        return base
+    target_drive = _windows_drive(target)
+    base_drive = _windows_drive(base)
+    if target_drive and target_drive.lower() != base_drive.lower():
+        return Path(f"{target_drive}\\") / ".clio-s"
+    return base
+
+
+def _base_dir(kind: str, target: Path | None = None) -> Path | None:
     windows = _host_os() == "windows"
     if kind == POSIX_TMP:
         return Path("/tmp") if not windows and Path("/tmp").is_dir() else None
     if kind == LOCAL_APP_DATA:
-        local = os.environ.get("LOCALAPPDATA", "").strip() if windows else ""
-        return Path(local) if local else None
-    return Path(tempfile.gettempdir())
+        if not windows:
+            return None
+        local = os.environ.get("LOCALAPPDATA", "").strip()
+        base = Path(local) if local else Path.home() / "AppData" / "Local"
+        same_drive = _same_drive_base(base, target)
+        if same_drive != base:
+            return same_drive
+        return base if local else None
+    return _same_drive_base(Path(tempfile.gettempdir()), target)
 
 
 def _short_path(target: Path, role: ShortRootRole) -> Path:
@@ -313,8 +343,9 @@ def _short_path(target: Path, role: ShortRootRole) -> Path:
 
     digest = hashlib.sha256(os.path.normcase(str(target)).encode("utf-8")).hexdigest()[:16]
     owner = os.getuid() if hasattr(os, "getuid") else "w"
-    bases = [base for kind in role.bases if (base := _base_dir(kind)) is not None]
-    shorts = [base / f"clio-{owner}-{digest}" for base in bases or [Path(tempfile.gettempdir())]]
+    bases = [base for kind in role.bases if (base := _base_dir(kind, target)) is not None]
+    fallback = _same_drive_base(Path(tempfile.gettempdir()), target)
+    shorts = [base / f"clio-{owner}-{digest}" for base in bases or [fallback]]
     budget = short_root_budget(role)
     return next((short for short in shorts if len(str(short)) <= budget), shorts[0])
 
@@ -333,11 +364,43 @@ same_path = _same_path
 is_mine = _mine
 
 
+def _windows_drive_short_bases() -> list[Path]:
+    """``<drive>:\\.clio-s`` folders for this instance's Windows drives."""
+
+    if _host_os() != "windows":
+        return []
+    candidates = (
+        paths.user_cache_dir(),
+        paths.user_config_dir(),
+        paths.user_data_dir(),
+        paths.user_state_dir(),
+        scratch_root(),
+    )
+    seen: set[str] = set()
+    bases: list[Path] = []
+    for candidate in candidates:
+        drive = _windows_drive(candidate)
+        if not drive:
+            continue
+        key = drive.lower()
+        if key not in seen:
+            seen.add(key)
+            bases.append(Path(f"{drive}\\") / ".clio-s")
+    return bases
+
+
 def short_root_bases() -> list[Path]:
     """Every folder a short root may sit in on this host (for the stale-root sweep)."""
 
     kinds = (POSIX_TMP, SYSTEM_TEMP, LOCAL_APP_DATA)
-    return [base for kind in kinds if (base := _base_dir(kind)) is not None]
+    bases = [base for kind in kinds if (base := _base_dir(kind)) is not None]
+    seen = {os.path.normcase(str(base)) for base in bases}
+    for extra in _windows_drive_short_bases():
+        key = os.path.normcase(str(extra))
+        if key not in seen:
+            seen.add(key)
+            bases.append(extra)
+    return bases
 
 
 def _owns_short_root(short: Path, target: Path, role: ShortRootRole) -> bool:
@@ -380,7 +443,7 @@ def _dacl_protected(folder: Path) -> bool:
     import ctypes  # noqa: PLC0415
     from ctypes import wintypes  # noqa: PLC0415
 
-    api = ctypes.WinDLL("advapi32", use_last_error=True)
+    api = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
     get_security = api.GetFileSecurityW
     get_security.argtypes = [
         wintypes.LPCWSTR,
@@ -442,7 +505,7 @@ def _make_short_root(short: Path, target: Path, role: ShortRootRole) -> None:
         if _host_os() == "windows":
             import _winapi  # noqa: PLC0415 - CPython's junction call; needs no privilege
 
-            _winapi.CreateJunction(str(target), str(short))
+            _winapi.CreateJunction(str(target), str(short))  # type: ignore[attr-defined]
         else:
             os.symlink(target, short)
         return
@@ -537,6 +600,17 @@ def socket_safe_temp(environment: dict[str, str]) -> dict[str, str]:
         if short != current:
             changed[key] = short
     return changed
+
+
+def short_root_path(folder: Path, role: ShortRootRole) -> Path:
+    """Path :func:`short_root` would choose for ``folder``, without creating it."""
+
+    budget = short_root_budget(role)
+    if len(str(folder)) <= budget:
+        return folder
+    target = _role_target(folder, role)
+    short = _short_path(target, role)
+    return short if len(str(short)) < len(str(folder)) else folder
 
 
 def short_uv_cache(cache: Path) -> Path:
@@ -667,7 +741,7 @@ def sweep_short_roots() -> list[Path]:
 
     owner = os.getuid() if hasattr(os, "getuid") else "w"
     name = re.compile(rf"clio-{re.escape(str(owner))}-[0-9a-f]{{16}}")
-    bases = {base for kind in (POSIX_TMP, SYSTEM_TEMP, LOCAL_APP_DATA) if (base := _base_dir(kind))}
+    bases = set(short_root_bases())
     removed: list[Path] = []
     for base in sorted(bases):
         try:

@@ -209,6 +209,21 @@ class TaskAccess:
             task = task.model_copy(update={"recording": "unconfirmed"})
         if "read" in rights:
             result = task.model_dump(mode="json")
+            raw_meta = result.get("metadata")
+            if isinstance(raw_meta, dict):
+                from clio_agent.gact.routes._compute_operations import (  # noqa: PLC0415
+                    reconcile_relay_job_card,
+                )
+                from clio_agent.tools.mcp_extension_registry import (  # noqa: PLC0415
+                    RELAY_JOB_META,
+                )
+
+                if RELAY_JOB_META in raw_meta:
+                    reconciled = reconcile_relay_job_card(
+                        getattr(self.history, "_app", None), raw_meta
+                    )
+                    if reconciled is not None:
+                        result["metadata"] = reconciled
             required = {
                 "observe": "observe",
                 "wait": "observe",

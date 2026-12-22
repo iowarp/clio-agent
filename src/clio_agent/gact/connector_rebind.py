@@ -52,7 +52,8 @@ def _executors(agent: Any) -> list[tuple[str, Any]]:
         out.append(("", default))
     state = getattr(agent, "_workspace_state", None)
     if callable(state):
-        lock, executors, _leases = state()
+        ws: Any = state()
+        lock, executors, _leases = ws
         if not _on_event_loop():
             with lock:
                 out.extend(executors.items())
@@ -174,25 +175,19 @@ def _install(executor: Any, namespace: str, spec: Any, root: str) -> None:
     mcp_prepare.forget(namespace)
 
 
-def rebind_namespace(
+def install_rebound_namespace(
     agent: Any,
     namespace: str,
     declaration: Mapping[str, Any],
-    relist_failed: dict[str, str] | None = None,
-) -> list[str]:
-    """Rebind ``namespace`` in every resident fleet; return the workspace roots touched.
+) -> list[tuple[str, Any, Any]]:
+    """Install ``declaration``'s updated spec for ``namespace`` into every resident fleet.
 
-    A fleet whose new listing fails keeps its last tools; the failure, ``"<type>:
-    <message>"`` by workspace root, goes into ``relist_failed`` for the caller to report
-    (``connectors_service.apply`` puts it in the connector's state).
+    Runs without spawning servers or relisting tools, so callers can update resident
+    specs synchronously before any concurrent resolution or probe compares against the
+    new server set. Returns ``(root, executor, spec)`` triples for fleets that changed.
     """
 
-    from clio_agent.tools.mcp_discovery import ensure_namespace  # noqa: PLC0415
-
-    touched: list[str] = []
-    # The namespace's tools do not depend on the fleet: list them once, with the first
-    # fleet's server, and give the same listing to every other fleet.
-    listed: dict[str, Any] | None = None
+    rebound: list[tuple[str, Any, Any]] = []
     for root, executor in _executors(agent):
         specs = getattr(executor, "_clio_namespace_specs", None)
         if not isinstance(specs, dict) or namespace not in specs:
@@ -204,6 +199,24 @@ def rebind_namespace(
             trace.event("TOOLS", "connector_rebind_unchanged namespace=%s root=%s", namespace, root)
             continue
         _install(executor, namespace, spec, root)
+        rebound.append((root, executor, spec))
+    return rebound
+
+
+def relist_rebound_namespace(
+    namespace: str,
+    rebound: list[tuple[str, Any, Any]],
+    relist_failed: dict[str, str] | None = None,
+) -> list[str]:
+    """Relist ``namespace``'s tools for fleets returned by :func:`install_rebound_namespace`."""
+
+    from clio_agent.tools.mcp_discovery import ensure_namespace  # noqa: PLC0415
+
+    touched: list[str] = []
+    # The namespace's tools do not depend on the fleet: list them once, with the first
+    # fleet's server, and give the same listing to every other fleet.
+    listed: dict[str, Any] | None = None
+    for root, executor, spec in rebound:
         touched.append(root)
         if not spec.usable:
             continue
@@ -229,6 +242,23 @@ def rebind_namespace(
         "TOOLS", "connector_rebound namespace=%s roots=%s", namespace, ",".join(touched) or "-"
     )
     return touched
+
+
+def rebind_namespace(
+    agent: Any,
+    namespace: str,
+    declaration: Mapping[str, Any],
+    relist_failed: dict[str, str] | None = None,
+) -> list[str]:
+    """Rebind ``namespace`` in every resident fleet; return the workspace roots touched.
+
+    A fleet whose new listing fails keeps its last tools; the failure, ``"<type>:
+    <message>"`` by workspace root, goes into ``relist_failed`` for the caller to report
+    (``connectors_service.apply`` puts it in the connector's state).
+    """
+
+    rebound = install_rebound_namespace(agent, namespace, declaration)
+    return relist_rebound_namespace(namespace, rebound, relist_failed)
 
 
 class ConnectorJoinError(RuntimeError):
@@ -302,17 +332,15 @@ def join_namespace(
     A running turn keeps the fleet it started with (#1244), so a connector enabled
     while it runs (connector discovery) is not in it. Its namespace is installed in
     ``executor`` from the saved connection and its tools merged into the executor's
-    table: the listing the enable just made (:mod:`clio_agent.connectors.listing`),
-    else a fresh one. ``spec`` is the conversation's declared spec
+    table: the spec's own listing (cached for its exact launcher, or a start with its
+    values). ``spec`` is the conversation's declared spec
     (:func:`conversation_spec`); without it the spec is built from ``declaration``.
     Returns the prefixed tools; raises :class:`ConnectorJoinError`.
     """
 
-    from clio_agent.connectors import listing  # noqa: PLC0415
     from clio_agent.errors import CancellationError  # noqa: PLC0415
     from clio_agent.tools.mcp_config import spec_from_declaration  # noqa: PLC0415
     from clio_agent.tools.mcp_discovery import ensure_namespace  # noqa: PLC0415
-    from clio_agent.tools.mcp_tools_changed import prefixed_namespace_tools  # noqa: PLC0415
 
     specs = getattr(executor, "_clio_namespace_specs", None)
     merge = getattr(executor, "merge_namespace_tools", None)
@@ -335,12 +363,11 @@ def join_namespace(
     mounted = specs.get(namespace) == spec
     if not mounted:
         _install(executor, namespace, spec, root)
-    connector = str(getattr(spec, "connector", "") or namespace)
-    kept = listing.offered(connector, listing.last_listed(connector))
     try:
-        tools = (
-            prefixed_namespace_tools(namespace, kept) if kept else ensure_namespace(namespace, spec)
-        )
+        # Listed by this spec: its own cached listing (same launcher, arguments and
+        # environment) or a start with its values. The connector's last listing was made
+        # by whatever values it ran with then, so it says nothing of this server.
+        tools = ensure_namespace(namespace, spec)
     except CancellationError:
         raise  # the person stopped the turn: not a listing failure
     except Exception as exc:  # noqa: BLE001 - typed for the caller
@@ -352,7 +379,7 @@ def join_namespace(
         namespace,
         root or "-",
         len(tools),
-        "last_listing" if kept else "listed",
+        "listed",
         "already" if mounted else "now",
     )
     return dict(tools)

@@ -9,7 +9,8 @@ profile from the incoming ``LOCALAPPDATA`` and the bootstrap then breaks (errors
 CLIO therefore starts the child as ``python -I -S -B fence_container_env.py <json> <line>``
 inside the container. This sets the variables in ``<json>`` and runs ``<line>``, the
 child's command line quoted the way ``subprocess`` would quote it unfenced. Stdio is
-inherited, and the child's exit code is passed back.
+inherited, and the child's exit code is passed back. The same way, the child's proxy
+variables name its CLIO channel instead of Codex's (``sandbox_net.container_proxy_env``).
 """
 
 from __future__ import annotations

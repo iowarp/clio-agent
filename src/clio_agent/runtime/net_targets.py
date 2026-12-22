@@ -58,7 +58,7 @@ def _resolve_target(host: str, port: int) -> tuple[list[tuple[int, Any]], str]:
         infos = socket.getaddrinfo(host.strip("[]"), port, type=socket.SOCK_STREAM)
     except OSError:
         return [], ""
-    addresses = [(family, sockaddr) for family, _kind, _proto, _name, sockaddr in infos]
+    addresses: list[tuple[int, Any]] = [(fam, addr) for fam, _k, _p, _n, addr in infos]
     network = ""
     for _family, sockaddr in addresses:
         kind = _address_network(str(sockaddr[0]))

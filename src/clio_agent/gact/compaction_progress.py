@@ -42,6 +42,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.errors import ClioError
 from clio_agent.runtime.stream_audit import stream_audit
 
 if TYPE_CHECKING:  # the model stack loads with a turn, not with the app (lazy imports)
@@ -130,7 +131,7 @@ def progress(stage: str, /, **fields: Any) -> None:
             },
             payload=payload,
         )
-    except Exception as exc:  # noqa: BLE001 - audited and logged; the compaction goes on
+    except (ClioError, OSError, RuntimeError, ValueError) as exc:  # audited; compaction goes on
         stream_audit(PROGRESS_UNRECORDED, stage=stage, error=f"{type(exc).__name__}: {exc}")
         logger.warning(
             "compaction progress unrecorded reason=%s stage=%s error=%r",
@@ -245,7 +246,7 @@ async def _stream(lm: Any, request: Request, received: _Received) -> Response:
         try:
             with dspy.context(send_stream=send):
                 response = await lm.acall(request)
-        except Exception as exc:  # noqa: BLE001 - re-raised below, after the consumer ends
+        except Exception as exc:  # noqa: BLE001 - forwards: re-raised below, after the consumer
             failure = exc
         finally:
             await send.aclose()

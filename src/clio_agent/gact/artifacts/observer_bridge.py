@@ -1,8 +1,7 @@
 """Invocation-context bridges from the tool observer into artifact mint seams.
 
 Owner module (no-accretion ground rule): ``minting.py`` and ``tool_observer.py``
-are both already at their per-file ratchet ceiling (``scripts/check_file_size.py``),
-so a NEW observer-thread-local accessor a mint seam needs does not get appended to
+are both already large, so a NEW observer-thread-local accessor a mint seam needs does not get appended to
 either — it lives here instead. ``minting._observer_call_started_at`` (the sibling
 accessor for the call-start epoch) stays where it is, unchanged.
 """

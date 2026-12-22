@@ -10,6 +10,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -35,13 +36,32 @@ def select_wheel(package: dict[str, Any]) -> dict[str, Any] | None:
     return min(candidates, key=lambda pair: pair[0])[1] if candidates else None
 
 
+DOWNLOAD_ATTEMPTS = 4
+
+
 def download_locked(source: dict[str, Any], destination: Path) -> None:
-    """Download one lockfile artifact and reject changed or truncated bytes."""
-    digest = hashlib.sha256()
-    with urlopen(source["url"], timeout=120) as response, destination.open("wb") as output:
-        while chunk := response.read(1024 * 1024):
-            digest.update(chunk)
-            output.write(chunk)
+    """Download one lockfile artifact and reject changed or truncated bytes.
+
+    A dropped connection (a TLS EOF, a reset, a timeout) restarts the download from the
+    beginning, as uv does for its own fetches; the hash check still decides the result.
+    """
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        digest = hashlib.sha256()
+        try:
+            with urlopen(source["url"], timeout=120) as response, destination.open("wb") as output:
+                while chunk := response.read(1024 * 1024):
+                    digest.update(chunk)
+                    output.write(chunk)
+            break
+        except OSError as error:  # URLError and ssl errors are OSErrors
+            if attempt == DOWNLOAD_ATTEMPTS:
+                raise
+            print(
+                f"Retrying {destination.name} after a network error "
+                f"(attempt {attempt} of {DOWNLOAD_ATTEMPTS}): {error}",
+                flush=True,
+            )
+            time.sleep(2**attempt)
     if "sha256:" + digest.hexdigest() != source["hash"]:
         raise ValueError(f"Locked document package checksum mismatch: {destination.name}")
 

@@ -44,6 +44,9 @@ RUNTIME_LABELS: dict[RuntimeName, str] = {
     "apptainer": "Apptainer",
 }
 
+#: Stable i18n key for the built-in local target so clients translate it instead of showing English.
+LOCAL_TARGET_LABEL_KEY = "infrastructure.target.local"
+
 
 def utc_now() -> str:
     """Return a stable UTC timestamp for persisted infrastructure records."""
@@ -109,6 +112,7 @@ class InfrastructureTarget(BaseModel):
 
     id: str
     label: str
+    label_key: str | None = None
     kind: TargetKind
     install_root: str = ""
     storage: HostStorageLocations = Field(default_factory=HostStorageLocations)
@@ -243,11 +247,27 @@ class GpuFact(BaseModel):
     uuid: str = ""
 
 
+DesktopKind = Literal["none", "x11", "wayland", "windows", "macos"]
+
+
+class DesktopFact(BaseModel):
+    """The desktop session a target has, as the probe read it.
+
+    ``kind`` names the session (``none`` when the target has none) and
+    ``reachable`` says whether a process CLIO starts on that target can reach it
+    (a CLIO started over SSH on Windows is in session 0 and cannot).
+    """
+
+    kind: DesktopKind
+    reachable: bool
+
+
 class TargetFacts(BaseModel):
     """Observed host capabilities, never inferred from a profile label."""
 
     target_id: str
     label: str
+    label_key: str | None = None
     os: str
     arch: str
     accelerator: str = "none"
@@ -265,6 +285,10 @@ class TargetFacts(BaseModel):
     #: Every GPU the target's vendor tools list (empty when none or no tool):
     #: what a person pins a deployment to (see ``gpu_devices``).
     gpus: list[GpuFact] = Field(default_factory=list)
+    #: The target's desktop session; ``None`` when it was not probed (an unreachable or
+    #: external target, or a probe step that failed: the reason is in the trace). Never
+    #: ``none`` for a target that could not be read.
+    desktop: DesktopFact | None = None
 
 
 class ServiceConfigurationField(BaseModel):
@@ -511,11 +535,18 @@ class InfrastructureOperation(OperationProgressFields):
     service_id: str
     target_id: str
     action: str
-    #: Who asked for it: the person, or CLIO itself (first-run SearXNG at boot, its stop
-    #: at shutdown). CLIO's own actions never stand for the person's decision.
-    initiator: Literal["person", "clio"] = "person"
+    #: Who asked for it: the person, CLIO itself (first-run SearXNG at boot, its stop
+    #: at shutdown), or an agent turn. CLIO's own actions never stand for the person's decision.
+    initiator: Literal["person", "clio", "agent"] = "person"
+    session_id: str | None = None
+    turn_id: str | None = None
     state: OperationState = "queued"
+    title: str | None = None
+    title_key: str | None = None
+    title_params: dict[str, str] | None = None
     progress: str = "Queued"
+    progress_key: str | None = None
+    progress_params: dict[str, str] | None = None
     logs: str = ""
     error: str | None = None
     conflict: VersionConflictDetail | None = None

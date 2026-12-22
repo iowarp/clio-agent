@@ -10,8 +10,7 @@ built-in, and allowlisted as client tools (``custom:<name>``) so no built-in or
 built-in MCP tool sharing a name gets in: the runtime asks CLIO for each call and
 never runs one itself. The client runs in ``empty``
 mode under a CLIO-owned ``COPILOT_HOME`` and never uses the runtime's stored
-login (``use_logged_in_user=False``). ``tests/test_providers/test_copilot_options.py``
-pins every flag here.
+login (``use_logged_in_user=False``).
 """
 
 from __future__ import annotations
@@ -98,6 +97,7 @@ def session_kwargs(
         "enable_skills": False,
         "skip_embedding_retrieval": True,
         "infinite_sessions": {"enabled": False},
+        "large_output": {"enabled": False},
         "memory": {"enabled": False},
         "on_event": on_event,
         "github_token_provider": github_token_provider,

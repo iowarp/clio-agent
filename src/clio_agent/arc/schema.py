@@ -147,7 +147,9 @@ class Segment(msgspec.Struct):
         derived_from: Provenance; for ``summary`` segments, the ids it replaced.
         status: ``"tombstoned"`` deletions are skipped by render but kept for replay.
         trace_ref: Link to the durable Trace event that logged this segment's write.
-        created_at: Wall-clock creation time (diagnostics only).
+        created_at: Wall-clock time (epoch seconds) the step was recorded; a copy keeps
+            its source's, and ``0.0`` means no time was recorded (a step restored from a
+            transcript that kept none). ``recall_context`` shows it to the agent.
         turn_id: Owning expert lifetime (one expert turn, start..extract). ``""`` when
             the writer doesn't span-stamp (back-compat default).
         expert_span_id: Owning expert-turn span; distinct from ``turn_id`` because
@@ -178,6 +180,11 @@ class Segment(msgspec.Struct):
     turn_id: str = ""  # expert lifetime (one expert turn)
     expert_span_id: str = ""  # expert turn; CAN overlap with another expert's turn
     run_span_id: str = ""  # the whole agent run
+
+
+def recorded_at(created_at: float | None) -> float:
+    """A new atom's ``created_at``: the source's time a copy passes, else now."""
+    return time.time() if created_at is None else created_at
 
 
 def segment_text(seg: "Segment") -> str:

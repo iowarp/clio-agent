@@ -38,6 +38,7 @@ class ToolSpec:
     name: str
     function: Callable[..., Any]
     description: str = ""
+    title: str = ""
     read_only: bool = False
     #: True: offered by name and loaded with ``search_tools``; None: the plugin decides.
     defer: bool | None = None
@@ -59,6 +60,7 @@ class NativeToolRef:
     """A CLIO built-in tool claimed by the plugin that owns the capability."""
 
     name: str
+    title: str = ""
     #: True: offered by name and loaded with ``search_tools``; None: the plugin decides.
     defer: bool | None = None
     #: Who may call it; None keeps the built-in's own declaration.
@@ -84,6 +86,7 @@ class HostCallSpec:
 
     name: str
     function: Callable[..., Any]
+    title: str = ""
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         return self.function(*args, **kwargs)
@@ -103,6 +106,7 @@ def tool(
     *,
     name: str = "",
     description: str = "",
+    title: str = "",
     read_only: bool = False,
     defer: bool | None = None,
     callers: str | None = None,
@@ -110,8 +114,10 @@ def tool(
 ) -> Any:
     """Declare a Python tool. Usable bare (``@tool``) or with options.
 
-    ``defer=True`` offers it by name only until ``search_tools`` loads its schema.
-    ``callers`` and ``permission`` are the plugin's defaults (see the module docstring).
+    ``title`` is an optional plain human title shown in Settings, approvals and the
+    transcript (when empty, the tool's real name is shown). ``defer=True`` offers it
+    by name only until ``search_tools`` loads its schema. ``callers`` and
+    ``permission`` are the plugin's defaults (see the module docstring).
     """
 
     def wrap(fn: Callable[..., Any]) -> ToolSpec:
@@ -119,6 +125,7 @@ def tool(
             name=name or fn.__name__,
             function=fn,
             description=description or (fn.__doc__ or "").strip(),
+            title=title,
             read_only=read_only,
             defer=defer,
             callers=callers,
@@ -133,6 +140,7 @@ def tool(
 def native_tool(
     name: str,
     *,
+    title: str = "",
     defer: bool | None = None,
     callers: str | None = None,
     permission: str | None = None,
@@ -143,4 +151,6 @@ def native_tool(
     ``callers`` and ``permission`` are the plugin's defaults (see the module docstring).
     """
 
-    return NativeToolRef(name=name, defer=defer, callers=callers, permission=permission)
+    return NativeToolRef(
+        name=name, title=title, defer=defer, callers=callers, permission=permission
+    )

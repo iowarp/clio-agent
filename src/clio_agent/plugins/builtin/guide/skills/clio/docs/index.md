@@ -32,9 +32,9 @@ looks different from the example.
 ![A saved findings report in CLIO, with a conclusion, limitations and links to supporting tables](plugin-asset://guide/captures/current-report.webp)
 *A result should give you something to inspect: a finding, its limits and the supporting records. This example report was prepared in CLIO with fictional station counts.*
 
-For long operations, the [background work guides](docs/tasks/index.md) explain the
-development build's task handles, progress, automatic result delivery and
-subagent controls. [Session coordination](docs/tasks/session-coordination.md)
+For long operations, the [background work guides](docs/tasks/index.md) explain task
+handles, progress, automatic result delivery and subagent controls.
+[Session coordination](docs/tasks/session-coordination.md)
 covers messages, observations and waits between permitted sessions.
 
 For a question that needs experiments rather than reading, the CLIO Science agent
@@ -72,6 +72,5 @@ that its interpretation is scientifically sound. Ask CLIO to identify missing
 information and link its evidence, then inspect the relevant files yourself.
 For consequential analyses, use your normal scientific validation procedures.
 
-CLIO is in beta. These guides include newer development features, marked where
-they occur. If a control is missing from your app, check
-[Features and versions](docs/versions.md) before spending time looking for it.
+If a control looks different in your installation, check
+[Features and versions](docs/versions.md) to see what each release includes.

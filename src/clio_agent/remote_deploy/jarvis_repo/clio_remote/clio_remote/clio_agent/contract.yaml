@@ -1,0 +1,75 @@
+schema: clio.package-contract.v1
+package: clio_agent
+title: Remote CLIO Agent
+version: 0.1.0
+kind: service
+summary: >-
+  Ephemeral CLIO GACT agent running on a compute or target node with strict
+  $XDG_RUNTIME_DIR tmpfs isolation and leased credentials over the
+  clio.issuer.v1 relay Unix socket. Holds zero persistent secrets or config
+  files on the site and tears down its tmpfs runtime root on stop.
+
+parameters:
+  required: [port, clio_python, issuer_socket]
+  properties:
+    port: {minimum: 0, maximum: 65535}
+    clio_python: {type: string}
+    grant_bundle: {type: string}
+    bootstrap_token: {type: string}
+    issuer_socket: {type: string}
+    issuer_host: {type: string}
+    workspace_dir: {type: string}
+    start_timeout: {minimum: 10, maximum: 600}
+    walltime: {minimum: 60}
+    max_lifetime: {minimum: 60}
+    queue: {type: string}
+  review: [port, clio_python, issuer_host, workspace_dir, walltime, queue]
+  fill:
+    state_dir: "{shared_dir}/clio_agent"
+
+resources:
+  process_count: 1
+  processes_per_node: 1
+  duration: {param: walltime}
+  queue_name: {param: queue}
+
+outputs: []
+
+progress:
+  unit: service
+  ready_pattern: '^clio-agent ready host=(?P<host>\S+) port=(?P<port>\d+)\b'
+
+service:
+  ports:
+    - name: gact
+      protocol: http
+      port: {param: port}
+      bind: 127.0.0.1
+      health:
+        kind: http-get
+        path: /v1/health
+      protection:
+        bind: loopback
+        note: Reached only through clio-relay SSH forward and protected by per-deployment bearer token.
+  stop:
+    signal: SIGTERM
+    writes: "{state_dir}/clio-agent-stop.json"
+    record: clio.service-stop.v1
+    grace_seconds: 15
+  runtime:
+    record: jarvis.service-runtime.v2
+    lifecycle: [starting, ready, degraded, stopping, stopped, failed]
+    endpoint:
+      host: rank0-node
+      port: {param: port}
+      note: >-
+        host is the node running the remote CLIO GACT server and port is its
+        loopback GACT port reached via clio-relay serve.
+  max_lifetime: {param: max_lifetime}
+
+provenance:
+  inputs: []
+  upstream:
+    - name: iowarp/clio-agent
+      version: "0.9.x"
+      url: https://github.com/iowarp/clio-agent

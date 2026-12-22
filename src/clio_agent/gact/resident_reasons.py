@@ -7,9 +7,10 @@ reasons (no silent fallback): a closed set, an unknown reason is rejected.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from inspect import currentframe
 from typing import Any
 
-__all__ = ["resident_ledger_reason_catalog", "resident_ledger_reason_payload"]
+__all__ = ["caller_outside", "resident_ledger_reason_catalog", "resident_ledger_reason_payload"]
 
 
 # --------------------------------------------------------------------------- #
@@ -68,6 +69,29 @@ _RESIDENT_LEDGER_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
             "goes idle."
         ),
     },
+    "scope_shed": {
+        "category": "resident_ledger",
+        "policy": "pinned_working_set",
+        "recovery_actions": ["increase_active_session_arc_bytes", "increase_idle_ttl"],
+        "description": (
+            "A session still in use (viewed or running) held ARC scopes it had not read "
+            "for the idle TTL, or more ARC bytes than the per-session working-set "
+            "budget; its least recently read scopes were dropped from memory. clio-core "
+            "holds them and the next read reloads the same content, so nothing the "
+            "agent sees changes."
+        ),
+    },
+    "active_ledger_shed": {
+        "category": "resident_ledger",
+        "policy": "pinned_working_set",
+        "recovery_actions": ["increase_active_session_ledger_bytes"],
+        "description": (
+            "An active session's cached full message list exceeded the per-session "
+            "ledger working-set budget and was shed from memory. clio-core holds "
+            "the canonical transcript; paged reads serve directly from the lane "
+            "without re-materializing the whole history."
+        ),
+    },
     "rehydrate": {
         "category": "resident_ledger",
         "policy": "lazy_materialize",
@@ -118,6 +142,20 @@ def resident_ledger_reason_payload(reason: str, *, session_id: str, **extra: Any
         if value != "" and value is not None:
             payload[key] = value
     return payload
+
+
+def caller_outside(*modules: str) -> str:
+    """``module:function:line`` of the nearest caller outside ``modules``, this module
+    and the mapping mixins (``dict``-style ``get``/``setdefault``): who triggered a
+    rehydration, so the trace names the code path that made a session resident."""
+
+    skip = {*modules, __name__, "_collections_abc"}
+    frame = currentframe()
+    while frame is not None and frame.f_globals.get("__name__") in skip:
+        frame = frame.f_back
+    if frame is None:
+        return ""
+    return f"{frame.f_globals.get('__name__', '?')}:{frame.f_code.co_name}:{frame.f_lineno}"
 
 
 def resident_ledger_reason_catalog() -> dict[str, dict[str, Any]]:

@@ -62,6 +62,8 @@ def error_code_for_status(status_code: int) -> str:
         return "validation_error"
     if status_code in {401, 403}:
         return "permission_error"
+    if status_code == 423:
+        return "vault_locked"
     return "internal_error" if status_code >= 500 else "request_error"
 
 
@@ -86,8 +88,8 @@ def unhandled_error_envelope(exc: BaseException) -> ErrorEnvelope:
     )
 
 
-# Readable before the task runtime is up: readiness, identity, shutdown, and the sandbox
-# verdict the launcher and UI must show (and have acknowledged) at start-up.
+# Readable before the task runtime is up: readiness, identity, shutdown, the sandbox
+# verdict, and the composer's provider/workspace lists so the UI shell opens at once.
 _AVAILABLE_WHILE_STARTING = frozenset(
     {
         "/v1/health",
@@ -95,19 +97,39 @@ _AVAILABLE_WHILE_STARTING = frozenset(
         "/v1/server/shutdown",
         "/v1/desktop/shutdown",
         "/v1/system/sandbox",
+        "/v1/providers",
+        "/v1/workspaces",
     }
 )
+
+
+def _available_while_starting(app: object, method: str, path: str) -> bool:
+    if path in _AVAILABLE_WHILE_STARTING:
+        return True
+    if method == "GET" and path == "/v1/sessions":
+        sessions = getattr(getattr(app, "state", None), "sessions", None)
+        index = getattr(sessions, "index", None)
+        return bool(index is not None and getattr(index, "readable", False))
+    return False
+
+
 STARTUP_RETRY_AFTER_S = 1
 # ``/v1/health`` answers (``overall_status: ready``) before the task runtime is up, so a
-# script that waits for health and then picks the model would hit a 503 for the next
-# several seconds. That one write waits for the start instead, up to this bound.
-_WAITS_FOR_START = frozenset({("PUT", "/v1/providers/lm")})
+# client or person submitting a first turn right after the window opens waits cleanly on
+# the start instead of hitting a 503.
+_WAITS_FOR_START = frozenset({("PUT", "/v1/providers/lm"), ("POST", "/v1/sessions")})
 STARTUP_WRITE_WAIT_S = 30.0
+
+
+def _waits_for_startup(method: str, path: str) -> bool:
+    if (method, path) in _WAITS_FOR_START:
+        return True
+    return method == "POST" and path.startswith("/v1/sessions/") and path.endswith("/messages")
 
 
 async def _settled_start(starting: asyncio.Future[None], method: str, path: str) -> bool:
     """Wait, bounded, for the task runtime start before one write; ``True`` once done."""
-    if not starting.done() and (method, path) in _WAITS_FOR_START:
+    if not starting.done() and _waits_for_startup(method, path):
         await asyncio.wait({starting}, timeout=STARTUP_WRITE_WAIT_S)
     return starting.done()
 
@@ -170,14 +192,15 @@ class EnvelopeErrorMiddleware:
         app = scope.get("app")
         starting = getattr(getattr(app, "state", None), "task_runtime_start", None)
         path = str(scope.get("path") or "")
+        method = str(scope.get("method") or "")
         # Only the API waits for the task runtime: the web UI's shell and assets load at
         # once, so it can show the startup state instead of a raw JSON 503.
         if (
             starting is not None
             and path.startswith("/v1/")
-            and path not in _AVAILABLE_WHILE_STARTING
+            and not _available_while_starting(app, method, path)
         ):
-            done = await _settled_start(starting, str(scope.get("method") or ""), path)
+            done = await _settled_start(starting, method, path)
             failed = done and (starting.cancelled() or starting.exception() is not None)
             if failed or not done:
                 await _startup_refusal(app, failed)(scope, receive, send)
@@ -249,7 +272,68 @@ def install_error_envelope(app: FastAPI) -> None:
 
 def install_typed_error_handlers(app: FastAPI) -> None:
     """Register HTTP and request-validation errors in the GACT envelope."""
+    from clio_schemas.vault import (
+        ConsentRequired,
+        CredentialExpired,
+        CredentialMissing,
+        SignInRequired,
+        SwarmOff,
+        VaultError,
+    )
+
     from clio_agent.gact.task_history import RecordingUnconfirmed
+    from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError
+
+    @app.exception_handler(SecretVaultLockedError)
+    async def _vault_locked(_request: object, _exc: SecretVaultLockedError) -> JSONResponse:
+        return JSONResponse(
+            status_code=423,
+            content=ErrorEnvelope(
+                error=ErrorInfo(
+                    error="vault_locked",
+                    message=(
+                        "The encrypted credential vault is locked. "
+                        "Unlock it in Security settings or run `clio auth unlock`."
+                    ),
+                    recoverable=True,
+                )
+            ).model_dump(exclude_none=True),
+        )
+
+    @app.exception_handler(SecretStoreBlockedError)
+    async def _secret_store_blocked(_request: object, exc: SecretStoreBlockedError) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content=ErrorEnvelope(
+                error=ErrorInfo(
+                    error="secret_store_policy_blocked",
+                    message=str(exc) or "Sign-in storage is blocked by organization policy.",
+                    recoverable=False,
+                )
+            ).model_dump(exclude_none=True),
+        )
+
+    @app.exception_handler(VaultError)
+    async def _vault_error(_request: object, exc: VaultError) -> JSONResponse:
+        if isinstance(exc, CredentialMissing):
+            status_code = 404
+        elif isinstance(exc, (CredentialExpired, SignInRequired)):
+            status_code = 401
+        elif isinstance(exc, (SwarmOff, ConsentRequired)):
+            status_code = 403
+        else:
+            status_code = 400
+        return JSONResponse(
+            status_code=status_code,
+            content=ErrorEnvelope(
+                error=ErrorInfo(
+                    error=str(exc.code),
+                    message=exc.message,
+                    details=exc.to_payload().model_dump(mode="json"),
+                    recoverable=not isinstance(exc, SwarmOff),
+                )
+            ).model_dump(exclude_none=True),
+        )
 
     @app.exception_handler(RecordingUnconfirmed)
     async def _recording_unconfirmed(_request: object, exc: RecordingUnconfirmed) -> JSONResponse:
@@ -276,7 +360,11 @@ def install_typed_error_handlers(app: FastAPI) -> None:
 
         if isinstance(exc.detail, dict) and "error" in exc.detail:
             # Already an envelope (caller built one explicitly).
-            return JSONResponse(status_code=exc.status_code, content=exc.detail)
+            return JSONResponse(
+                status_code=exc.status_code,
+                content=exc.detail,
+                headers=exc.headers,
+            )
         envelope = ErrorEnvelope(
             error=ErrorInfo(
                 error=error_code_for_status(exc.status_code),
@@ -287,6 +375,7 @@ def install_typed_error_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content=envelope.model_dump(exclude_none=True),
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)

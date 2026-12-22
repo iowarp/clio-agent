@@ -295,18 +295,11 @@ changes: the same `select_catalog`, the same `create_a2ui_surface` producer
 tool, the same `POST /v1/sessions/{sid}/a2ui/actions` dispatcher route this
 document already describes.
 
-`tests/test_gact/test_a2ui_pack_composability.py` is the CI-run proof: it
-installs this real plugin (and the plugins it requires, from the pinned
-submodule) into an isolated plugin store, adds it to a session's agent, and —
-against an otherwise unmodified server — asserts the catalog is producible
-with its file/sidecar/instructions, is listed in both `GET /v1/capabilities`
-and a client-preference-first `select_catalog`, that `create_a2ui_surface`
-renders the plugin's own worked example (parsed straight out of
-`instructions.md`, so the test cannot drift from the docs), and that
-`earthscope.stations.selected` round-trips through the idle, duplicate, and
-waiting-user delivery paths.
-`tests/test_real_cases/test_earthscope_interactive.py` carries the
-live-provider twin of the same three scenes.
+`tests/test_real_cases/test_earthscope_interactive.py` is the live proof:
+with this real plugin installed, the catalog is producible, listed in
+`GET /v1/capabilities` and `select_catalog`, renders through
+`create_a2ui_surface`, and `earthscope.stations.selected` round-trips through
+the idle, duplicate and waiting-user delivery paths.
 
 ## Catalog selection
 
@@ -391,6 +384,31 @@ always resolve it from the addressed surface's own record.
   content reference to its metadata and byte route (see *Content
   references* below).
 
+## Where surface state is read from
+
+A session's surfaces, their actions and its degradations are a fold of its
+`a2ui` and `a2ui_action` transcript parts. The transcript stays the source of
+truth, but `A2UIStore` reads those parts from a per-session index
+(`clio_agent/gact/a2ui_surface_index.py`) so that listing interactions, which
+clients poll for a session and all its children, never loads a whole message
+ledger.
+
+- The index lives beside the session store, at
+  `<state root>/a2ui-index/<session>.json`: `{"version": 1, "session_id",
+  "messages": [{"id", "turn_id", "created_at", "parts": [...]}]}`, holding in
+  ledger order only the messages that carry those parts, with the parts as
+  stored. It is written atomically.
+- The ledger writers update it after the transcript confirms: an appended
+  message, a turn's final message, an accepted human message, a whole-ledger
+  replace (undo, rewind, fork, compact, import, restart settle) and a clear.
+  Deleting a session deletes its index.
+- Each such write is bracketed by `<session>.pending`. A marker left by a
+  stopped process, a failed write, or a placement the index cannot follow on
+  its own drops the index.
+- A session with no index (including every session made before it existed)
+  is rebuilt once from its ledger, read without making the ledger resident,
+  and the index is written even when empty. Later reads use the index only.
+
 ## Surface snapshot wire shape: `message_revisions` (coordinator design, 2026-10-01)
 
 Patch-level contract addition, iowarp/clio-agent#1553 / iowarp/gact-tui#513:
@@ -437,9 +455,14 @@ as unchanged.
 ## Content references: media and artifacts on a remote viewer (A2)
 
 A surface is drawn by a viewer that may run on another machine than the
-service -- a desktop or web client connected to a remote CLIO. So a URL-keyed
-component property (`url` / `uri` / `dataUri`) is one of three things, and
-each has exactly one path:
+service -- a desktop or web client connected to a remote CLIO. So a URL-valued
+component field (`url` / `uri` / `dataUri`, or a media field listed in
+`A2UI_MEDIA_URL_FIELDS` such as `clio.compare.v1`'s `before`/`after` and
+`clio.steps.v1`'s `steps[].visual.uri`) is one of three things, and
+each has exactly one path. A media field accepts only what the viewer's media
+components load (`https:`, `artifact:`, `resource:`, `plugin-asset:` or a bare
+id; not `http:`, `data:` or `study:`), and a refusal names the component, its
+id and the field's JSON Pointer:
 
 - **A CLIO reference** -- `artifact://artifact_<id>`, `artifact:artifact_<id>`,
   `artifact://<wid>/<name>@<ref>`, `resource://<wid>/res_<id>`,
@@ -501,9 +524,7 @@ reason.
 - `gact/turn_spawn.py::_launch` — a child's FIRST staged user message. This
   dict is a fixed literal (`{"agent_task_id": ..., "spawned_by": ...}`),
   never a copy of the parent's message metadata, so it structurally cannot
-  carry the renderer keys — no strip call is needed here; the invariant is
-  proven by
-  `tests/test_gact/test_a2ui_capabilities.py::test_spawn_child_turn_never_forwards_renderer_metadata`.
+  carry the renderer keys — no strip call is needed here.
 - `gact/agent_message_transport.py::message_in_process` is a NEUTRAL
   transport shared by two callers with different semantics, so the decision
   lives with the caller, not the transport:
@@ -729,14 +750,8 @@ byte-for-byte identical explicit set either way (`Accept`/`Content-Type`/
 `X-GACT-Version`/`X-A2UI-Version`/optional `Authorization`) — neither ever
 sets `Origin` itself; a browser's `Origin` comes solely from the browser
 engine auto-attaching `window.location.origin`. The guard must therefore
-never treat a present-vs-absent `Origin` as a signal either way:
-`tests/test_gact/test_a2ui_desktop_parity.py` vendors both transports' real
-header sets and the real `a2uiClientCapabilities` body shape/catalog ids
-under `tests/fixtures/a2ui_client_metadata/` (no raw Tauri network capture
-exists in gact-tui to vendor verbatim — the desktop e2e suite drives a real
-WebView rather than recording HTTP — so that fixture is derived from the
-Rust bridge source above) and proves both are remembered byte-for-byte
-identically.
+never treat a present-vs-absent `Origin` as a signal either way, and both
+transports' metadata is remembered byte-for-byte identically.
 
 Consequence for a plugin/catalog author: nothing in a catalog's sidecar or
 instructions may assume "this session is a browser" or "this session is

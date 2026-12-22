@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.runtime.document_runtime import (
+    DocumentRuntimeError,
     inspect_execution_runtime,
     inspect_python_imports,
     prepare_document_runtime,
@@ -80,17 +81,34 @@ def build_prepare_document_runtime_tool(*, execution: bool = False) -> Any:
         Document preparation separately provisions its locked package stack.
         The package list covers the document catalog and is not exhaustive for
         the execution host. Pass required_imports to check the modules your
-        standalone script will import before running it. Missing modules need explicit
-        uv --with dependencies; do not install them into the locked managed environment.
+        standalone script will import before running it. For one-off missing
+        modules, use uv run --no-project --with; for lasting Python, npm, or
+        browser packages needed across turns, use manage_runtime_package.
         """
         imports = required_imports or []
         if not execution and (busy := preparing_result()) is not None:
             return busy  # typed: a first launch is still installing the packages
-        runtime = (
-            inspect_execution_runtime(_workspace())
-            if execution
-            else prepare_document_runtime(_workspace())
-        )
+        try:
+            runtime = (
+                inspect_execution_runtime(_workspace())
+                if execution
+                else prepare_document_runtime(_workspace())
+            )
+        except DocumentRuntimeError as exc:
+            if execution:
+                raise
+            from clio_agent.runtime.package_preparation import (
+                AGENT_REPAIR_ACTION,
+                REPAIR_COMMAND,
+            )
+
+            return {
+                "status": "failed",
+                "error": str(exc),
+                "issue": f"Document runtime is broken and could not be prepared: {exc}",
+                "repair": AGENT_REPAIR_ACTION,
+                "repair_command": REPAIR_COMMAND,
+            }
         if execution:
             # Execution discovery probes live packages and tools without
             # launching Office/converters or opening fonts. Document preparation
@@ -110,9 +128,10 @@ def build_prepare_document_runtime_tool(*, execution: bool = False) -> Any:
         runtime["dependency_guidance"] = (
             "Package entries report current versions and their verification method. "
             "Imported entries and successful required_imports checks verify actual imports. "
-            "For missing task dependencies, use uv run --no-project --python with the "
+            "For one-off missing task dependencies, use uv run --no-project --python with the "
             "returned interpreter and explicit --with distribution options before python. "
-            "Do not change the locked managed environment."
+            "For lasting Python, npm, or Chromium packages that should persist across turns "
+            "and resyncs, call manage_runtime_package instead of mutating the venv directly."
         )
         if imports:
             checks = inspect_python_imports(Path(runtime["python"]), imports)

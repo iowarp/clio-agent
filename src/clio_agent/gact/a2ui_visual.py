@@ -38,12 +38,29 @@ CLAIM_WAIT = 4.0
 #: How long a capture waits for an open conversation's window to mount a surface: the
 #: surface reaches the window by its event stream, and its viewer reports when it mounts.
 MOUNT_WAIT = 3.0
+#: How long a capture waits for a recently-disconnected window's event stream to
+#: reconnect and report its viewer before refusing with the reconnecting state.
+RECONNECT_WAIT = 5.0
+#: Maximum age (seconds) since the last event-stream disconnect to classify the window as
+#: briefly reconnecting rather than disconnected earlier in the session.
+RECONNECT_WINDOW = 60.0
 #: What a report's reply tells the viewer about push delivery.
 PUSH_CONTRACT = {"event": PUSH_EVENT, "lease_s": PUSH_LEASE, "keepalive_s": PUSH_KEEPALIVE}
 
 logger = logging.getLogger(__name__)
 
 
+_NO_WINDOW_GUIDANCE = (
+    "The person may simply not be looking right now. The surface was still delivered: it "
+    "is part of the conversation and they see it when they open it, so your answer can "
+    "point to it. This refusal says nothing about whether the surface is right. Without a "
+    "window you can still read its components and data with inspect_a2ui_surface, and "
+    "look at the images it shows with view_image (an SVG or a page you can open in your "
+    "browser and screenshot). CLIO checked the definition against the catalog when you "
+    "sent it; the renderer's own checks, such as whether an image loads, run when a "
+    "window draws it, and if it rejects the surface then, CLIO passes you its reason, "
+    "even after this turn."
+)
 _NOT_MOUNTED = (
     "No CLIO window has this surface mounted: its conversation is not open, or the surface "
     "is in an older part of a long conversation that is not loaded. It can be captured while "
@@ -52,11 +69,9 @@ _NOT_MOUNTED = (
     "person to open it, or show the view again in a new surface."
 )
 _NOT_OPEN = (
-    "No CLIO window has this conversation open, so nothing renders the surface to capture. "
-    "This is not a fault in the surface: it is kept, and it shows when the person opens the "
-    "conversation. Pixels from it need that window. To check a page or file without one, "
-    "render it yourself, for example open it in your browser, take a screenshot and look "
-    "at it with view_image."
+    "No CLIO window has this conversation open (no CLIO window has connected in this "
+    "session), so nothing is drawing the surface and there are no pixels to capture. "
+    + _NO_WINDOW_GUIDANCE
 )
 _OPEN_NOT_MOUNTED = (
     "This conversation is open in CLIO, but no window rendered this surface within "
@@ -177,7 +192,7 @@ class A2UIVisualFeedback:
             }
             try:
                 self._notify(request.session_id, payload)
-            except Exception as exc:  # noqa: BLE001 - a polling viewer still claims it
+            except (OSError, RuntimeError, ValueError) as exc:  # a polling viewer still claims it
                 logger.warning(
                     "a2ui_visual_push_failed session_id=%s request_id=%s error=%r",
                     request.session_id,
@@ -186,11 +201,22 @@ class A2UIVisualFeedback:
                 )
         return time.monotonic()
 
-    def _assert_claimed(self, request: _Capture, posted: float) -> None:
+    def _assert_claimed(
+        self,
+        request: _Capture,
+        posted: float,
+        *,
+        conversation_open: bool | Callable[[], bool] | None = None,
+        last_connected_ago: float | Callable[[], float | None] | None = None,
+    ) -> None:
         """A request its viewer has not taken within ``CLAIM_WAIT`` ends that viewer's lease."""
         if request.claimed or time.monotonic() - posted < CLAIM_WAIT:
             return
         self._viewers.pop((request.session_id, request.report.viewer_id), None)
+        open_now = _resolve_bool(conversation_open)
+        ago = _resolve_float(last_connected_ago)
+        if open_now is False and ago is not None and ago <= RECONNECT_WINDOW:
+            raise VisualFeedbackError("a2ui_viewer_unavailable", _reconnecting_claim_detail(ago))
         raise VisualFeedbackError("a2ui_viewer_unavailable", _VIEWER_SILENT)
 
     def _prune(self) -> None:
@@ -306,10 +332,21 @@ class A2UIVisualFeedback:
             request.reply = reply
             self._condition.notify_all()
 
-    def _assert_current(self, request: _Capture, *, allow_epoch_change: bool = False) -> None:
+    def _assert_current(
+        self,
+        request: _Capture,
+        *,
+        allow_epoch_change: bool = False,
+        conversation_open: bool | Callable[[], bool] | None = None,
+        last_connected_ago: float | Callable[[], float | None] | None = None,
+    ) -> None:
         key = (request.session_id, request.report.viewer_id)
         row = self._viewers.get(key)
         if row is None or not self._live(key, row, time.monotonic()):
+            open_now = _resolve_bool(conversation_open)
+            ago = _resolve_float(last_connected_ago)
+            if open_now is False and ago is not None and ago <= RECONNECT_WINDOW:
+                raise VisualFeedbackError("a2ui_viewer_unavailable", _reconnecting_detail(ago))
             raise VisualFeedbackError("a2ui_viewer_unavailable", _VIEWER_CLOSED)
         if not row.report.visible:
             raise VisualFeedbackError("a2ui_viewer_unavailable", _VIEWER_HIDDEN)
@@ -343,6 +380,7 @@ class A2UIVisualFeedback:
         artifact_id: str,
         viewer_id: str,
         conversation_open: bool | None = None,
+        last_connected_ago: float | None = None,
     ) -> str:
         """Why no viewer can take this capture, and what would make one able to."""
         if self._viewers_of(sid, surface_id, artifact_id, viewer_id):
@@ -352,12 +390,20 @@ class A2UIVisualFeedback:
                 "No CLIO window has this saved dashboard open. It can be captured while a "
                 "person has it open."
             )
+        if (
+            conversation_open is False
+            and last_connected_ago is not None
+            and last_connected_ago <= RECONNECT_WINDOW
+        ):
+            return _reconnecting_detail(last_connected_ago)
         if viewer_id:
             return (
                 "That viewer is no longer open. Inspect the surface again for the viewers "
                 "showing it now."
             )
         if conversation_open is False:
+            if last_connected_ago is not None:
+                return _disconnected_detail(last_connected_ago)
             return _NOT_OPEN
         if conversation_open:
             return _OPEN_NOT_MOUNTED
@@ -450,7 +496,8 @@ class A2UIVisualFeedback:
         viewer_id: str = "",
         view_revision: int | None = None,
         artifact_id: str = "",
-        conversation_open: bool | None = None,
+        conversation_open: bool | Callable[[], bool] | None = None,
+        last_connected_ago: float | Callable[[], float | None] | None = None,
         stopped: Callable[[], bool] = lambda: False,
     ) -> tuple[bytes, dict[str, Any]]:
         """Wait for an eligible mounted renderer and its matching fresh PNG.
@@ -462,7 +509,10 @@ class A2UIVisualFeedback:
 
         ``conversation_open`` says whether a CLIO window follows the session's events.
         While one does, a surface it has not mounted yet (one just created) gets up to
-        ``MOUNT_WAIT`` to appear before the capture says why it cannot be taken.
+        ``MOUNT_WAIT`` to appear before the capture says why it cannot be taken. When a
+        window disconnected recently (``last_connected_ago <= RECONNECT_WINDOW``), the
+        capture waits up to ``RECONNECT_WAIT`` for the window to reconnect and report its
+        viewer before refusing with the factual reconnecting state.
         """
         with self._condition:
             deadline = math.inf
@@ -472,14 +522,23 @@ class A2UIVisualFeedback:
                 for row in self._viewers_of(sid, surface_id, artifact_id, viewer_id)
                 if row.report.visible
             ]
-            mount_by = min(deadline, time.monotonic() + MOUNT_WAIT)
+            open_now = _resolve_bool(conversation_open)
+            ago_now = _resolve_float(last_connected_ago)
+            reconnecting = open_now is False and ago_now is not None and ago_now <= RECONNECT_WINDOW
+            wait_by: float | None = None
+            if open_now:
+                wait_by = min(deadline, time.monotonic() + MOUNT_WAIT)
+            elif reconnecting:
+                wait_by = min(deadline, time.monotonic() + RECONNECT_WAIT)
+            extended_for_mount = False
             while (
-                conversation_open
+                wait_by is not None
                 and not artifact_id
-                and not viewer_id
+                and (not viewer_id or reconnecting)
                 and not self._viewers_of(sid, surface_id, artifact_id, viewer_id)
             ):
-                remaining = mount_by - time.monotonic()
+                _raise_if_stopped(stopped)
+                remaining = wait_by - time.monotonic()
                 if remaining <= 0:
                     break
                 self._condition.wait(min(remaining, 0.25))
@@ -489,11 +548,19 @@ class A2UIVisualFeedback:
                     for row in self._viewers_of(sid, surface_id, artifact_id, viewer_id)
                     if row.report.visible
                 ]
+                if reconnecting and not extended_for_mount and _resolve_bool(conversation_open):
+                    extended_for_mount = True
+                    wait_by = max(wait_by, min(deadline, time.monotonic() + MOUNT_WAIT))
             if not eligible:
                 raise VisualFeedbackError(
                     "a2ui_viewer_unavailable",
                     self._unavailable_detail(
-                        sid, surface_id, artifact_id, viewer_id, conversation_open
+                        sid,
+                        surface_id,
+                        artifact_id,
+                        viewer_id,
+                        _resolve_bool(conversation_open),
+                        _resolve_float(last_connected_ago),
                     ),
                 )
             matched = [
@@ -564,11 +631,24 @@ class A2UIVisualFeedback:
             posted = self._post(request_id, request)
             try:
                 while request.reply is None:
-                    self._assert_current(request)
-                    self._assert_claimed(request, posted)
+                    self._assert_current(
+                        request,
+                        conversation_open=conversation_open,
+                        last_connected_ago=last_connected_ago,
+                    )
+                    self._assert_claimed(
+                        request,
+                        posted,
+                        conversation_open=conversation_open,
+                        last_connected_ago=last_connected_ago,
+                    )
                     _raise_if_stopped(stopped)
                     self._condition.wait(0.25)
-                self._assert_current(request)
+                self._assert_current(
+                    request,
+                    conversation_open=conversation_open,
+                    last_connected_ago=last_connected_ago,
+                )
                 reply = request.reply
                 if reply.error:
                     raise VisualFeedbackError("a2ui_capture_failed", reply.error)
@@ -629,3 +709,45 @@ def _raise_if_stopped(stopped: Callable[[], bool]) -> None:
     """End a wait the calling tool was stopped in, with its typed reason."""
     if stopped():
         raise VisualFeedbackError("a2ui_capture_stopped", "The call was stopped.")
+
+
+def _resolve_bool(value: bool | Callable[[], bool] | None) -> bool | None:
+    return value() if callable(value) else value
+
+
+def _resolve_float(value: float | Callable[[], float | None] | None) -> float | None:
+    return value() if callable(value) else value
+
+
+def _format_ago(seconds: float) -> str:
+    whole = max(1, round(seconds))
+    if whole >= 120:
+        return f"{whole // 60} min ago"
+    return f"{whole} s ago"
+
+
+def _reconnecting_detail(ago: float) -> str:
+    return (
+        f"The CLIO window for this conversation is reconnecting (events stream last seen "
+        f"{_format_ago(ago)}), so no viewer can capture pixels right now. Wait a few seconds "
+        "and retry capture_a2ui_surface; do not tell the person no window is open unless "
+        "retries continue to fail. The surface was still delivered and will render when the "
+        "window reconnects."
+    )
+
+
+def _reconnecting_claim_detail(ago: float) -> str:
+    return (
+        f"The CLIO window for this conversation is reconnecting (events stream last seen "
+        f"{_format_ago(ago)}), so the viewer showing this surface did not take the request "
+        f"within {CLAIM_WAIT:g} s. Wait a few seconds and retry capture_a2ui_surface; do not "
+        "tell the person no window is open unless retries continue to fail."
+    )
+
+
+def _disconnected_detail(ago: float) -> str:
+    return (
+        f"No CLIO window is currently connected to this conversation (the last window "
+        f"disconnected {_format_ago(ago)}), so nothing is drawing the surface and there are "
+        "no pixels to capture. " + _NO_WINDOW_GUIDANCE
+    )

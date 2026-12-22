@@ -66,7 +66,7 @@ logger = logging.getLogger(__name__)
 TOOL_CALLERS_CODE_UNAVAILABLE = "tool_callers_code_unavailable"
 #: Typed reason: a tool is blocked by its default permission or a person's rule.
 TOOL_PERMISSION_DENY = "tool_permission_deny"
-_RUN_CODE = "run_code"
+_RUN_CODE = "run_python"
 
 
 @dataclass(frozen=True)
@@ -246,7 +246,10 @@ def _remember_facts(tools: Mapping[str, Any]) -> None:
     """What the tools page needs about CLIO's built-ins and plugins' Python tools, from
     the tools as built: read-only, whether it asks the gate itself, its own ``callers``."""
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
-    from clio_agent.gact.agents.tool_instrumentation import READ_ONLY_ATTR  # noqa: PLC0415
+    from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
+        READ_ONLY_ATTR,
+        callable_title,
+    )
     from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
     from clio_agent.tools.tool_settings import SELF_GATED_ATTR  # noqa: PLC0415
 
@@ -259,6 +262,7 @@ def _remember_facts(tools: Mapping[str, Any]) -> None:
         if func is None or not hasattr(func, READ_ONLY_ATTR):
             continue  # MCP and gateway tools: their annotations are read where they live
         facts[name] = {
+            "title": callable_title(tool),
             "read_only": bool(getattr(func, READ_ONLY_ATTR, False)),
             "self_gated": bool(getattr(func, SELF_GATED_ATTR, False)),
             "callers": str(getattr(func, CALLERS_ATTR, "") or ""),

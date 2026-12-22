@@ -184,15 +184,35 @@ class ArgonneHandshake(ProviderHandshake):
         code — a stored sign-in that fails to produce a token is reported (and
         logged) rather than collapsed into a bare ``None``.
         """
-        for var in _TOKEN_ENV_VARS:
-            value = os.environ.get(var)
-            if value:
-                return PassiveTokenLookup(token=value.strip())
+        from clio_schemas.vault import Bearer, VaultError  # noqa: PLC0415
+
+        from clio_agent.providers import argonne_auth  # noqa: PLC0415
+        from clio_agent.vault import get_vault  # noqa: PLC0415
+
+        vault = get_vault()
+        if vault.identity.role == "site":
+            try:
+                cred = vault.get("argonne")
+            except VaultError as exc:
+                lookup = PassiveTokenLookup(
+                    token=None,
+                    reason="argonne_stored_token_unusable",
+                    detail=str(exc),
+                )
+                logger.warning("argonne site vault lookup failed: %s", lookup.error)
+                return lookup
+            if isinstance(cred.secret, Bearer) and cred.secret.token.strip():
+                return PassiveTokenLookup(token=cred.secret.token.strip())
+            return PassiveTokenLookup(token=None, reason="argonne_stored_token_empty")
+
+        if vault.settings.policy.allow_env_credential_seeding:
+            for var in _TOKEN_ENV_VARS:
+                value = os.environ.get(var)
+                if value and value.strip():
+                    return PassiveTokenLookup(token=value.strip())
         # Fall back to an already-stored Globus token. ``tokens_exist`` is a
         # cheap on-disk check that does not import globus-sdk; only when a token
         # is present do we ask for it (force_refresh=False never prompts).
-        from clio_agent.providers import argonne_auth  # noqa: PLC0415
-
         if not argonne_auth.tokens_exist():
             return PassiveTokenLookup(token=None, reason="argonne_token_missing")
         try:

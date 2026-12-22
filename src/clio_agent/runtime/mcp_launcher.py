@@ -10,7 +10,7 @@ the same reality *before* the first spawn, from the doctor, with an actionable
 remediation.
 
 The canonical clio-kit tool launcher (``clio-kit mcp-server <name>``) is provisioned by
-``uv tool install clio-kit==2.12.7``; when that launcher is the one missing, the
+``uv tool install clio-kit==2.14.0``; when that launcher is the one missing, the
 remediation names that exact command plus the ``uv tool dir --bin`` PATH step.
 """
 
@@ -33,8 +33,9 @@ WhichChecker = Callable[[str], str | None]
 # install/install.sh + install/install.ps1 (which run this same ``uv tool install``) and
 # the marketplace plugins that launch ``clio-kit mcp-server <name>``.
 _CLIO_KIT_LAUNCHER = "clio-kit"
+CLIO_KIT_INSTALL_COMMAND = "uv tool install clio-kit==2.14.0"
 _CLIO_KIT_REMEDIATION = (
-    "uv tool install clio-kit==2.12.7, then ensure the directory reported by "
+    f"{CLIO_KIT_INSTALL_COMMAND}, then ensure the directory reported by "
     "`uv tool dir --bin` is on PATH for the clio-agent process."
 )
 
@@ -58,20 +59,34 @@ def discover_declared_mcp_servers(
     Returns:
         A ``{name: MCPServerSpec}`` mapping of every declared server.
     """
+    from clio_agent.gact.mcp_user_configuration import list_user_mcp_servers
     from clio_agent.plugins.servers import server_declarations
     from clio_agent.plugins.service import PluginService
     from clio_agent.tools.mcp_config import load_mcp_servers
 
     if records is None:
         records = PluginService().store.records()
+    saved_connections = {
+        str(name): dict(entry)
+        for name, entry in list_user_mcp_servers().items()
+        if isinstance(entry, Mapping)
+    }
     rows = {
         name: {"plugin": record.id, "root": record.root, "spec": spec}
         for record in records
         for name, spec in record.mcp_servers.items()
+        if not (
+            isinstance(spec, Mapping)
+            and spec.get("type") == "clio-connection"
+            and str(spec.get("connection") or "") not in saved_connections
+        )
     }
     # Doctor and health have no workspace: the user file and the launch folder are
     # what they report on. Workspace gateways pass their own root (#1300).
-    return load_mcp_servers(plugin_servers=server_declarations(rows), env=env)
+    return load_mcp_servers(
+        plugin_servers=server_declarations(rows, connections=saved_connections),
+        env=env,
+    )
 
 
 def _remediation_for(command: str) -> str:
@@ -162,6 +177,9 @@ def probe_mcp_launchers(
         # degrades those sessions, not the whole service. mcp.yaml servers load
         # for every session, so theirs stays required.
         plugin = spec.source.removeprefix("plugin:") if spec.source.startswith("plugin:") else ""
+        details: dict[str, object] = {"reason": "mcp_launcher_missing", "command": spec.command}
+        if spec.command == _CLIO_KIT_LAUNCHER:
+            details["install_command"] = CLIO_KIT_INSTALL_COMMAND
         findings.append(
             IntegrationStatus(
                 name=f"mcp_launcher:{spec.command}",
@@ -177,6 +195,7 @@ def probe_mcp_launchers(
                 ),
                 config_source=spec.source or "plugins+mcp.yaml",
                 next_action=_remediation_for(spec.command),
+                details=details,
                 fallback="none",
                 required=not plugin,
             )

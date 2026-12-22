@@ -33,7 +33,7 @@ from typing import Any
 
 from filelock import FileLock
 
-from clio_agent.platform_paths import rmtree_extended
+from clio_agent.platform_paths import remove_tree
 from clio_agent.runtime import trace
 
 __all__ = [
@@ -169,7 +169,7 @@ def collect_superseded_snapshots(
                 reason = REMOVED_ABANDONED_STAGING if staging else REMOVED_SUPERSEDED
                 size = _size(copy)
                 if not dry_run:
-                    rmtree_extended(copy, ignore_errors=False)
+                    remove_tree(copy)
                 result.removed.append({"path": str(copy), "reason": reason, "bytes": size})
                 trace.event(
                     "PLUGIN-GC",

@@ -27,13 +27,15 @@ records :data:`PAGE_FULL_READ_REASON`.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from clio_agent.arc.chunk_records import read_segments
 from clio_agent.arc.lane_chunking import chunk_scope
 from clio_agent.arc.lane_generations import current_base
 from clio_agent.arc.schema import Segment
+from clio_agent.gact.legacy_transcript_bound import compact_legacy_chunk_if_needed
 from clio_agent.gact.part_atoms import (
     MESSAGE_PART_SCOPE,
     fully_retracted,
@@ -129,6 +131,35 @@ def _read_chunk(store: Any, session_id: str, scope: str) -> list[Segment]:
     return read_segments(store._store, session_id, scope, name)
 
 
+def _chunk_size(store: Any, session_id: str, scope: str) -> int:
+    name = store._record_name(session_id, scope)
+    sizes = getattr(store._store, "sizes", None)
+    if callable(sizes):
+        try:
+            sizes_map = sizes("segments", [name])
+            if isinstance(sizes_map, dict):
+                return int(sizes_map.get(name, 0) or 0)
+        except Exception:
+            return 0
+    return 0
+
+
+def _group_message_id(atoms: list[dict[str, Any]]) -> str:
+    for atom in atoms:
+        mid = atom.get("message_id")
+        if mid:
+            return str(mid)
+    return ""
+
+
+def _group_role(atoms: list[dict[str, Any]]) -> str:
+    for atom in reversed(atoms):
+        msg = atom.get("message")
+        if isinstance(msg, dict) and msg.get("role"):
+            return str(msg["role"])
+    return "assistant"
+
+
 def _assemble(contents: list[dict[str, Any]], *, drop_leading: int) -> list[Message]:
     retracted = retracted_part_ids(contents)
     groups = group_atoms_in_order(contents)[drop_leading:]
@@ -146,6 +177,7 @@ def read_lane_page(
     limit: int,
     before: Optional[str],
     include_system: bool,
+    max_bytes: Optional[int] = None,
 ) -> MessagePage:
     """Read the newest ``limit`` messages (older than ``before``) from the lane by range."""
 
@@ -158,13 +190,25 @@ def read_lane_page(
     with lane_lock:  # an in-flight append lands whole before the read
         base = current_base(store, session_id, MESSAGE_PART_SCOPE)
         index = _chunk_count(store, session_id, base)
-        segments: list[Segment] = []
-        window: list[Message] = []
+        chunks: list[list[Segment]] = []
+        eligible: list[list[dict[str, Any]]] = []
+        retracted: set[str] = set()
+        bytes_read = 0
         reached_start = index == 0
         cursor_found = before is None
         cursor_seen = before is None  # the window holds the cursor message's atoms
-        while index >= 1 and not (cursor_found and len(window) > limit):
-            chunk = _read_chunk(store, session_id, chunk_scope(base, index))
+        while index >= 1 and not (cursor_found and len(eligible) > limit):
+            scope = chunk_scope(base, index)
+            chunk_bytes = _chunk_size(store, session_id, scope) if max_bytes is not None else 0
+            if (
+                max_bytes is not None
+                and cursor_found
+                and eligible
+                and bytes_read > 0
+                and bytes_read + chunk_bytes > max_bytes
+            ):
+                break
+            chunk = _read_chunk(store, session_id, scope)
             index -= 1
             reached_start = index == 0
             if not cursor_seen:
@@ -172,23 +216,39 @@ def read_lane_page(
                 if not any(str(seg.content.get("message_id") or "") == before for seg in chunk):
                     continue
                 cursor_seen = True
-            segments = chunk + segments
-            live = sorted((s for s in segments if s.status == "live"), key=lambda s: s.logical_time)
-            messages = _assemble(
-                [s.content for s in live], drop_leading=0 if reached_start else _BOUNDARY_GROUPS
+            chunk = compact_legacy_chunk_if_needed(store, session_id, scope, chunk)
+            bytes_read += chunk_bytes
+            chunks.append(chunk)
+            live = sorted(
+                (s for ch in reversed(chunks) for s in ch if s.status == "live"),
+                key=lambda s: s.logical_time,
             )
+            contents = [s.content for s in live]
+            retracted = retracted_part_ids(contents)
+            drop_leading = 0 if reached_start else _BOUNDARY_GROUPS
+            groups = [
+                atoms
+                for atoms in group_atoms_in_order(contents)[drop_leading:]
+                if not fully_retracted(atoms, retracted)
+            ]
             if before is not None:
-                position = _last_index(messages, before)
+                position = -1
+                for pos, atoms in enumerate(groups):
+                    if _group_message_id(atoms) == before:
+                        position = pos
                 if position < 0:
                     continue  # the cursor is older than this window: read further back
                 cursor_found = True
-                messages = messages[:position]
-            window = messages if include_system else [m for m in messages if m.role != "system"]
+                groups = groups[:position]
+            eligible = (
+                groups if include_system else [g for g in groups if _group_role(g) != "system"]
+            )
         if not cursor_found:
             raise PageCursorNotFound(before or "")
-    page = window[-limit:]
+        page_groups = eligible[-limit:]
+        page = [Message(**reproduce_message_wire(atoms, retracted)) for atoms in page_groups]
     materialize_state_merge_projection(arc, session_id, page)
-    return MessagePage(page, len(window) > limit or not reached_start, "lane")
+    return MessagePage(page, len(eligible) > limit or not reached_start, "lane")
 
 
 def read_message_page(
@@ -198,6 +258,7 @@ def read_message_page(
     limit: int,
     before: Optional[str],
     include_system: bool,
+    max_bytes: Optional[int] = None,
 ) -> Optional[MessagePage]:
     """The page from the resident copy or the lane; ``None`` means page the full ledger.
 
@@ -224,7 +285,12 @@ def read_message_page(
     arc = _canonical_log_arc(app, session_id)  # typed not-ready errors while attaching
     with typed_transcript_read(session_id):  # #1172: an unreadable lane is a typed 503
         page = read_lane_page(
-            arc, session_id, limit=limit, before=before, include_system=include_system
+            arc,
+            session_id,
+            limit=limit,
+            before=before,
+            include_system=include_system,
+            max_bytes=max_bytes,
         )
     history = getattr(app.state, "task_history", None)
     if history is not None:
@@ -234,11 +300,101 @@ def read_message_page(
     return page
 
 
+def _holds(content: dict[str, Any], call_id: str, message_id: str) -> bool:
+    if message_id:
+        return str(content.get("message_id") or "") == message_id
+    part = content.get("part")
+    return isinstance(part, dict) and part.get("call_id") == call_id
+
+
+def _message_holding(rows: list[Message], call_id: str, message_id: str) -> Optional[Message]:
+    for message in reversed(rows):
+        if message_id and message.id != message_id:
+            continue
+        if any(part.call_id == call_id for part in message.parts):
+            return message
+        if message_id:
+            return None
+    return None
+
+
+def read_lane_message(
+    arc: Any, session_id: str, call_id: str, message_id: str = ""
+) -> Optional[Message]:
+    """The newest message holding tool call ``call_id`` (in ``message_id`` when named),
+    read from the lane newest-first: only the chunks up to and around it."""
+
+    store = arc._segments
+    found: list[Segment] = []
+    newer: list[Segment] = []
+    target = ""
+    with store._lock_for(session_id, MESSAGE_PART_SCOPE):
+        base = current_base(store, session_id, MESSAGE_PART_SCOPE)
+        index = _chunk_count(store, session_id, base)
+        while index >= 1:
+            chunk = _read_chunk(store, session_id, chunk_scope(base, index))
+            index -= 1
+            if not target:
+                hit = next(
+                    (s for s in reversed(chunk) if _holds(s.content, call_id, message_id)), None
+                )
+                if hit is None:
+                    newer = chunk + newer
+                    continue
+                target = str(hit.content.get("message_id") or "")
+                found = chunk
+                continue
+            if not any(str(s.content.get("message_id") or "") == target for s in chunk):
+                break
+            found = chunk + found
+    if not target:
+        return None
+    # A message's trailing atoms (its envelope) can sit in a newer chunk.
+    live = sorted((s for s in [*found, *newer] if s.status == "live"), key=lambda s: s.logical_time)
+    contents = [s.content for s in live]
+    retracted = retracted_part_ids(contents)
+    groups = [
+        atoms
+        for atoms in group_atoms_in_order(
+            [c for c in contents if str(c.get("message_id") or "") == target]
+        )
+        if not fully_retracted(atoms, retracted)
+    ]
+    holding = [g for g in groups if any(_holds(atom, call_id, "") for atom in g)]
+    if not holding:
+        return None
+    return Message(**reproduce_message_wire(holding[-1], retracted))
+
+
+def read_tool_message(
+    app: "FastAPI", session_id: str, call_id: str, message_id: str = ""
+) -> Optional[Message]:
+    """The stored message holding tool call ``call_id``: from the resident copy, else
+    the lane (never materializing the conversation). Runs off the event loop."""
+
+    from clio_agent.gact.transcript_file import _canonical_log_arc  # noqa: PLC0415
+    from clio_agent.gact.transcript_projection import canonical_log_arc  # noqa: PLC0415
+
+    get_if_resident = getattr(app.state.messages, "get_if_resident", None)
+    resident = get_if_resident(session_id) if callable(get_if_resident) else None
+    if resident is not None:
+        return _message_holding(list(cast("Iterable[Message]", resident)), call_id, message_id)
+    if isinstance(app.state.messages, dict) or (
+        canonical_log_arc(app) is None and getattr(app.state, "arc", None) is None
+    ):
+        return _message_holding(list(app.state.messages.get(session_id, [])), call_id, message_id)
+    arc = _canonical_log_arc(app, session_id)
+    with typed_transcript_read(session_id):
+        return read_lane_message(arc, session_id, call_id, message_id)
+
+
 __all__ = [
     "PAGE_FULL_READ_REASON",
     "MessagePage",
     "PageCursorNotFound",
     "page_of",
+    "read_lane_message",
     "read_lane_page",
     "read_message_page",
+    "read_tool_message",
 ]

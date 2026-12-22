@@ -37,6 +37,7 @@ from clio_agent.gact.task_declarations import (
     build_task_compatibility_tools,
     build_task_tools,
 )
+from clio_agent.remote_deploy.tools import REMOTE_DEPLOY_TOOLS
 from clio_agent.tools.catalog import TOOL_CATALOG
 
 #: Built through the in-process MCP gateway (fs and shell servers).
@@ -139,6 +140,9 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
     from clio_agent.gact.plugin_authoring import build_make_plugin_tool  # noqa: PLC0415
     from clio_agent.gact.plugin_offer import build_offer_plugin_tool  # noqa: PLC0415
     from clio_agent.gact.recall_context_tool import build_recall_context_tool  # noqa: PLC0415
+    from clio_agent.gact.runtime_package_tools import (  # noqa: PLC0415
+        build_manage_runtime_package_tool,
+    )
     from clio_agent.gact.science_log.tools import BUILDERS as SCIENCE_LOG_BUILDERS  # noqa: PLC0415
     from clio_agent.gact.search_assistant import (  # noqa: PLC0415
         build_clio_search_read_tool,
@@ -178,8 +182,12 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
     from clio_agent.gact.view_image_tool import build_view_image_tool  # noqa: PLC0415
     from clio_agent.gact.view_pdf_tool import build_view_pdf_tool  # noqa: PLC0415
     from clio_agent.gact.weather_tools import build_weather_forecast_tool  # noqa: PLC0415
+    from clio_agent.gact.workbench_reveal import build_show_in_workbench_tool  # noqa: PLC0415
     from clio_agent.providers.model_discovery import (  # noqa: PLC0415
         build_refresh_provider_models_tool,
+    )
+    from clio_agent.remote_deploy.tools import (  # noqa: PLC0415
+        BUILDERS as REMOTE_DEPLOY_BUILDERS,
     )
 
     return {
@@ -190,6 +198,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         "raise_alert_card": lambda: build_raise_alert_card_tool(agent_def),
         "recall_context": build_recall_context_tool,
         "search_tools": build_search_tools_tool,
+        "run_python": build_run_code_tool,
         "run_code": build_run_code_tool,
         "plan_enter": build_plan_enter_tool,
         "plan_update": build_plan_update_tool,
@@ -206,6 +215,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         "prepare_document_runtime": build_prepare_document_runtime_tool,
         "prepare_execution_runtime": build_prepare_execution_runtime_tool,
         "prepare_document": build_prepare_document_tool,
+        "manage_runtime_package": build_manage_runtime_package_tool,
         "latex_build": build_latex_build_tool,
         "latex_outline": build_latex_outline_tool,
         "latex_locate": build_latex_locate_tool,
@@ -216,6 +226,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         **BROWSER_BUILDERS,
         **STREAM_BUILDERS,
         **BUILDER_BUILDERS,
+        **REMOTE_DEPLOY_BUILDERS,
         "session_search": lambda: build_session_search_tool(agent_def),
         "session_read_summary": lambda: build_session_summary_tool(agent_def),
         "session_read_context_frame": lambda: build_session_context_frame_tool(agent_def),
@@ -242,6 +253,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         "set_connector_value": build_set_connector_value_tool,
         "offer_plugin": build_offer_plugin_tool,
         "look_at_view": build_look_at_view_tool,
+        "show_in_workbench": build_show_in_workbench_tool,
     }
 
 
@@ -254,6 +266,7 @@ _SINGLE_NAMES = frozenset(
         "raise_alert_card",
         "recall_context",
         "search_tools",
+        "run_python",
         "run_code",
         "plan_enter",
         "plan_update",
@@ -270,6 +283,7 @@ _SINGLE_NAMES = frozenset(
         "prepare_document_runtime",
         "prepare_execution_runtime",
         "prepare_document",
+        "manage_runtime_package",
         "latex_build",
         "latex_outline",
         "latex_locate",
@@ -300,11 +314,13 @@ _SINGLE_NAMES = frozenset(
         "set_connector_value",
         "offer_plugin",
         "look_at_view",
+        "show_in_workbench",
         *_A2UI_PRODUCERS,
         *SCIENCE_LOG_TOOLS,
         *BUILDER_TOOLS,
         *BROWSER_TOOLS,
         *STREAM_TOOLS,
+        *REMOTE_DEPLOY_TOOLS,
     }
 )
 
@@ -468,7 +484,7 @@ def build_native_tools(
     if wanted & set(_KNOWLEDGE):
         from clio_agent.gact.storage.knowledge_tools import build_knowledge_tools  # noqa: PLC0415
 
-        available.update(_pick(build_knowledge_tools(), wanted))
+        available.update(_pick(build_knowledge_tools(describe_all=describe_all), wanted))
         for name in wanted & set(_KNOWLEDGE):
             if name not in available:
                 withheld[name] = "knowledge_source_not_connected"

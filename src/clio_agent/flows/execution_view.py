@@ -83,11 +83,6 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             )
         ]
 
-    rejected_outputs = {
-        str(event["critic"]): event.get("problems") or []
-        for event in (content.get("events") or {}).values()
-        if event.get("event") == "critic_audit_repair" and event.get("critic")
-    }
     for index, call in enumerate(call for call in calls if call.get("kind") != "ask"):
         invocation = str(call.get("invocation") or "")
         site = invocation.split(":", 2)[-1].rsplit(":", 2)[0]
@@ -111,12 +106,10 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             # A detached branch preserves the known launch without claiming that
             # the parent waited for it before stopping.
             add(
-                str(call["invocation"]),
+                invocation,
                 label,
                 "returned_after_stop"
                 if call.get("returned_after_stop")
-                else "returned"
-                if call.get("status") == "completed"
                 else str(call.get("status") or "unknown"),
                 previous.copy(),
                 handle=call.get("handle", ""),
@@ -135,31 +128,28 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             previous = batch or previous
             batch = []
         group = together
+        turns = call.get("turns") if isinstance(call.get("turns"), list) else None
+        multi_turn = bool(turns and len(turns) >= 2)
         status = str(call.get("status") or "unknown")
-        # Returning means the child executed, not that its claims passed review.
-        if status == "completed":
-            status = "returned"
-        rejection = rejected_outputs.get(str(call.get("handle") or ""))
-        if rejection and status == "returned":
-            status = "output_rejected"
+        if multi_turn and turns is not None:
+            detail = f"Continued the same child conversation across {len(turns)} turns ({status})."
+        elif status != "completed":
+            detail = str(call.get("reason") or "").strip()
+        else:
+            detail = ""
         key = add(
-            str(call.get("invocation") or f"call:{index}"),
+            invocation or f"call:{index}",
             label,
             status,
             previous,
             handle=call.get("handle", ""),
             target=call.get("target", ""),
-            invocation=call.get("invocation", ""),
+            invocation=invocation,
             kind=call.get("kind", "agent"),
+            **({"turn": int(call["turn"])} if call.get("turn") else {}),
+            **({"turns": turns} if turns else {}),
             **({"question": question} if question else {}),
-            detail=(
-                "It answered, but the flow found problems in the answer and asked for a "
-                "correction:\n" + "\n".join(str(problem) for problem in rejection)
-                if rejection
-                else "It answered. The flow checks the answer before using it."
-                if status == "returned"
-                else ""
-            ),
+            detail=detail,
         )
         batch.append(key)
     for round_no in sorted(coordinations):

@@ -10,6 +10,7 @@ from typing import Any, Iterable
 
 from fastapi import FastAPI, HTTPException
 
+from clio_agent.gact.routes.workspace_file_listing import workspace_file_media_type
 from clio_agent.gact.routes.workspace_file_policy import (
     hide_workspace_entry,
     is_document_machinery_path,
@@ -198,6 +199,51 @@ def _local_children(
         raise HTTPException(status_code=403, detail="Directory cannot be listed") from exc
 
 
+def _attach_page_media_types(
+    entries: list[dict[str, Any]],
+    *,
+    app: FastAPI,
+    workspace_id: str,
+    base_root: Path | None = None,
+    prefix: str = "",
+) -> None:
+    """Sniff ``media_type`` for files on the current page only (bounded by page size).
+
+    Closed descendants and off-page siblings are never opened; redacted paths
+    and unmaterialized remote files are skipped.
+    """
+    sources = getattr(app.state, "connected_storage", None)
+    for entry in entries:
+        if entry.get("type") != "file" or "media_type" in entry:
+            continue
+        raw_path = str(entry.get("path") or "")
+        if not raw_path:
+            continue
+        target: Path | None = None
+        if base_root is not None:
+            rel = raw_path
+            if prefix:
+                if not rel.startswith(prefix + "/"):
+                    continue
+                rel = rel[len(prefix) + 1 :]
+            if not rel or workspace_read_redaction_reason(Path(rel)) is not None:
+                continue
+            target = base_root / rel
+        elif raw_path.startswith(".clio-agent/sources/") and sources is not None:
+            from clio_agent.gact.storage.workspace_files import resolve_connected_input
+
+            try:
+                target = resolve_connected_input(sources, workspace_id, raw_path)
+            except (ValueError, OSError):
+                target = None
+        if target is None:
+            continue
+        try:
+            entry["media_type"] = workspace_file_media_type(target)
+        except OSError:
+            pass
+
+
 async def collect_workspace_directory(
     app: FastAPI,
     workspace_id: str,
@@ -208,7 +254,7 @@ async def collect_workspace_directory(
     include_hidden: bool,
     exclude_service_storage: bool,
 ) -> dict[str, Any]:
-    """Return one deterministic page; closed descendants and file bodies are never read."""
+    """Return one deterministic page; closed descendants and off-page files are never read."""
     directory = directory.replace("\\", "/")
     if (
         ".." in PurePosixPath(directory).parts
@@ -227,12 +273,16 @@ async def collect_workspace_directory(
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         rows: Iterable[dict[str, Any]]
+        sniff_root: Path | None = None
+        sniff_prefix = ""
         if additional is not None:
             from clio_agent.tools.file_policy import FileAccessPolicy
 
             FileAccessPolicy.from_env()._check_connected_storage(additional, field="directory")
             folders = folder_locations(root)
             prefix = next(p for p in folders if directory == p or directory.startswith(p + "/"))
+            sniff_root = folders[prefix]
+            sniff_prefix = prefix
             rows = (
                 {**row, "path": f"{prefix}/{row['path']}"}
                 for row in _local_children(
@@ -249,6 +299,7 @@ async def collect_workspace_directory(
         ):
             rows = _sources(app, workspace_id, directory)
         else:
+            sniff_root = root
             rows = _local_children(
                 root,
                 directory,
@@ -282,8 +333,16 @@ async def collect_workspace_directory(
             ),
         )
         more = len(page) > offset + DIRECTORY_PAGE_SIZE
+        entries = page[offset : offset + DIRECTORY_PAGE_SIZE]
+        _attach_page_media_types(
+            entries,
+            app=app,
+            workspace_id=workspace_id,
+            base_root=sniff_root,
+            prefix=sniff_prefix,
+        )
         return {
-            "entries": page[offset : offset + DIRECTORY_PAGE_SIZE],
+            "entries": entries,
             "truncated": more,
             "next_offset": offset + DIRECTORY_PAGE_SIZE if more else None,
         }

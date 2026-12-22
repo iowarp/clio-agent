@@ -33,8 +33,8 @@ on a file-backed knob would be shadowed by that file).
 
 The committed-defaults layer sits BELOW the environment (env still overrides it)
 and ABOVE the in-code default. Because ``config.defaults.yaml`` is generated
-from — and drift-tested against — the very same in-code ``default=`` arguments
-(``tests/test_docs/test_env_reference.py``), layers 3 and 4 return identical
+from — and drift-checked in CI (``scripts/gen_env_reference.py --check``) against —
+the very same in-code ``default=`` arguments, layers 3 and 4 return identical
 values, so introducing the base layer changes no observable behaviour: it is a
 readable, committed mirror of the in-code defaults, not a new source of truth.
 The in-code ``default=`` remains operative — if the packaged file is missing or
@@ -132,6 +132,17 @@ WORKSPACE_PROTECTED_KEYS: tuple[str, ...] = (
     "browser.profile",
     "providers.component_updates.index_url",
     "providers.native_image_url_allowlist",
+    "telemetry",
+    "provenance.agentic.store",
+    "provenance.agentic.max_remote_tier",
+    "provenance.agentic.allow_dev_factory",
+    "provenance.artifacts.provider",
+    "provenance.artifacts.max_remote_tier",
+    "security",
+    "secrets",
+    "models.require_approved_providers",
+    "models.allowed_providers",
+    "policy",
 )
 
 
@@ -334,6 +345,33 @@ def _lookup(document: Mapping[str, Any], key: str) -> Any:
     return node
 
 
+_POLICY_UNAVAILABLE_LOGGED = False
+
+
+def _is_missing_clio_schemas(exc: ModuleNotFoundError) -> bool:
+    name = exc.name or ""
+    return name == "clio_schemas" or name.startswith("clio_schemas.")
+
+
+def _policy_maps() -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+    """Return ``(locked_keys, managed_defaults)`` when ``clio_schemas`` is installed.
+
+    Minimal bootstrap workers (``install-bootstrap`` dependency group) run
+    without ``clio_schemas`` and therefore have no managed policy layer.
+    """
+    global _POLICY_UNAVAILABLE_LOGGED
+    try:
+        from clio_agent.policy.loader import locked_keys, managed_defaults  # noqa: PLC0415
+    except ModuleNotFoundError as exc:
+        if not _is_missing_clio_schemas(exc):
+            raise
+        if not _POLICY_UNAVAILABLE_LOGGED:
+            _POLICY_UNAVAILABLE_LOGGED = True
+            logger.debug("managed policy layer unavailable reason=clio_schemas_not_installed")
+        return {}, {}
+    return locked_keys(), managed_defaults()
+
+
 class ConfigStore:
     """Lazily-loaded, cached merge of the user + workspace config files.
 
@@ -478,6 +516,14 @@ class ConfigStore:
                 self._home_snapshot = None
             self._user_dir_snapshot = self._compute_user_dir()
 
+        try:
+            from clio_agent.policy.loader import reload_managed_policy  # noqa: PLC0415
+        except ModuleNotFoundError as exc:
+            if not _is_missing_clio_schemas(exc):
+                raise
+        else:
+            reload_managed_policy()
+
     def file_value(self, key: str) -> Any:
         """Return the dotted-path value from the file layer, or ``_UNSET``."""
         return _lookup(self.data, key)
@@ -495,12 +541,21 @@ class ConfigStore:
 
     def source(
         self, key: str, *, env: str
-    ) -> Literal["workspace", "user", "environment", "default"]:
-        """Name the winning layer, including the legacy workspace configuration.
+    ) -> Literal["managed", "workspace", "user", "environment", "managed_default", "default"]:
+        """Name the winning layer across the 6-layer policy precedence ladder.
 
-        Inspect the merged value first: a scalar workspace parent can remove a
-        nested user key, in which case resolution proceeds to the environment.
+        Precedence (highest to lowest):
+        1. ``managed`` (OS MDM / system file / Hub enrollment locked keys)
+        2. ``workspace`` (``.clio-agent/shared/config.yaml`` minus protected keys)
+        3. ``user`` (``config.yaml``)
+        4. ``environment`` (``CLIO_*``)
+        5. ``managed_default`` (org-recommended defaults from active policy)
+        6. ``default`` (committed / in-code default)
         """
+        locked, m_defaults = _policy_maps()
+
+        if key in locked:
+            return "managed"
         if self.file_value(key) is not _UNSET:
             user, workspace = self._layer_paths()
             legacy = workspace.parent.parent.parent / ".clio" / "config.yaml"
@@ -511,6 +566,8 @@ class ConfigStore:
                 return "user"
         if (self._env_map().get(env) or "").strip():
             return "environment"
+        if key in m_defaults:
+            return "managed_default"
         return "default"
 
     def resolve(
@@ -522,32 +579,20 @@ class ConfigStore:
         cast: Callable[[Any], T] | None = None,
         user_only: bool = False,
     ) -> T:
-        """Resolve ``key`` by file → env → committed-default → in-code precedence.
-
-        Args:
-            key: dotted path into the YAML file (e.g. ``"debug.level"``).
-            env: environment variable name checked when the file lacks ``key``.
-            default: the operative in-code fallback, returned when no file, env
-                or committed-default layer provides a value.
-            cast: optional coercion applied to a file/env/committed-default value
-                (not to ``default``). Use the module ``as_*`` helpers. When
-                ``None`` the value is returned unchanged (env values are
-                therefore strings).
-            user_only: read the file layer from the per-user ``config.yaml`` alone,
-                for machine-wide keys a workspace must not override.
-
-        Returns:
-            The resolved, optionally-cast value.
-        """
+        """Resolve ``key`` across managed_locked → file → env → managed_default → default."""
+        locked, m_defaults = _policy_maps()
+        if key in locked:
+            locked_value = locked[key]
+            return cast(locked_value) if cast is not None else locked_value
         file_value = self.user_value(key) if user_only else self.file_value(key)
         if file_value is not _UNSET:
             return cast(file_value) if cast is not None else file_value
         env_value = self._env_map().get(env)
         if env_value is not None and env_value.strip() != "":
             return cast(env_value) if cast is not None else env_value  # type: ignore[return-value]
-        # Committed base-layer defaults (below env, above the in-code default).
-        # Flat dotted-key lookup; a present key mirrors the in-code default, so a
-        # hit here returns the same value the ``return default`` below would.
+        if key in m_defaults:
+            m_val = m_defaults[key]
+            return cast(m_val) if cast is not None else m_val
         default_value = self.defaults.get(key, _UNSET)
         if default_value is not _UNSET:
             return cast(default_value) if cast is not None else default_value

@@ -46,8 +46,8 @@ A small curated ``owned-elsewhere`` tier documents variables consumed outside
 ``src/clio_agent`` (the ``external/gact-tui`` frontend, the test harness) so the
 reference stays honest without inventing or deleting them (#769).
 
-The output is fully deterministic (sorted); ``tests/test_docs/test_env_reference.py``
-regenerates in-memory and fails on any drift from the committed files. Run::
+The output is fully deterministic (sorted); CI runs ``--check``, which
+regenerates in memory and fails on any drift from the committed files. Run::
 
     uv run python scripts/gen_env_reference.py          # rewrite artifacts
     uv run python scripts/gen_env_reference.py --check   # verify, no write
@@ -98,7 +98,16 @@ _SKIP_FILES = {"conf.py"}
 # so a ``conf.resolve`` here would recurse or read a not-yet-loaded layer.
 # (``CLIO_ENV_FILE_LOADED`` is deliberately absent: the dotenv loader only
 # *writes* it as a marker; the agent never reads it, so it is not a knob.)
-BOOTSTRAP_VARS: frozenset[str] = frozenset({"CLIO_USER_DIR", "CLIO_ENV_FILE"})
+BOOTSTRAP_VARS: frozenset[str] = frozenset(
+    {
+        "CLIO_USER_DIR",
+        "CLIO_ENV_FILE",
+        "CLIO_VAULT_DIR",
+        "CLIO_VAULT_STORE",
+        "CLIO_AGENT_HOME",
+        "CLIO_AGENT_CONFIG_DIR",
+    }
+)
 
 # Secret tier: never written to a shared config file; env-only by policy.
 SECRET_VARS: frozenset[str] = frozenset(
@@ -107,6 +116,8 @@ SECRET_VARS: frozenset[str] = frozenset(
         "CLIO_ARGONNE_TOKEN",
         "ALCF_INFERENCE_TOKEN",
         "CLIO_AUTH_TOKEN",
+        "CLIO_VAULT_PASSPHRASE",
+        "CLIO_VAULT_PASSPHRASE_FD",
     }
 )
 SECRET_PREFIXES: tuple[str, ...] = ("CLIO_CRED_",)
@@ -854,7 +865,7 @@ def render_markdown(resolved: list[ResolvedVar], env_only: list[EnvOnlyVar]) -> 
         "`os.environ`; dynamically named variables (`CLIO_CRED_*`) and "
         "variables consumed outside the Python tree are curated. Regenerate "
         "after adding or renaming a knob; "
-        "`tests/test_docs/test_env_reference.py` fails on drift.",
+        "CI runs `scripts/gen_env_reference.py --check`, which fails on drift.",
         "",
         "## Configured knobs (config file -> env -> default)",
         "",

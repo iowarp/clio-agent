@@ -25,11 +25,22 @@ from clio_agent.gact.view_image_tool import VIEW_IMAGE_DESCRIPTOR_TYPE
 from clio_agent.tools.execution import tool_workspace_context
 
 
-def _conversation_open(app: Any, sid: str) -> bool | None:
-    """Whether a CLIO window follows this session's events; None when unknown."""
+def _conversation_open_probe(app: Any, sid: str) -> Any:
+    """Callable reporting whether a CLIO window currently follows this session's events."""
     bus = getattr(app.state, "bus", None)
     count = getattr(bus, "subscriber_count", None)
-    return None if count is None else count(sid) > 0
+    if count is None:
+        return None
+    return lambda: count(sid) > 0
+
+
+def _last_connected_ago_probe(app: Any, sid: str) -> Any:
+    """Callable reporting seconds since the last SSE subscriber detached, or None."""
+    bus = getattr(app.state, "bus", None)
+    disconnected_ago = getattr(bus, "last_subscriber_disconnected_ago", None)
+    if disconnected_ago is None:
+        return None
+    return lambda: disconnected_ago(sid)
 
 
 def build_capture_a2ui_surface_tool() -> Any:
@@ -51,8 +62,9 @@ def build_capture_a2ui_surface_tool() -> Any:
         Use expected_view_revision=null while loading; zero is a real epoch.
         component_id captures a displayed component, otherwise the whole view.
         It needs the conversation open in a CLIO window. A hidden tab or a closed
-        conversation fails explicitly, saying which; to check a page or file with no
-        window, open it in your browser and screenshot it. A stale view must be re-inspected.
+        conversation fails explicitly, saying which and what you can still check; a
+        surface reaches the person whether or not a window is open now. A stale view
+        must be re-inspected.
         The result attaches the matching PNG to your next model step and retains an artifact.
         Use it to review framing, labels and visible patterns, then refine declared controls.
         This operation does not answer an ask_user question.
@@ -100,7 +112,8 @@ def build_capture_a2ui_surface_tool() -> Any:
                 viewer_id=viewer_id,
                 view_revision=expected_view_revision,
                 artifact_id=artifact_id,
-                conversation_open=_conversation_open(app, sid),
+                conversation_open=_conversation_open_probe(app, sid),
+                last_connected_ago=_last_connected_ago_probe(app, sid),
                 stopped=make_cancellation_checker(app),  # no time limit; Stop ends the wait
             )
             current = app.state.a2ui_store.get(sid, surface_id)

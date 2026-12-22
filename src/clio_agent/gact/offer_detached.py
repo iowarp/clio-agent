@@ -90,7 +90,7 @@ def offered_instructions(row: Mapping[str, Any]) -> str:
     for plugin in dict.fromkeys(str(v) for v in (row.get("plugin_id"), _target(row)) if v):
         try:
             text = plugin_instructions(plugin).strip()
-        except Exception as exc:  # noqa: BLE001 - the offer stands without them
+        except (OSError, ValueError) as exc:  # the offer stands without them
             trace.event("TOOLS", "plugin_offer_instructions_unread plugin=%s (%s)", plugin, exc)
             continue
         if text and text not in texts:
@@ -115,6 +115,8 @@ def shown_result(row: Mapping[str, Any], *, outcome: str) -> dict[str, Any]:
         "reason": row.get("reason", ""),
         "offered": True,
     }
+    if offered := row.get("offered_values"):  # the card shows these filled in (HS3)
+        result["values_offered"] = dict(offered)
     if description:
         result["description"] = description
     if instructions:
@@ -140,21 +142,48 @@ def shown_result(row: Mapping[str, Any], *, outcome: str) -> dict[str, Any]:
     return result
 
 
-def answered_text(row: Mapping[str, Any]) -> str:
-    """The note the agent gets when the person answers a card it did not wait for."""
+def _asked_for(app: Any, row: Mapping[str, Any]) -> str:
+    """What a declined connector card had asked the person for and had no value for, as
+    the sentence the waited-for offer's result carries; "" for a plugin or a full card."""
+
+    from clio_agent.connectors import state  # noqa: PLC0415
+    from clio_agent.gact import connector_offer_values as values  # noqa: PLC0415
+
+    found = state.all_entries().get(str(row.get("connector_id") or ""))
+    if found is None:
+        return ""
+    offered = dict(row.get("offered_values") or {})
+    return values.unfilled_words(
+        found, values.unfilled(app, str(row["session_id"]), found, offered)
+    )
+
+
+def answered_text(row: Mapping[str, Any], asked: str = "") -> str:
+    """The note the agent gets when the person answers a card it did not wait for.
+
+    ``asked`` is what a declined card had asked for and had no value for (:func:`_asked_for`).
+    """
 
     name = str(row.get("connector_name") or _target(row))
     if row.get("status") == "submitted":
+        shown = row.get("values_outcome")
+        values = (
+            f" Of the values you offered, kept: {', '.join(shown['kept']) or 'none'}; changed: "
+            f"{', '.join(f'{k} to {v}' for k, v in shown['changed'].items()) or 'none'}; "
+            f"cleared: {', '.join(shown['cleared']) or 'none'}."
+            if shown
+            else ""
+        )
         return (
             f"The person added {name} ({_target(row)}), which you offered earlier in this "
-            f"conversation (your reason: {row.get('reason') or 'none given'}). Its skills "
+            f"conversation (your reason: {row.get('reason') or 'none given'}).{values} Its skills "
             f"and instructions are in this conversation now; to use its tools in this turn, "
             f"call offer_plugin with plugin {_target(row)!r} again, which joins them. "
             "Use it where it improves what you have done or are doing."
         )
     return (
         f"The person chose not to add {name} ({_target(row)}), which you offered earlier "
-        "in this conversation. Nothing changed."
+        f"in this conversation. Nothing changed.{asked}"
     )
 
 
@@ -174,8 +203,9 @@ def tell_agent(app: Any, row: Mapping[str, Any]) -> None:
             session_id,
         )
         return
+    asked = "" if row.get("status") == "submitted" else _asked_for(app, row)
     with history.serialized():
-        content = history.write_content(session_id, answered_text(row))
+        content = history.write_content(session_id, answered_text(row, asked))
         history.record_mail(
             MailItem(
                 id="mail_" + uuid4().hex,

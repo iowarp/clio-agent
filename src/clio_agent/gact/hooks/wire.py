@@ -192,6 +192,13 @@ _HOOK_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
         "severity": "warning",
         "detail": "a BeforeModel hook denied the model request; the call was blocked",
     },
+    "stop_redrive_skipped_turn_failed": {
+        "severity": "warning",
+        "detail": (
+            "a Stop hook asked for one more turn, but the turn it judged ended in an error "
+            "(the provider refused, a usage limit); no further turn was started"
+        ),
+    },
     "stop_loop_cap": {
         "severity": "warning",
         "detail": (

@@ -16,15 +16,32 @@ the ``mount_failures`` map the ``_UnsupportedSessionAgent`` reason carries.
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
 #: Typed reason for one retried cold mount (queryable in logs/trace).
 MCP_MOUNT_RETRY_REASON = "mcp_mount_retry"
+
+_BACKGROUND_PREPARE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "_clio_mcp_background_prepare", default=False
+)
+
+
+@contextmanager
+def background_prepare_context(background: bool) -> Iterator[None]:
+    """Mark whether dependency events published in this context are non-blocking."""
+
+    token = _BACKGROUND_PREPARE.set(background)
+    try:
+        yield
+    finally:
+        _BACKGROUND_PREPARE.reset(token)
 
 
 def mcp_mount_retry_delays_s() -> tuple[float, ...]:
@@ -117,6 +134,7 @@ def _publish_dependency_state(
     reason: str = "",
     retry_in_ms: int | None = None,
     tool_count: int | None = None,
+    background: bool | None = None,
 ) -> None:
     """Publish one safe, session-scoped MCP preparation projection when available."""
 
@@ -128,6 +146,7 @@ def _publish_dependency_state(
     bus = getattr(getattr(app, "state", None), "bus", None)
     if not session_id or bus is None:
         return
+    is_background = _BACKGROUND_PREPARE.get() if background is None else background
     dependency_id = f"{session_id}:mcp:{namespace}"
     payload: dict[str, Any] = {
         "id": dependency_id,
@@ -139,6 +158,7 @@ def _publish_dependency_state(
         "state": state,
         "attempt": attempt,
         "max_attempts": max_attempts,
+        "background": is_background,
     }
     if reason:
         payload["reason"] = reason
@@ -161,8 +181,11 @@ def _listed_namespace_tools(tool_executor: Any, namespace: str) -> dict[str, Any
     names = getattr(tool_executor, "get_tool_names", None)
     if not callable(names):
         return {}
+    raw_names = names()
+    if not isinstance(raw_names, Iterable) or isinstance(raw_names, (str, bytes)):
+        return {}
     prefix = f"{namespace}_"
-    return {name: None for name in names() if name.startswith(prefix)}
+    return {name: None for name in raw_names if isinstance(name, str) and name.startswith(prefix)}
 
 
 def _store_live_listing(namespace: str, spec: Any, bare: list[Any]) -> None:
@@ -223,7 +246,18 @@ def _prepare_attempt(
     merger = getattr(tool_executor, "merge_namespace_tools", None)
     if not callable(lister) or not callable(merger):
         raise RuntimeError("live MCP executor cannot list over a namespace connection")
-    bare = lister(namespace)
+    raw_bare = lister(namespace)
+    if not isinstance(raw_bare, Iterable) or isinstance(raw_bare, (str, bytes)):
+        raise RuntimeError("live MCP executor returned a non-iterable namespace tool listing")
+    bare: list[Any] = list(raw_bare)
+    # A plain server's first-start direct probe evicts its direct client so calls go
+    # through the proxy (mcp_plain_server_on_proxy). Connect that proxy client now so
+    # readiness and inventory agree that the namespace is prepared.
+    prepared = getattr(tool_executor, "is_namespace_prepared", None)
+    connector = getattr(tool_executor, "prepare_namespace", None)
+    if callable(prepared) and not prepared(namespace) and callable(connector):
+        enter(mcp_prepare.PHASE_CONNECT, provision=outcome)
+        connector(namespace)
     if connector := str(getattr(spec, "connector", "") or ""):
         from clio_agent.connectors import listing  # noqa: PLC0415
 

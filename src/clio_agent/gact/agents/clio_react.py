@@ -361,7 +361,9 @@ class _Loop:
 
         added = expand_server_summons([*_ctx.turn_injections(), *start], self.agent)
         if not self.bare:  # a bare agent's model sees only the conversation
-            self.recorder.injections(added)
+            from clio_agent.gact.working_state import record_turn_injections  # noqa: PLC0415
+
+            record_turn_injections(self.recorder, added)
         # The continuing flag is this forward's alone: anything it starts opens its own task.
         continue_token = _CONTINUING.set(False) if _CONTINUING.get() else None
         if continue_token is None:
@@ -470,7 +472,10 @@ class _Loop:
     def _one_step(self) -> dspy.Prediction | None:
         from clio_agent.gact import context as _ctx  # noqa: PLC0415
         from clio_agent.gact.compaction import maybe_autocompact  # noqa: PLC0415
-        from clio_agent.gact.compaction_overflow import carry_refusal, compact_after_overflow  # noqa: PLC0415
+        from clio_agent.gact.compaction_overflow import (  # noqa: PLC0415
+            carry_refusal,
+            compact_after_overflow,
+        )
 
         _raise_if_cancelled()
         from clio_agent.gact.run_limits import check_before_step  # noqa: PLC0415

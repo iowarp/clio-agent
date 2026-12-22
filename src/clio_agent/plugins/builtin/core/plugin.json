@@ -3,13 +3,24 @@
   "name": "core",
   "version": "1.0.0",
   "description": "What every CLIO agent carries: operating guidelines, rendering, the task lifecycle, conversation runtime tools and the react and workflow flows.",
-  "author": {"name": "IoWarp Team"},
+  "author": {
+    "name": "IoWarp Team"
+  },
   "license": "BSD-3-Clause",
-  "keywords": ["core", "runtime"],
+  "keywords": [
+    "core",
+    "runtime"
+  ],
   "extensions": {
     "ai.iowarp.clio": {
-      "catalogs": ["clio-workspace"],
-      "requires": ["fleet", "streaming"]
+      "title": "Core",
+      "catalogs": [
+        "clio-workspace"
+      ],
+      "requires": [
+        "fleet",
+        "streaming"
+      ]
     }
   }
 }

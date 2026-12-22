@@ -30,22 +30,45 @@ Submodules:
 
 from __future__ import annotations
 
-from clio_agent.providers.capabilities.accessor import clear_cache, get_effective_capabilities
-from clio_agent.providers.capabilities.combine import (
-    Decision,
-    EffectiveCapabilities,
-    ThinkingDecision,
-    combine_capabilities,
-)
-from clio_agent.providers.capabilities.records import (
-    DeploymentCapabilities,
-    EndpointCapabilities,
-    Fact,
-    ModelCapabilities,
-    ThinkingSpec,
-    no_restriction,
-    unknown,
-)
+import importlib
+from typing import Any
+
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "clear_cache": ("clio_agent.providers.capabilities.accessor", "clear_cache"),
+    "get_effective_capabilities": (
+        "clio_agent.providers.capabilities.accessor",
+        "get_effective_capabilities",
+    ),
+    "Decision": ("clio_agent.providers.capabilities.combine", "Decision"),
+    "EffectiveCapabilities": ("clio_agent.providers.capabilities.combine", "EffectiveCapabilities"),
+    "ThinkingDecision": ("clio_agent.providers.capabilities.combine", "ThinkingDecision"),
+    "combine_capabilities": ("clio_agent.providers.capabilities.combine", "combine_capabilities"),
+    "DeploymentCapabilities": (
+        "clio_agent.providers.capabilities.records",
+        "DeploymentCapabilities",
+    ),
+    "EndpointCapabilities": ("clio_agent.providers.capabilities.records", "EndpointCapabilities"),
+    "Fact": ("clio_agent.providers.capabilities.records", "Fact"),
+    "ModelCapabilities": ("clio_agent.providers.capabilities.records", "ModelCapabilities"),
+    "ThinkingSpec": ("clio_agent.providers.capabilities.records", "ThinkingSpec"),
+    "no_restriction": ("clio_agent.providers.capabilities.records", "no_restriction"),
+    "unknown": ("clio_agent.providers.capabilities.records", "unknown"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY_EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    mod_name, attr = target
+    value = getattr(importlib.import_module(mod_name), attr)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_LAZY_EXPORTS))
+
 
 __all__ = [
     "Decision",

@@ -116,7 +116,26 @@ and it ends that viewer's lease, so a retry goes to a viewer that is still
 reporting. A claimed request keeps its viewer's lease until it is answered, as
 before. A missed event does not lose a request. A viewer that reconnects
 reports, and that report claims anything still waiting for it.
-No headless viewer is implemented in this patch; the intended view must be open.
+No headless viewer is implemented; the intended view must be open. The renderer
+is the client's bundle, which the backend serves only in Web mode
+(`CLIO_WEB_DIR`), so `clio start`, `clio-agent serve` and source installs have
+nothing to render with. When no window is currently attached to the session's
+event stream, the server reports the factual state it has:
+- If a window disconnected recently (within 60 s), `capture_a2ui_surface` waits
+  briefly (up to 5 s, extending by 3 s if the stream reconnects) so transient
+  reconnects succeed without a failed tool call. If the stream is still down
+  after the wait (or drops while waiting for a viewer to claim a request), the
+  refusal says the CLIO window is reconnecting and when its events stream was
+  last seen, so the agent can wait and retry rather than telling the person no
+  window is open.
+- If no window has connected in this session (or the last window disconnected
+  earlier), the refusal says so in plain words: the person may not be looking,
+  the surface was still delivered and shows when they open the conversation, and
+  the refusal says nothing about whether it is right. It names what the agent
+  can still check without a window (`inspect_a2ui_surface` for the definition
+  and data, `view_image` for the images it shows, the browser for an SVG or a
+  page) and that a renderer rejection reaches the agent when a window later
+  draws the surface.
 
 A successful result retains an immutable image artifact and native model
 image delivery, with its pixel hash, dimensions and timestamp; source surface

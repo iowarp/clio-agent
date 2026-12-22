@@ -109,6 +109,7 @@ def roll_back_agent_context(
                 turn_id=seg.turn_id,
                 expert_span_id=seg.expert_span_id,
                 run_span_id=seg.run_span_id,
+                created_at=seg.created_at,
             )
 
 

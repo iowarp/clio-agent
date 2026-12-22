@@ -9,12 +9,18 @@
 // line under each, and whether the composer is editable. With CC_ASK set it also sends
 // that text in the last conversation and captures the answer. With CC_REOPEN=1 it presses
 // the newest view's Reopen and reports the app frames that load.
-export default async function (page, shot) {
+export default async function (page, shot, { expect }) {
   const ws = process.env.CC_WORKSPACE || "ws_default";
   const sessions = (process.env.CC_SESSIONS || "").split(",").filter(Boolean);
   const report = [];
   for (const [i, sid] of sessions.entries()) {
     const url = new URL(`/workspaces/${ws}/sessions/${sid}`, page.url()).toString();
+    const history = page
+      .waitForResponse(
+        (r) => r.request().method() === "GET" && r.url().includes(`/v1/sessions/${sid}/messages`),
+        { timeout: 60000 },
+      )
+      .catch(() => null);
     // Navigate inside the app after the first load: a full reload per conversation makes
     // the dev server's module graph exhaust the headless browser.
     if (i === 0) await page.goto(url);
@@ -23,7 +29,11 @@ export default async function (page, shot) {
         window.history.pushState({}, "", target);
         window.dispatchEvent(new PopStateEvent("popstate"));
       }, url);
-    await page.waitForTimeout(6000);
+    await history;
+    const composer = page.locator('[data-slot="clio-composer"] [contenteditable="true"]').first();
+    const missing = page.getByText(/not found|couldn.t (load|open)/i).first();
+    await expect(composer.or(missing)).toBeVisible({ timeout: 60000 });
+    await expect(page.getByText("Syncing history…")).toHaveCount(0, { timeout: 60000 });
     const body = await page.locator("body").innerText();
     const lines = body.split("\n").map((l) => l.trim()).filter(Boolean);
     const failures = [];
@@ -31,7 +41,6 @@ export default async function (page, shot) {
       if (/^This reply (didn.t load|didn.t finish|was interrupted)/.test(line))
         failures.push(`${line} | ${lines[i + 1] || ""}`);
     });
-    const composer = page.locator('[data-slot="clio-composer"] [contenteditable="true"]').first();
     report.push({
       sid,
       failures,
@@ -44,12 +53,17 @@ export default async function (page, shot) {
       // A view the restart closed comes back on Reopen (an app view's own frame).
       const reopen = page.getByRole("button", { name: /^Reopen$/ });
       const views = await reopen.count();
+      const appFrames = () => page.frames().filter((f) => /\/mcp-apps\/[^/]+\/sandbox/.test(f.url()));
       if (views) {
         await reopen.last().scrollIntoViewIfNeeded().catch(() => undefined);
         await reopen.last().click().catch(() => undefined);
-        await page.waitForTimeout(20000);
+        // Zero frames is a result to report, so the wait ends without failing.
+        await expect
+          .poll(() => appFrames().length, { timeout: 60000 })
+          .toBeGreaterThan(0)
+          .catch(() => undefined);
       }
-      const frames = page.frames().filter((f) => /\/mcp-apps\/[^/]+\/sandbox/.test(f.url()));
+      const frames = appFrames();
       report.at(-1).reopen = { buttons: views, appFrames: frames.length };
       await shot(`${sid}-reopened`);
     }
@@ -59,7 +73,10 @@ export default async function (page, shot) {
     await composer.click();
     await page.keyboard.type(process.env.CC_ASK);
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(Number(process.env.CC_ASK_WAIT || 25000));
+    // The turn is over when the composer's Stop button has come and gone.
+    const stop = page.locator('[data-slot="clio-composer"]').getByRole("button", { name: "Stop" });
+    await expect(stop.first()).toBeVisible({ timeout: 30000 }).catch(() => undefined);
+    await expect(stop).toHaveCount(0, { timeout: Number(process.env.CC_ASK_WAIT || 180000) });
     await shot("answer");
   }
   console.log(JSON.stringify({ continuity: report }, null, 2));

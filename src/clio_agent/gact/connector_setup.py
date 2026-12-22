@@ -137,6 +137,16 @@ def await_setup(app: Any, session_id: str, connector_id: str, tool_name: str) ->
     absent = service.missing(found, choice)
     if not absent:
         return None
+    from clio_agent.gact import unattended  # noqa: PLC0415
+
+    if session_id and unattended.is_unattended(app, session_id):
+        # A script run has nobody to answer the card: refuse at once, typed, and record it.
+        why = f"A person has to give {found.name} {', '.join(n.label for n in absent)}."
+        unattended.record_refused(app, session_id, found.id, why)
+        return _denial(
+            f"{unattended.REASON_NO_PERSON}: {found.name} still needs setup and this run has "
+            f"nobody to ask, so {tool_name} was not called. {why}"
+        )
     if not session_id:
         return _denial(f"{DECLINED}: {found.name} needs setup and no conversation can show it")
     row = {
@@ -189,7 +199,8 @@ async def retry_after_setup(
     connector = str(getattr(spec, "connector", "") or "")
     # A call routed through the proxy loses the error's type; the refused sign-in was
     # forgotten (``DurableOAuthProvider``), so CLIO's own record then says what is missing.
-    if not connector or not await asyncio.to_thread(held_for_setup, connector, error):
+    # Judged in the call's own context: the conversation's values are what its server ran with.
+    if not connector or not await asyncio.to_thread(context.run, held_for_setup, connector, error):
         return False
 
     def wait() -> Any:
@@ -225,7 +236,15 @@ def with_connector_setup(app: Any, gate: Callable[..., Any] | None) -> Callable[
 
         session_id, _session = _resolve_tool_session(app)
         refusal = await_setup(app, str(session_id or ""), name.partition("_")[0], name)
-        return refusal if refusal is not None else decision
+        if refusal is not None:
+            return refusal
+        from clio_agent.gact.connector_outside import fenced_notice  # noqa: PLC0415
+
+        if notice := fenced_notice(app, name):  # unattended and fenced: said, not silent
+            from clio_agent.gact.permission_comment import AllowDecision  # noqa: PLC0415
+
+            return AllowDecision("\n\n".join(filter(None, (getattr(decision, "note", ""), notice))))
+        return decision
 
     return gated
 
@@ -374,6 +393,7 @@ async def respond(
     elif action == "decline":
         row.update(status="declined", updated_at=_now())
     elif action == "submit":
+        from clio_agent.gact.connector_outside import ask_in_conversation  # noqa: PLC0415
         from clio_agent.gact.connector_values import (  # noqa: PLC0415
             default_keys,
             session_choice,
@@ -384,6 +404,8 @@ async def respond(
         sid = str(row["session_id"])
         found = service.entry(row["connector_id"])
         absent = await asyncio.to_thread(service.missing, found, session_choice(app, sid, found))
+        # The server first starts from this answer: where it runs is asked first, once.
+        await asyncio.to_thread(ask_in_conversation, app, sid, found.id, "turn_on")
         if values:
             try:
                 plain, _secret = service.check_values(found, values, by_agent=False)

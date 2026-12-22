@@ -58,12 +58,9 @@ import threading
 import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
-
-from clio_agent.gact import permission_timeout, unattended
+from clio_agent.gact import mcp_app_view_grants, permission_timeout, unattended
 from clio_agent.gact.cancellation_check import (
     make_cancellation_checker as _make_cancellation_checker,  # noqa: F401 - compatibility export
 )
@@ -84,6 +81,7 @@ from clio_agent.gact.permission_context import (
     _normalize_mcp_tool_annotations as _normalize_mcp_tool_annotations,
 )
 from clio_agent.gact.permission_delivery import (
+    implicit_tool_allow,
     permission_summary,
     publish_permission_event,
     publish_waiting_call,
@@ -104,7 +102,7 @@ from clio_agent.gact.runtime.grant_resolver import (
     resolve_detail,
 )
 from clio_agent.gact.runtime.grants import GRANTOR_REVIEWER, GRANTOR_USER
-from clio_agent.gact.runtime.permission_actions import POLICY_ALLOWING, allows
+from clio_agent.gact.runtime.permission_actions import allows
 from clio_agent.gact.runtime.permission_policies import (
     _append_permission_policy_from_resolution,
     _flush_permission_policies,
@@ -115,7 +113,6 @@ from clio_agent.gact.runtime.permission_policies import (
 from clio_agent.gact.runtime.retention import enforce_dict_bound
 from clio_agent.gact.side_sessions import policy_deny_reason, policy_deny_source, policy_mode
 from clio_agent.gact.spotter_permission import enforce_spotter_clearance as _spotter_clearance
-from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.tools.catalog import action_subject
 from clio_agent.tools.tool_observation import call_identity_claimed, peek_call_identity
 
@@ -279,82 +276,6 @@ def _policy_detail_for_tool(
         path=path,
         mode=mode,
         playbook_allowed=active_playbook_allowed_tools(session),
-    )
-
-
-def _direct_permission_denied(
-    *,
-    tool_name: str,
-    args: Mapping[str, Any],
-    summary: str,
-) -> HTTPException:
-    return HTTPException(
-        status_code=403,
-        detail=ErrorEnvelope(
-            error=ErrorInfo(
-                error="permission_error",
-                message=f"{summary} blocked by permission policy",
-                details={
-                    "tool_name": tool_name,
-                    "input": dict(args),
-                    "reason": "policy_deny",
-                    "recovery_actions": ["change_policy", "retry", "exit"],
-                },
-                recoverable=True,
-            )
-        ).model_dump(exclude_none=True),
-    )
-
-
-def _guard_direct_destructive_action(
-    app: "FastAPI",
-    *,
-    session_id: str = "",
-    workspace_id: str = "",
-    tool_name: str,
-    args: Mapping[str, Any],
-    summary: str,
-    reason: str,
-) -> None:
-    """Apply permission policy/audit semantics to direct GACT DELETE actions.
-
-    These routes are already explicit user actions, so there is no extra
-    interactive prompt. Policies can still deny before mutation, and all
-    allowed direct destructive actions land in `/v1/permissions` as resolved
-    audit rows.
-    """
-
-    session = app.state.sessions.get(session_id) if session_id else None
-    if session is None and workspace_id:
-        session = SimpleNamespace(workspace_id=workspace_id)
-    policy_action = _policy_action_for_tool(
-        app,
-        session_id=session_id,
-        session=session,
-        tool_name=tool_name,
-        args=args,
-    )
-    if policy_action == "deny":
-        _record_resolved_permission(
-            app,
-            session_id=session_id,
-            tool_name=tool_name,
-            args=args,
-            status="auto_denied",
-            action="deny",
-            summary=f"{summary} blocked by permission policy",
-            reason="policy_deny",
-        )
-        raise _direct_permission_denied(tool_name=tool_name, args=args, summary=summary)
-    _record_resolved_permission(
-        app,
-        session_id=session_id,
-        tool_name=tool_name,
-        args=args,
-        status="auto_approved",
-        action="allow",
-        summary=summary,
-        reason="policy_allow" if policy_action in POLICY_ALLOWING else reason,
     )
 
 
@@ -601,7 +522,10 @@ def _ask_and_wait(
     ):
         return decision
     script_grants.answered(row, name, args)
-    return person_decision(row)  # carries the comment the person wrote, if any
+    answer = person_decision(row)  # carries the comment the person wrote, if any
+    if answer == "allow" and row.get("grantor") == GRANTOR_USER:
+        mcp_app_view_grants.person_allowed(name, row)  # held for reopening the view it opens
+    return answer
 
 
 def _layered_deny(
@@ -631,29 +555,6 @@ def _layered_deny(
     return DenyDecision(plan_deny_message, policy_deny_source(mode, plan_deny_message, by_rule))
 
 
-def _page_click_allows(
-    app: "FastAPI", sid: str, name: str, args: Mapping[str, Any], subject: str
-) -> bool:
-    """Allow, on the record, an app-only tool a click on its plugin's own page runs."""
-
-    from clio_agent.gact import surface_consent  # noqa: PLC0415
-
-    consent = surface_consent.page_click(name)
-    if consent is None:
-        return False
-    _record_resolved_permission(
-        app,
-        session_id=sid,
-        tool_name=name,
-        args=args,
-        status="auto_approved",
-        action="allow",
-        summary=f"{subject} {name!r} allowed by a click on {consent.server_title}'s page",
-        reason=surface_consent.REASON_PAGE_CLICK,
-    )
-    return True
-
-
 def _make_permission_gate(app: "FastAPI"):
     """Build a callable suitable for MCPToolBridge.permission_gate.
 
@@ -674,6 +575,7 @@ def _make_permission_gate(app: "FastAPI"):
         from clio_agent.gact.hooks import stash_pre_tool_intercept  # noqa: PLC0415
 
         stash_pre_tool_intercept(None)
+        mcp_app_view_grants.clear()
         from clio_agent.gact.connector_outside import ask_if_needed  # noqa: PLC0415
 
         ask_if_needed(app, name, args, context)  # where the server runs, asked once
@@ -804,6 +706,8 @@ def _make_permission_gate(app: "FastAPI"):
             return request_folder_access(app, sid, current, name, args, folders)
         if layered.action == "allow":
             by_rule = layered.source == "rule"
+            if by_rule and name in {"run_python", "run_code"}:
+                script_grants.answered({"action": "allow", "grantor": GRANTOR_USER}, name, args)
             _record_resolved_permission(
                 app,
                 session_id=sid,
@@ -848,7 +752,7 @@ def _make_permission_gate(app: "FastAPI"):
             )
             return "allow"
         with script_grants.question():
-            if policy_action != "ask" and _page_click_allows(app, sid, name, args, subject):
+            if policy_action != "ask" and implicit_tool_allow(app, sid, name, args, subject):
                 return "allow"
             if policy_action != "ask" and script_grants.covers(decision_posture, name, args):
                 _record_resolved_permission(

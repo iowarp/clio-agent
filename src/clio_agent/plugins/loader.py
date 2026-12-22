@@ -480,7 +480,7 @@ def _defined_here(module: types.ModuleType) -> list[tuple[str, Any]]:
     return [(name, value) for name, value in vars(module).items() if not name.startswith("_")]
 
 
-def _flow_base() -> type | None:
+def _flow_base() -> type[Any] | None:
     """``Flow``, once some flow module has imported it; ``None`` while none has.
 
     A flow subclasses ``Flow``, so a module defining one has imported ``clio.flow`` (and
@@ -586,7 +586,7 @@ def _class_fields(node: ast.ClassDef) -> dict[str, str] | None:
                 return None
             if name not in _FLOW_FIELDS:
                 continue
-            value = item.value
+            value = item.value if isinstance(item, (ast.Assign, ast.AnnAssign)) else None
             try:
                 literal = ast.literal_eval(value) if value is not None else None
             except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
@@ -610,7 +610,7 @@ def _class_doc(node: ast.ClassDef) -> str | None:
     # The compiler cleans a docstring's indentation; compiling only the docstring into an
     # empty class gives exactly what it stores, with none of the module's code run.
     probe = ast.Module(
-        body=[ast.ClassDef(name="_Doc", bases=[], keywords=[], body=[first], decorator_list=[])],
+        body=[ast.ClassDef(name="_Doc", bases=[], keywords=[], body=[first], decorator_list=[])],  # type: ignore[call-arg]
         type_ignores=[],
     )
     namespace: dict[str, Any] = {}
@@ -727,10 +727,10 @@ def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None
     for node in classes:
         if bound.get(node.name) is not node:
             return None  # rebound after its definition
-        bases = [base_kind(base) for base in node.bases]
-        if "" in bases:
+        base_kinds = [base_kind(base) for base in node.bases]
+        if "" in base_kinds:
             return None
-        if "flow" not in bases:
+        if "flow" not in base_kinds:
             kinds[node.name] = "other"
             continue
         if node.decorator_list or node.keywords or len(node.bases) != 1:
@@ -767,7 +767,7 @@ def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None
     for stmt in tree.body:
         if isinstance(stmt, ast.ClassDef):
             bases = {id(base) for base in stmt.bases}
-            nodes: list[ast.AST] = [*stmt.decorator_list, *stmt.bases]
+            nodes = [*stmt.decorator_list, *stmt.bases]
             nodes += [keyword.value for keyword in stmt.keywords]
             nodes = [n for top in nodes for n in _import_time(top)]
             callees = [*stmt.decorator_list, *(keyword.value for keyword in stmt.keywords)]
@@ -849,6 +849,7 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                             module=relative,
                             attr=attr,
                             description=value.description,
+                            title=value.title,
                             read_only=value.read_only,
                             defer=value.defer,
                             callers=value.callers,
@@ -860,6 +861,7 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                         ToolRecord(
                             name=value.name,
                             kind="native",
+                            title=value.title,
                             defer=value.defer,
                             callers=value.callers,
                             permission=value.permission,
@@ -890,7 +892,7 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                     and value is not flow
                     and value.__module__ == module.__name__
                 ):
-                    if not value.id:
+                    if not value.id:  # type: ignore[attr-defined]
                         parts.diagnostics.append(
                             Diagnostic(
                                 "error", "flow_invalid", f"{relative}:{attr} has no id", plugin
@@ -899,10 +901,10 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                         continue
                     parts.flows.append(
                         FlowRecord(
-                            id=value.id,
+                            id=value.id,  # type: ignore[attr-defined]
                             module=relative,
                             attr=attr,
-                            description=value.description or (value.__doc__ or "").strip(),
+                            description=value.description or (value.__doc__ or "").strip(),  # type: ignore[attr-defined]
                             shape=str(getattr(value, "shape", "") or ""),
                         )
                     )
@@ -1228,7 +1230,7 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
         executable_digest=exec_digest,
         text_digest=text_digest,
         keywords=tuple(manifest.get("keywords") or ()),
-        category=str(manifest.get("category") or ""),
+        category=str(ext.get("category") or manifest.get("category") or ""),
         python_pending=has_python and not trusted,
         disclosure={key: ext[key] for key in ("defer", "servers") if key in ext},
         follows=str(ext.get("follows") or ""),

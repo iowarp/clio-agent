@@ -77,9 +77,14 @@ def _sweep_local(base: Path) -> list[str]:
 def _superseded(owner: str) -> bool:
     if os.name != "nt" or Path(owner).name != "uv-shared":
         return False
+    owner_path = Path(owner)
+    candidates = [paths._windows_short_path(owner_path, paths._WINDOWS_UV_CACHE_DIR, None)]
     local = os.environ.get("LOCALAPPDATA", "").strip()
-    replacement = Path(local) / "clio-u" / _digest(owner, 10) if local else None
-    return replacement is not None and session_scratch.same_path(_owner(replacement), Path(owner))
+    if local:
+        legacy = Path(local) / paths._WINDOWS_UV_CACHE_DIR / _digest(owner, 10)
+        if os.path.normcase(str(legacy)) != os.path.normcase(str(candidates[0])):
+            candidates.append(legacy)
+    return any(session_scratch.same_path(_owner(rep), owner_path) for rep in candidates)
 
 
 def _sweep_temp(base: Path) -> list[str]:
@@ -125,15 +130,26 @@ def sweep() -> list[str]:
 
     paths.shared_uv_cache_dir()  # records this home's clio-u root, superseding its stand-in
     removed: list[str] = []
-    seen: set[str] = set()
+    seen_temp: set[str] = set()
+    local_bases: list[Path] = []
+    seen_local: set[str] = set()
     for base in session_scratch.short_root_bases():
         key = os.path.normcase(str(base))
-        if key not in seen and base.is_dir():
-            seen.add(key)
+        if key not in seen_temp and base.is_dir():
+            seen_temp.add(key)
             removed += _sweep_temp(base)
+        if os.name == "nt" and base.name == ".clio-s" and key not in seen_local and base.is_dir():
+            seen_local.add(key)
+            local_bases.append(base)
     local = os.environ.get("LOCALAPPDATA", "").strip() if os.name == "nt" else ""
-    if local and Path(local).is_dir():
-        removed += _sweep_local(Path(local))
+    if local:
+        local_path = Path(local)
+        key = os.path.normcase(str(local_path))
+        if key not in seen_local and local_path.is_dir():
+            seen_local.add(key)
+            local_bases.append(local_path)
+    for base in local_bases:
+        removed += _sweep_local(base)
     return removed
 
 

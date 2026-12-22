@@ -47,9 +47,9 @@ def _dspy():
     """
     global _dspy_cache  # noqa: PLW0603
     if _dspy_cache is None:
-        import dspy  # noqa: PLC0415
+        from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
 
-        _dspy_cache = dspy
+        _dspy_cache = ensure_dspy_preloaded()
     return _dspy_cache
 
 
@@ -124,6 +124,9 @@ def create_lm(config: LMProviderConfig) -> dspy.LM:
         from clio_agent.lm.tiktoken_vendored import repair_vendored_rank_files  # noqa: PLC0415
 
         repair_vendored_rank_files()
+    from clio_agent.gact.server_boot import ensure_litellm_preloaded  # noqa: PLC0415
+
+    ensure_litellm_preloaded()
     if _defer_tiktoken_enabled():
         # After litellm is imported (by the provider registration above): stop its
         # response-cost recount from re-materialising the ~40 MB cl100k vocab on the
@@ -292,10 +295,12 @@ def _copilot_lm(config: LMProviderConfig) -> Any:
 
 
 def _codex_direct_lm(config: LMProviderConfig) -> Any:
-    """Codex direct: a ``dspy.LM`` on the Codex direct engine pair (lm15 wire, kept WS).
+    """Codex direct: a ``dspy.LM`` on the Codex HTTP SSE engine pair.
 
     The reasoning effort rides the request config (``reasoning_effort``); the
     per-conversation ``prompt_cache_key`` is declared so the loop sends it.
+    ``max_tokens`` is intentionally omitted because ChatGPT plan usage rejects
+    ``max_output_tokens``.
     """
     import dspy  # noqa: PLC0415
 
@@ -304,7 +309,6 @@ def _codex_direct_lm(config: LMProviderConfig) -> Any:
     from clio_agent.providers.codex.direct_engine import (  # noqa: PLC0415
         AsyncCodexDirectEngine,
         CodexDirectEngine,
-        default_wire,
     )
 
     if not config.model.strip():
@@ -316,15 +320,10 @@ def _codex_direct_lm(config: LMProviderConfig) -> Any:
     if effort is not None:
         # lm15 spells Codex's "none" as "off" (sent back as effort "none").
         generation["reasoning_effort"] = "off" if effort == "none" else effort
-    if config.max_tokens:
-        generation["max_tokens"] = config.max_tokens
-    http = config.codex_transport == "sse"  # the operator's explicit no-WebSocket choice
-    # Each HTTP engine builds its matched synchronous/asynchronous provider pair.
-    wire = None if http else default_wire()
     lm = dspy.LM(
         f"{_CODEX_LITELLM_PREFIX}/{bare}",
-        engine=CodexDirectEngine(bare, wire=wire, http=http),
-        async_engine=AsyncCodexDirectEngine(bare, wire=wire, http=http),
+        engine=CodexDirectEngine(bare),
+        async_engine=AsyncCodexDirectEngine(bare),
         cache=False,
         num_retries=lm_retries(),
         model_type="chat",
@@ -340,6 +339,7 @@ def _codex_bare_model(config: LMProviderConfig) -> str:
     """The Codex model id without any transport prefix a persisted value may carry."""
     return (
         config.model.removeprefix(f"{_CODEX_LITELLM_PREFIX}/")
+        .removeprefix("codex_direct/")
         .removeprefix("codex/")
         .removeprefix("cg-")
     )

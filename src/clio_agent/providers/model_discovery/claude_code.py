@@ -26,7 +26,10 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from clio_schemas.secret_storage import CredentialLocationInfo
 
 from clio_agent import conf
 from clio_agent.providers.model_discovery import claude_code_effort
@@ -67,6 +70,37 @@ CLAUDE_CODE_AUTH_STATUS_TIMEOUT_S: float = conf.resolve(
 #: unresponsive -- NOT signed out.
 AUTH_CHECK_UNRESPONSIVE = "claude_code_auth_check_unresponsive"
 
+CLAUDE_CODE_CLI_STORE_LABEL = "Claude Code CLI"
+
+
+def credential_location(*, signed_in: bool = True) -> CredentialLocationInfo:
+    """Return non-secret provenance for Claude Code's credential."""
+    from clio_schemas.secret_storage import CredentialLocationInfo  # noqa: PLC0415
+
+    from clio_agent.vault import get_vault  # noqa: PLC0415
+
+    vault = get_vault()
+    posture = vault.posture()
+    if os.environ.get("CLIO_VAULT_DIR", "").strip() or vault.list(provider="claude_code"):
+        swarm = vault.credential_swarm_info("claude_code", kind="setup_token", signed_in=signed_in)
+        return CredentialLocationInfo(
+            backend=posture.active_backend,
+            store_label=posture.store_label,
+            scope="claude_code",
+            locked=posture.locked,
+            policy_locked=posture.policy_locked,
+            swarm=swarm,
+        )
+    swarm = vault.credential_swarm_info("claude_code", kind="external_cli", signed_in=signed_in)
+    return CredentialLocationInfo(
+        backend="external_cli",
+        store_label=CLAUDE_CODE_CLI_STORE_LABEL,
+        scope="claude auth",
+        locked=False,
+        policy_locked=posture.policy_locked,
+        swarm=swarm,
+    )
+
 
 class ClaudeCodeCLIUnavailableError(RuntimeError):
     """Raised when the ``claude`` binary isn't on PATH at discovery time."""
@@ -102,6 +136,32 @@ def _auth_status(binary: str, *, timeout: float) -> tuple[bool, str]:
     ``failed_reason`` with ``signed_in=False``. This function makes NO claim
     about which models exist or what they can do; that is the catalog's job.
     """
+    from clio_schemas.vault import (  # noqa: PLC0415
+        Bearer,
+        CredentialExpired,
+        CredentialMissing,
+        VaultError,
+    )
+
+    from clio_agent.vault import get_vault  # noqa: PLC0415
+
+    site_vault = bool(os.environ.get("CLIO_VAULT_DIR", "").strip())
+    vault = get_vault()
+    try:
+        cred = vault.get("claude_code")
+    except CredentialMissing:
+        if site_vault:
+            return False, "claude_code_credential_missing: no Claude Code credential in site vault"
+    except CredentialExpired as exc:
+        return False, f"claude_code_credential_expired: {exc}"
+    except VaultError as exc:
+        if site_vault:
+            return False, f"claude_code_credential_unavailable: {exc}"
+    else:
+        if isinstance(cred.secret, Bearer) and cred.secret.token.strip():
+            return True, ""
+        if site_vault:
+            return False, "claude_code_credential_unavailable: empty claude_code token"
     args = [binary, "auth", "status"]
     kwargs: dict[str, Any] = {}
     if os.name == "nt":

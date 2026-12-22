@@ -12,6 +12,7 @@ from uuid import uuid4
 from clio_agent.arc.task_types import (
     AssignmentDetails,
     AssignmentEvidence,
+    AssignmentTurn,
     BackendReference,
     ContextBoundary,
     CoordinationGrant,
@@ -195,6 +196,9 @@ def _new_assignment(
     handle: str | None = None,
     initial_details: AssignmentDetails | None = None,
     fork_of: str | None = None,
+    tool: str = "conversation",
+    label: str | None = None,
+    wake_trigger: str | None = None,
 ) -> TaskSnapshot:
     startup_error = self.sessions.startup_retirement_error(sid)
     if startup_error:
@@ -259,11 +263,11 @@ def _new_assignment(
             assignment_id=handle,
             parent_handle=parent.handle if parent is not None else None,
         ),
-        label=session.title,
+        label=(label.strip() if isinstance(label, str) and label.strip() else session.title),
         description=description,
         description_missing=description is None,
         invocation_id=invocation_id,
-        tool="conversation",
+        tool=tool,
         created_at=stamp,
         updated_at=stamp,
         backend=BackendReference(owner="conversation", server="clio", session=sid, task_id=handle),
@@ -273,6 +277,7 @@ def _new_assignment(
         details=details,
         resource_id=predecessor.resource_id if predecessor is not None else None,
         fork_of=fork_of,
+        wake_trigger=wake_trigger,
         supported_actions=(
             "observe",
             "wait",
@@ -336,6 +341,7 @@ def _finish_segment(
         attempted = self.history.mail_item(segment.session_id, segment.trigger.id)
         if (
             reason
+            and attempted is not None
             and attempted == segment.trigger
             and attempted.delivery == "eligible"
             and attempted.id not in self.history.acknowledged_notifications(segment.session_id)
@@ -391,6 +397,24 @@ def _finish_segment(
             segment.session_id,
             outcome.error or assignment_outputs(self.history, details, outcome.outputs),
         )
+        stamp = now()
+        settled_terminal = (
+            not startup_error and not gated and (execution_failed or disposition == "complete")
+        )
+        updated_turns = details.turns
+        if settled_terminal and (current.turn > 1 or details.turns):
+            settled_entry = AssignmentTurn(
+                turn=current.turn,
+                invocation_id=details.active_turn_invocation or current.invocation_id,
+                status="failed" if execution_failed else "completed",
+                started_at=details.active_turn_started_at or current.created_at,
+                terminal_at=stamp,
+                result=output,
+            )
+            updated_turns = (
+                *(entry for entry in details.turns if entry.turn != current.turn),
+                settled_entry,
+            )
         detail_ref = self.history.write_content(
             segment.session_id,
             details.model_copy(
@@ -398,10 +422,10 @@ def _finish_segment(
                     "context": outcome.context or details.context,
                     "disposition": disposition,
                     "last_output": output,
+                    "turns": updated_turns,
                 }
             ).model_dump(mode="json"),
         )
-        stamp = now()
         updates: dict[str, Any] = {
             "activity": "yielded",
             "updated_at": stamp,
@@ -415,7 +439,7 @@ def _finish_segment(
                 progress=current.progress.model_copy(update={"message": startup_error}),
                 attention_episode=current.attention_episode or uuid4().hex,
             )
-        elif not gated and (execution_failed or disposition == "complete"):
+        elif settled_terminal:
             updates.update(
                 status="failed" if execution_failed else "completed",
                 raw_status="failed" if execution_failed else "completed",
@@ -610,6 +634,7 @@ async def spawn(
         with self.history.serialized(writing=True):
             validate_assignment_evidence(self.history, caller, pins)
             existing = self.history.task_snapshot(handle)
+            session = None
             if existing is not None:
                 session = self.sessions.get(existing.owner.session_id)
                 if (

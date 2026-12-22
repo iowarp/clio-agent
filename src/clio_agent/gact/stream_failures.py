@@ -22,16 +22,32 @@ from clio_agent.providers.codex.errors import (
 )
 from clio_agent.providers.copilot.errors import (
     COPILOT_INSTALL_FAILED_MESSAGE,
+    COPILOT_NOT_INSTALLED_MESSAGE,
     COPILOT_SIGNED_OUT_MESSAGE,
+    CopilotNotInstalledError,
     contains_copilot_auth_required,
     contains_copilot_dependency_error,
 )
-from clio_agent.providers.terminal_signal import find_terminal_signal, recover_message
+from clio_agent.providers.terminal_signal import (
+    exception_tree,
+    find_terminal_signal,
+    recover_message,
+)
 from clio_agent.providers.terminal_signal_catalog import TERMINAL_PROVIDER_SIGNALS
 
 #: ``details.reason`` of a ``provider_error`` whose provider refused the
 #: sign-in (#1454): the client offers that provider's sign-in action.
 PROVIDER_AUTH_REQUIRED_REASON = "provider_auth_required"
+
+#: ``details.reason`` of a ``provider_error`` caused by a revoked remote
+#: capability grant: the user's workstation sign-in is intact, so the client
+#: MUST NOT offer a provider sign-in action.
+GRANT_REVOKED_REASON = "grant_revoked"
+
+#: ``details.reason`` of a ``provider_error`` whose provider SDK/support package
+#: is not installed on the connected agent (V1): the client directs the user to
+#: install support from Models rather than guessing a network/install failure.
+PROVIDER_NOT_INSTALLED_REASON = "provider_not_installed"
 
 #: ``details.reason`` values a caller can see from
 #: :data:`clio_agent.providers.terminal_signal_catalog.TERMINAL_PROVIDER_SIGNALS`
@@ -43,13 +59,26 @@ CODEX_PLAN_LIMIT_REASON = "codex_plan_limit"
 PROVIDER_SAFETY_REFUSAL_REASON = "provider_safety_refusal"
 
 
+def _is_copilot_not_installed(exc: BaseException) -> bool:
+    """Whether ``exc`` indicates the Copilot SDK package is absent (not an install failure)."""
+    for node in exception_tree(exc):
+        if isinstance(node, CopilotNotInstalledError):
+            return True
+        text = str(node)
+        if COPILOT_NOT_INSTALLED_MESSAGE in text or "No module named 'copilot'" in text:
+            return True
+    return False
+
+
 def cli_provider_stream_failure(exc: BaseException, *, provider_id: str) -> str | None:
     """Return the user-facing message for a known CLI-provider failure.
 
     Only the CLI provider that is actually configured can own one of these
     messages: the Codex auth detector matches any text naming "401" or
     "unauthorized", so unscoped it reported an OpenRouter 401 as "Codex
-    sign-in is required" (rel18).
+    sign-in is required" (rel18). Unambiguous provider dependency errors
+    (Copilot, Claude Code) still match when ``provider_id`` was omitted (for
+    example on an automation turn).
 
     Args:
         exc: The exception raised by a streamed provider call.
@@ -57,18 +86,20 @@ def cli_provider_stream_failure(exc: BaseException, *, provider_id: str) -> str 
 
     Returns:
         The stable message when the configured provider is Codex and ``exc``
-        is its authentication failure, or Claude Code and ``exc`` is its
-        missing dependency; otherwise ``None``.
+        is its authentication failure, or Claude Code / Copilot and ``exc`` is
+        its missing dependency; otherwise ``None``.
     """
     from clio_agent.gact.providers.config import _provider_runtime_kind  # noqa: PLC0415
 
     auth = provider_auth_failure(exc, provider_id=provider_id)
     if auth is not None:
         return auth
-    kind = _provider_runtime_kind(provider_id)
-    if kind == "claude_code" and contains_claude_code_dependency_error(exc):
+    kind = _provider_runtime_kind(provider_id) if provider_id else ""
+    if (kind == "claude_code" or not kind) and contains_claude_code_dependency_error(exc):
         return CLAUDE_CODE_INSTALL_FAILED_MESSAGE
-    if kind == "copilot" and contains_copilot_dependency_error(exc):
+    if (kind == "copilot" or not kind) and contains_copilot_dependency_error(exc):
+        if _is_copilot_not_installed(exc):
+            return COPILOT_NOT_INSTALLED_MESSAGE
         return COPILOT_INSTALL_FAILED_MESSAGE
     return None
 
@@ -78,7 +109,9 @@ def provider_auth_failure(exc: BaseException, *, provider_id: str) -> str | None
 
     Scoped to the configured provider's kind, like
     :func:`cli_provider_stream_failure`: the Codex detector matches any "401"
-    text, so it only applies when Codex is the provider that ran.
+    text, so it only applies when Codex is the provider that ran. Unambiguous
+    provider-specific auth exceptions (Copilot, Claude Code) still match even
+    when ``provider_id`` was omitted (for example on a scheduled turn).
 
     Args:
         exc: The exception the turn's provider call raised.
@@ -93,18 +126,141 @@ def provider_auth_failure(exc: BaseException, *, provider_id: str) -> str | None
     kind = _provider_runtime_kind(provider_id) if provider_id else ""
     if kind == "codex" and contains_codex_authentication_error(exc):
         return CODEX_AUTHENTICATION_ERROR_MESSAGE
-    if kind == "claude_code" and contains_claude_code_signed_out(exc):
+    if (kind == "claude_code" or not kind) and contains_claude_code_signed_out(exc):
         return CLAUDE_CODE_SIGNED_OUT_MESSAGE
-    if kind == "copilot" and contains_copilot_auth_required(exc):
+    if (kind == "copilot" or not kind) and contains_copilot_auth_required(exc):
         return COPILOT_SIGNED_OUT_MESSAGE
     return None
 
 
+def _inferred_auth_provider_id(exc: BaseException, provider_id: str) -> str:
+    """Resolve the owning provider id when an unambiguous auth error fired without one."""
+    if provider_id:
+        return provider_id
+    if contains_copilot_auth_required(exc):
+        return "copilot"
+    if contains_claude_code_signed_out(exc):
+        return "claude_code"
+    return ""
+
+
 def _turn_provider_id(state: Any) -> str:
-    """The provider the turn ran on, as its accepted user message recorded it."""
+    """The provider the turn ran on, falling back to the app's configured provider."""
     metadata = getattr(getattr(state, "user_msg", None), "metadata", None)
     model = metadata.get("effective_model") if isinstance(metadata, dict) else None
-    return str(model.get("provider_id") or "") if isinstance(model, dict) else ""
+    recorded = str(model.get("provider_id") or "") if isinstance(model, dict) else ""
+    if recorded:
+        return recorded
+    app_state = getattr(getattr(state, "app", None), "state", None)
+    lm_config = getattr(app_state, "lm_config", None)
+    if isinstance(lm_config, dict):
+        configured = str(lm_config.get("provider_id") or "")
+        if configured:
+            return configured
+    return ""
+
+
+def _vault_error_leaf(exc: BaseException) -> Any | None:
+    """Return the first token-vault credential/lock error in ``exc``'s exception tree."""
+    from clio_schemas.vault import VaultError  # noqa: PLC0415
+
+    from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError  # noqa: PLC0415
+
+    for node in exception_tree(exc):
+        if isinstance(node, (VaultError, SecretVaultLockedError, SecretStoreBlockedError)):
+            return node
+    return None
+
+
+def _vault_error_message(leaf: Any, *, provider_id: str) -> tuple[str, str, str]:
+    """Resolve ``(message, provider_id, provider_label)`` preserving exact vault messages."""
+    from clio_schemas.vault import VaultError  # noqa: PLC0415
+
+    if isinstance(leaf, VaultError):
+        pid = str(leaf.provider or provider_id or "").strip()
+        label = provider_label(pid) if pid else "the requested provider"
+        return leaf.message, pid, label
+    pid = str(provider_id or "").strip()
+    label = provider_label(pid) if pid else "the requested provider"
+    return str(leaf) or "The encrypted credential vault is locked.", pid, label
+
+
+def grant_error_info(
+    exc: BaseException, *, provider_id: str, details: dict[str, Any]
+) -> Any | None:
+    """Shared ``ErrorInfo`` for token-vault credential/lock errors (preserves home-vault messages)."""
+    leaf = _vault_error_leaf(exc)
+    if leaf is None:
+        return None
+    from clio_schemas.vault import (  # noqa: PLC0415
+        ConsentRequired,
+        CredentialExpired,
+        CredentialMissing,
+        SignInRequired,
+        SwarmOff,
+        VaultError,
+    )
+
+    from clio_agent.gact.types import ErrorInfo  # noqa: PLC0415
+    from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError  # noqa: PLC0415
+
+    message, pid, label = _vault_error_message(leaf, provider_id=provider_id)
+
+    if isinstance(leaf, SecretVaultLockedError):
+        return ErrorInfo(
+            error="provider_error",
+            message=message,
+            details={
+                **details,
+                "reason": "vault_locked",
+                "provider_id": pid,
+                "provider_label": label,
+                "recovery_actions": ["unlock_vault"],
+            },
+            recoverable=True,
+        )
+
+    if isinstance(leaf, SecretStoreBlockedError):
+        return ErrorInfo(
+            error="provider_error",
+            message=message,
+            details={
+                **details,
+                "reason": "secret_store_policy_blocked",
+                "provider_id": pid,
+                "provider_label": label,
+                "recovery_actions": [],
+            },
+            recoverable=False,
+        )
+
+    assert isinstance(leaf, VaultError)
+    payload = leaf.to_payload().model_dump(mode="json")
+    home_vaults = payload.get("home_vaults") or []
+    recovery_actions: list[str] = []
+    if isinstance(leaf, (SignInRequired, ConsentRequired)):
+        recovery_actions = ["provider_sign_in", "retry"]
+    elif isinstance(leaf, (CredentialMissing, CredentialExpired)) and not home_vaults:
+        recovery_actions = ["provider_sign_in", "retry"]
+
+    return ErrorInfo(
+        error="provider_error",
+        message=message,
+        details={
+            **details,
+            "reason": str(leaf.code),
+            "provider_id": pid,
+            "provider_label": label,
+            "vault_error": payload,
+            "home_vaults": home_vaults,
+            "recovery_actions": recovery_actions,
+        },
+        recoverable=not isinstance(leaf, SwarmOff),
+    )
+
+
+vault_error_info = grant_error_info
+_grant_error_info = grant_error_info
 
 
 def _auth_error_info(provider_id: str, message: str, details: dict[str, Any]) -> Any:
@@ -216,7 +372,13 @@ def provider_label(provider_id: str) -> str:
     from clio_agent.providers.catalog import get_provider  # noqa: PLC0415
 
     preset = get_provider(provider_id)
-    return preset.label if preset is not None else provider_id
+    if preset is not None:
+        return preset.label
+    norm = provider_id.strip().lower()
+    if norm == "argonne":
+        sophia = get_provider("argonne_sophia")
+        return sophia.label if sophia is not None else "ALCF Sophia"
+    return provider_id
 
 
 def provider_failure_message(exc: BaseException, *, provider_label: str) -> str | None:
@@ -274,6 +436,10 @@ def turn_failure_message(exc: BaseException, provider_id: str, otherwise: str) -
     Returns:
         The message the failed turn's error carries.
     """
+    vault_leaf = _vault_error_leaf(exc)
+    if vault_leaf is not None:
+        msg, _pid, _label = _vault_error_message(vault_leaf, provider_id=provider_id)
+        return msg
     found = find_terminal_signal(exc, TERMINAL_PROVIDER_SIGNALS)
     if found is not None:
         signal, node = found
@@ -304,6 +470,52 @@ def _managed_service_kind(provider_id: str) -> bool:
 
     preset = get_provider(provider_id) if provider_id else None
     return bool(getattr(preset, "managed_service_id", None))
+
+
+def _stall_cause_summary(exc: BaseException, *, timed_out: bool) -> tuple[str, dict[str, Any]]:
+    """Extract a phase-specific human message + Technical details from a stall cause."""
+    from clio_agent.providers.copilot.errors import (  # noqa: PLC0415
+        CopilotRuntimeUnresponsive,
+        CopilotStreamSilent,
+    )
+    from clio_agent.providers.phase_bounds import ProviderPhaseTimeout  # noqa: PLC0415
+    from clio_agent.providers.stream_stall import duration  # noqa: PLC0415
+
+    for node in exception_tree(exc):
+        if isinstance(node, ProviderPhaseTimeout):
+            phase_words = node.phase.replace("_", " ")
+            extra: dict[str, Any] = {
+                "phase": node.phase,
+                "silent_s": round(node.silent_s, 1),
+                "limit_s": node.limit_s,
+                "ping_failed": node.ping_failed,
+            }
+            return (
+                f"The model request timed out after {duration(node.silent_s)} with no response "
+                f"during {phase_words}.",
+                extra,
+            )
+        if isinstance(node, CopilotStreamSilent):
+            return (
+                f"The model request timed out after {duration(node.silent_s)} with no output.",
+                {
+                    "phase": "stream",
+                    "silent_s": round(node.silent_s, 1),
+                    "limit_s": node.limit_s,
+                },
+            )
+        if isinstance(node, CopilotRuntimeUnresponsive):
+            return (
+                f"The provider runtime stopped responding after {duration(node.silent_s)} "
+                "and was restarted.",
+                {"phase": "stream", "silent_s": round(node.silent_s, 1)},
+            )
+    default_msg = (
+        "The model request timed out."
+        if timed_out
+        else "The model connection closed before the response finished."
+    )
+    return default_msg, {}
 
 
 def _with_model_exhausted(state: Any, info: Any) -> Any:
@@ -353,20 +565,37 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
     stopped = shutdown_error_info(str(getattr(state, "sid", "") or ""), exc)
     if stopped is not None:  # the server stopping ended the call (CC-F3)
         return stopped
-    terminal = _terminal_signal_error_info(exc, {"original_error": type(exc).__name__})
-    if terminal is not None:
-        return _with_model_exhausted(state, terminal)
     provider_id = _turn_provider_id(state)
     details: dict[str, Any] = {
         "original_error": type(exc).__name__,
         "partial_output": bool(partial_answer),
     }
+    grant_err = _grant_error_info(exc, provider_id=provider_id, details=details)
+    if grant_err is not None:
+        return grant_err
+    terminal = _terminal_signal_error_info(exc, {"original_error": type(exc).__name__})
+    if terminal is not None:
+        return _with_model_exhausted(state, terminal)
     auth = provider_auth_failure(exc, provider_id=provider_id)
     if auth is not None:
-        return _auth_error_info(provider_id, auth, details)
+        return _auth_error_info(_inferred_auth_provider_id(exc, provider_id), auth, details)
     known = cli_provider_stream_failure(exc, provider_id=provider_id)
     if known is not None:
-        return ErrorInfo(error="provider_error", message=known, details=details, recoverable=True)
+        known_details = dict(details)
+        if known == COPILOT_NOT_INSTALLED_MESSAGE:
+            inferred = provider_id or "copilot"
+            known_details.update(
+                {
+                    "reason": PROVIDER_NOT_INSTALLED_REASON,
+                    "provider_id": inferred,
+                    "provider_label": provider_label(inferred),
+                    "diagnostic": str(exc),
+                    "recovery_actions": ["install_provider_support"],
+                }
+            )
+        return ErrorInfo(
+            error="provider_error", message=known, details=known_details, recoverable=True
+        )
     from clio_agent.gact.agents.clio_react_recovery import transport_failure  # noqa: PLC0415
 
     transport = transport_failure(exc)
@@ -376,16 +605,13 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
         timed_out = isinstance(transport, LMTimeoutError)
         reason = "model_request_timeout" if timed_out else "model_stream_interrupted"
         label = provider_label(provider_id) or "Model provider"
-        message = (
-            "The model request timed out."
-            if timed_out
-            else "The model connection closed before the response finished."
-        )
+        message, stall_details = _stall_cause_summary(exc, timed_out=timed_out)
         return ErrorInfo(
             error="provider_error",
             message=f"{label}: {message} Completed tool results are saved.",
             details={
                 **details,
+                **stall_details,
                 "reason": reason,
                 "provider_id": provider_id,
                 "provider_label": label,
@@ -404,8 +630,8 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
         )
     return ErrorInfo(
         error="agent_error",
-        message=f"agent.forward raised: {exc}",
-        details=details,
+        message=str(exc) or type(exc).__name__,
+        details={**details, "diagnostic": f"agent.forward raised: {exc}"},
         recoverable=True,
     )
 
@@ -413,6 +639,7 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
 __all__ = [
     "CLAUDE_CODE_PLAN_LIMIT_REASON",
     "CODEX_PLAN_LIMIT_REASON",
+    "GRANT_REVOKED_REASON",
     "PROVIDER_SAFETY_REFUSAL_REASON",
     "PROVIDER_AUTH_REQUIRED_REASON",
     "provider_auth_failure",

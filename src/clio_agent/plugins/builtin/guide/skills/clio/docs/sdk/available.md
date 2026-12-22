@@ -10,10 +10,6 @@ The plugins built into CLIO and in the clio marketplace, the flows you can run o
 
 Everything here can be required by your plugin, added to your agent, or called from your flows. Require a plugin by its id to get its tools, skills and subagents; never copy them.
 
-> **Caution: Development build**
->
-> The SDK is included from CLIO v0.9.5. This page lists the plugins built into v0.9.6.1 and those in the `clio` marketplace it installs; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
-
 ## Built into CLIO
 
 These plugins ship inside CLIO, in the `clio-builtin` marketplace, and are always trusted.
@@ -145,7 +141,6 @@ Each tool belongs to one plugin. Require that plugin to give your plugin or suba
 | `shell` | `shell_bash`, `prepare_execution_runtime` |
 | `web` | `web_search`, `web_fetch` |
 | `literature` | `literature_search`, `literature_lookup` |
-| `ssh` | `ssh_execute` |
 | `delegation` | `spawn_agent_task`, `spawn_agents_parallel`, `spawn_skill_task` |
 | `visuals` | `create_a2ui_surface`, `update_a2ui_components`, `update_a2ui_data_model`, `delete_a2ui_surface`, `inspect_a2ui_surface`, `capture_a2ui_surface`, `publish_dashboard_report` |
 | `connected-data` | `connected_data_status`, `connected_data_connect`, `connected_data_index`, `connected_data_open`, `connected_data_download`, `connected_data_write`, `connected_data_search_ndp`, `connected_data_ndp_organizations`, `connected_data_ndp_endpoint_connect`, `connected_data_ndp_endpoint_operations`, `connected_data_ndp_upload_artifact`, `connected_data_ndp_endpoint_request`, `knowledge_open`, `knowledge_search`, `knowledge_related`, `knowledge_create`, `knowledge_edit` |

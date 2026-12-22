@@ -40,6 +40,7 @@ __all__ = [
     "OAUTH_CLIENT_CREDENTIALS_EXTENSION_ID",
     "RELAY_ASK_EXTENSION_ID",
     "RELAY_CHOICE_EXTENSION_ID",
+    "RELAY_JOB_META",
     "TASKS_EXTENSION_ID",
     "UI_EXTENSION_ID",
     "ExtensionsDeclaration",
@@ -87,6 +88,10 @@ AGENT_ELICITATION_EXTENSION_ID = "x-clio-agent/agent-driven-elicitation"
 #: in the message. See clio-relay ``docs/mcp-tasks.md`` ("what a question says").
 RELAY_ASK_EXTENSION_ID = "io.iowarp.clio-relay/ask"
 RELAY_CHOICE_EXTENSION_ID = "io.iowarp.clio-relay/choice"
+#: clio-relay's job card in a job task's ``tasks/get`` ``_meta`` (phase, outcome and
+#: each component's state). Read, not negotiated: CLIO wakes the task's owner when it
+#: changes (``gact/task_changes.py``).
+RELAY_JOB_META = "io.iowarp.clio-relay/job"
 
 
 @dataclass(frozen=True)
@@ -204,8 +209,13 @@ def _build_a2ui(catalogs: tuple[str, ...]) -> MCPExtensionDeclaration:
 
     ``catalogs`` are the catalog ids the server's plugin ships; a server whose plugin
     ships none gets no entry, since it has nothing CLIO could render.
+
+    ``clioSchemas`` is the clio-schemas release CLIO validates kernel components
+    with. Its schemas refuse properties they do not define, so a server built for a
+    newer release sends a newer property only to a host that names that release.
     """
 
+    import clio_schemas  # noqa: PLC0415
     from mcp.client.extension import advertise  # noqa: PLC0415
 
     from clio_agent.gact.protocol.constants import A2UI_WIRE_VERSIONS  # noqa: PLC0415
@@ -218,6 +228,7 @@ def _build_a2ui(catalogs: tuple[str, ...]) -> MCPExtensionDeclaration:
         "clientCapabilities": {
             version: {"supportedCatalogIds": list(catalogs)} for version in versions
         },
+        "clioSchemas": clio_schemas.__version__,
     }
     return MCPExtensionDeclaration(
         identifier=A2UI_EXTENSION_ID,

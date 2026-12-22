@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Annotated, Any
 
 import pydantic_core
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
 
-from clio_agent import conf
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.provenance.child_projection import project_child_execution
+from clio_agent.gact.provenance.jsonl import JsonlProvenanceProvider
 from clio_agent.gact.provenance.normalization import normalize_semantic_events
 from clio_agent.gact.provenance.protocol import ExecutionProvenanceReader
 from clio_agent.gact.semantic_events import semantic_event_from_events_content
+from clio_agent.gact.semantic_trace_file import JOURNAL_SEQ
 from clio_agent.gact.session_descendants import descendant_session_ids
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
@@ -114,50 +116,51 @@ def register_provenance_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.get("/v1/provenance/providers")
     async def list_provenance_providers() -> dict[str, Any]:
+        from clio_agent.provenance_config import configured_agentic_store  # noqa: PLC0415
+
         backend = getattr(app.state, "semantic_trace_backend", None)
         health_method = getattr(backend, "health", None)
         rows = health_method() if callable(health_method) else []
+        active_store = configured_agentic_store()
         native_row = next((row for row in rows if row.get("name") == "jsonl"), None)
-        providers = [
-            {
-                "name": "native",
-                "configured": True,
-                "queryable": True,
-                "durable": bool(native_row and native_row.get("durable")),
-                "status": str((native_row or {}).get("status") or "ready"),
-                "source": "arc+jsonl" if native_row else "arc",
-                "health": native_row or {},
-            }
-        ]
-        for row in rows:
-            if row.get("name") == "flowcept":
-                providers.append(
-                    {
-                        "name": "flowcept",
-                        "configured": True,
-                        "queryable": bool(row.get("queryable")),
-                        "durable": False,
-                        "status": str(row.get("status") or "ready"),
-                        "source": "flowcept",
-                        "health": row,
-                    }
-                )
-        default_provider = (
-            conf.resolve(
-                "provenance.agentic.query_default",
-                env="CLIO_PROVENANCE_QUERY_DEFAULT",
-                default="native",
-                cast=conf.as_str,
+        flowcept_row = next((row for row in rows if row.get("name") == "flowcept"), None)
+        providers: list[dict[str, Any]] = []
+        if active_store == "flowcept" or (active_store != "native" and flowcept_row is not None):
+            row = flowcept_row or {}
+            providers.append(
+                {
+                    "name": "flowcept",
+                    "configured": True,
+                    "queryable": bool(row.get("queryable")),
+                    "durable": bool(row.get("durable", False)),
+                    "status": str(row.get("status") or "ready"),
+                    "source": "flowcept",
+                    "health": row,
+                }
             )
-            .strip()
-            .lower()
-        )
+            default_provider = "flowcept"
+        elif active_store == "native":
+            providers.append(
+                {
+                    "name": "native",
+                    "configured": True,
+                    "queryable": True,
+                    "durable": bool(native_row and native_row.get("durable")),
+                    "status": str((native_row or {}).get("status") or "ready"),
+                    "source": "arc+jsonl" if native_row else "arc",
+                    "health": native_row or {},
+                }
+            )
+            default_provider = "native"
+        else:
+            default_provider = "native"
         artifact_backend = getattr(app.state, "artifact_provenance_backend", None)
         artifact_health = getattr(artifact_backend, "health", None)
         artifact_row = artifact_health() if callable(artifact_health) else {}
         artifact_provider = str(getattr(artifact_backend, "provider_name", "native") or "native")
         return {
             "schema_version": "clio.provenance_providers.v1",
+            "store": active_store,
             "default_provider": default_provider,
             "providers": providers,
             "artifact": {
@@ -169,13 +172,49 @@ def register_provenance_routes(app: FastAPI, deps: "GactDeps") -> None:
             },
         }
 
+    @app.post("/v1/provenance/hygiene/prune")
+    async def prune_provenance_journals(
+        max_total_mb: Annotated[float | None, Query(gt=0)] = None,
+        retention_days: Annotated[int | None, Query(ge=1)] = None,
+    ) -> dict[str, Any]:
+        from clio_agent.gact.provenance.jsonl_rotation import (  # noqa: PLC0415
+            prune_native_journals,
+        )
+        from clio_agent.provenance_config import (  # noqa: PLC0415
+            configured_agentic_store,
+            configured_jsonl_root,
+        )
+
+        active_store = configured_agentic_store()
+        if active_store != "native":
+            return {
+                "store": active_store,
+                "skipped": True,
+                "reason": "native_store_inactive",
+                "deleted_files": 0,
+                "reclaimed_bytes": 0,
+            }
+        root = configured_jsonl_root()
+        result = await run_off_loop(
+            prune_native_journals,
+            root,
+            max_total_mb=max_total_mb,
+            retention_days=retention_days,
+            executor=_provenance_executor(),
+        )
+        return {"store": "native", "skipped": False, **result}
+
     @app.get("/v1/sessions/{sid}/provenance/execution", response_model=dict[str, Any])
     async def get_execution_provenance(
         sid: str,
-        provider: str = "native",
+        request: Request,
+        provider: str | None = None,
         include_children: bool = True,
         limit: Annotated[int, Query(ge=1, le=10000)] = 2000,
+        cursor: str | None = None,
     ) -> Response:
+        from clio_agent.provenance_config import configured_agentic_store  # noqa: PLC0415
+
         if app.state.sessions.get(sid) is None:
             raise _typed_error(
                 status_code=404,
@@ -183,7 +222,21 @@ def register_provenance_routes(app: FastAPI, deps: "GactDeps") -> None:
                 message=f"session not found: {sid}",
                 details={"session_id": sid},
             )
-        selected = provider.strip().lower() or "native"
+        after_seq: int | None = None
+        if cursor is not None and cursor.strip():
+            raw_cursor = cursor.strip()
+            if not raw_cursor.isdigit():
+                raise _typed_error(
+                    status_code=400,
+                    error="invalid_cursor",
+                    message=f"invalid provenance cursor: {cursor}",
+                    details={"session_id": sid, "cursor": cursor},
+                )
+            after_seq = int(raw_cursor)
+        default_store = configured_agentic_store()
+        fallback = default_store if default_store in {"native", "flowcept"} else "native"
+        selected = (provider or "").strip().lower() or fallback
+        if_none_match = request.headers.get("if-none-match")
         # One hop on the provenance pool for the whole read: flush, journal read,
         # projection AND JSON encoding. Each separate hop queued behind every other
         # sync route on the shared pool, and encoding a multi-megabyte result held
@@ -195,29 +248,95 @@ def register_provenance_routes(app: FastAPI, deps: "GactDeps") -> None:
             selected,
             include_children=include_children,
             limit=limit,
+            after_seq=after_seq,
+            if_none_match=if_none_match,
             executor=_provenance_executor(),
         )
 
 
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    return any(tag.strip() in {etag, "*"} for tag in if_none_match.split(","))
+
+
 def _execution_response(
-    app: FastAPI, sid: str, selected: str, *, include_children: bool, limit: int
+    app: FastAPI,
+    sid: str,
+    selected: str,
+    *,
+    include_children: bool,
+    limit: int,
+    after_seq: int | None = None,
+    if_none_match: str | None = None,
 ) -> Response:
+    # Fast-path ETag check on append-only JSONL journals avoids reading/normalizing
+    # 200+ lines on unchanged polls when the client supplies If-None-Match.
+    stat_etag: str | None = None
+    if selected == "native":
+        backend = getattr(app.state, "semantic_trace_backend", None)
+        reader_method = getattr(backend, "reader", None)
+        reader = reader_method("jsonl") if callable(reader_method) else None
+        if isinstance(reader, JsonlProvenanceProvider):
+            child_ids = _companion_trace_ids(app, sid, include_children=include_children)
+            sig = reader.stat_signature(sid, child_ids)
+            raw_sig = pydantic_core.to_json(
+                [sid, selected, include_children, limit, after_seq, sig]
+            )
+            stat_etag = f'"{hashlib.sha256(raw_sig).hexdigest()[:16]}"'
+            if _etag_matches(if_none_match, stat_etag):
+                return Response(status_code=304, headers={"ETag": stat_etag})
+
     # One pydantic-core pass (Rust), as FastAPI's response serialization did, but
     # here on the provenance pool instead of the event loop.
+    payload = pydantic_core.to_json(
+        _execution_provenance(
+            app,
+            sid,
+            selected,
+            include_children=include_children,
+            limit=limit,
+            after_seq=after_seq,
+        )
+    )
+    etag = stat_etag or f'"{hashlib.sha256(payload).hexdigest()[:16]}"'
+    if _etag_matches(if_none_match, etag):
+        return Response(status_code=304, headers={"ETag": etag})
     return Response(
-        content=pydantic_core.to_json(
-            _execution_provenance(
-                app, sid, selected, include_children=include_children, limit=limit
-            )
-        ),
+        content=payload,
         media_type="application/json",
+        headers={"ETag": etag},
     )
 
 
+def _companion_trace_ids(
+    app: FastAPI,
+    sid: str,
+    *,
+    include_children: bool,
+) -> list[str]:
+    """Child session IDs plus shared workspace/fleet trace IDs linked to ``sid``."""
+    from clio_agent.gact.trace_attribution import linked_trace_ids_for_session  # noqa: PLC0415
+
+    ids: list[str] = list(_child_session_ids(app, sid)) if include_children else []
+    seen = set(ids)
+    for trace_id in linked_trace_ids_for_session(app, sid):
+        if trace_id not in seen:
+            seen.add(trace_id)
+            ids.append(trace_id)
+    return ids
+
+
 def _execution_provenance(
-    app: FastAPI, sid: str, selected: str, *, include_children: bool, limit: int
+    app: FastAPI,
+    sid: str,
+    selected: str,
+    *,
+    include_children: bool,
+    limit: int,
+    after_seq: int | None = None,
 ) -> dict[str, Any]:
-    child_ids = _child_session_ids(app, sid) if include_children else []
+    child_ids = _companion_trace_ids(app, sid, include_children=include_children)
     backend = getattr(app.state, "semantic_trace_backend", None)
     flush = getattr(backend, "flush", None)
     if callable(flush):
@@ -233,12 +352,25 @@ def _execution_provenance(
         # when no native durable reader is configured.
         if not isinstance(reader, ExecutionProvenanceReader):
             events, read_degradations = _native_events(app, [sid, *child_ids])
+            if after_seq is not None:
+                events = [
+                    e
+                    for e in events
+                    if not (isinstance(e.get(JOURNAL_SEQ), int) and e[JOURNAL_SEQ] <= after_seq)
+                ]
+            max_seq = max(
+                (e[JOURNAL_SEQ] for e in events if isinstance(e.get(JOURNAL_SEQ), int)),
+                default=after_seq,
+            )
             normalized = normalize_semantic_events(
                 events,
                 provider="native",
                 session_id=sid,
                 limit=limit,
             )
+            normalized["cursor"] = str(max_seq) if max_seq is not None else None
+            if after_seq is not None:
+                normalized["delta"] = True
             normalized["degradations"] = [
                 *(normalized.get("degradations") or []),
                 *read_degradations,
@@ -256,11 +388,19 @@ def _execution_provenance(
             details={"session_id": sid, "provider": selected},
         )
     try:
-        result = reader.query_execution(
-            session_id=sid,
-            child_session_ids=child_ids,
-            limit=limit,
-        )
+        if isinstance(reader, JsonlProvenanceProvider):
+            result = reader.query_execution(
+                session_id=sid,
+                child_session_ids=child_ids,
+                limit=limit,
+                after_seq=after_seq,
+            )
+        else:
+            result = reader.query_execution(
+                session_id=sid,
+                child_session_ids=child_ids,
+                limit=limit,
+            )
         return project_child_execution(app, sid, result, include_children=include_children)
     except Exception as exc:
         raise _typed_error(

@@ -34,7 +34,7 @@ from typing import Any
 
 from clio.flow import Flow
 from clio_agent.flows.budget import FlowBudget
-from clio_agent.flows.call_metadata import child_model
+from clio_agent.flows.call_metadata import FlowCall, child_model
 from clio_agent.flows.journal import FlowJournal, digest
 from clio_agent.flows.outcomes import (
     STATUS_OUTCOMES,
@@ -52,66 +52,6 @@ from clio_agent.flows.stop import raise_if_stopped, stop_requested, stopped_endi
 from clio_agent.flows.values import CallResult, FlowWorkspace, _as_prediction, _plain, render_input
 
 _FLOWS_PACKAGE = str(Path(__file__).resolve().parent)
-
-
-class FlowCall:
-    """One ``ctx.call``: awaitable, runs at most once, identity fixed at creation."""
-
-    def __init__(
-        self,
-        ctx: FlowContext,
-        target: Any,
-        kind: str,
-        name: str,
-        payload: Any,
-        invocation: str,
-        evidence: list[str] | None,
-        model: str = "",
-        label: str = "",
-    ) -> None:
-        self.ctx = ctx
-        self.model = model  #: The model the child runs on; empty lets the child decide.
-        self.label = label.strip()  #: The child's human-facing name, separate from its target.
-        self.target = target
-        self.kind = kind
-        self.name = name
-        self.input = payload
-        self.invocation = invocation
-        self.evidence = list(evidence or [])
-        self.index = -1
-        self.together = ""  #: The first invocation of the gather this call ran in.
-        #: That gather's ``limit``: how many of its calls may run at once; 0 for none.
-        self.gather_limit = 0
-        #: Set by the workflow flow for an editor's call: the child gets the editor tools.
-        self.editor: dict[str, Any] | None = None
-        #: Set by the workflow flow for a step's call (run, step): a fork of the step
-        #: counts against the run's growth bounds and approval.
-        self.workflow_step: dict[str, Any] | None = None
-        #: A step deadline. Set after the call is built, so it stays out of the
-        #: invocation hash. The first acceptance stores it on the child.
-        self.execution_deadline: str | None = None
-        self._task: asyncio.Future[CallResult] | None = None
-
-    def _future(self) -> asyncio.Future[CallResult]:
-        if self._task is None:
-            self._task = asyncio.ensure_future(self.ctx._execute(self))
-        return self._task
-
-    def __await__(self) -> Any:
-        return self._future().__await__()
-
-    def __repr__(self) -> str:
-        return f"FlowCall({self.kind}:{self.name}, {self.invocation})"
-
-    def group(self) -> dict[str, Any]:
-        """The gather this call ran in, as its journal row records it; empty alone."""
-
-        if not self.together:
-            return {}
-        return {
-            "together": self.together,
-            **({"gather_limit": self.gather_limit} if self.gather_limit else {}),
-        }
 
 
 class FlowContext:
@@ -293,6 +233,8 @@ class FlowContext:
         key: str = "",
         model: str = "",
         label: str = "",
+        title: str = "",
+        report_outcome: bool = False,
     ) -> FlowCall:
         """Run a subagent, agent, flow or tool and return its result (awaitable).
 
@@ -324,10 +266,52 @@ class FlowContext:
             evidence,
             model or self.default_model,
             label,
+            title=title,
+            report_outcome=report_outcome,
         )
         if kind == "flow":
             call.target = spec
         return call
+
+    def follow_up(
+        self,
+        handle: str,
+        input: Any,  # noqa: A002 - matches ctx.call's public parameter name
+        *,
+        evidence: list[str] | None = None,
+        key: str = "",
+    ) -> FlowCall:
+        """Send a follow-up turn to an existing child task by its handle (awaitable).
+
+        Continues the same child task handle, conversation and model instead of
+        spawning a new child, and returns a :class:`CallResult` like :meth:`call`.
+        ``evidence`` optionally pins additional finished task handles for this turn.
+        ``key`` replaces the call site in the durable invocation id, matching
+        :meth:`call`. Raises a typed :class:`FlowOutcome` (such as
+        :class:`CallCancelled` or :class:`CallRefused`) when the child cannot take
+        another turn, never silently starting a new child.
+        """
+
+        target_handle = str(handle or "").strip()
+        if not target_handle:
+            raise CallRefused(
+                "ctx.follow_up requires a child task handle",
+                reason_code="invalid_handle",
+            )
+        self._admit_model_call("follow_up", target_handle)
+        invocation = self._invocation(
+            "follow_up", target_handle, input, site=f"key={key}" if key else ""
+        )
+        return FlowCall(
+            self,
+            target_handle,
+            "follow_up",
+            target_handle,
+            input,
+            invocation,
+            evidence,
+            follow_up_handle=target_handle,
+        )
 
     async def start(
         self,
@@ -338,10 +322,21 @@ class FlowContext:
         key: str = "",
         model: str = "",
         label: str = "",
+        title: str = "",
+        report_outcome: bool = False,
     ) -> str:
         """Like :meth:`call`, but return the task handle once it is accepted."""
 
-        call = self.call(target, input, evidence=evidence, key=key, model=model, label=label)
+        call = self.call(
+            target,
+            input,
+            evidence=evidence,
+            key=key,
+            model=model,
+            label=label,
+            title=title,
+            report_outcome=report_outcome,
+        )
         if call.kind == "tool":
             raise CallRefused(
                 "ctx.start needs a subagent, agent or flow, not a tool", target=call.name
@@ -534,6 +529,8 @@ class FlowContext:
     async def step(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Run a side effect once and record its result; a replay returns the record."""
 
+        from clio_agent.flows.call_metadata import run_tracked_step  # noqa: PLC0415
+
         await self._ensure_open()
         name = str(getattr(fn, "__qualname__", None) or getattr(fn, "__name__", repr(fn)))
         invocation = self._invocation(
@@ -543,12 +540,22 @@ class FlowContext:
         if row is not None:
             return row.get("result")
         await raise_if_stopped(self.app, self.root_handle, name)
-        if inspect.iscoroutinefunction(fn):
-            result = await fn(*args, **kwargs)
-        else:
-            context = contextvars.copy_context()
-            result = await asyncio.to_thread(context.run, fn, *args, **kwargs)
-        await self.journal.record_step(invocation, {"name": name, "result": _plain(result)})
+        result, started_at, completed_at, usage = await run_tracked_step(fn, args, kwargs)
+        step_row: dict[str, Any] = {
+            "name": name,
+            "result": _plain(result),
+            "started_at": started_at,
+            "completed_at": completed_at,
+        }
+        if (
+            isinstance(getattr(fn, "__self__", None), FlowWorkspace)
+            and args
+            and isinstance(args[0], str)
+        ):
+            step_row["relative_path"] = args[0]
+        if usage:
+            step_row["usage"] = usage
+        await self.journal.record_step(invocation, step_row)
         return result
 
     async def stop_requested(self) -> bool:
@@ -637,8 +644,22 @@ class FlowContext:
         async with self._slots:
             if call.kind == "tool":
                 return await self._run_tool(call)
+            if call.kind == "follow_up":
+                from clio_agent.flows.follow_up import accept_follow_up  # noqa: PLC0415
+
+                handle, turn, target_name, child_kind = await accept_follow_up(self, call)
+                return await self._wait(
+                    handle,
+                    call.invocation,
+                    kind=child_kind,
+                    name=target_name,
+                    turn=turn,
+                    follow_up=True,
+                )
             handle = await self._accept(call)
-            return await self._wait(handle, call.invocation, kind=call.kind, name=call.name)
+            return await self._wait(
+                handle, call.invocation, kind=call.kind, name=call.name, turn=1, follow_up=False
+            )
 
     async def _accept(self, call: FlowCall) -> str:
         from clio_agent.flows.dispatch import accept_call  # noqa: PLC0415
@@ -663,31 +684,73 @@ class FlowContext:
                     except (KeyError, ValueError):
                         continue
 
-    async def _wait(self, handle: str, invocation: str, *, kind: str, name: str) -> CallResult:
-        waited = await self.app.state.task_operations.wait(
-            self.caller, handle, "all", settle_awaiting_input=True
-        )
-        if not waited.get("unfinished"):
-            await self.app.state.task_history.io.run(self._collect, handle)
-        outcome = (waited.get("outcomes") or [{}])[0]
-        if waited.get("unfinished") and waited.get("interrupted") == "stopped":
-            # This run's own turn is being retired (server shutdown, a pause), not
-            # cancelled: the member keeps running and nothing is known about it. The call
-            # stays open in the journal, so the resumed run waits on the same handle.
-            raise asyncio.CancelledError(f"the run stopped waiting for {kind} {name!r}")
-        if waited.get("unfinished"):
-            await self._settle(invocation, "task_state_uncertain")
-            raise TaskStateUncertain(
-                f"the state of {kind} {name!r} cannot be confirmed", handle=handle
+    async def _wait(
+        self,
+        handle: str,
+        invocation: str,
+        *,
+        kind: str,
+        name: str,
+        turn: int = 1,
+        follow_up: bool = False,
+    ) -> CallResult:
+        from clio_agent.flows.follow_up import read_settled_turn  # noqa: PLC0415
+
+        settled = await self.app.state.task_history.io.run(read_settled_turn, self, handle, turn)
+        forks: list[Any] = []
+        completed_at = ""
+        if settled is not None:
+            outcome = settled
+            completed_at = str(settled.get("completed_at") or "")
+            if settled.get("status") != "task_state_uncertain":
+                await self.app.state.task_history.io.run(self._collect, handle)
+        else:
+            waited = await self.app.state.task_operations.wait(
+                self.caller, handle, "all", settle_awaiting_input=True
             )
+            if not waited.get("unfinished"):
+                await self.app.state.task_history.io.run(self._collect, handle)
+            outcome = (waited.get("outcomes") or [{}])[0]
+            if waited.get("unfinished") and waited.get("interrupted") == "stopped":
+                # This run's own turn is being retired (server shutdown, a pause), not
+                # cancelled: the member keeps running and nothing is known about it. The call
+                # stays open in the journal, so the resumed run waits on the same handle.
+                raise asyncio.CancelledError(f"the run stopped waiting for {kind} {name!r}")
+            if waited.get("unfinished"):
+                await self._settle(
+                    invocation,
+                    "task_state_uncertain",
+                    handle=handle,
+                    turn=turn,
+                    follow_up=follow_up,
+                )
+                raise TaskStateUncertain(
+                    f"the state of {kind} {name!r} cannot be confirmed", handle=handle
+                )
+            forks = [row for row in (waited.get("outcomes") or [])[1:] if row.get("fork_of")]
         status = str(outcome.get("status") or "")
         if outcome.get("error"):
-            await self._settle(invocation, "task_unavailable")
+            await self._settle(
+                invocation,
+                "task_unavailable",
+                handle=handle,
+                turn=turn,
+                follow_up=follow_up,
+            )
             raise CallFailed(
                 f"{kind} {name!r}: {outcome['error']}", handle=handle, error=outcome["error"]
             )
         if status != "completed":
-            await self._settle(invocation, status or "unknown")
+            await self._settle(
+                invocation,
+                status or "unknown",
+                outcome="failed" if status == "failed" else "",
+                reason=str(outcome.get("reason") or ""),
+                handle=handle,
+                turn=turn,
+                follow_up=follow_up,
+                completed_at=completed_at,
+            )
             exception = STATUS_OUTCOMES.get(status, CallFailed)
             raise exception(
                 f"{kind} {name!r} ended {status or 'without a status'}"
@@ -696,26 +759,111 @@ class FlowContext:
                 status=status,
                 result=outcome.get("result"),
             )
-        await self._settle(invocation, "completed")
         value = outcome.get("result")
         if outcome.get("next_cursor") or outcome.get("result_file"):
-            value = await self.app.state.task_history.io.run(self._full_result, handle)
+            value = await self.app.state.task_history.io.run(self._full_result, handle, turn)
+        member_outcome = (
+            str(value.get("outcome") or "").strip()
+            if isinstance(value, Mapping)
+            and str(value.get("outcome") or "").strip() in {"done", "blocked", "partial", "failed"}
+            else ""
+        )
+        await self._settle(
+            invocation,
+            "completed",
+            outcome=member_outcome,
+            handle=handle,
+            turn=turn,
+            follow_up=follow_up,
+            completed_at=completed_at,
+        )
         model = await self.app.state.task_history.io.run(child_model, self.app, handle)
-        forks = [row for row in (waited.get("outcomes") or [])[1:] if row.get("fork_of")]
         return CallResult(value, handle=handle, target=name, kind=kind, model=model, forks=forks)
 
-    def _full_result(self, handle: str) -> Any:
+    def _full_result(self, handle: str, turn: int = 1) -> Any:
         """A paged or file-saved result's whole content (the wait authorized reading it)."""
+
+        from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
 
         history = self.app.state.task_history
         with history.serialized():
             task = history.task_snapshot(handle)
-            return history.read_content(task.result) if task is not None and task.result else None
+            if task is None:
+                return None
+            if task.kind in {"Session", "Subagent"} and task.details is not None:
+                details = AssignmentDetails.model_validate(history.read_content(task.details))
+                for entry in details.turns:
+                    if entry.turn == turn and entry.result is not None:
+                        return history.read_content(entry.result)
+            return history.read_content(task.result) if task.result else None
 
-    async def _settle(self, invocation: str, status: str) -> None:
+    async def _settle(
+        self,
+        invocation: str,
+        status: str,
+        *,
+        outcome: str = "",
+        reason: str = "",
+        handle: str = "",
+        turn: int = 1,
+        follow_up: bool = False,
+        completed_at: str = "",
+    ) -> None:
+        if follow_up:
+            from clio_agent.gact.native_work import now  # noqa: PLC0415
+
+            row = self.journal.call(invocation)
+            if row is not None and (
+                row.get("status") == status
+                and (not outcome or row.get("outcome") == outcome)
+                and (not reason or row.get("reason") == reason)
+            ):
+                return
+            await self.journal.record_follow_up(
+                handle or str((row or {}).get("handle") or ""),
+                invocation,
+                turn=turn,
+                status=status,
+                outcome=outcome,
+                reason=reason,
+                completed_at=completed_at or now(),
+            )
+            return
         row = self.journal.call(invocation)
-        if row is not None and row.get("status") != status:
-            await self.journal.record_call(invocation, {**row, "status": status})
+        if row is None:
+            return
+        if row.get("turns"):
+            # Later follow-up turns already own the row's latest status; only sync turn 1.
+            turns = row["turns"]
+            if (
+                isinstance(turns, list)
+                and turns
+                and isinstance(turns[0], dict)
+                and turns[0].get("invocation") == invocation
+                and (
+                    turns[0].get("status") != status
+                    or (outcome and turns[0].get("outcome") != outcome)
+                    or (reason and turns[0].get("reason") != reason)
+                )
+            ):
+                first = {**turns[0], "status": status}
+                if outcome:
+                    first["outcome"] = outcome
+                if reason:
+                    first["reason"] = reason
+                await self.journal.record_call(invocation, {**row, "turns": [first, *turns[1:]]})
+            return
+        if (
+            row.get("status") != status
+            or (outcome and row.get("outcome") != outcome)
+            or (reason and row.get("reason") != reason)
+        ):
+            updated = {**row, "status": status}
+            if outcome:
+                updated["outcome"] = outcome
+            if reason:
+                updated["reason"] = reason
+            await self.journal.record_call(invocation, updated)
 
     async def _run_tool(self, call: FlowCall) -> CallResult:
         recorded = self.journal.step(call.invocation)

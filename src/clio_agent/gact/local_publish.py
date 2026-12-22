@@ -108,7 +108,7 @@ def status(service: PluginService) -> dict[str, Any]:
     return {
         "last": last,
         "empty": empty,
-        "changed_since": bool(last) and last.get("digest") != digest,
+        "changed_since": bool(last and last.get("digest") != digest),
     }
 
 

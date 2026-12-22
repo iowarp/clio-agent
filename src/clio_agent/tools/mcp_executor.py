@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import hashlib
 import json
 import logging
@@ -14,12 +13,16 @@ from dataclasses import dataclass
 from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
 
-from clio_agent.tools import namespace_instances, shared_direct_connections, task_scope
+from clio_agent.tools import mcp_stderr, namespace_instances, shared_direct_connections, task_scope
 from clio_agent.tools.launcher_cache_lock import (
     aacquire_launcher_cache_lock,
     uses_shared_launcher_cache,
 )
-from clio_agent.tools.mcp_client_lifecycle import close_mcp_context
+from clio_agent.tools.mcp_client_lifecycle import (
+    CLIENT_CLOSE_S,
+    SERVER_CLOSE_S,
+    close_mcp_context,
+)
 from clio_agent.tools.mcp_client_lifecycle import log_close_failure as _log_close_failure
 from clio_agent.tools.mcp_connection_era import (
     MCPConnectionEra,
@@ -262,7 +265,6 @@ def _with_held_note(result: Any, name: str, namespace: str, proxy: Any) -> Any:
     the new server behind "close the view", which the failure was not about."""
 
     import mcp_types  # noqa: PLC0415
-    import pydantic  # noqa: PLC0415
 
     from clio_agent.errors import MCP_NAMESPACE_INSTANCE_HELD, held_by_views_text  # noqa: PLC0415
 
@@ -281,12 +283,7 @@ def _with_held_note(result: Any, name: str, namespace: str, proxy: Any) -> Any:
         type="text",
         text=f"({MCP_NAMESPACE_INSTANCE_HELD}) {held_by_views_text(namespace, views)}",
     )
-    blocks = [*content, note]
-    if dataclasses.is_dataclass(result) and not isinstance(result, type):
-        return dataclasses.replace(result, content=blocks)  # FastMCP's client result
-    if isinstance(result, pydantic.BaseModel):
-        return result.model_copy(update={"content": blocks})  # an MCP CallToolResult
-    return result
+    return mcp_stderr.replace_result_content(result, [*content, note])
 
 
 class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
@@ -519,6 +516,16 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                         else None
                     )
                     watch = server_changes.begin(pool_owner, name, self._mcp_tools.get(name))
+                    stderr_offset = mcp_stderr.current_offset(namespace)
+
+                    def _mark_connected_stderr() -> None:
+                        nonlocal stderr_offset
+                        stderr_offset = mcp_stderr.current_offset(namespace)
+
+                    from clio_agent.tools.tool_observation import (  # noqa: PLC0415
+                        HARNESS_QUIET_CALL,
+                    )
+
                     try:
                         result = await app.state.external_tasks.call(
                             server,
@@ -529,6 +536,8 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                             progress_handler=progress_handler,
                             pool_owner=pool_owner,
                             stopped_under=stopped_under,
+                            on_connected=_mark_connected_stderr,
+                            quiet=bool(captured.get(HARNESS_QUIET_CALL, False)),
                         )
                     except Exception as error:
                         self._namespace_call_failed(namespace if proxy is not None else None, error)
@@ -543,13 +552,14 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                         )
                         if held is not None:
                             raise held from error
-                        raise
+                        mcp_stderr.raise_with_stderr(error, namespace, since_offset=stderr_offset)
                     finally:
                         if end_proxy_call is not None:
                             end_proxy_call()
                         if end_call is not None:
                             end_call()
                     self._namespace_succeeded(namespace if proxy is not None else None)
+                    result = mcp_stderr.with_stderr(result, namespace, stderr_offset)
                     if pool_owner is not None and getattr(result, "is_error", False):
                         result = _with_held_note(result, name, namespace, proxy)
                     note = server_changes.note(watch, namespace)
@@ -571,6 +581,7 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                     raise UncertainMutatingToolOutcomeError(name, previous, retry_blocked=True)
                 budget = self._timeout_budget_for_call(name, forwarded).seconds
                 client, tool, namespace = await self._route(name)
+                stderr_offset = mcp_stderr.current_offset(namespace)
                 try:
                     async with asyncio.timeout(budget):
                         result = await client.call_tool(
@@ -586,8 +597,9 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                     raise TimeoutError(f"MCP tool {name!r} timed out after {budget}s") from error
                 except Exception as error:
                     self._namespace_call_failed(namespace, error)
-                    raise
+                    mcp_stderr.raise_with_stderr(error, namespace, since_offset=stderr_offset)
                 self._namespace_succeeded(namespace)
+                result = mcp_stderr.with_stderr(result, namespace, stderr_offset)
             finally:
                 TASK_CALL.reset(token)
             return _MCPCallOutcome(_result_to_text(result), result, namespace)
@@ -806,23 +818,29 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
         await self._stop_resource_watches()
         await self._stop_tools_watch()
 
-        for namespace, ctx in list(self._namespace_ctxs.items()):
+        async def close_namespace(namespace: str, ctx: Any) -> None:
             try:
                 await asyncio.wait_for(
                     close_mcp_context(
                         ctx, owns_transport=self._namespace_direct_routes.get(namespace, False)
                     ),
-                    timeout=5.0,
+                    timeout=SERVER_CLOSE_S,
                 )
             except Exception as exc:  # noqa: BLE001 - teardown continues; typed reason logged
                 _log_close_failure(f"namespace client {namespace!r}", exc)
+
+        # Together: each server's stop waits on its own process, and one after another
+        # they outlasted any bound the caller could hold the loop open for.
+        await asyncio.gather(
+            *(close_namespace(ns, ctx) for ns, ctx in list(self._namespace_ctxs.items()))
+        )
         self._namespace_ctxs.clear()
         self._namespace_clients.clear()
         self._namespace_direct_routes.clear()
         self._namespace_heal_attempted.clear()
 
         if self._client_ctx is not None:
-            close_timeout = min(5.0, max(0.1, self._timeout))
+            close_timeout = min(CLIENT_CLOSE_S, max(0.1, self._timeout))
             try:
                 await asyncio.wait_for(
                     self._client_ctx.__aexit__(None, None, None),

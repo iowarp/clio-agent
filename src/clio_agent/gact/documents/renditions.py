@@ -8,10 +8,11 @@ import os
 import shutil
 import tempfile
 import uuid
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from clio_agent.gact.artifacts.cas import ingest_identity, sha256_file
 from clio_agent.gact.artifacts.minting import mint_artifact_outcome
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
 
 _RENDER_WORKSPACE: ContextVar[Path | None] = ContextVar("document_render_workspace", default=None)
 _LOGGER = logging.getLogger(__name__)
+_T = TypeVar("_T")
 
 
 class RenditionError(RuntimeError):
@@ -54,7 +56,48 @@ class RenditionError(RuntimeError):
 
 
 class RenditionUnavailableError(RenditionError):
-    """No supported local converter is installed."""
+    """No supported local converter is installed, or the managed packages are being prepared.
+
+    ``reason`` is the typed cause: ``managed_packages_preparing`` while the first-launch
+    install runs, otherwise ``rendition_unavailable``. ``next_action`` is the plain step for
+    the viewer, ``next_action_key`` its stable message key; ``technical`` holds the raw
+    cause and the terminal repair, for the details a viewer folds away.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: str = "rendition_unavailable",
+        next_action: str = "",
+        next_action_key: str = "",
+        technical: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.next_action = next_action
+        self.next_action_key = next_action_key
+        self.technical = technical
+
+
+@dataclass(frozen=True)
+class PreparedPdf:
+    """A complete render manifest whose PDF still matches its recorded checksum."""
+
+    pdf: Path
+    pdf_sha256: str
+    converter: str
+    manifest: Path
+
+
+class RenditionPreparingError(RenditionUnavailableError):
+    """Office / document tools are actively preparing in the background."""
+
+    def __init__(self, message: str, *, progress: dict[str, Any]) -> None:
+        super().__init__(
+            message, reason=str(progress.get("reason") or "managed_packages_preparing")
+        )
+        self.progress = progress
 
 
 @dataclass(frozen=True)
@@ -146,16 +189,62 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
             return output, "pandoc+typst" if typst is not None else "pandoc"
     from clio_agent.runtime.document_office import (
         office_profile_templates,
+        office_runtime_root,
         prepare_office_runtime,
     )
-    from clio_agent.runtime.package_preparation import preparing_result
+    from clio_agent.runtime.document_stack.office import executable as office_executable
+    from clio_agent.runtime.document_stack.process import find_native
+    from clio_agent.runtime.managed_packages_bg import spawn_background_preparation
+    from clio_agent.runtime.package_preparation import (
+        PREPARING_ACTION,
+        PREPARING_ACTION_KEY,
+        REASON_PREPARING,
+        REPAIR_ACTION,
+        REPAIR_ACTION_KEY,
+        preparing_result,
+        repair_technical,
+    )
 
+    def office_unavailable(exc: DocumentError) -> RenditionUnavailableError:
+        return RenditionUnavailableError(
+            "This document can't be previewed right now: the Office renderer could not be set up.",
+            next_action=REPAIR_ACTION,
+            next_action_key=REPAIR_ACTION_KEY,
+            technical=repair_technical(str(exc)),
+        )
+
+    preparing_step = {"next_action": PREPARING_ACTION, "next_action_key": PREPARING_ACTION_KEY}
     if (busy := preparing_result()) is not None:
-        raise RenditionUnavailableError(busy["message"])  # typed reason in the record
+        raise RenditionPreparingError(busy["message"], progress={**busy, **preparing_step})
+    managed_root = office_runtime_root()
+    try:
+        # A bad CLIO_DOCUMENT_SOFFICE override raises here, before setup runs.
+        office_missing = office_executable(managed_root) is None and find_native("soffice") is None
+    except DocumentError as exc:
+        raise office_unavailable(exc) from exc
+    if office_missing:
+        # Office is not yet installed; start non-blocking background preparation instead of
+        # making the document request sit silently through a 60 s download and seed.
+        try:
+            started = spawn_background_preparation(_RENDER_WORKSPACE.get())
+        except OSError:
+            started = None
+        if started is not None and started.get("status") == "preparing":
+            busy = preparing_result() or {
+                "status": "preparing",
+                "reason": REASON_PREPARING,
+                "elapsed_seconds": 0.0,
+                "phase": "Getting Office ready (first time only)...",
+                "message": (
+                    "Office and document tools are getting ready in the background "
+                    "(first time only). Try again in a moment."
+                ),
+            }
+            raise RenditionPreparingError(busy["message"], progress={**busy, **preparing_step})
     try:
         soffice = prepare_office_runtime()
     except DocumentError as exc:
-        raise RenditionUnavailableError(str(exc)) from exc
+        raise office_unavailable(exc) from exc
     try:
         return office_convert(
             source,
@@ -222,16 +311,33 @@ def render_pdf(
         raise RenditionError(str(exc)) from exc
 
 
-def _prepared_pdf(workspace_root: Path, version: ArtifactVersion) -> tuple[Path, str] | None:
+def _prepared_pdf(workspace_root: Path, version: ArtifactVersion) -> PreparedPdf | None:
     """Reuse a successful agent render only when both immutable checksums still match."""
     if not version.sha256:
+        return None
+    return find_prepared_pdf(workspace_root, version.sha256)
+
+
+def find_prepared_pdf(workspace_root: Path, source_sha256: str) -> PreparedPdf | None:
+    """The newest complete render of ``source_sha256`` in the workspace's prepared output.
+
+    Agent document renders and workspace file previews both write here; a match needs both
+    immutable checksums to hold, so a changed source or a damaged PDF is never served.
+    """
+    if not source_sha256:
         return None
     output = (scratch_root(workspace_root, create=False) / "output").resolve()
     if not output.is_relative_to(workspace_root):
         raise RenditionError("Prepared document output escapes the active workspace")
     # Only the helper's immediate run manifests are considered, never a recursive
     # workspace search or an arbitrary same-name PDF beside the editable source.
+    candidates: list[tuple[float, Path]] = []
     for candidate in output.glob("*/manifest.json"):
+        try:
+            candidates.append((candidate.stat().st_mtime, candidate))
+        except OSError:
+            continue
+    for _mtime, candidate in sorted(candidates, reverse=True):
         try:
             manifest_path = candidate.resolve(strict=True)
             if not manifest_path.is_relative_to(output) or manifest_path.stat().st_size > 1_048_576:
@@ -241,7 +347,7 @@ def _prepared_pdf(workspace_root: Path, version: ArtifactVersion) -> tuple[Path,
                 not isinstance(manifest, dict)
                 or manifest.get("action") != "render"
                 or manifest.get("status") != "complete"
-                or manifest.get("source_sha256") != version.sha256
+                or manifest.get("source_sha256") != source_sha256
                 or not isinstance(manifest.get("pdf"), str)
                 or not manifest.get("pdf_sha256")
             ):
@@ -254,10 +360,40 @@ def _prepared_pdf(workspace_root: Path, version: ArtifactVersion) -> tuple[Path,
                 or sha256_file(pdf) != manifest["pdf_sha256"]
             ):
                 continue
-            return pdf, manifest["pdf_sha256"]
+            converter = str(manifest.get("converter") or "libreoffice (prepared document)")
+            return PreparedPdf(pdf, manifest["pdf_sha256"], converter, manifest_path)
         except (OSError, ValueError, TypeError) as exc:
             _LOGGER.debug("Ignoring unavailable prepared PDF manifest %s: %s", candidate, exc)
     return None
+
+
+def convert_staged(
+    workspace_root: Path,
+    stage: Callable[[Path], Path],
+    publish: Callable[[Path, Path, str], _T],
+) -> _T:
+    """Convert one staged source to PDF in a disposable workspace-local run.
+
+    ``stage`` copies the immutable source bytes into the run directory and returns that
+    copy; ``publish(source, rendered, converter)`` keeps the result before the run is
+    removed. The converter runs confined to ``workspace_root``.
+    """
+    # Each conversion owns a disposable run under workspace-local .tmp.
+    with tempfile.TemporaryDirectory(prefix="render-", dir=scratch_root(workspace_root)) as raw:
+        temporary_root = Path(raw)
+        # The host stages immutable bytes, then a different Windows sandbox user
+        # runs the converter. Python's private temporary ACL would exclude it.
+        inherit_parent_access(temporary_root)
+        source = stage(temporary_root)
+        token = _RENDER_WORKSPACE.set(workspace_root)
+        try:
+            try:
+                rendered, converter = _convert_to_pdf(source, temporary_root)
+            except (DocumentError, OSError) as exc:
+                raise RenditionError(str(exc)) from exc
+        finally:
+            _RENDER_WORKSPACE.reset(token)
+        return publish(source, rendered, converter)
 
 
 def _render_pdf(
@@ -317,30 +453,20 @@ def _render_pdf(
             record=paper, version=minted.version, converter=converter, workspace_path=target
         )
     if prepared is not None:
-        rendered, prepared_hash = prepared
-        _copy_preview(rendered, target, prepared_hash)
-        converter = "libreoffice (prepared document)"
+        _copy_preview(prepared.pdf, target, prepared.pdf_sha256)
+        converter = prepared.converter
     else:
-        # Each conversion owns a disposable run under workspace-local .tmp.
-        with tempfile.TemporaryDirectory(
-            prefix="render-", dir=scratch_root(workspace_root)
-        ) as raw_tmp:
-            temporary_root = Path(raw_tmp)
-            # The host stages immutable bytes, then a different Windows sandbox user
-            # runs the converter. Python's private temporary ACL would exclude it.
-            inherit_parent_access(temporary_root)
-            source = _source_path(workspace_root, version, temporary_root, record.name)
-            token = _RENDER_WORKSPACE.set(workspace_root)
-            try:
-                try:
-                    rendered, converter = _convert_to_pdf(source, temporary_root)
-                except (DocumentError, OSError) as exc:
-                    raise RenditionError(str(exc)) from exc
-            finally:
-                _RENDER_WORKSPACE.reset(token)
+
+        def stage(temporary_root: Path) -> Path:
+            return _source_path(workspace_root, version, temporary_root, record.name)
+
+        def publish(source: Path, rendered: Path, used: str) -> str:
             if version.sha256 and sha256_file(source) != version.sha256:
                 raise RenditionError("source changed during PDF conversion")
             _copy_preview(rendered, target)
+            return used
+
+        converter = convert_staged(workspace_root, stage, publish)
     ingested = ingest_identity(target, workspace_root=workspace_root)
     output_name = f"{record.name}.v{version.version}.pdf"
     call_id = f"document-rendition:{version.artifact_id}:{ingested.evidence.sha256}"
@@ -418,8 +544,12 @@ def _copy_preview(source: Path, target: Path, expected_sha256: str = "") -> None
 
 
 __all__ = [
+    "PreparedPdf",
     "RenditionError",
+    "RenditionPreparingError",
     "RenditionResult",
     "RenditionUnavailableError",
+    "convert_staged",
+    "find_prepared_pdf",
     "render_pdf",
 ]

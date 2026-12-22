@@ -215,6 +215,12 @@ class TaskHistory:
                 else None
             )
             snapshot.validate_custody(previous, replacement)
+            if (
+                previous is not None
+                and not task_event_reconcile.active(self)
+                and snapshot.same_observation(previous)
+            ):
+                return
             if snapshot.result is not None:
                 self.read_content(snapshot.result)
             reference = (
@@ -246,6 +252,13 @@ class TaskHistory:
                 from clio_agent.gact.task_progress import publish_task_progress  # noqa: PLC0415
 
                 task_history_group.after_commit(self, lambda: publish_task_progress(self, snapshot))
+            if previous is not None and snapshot.kind == "MCP" and snapshot.terminal_at is None:
+                from clio_agent.gact.task_changes import publish_task_change  # noqa: PLC0415
+
+                before = previous
+                task_history_group.after_commit(
+                    self, lambda: publish_task_change(self, before, snapshot)
+                )
 
     def record_mail(self, item: MailItem, *, max_pending_messages: int = 0) -> MailItem:
         """Accept durable session mail; only pending peer messages count toward a cap."""
@@ -652,6 +665,13 @@ class TaskHistory:
         state = self._session_state(session_id)
         with self._view_lock:
             return tuple(state._pending.get(session_id, {}).values())
+
+    def session_mail(self, session_id: str) -> tuple[MailItem, ...]:
+        """Read all retained mailbox headers for one session (pending and admitted)."""
+        assert_store_write_off_loop("task.mail.read")
+        state = self._session_state(session_id)
+        with self._view_lock:
+            return tuple(state._mail.get(session_id, {}).values())
 
     @contextmanager
     def read_view(self) -> Iterator[None]:

@@ -87,6 +87,7 @@ def erase_session_stores(
         # Files.
         ("semantic_trace", lambda: _erase_trace(app, session_id)),
         ("plan_file", lambda: _erase_plan_files(app, session_id, session, workspace_id)),
+        ("mcp_app_frames", lambda: _erase_mcp_app_frames(app, session_id)),
     ]
     report: dict[str, Any] = {}
     for store, erase in erasers:
@@ -257,3 +258,9 @@ def _erase_plan_files(app: "FastAPI", session_id: str, session: Any, workspace_i
             continue
         removed += 1
     return removed
+
+
+def _erase_mcp_app_frames(app: "FastAPI", session_id: str) -> int:
+    from clio_agent.gact.mcp_app_closed_views import erase_session_app_frames  # noqa: PLC0415
+
+    return erase_session_app_frames(app, session_id)

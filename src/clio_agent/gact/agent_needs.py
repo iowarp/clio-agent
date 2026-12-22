@@ -10,8 +10,10 @@ fact read from the conversation's resolution, never a guess:
   not enabled, so the resolution left that plugin or server out with a typed reason
   (``connector_off``: ``connectors.follow.drop_off``, ``connectors.server_gate``);
 * ``needs``: such a connector has a required value, secret or sign-in missing;
-* ``download``: its clio-kit server's tools are not downloaded yet
-  (:mod:`clio_agent.connectors.kit_readiness`).
+* ``download``: such a connector is off and its clio-kit server's tools are not
+  downloaded yet (:mod:`clio_agent.connectors.kit_readiness`), so enabling downloads
+  them. A connector that is on is never asked for its download alone: its server's
+  first start downloads it, and a clio-kit update leaves every server not downloaded.
 
 **Enable all** (``submit``) runs, for each item (all, or the ones ``metadata.items``
 names), in the background: the clio-kit download (``tools.mcp_prepare.provision``,
@@ -33,8 +35,9 @@ from the resolution when it is missing (after a restart). No store is added.
 from __future__ import annotations
 
 import asyncio
+import threading
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timezone
 from typing import Any
 
@@ -47,6 +50,7 @@ WAITING, PREPARING, ENABLING, READY, FAILED = "waiting", "preparing", "enabling"
 #: The card's phases: the question, the work, the work done.
 ASK, WORKING, DONE = "ask", "working", "done"
 _OFF_REASONS = frozenset({"connector_off"})
+_CARD_LOCK = threading.Lock()
 
 
 def _now() -> str:
@@ -91,8 +95,16 @@ def _wanted(resolution: Any) -> dict[str, set[str]]:
     return {cid: {p for p in plugins if p} for cid, plugins in wanted.items()}
 
 
-def items_for(resolution: Any) -> list[dict[str, Any]]:
-    """What this resolution needs that is not ready, one item per connector."""
+def items_for(
+    resolution: Any, choice_of: Callable[[Any], Any] | None = None
+) -> list[dict[str, Any]]:
+    """What this resolution needs that is not ready, one item per connector.
+
+    ``choice_of(entry)`` is the choice the conversation works with (the person's own
+    with the conversation's values over it, ``connector_values.session_choice``): a need
+    the conversation's own value satisfies is not missing there. Without it the person's
+    global choice is read (Extensions, no conversation).
+    """
 
     from clio_agent.connectors import kit_readiness, state  # noqa: PLC0415
     from clio_agent.gact import connectors_service as service  # noqa: PLC0415
@@ -104,15 +116,18 @@ def items_for(resolution: Any) -> list[dict[str, Any]]:
         found = entries.get(cid)
         if found is None:
             continue
-        choice = choices.get(cid, state.Choice())
+        choice = choice_of(found) if choice_of else choices.get(cid, state.Choice())
         absent = service.missing(found, choice)
         prepared = kit_readiness.prepared(found.kit) if found.kit else None
+        # An enabled connector's missing download is no question: the person already chose
+        # it, and its server's first start downloads it. A clio-kit update or a new cache
+        # leaves every enabled server not downloaded, so asking would re-ask each time.
         reasons = [
             reason
             for reason, holds in (
                 ("off", not choice.enabled),
                 ("needs", bool(absent)),
-                ("download", prepared is False),
+                ("download", prepared is False and not choice.enabled),
             )
             if holds
         ]
@@ -245,14 +260,33 @@ def ensure_card(app: Any, session_id: str, resolution: Any = None) -> dict[str, 
         return None
     _refs, ref, name = session_agent(app, session_id)
     ref = ref or str(resolution.agent.get("ref") or "")
+    declined = not_now(app, session_id, ref)
+    from clio_agent.gact.connector_values import session_choice  # noqa: PLC0415
+
+    # What this conversation sees: its own values over the person's, as every other
+    # reader on its behalf does (CV-D5), so a need it satisfied itself is not asked again.
+    items = [
+        item
+        for item in items_for(resolution, lambda found: session_choice(app, session_id, found))
+        if item["id"] not in declined
+    ]
+    # Listing interactions runs in a thread pool, so two listings at once would both find
+    # no card and both add one: finding and adding are one step.
+    with _CARD_LOCK:
+        return _settle_or_add(app, session_id, ref, name, resolution, items)
+
+
+def _settle_or_add(
+    app: Any, session_id: str, ref: str, name: str, resolution: Any, items: list[dict[str, Any]]
+) -> dict[str, Any] | None:
     existing = _card_of(app, session_id, ref)
     if existing is not None and (existing["status"] != "pending" or existing["phase"] != ASK):
         return existing
-    declined = not_now(app, session_id, ref)
-    items = [item for item in items_for(resolution) if item["id"] not in declined]
     if existing is not None:
         # Still asking: the items follow what was enabled elsewhere meanwhile.
-        if [item["id"] for item in items] != [item["id"] for item in existing["items"]]:
+        if [(item["id"], item["reasons"]) for item in items] != [
+            (item["id"], item["reasons"]) for item in existing["items"]
+        ]:
             if not items:
                 # Ready without the card: it keeps naming what it asked for, now ready.
                 for item in existing["items"]:
@@ -325,6 +359,9 @@ def interaction(app: Any, row: Mapping[str, Any]) -> Any:
         else ["dismiss"]
     )
     names = [item["name"] for item in row["items"]]
+    agent = row.get("agent_name") or "this agent"
+    # Only an item that is off is asked to be enabled; one that is on needs a value.
+    asks_enable = any(not item.get("enabled") for item in row["items"])
     return PendingInteraction(
         id=PREFIX + row["id"],
         kind="connector_setup",
@@ -332,7 +369,8 @@ def interaction(app: Any, row: Mapping[str, Any]) -> Any:
         attended_session_id=attended_session_id(app, row["session_id"]),
         status=_INTERACTION_STATUS.get(row["status"], "cancelled"),
         title=f"{row.get('agent_name') or 'This agent'} uses {', '.join(names)}",
-        prompt=f"Enable {', '.join(names)} for {row.get('agent_name') or 'this agent'}?",
+        prompt=f"{'Enable' if asks_enable else 'Get'} {', '.join(names)}"
+        + f"{'' if asks_enable else ' ready'} for {agent}?",
         requires_human_response=pending,
         source=PendingInteractionSource(protocol="native"),
         created_at=row["created_at"],
@@ -446,6 +484,10 @@ async def _enable_one(app: Any, row: dict[str, Any], item: dict[str, Any], value
         if found.kit:
             _progress(app, row, item, PREPARING)
             await asyncio.to_thread(_prepare_kit, cid, found.kit)
+        from clio_agent.gact.connector_outside import ask_in_conversation  # noqa: PLC0415
+
+        # Where its server runs is asked before it first starts, once.
+        await asyncio.to_thread(ask_in_conversation, app, str(row["session_id"]), cid, "turn_on")
         _progress(app, row, item, ENABLING)
         result = await service.enable(app, cid)
     except service.ConnectorError as exc:

@@ -14,7 +14,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from clio.agent import AgentSpec
+from clio.agent import (
+    BUILDER_PLUGIN,
+    CORE_PLUGIN,
+    GUIDE_PLUGIN,
+    MEMORY_PLUGIN,
+    Agent,
+    AgentSpec,
+)
 from clio.versions import PluginRef
 from clio_agent.plugins.prebuilt import adopt_prebuilt
 from clio_agent.plugins.records import Diagnostic, PluginRecord
@@ -41,11 +48,29 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_MARKETPLACE = "clio"
 DEFAULT_AGENT = "clio/standard"
+
+
+class _BootstrapStandardAgent(Agent):
+    """Built-in fallback for ``clio/standard`` while the default marketplace syncs."""
+
+    id = "standard"
+    version = "1.0.0"
+    name = "CLIO"
+    role = "a general research assistant"
+    description = "CLIO general assistant (built-in plugins while marketplace plugins sync in the background)."
+    flow = "react"
+    plugins = [CORE_PLUGIN, MEMORY_PLUGIN, GUIDE_PLUGIN, BUILDER_PLUGIN]
+
+
+def _bootstrap_standard_entry() -> AgentEntry:
+    return AgentEntry(DEFAULT_AGENT, DEFAULT_MARKETPLACE, _BootstrapStandardAgent.spec())
+
+
 DEFAULT_MARKETPLACE_URL = "https://github.com/iowarp/clio-agent-marketplace.git"
-# The commit an installed product fetches: the checkout's submodule pin, never the
-# repository's default branch. tests/test_plugins/test_default_marketplace_pin.py keeps
-# it equal to the pin.
-DEFAULT_MARKETPLACE_COMMIT = "1c0fb3ba97f95afa1470cf85df34b57646d34478"
+DEFAULT_MARKETPLACE_BRANCH = "main"
+# Shipped starting point and offline floor: installed when nothing is installed or the
+# installed commit is older than this pin. Users follow DEFAULT_MARKETPLACE_BRANCH from here.
+DEFAULT_MARKETPLACE_COMMIT = "1b4f141607d85de8fcd540813aa74023819e6684"
 _SUBMODULE = Path(__file__).resolve().parents[3] / "external" / "clio-agent-marketplace"
 
 
@@ -175,7 +200,41 @@ class PluginService:
         )
         self._ready_lock = threading.Lock()
         self._ready = False
+        self._background_sync_active = False
         self.ready_error: dict[str, Any] | None = None
+
+    def mark_background_sync_started(self) -> None:
+        """Record that server boot is running :meth:`ready` in the background.
+
+        While active, catalog/agent reads serve installed and built-in plugins
+        immediately instead of blocking the first chat on marketplace sync.
+        """
+        self._background_sync_active = True
+
+    def _ensure_ready_for_read(self) -> None:
+        if self._ready or self._background_sync_active or self.ready_error is not None:
+            return
+        self.ready()
+
+    def _use_bootstrap_standard(self) -> bool:
+        return self._install_default and (
+            self._background_sync_active or self.ready_error is not None
+        )
+
+    @staticmethod
+    def is_bootstrap_standard(resolution: Resolution) -> bool:
+        """Whether ``resolution`` was pinned to the temporary built-in ``clio/standard``."""
+        agent = resolution.agent
+        return (
+            str(agent.get("ref") or "") == DEFAULT_AGENT
+            and str(agent.get("spec_checksum") or "") == _BootstrapStandardAgent.spec().checksum
+        )
+
+    def has_installed_default_agent(self) -> bool:
+        """Whether the full default marketplace ``clio/standard`` is now installed."""
+        if self._background_sync_active or self.ready_error is not None:
+            return False
+        return DEFAULT_AGENT in self.store.agent_specs()
 
     def ready(self) -> None:
         """Install or refresh the default marketplace once (idempotent, thread-safe).
@@ -189,43 +248,46 @@ class PluginService:
         with self._ready_lock:
             if self._ready:
                 return
-            for result in self.store.reread_installed():
-                if result.get("error"):
-                    logger.error(
-                        "installed marketplace re-read failed reason=%s marketplace=%s: %s",
-                        result["error"],
-                        result["marketplace"],
-                        result.get("message", ""),
-                    )
-                else:
-                    # An upgrade whose reader reads its snapshot differently (``follows``).
-                    logger.info(
-                        "installed marketplace re-read reason=reader_changed marketplace=%s "
-                        "plugins=%d diagnostics=%d",
-                        result["marketplace"],
-                        len(result.get("plugins") or []),
-                        len(result.get("diagnostics") or []),
-                    )
-            self._migrate_authored()
-            if not self._install_default:
-                self._ready = True
-                return
             try:
-                self.ensure_default_marketplace()
-                self.ready_error = None
-            except (OSError, ValueError, RuntimeError) as exc:
-                self.ready_error = {
-                    "reason": "default_marketplace_unavailable",
-                    "source": default_marketplace_source(),
-                    "message": str(exc),
-                }
-                logger.error(
-                    "default marketplace install failed reason=default_marketplace_unavailable "
-                    "source=%s error=%r",
-                    default_marketplace_source(),
-                    exc,
-                )
-            self._ready = True
+                for result in self.store.reread_installed():
+                    if result.get("error"):
+                        logger.error(
+                            "installed marketplace re-read failed reason=%s marketplace=%s: %s",
+                            result["error"],
+                            result["marketplace"],
+                            result.get("message", ""),
+                        )
+                    else:
+                        # An upgrade whose reader reads its snapshot differently (``follows``).
+                        logger.info(
+                            "installed marketplace re-read reason=reader_changed marketplace=%s "
+                            "plugins=%d diagnostics=%d",
+                            result["marketplace"],
+                            len(result.get("plugins") or []),
+                            len(result.get("diagnostics") or []),
+                        )
+                self._migrate_authored()
+                if not self._install_default:
+                    self._ready = True
+                    return
+                try:
+                    self.ensure_default_marketplace()
+                    self.ready_error = None
+                except (OSError, ValueError, RuntimeError) as exc:
+                    self.ready_error = {
+                        "reason": "default_marketplace_unavailable",
+                        "source": default_marketplace_source(),
+                        "message": str(exc),
+                    }
+                    logger.error(
+                        "default marketplace install failed reason=default_marketplace_unavailable "
+                        "source=%s error=%r",
+                        default_marketplace_source(),
+                        exc,
+                    )
+                self._ready = True
+            finally:
+                self._background_sync_active = False
 
     def retry_ready(self) -> None:
         """Run :meth:`ready` again after its default-marketplace install failed.
@@ -257,7 +319,7 @@ class PluginService:
 
     # ---------------------------------------------------------------- catalog
     def catalog(self, extra: list[PluginRecord] | None = None) -> Catalog:
-        self.ready()
+        self._ensure_ready_for_read()
         records = self.store.records()
         # Every enabled connector's carrier is a plugin the person can add (CN9 *Amended*).
         from clio_agent.connectors.follow import carriers  # noqa: PLC0415
@@ -280,18 +342,54 @@ class PluginService:
         )
 
     def ensure_default_marketplace(self) -> dict[str, Any] | None:
-        """Install or refresh the shipped default marketplace. Returns the summary if it ran."""
+        """Install or advance the default marketplace to the shipped floor if needed.
+
+        The shipped pin is a starting point and offline floor, never a downgrade lock:
+        if the user already updated past the pin on their followed branch, startup
+        keeps their installed commit.
+        """
+        from clio_agent.plugins.marketplace_updates import (  # noqa: PLC0415
+            record_floor_seen,
+            should_install_default_floor,
+        )
 
         source = default_marketplace_source()
         installed = self.store.marketplaces().get(DEFAULT_MARKETPLACE)
-        if installed and installed.get("source") == source:
-            if Path(source).is_dir():
+        if Path(source).is_dir():
+            if installed and installed.get("source") == source:
                 if self._local_source_unchanged(Path(source), installed):
                     return None
-            elif installed.get("commit") == DEFAULT_MARKETPLACE_COMMIT:
-                return None
-        if Path(source).is_dir() or source != DEFAULT_MARKETPLACE_URL:
             return self.store.install(source, name=DEFAULT_MARKETPLACE, default=True)
+        if source != DEFAULT_MARKETPLACE_URL:
+            if installed and installed.get("source") == source:
+                return None
+            return self.store.install(source, name=DEFAULT_MARKETPLACE, default=True)
+
+        should_install, reason = should_install_default_floor(
+            installed,
+            source=source,
+            pin_commit=DEFAULT_MARKETPLACE_COMMIT,
+            default_branch=DEFAULT_MARKETPLACE_BRANCH,
+            cache=self.store.root / "sources",
+        )
+        if not should_install:
+            if reason == "ahead_of_new_floor":
+                record_floor_seen(
+                    self.store,
+                    DEFAULT_MARKETPLACE,
+                    DEFAULT_MARKETPLACE_COMMIT,
+                    default_branch=DEFAULT_MARKETPLACE_BRANCH,
+                )
+            elif installed and not installed.get("ref") and installed.get("pinned"):
+                record_floor_seen(
+                    self.store,
+                    DEFAULT_MARKETPLACE,
+                    DEFAULT_MARKETPLACE_COMMIT,
+                    default_branch=DEFAULT_MARKETPLACE_BRANCH,
+                )
+            return None
+
+        target_ref = str((installed or {}).get("ref") or "").strip() or DEFAULT_MARKETPLACE_BRANCH
         # A bundled runtime ships this pin installed (plugins/prebuilt.py): adopt it.
         adopted = adopt_prebuilt(
             self.store,
@@ -300,9 +398,21 @@ class PluginService:
             commit=DEFAULT_MARKETPLACE_COMMIT,
         )
         if adopted is not None:
+            record_floor_seen(
+                self.store,
+                DEFAULT_MARKETPLACE,
+                DEFAULT_MARKETPLACE_COMMIT,
+                default_branch=target_ref,
+            )
             return adopted
         return self.store.install(
-            source, commit=DEFAULT_MARKETPLACE_COMMIT, name=DEFAULT_MARKETPLACE, default=True
+            source,
+            ref=target_ref,
+            commit=DEFAULT_MARKETPLACE_COMMIT,
+            name=DEFAULT_MARKETPLACE,
+            default=True,
+            pinned=False,
+            floor_commit=DEFAULT_MARKETPLACE_COMMIT,
         )
 
     def _local_source_unchanged(self, source: Path, installed: Mapping[str, Any]) -> bool:
@@ -330,8 +440,10 @@ class PluginService:
 
     # ----------------------------------------------------------------- agents
     def agents(self) -> list[AgentEntry]:
-        self.ready()
+        self._ensure_ready_for_read()
         specs = self.store.agent_specs()
+        if DEFAULT_AGENT not in specs and self._use_bootstrap_standard():
+            specs[DEFAULT_AGENT] = _bootstrap_standard_entry().spec
         out = [AgentEntry(ref, ref.split("/", 1)[0], spec) for ref, spec in sorted(specs.items())]
         for ref, user_agent in sorted(self.store.user_agents().items()):
             try:
@@ -348,7 +460,7 @@ class PluginService:
     def lookup(self, ref: str, *, _seen: frozenset[str] = frozenset()) -> AgentEntry:
         """Find an agent by ``market/id``, ``id`` or ``user/id``, honoring ``@range``."""
 
-        self.ready()
+        self._ensure_ready_for_read()
         text = str(ref or "").strip() or DEFAULT_AGENT
         name, _, version_range = text.partition("@")
         if name.startswith(f"{USER_MARKETPLACE}/"):
@@ -374,6 +486,8 @@ class PluginService:
                 if len(preferred) != 1:
                     raise AgentNotFound(text, reason="agent_ambiguous")
                 matches = preferred
+        if not matches and name in (DEFAULT_AGENT, "standard") and self._use_bootstrap_standard():
+            matches = [(DEFAULT_AGENT, _bootstrap_standard_entry().spec)]
         if not matches:
             raise AgentNotFound(text)
         key, spec = matches[0]
@@ -392,15 +506,53 @@ class PluginService:
         return delta.then(own), root
 
     # ------------------------------------------------------------- resolution
+    def _effective_mode(
+        self, mode: str | None, *, root: AgentEntry, catalog: Catalog
+    ) -> str | None:
+        """Apply ``mode`` except on the temporary bootstrap fallback or an offline/minimal store."""
+        from clio_agent.plugins.modes import mode_layer  # noqa: PLC0415
+
+        layer = mode_layer(mode)
+        if layer is None or not layer.plugins:
+            return None
+        if root.spec.checksum == _BootstrapStandardAgent.spec().checksum:
+            logger.info(
+                "conversation mode layer deferred reason=bootstrap_standard mode=%s",
+                layer.id,
+            )
+            return None
+        if self._install_default and self.ready_error is not None:
+            logger.info(
+                "conversation mode layer deferred reason=default_marketplace_unavailable mode=%s",
+                layer.id,
+            )
+            return None
+        if not self._install_default:
+            missing = [
+                PluginRef.parse(raw).id
+                for raw in layer.plugins
+                if not catalog.candidates(PluginRef.parse(raw).id)
+            ]
+            if missing:
+                logger.info(
+                    "conversation mode layer skipped reason=mode_plugins_not_installed "
+                    "mode=%s missing=%s",
+                    layer.id,
+                    ",".join(missing),
+                )
+                return None
+        return layer.id
+
     def resolve(
         self,
         ref: str,
         *,
         delta: Delta = NO_DELTA,
+        mode: str | None = None,
         extra: list[PluginRecord] | None = None,
         pin: bool = True,
     ) -> Resolution:
-        """Resolve an agent (with a session delta) and pin the result."""
+        """Resolve an agent (with optional conversation mode and session delta) and pin it."""
 
         entry = self.lookup(ref)
         user_delta, root = self._user_delta(entry)
@@ -417,12 +569,15 @@ class PluginService:
         from clio_agent.connectors.follow import drop_off  # noqa: PLC0415
 
         applied, dropped = drop_off(user_delta.then(delta), self.store.records())
+        catalog = self.catalog(extra)
+        effective_mode = self._effective_mode(mode, root=root, catalog=catalog)
         resolution = resolve_agent(
-            self.catalog(extra),
+            catalog,
             root.spec,
             marketplace=root.marketplace,
             delta=applied,
             identity=identity,
+            mode=effective_mode,
         )
         if dropped:
             resolution.removed = [*resolution.removed, *dropped]
@@ -459,12 +614,14 @@ class PluginService:
         return Resolution.from_dict(data) if data is not None else None
 
     def preview_removal(
-        self, ref: str, plugin_id: str, *, delta: Delta = NO_DELTA
+        self, ref: str, plugin_id: str, *, delta: Delta = NO_DELTA, mode: str | None = None
     ) -> dict[str, Any]:
         """What else leaves if ``plugin_id`` is removed: the + menu's cascade preview."""
 
-        before = self.resolve(ref, delta=delta, pin=False)
-        after = self.resolve(ref, delta=delta.then(Delta(remove=(plugin_id,))), pin=False)
+        before = self.resolve(ref, delta=delta, mode=mode, pin=False)
+        after = self.resolve(
+            ref, delta=delta.then(Delta(remove=(plugin_id,))), mode=mode, pin=False
+        )
         kept = set(after.plugin_ids)
         leaving = [row for row in before.plugins if row["id"] not in kept]
         return {

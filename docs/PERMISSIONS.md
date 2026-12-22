@@ -601,7 +601,25 @@ asks again. An allow also covers the child sessions the session starts (a delega
 the agent that answers a plugin's question). A decline holds for the rest of the turn
 it was given in: a client that retries the same host fails at once without asking
 again, and the next turn asks afresh (a workspace policy the person adds still
-decides first). The same holds for any `network_egress` request. The connection is recorded as
+decides first). The same holds for any `network_egress` request. A connection a
+plugin's page opens (a Test on the Compute page) runs in no turn, so there an allow
+once or a decline holds for 60 seconds instead. When the person picks a computer on
+that page and presses Test, the click is the approval: the plugin's button names the
+hosts and ports the Test connects to (a `reaches` list of `{host, port}` in its event
+context, for an SSH host its address and any jump host as `ssh -G` resolves them), and
+CLIO lets connections to exactly those through for two minutes without asking,
+recorded as `permission.resolved` with reason `person_picked`. A host the person typed
+into the form counts the same way: the button then names a plugin tool
+(`reaches` is then the tool's name) that CLIO calls at the click with what the person
+entered, and the plugin answers with the destinations `ssh -G` resolves. A resolver
+that fails or takes over ten seconds approves nothing, so the Test asks as usual. CLIO
+reads the declaration from the button it drew (matched to the click by its single-use
+token), never from what the browser sends, and ignores a `reaches` bound to the page's
+data. Only a click on a page served by CLIO's local API counts; an agent's or a tool's
+call never does. Any other destination still asks. A request whose programs have all
+closed their connections (their own connect timeout gave up) is withdrawn as
+cancelled ten seconds later, unless a new connection to the same host rejoined it,
+so no card waits for an answer nobody will use. The connection is recorded as
 `proxy-enforced` with its `network` kind. CLIO resolves the name once and dials the
 addresses it classified, and refuses any relayed connection that would land on a port
 CLIO itself serves. Other programs (`curl`, Python clients) keep Codex's rule:
@@ -628,6 +646,20 @@ for a client given an IP address or a kernel that refuses the namespace. Nothing
 forwarded without a declaration. A client with a
 short connect timeout (Slurm's `MessageTimeout`) may give up while the person is
 deciding; its retry goes through on the held answer.
+
+**Byte pump.** CLIO reads the `CONNECT`, decides, dials and records each tunnel itself,
+then hands the two connected sockets to a separate pump process
+(`runtime/net_pump.py`) that copies bytes with one `selectors` loop. A long or busy
+request in CLIO (a large provenance read, a full message list) therefore doesn't slow a
+live link such as a ParaView view over a relay forward. Windows hands sockets over with
+`socket.share`, other systems pass descriptors over a Unix socket. The pump reports each
+close (why, and the bytes each way) back to CLIO, which keeps its records and closes;
+closes CLIO starts (stopping a chokepoint, shutdown) are sent to the pump. The
+response-then-1-second grace a tunnel gets after its upstream ends is unchanged. The pump
+starts on the first tunnel, and exits when CLIO stops or its link to CLIO closes. If it
+dies, its tunnels close with `reason=net_pump_exited` (logged, and on the stream audit)
+and the next tunnel starts a new one. If a pump can't be used at all, the tunnel is
+copied inside CLIO and the log says `reason=net_pump_in_process`.
 
 **UDP.** No fence has a direct UDP route out: MXC drops it, the Linux fence's namespace
 bridges only TCP to the proxy, and Codex's own SOCKS5 UDP relay (`enable_socks5_udp`)
@@ -657,7 +689,9 @@ opens it, later ones are added to its list while it is open, and the answer cove
 listed destination (an "Allow for this workspace" answer adds a host rule for each). A
 destination that arrives after the answer is asked about anew. Nothing is decided by
 address class; each destination still needs the person unless a rule or held answer
-already covers it.
+already covers it. The pump process above carries the tunnel and its UDP socket; it holds
+a new destination's datagrams and asks CLIO, which decides and records as described, and
+an allowed destination's datagrams then flow without going back to CLIO.
 An egress ask (TCP or UDP) goes to the root of the conversation whose call caused the
 egress (`runtime/egress_origin.py`). One server's channel serves every conversation that
 calls it (a proxied fleet server is launched once), so each tool call records its
@@ -765,7 +799,8 @@ marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
   server had (see the ownership rule below).
 - It opens a host listener on `127.0.0.1:<new port>`, plus `[::1]:<same port>` when the
   server bound only IPv4. Each accepted connection is spliced to a connection that the
-  agent dials from inside the container (outbound to host loopback is allowed).
+  agent dials from inside the container (outbound to host loopback is allowed). The
+  bytes are copied by the chokepoint's pump process, not by CLIO itself.
 - The agent rewrites the address in the server's output, a URL or a bare address alike, to
   `127.0.0.1:<new port>`: the socket CLIO bound. It never gives out `localhost:<port>`. On
   Windows the container shares the host's port space, so `127.0.0.1:<port>` is the

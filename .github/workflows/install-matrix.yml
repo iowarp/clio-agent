@@ -10,8 +10,12 @@ name: Install and startup matrix
 # (docs/design/install-and-startup-implementation.md, A0, A4 and R7).
 
 on:
+  # Every PR to main runs the whole matrix (it is the release gate); develop runs it
+  # when a change touches the install or startup path.
   pull_request:
-    branches: [develop, main, 'claude/**']
+    branches: [main]
+  push:
+    branches: [develop]
     paths:
       - 'install/**'
       - 'src/clio_agent/runtime/document_office.py'
@@ -37,6 +41,8 @@ on:
       - 'scripts/crash_test.py'
       - 'scripts/ci/ssh_deploy_steps.py'
       - 'scripts/smoke_desktop_package.py'
+      - 'scripts/smoke_first_chat.py'
+      - 'scripts/scripted_model_server.py'
       - '.github/workflows/install-matrix.yml'
   schedule:
     - cron: '17 6 * * *'
@@ -75,7 +81,6 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen --extra dev
       - name: Generate and measure reference stores
-        continue-on-error: true
         env:
           SCALES: ${{ github.event.inputs.scale || (github.event_name == 'schedule' && '1 4') || '1' }}
         run: |
@@ -87,7 +92,7 @@ jobs:
               uv run --frozen --no-sync python scripts/create_reference_store.py \
                 --out "$store" --scale "$scale" --capacity "$((scale > 1 ? 4 : 1))GB"
             uv run --frozen --no-sync python scripts/measure_startup.py --store "$store" \
-              --open 50 --idle 60 --work-dir "$RUNNER_TEMP" --out "results/startup-x$scale.json" || true
+              --open 50 --idle 60 --work-dir "$RUNNER_TEMP" --out "results/startup-x$scale.json"
           done
       # Report-only until its numbers are known: a store with a backlog of interrupted
       # fan-outs and open children. Time to ready with the backlog, then again on the same
@@ -208,6 +213,8 @@ jobs:
       # The existing helper verifier uses this only for public release metadata.
       # Shared hosted-runner IPs exhaust GitHub's anonymous quota during installs.
       CLIO_CODEX_RELEASE_TOKEN: ${{ github.token }}
+      # The installers send it when they list the published releases (same quota).
+      GITHUB_TOKEN: ${{ github.token }}
     strategy:
       fail-fast: false
       matrix:
@@ -408,7 +415,7 @@ jobs:
       - name: Decide whether this change touches the desktop install
         id: scope
         run: |
-          if [ "${{ github.event_name }}" != pull_request ]; then
+          if [ "${{ github.event_name }}" != pull_request ] || [ "${{ github.base_ref }}" = main ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -513,10 +520,16 @@ jobs:
         if: always() && steps.scope.outputs.run == 'true'
         with:
           name: desktop-install-${{ matrix.os }}
+          # Named files only: an evidence directory holds the live core's AF_UNIX
+          # sockets, which the upload cannot stat on Windows.
           path: |
             ${{ runner.temp }}/install-events.jsonl
             ${{ runner.temp }}/install.log
-            ${{ runner.temp }}/evidence-*/
+            ${{ runner.temp }}/evidence-*/receipt.json
+            ${{ runner.temp }}/evidence-*/failure.json
+            ${{ runner.temp }}/evidence-*/desktop.log
+            ${{ runner.temp }}/evidence-*/backend.json
+            ${{ runner.temp }}/evidence-*/boot.log
           if-no-files-found: ignore
 
   desktop:

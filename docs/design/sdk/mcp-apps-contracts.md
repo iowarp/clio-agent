@@ -160,6 +160,11 @@ Final shape (MA23). The ParaView front and any other server with a live view use
 
 **Closing.** Closing the app (`DELETE …/mcp-apps/{app_id}`), deleting the session or shutting CLIO down removes the record, so the route answers 404, and ends the app's open WebSockets with close code `4410` and reason `mcp_app_closed`, and its in-flight HTTP responses. A WebSocket whose record expired closes at its next frame.
 
+**When the service drops the view (D5).** A view on a relay-served service can lose its service without the app closing: the forward's link drops, or the service restarts behind it.
+
+- When the service ends a WebSocket of an app that is still open (not the browser leaving, not the app closing), CLIO publishes the transient session event `mcp_app_service_closed` with `{session_id, app_instance_id, code, reason}`. It publishes the same event, with code 1011 and reason `service_unreachable`, when a view's WebSocket finds no service to dial. The UI mounts the same view again in its own tab, retrying while the descriptor says `service_unreachable`. While the served link is `reconnecting` the UI waits for it; while it is `down` the UI keeps mounting on a capped backoff, because the next connection is what brings a down link back.
+- The descriptor carries `served`: `[{server, operation, site}]`, the relay operations whose served addresses the app's saved call, opening arguments or connector values contain. The UI follows each `relay://jobs/{operation}` card's `link` (relay's viewer contract): `reconnecting` or `down` marks the view stale at once, and `up` with a newer `since` mounts it again in place. The ledger of served addresses lives in this process, so after a restart `served` can be empty and only the own-connection signal applies.
+
 **Where the browser is.** The service URL is on the sandbox origin, so it works wherever the sandbox works: the browser never addresses the service's port.
 
 ## A tool's path arguments (owner: `fix2`)

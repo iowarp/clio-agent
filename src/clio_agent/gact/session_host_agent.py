@@ -114,6 +114,17 @@ async def ensure_host_agent(app: "FastAPI", sid: str, req: "PostMessageRequest")
 
     if app.state.agent is not None:
         return
+    # On a clean home, startup provider discovery (including early copilot-runtime
+    # extraction/staging and auto-default LM binding) runs concurrently with boot.
+    # Wait briefly for it before rejecting a first message as agent_not_available.
+    startup_catalog = getattr(app.state, "provider_catalog_startup_task", None)
+    if startup_catalog is not None and not startup_catalog.done():
+        try:
+            await asyncio.wait_for(asyncio.shield(startup_catalog), timeout=30.0)
+        except Exception:  # noqa: BLE001 - fall through to normal host selection / 503
+            pass
+    if app.state.agent is not None:
+        return
     ref = selected_ref(app, sid, req)
     if ref is None:
         return
@@ -125,10 +136,19 @@ async def ensure_host_agent(app: "FastAPI", sid: str, req: "PostMessageRequest")
             return
         try:
             cfg = _host_config(ref)
+            from clio_agent.gact import server_boot, tool_host  # noqa: PLC0415
+
+            await asyncio.to_thread(server_boot.ensure_agent_sdk_preloaded)
             from clio_agent.agent import ClioAgent  # noqa: PLC0415
 
-            arc = await process_arc_off_loop(app)
-            agent = await asyncio.to_thread(ClioAgent, verbose=False, arc=arc, provider_config=cfg)
+            agent = tool_host.take(app)  # a page's model-less host: bind the model onto it
+            if agent is not None:
+                await asyncio.to_thread(agent.rebind_lms, cfg)
+            else:
+                arc = await process_arc_off_loop(app)
+                agent = await asyncio.to_thread(
+                    ClioAgent, verbose=False, arc=arc, provider_config=cfg
+                )
         except Exception as exc:  # noqa: BLE001 - surfaced as the typed agent_init_error
             logger.warning(
                 "session host agent build failed reason=session_host_agent_failed "
@@ -151,17 +171,20 @@ async def ensure_host_agent(app: "FastAPI", sid: str, req: "PostMessageRequest")
 
 
 async def ensure_session_host(app: "FastAPI", sid: str) -> None:
-    """Build the host from ``sid``'s own model for a call made outside any turn.
+    """Build the host a call made outside any turn runs on.
 
     After a restart only a posted message built the host, so a plugin tab or an
     MCP App used before the session's first turn found no agent at all. The
-    session's model is the same complete choice here; with none, nothing is built
-    and the caller reports the missing agent as before.
+    session's model is the same complete choice here. With none, the page still
+    needs its servers, not a model: the model-less host is built instead
+    (:mod:`.tool_host`), and turns keep asking for a model.
     """
 
     state = getattr(app, "state", None)
     if getattr(state, "agent", None) is not None or getattr(state, "sessions", None) is None:
         return
+    from clio_agent.gact import tool_host  # noqa: PLC0415
     from clio_agent.gact.types import PostMessageRequest  # noqa: PLC0415
 
     await ensure_host_agent(app, sid, PostMessageRequest(text=""))
+    await tool_host.ensure_tool_host(app)

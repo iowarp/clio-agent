@@ -29,6 +29,8 @@ from clio_agent.paths import workspace_state_dir
 from clio_agent.runtime import trace
 from clio_agent.tools.builtin_annotations import (
     _BASH_ANNOTATIONS,
+    resolve_shell_backend,
+    shell_tool_title,
 )
 from clio_agent.tools.builtin_annotations import (
     SHELL_TOOL_ANNOTATIONS as SHELL_TOOL_ANNOTATIONS,
@@ -52,6 +54,7 @@ from clio_agent.tools.servers.shell_output import (
     compose_shell_result,
     read_process_stream,
 )
+from clio_agent.tools.servers.shell_spawn_settle import _cancel_pending_spawn
 from clio_agent.tools.servers.shell_spill_store import (
     active_session_id,
     new_call_id,
@@ -92,6 +95,40 @@ _MAX_TIMEOUT_S = conf.resolve(
 )
 
 
+def shell_background_after_s() -> float:
+    """Seconds a foreground command runs before it moves to a background task (0: never).
+
+    Read at each call, so a changed setting takes effect without a restart. The default
+    is 60 s: most commands end well inside it, and a healthy longer one (a build, an
+    install) costs the agent one wait on the handle, where a command that never ends
+    (a prompt, an application left open) used to hold the whole turn.
+    """
+    return max(
+        0.0,
+        conf.resolve(
+            "limits.shell_foreground_background_after_s",
+            env="CLIO_SHELL_FOREGROUND_BACKGROUND_AFTER_S",
+            default=60.0,
+            cast=conf.as_float,
+        ),
+    )
+
+
+def shell_leftover_after_s() -> float:
+    """Seconds a foreground command whose shell has exited waits for what it started
+    before returning (0: until it all exits). The command is then a background task
+    holding that program, which stays stoppable."""
+    return max(
+        0.0,
+        conf.resolve(
+            "limits.shell_leftover_background_after_s",
+            env="CLIO_SHELL_LEFTOVER_BACKGROUND_AFTER_S",
+            default=3.0,
+            cast=conf.as_float,
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class ShellLimits:
     """The effective shell limits, resolved from config (#1487).
@@ -103,6 +140,7 @@ class ShellLimits:
     max_command_chars: int
     default_output_bytes: int  # per stream, inline, when the caller passes none
     max_output_bytes: int  # per stream, the most a caller may request inline
+    background_after_s: float = 0.0  # a foreground command moves to a task after this; 0 never
 
 
 def resolve_shell_limits() -> ShellLimits:
@@ -142,6 +180,7 @@ def resolve_shell_limits() -> ShellLimits:
             default=128 * 1024,
             cast=conf.as_int,
         ),
+        background_after_s=shell_background_after_s(),
     )
 
 
@@ -257,33 +296,27 @@ def _windows_shell_backend() -> str:
 
 
 def _shell_argv(command: str, *, prepared_environment: dict[str, str] | None = None) -> list[str]:
-    """Return a platform-appropriate shell invocation."""
+    """Return a platform-appropriate shell invocation from the shared backend resolver."""
 
+    resolved = resolve_shell_backend()
     if os.name == "nt":
-        backend = _windows_shell_backend()
-        if backend == "bash":
-            bash = shutil.which("bash.exe") or shutil.which("bash")
-            if bash:
-                return [bash, "-lc", _translate_windows_paths_for_bash(command)]
-        powershell = shutil.which("pwsh.exe") or shutil.which("powershell.exe")
-        if powershell and backend != "cmd":
+        if resolved.kind == "bash":
+            return [resolved.executable, "-lc", _translate_windows_paths_for_bash(command)]
+        if resolved.kind == "powershell":
             return [
-                powershell,
+                resolved.executable,
                 "-NoLogo",
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
                 POWERSHELL_PREAMBLE + command,
             ]
-        return ["cmd.exe", "/d", "/s", "/c", command]
-    shell = shutil.which("bash") or shutil.which("sh")
-    if shell is None:
-        raise RuntimeError("no POSIX shell found on PATH")
+        return [resolved.executable, "/d", "/s", "/c", command]
     if prepared_environment:
         from clio_agent.runtime.execution_environment import posix_command
 
         command = posix_command(command, prepared_environment)
-    return [shell, "-lc", command]
+    return [resolved.executable, "-lc", command]
 
 
 @dataclass(frozen=True)
@@ -374,9 +407,18 @@ def build_shell_tool_description(facts: ShellEnvFacts, limits: ShellLimits | Non
     ``command_too_long`` error and the spill explanation in the spill record.
     """
     limits_text = _limits_text(limits or _SHELL_LIMITS)
+    after = (limits or _SHELL_LIMITS).background_after_s
+    moves = (
+        f"A foreground command still running after {after:g} s becomes a background task by "
+        "itself: the call returns its handle and the output so far, and nothing is stopped. "
+        if after > 0
+        else ""
+    )
     task_text = (
-        "background=true returns a Shell task handle as soon as the command starts; the "
-        "task-protocol skill covers handles, Stop and cancellation. "
+        "A foreground command returns when everything it started has exited; a program "
+        "meant to stay open (an application, a server, a watcher) is started with "
+        "background=true, which returns a Shell task handle as soon as the command starts. "
+        f"{moves}The task-protocol skill covers handles, Stop and cancellation. "
     )
     tools = ", ".join(_POSIX_TEXT_TOOLS)
     tools_line = (
@@ -442,7 +484,10 @@ def _log_shell_phase(
     return finished
 
 
-@shell_server.tool(description=_SHELL_TOOL_DESCRIPTION, annotations=_BASH_ANNOTATIONS)
+@shell_server.tool(
+    description=_SHELL_TOOL_DESCRIPTION,
+    annotations={**_BASH_ANNOTATIONS, "title": shell_tool_title()},
+)
 async def bash(
     ctx: Context,
     command: str,
@@ -455,14 +500,14 @@ async def bash(
     timeout_s: Annotated[
         float,
         Field(
-            description="Seconds before the command is stopped; 0 means no per-command deadline. Omitted uses the configured default; an operator ceiling may still apply."
+            description="Seconds before the command is killed; 0 means no per-command deadline. Omitted uses the configured default; an operator ceiling may still apply. It is the command's own deadline: a program the command started and left running is not killed by it, and is stopped by cancelling the task."
         ),
     ] = _DEFAULT_TIMEOUT_S,
     max_output_bytes: int = _SHELL_LIMITS.default_output_bytes,
     background: Annotated[
         bool,
         Field(
-            description="True returns a durable task handle before completion; false waits for exit."
+            description="True returns a durable task handle before completion, for a program meant to stay open or work you will check later; false waits until the command and everything it started has exited, or until it is moved to a background task."
         ),
     ] = False,
     access_paths: Annotated[
@@ -491,7 +536,8 @@ async def bash(
     Output that does not fit the
     result budget is spilled in full under Agent-managed ``tool-output/`` state and excerpted
     (:mod:`clio_agent.tools.servers.shell_output`). Foreground turn cancellation
-    kills its process tree; background tasks require explicit cancellation.
+    kills its process tree; background tasks, and a foreground command moved to one
+    (:mod:`clio_agent.gact.shell_foreground`), require explicit cancellation.
     """
 
     if background:
@@ -519,6 +565,22 @@ class ShellCleanupObserver(Protocol):
         """Confirm actual process-tree and reader retirement."""
 
 
+class ShellForegroundObserver(Protocol):
+    """What a foreground call watches of its command to hand it to a task while it runs.
+
+    The command and its capture are the task's throughout; this only reads them
+    (:mod:`clio_agent.gact.shell_foreground`).
+    """
+
+    def attach(
+        self, process: Any, tree: Any, captures: list[StreamCapture], cwd: Path, root: Path
+    ) -> None:
+        """The command's process, owned tree and output captures, once started."""
+
+    def process_exited(self, exit_code: int | None) -> None:
+        """The command's own process has exited (what it started may still run)."""
+
+
 async def execute_shell(
     ctx: ProgressReporter,
     command: str,
@@ -529,10 +591,13 @@ async def execute_shell(
     cleanup: ShellCleanupObserver | None = None,
     access_paths: list[str] | None = None,
     outside_sandbox: bool = False,
+    foreground: ShellForegroundObserver | None = None,
 ) -> dict[str, Any]:
     """Execute the retained confined workload, shared by both native shell modes.
 
     ``outside_sandbox`` runs it unfenced, only with a person's allow (:mod:`shell_confinement`).
+    ``foreground`` lets a waiting call read the running command to move it to a background
+    task; it changes nothing the command does.
     """
     if not isinstance(command, str) or not command.strip():
         return _error(
@@ -692,14 +757,25 @@ async def execute_shell(
         timed_out = False
         physical_settlement = False
         result: dict[str, Any] | None = None
+        if foreground is not None:
+            foreground.attach(process, tree, captures, safe_cwd, spill_root)
+
+        async def exited() -> None:
+            await process.wait()
+            if foreground is not None:
+                foreground.process_exited(process.returncode)
 
         async def settle() -> None:
-            await process.wait()
+            await exited()
             while tree.active():
                 await asyncio.sleep(0.05)
 
         try:
-            await asyncio.wait_for(settle(), timeout=timeout or None)
+            # The deadline is the command's own. Once its process has exited in time, a
+            # program it started is not killed by that deadline: it stays the task's,
+            # and cancelling the task ends it.
+            await asyncio.wait_for(exited(), timeout=timeout or None)
+            await settle()
             physical_settlement = True
         except TimeoutError:
             timed_out = True
@@ -764,41 +840,14 @@ async def execute_shell(
         await asyncio.to_thread(confined.release)
 
 
-async def _cancel_pending_spawn(spawn: asyncio.Task[asyncio.subprocess.Process]) -> None:
-    """Resolve an exact spawn race and physically settle it without replaying the command."""
-    from clio_agent.runtime.task_process_tree import TaskProcessTree
-
-    async def cleanup() -> None:
-        process = await spawn
-        tree = None
-        try:
-            tree = TaskProcessTree(process.pid)
-            tree.terminate()
-            await process.wait()
-            while tree.active():
-                await asyncio.sleep(0.05)
-        finally:
-            if tree is not None:
-                tree.close()
-            elif process.returncode is None:
-                process.kill()
-                await process.wait()
-
-    pending = asyncio.create_task(cleanup())
-    while True:
-        try:
-            await asyncio.shield(pending)
-            return
-        except asyncio.CancelledError:
-            if pending.cancelled():
-                raise
-
-
 __all__ = [
     "SHELL_TOOL_ANNOTATIONS",
     "ShellEnvFacts",
+    "ShellForegroundObserver",
     "ShellLimits",
     "build_shell_tool_description",
     "resolve_shell_limits",
+    "shell_background_after_s",
+    "shell_leftover_after_s",
     "shell_server",
 ]

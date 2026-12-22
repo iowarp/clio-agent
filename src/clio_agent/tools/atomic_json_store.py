@@ -1,11 +1,9 @@
 """Generic atomic, 0600, schema-tagged JSON keyed-file store.
 
-Extracted from :mod:`clio_agent.tools.mcp_oauth_storage` (#1285) so a second
-durable credential store — the direct Codex subscription provider
-(:mod:`clio_agent.providers.codex.credentials`) — does not duplicate the
-create-at-0600 + atomic-replace dance. Both stores keep their own schema tag
-and their own per-entry shape; this module owns only "read the whole file",
-"atomically replace the whole file", and the file-permission discipline.
+Shared durable JSON file helper so local stores do not duplicate the
+create-at-0600 + atomic-replace dance. Callers keep their own schema tag and
+per-entry shape; this module owns only "read the whole file", "atomically
+replace the whole file", and the file-permission discipline.
 """
 
 from __future__ import annotations
