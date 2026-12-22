@@ -255,6 +255,22 @@
     "source": "site/src/assets/captures/plugins-discover-marimo-50.png",
     "hash": "cce0f897e9dc2cc6"
   },
+  "porosity-ti64-checks-100": {
+    "source": "site/src/assets/captures/porosity-ti64-checks-100.png",
+    "hash": "0710fbca06fd4c48"
+  },
+  "porosity-ti64-crops-50": {
+    "source": "site/src/assets/captures/porosity-ti64-crops-50.png",
+    "hash": "4aa7b16f536eba10"
+  },
+  "porosity-ti64-findings-50": {
+    "source": "site/src/assets/captures/porosity-ti64-findings-50.png",
+    "hash": "1bb451da03edc5b7"
+  },
+  "porosity-ti64-map-100": {
+    "source": "site/src/assets/captures/porosity-ti64-map-100.png",
+    "hash": "049600338ffa19de"
+  },
   "search-modal-50": {
     "source": "site/src/assets/captures/search-modal-50.png",
     "hash": "a08c114e87ea90ad"
