@@ -341,6 +341,13 @@ class QuestionCommands:
                         )
                     }
                 )
+            recommended = {option.value for option in definition.options if option.recommended}
+            reply = reply.model_copy(
+                update={
+                    "accepted_recommendation": reply.action == "accept"
+                    and bool(recommended.intersection(reply.selected_options))
+                }
+            )
             if current.raw_status != "pending":
                 if (
                     current.raw_status == "answered"

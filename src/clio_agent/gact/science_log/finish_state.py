@@ -37,66 +37,6 @@ from typing import Any
 
 from clio_agent.gact.science_log.unsettled import said, unsettled
 
-LOG_TOOLS = frozenset(
-    {
-        "log_entry",
-        "link",
-        "set_status",
-        "query_log",
-        "list_studies",
-        "export_measurements",
-        "write_study_report",
-    }
-)
-#: Tools that display/inspect views, manage browser pages or A2UI surfaces, maintain plans
-#: or todos, ask the person, or inspect/await already-launched tasks without running new
-#: empirical study work. Excluded from ``work_after_last_entry`` so reopening a view,
-#: taking a screenshot, or updating a dashboard/plan never coerces trivia into the log.
-NON_EMPIRICAL_TOOLS = LOG_TOOLS | frozenset(
-    {
-        "browser_open",
-        "browser_pages",
-        "browser_close",
-        "browser_navigate",
-        "browser_snapshot",
-        "browser_read",
-        "browser_act",
-        "browser_wait",
-        "browser_screenshot",
-        "browser_evaluate",
-        "view_image",
-        "create_a2ui_surface",
-        "update_a2ui_components",
-        "update_a2ui_data_model",
-        "delete_a2ui_surface",
-        "inspect_a2ui_surface",
-        "capture_a2ui_surface",
-        "publish_dashboard_report",
-        "designate_artifact",
-        "plan_create",
-        "plan_update",
-        "plan_exit",
-        "write_todos",
-        "ask_user",
-        "load_skill",
-        "list_tasks",
-        "observe_tasks",
-        "wait_tasks",
-        "get_task_result",
-        "read_task_output",
-        "cancel_tasks",
-        "observe_agent_tasks",
-        "wait_agent_tasks",
-        "send_agent_message",
-        "pause_agent",
-        "resume_agent",
-        "restart_agent",
-        "web_fetch",
-        "web_search",
-        "literature_search",
-        "literature_lookup",
-    }
-)
 CODE_TOOLS = frozenset({"run_python", "run_code"})
 FILE_WRITE_TOOLS = frozenset({"fs_write_file", "fs_edit_file", "write_file", "edit_file"})
 STANDING = frozenset({"recorded"})
@@ -202,7 +142,12 @@ def work_message(calls: Counter[str], since: str) -> str:
 
 
 def _tool_read_only_lookup(app: Any) -> Callable[[str, Any], bool]:
-    """Build a per-check read-only classifier spanning native, catalog, and workspace MCP tools."""
+    """Build a per-check classifier: is a call one that runs no new work?
+
+    True for read-only calls (native ``read_only``, the catalog, workspace MCP
+    ``readOnlyHint``) and for natives that declare ``bookkeeping`` (records, views, the
+    person, waits on started work). Anything that declares neither counts as work.
+    """
     from clio_agent.gact.permission_context import _external_mcp_permission_context  # noqa: PLC0415
     from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
     from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
@@ -226,7 +171,7 @@ def _tool_read_only_lookup(app: Any) -> Callable[[str, Any], bool]:
 
     def _check(name: str, arguments: Any) -> bool:
         fact = app_facts.get(name) or native_facts.get(name)
-        if isinstance(fact, Mapping) and bool(fact.get("read_only")):
+        if isinstance(fact, Mapping) and (fact.get("read_only") or fact.get("bookkeeping")):
             return True
         ext_ctx = (
             _external_mcp_permission_context(mcp_annotations[name])
@@ -249,15 +194,9 @@ def _counts(
     *,
     read_only_fn: Callable[[str, Any], bool] | None = None,
 ) -> bool:
-    if name in NON_EMPIRICAL_TOOLS:
-        return False
-    if read_only_fn is not None:
-        return not read_only_fn(name, arguments)
-    from clio_agent.gact.runtime.grant_resolver import is_read_only  # noqa: PLC0415
-
-    return not is_read_only(
-        "tool", name, arguments if isinstance(arguments, Mapping) else None, None
-    )
+    if read_only_fn is None:
+        read_only_fn = _tool_read_only_lookup(None)
+    return not read_only_fn(name, arguments)
 
 
 def _norm_workspace_path(raw: Any) -> str:
@@ -366,9 +305,9 @@ def _empirical_calls_and_latest(
 def empirical_calls_since(messages: Iterable[Any], since: str, *, app: Any = None) -> Counter[str]:
     """Empirical tool calls started after ``since`` that run or mutate study work.
 
-    Excludes failed calls, read-only calls (built-in catalog, native ``READ_ONLY_ATTR``,
-    and workspace MCP ``readOnlyHint`` annotations), :data:`NON_EMPIRICAL_TOOLS` (views,
-    dashboards, browser/screenshots, plans/todos, ``ask_user``, task waits), dashboard
+    Excludes failed calls, calls that run no new work (read-only by the catalog, native
+    ``read_only`` or workspace MCP ``readOnlyHint``, or natives declaring ``bookkeeping``:
+    views, dashboards, browser pages, plans/todos, ``ask_user``, task waits), dashboard
     definition files written for ``publish_dashboard_report``, and ``run_python`` /
     ``run_code`` scripts whose nested ``parent_call_id`` calls are non-empty and consist
     solely of read-only or non-empirical calls.
@@ -501,6 +440,52 @@ def _latest_user_at(messages: Iterable[Any]) -> str:
     return max(user_times) if user_times else ""
 
 
+def _agent_keeps_a_science_log(app: Any, session_id: str) -> bool:
+    """Whether the session's agent itself brings the science log, not only its mode.
+
+    The plugin that owns the log tools is in the agent's pinned resolution either because
+    the agent chose it (its own plugins, a pack's members, or something one of them
+    requires) or only because the Science mode or the person layered it on. Only the first
+    makes this agent a science agent: a general agent in Science mode may still be asked
+    for ordinary work.
+    """
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        AGENT_REF_KEY,
+        AGENT_RESOLUTION_KEY,
+        SessionAgentUnavailable,
+        _session_metadata,
+        pinned_resolution,
+    )
+    from clio_agent.gact.science_log.tools import SCIENCE_LOG_TOOLS  # noqa: PLC0415
+    from clio_agent.sdk.versions import PluginRef  # noqa: PLC0415
+
+    metadata = _session_metadata(app, session_id)
+    digest = str(metadata.get(AGENT_RESOLUTION_KEY) or "")
+    if not digest:
+        return False
+    try:
+        resolution = pinned_resolution(app, digest, str(metadata.get(AGENT_REF_KEY) or ""))
+    except SessionAgentUnavailable:
+        return False
+    log_owners = {
+        str(row.get("plugin") or "")
+        for row in resolution.tools
+        if str(row.get("name") or "") in SCIENCE_LOG_TOOLS
+    }
+    chosen = [
+        row
+        for row in resolution.plugins
+        if (row.get("provenance") or {}).get("source") in {"agent", "pack", "required"}
+    ]
+    if any(str(row.get("id") or "") in log_owners for row in chosen):
+        return True
+    return any(
+        PluginRef.parse(str(raw)).id in log_owners
+        for row in chosen
+        for raw in row.get("requires") or ()
+    )
+
+
 def _is_dedicated_science_turn(
     app: Any, session_id: str, session_messages: list[Any], since: str
 ) -> bool:
@@ -513,12 +498,7 @@ def _is_dedicated_science_turn(
             return False
         if str(getattr(session, "conversation_mode", "science") or "science") != "science":
             return False
-    agent = getattr(session, "agent", None) if session is not None else None
-    agent_id = str(agent.get("id") or "") if isinstance(agent, Mapping) else ""
-    meta = getattr(session, "metadata", None) if session is not None else None
-    agent_ref = str(meta.get("agent_ref") or "") if isinstance(meta, Mapping) else ""
-    general_refs = {"", "main", "standard", "clio/standard"}
-    if agent_id not in general_refs or agent_ref not in general_refs:
+    if _agent_keeps_a_science_log(app, session_id):
         return True
     return bool(
         calls_since(
@@ -693,7 +673,6 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
 
 
 __all__ = [
-    "NON_EMPIRICAL_TOOLS",
     "calls_since",
     "empirical_calls_since",
     "stop_decision",

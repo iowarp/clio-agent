@@ -489,6 +489,7 @@ def build_plan_exit_tool(agent_def: Any) -> Any:
     return native_tool(
         plan_exit,
         name="plan_exit",
+        bookkeeping=True,
         callers="direct",
         presentation="specialized",
         domain="planning",
