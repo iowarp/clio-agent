@@ -631,13 +631,21 @@ def compile_study_report(
 
 
 def _existing_artifact_version(
-    app: "FastAPI", workspace_id: str, abs_path: Path
+    app: "FastAPI", workspace_id: str, abs_path: Path, *, name: str | None = None
 ) -> tuple[str | None, int | None]:
     if not workspace_id:
         return None, None
     from clio_agent.gact.artifacts.registry import get_registry  # noqa: PLC0415
 
-    found = get_registry(app).find_version_by_path(workspace_id, str(abs_path))
+    reg = get_registry(app)
+    if name:
+        rec = reg.get(workspace_id, name)
+        if rec is not None and rec.versions:
+            ver = max(rec.versions, key=lambda v: v.version)
+            return ver.artifact_id, int(ver.version)
+    if not abs_path.is_file():
+        return None, None
+    found = reg.find_version_by_path(workspace_id, str(abs_path))
     if found is None:
         return None, None
     _record, ver = found
@@ -677,8 +685,10 @@ def report_status(
 
     artifact_id: str | None = None
     artifact_version: int | None = None
-    if abs_path is not None and workspace_id:
-        artifact_id, artifact_version = _existing_artifact_version(app, workspace_id, abs_path)
+    if exists and abs_path is not None and workspace_id:
+        artifact_id, artifact_version = _existing_artifact_version(
+            app, workspace_id, abs_path, name=rel
+        )
 
     header_version = (
         int(header["version"])
@@ -737,7 +747,9 @@ def save_study_report(
     abs_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Determine next version from existing artifact registry entry and/or file header.
-    _prev_art_id, prev_art_ver = _existing_artifact_version(app, workspace_id, abs_path)
+    _prev_art_id, prev_art_ver = _existing_artifact_version(
+        app, workspace_id, abs_path, name=report_relpath(study)
+    )
     prev_header_ver: int | None = None
     if abs_path.is_file():
         try:

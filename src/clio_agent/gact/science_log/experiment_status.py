@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from clio_agent.gact.science_log.entries import SET_ASIDE
-from clio_agent.gact.science_log.lineage import find_call, parse_reference
+from clio_agent.gact.science_log.lineage import parse_reference
 
 EXPLICIT_EXPERIMENT_STATUSES: frozenset[str] = frozenset({"abandoned", "superseded"})
 VERDICT_HYPOTHESIS_STATUSES: frozenset[str] = frozenset({"supported", "refuted", "superseded"})
@@ -175,6 +175,17 @@ _NON_EXPERIMENT_TOOL_BASES: frozenset[str] = frozenset(
         "literature_lookup",
         "web_search",
         "web_fetch",
+        "log_entry",
+        "set_status",
+        "add_link",
+        "science_log",
+        "science_write",
+        "read_file",
+        "write_file",
+        "edit_file",
+        "list_directory",
+        "glob",
+        "grep",
     }
 )
 _NON_EXPERIMENT_TOOL_SUFFIXES: tuple[str, ...] = (
@@ -188,6 +199,11 @@ _NON_EXPERIMENT_TOOL_SUFFIXES: tuple[str, ...] = (
     "_cancel",
     "_stop",
 )
+_RELAY_STATUS_BASES: frozenset[str] = frozenset(
+    {"run", "relay_run", "describe", "relay_describe", "jobs", "relay_jobs"}
+)
+_RELAY_STATUS_SUFFIXES: tuple[str, ...] = ("_run", "_describe", "_jobs")
+_MAX_JSON_PARSE_CHARS = 65536
 
 
 def _is_execution_call(tool_name: str, args: Any) -> bool:
@@ -205,6 +221,13 @@ def _is_execution_call(tool_name: str, args: Any) -> bool:
     return False
 
 
+def _is_relay_status_call(tool_name: str) -> bool:
+    base = _base_tool_name(tool_name)
+    if not base:
+        return False
+    return base in _RELAY_STATUS_BASES or base.endswith(_RELAY_STATUS_SUFFIXES)
+
+
 def _is_non_experiment_call(tool_name: str, args: Any) -> bool:
     if _is_execution_call(tool_name, args):
         return False
@@ -219,10 +242,12 @@ def _is_non_experiment_call(tool_name: str, args: Any) -> bool:
     return base.endswith(_NON_EXPERIMENT_TOOL_SUFFIXES)
 
 
-def _parse_json_dict(raw: Any) -> dict[str, Any] | None:
+def _parse_json_dict(raw: Any) -> Mapping[str, Any] | None:
     if isinstance(raw, Mapping):
-        return dict(raw)
+        return raw
     if isinstance(raw, str):
+        if len(raw) > _MAX_JSON_PARSE_CHARS:
+            return None
         stripped = raw.strip()
         if stripped.startswith("{") and stripped.endswith("}"):
             try:
@@ -233,18 +258,18 @@ def _parse_json_dict(raw: Any) -> dict[str, Any] | None:
     return None
 
 
-def _extract_part_payload(part: Any) -> dict[str, Any] | None:
+def _extract_part_payload(part: Any) -> Mapping[str, Any] | None:
     structured = _part_get(part, "structured_content")
     if isinstance(structured, Mapping):
-        return dict(structured)
+        return structured
     meta = _part_get(part, "metadata")
     if isinstance(meta, Mapping):
         meta_res = meta.get("result")
         if isinstance(meta_res, Mapping):
             nested_sc = meta_res.get("structuredContent") or meta_res.get("structured_content")
             if isinstance(nested_sc, Mapping):
-                return dict(nested_sc)
-            return dict(meta_res)
+                return nested_sc
+            return meta_res
         parsed_meta = _parse_json_dict(meta_res)
         if parsed_meta is not None:
             return parsed_meta
@@ -269,8 +294,19 @@ def _part_call_id(part: Any) -> str:
 
 
 def _stored_session_messages(messages_store: Any, session_id: str) -> Iterable[Any]:
+    """Read already-resident messages without cold-rehydrating multi-MB transcripts.
+
+    On a live GACT server ``messages_store`` is a ``ResidentLedgerSet`` backed by
+    ``clio-core`` message-part atoms while ``TaskHistory`` already holds every durable
+    tool/task execution in memory. Calling ``messages_store.get`` on cold branches
+    rehydrates 20+ MB transcripts across subagents on every ``GET /science-log`` poll.
+    Plain ``dict`` / in-memory stores do not expose ``peek_resident`` and fall through
+    to ``get`` / ``list``.
+    """
     if messages_store is None:
         return ()
+    if hasattr(messages_store, "peek_resident"):
+        return messages_store.peek_resident(session_id) or ()
     if hasattr(messages_store, "get"):
         try:
             return messages_store.get(session_id, []) or ()
@@ -356,21 +392,98 @@ def _turn_is_live(app: Any, session_id: str) -> bool:
     return str(getattr(session, "status", "") or "").strip().lower() in ACTIVE_TASK_STATUSES
 
 
-def _snapshot_state(history: Any, handle: str) -> tuple[bool, bool, str]:
-    """Return ``(active, ended, created_at)`` for a ``TaskHistory`` handle."""
-    if history is None or not handle or not hasattr(history, "task_snapshot"):
-        return False, False, ""
-    snap = history.task_snapshot(handle)
+def _snapshot_fields(snap: Any) -> tuple[bool, bool, str]:
+    """Return ``(active, ended, created_at)`` from an already-fetched ``TaskSnapshot``."""
     if snap is None:
         return False, False, ""
     status = str(getattr(snap, "status", "") or "").strip().lower()
     terminal_at = getattr(snap, "terminal_at", None)
+    ended_at = getattr(snap, "ended_at", None)
     created_at = str(getattr(snap, "created_at", "") or "")
-    if terminal_at is not None or status in TERMINAL_TASK_STATUSES:
+    if terminal_at is not None or ended_at is not None or status in TERMINAL_TASK_STATUSES:
         return False, True, created_at
     if status in ACTIVE_TASK_STATUSES:
         return True, False, created_at
     return False, False, created_at
+
+
+def _snapshot_state(
+    history: Any, handle: str, snap_by_handle: Mapping[str, Any] | None = None
+) -> tuple[bool, bool, str]:
+    """Return ``(active, ended, created_at)`` for a ``TaskHistory`` handle."""
+    if not handle:
+        return False, False, ""
+    if snap_by_handle is not None and handle in snap_by_handle:
+        return _snapshot_fields(snap_by_handle[handle])
+    if history is None:
+        return False, False, ""
+    snap = None
+    if hasattr(history, "task_snapshot"):
+        snap = history.task_snapshot(handle)
+    elif hasattr(history, "get"):
+        snap = history.get(handle)
+    return _snapshot_fields(snap)
+
+
+def _index_study_snapshots(
+    app: Any, history: Any, branch_list: list[str]
+) -> tuple[dict[str, Any], dict[tuple[str, str], Any]]:
+    """Index ``TaskHistory`` snapshots across the study's task trees in one pass."""
+    snap_by_handle: dict[str, Any] = {}
+    snap_by_call: dict[tuple[str, str], Any] = {}
+
+    sources = [history]
+    arc_history = getattr(getattr(getattr(app, "state", None), "agent", None), "arc", None)
+    legacy_history = getattr(arc_history, "task_history", None) if arc_history is not None else None
+    if legacy_history is not None and legacy_history is not history:
+        sources.append(legacy_history)
+
+    for src in sources:
+        if src is None:
+            continue
+        handles: list[str] = []
+        if hasattr(src, "tree_handles"):
+            seen_roots: set[str] = set()
+            index = getattr(src, "index", None)
+            for sid in branch_list:
+                root = (
+                    str(index.session_root(sid))
+                    if index is not None and hasattr(index, "session_root")
+                    else sid
+                )
+                if root in seen_roots:
+                    continue
+                seen_roots.add(root)
+                handles.extend(src.tree_handles(root) or ())
+        elif hasattr(src, "session_handles"):
+            for sid in branch_list:
+                handles.extend(src.session_handles(sid) or ())
+        elif hasattr(src, "all_snapshots"):
+            for snap in src.all_snapshots() or ():
+                h = str(getattr(snap, "handle", "") or "")
+                if h and h not in snap_by_handle:
+                    snap_by_handle[h] = snap
+
+        if handles:
+            for h in dict.fromkeys(handles):
+                if not h or h in snap_by_handle:
+                    continue
+                snap = (
+                    src.task_snapshot(h)
+                    if hasattr(src, "task_snapshot")
+                    else (src.get(h) if hasattr(src, "get") else None)
+                )
+                if snap is not None:
+                    snap_by_handle[h] = snap
+
+    for snap in snap_by_handle.values():
+        owner = getattr(snap, "owner", None)
+        owner_sid = str(getattr(owner, "session_id", "") or getattr(snap, "session_id", "") or "")
+        inv_id = str(getattr(snap, "invocation_id", "") or "")
+        if owner_sid and inv_id:
+            snap_by_call[(owner_sid, inv_id)] = snap
+
+    return snap_by_handle, snap_by_call
 
 
 def _collect_study_runs(
@@ -378,6 +491,7 @@ def _collect_study_runs(
     branches: Iterable[str],
     experiment_branches: set[str],
     *,
+    claimed_calls: set[str] | None = None,
     claimed_handles: set[str] | None = None,
     claimed_ops: set[str] | None = None,
 ) -> tuple[
@@ -389,17 +503,38 @@ def _collect_study_runs(
 ]:
     """Scan transcripts and ``TaskHistory`` across ``branches`` for execution run facts."""
     branch_list = list(dict.fromkeys(b for b in branches if b))
+    branch_set = set(branch_list)
     history = getattr(app.state, "task_history", None) if app is not None else None
+    explicit_calls = claimed_calls or set()
     explicit_handles = claimed_handles or set()
     explicit_ops = claimed_ops or set()
+    snap_by_handle, snap_by_call = _index_study_snapshots(app, history, branch_list)
 
     relay_ops: dict[str, dict[str, str]] = {}
     relay_jobs: dict[str, str] = {}
     raw_calls: list[dict[str, Any]] = []
 
+    compute_ops = getattr(app.state, "compute_operations", None) if app is not None else None
+    if isinstance(compute_ops, Mapping):
+        for op_key, op_obj in compute_ops.items():
+            op_id_str = str(getattr(op_obj, "operation_id", None) or op_key or "").strip()
+            op_state_str = str(getattr(op_obj, "state", "") or "").strip().lower()
+            op_job_str = str(getattr(op_obj, "job_id", "") or "").strip()
+            if op_id_str:
+                relay_ops[op_id_str] = {
+                    "branch": branch_list[0] if branch_list else "",
+                    "started_at": str(getattr(op_obj, "created_at", "") or ""),
+                    "state": op_state_str,
+                    "job_id": op_job_str,
+                }
+            if op_job_str and op_state_str:
+                relay_jobs[op_job_str] = op_state_str
+
     if app is not None:
         for sid in branch_list:
             parts = _session_parts(app, sid)
+            if not parts:
+                continue
             calls_by_id: dict[str, dict[str, Any]] = {}
             results_by_id: dict[str, dict[str, Any]] = {}
             for fallback_ts, part in parts:
@@ -418,7 +553,22 @@ def _collect_study_runs(
                         "started_at": str(meta_dict.get("started_at") or fallback_ts or ""),
                     }
                 elif ptype == "tool_result" and cid:
-                    payload = _extract_part_payload(part)
+                    call_info = calls_by_id.get(cid, {})
+                    t_name = str(
+                        call_info.get("tool_name")
+                        or _part_get(part, "tool_name")
+                        or _part_get(part, "name")
+                        or ""
+                    )
+                    t_args = call_info.get("args") or {}
+                    call_ref = f"call:{sid}/{cid}"
+                    need_payload = (
+                        call_ref in explicit_calls
+                        or _is_execution_call(t_name, t_args)
+                        or _is_relay_status_call(t_name)
+                        or not _is_non_experiment_call(t_name, t_args)
+                    )
+                    payload = _extract_part_payload(part) if need_payload else None
                     results_by_id[cid] = {
                         "completed_at": str(meta_dict.get("completed_at") or fallback_ts or ""),
                         "payload": payload,
@@ -436,8 +586,7 @@ def _collect_study_runs(
                             or ""
                         ).strip()
                         kind = str(payload.get("kind") or "").strip().lower()
-                        call_info = calls_by_id.get(cid, {})
-                        tool_base = _base_tool_name(str(call_info.get("tool_name") or ""))
+                        tool_base = _base_tool_name(t_name)
                         if op_id and (
                             kind == "run"
                             or tool_base in {"run", "relay_run"}
@@ -453,7 +602,9 @@ def _collect_study_runs(
                                     "job_id": "",
                                 },
                             )
-                            if op_state:
+                            if op_state and op_id not in (compute_ops or {}):
+                                entry_op["state"] = op_state
+                            elif op_state and not entry_op.get("state"):
                                 entry_op["state"] = op_state
                             if job_id:
                                 entry_op["job_id"] = job_id
@@ -488,15 +639,13 @@ def _collect_study_runs(
         args = cinfo["args"]
         rinfo = cinfo["result"]
 
-        resolved = find_call(app, sid, cid) if app is not None else None
-        running_handle = str((resolved or {}).get("running_handle") or "").strip()
+        snap_call = snap_by_call.get((sid, cid))
+        snap_handle = str(getattr(snap_call, "handle", "") or "").strip()
         payload_map: Mapping[str, Any] = {}
         if isinstance(rinfo, Mapping) and isinstance(rinfo.get("payload"), Mapping):
             payload_map = rinfo["payload"]
-        elif isinstance(resolved, Mapping) and isinstance(resolved.get("structured"), Mapping):
-            payload_map = resolved["structured"]
         handle = str(
-            running_handle or payload_map.get("handle") or payload_map.get("task_id") or ""
+            snap_handle or payload_map.get("handle") or payload_map.get("task_id") or ""
         ).strip()
         op_id = str(payload_map.get("operation_id") or "").strip()
         job_id = str(
@@ -516,7 +665,7 @@ def _collect_study_runs(
     def _op_active_ended(op_id: str, job_id: str) -> tuple[bool, bool]:
         saw_active_handle = False
         for h in op_handles.get(op_id, ()):
-            h_active, h_ended, _ = _snapshot_state(history, h)
+            h_active, h_ended, _ = _snapshot_state(history, h, snap_by_handle)
             if h_ended and not h_active:
                 return False, True
             if h_active:
@@ -534,6 +683,7 @@ def _collect_study_runs(
         sid = cinfo["sid"]
         cid = cinfo["cid"]
         tool_name = cinfo["tool_name"]
+        args = cinfo["args"]
         started_at = cinfo["started_at"]
         rinfo = cinfo["result"]
         call_ref = f"call:{sid}/{cid}"
@@ -543,6 +693,7 @@ def _collect_study_runs(
                 _is_non_experiment_call(tool_name, args)
                 and handle not in explicit_handles
                 and op_id not in explicit_ops
+                and call_ref not in explicit_calls
             ):
                 continue
             if not handle and (not (op_id and op_id in relay_ops) or op_id in exec_ops):
@@ -550,18 +701,34 @@ def _collect_study_runs(
 
         # Delegated subagent whose child session owns its own experiments does not count
         # as a direct execution run of the parent session's experiment.
-        if _base_tool_name(tool_name) in _SPAWN_TOOLS and history is not None and handle:
-            snap = history.task_snapshot(handle) if hasattr(history, "task_snapshot") else None
+        if _base_tool_name(tool_name) in _SPAWN_TOOLS and handle:
+            snap = snap_by_handle.get(handle) or (
+                history.task_snapshot(handle)
+                if history is not None and hasattr(history, "task_snapshot")
+                else None
+            )
             child_sid = str(getattr(snap, "child_session_id", "") or "")
+            if not child_sid and snap is not None:
+                snap_owner = getattr(snap, "owner", None)
+                cand_sid = str(getattr(snap_owner, "session_id", "") or "")
+                if cand_sid and cand_sid != sid:
+                    child_sid = cand_sid
             if child_sid and child_sid in experiment_branches:
                 continue
 
         if rinfo is None:
-            if not cinfo["live_turn"]:
+            if handle:
+                active, ended, _ = _snapshot_state(history, handle, snap_by_handle)
+                if not active and not ended and cinfo["live_turn"]:
+                    active, ended = True, False
+                elif not active and not ended:
+                    continue
+            elif not cinfo["live_turn"]:
                 continue
-            active, ended = True, False
+            else:
+                active, ended = True, False
         elif handle:
-            active, ended, _ = _snapshot_state(history, handle)
+            active, ended, _ = _snapshot_state(history, handle, snap_by_handle)
             if not active and not ended:
                 active, ended = False, True
         elif op_id and op_id in relay_ops:
@@ -591,62 +758,100 @@ def _collect_study_runs(
         if job_id:
             by_job[job_id] = fact
 
-    if history is not None and (
-        hasattr(history, "tree_handles") or hasattr(history, "session_handles")
-    ):
-        for sid in branch_list:
-            handles_iter = (
-                history.tree_handles(sid)
-                if hasattr(history, "tree_handles")
-                else history.session_handles(sid)
+    for handle, snap in snap_by_handle.items():
+        if handle in by_handle:
+            continue
+        kind = str(getattr(snap, "kind", "") or "").strip().lower()
+        if kind in {"session", "question", "approval", "elicitation"}:
+            continue
+        owner = getattr(snap, "owner", None)
+        owner_sid = str(getattr(owner, "session_id", "") or getattr(snap, "session_id", "") or "")
+        inv_id = str(getattr(snap, "invocation_id", "") or "")
+        if kind == "subagent":
+            child_sid = str(getattr(snap, "child_session_id", "") or owner_sid or "")
+            if child_sid and child_sid in experiment_branches:
+                continue
+            parent_handle = str(getattr(owner, "parent_handle", "") or "")
+            parent_snap = snap_by_handle.get(parent_handle) if parent_handle else None
+            parent_owner = getattr(parent_snap, "owner", None) if parent_snap is not None else None
+            branch_sid = str(getattr(parent_owner, "session_id", "") or "")
+            if not branch_sid or branch_sid not in branch_set:
+                continue
+        else:
+            branch_sid = owner_sid
+            if not branch_sid or branch_sid not in branch_set:
+                continue
+
+        call_ref = f"call:{branch_sid}/{inv_id}" if inv_id else ""
+        if call_ref and call_ref in by_call:
+            continue
+
+        snap_tool = str(getattr(snap, "tool", None) or getattr(snap, "tool_name", None) or "")
+        if kind == "shell" or kind == "shell_bg":
+            cmd_text = str(
+                getattr(snap, "command", None) or getattr(snap, "description", None) or ""
             )
-            for handle in handles_iter or ():
-                if handle in by_handle:
-                    continue
-                snap = history.task_snapshot(handle)
-                if snap is None:
-                    continue
-                kind = str(getattr(snap, "kind", "") or "").strip().lower()
-                if kind in {"session", "question", "approval", "elicitation"}:
-                    continue
-                if kind == "subagent":
-                    child_sid = str(getattr(snap, "child_session_id", "") or "")
-                    if not child_sid:
-                        owner = getattr(snap, "owner", None)
-                        child_sid = str(getattr(owner, "session_id", "") or "")
-                        if child_sid == sid:
-                            child_sid = ""
-                    if child_sid and child_sid in experiment_branches:
-                        continue
-                elif kind == "mcp":
-                    snap_tool = str(
-                        getattr(snap, "tool", None) or getattr(snap, "tool_name", None) or ""
-                    )
-                    if (
-                        snap_tool
-                        and _is_non_experiment_call(snap_tool, {})
-                        and handle not in explicit_handles
-                    ):
-                        continue
-                elif kind not in {"code", "shell"}:
-                    snap_tool = str(
-                        getattr(snap, "tool", None) or getattr(snap, "tool_name", None) or ""
-                    )
-                    if not _is_execution_call(snap_tool, {}) and handle not in explicit_handles:
-                        continue
-                active, ended, created_at = _snapshot_state(history, handle)
-                if not active and not ended:
-                    continue
-                fact = _RunFact(
-                    key=f"task:{handle}",
-                    branch=sid,
-                    started_at=created_at,
-                    active=active,
-                    ended=ended,
-                    handle=handle,
-                )
-                facts.append(fact)
-                by_handle[handle] = fact
+            if (
+                cmd_text
+                and _is_readonly_shell({"command": cmd_text})
+                and handle not in explicit_handles
+                and call_ref not in explicit_calls
+            ):
+                continue
+        elif kind in {"mcp", "mcp_bg"}:
+            if (
+                snap_tool
+                and _is_non_experiment_call(snap_tool, {})
+                and handle not in explicit_handles
+                and call_ref not in explicit_calls
+            ):
+                continue
+        elif kind not in {"code", "code_bg", "subagent"}:
+            if (
+                not _is_execution_call(snap_tool, {})
+                and handle not in explicit_handles
+                and call_ref not in explicit_calls
+            ):
+                continue
+
+        active, ended, created_at = _snapshot_fields(snap)
+        if not active and not ended:
+            continue
+        fact = _RunFact(
+            key=f"task:{handle}",
+            branch=branch_sid,
+            started_at=created_at,
+            active=active,
+            ended=ended,
+            call_ref=call_ref,
+            handle=handle,
+        )
+        facts.append(fact)
+        by_handle[handle] = fact
+        if call_ref:
+            by_call.setdefault(call_ref, fact)
+
+    for op_id, op_info in relay_ops.items():
+        if op_id in by_op:
+            continue
+        job_id = str(op_info.get("job_id") or "").strip()
+        active, ended = _op_active_ended(op_id, job_id)
+        if not active and not ended:
+            continue
+        branch_sid = str(op_info.get("branch") or (branch_list[0] if branch_list else ""))
+        fact = _RunFact(
+            key=f"op:{op_id}",
+            branch=branch_sid,
+            started_at=str(op_info.get("started_at") or ""),
+            active=active,
+            ended=ended,
+            operation_id=op_id,
+            job_id=job_id,
+        )
+        facts.append(fact)
+        by_op[op_id] = fact
+        if job_id:
+            by_job.setdefault(job_id, fact)
 
     return facts, by_call, by_handle, by_op, by_job
 
@@ -686,6 +891,7 @@ def apply_experiment_statuses(
     obs_by_exp: dict[str, list[dict[str, Any]]] = {str(e["id"]): [] for e in experiments}
     obs_with_evidence: set[str] = set()
     cited_in_reframe: set[str] = set()
+    reframe_stamp_by_target: dict[str, str] = {}
     claimed_calls: dict[str, str] = {}
     claimed_handles: dict[str, str] = {}
     claimed_ops: dict[str, str] = {}
@@ -716,8 +922,11 @@ def apply_experiment_statuses(
             for obs_id in _link_targets(entry, "observation"):
                 obs_with_evidence.add(obs_id)
         elif etype == "reframe":
+            rf_stamp = str(entry.get("updated_at") or entry.get("created_at") or "")
             for target_id in _link_targets(entry, "triggered_by"):
                 cited_in_reframe.add(target_id)
+                if rf_stamp and rf_stamp > reframe_stamp_by_target.get(target_id, ""):
+                    reframe_stamp_by_target[target_id] = rf_stamp
 
     for exp in experiments:
         exp_id = str(exp["id"])
@@ -763,6 +972,7 @@ def apply_experiment_statuses(
         app,
         branches,
         exp_branches,
+        claimed_calls=set(claimed_calls),
         claimed_handles=set(claimed_handles),
         claimed_ops=set(claimed_ops),
     )
@@ -806,15 +1016,12 @@ def apply_experiment_statuses(
                 str(by_id[hid].get("updated_at") or by_id[hid].get("created_at") or "")
                 for hid in hyp_ids
             )
-        for entry_other in entries:
-            if str(entry_other.get("status") or "") in SET_ASIDE:
-                continue
-            if entry_other.get("type") == "reframe":
-                t_ids = set(_link_targets(entry_other, "triggered_by"))
-                if exp_id_local in t_ids or any(str(obs["id"]) in t_ids for obs in linked_obs):
-                    stamps.append(
-                        str(entry_other.get("updated_at") or entry_other.get("created_at") or "")
-                    )
+        if exp_id_local in reframe_stamp_by_target:
+            stamps.append(reframe_stamp_by_target[exp_id_local])
+        for obs in linked_obs:
+            obs_id_str = str(obs["id"])
+            if obs_id_str in reframe_stamp_by_target:
+                stamps.append(reframe_stamp_by_target[obs_id_str])
         if linked_obs and exp_id_local in superseded_at_by_exp:
             stamps.append(superseded_at_by_exp[exp_id_local])
         stamps = [s for s in stamps if s]
