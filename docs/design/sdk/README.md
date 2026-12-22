@@ -8,6 +8,7 @@ Design documents for replacing blueprints with Python-defined agents and plugins
 | [plugins-and-composition.md](plugins-and-composition.md) | Plugin format, packs, agents as plugin sets, composed prompt, trust |
 | [agent-sdk.md](agent-sdk.md) | Python classes, ownership, resolution and validation |
 | [script-sdk-plan.md](script-sdk-plan.md) | Plan for the script SDK: defining and running an agent from a Python script, with every server capability mapped |
+| [script-sdk-ledger.md](script-sdk-ledger.md) | What was built and run for the script SDK plan, phase by phase |
 | [orchestration-semantics.md](orchestration-semantics.md) | Flows, `ctx` primitives on the task layer, plans, research survey |
 | [model-fleet.md](model-fleet.md) | Accounts and models, usage, model choice at every spawn point |
 | [remote-agents-and-protocols.md](remote-agents-and-protocols.md) | A2A, ACP and Academy (context; a later campaign) |
