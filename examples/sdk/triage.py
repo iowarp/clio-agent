@@ -3,10 +3,8 @@
     python triage.py                                   # a built-in demo bug
     python triage.py --repo ~/src/app --issue "..."    # your own repository and report
 
-The agent reproduces the bug, finds the root cause, decides whether the behavior is
-intended, fixes it, and adds a regression test. The script then checks the fix itself:
-it runs the repository's tests (and, for the demo, the reported call) after the agent.
-See README.md beside this file.
+The script gives the agent the report and nothing else to go by. Afterward it checks the
+fix itself, outside the agent. See README.md beside this file.
 """
 
 from __future__ import annotations
@@ -18,37 +16,19 @@ import tempfile
 import textwrap
 from pathlib import Path
 
-from clio import Agent, ClaudeCode, ClioClient, ClioOptions, Provider
+from clio import ClaudeCode, Provider
+from clio.marketplace.default import Standard
 
 
-# The agent: an identity and the plugins it carries, named by id from CLIO's marketplace.
-# The client sends this definition to CLIO, which runs it as script/triage.
-class Triage(Agent):
-    id = "triage"
-    role = "a bug triager that reproduces a report, finds its root cause and fixes it"
-    description = "Reproduces a bug report, finds the root cause, fixes it with a test."
-    plugins = Agent.plugins + ["workspace", "shell", "web", "delegation"]
+class Triage(Standard):
+    """A bug triager that reproduces a report, finds its root cause and fixes it with a test."""
+
+    model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
+    conversation = "coding"
+    max_turns = 60
 
 
-# The model: the Claude Code CLI signed in on this machine. Any provider in CLIO works
-# the same way, e.g. Anthropic(model="claude-sonnet-5-5", api_key="sk-ant-..."); without
-# api_key it reads ANTHROPIC_API_KEY from the environment.
-MODEL = ClaudeCode(model="claude-sonnet-5-5")
-
-
-TASK = """\
-Triage this bug report end to end, in this workspace:
-
-{issue}
-
-1. Reproduce it: run the code and show the wrong behavior.
-2. Find the root cause in the source, not just the symptom.
-3. Decide whether the behavior is intentional (docs, tests, comments). If it is, say so
-   and stop without changing code.
-4. Otherwise fix it with the smallest change, add a regression test for the report,
-   and run the full test suite ({test_command}).
-5. Report: reproduction, root cause (file and line), the fix, and the test results.
-"""
+REQUEST = "Please deal with this bug report. The tests run with `{tests}`.\n\n{issue}"
 
 DEMO_ISSUE = "parse_duration('1h30m') returns 1800 instead of 5400. Single units like '90s' work."
 DEMO_FILES = {
@@ -86,85 +66,62 @@ DEMO_FILES = {
 
 
 def demo_repository() -> Path:
-    """A small git repository whose suite passes while the reported bug is real."""
+    """A small git repository whose tests pass while the reported bug is real."""
 
     root = Path(tempfile.mkdtemp(prefix="clio-triage-"))
     for name, body in DEMO_FILES.items():
         (root / name).write_text(textwrap.dedent(body).lstrip(), encoding="utf-8")
+    identity = ["-c", "user.name=demo", "-c", "user.email=demo@example.invalid"]
     for command in (["init", "-q"], ["add", "."], ["commit", "-qm", "Initial commit"]):
-        subprocess.run(
-            ["git", "-c", "user.name=demo", "-c", "user.email=demo@example.invalid", *command],
-            cwd=root,
-            check=False,
-            capture_output=True,
-        )
+        subprocess.run(["git", *identity, *command], cwd=root, check=True, capture_output=True)
     return root
 
 
-def check(repo: Path, test_command: str, demo: bool) -> bool:
-    """Run the suite (and the reported call, for the demo) outside the agent."""
+def check(repo: Path, tests: str, demo: bool) -> bool:
+    """Run the tests (and the reported call, for the demo) outside the agent."""
 
-    print(f"\n== Independent check: {test_command}")
-    suite = subprocess.run(test_command, shell=True, cwd=repo, capture_output=True, text=True)
+    print(f"\n== Independent check: {tests}")
+    suite = subprocess.run(tests, shell=True, cwd=repo, capture_output=True, text=True)
     print((suite.stdout + suite.stderr).strip()[-1500:])
-    passed = suite.returncode == 0
-    if demo:
-        probe = "from durations import parse_duration as p; print(p('1h30m'))"
-        out = subprocess.run([sys.executable, "-c", probe], cwd=repo, capture_output=True)
-        value = out.stdout.decode().strip()
-        print(f"parse_duration('1h30m') = {value} (expected 5400)")
-        passed = passed and value == "5400"
-    return passed
+    if not demo:
+        return suite.returncode == 0
+    probe = "from durations import parse_duration as p; print(p('1h30m'))"
+    done = subprocess.run([sys.executable, "-c", probe], cwd=repo, capture_output=True, text=True)
+    print(f"parse_duration('1h30m') = {done.stdout.strip()} (expected 5400)")
+    return suite.returncode == 0 and done.stdout.strip() == "5400"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--repo", type=Path, help="repository to triage (default: a demo)")
-    parser.add_argument("--issue", help="the bug report text")
+    parser.add_argument("--issue", help="the bug report's text")
     parser.add_argument("--tests", default="python -m unittest -v", help="the test command")
     parser.add_argument(
         "--model",
         type=Provider.parse,
         metavar="PROVIDER/MODEL",
-        help="instead of MODEL, e.g. anthropic/claude-sonnet-5-5",
+        help="instead of the class's, e.g. anthropic/claude-sonnet-5-5",
     )
     args = parser.parse_args()
     if bool(args.repo) != bool(args.issue):
         parser.error("--repo and --issue go together (or give neither for the demo)")
-
     demo = args.repo is None
     repo = demo_repository() if demo else args.repo.expanduser().resolve()
-    issue = DEMO_ISSUE if demo else args.issue
-    print(f"Repository: {repo}\nIssue: {issue}\n")
+    request = REQUEST.format(issue=args.issue or DEMO_ISSUE, tests=args.tests)
+    print(f"Repository: {repo}\n\n{request}\n", flush=True)
 
-    options = ClioOptions(
-        workspace=str(repo),
-        agent=Triage,
-        provider=args.model or MODEL,
-        max_turns=60,
-    )
-    with ClioClient(options=options) as clio:
-        result = clio.run(TASK.format(issue=issue, test_command=args.tests))
+    result = Triage.run(request, workspace=repo, model=args.model)
 
-    print(f"== Agent report ({result.status})\n{result.text}")
+    print(f"\n== Agent report ({result.status})\n{result.text}")
     if result.error:
-        print(f"Error: {result.error}")
-    usage = result.usage or {}
-    cost = usage.get("cost_usd")
-    models = ", ".join(usage.get("by_model") or {}) or "n/a"
-    cost_text = f"${cost:.2f}" if cost is not None else "not reported"
-    print(f"\nModel: {models}; tokens: {usage.get('tokens')}; cost: {cost_text}")
-    diff = subprocess.run(["git", "diff", "--stat"], cwd=repo, capture_output=True, text=True)
-    untracked = subprocess.run(
-        ["git", "ls-files", "--others", "--exclude-standard"],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-    )
-    print(f"\n== Changed files\n{diff.stdout.strip()}\n{untracked.stdout.strip()}".rstrip())
+        print(f"Error: {result.error.message}")
+    for change in result.changes:
+        print(f"{change.kind}: {change.path} (+{change.lines_added} -{change.lines_removed})")
 
     fixed = result.status == "completed" and check(repo, args.tests, demo)
-    print("\nVERDICT:", "fixed and verified" if fixed else "not verified")
+    cost = result.usage.cost_usd
+    print(f"\nVERDICT: {'fixed and verified' if fixed else 'not verified'}", end=" ")
+    print(f"(cost {'not reported' if cost is None else f'${cost:.2f}'})")
     return 0 if fixed else 1
 
 

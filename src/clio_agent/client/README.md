@@ -2,19 +2,66 @@
 
 `pip install clio-agent` ships the `clio` module (the PyPI package named `clio` is
 unrelated; always install `clio-agent`). `clio` is the one namespace for scripts and
-plugin authors: the client, the provider classes and the agent SDK (`Agent`, `Plugin`,
-`tool`, `hook`, `Flow`, ...). A script runs an agent or a flow and gets
-the result back, on a laptop with CLIO open or on a CI runner where nothing runs:
+plugin authors. A script defines an agent, runs it and gets the result back, on a laptop
+with CLIO open or on a CI runner where nothing runs:
+
+```python
+from clio import ClaudeCode
+from clio.marketplace.default import Standard
+
+class Triage(Standard):
+    """A bug triager that reproduces a report, finds its root cause and fixes it."""
+
+    model = ClaudeCode("claude-sonnet-5-5")
+
+result = Triage.run("parse_duration('1h30m') returns 1800", workspace="~/src/app")
+print(result.text, result.usage.cost_usd)
+```
+
+Nothing asks anyone anything. `examples/sdk/triage.py` is a whole script.
+
+## Three forms
+
+```python
+Triage.run("...")                                   # the class: one call
+
+careful = Triage(max_turns=20, workspace="~/src/app")   # an instance: its own settings
+careful.run("...")                                  # each run is a new conversation
+
+with careful.session() as chat:                     # a session: one conversation
+    chat.run("Read durations.py")
+    chat.run("Fix the bug you found", timeout=600)
+
+careful.session(id=result.session_id)               # continue an earlier one
+```
+
+`stream` yields the run's typed events and ends with the result; `arun`, `astream` and
+`asession` are the async forms. `files=` and `images=` give a run files, from outside the
+workspace too. A run out of `timeout` is cancelled on the server.
+
+- **Settings** (`clio.settings.SETTINGS`): a run's argument wins over the instance's, that
+  over the class's, that over the server's own value. `result.settings` holds every value
+  with its source. `None` lifts a class's setting; for `model`, `workspace`, `on` and
+  `banner` it means "not given". A new setting is a new module in `clio/run_settings`.
+- **`on=`**: where CLIO runs, from `clio.deploy`: `Local()` (the default), `Local(port=)`,
+  `Local(isolated=True)`, `Local(in_process=True)` or `Remote(url, token=)`.
+  `clio.use(...)` sets it for the whole script.
+- **Letting go.** Instances on the same server share one connection, which closes when the
+  script exits, so `result.artifacts`, `changes` and `tasks` can be read until then.
+  Closing an instance (`with Triage(...) as t:`, or `close()`) cancels its runs still in
+  flight and removes its `Scratch()` workspace with the sessions that ran there; their
+  artifacts and changes cannot be read afterward. Results of a `ClioClient` (below) can
+  be read until that client closes.
+- **An earlier session** keeps its agent, workspace, memory setting and limits. One a
+  person started in the app still asks that person for permissions.
+
+## The client
+
+`ClioClient` with `ClioOptions` is the earlier spelling, and the way to run flows and
+workflows and to use the typed API:
 
 ```python
 from clio import ClioClient, ClioOptions
-
-options = ClioOptions(workspace=".", agent="factorio")
-with ClioClient(options=options) as c:
-    result = c.run("Reduce the mass of the bracket in bracket.inp by 30% under the same load case")
-    print(result.text)
-    for artifact in result.artifacts:
-        print(artifact.path)
 
 options = ClioOptions(workspace=".", agent="deep-researcher")
 with ClioClient(options=options) as c:
@@ -25,8 +72,6 @@ with ClioClient(options=options) as c:
     )
     print(result.artifacts[0].path)
 ```
-
-Run it with `python my_script.py`. Nothing asks anyone anything.
 
 ## How the client holds a server
 
@@ -49,25 +94,13 @@ Run it with `python my_script.py`. Nothing asks anyone anything.
 
 ## An agent defined in the script
 
-```python
-from clio import Agent, ClioClient, ClioOptions
-
-class Triage(Agent):
-    id = "triage"
-    role = "a bug triager that reproduces a report, finds its root cause and fixes it"
-    plugins = Agent.plugins + ["workspace", "shell", "web", "delegation"]
-
-with ClioClient(options=ClioOptions(agent=Triage)) as c:
-    print(c.run("Triage: parse_duration('1h30m') returns 1800").text)
-```
-
-The client sends `Triage.spec()`, which is data, never code (`PUT /v1/agents/script`).
-Its plugins and flow are ids resolved against what the server has installed, as a
-marketplace agent's are; one that does not resolve raises `AgentNotAvailable` listing
-each problem, and nothing is stored. The server keeps it as `script/<id>` (listed by
-`GET /v1/agents` with `kind: "script"`); sending the same id again replaces it, and
-`DELETE /v1/agents/script/<id>` removes it. New tools, skills and hooks are written as
-plugins: the class only selects them.
+`Triage.run` and `ClioOptions(agent=Triage)` send the same record (`Triage.wire()`), which
+is data, never code (`PUT /v1/agents/script`): below a shipped agent, that agent plus the
+script's changes; otherwise the whole spec. Its plugins and flow are ids resolved against
+what the server has installed; one that does not resolve raises `AgentNotAvailable`
+listing each problem, and nothing is stored. The server keeps it as `script/<id>` (listed
+by `GET /v1/agents` with `kind: "script"`); sending the same id again replaces it, and
+`DELETE /v1/agents/script/<id>` removes it.
 
 ## Choosing the model
 
@@ -156,9 +189,9 @@ A script's sessions are *unattended*:
 `error` (the server's typed error when failed), `trusted`, `approved`, `refused`, and `usage` (model turns,
 tokens and cost over the session tree, from `GET /v1/sessions/{sid}/usage`). A failed
 run returns `status="failed"`; it does not raise. A run that reaches `max_turns` or
-`max_budget_usd` fails with `error.error == "run_limit_reached"` and
+`max_budget_usd` fails with `error.code == "run_limit_reached"` and
 `error.details["limit"]` naming the limit. Mistakes in using the library raise
-(`ServerUnavailable`, `ServerStartFailed`, `ProviderNotConfigured`,
+(`ServerUnavailable`, `ServerStartFailed`, `MissingModel`, `ModelNotReachable`,
 `AgentNotAvailable`), each naming the problem and the fix.
 
 ## Sessions and streams
