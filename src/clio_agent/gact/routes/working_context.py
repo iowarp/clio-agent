@@ -94,6 +94,10 @@ def _refresh_bound(app: FastAPI, provider_id: str, model: str) -> None:
     lm_config = getattr(app.state, "lm_config", None)
     if isinstance(lm_config, dict):
         lm_config["chosen_context"] = bound.chosen_context
+    if getattr(bound, "provider", "") == "claude_code":
+        agent = getattr(app.state, "agent", None)
+        if agent is not None and hasattr(agent, "rebind_lms"):
+            agent.rebind_lms(bound)
 
 
 def register_working_context_routes(app: FastAPI) -> None:
@@ -132,9 +136,15 @@ def register_working_context_routes(app: FastAPI) -> None:
         except working_context.WorkingContextStoreError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         _refresh_bound(app, provider_id, request.model)
-        return working_context.model_context_controls(
+        controls = working_context.model_context_controls(
             provider_id, request.model, maximum=maximum, maximum_reason=reason
         ).model_dump(mode="json")
+        from clio_agent.gact.provider_catalog_snapshot import (  # noqa: PLC0415
+            update_model_context_controls,
+        )
+
+        update_model_context_controls(app, provider_id, request.model, controls)
+        return controls
 
 
 __all__ = ["WorkingContextRequest", "register_working_context_routes"]

@@ -19,6 +19,7 @@ TRANSPORT (Anthropic's own thinking feature), not a per-model guess.
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -32,26 +33,34 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-#: The window Claude Code serves a model unless the selection asks for the extended
-#: one with a ``[1m]`` suffix. Catalogs list a model's largest window, which Claude
-#: Code serves only to a ``[1m]`` selection.
+#: Standard (non-extended) Claude Code context window. Used when extended context
+#: is disabled via ``CLAUDE_CODE_DISABLE_1M_CONTEXT`` or when a user explicitly
+#: caps a 1M-capable model to 200K in working-context settings.
 STANDARD_CONTEXT_WINDOW = 200_000
 EXTENDED_CONTEXT_SUFFIX = "[1m]"
-#: The context source recorded when the catalog window is above what Claude Code serves.
+#: The context source recorded when the catalog window is narrowed to standard 200K.
 STANDARD_WINDOW_SOURCE = "claude_code_standard_window"
+
+
+def _extended_context_disabled_in_env() -> bool:
+    """Whether the process environment disables Claude Code's 1M context window."""
+    return os.environ.get("CLAUDE_CODE_DISABLE_1M_CONTEXT", "").strip().lower() in {"1", "true"}
 
 
 def served_context_window(model: str, catalog_window: int | None) -> int | None:
     """The window Claude Code serves ``model``, from the catalog's maximum for it.
 
-    A ``[1m]`` selection is served the catalog maximum; any other selection at most
+    Claude Code (>=2.1.354) serves a model's full catalog window (1M for 1M-capable
+    models, 200K for 200K-only models) by default on plain model IDs. Only when
+    ``CLAUDE_CODE_DISABLE_1M_CONTEXT`` is enabled in the environment (and the
+    selection does not explicitly request ``[1m]``) is it capped to
     :data:`STANDARD_CONTEXT_WINDOW`.
     """
     if not catalog_window or catalog_window <= 0:
         return catalog_window
-    if model.endswith(EXTENDED_CONTEXT_SUFFIX):
-        return catalog_window
-    return min(catalog_window, STANDARD_CONTEXT_WINDOW)
+    if _extended_context_disabled_in_env() and not model.endswith(EXTENDED_CONTEXT_SUFFIX):
+        return min(catalog_window, STANDARD_CONTEXT_WINDOW)
+    return catalog_window
 
 
 def _overlay_row(model: str) -> dict[str, Any] | None:
