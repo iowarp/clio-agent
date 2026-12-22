@@ -5,5 +5,6 @@ description: Closes the plugin change note by saying when the system prompt will
 x_kind: reminder
 x_active: true
 x_trigger: plugin_change, last line of the note while a plugin change is pending
+x_without_core: true
 ---
 Your system prompt will include these changes after the next compaction.

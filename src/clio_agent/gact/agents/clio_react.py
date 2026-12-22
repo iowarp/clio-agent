@@ -4,8 +4,8 @@ Each step is ONE ``lm(dspy.lm15.Request)`` call -- no ``dspy.Predict``, no adapt
 field format. The request carries the expert's system prompt (or the signature's
 instructions), shared guidance for its declared tools, the task as one user message,
 every earlier step of this turn
-as typed messages, and the tools as native function tools (``submit`` among them for
-structured outputs). The reply comes back typed: thinking (with the provider's
+as typed messages, and the tools as native function tools (``submit`` among them, unless
+the agent has no other tool and only an answer to give). The reply comes back typed: thinking (with the provider's
 continuation state, sent back as-is on the next call), the visible text (shown as
 written), and tool calls. Codex direct sends them as native function tools too; only
 the Claude Code engine, whose transport has no native tools, carries them as text
@@ -86,6 +86,7 @@ from clio_agent.gact.agents.tool_call_dedupe import (
     with_repeat_notes,
 )
 from clio_agent.gact.agents.tool_concurrency import run_bounded
+from clio_agent.gact.agents.typed_result import typed_result_requested
 from clio_agent.gact.context import active_app
 from clio_agent.gact.highway_writer import flush_session
 from clio_agent.gact.injection_parts import emit_injection
@@ -190,7 +191,11 @@ class ClioReAct(dspy.Module):
             self.tools[tool.name] = tool
         if "submit" in self.tools:
             raise ValueError("`submit` is reserved as the final-output tool.")
-        self.tools["submit"] = _submit_tool(self.signature)
+        # With no tools and only an answer to give, a reply is the answer: there is no
+        # step to end, so the request lists no tool at all.
+        typed = set(self.signature.output_fields) != {"answer"} or typed_result_requested()
+        if self.tools or typed:
+            self.tools["submit"] = _submit_tool(self.signature)
 
     def get_lm(self) -> Any:
         """The module's own LM (``None``: the context's LM is used)."""
@@ -228,8 +233,9 @@ def _function_tool(tool: dspy.Tool) -> FunctionTool:
 def _system(signature: Any, inputs: dict[str, Any], tools: Iterable[str] = ()) -> str:
     """The agent's composed prompt (capability guidance comes from its plugins' fragments)."""
     del tools
-    expert = str(inputs.get(_SYSTEM_INPUT) or "").strip()
-    return expert or signature.instructions.strip()
+    if _SYSTEM_INPUT in inputs:  # an empty prompt is the agent's own: no system message
+        return str(inputs[_SYSTEM_INPUT] or "").strip()
+    return signature.instructions.strip()
 
 
 def _head(signature: Any, inputs: dict[str, Any]) -> Message:
@@ -301,9 +307,7 @@ class _Loop:
         self.lm = agent.lm or dspy.settings.lm
         if self.lm is None:
             raise NoLanguageModelError()
-        # A bare agent sends no system message at all, not even the signature's docstring.
-        self.bare = bool(getattr(agent, "_clio_bare", False))
-        self.system = "" if self.bare else _system(agent.signature, self.inputs, agent.tools)
+        self.system = _system(agent.signature, self.inputs, agent.tools)
         self.head = _head(agent.signature, self.inputs)
         # The loaded tools this loop lists (a backend that calls only the tools it is sent).
         self._loaded: frozenset[str] = self._session_loaded()
@@ -360,10 +364,9 @@ class _Loop:
         from clio_agent.gact.summon import expand_server_summons  # noqa: PLC0415
 
         added = expand_server_summons([*_ctx.turn_injections(), *start], self.agent)
-        if not self.bare:  # a bare agent's model sees only the conversation
-            from clio_agent.gact.working_state import record_turn_injections  # noqa: PLC0415
+        from clio_agent.gact.working_state import record_turn_injections  # noqa: PLC0415
 
-            record_turn_injections(self.recorder, added)
+        record_turn_injections(self.recorder, added)
         # The continuing flag is this forward's alone: anything it starts opens its own task.
         continue_token = _CONTINUING.set(False) if _CONTINUING.get() else None
         if continue_token is None:
@@ -599,7 +602,7 @@ class _Loop:
         """The request for the context as it stands (commits and records nothing)."""
         return Request(
             model=self.lm.model,
-            system=self.system or None,  # a bare agent sends no system message
+            system=self.system or None,  # an empty prompt sends no system message
             messages=tuple(request_messages(self._context(), self.lm, self.tool_media)),
             tools=self.tools,
             config=self.config,

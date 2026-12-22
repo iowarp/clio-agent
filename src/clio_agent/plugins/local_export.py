@@ -9,6 +9,7 @@ import re
 import zipfile
 from typing import TYPE_CHECKING
 
+from clio.agent import Agent
 from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.plugins.local import MAX_BYTES, PRIVATE_MARKETPLACE
 from clio_agent.plugins.marketplace import NATIVE_INDEX
@@ -61,6 +62,8 @@ def agent_source(service: PluginService, ref: str) -> str:
         lines.extend([f"class {name}({parent}):", f"    plugins = {carried!r}", ""])
         parent = name
     carried.extend(portable(plugin_id) for plugin_id in added if plugin_id in active)
+    # What every Agent carries and this one does not, ``core`` included.
+    dropped = [ref.id for ref in map(PluginRef.parse, Agent.plugins) if ref.id not in active]
     agent = resolution.agent
     flow = spec.flow
     lines.extend(
@@ -76,6 +79,7 @@ def agent_source(service: PluginService, ref: str) -> str:
             f"    requires = Requires.from_dict({spec.requires!r})",
             f"    prefers = Prefers.from_dict({spec.prefers!r})",
             f"    plugins = {carried!r}",
+            *([f"    without = {dropped!r}"] if dropped else []),
             "",
         ]
     )

@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from clio.agent import AgentDefinitionError, AgentSpec
+from clio.agent import CORE_PLUGIN, AgentDefinitionError, AgentSpec
 from clio.model import Prefers, Requires
 from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.platform_paths import atomic_write_text
@@ -55,7 +55,8 @@ class ScriptVariation:
 
     Like a :class:`~clio_agent.plugins.user_agent.UserAgent`, plus what only an agent
     definition may set: ``role``, ``flow``, ``requires`` and ``prefers``. ``body`` is the
-    record as sent, so a key the script left out stays the parent's.
+    record as sent, so a key the script left out stays the parent's. ``remove`` leaves
+    ``core`` out: only a definition may drop it, so :meth:`spec_over` does, not the delta.
     """
 
     id: str
@@ -130,19 +131,25 @@ class ScriptVariation:
             )
         Requires.from_dict(body.get("requires"))
         Prefers.from_dict(body.get("prefers"))
-        return cls(agent_id, body["extends"].strip(), refs["add"], refs["remove"], dict(body))
+        removed = tuple(ref for ref in refs["remove"] if PluginRef.parse(ref).id != CORE_PLUGIN)
+        return cls(agent_id, body["extends"].strip(), refs["add"], removed, dict(body))
 
     def spec_over(self, parent: AgentSpec) -> AgentSpec:
         """This agent's spec: ``parent``'s plugins and settings under its own identity.
 
         The changes to the plugin set (``add``, ``remove``) stay a delta, as a user
         agent's do, so resolution cascades them and records where each plugin came from.
+        Dropping ``core`` is not a change a delta may make; it is done here.
         """
 
         body = self.body
         flow = body.get("flow", parent.flow)
+        plugins = parent.plugins
+        if CORE_PLUGIN in {PluginRef.parse(ref).id for ref in body.get("remove", ())}:
+            plugins = tuple(row for row in plugins if row.ref.id != CORE_PLUGIN)
         return replace(
             parent,
+            plugins=plugins,
             id=self.id,
             version=body.get("version") or "0.0.0",
             name=body.get("name") or self.id,

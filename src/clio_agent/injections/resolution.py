@@ -13,7 +13,9 @@ An injection (:mod:`clio_agent.injections.declarations`) is resolved for a sessi
 
 :func:`render` fires a core event: the core injection's text (unless switched off) and
 every active plugin injection attached to the same event, rendered against the event's
-variables and the session state they read. A core or person's template that cannot
+variables and the session state they read. For a session whose agent does not carry
+``core``, core's injections are off (scope :data:`CORE_NOT_CARRIED`) except those marked
+``x_without_core``. A core or person's template that cannot
 render raises :class:`~clio_agent.injections.template.InjectionTemplateError` (a bug to
 fix, never empty text); a plugin's is skipped with the typed reason
 ``injection_plugin_render_failed`` on the trace and stream audit. :func:`fire` fires a
@@ -26,7 +28,7 @@ from __future__ import annotations
 
 import fnmatch
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from clio_agent.injections.declarations import PREFIX, Injection, core_injections
@@ -48,6 +50,8 @@ __all__ = [
 
 #: Typed trace reason: an injection was dropped because it is switched off.
 INJECTION_INACTIVE = "injection_inactive"
+#: The ``scope`` of a core injection that is off because the agent does not carry core.
+CORE_NOT_CARRIED = "core_not_carried"
 #: Typed reason: a plugin's injection could not render and was left out.
 PLUGIN_RENDER_FAILED = "injection_plugin_render_failed"
 _OFF = frozenset({"false", "0", "no", "off"})
@@ -151,7 +155,7 @@ def _resolved_all(app: Any, session_id: str) -> dict[str, Resolved]:
     """Every injection the session sees, rebuilt whenever an override file or the
     session's plugin set changes (a removed plugin's injections are gone, an updated
     plugin's are read again)."""
-    from clio_agent.injections.plugin_set import plugin_set_key  # noqa: PLC0415
+    from clio_agent.injections.plugin_set import carries_core, plugin_set_key  # noqa: PLC0415
 
     registry = _registry(app, session_id)
     key = (_signature(registry), session_id, plugin_set_key(app, session_id))
@@ -159,7 +163,14 @@ def _resolved_all(app: Any, session_id: str) -> dict[str, Resolved]:
     if rows is None:
         if len(_CACHE) >= _CACHE_LIMIT:
             _CACHE.clear()
-        rows = {name: _effective(row, registry) for name, row in _rows(app, session_id).items()}
+        declared = _rows(app, session_id)
+        rows = {name: _effective(row, registry) for name, row in declared.items()}
+        if not carries_core(app, session_id):
+            rows |= {
+                name: replace(rows[name], active=False, scope=CORE_NOT_CARRIED)
+                for name, row in declared.items()
+                if row.plugin == "core" and not row.without_core
+            }
         _CACHE[key] = rows
     return rows
 

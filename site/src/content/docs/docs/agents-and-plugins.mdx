@@ -73,7 +73,7 @@ Two plugins in one conversation cannot offer a tool with the same name. If they 
 
 ## The core plugin
 
-Every agent carries the `core` plugin, and it cannot be removed. It brings what every agent needs:
+Agents carry the `core` plugin, and you cannot remove it from a conversation. (Only an agent [defined without it](/docs/python/define-an-agent/#an-agent-without-core), such as `Barebone`, lacks it.) It brings what agents need:
 
 - the operating guidelines and the rendering guidance in the prompt;
 - controls for background work: following, waiting for, and cancelling tasks;
@@ -104,7 +104,7 @@ On **Plugins**, each plugin has a badge that says why it is there:
 
 | Badge | Meaning |
 |---|---|
-| **Core** | Every agent carries it. It cannot be removed. |
+| **Core** | Agents carry it, unless they are defined without it. You cannot remove it. |
 | **From standard** | The named agent layer chose it, such as `standard` or `science`. |
 | **From Science mode** | The conversation's Science mode added it (`scientific-method` and `science-log`). |
 | **In pack documents** | It arrived as a member of the named pack. |

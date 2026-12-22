@@ -281,7 +281,7 @@ def _agent(klass: type[Any], marketplace: str, classes: list[type[Any]]) -> str:
         lines.append(f"    plugins = {json.dumps(added)}")
     if dropped := [ref for ref in inherited if ref not in carried]:
         lines.append(f"    without = {json.dumps(dropped)}")
-    for key in ("requires", "prefers", "bare"):
+    for key in ("requires", "prefers"):
         if getattr(klass, key) != getattr(parent, key):
             lines.append(f"    {key} = {getattr(klass, key)!r}")
     settings = resolve(klass)

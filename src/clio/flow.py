@@ -4,7 +4,7 @@ A flow is a ``dspy.Module`` whose ``forward(task, ctx)`` calls subagents, agents
 and tools through the runtime context. Every ``ctx`` call is an ordinary CLIO
 task, so a flow inherits handles, Stop, cancellation and restart recovery from
 the task layer. A plugin ships flows in ``ai.iowarp.clio/flows/``; an agent
-selects one by id, and ``react`` from ``core`` is the default::
+selects one by id, and the runtime's ``react`` is the default::
 
     class Council(Flow):
         id = "council"

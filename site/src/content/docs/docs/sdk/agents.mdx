@@ -62,14 +62,15 @@ An agent module can import the other agent modules of the same marketplace with 
 | `name` | The name shown in the app and used in the prompt's identity line. | The `id` |
 | `role` | Completes `You are {name}, {role}.` at the top of the prompt. | |
 | `description` | What the agent is for, shown when someone chooses an agent. | The class docstring |
-| `plugins` | The plugins it carries, as [plugin references](#plugin-references). | `["core", "memory"]` |
+| `plugins` | The plugins it carries, as [plugin references](#plugin-references). They are added to what the parent class carries. | none of its own; `Agent` carries `core`, `memory`, `guide` and `builder` |
+| `without` | Plugins of the parent class to drop. | none |
 | `flow` | A flow id, a `Flow` class, or a selection with options such as `Flow("campaign", max_cycles=5)`. | `"react"` |
 | `requires` | `Requires(tool_calling=, vision=, context_tokens=, output_tokens=)`: what the model must support. | Nothing |
 | `prefers` | `Prefers(model=, provider=, effort=)`: what to choose when there is a choice. It never blocks a conversation. | Nothing |
 
 ## Plugin lists and layers
 
-A subclass's `plugins` list replaces its parent's. Write `Parent.plugins + [...]` to keep the parent's plugins; leaving one out drops it. Every agent must carry `core`; `memory`, which the base `Agent` carries, can be dropped.
+A subclass's `plugins` are added to its parent's, and its `without` drops some of them. An agent may drop any, `core` included: it then has none of CLIO's guidelines, tasks, questions or notes, and with no plugins at all its system prompt is its role alone. [Define an agent](/docs/python/define-an-agent/#an-agent-without-core) shows one.
 
 Each class that sets `plugins` is a layer. A plugin belongs to the layer that first added it, which is what the app shows as its source (`core`, an agent layer, a conversation mode such as `From Science mode`, a pack, `required by <plugin>`, or your own change) and what orders hooks: the plugins a subclass adds run their hooks before the parent's.
 
@@ -146,7 +147,7 @@ $ clio-agent plugin resolve clio/factorio --prompt
 | `plugin_version_mismatch` | No installed version is in the reference's range. |
 | `plugin_ambiguous` | Several marketplaces provide the id; name one. |
 | `plugin_untrusted` | A resolved plugin has executable parts and its marketplace is not trusted. |
-| `core_not_removable` | A change tried to remove `core`. |
+| `core_not_removable` | A change to a conversation or a saved agent tried to remove `core`. Only an agent's class can leave it out, with `without`. |
 | `removal_not_present` | Warning: a change removes a plugin the agent does not carry. |
 | `flow_missing` | The agent's flow is not provided by any resolved plugin. |
 | `tool_collision`, `skill_collision`, `mcp_server_collision` | Two resolved plugins bring the same name. |

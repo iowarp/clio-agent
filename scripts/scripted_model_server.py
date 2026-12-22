@@ -44,7 +44,7 @@ expand to the latest tool result and person message. ``delay_s`` holds the reply
 keeps a turn in flight for interrupt and restart journeys.
 
 Control routes: ``GET /__scripted/journal`` lists every request (path, matched rule, the
-last message and the offered tool names); ``POST /__scripted/script`` replaces the script;
+messages and the offered tool names); ``POST /__scripted/script`` replaces the script;
 ``POST /__scripted/reset`` clears the journal.
 """
 
@@ -305,6 +305,12 @@ class Handler(BaseHTTPRequestHandler):
                 "offered": convo.offered,
                 "calls": calls,
                 "stream": bool(body.get("stream")),
+                # The whole request, as (role, start of the text).
+                "messages": [
+                    (str(m.get("role")), _text_of(m.get("content"))[:500])
+                    for m in body.get("messages") or []
+                    if isinstance(m, dict)
+                ],
             }
         )
         delay = float(reply.get("delay_s") or self.srv.delay_s or 0)

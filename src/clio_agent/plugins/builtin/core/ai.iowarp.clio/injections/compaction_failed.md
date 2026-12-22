@@ -6,5 +6,6 @@ x_kind: reminder
 x_active: true
 x_trigger: when a compaction (auto or manual) fails; recorded as a notice where it happened, with the error's message
 x_variables: error
+x_without_core: true
 ---
 Summarizing the context failed, so it was left as it was. {{error}}

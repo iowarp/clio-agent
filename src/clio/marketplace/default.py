@@ -1,7 +1,7 @@
 """CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
-``12fe300ef230538a6be2edf01c2077cfd13e5691``
+``654c53ee680c35b9c8bd0deb3ea910a73c4086c3``
 of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO's
 built-in plugins. CI fails when it is stale.
 
@@ -284,8 +284,8 @@ core = MarketplacePlugin(
     marketplace="clio-builtin",
     title="Core",
     description=(
-        "What every CLIO agent carries: operating guidelines, rendering, the task "
-        "lifecycle, conversation runtime tools and the react and workflow flows."
+        "What CLIO gives an agent, unless its class leaves it out: operating guidelines, "
+        "rendering, the task lifecycle, conversation runtime tools and the workflow flow."
     ),
     tool_names=(
         "ask_user",
@@ -1359,26 +1359,26 @@ relay = clio_relay
 
 
 class Barebone(Agent):
-    """No system prompt, no tools, no context injections: every reply is the answer. For
-    experiments that need the model's input to be exactly the person's text, such as
-    attributing an answer's attention over the prompt (SPOTTER-AI), and for small local
-    models, where a stock agent's instructions and tool schemas (13-31k tokens) would not
-    fit the context. ``without`` drops the plugins every agent carries except ``core``,
-    which an agent cannot drop yet; ``bare`` strips core's prompt and tools at run time.
+    """No plugins: no tools, no context additions, and the role as the whole system prompt. It
+    answers like a chat model, in one model call. For questions that need no tools, for
+    experiments on the model's own behavior, and for small local models, where a stock
+    agent's instructions and tool schemas (13-31k tokens) would not fit the context. A
+    subclass with ``role = ""`` sends no system message at all, so the model's input is
+    exactly the conversation, as attributing an answer's attention over the prompt needs
+    (SPOTTER-AI).
     """
 
     __shipped__ = "clio/barebone"
     id = "barebone"
-    version = "1.0.0"
+    version = "1.1.0"
     name = "Barebone"
-    role = "the bare model, answering from the conversation alone"
+    role = "a language model that answers from the conversation alone, without tools"
     description = (
-        "The model with nothing added: no system prompt, no tools and no context "
-        "injections, so its input is exactly the conversation. For attention attribution "
-        "and other experiments on the model's own behavior, and for small local models."
+        "The model with only its role as the system prompt: no tools and no context "
+        "injections. For plain questions, experiments on the model's own behavior, and "
+        "small local models."
     )
-    without = ["memory", "guide", "builder"]
-    bare = True
+    without = ["core", "memory", "guide", "builder"]
     conversation = "coding"
 
 

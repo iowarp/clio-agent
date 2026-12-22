@@ -13,7 +13,17 @@ import pytest
 
 from clio import Agent, AgentDefinitionError, Requires
 from clio.agent import AgentSpec
-from clio.marketplace.default import Science, Standard, browser, hdf5, ndp, relay, shell, web
+from clio.marketplace.default import (
+    Barebone,
+    Science,
+    Standard,
+    browser,
+    hdf5,
+    ndp,
+    relay,
+    shell,
+    web,
+)
 from clio.settings import SettingValue, resolve
 from tests._marketplace import REPO_ROOT
 
@@ -72,7 +82,7 @@ def test_a_class_says_what_it_is_from_its_name_and_docstring() -> None:
         ({"plugins": [web, "web@^1"]}, "lists 'web' more than once"),
         ({"plugins": ["Not An Id"]}, "invalid plugin id"),
         ({"plugins": "shell"}, "must be a list"),
-        ({"without": ["core"]}, "later CLIO"),
+        ({"bare": True}, "sets bare, which is gone"),
         ({"id": "Bad Id"}, "lowercase"),
     ],
 )
@@ -122,6 +132,41 @@ def test_an_agent_below_a_shipped_one_is_sent_as_its_changes() -> None:
     assert "hdf5@>=2.1" in Base.wire()["add"] and "requires" not in Base.wire()
     with pytest.raises(AgentDefinitionError, match="clio/science"):
         Science.wire()
+
+
+def test_an_agent_may_leave_core_out() -> None:
+    class Alone(Agent):
+        """A model on its own."""
+
+        without = ["core", "memory", "guide", "builder"]
+
+    class Raw(Barebone):
+        role = ""
+
+    assert Alone.wire()["plugins"] == [] == list(Barebone.spec().plugins)
+    record = Raw.wire()
+    assert (record["extends"], record["role"]) == ("clio/barebone@^1", "")
+    assert record["add"] == record["remove"] == []
+
+    class CorelessScience(Science):
+        without = ["core"]
+
+    assert CorelessScience.wire()["remove"] == ["core"]
+
+
+def test_a_stored_bare_spec_is_read_as_an_agent_with_nothing_added() -> None:
+    """An installed marketplace keeps the specs it froze before ``bare`` was removed."""
+
+    stored: dict[str, Any] = {
+        **Triage.spec().body(),
+        "plugins": [{"ref": "core", "layer": "agent"}],
+        "bare": True,
+    }
+    spec = AgentSpec.from_dict({**stored, "checksum": _checksum(stored)})
+    assert (spec.id, spec.plugins, spec.role) == ("triage", (), "")
+    assert AgentSpec.from_dict(spec.to_dict()) == spec
+    with pytest.raises(AgentDefinitionError, match="checksum"):
+        AgentSpec.from_dict({**stored, "checksum": _checksum({**stored, "name": "Other"})})
 
 
 def test_the_nearest_setting_wins_and_says_where_it_came_from() -> None:

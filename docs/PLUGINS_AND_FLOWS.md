@@ -332,13 +332,18 @@ class Researcher(StandardAgent):
 | --- | --- |
 | `id`, `version`, `name`, `description` | Identity; `name` defaults to `id`, `description` to the docstring |
 | `role` | Fills the identity section of the composed prompt |
-| `plugins` | Plugin references; `Agent.plugins` is `["core", "memory"]` (`memory` may be dropped) |
+| `plugins` | Plugin references; added to the parent's. `Agent.plugins` is `["core", "memory", "guide", "builder"]` |
+| `without` | Plugins of the parent to drop, `core` included |
 | `flow` | A flow id, a `Flow` class, or `Flow("id", **options)`; default `react` |
 | `requires` | `Requires(tool_calling, vision, context_tokens, output_tokens)` |
 | `prefers` | `Prefers(model, provider, effort)`; never blocks a session |
 
-A subclass's `plugins` list replaces its parent's, so dropping a parent plugin
-is allowed, but every agent must carry `core`. Each class that declares
+`plugins` adds to what the parent class carries and `without` drops from it. An
+agent without `core` keeps the `react` loop, its other plugins' tools and nothing
+else of CLIO's: core's injections do not fire, except those marked
+`x_without_core` (what happened to something the agent was given). With no plugins
+its system prompt is the identity line, and with no `role` either it sends none.
+`submit` is offered only beside another tool or for a typed result. Each class that declares
 `plugins` is a layer; a plugin belongs to the layer that first added it, which
 is what the provenance shown in the UI and the hook order use. Plugins are
 referenced by id with an optional npm-style range (`^1.2`, `~1.2`, `>=1.2`,
@@ -358,8 +363,8 @@ and an optional user delta into a `Resolution`:
 2. Apply the delta: additions, then removals. Removing a pack removes the
    members it brought; removing a member removes only it.
 3. Pull in hard requirements. Removing a plugin that others require removes
-   them too (`reason: cascade`, `because: <plugin>`). `core` cannot be removed
-   (`core_not_removable`); removing a plugin the set never had is the warning
+   them too (`reason: cascade`, `because: <plugin>`). A delta cannot remove
+   `core` (`core_not_removable`), only an agent's class can (`without`); removing a plugin the set never had is the warning
    `removal_not_present`.
 4. Check each plugin: installed (`plugin_not_installed`), a version in range
    (`plugin_version_mismatch`), not ambiguous between marketplaces
@@ -450,7 +455,7 @@ A marketplace source not written as a git address (`scheme://`, `user@host:path`
 
 | Plugin | Contents |
 | --- | --- |
-| `core` | Carried by every agent, never removable; requires `fleet`. Fragments `core.guidelines`, `core.rendering` (generated from the UI catalogs) and `core.tasks` (the task lifecycle); task controls (`query_tasks`, `observe_tasks`, `wait_tasks`, `cancel_tasks`, `get_task_result`), agent controls, `ask_user`, planning, artifacts, goals, loops and schedules, workspace resources; the `react` and `workflow` flows; the `planning` skill; the `clio-workspace` catalog |
+| `core` | Carried by every agent whose class does not drop it, and not removable by a delta; requires `fleet`. Fragments `core.guidelines`, `core.rendering` (generated from the UI catalogs) and `core.tasks` (the task lifecycle); task controls (`query_tasks`, `observe_tasks`, `wait_tasks`, `cancel_tasks`, `get_task_result`), agent controls, `ask_user`, planning, artifacts, goals, loops and schedules, workspace resources; the `workflow` flow; the `planning` skill; the `clio-workspace` catalog |
 | `memory` | Carried by `Agent`, removable. Long-term memory tools (`memory_search`, `memory_read`, `create_memory`, `update_memory`, `forget_memory`, `propose_memory_change`), session recall (`session_search`, `session_read_summary`, `session_read_context_frame`), the `memory.use` fragment and the internal `curator` subagent |
 | `fleet` | `list_models`, `usage` and `refresh_provider_models`; the `fleet.models` fragment and the `update-models` skill |
 | `orchestration` | Requires `delegation`. The `run_flow`, `run_workflow` and `make_plugin` tools, the `council` and `arena` flows, the `orchestration.flows` fragment and the `author-a-flow` skill |
@@ -562,7 +567,7 @@ failures use `agent_resolution_failed` with every diagnostic in `details.errors`
 A flow is an agent's orchestration program: a `dspy.Module` whose
 `forward(task, ctx)` calls subagents, agents, flows and tools through the
 runtime context. A plugin ships flows in `ai.iowarp.clio/flows/`; an agent
-selects one by id, and `react` from `core` is the default. `react` runs the
+selects one by id, and the runtime's own `react` is the default. `react` runs the
 agent's ClioReAct loop through `ctx.react(task)`.
 
 ```python
