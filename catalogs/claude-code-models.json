@@ -4,6 +4,20 @@
   "default_model": "claude-sonnet-5",
   "models": [
     {
+      "id": "claude-opus-5-6",
+      "name": "Claude Opus 5.6",
+      "minimum_client_version": "2.1.354",
+      "capabilities": ["text", "image", "pdf"],
+      "shipped_default_effort": "medium"
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
+      "minimum_client_version": "2.1.354",
+      "capabilities": ["text", "image", "pdf"],
+      "shipped_default_effort": "medium"
+    },
+    {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
       "minimum_client_version": "2.1.280",
