@@ -90,8 +90,9 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_BROWSER_BACKEND` | `browser.backend` | str | `managed` | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_CDP_URL` | `browser.cdp_url` | str | _(unset)_ | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_CHANNEL` | `browser.channel` | str | `chromium` | `src/clio_agent/gact/browser/settings.py` |
-| `CLIO_BROWSER_FRAME_QUALITY` | `browser.frame_quality` | int | `70` | `src/clio_agent/gact/browser/settings.py` |
-| `CLIO_BROWSER_FRAME_WIDTH` | `browser.frame_width` | int | `1280` | `src/clio_agent/gact/browser/settings.py` |
+| `CLIO_BROWSER_DEVICE_SCALE_FACTOR` | `browser.device_scale_factor` | float | `2.0` | `src/clio_agent/gact/browser/settings.py` |
+| `CLIO_BROWSER_FRAME_QUALITY` | `browser.frame_quality` | int | `85` | `src/clio_agent/gact/browser/settings.py` |
+| `CLIO_BROWSER_FRAME_WIDTH` | `browser.frame_width` | int | `2560` | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_GRANTED_HOSTS` | `browser.granted_hosts` | list | `empty` _(computed)_ | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_IDLE_MINUTES` | `browser.idle_minutes` | float | `30.0` | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_MAX_PAGES` | `browser.max_pages` | int | `12` | `src/clio_agent/gact/browser/settings.py` |
@@ -482,6 +483,8 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_DOCUMENT_TYPST_FONT` | unmigrated | `src/clio_agent/gact/documents/renditions.py` |
 | `CLIO_EGRESS_RELAY` | unmigrated | `src/clio_agent/runtime/net_connect.py` |
 | `CLIO_ENV_FILE` | bootstrap | `src/clio_agent/env_file.py` |
+| `CLIO_FENCE_HOME_EXCLUDED` | unmigrated | `src/clio_agent/runtime/_fence_site/sitecustomize.py` |
+| `CLIO_FENCE_HOME_STATE` | unmigrated | `src/clio_agent/runtime/_fence_site/sitecustomize.py`, `src/clio_agent/runtime/fence_container_env.py` |
 | `CLIO_FROM_SCRATCH` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py`, `src/clio_agent/gact/infrastructure/reuse.py` |
 | `CLIO_GACT_CAPABILITIES_REFRESH_S` | unmigrated | `src/clio_agent/gact/capabilities_snapshot.py` |
 | `CLIO_GIT` | unmigrated | `src/clio_agent/runtime/git_executable.py` |

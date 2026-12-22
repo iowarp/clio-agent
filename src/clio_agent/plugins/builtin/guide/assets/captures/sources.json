@@ -63,6 +63,18 @@
     "source": "site/src/assets/tutorials/hybrid-qml/boundary-answer.png",
     "hash": "5bcd3cd33837bc33"
   },
+  "browser-app-link-switches-to-address": {
+    "source": "site/src/assets/captures/browser/browser-app-link-switches-to-address.png",
+    "hash": "605a665efdd3fdac"
+  },
+  "browser-app-region-comment": {
+    "source": "site/src/assets/captures/browser/browser-app-region-comment.png",
+    "hash": "d52d2ffce1fb6acf"
+  },
+  "browser-app-show-address": {
+    "source": "site/src/assets/captures/browser/browser-app-show-address.png",
+    "hash": "36691d153ebcb0f8"
+  },
   "cad-plugin": {
     "source": "site/src/assets/tutorials/wing-airflow/cad-plugin.png",
     "hash": "7743f1a7a80ab7cc"
@@ -739,6 +751,62 @@
     "source": "site/src/assets/captures/papers/latex-workspace-source-to-pdf.png",
     "hash": "85b6b7237c5ca1d6"
   },
+  "lean-discover-card": {
+    "source": "site/src/assets/captures/lean/lean-discover-card.png",
+    "hash": "773914b4eb761631"
+  },
+  "lean-export-menu": {
+    "source": "site/src/assets/captures/lean/lean-export-menu.png",
+    "hash": "ab5c8813567f4b2b"
+  },
+  "lean-exported-html": {
+    "source": "site/src/assets/captures/lean/lean-exported-html.png",
+    "hash": "a0d27e78fd8c5008"
+  },
+  "lean-exported-html-phone": {
+    "source": "site/src/assets/captures/lean/lean-exported-html-phone.png",
+    "hash": "429188c7e4b811d3"
+  },
+  "lean-failed-verdict": {
+    "source": "site/src/assets/captures/lean/lean-failed-verdict.png",
+    "hash": "e5565b0cef45ad76"
+  },
+  "lean-failed-verdict-phone": {
+    "source": "site/src/assets/captures/lean/lean-failed-verdict-phone.png",
+    "hash": "6f7ab2e339d11a44"
+  },
+  "lean-install-ask": {
+    "source": "site/src/assets/captures/lean/lean-install-ask.png",
+    "hash": "1d44bfdb81c3ec98"
+  },
+  "lean-install-ask-phone": {
+    "source": "site/src/assets/captures/lean/lean-install-ask-phone.png",
+    "hash": "c67fb01719894814"
+  },
+  "lean-offer-card": {
+    "source": "site/src/assets/captures/lean/lean-offer-card.png",
+    "hash": "ea288cd194d80bcf"
+  },
+  "lean-plan-card": {
+    "source": "site/src/assets/captures/lean/lean-plan-card.png",
+    "hash": "7be6106f284a1682"
+  },
+  "lean-setup-progress": {
+    "source": "site/src/assets/captures/lean/lean-setup-progress.png",
+    "hash": "e3ec7a13b232d5af"
+  },
+  "lean-study-log": {
+    "source": "site/src/assets/captures/lean/lean-study-log.png",
+    "hash": "3a45ba7d6dd55a03"
+  },
+  "lean-verified-verdict": {
+    "source": "site/src/assets/captures/lean/lean-verified-verdict.png",
+    "hash": "414c0accc77c0532"
+  },
+  "lean-verified-verdict-phone": {
+    "source": "site/src/assets/captures/lean/lean-verified-verdict-phone.png",
+    "hash": "074efd66e025126f"
+  },
   "local-add": {
     "source": "site/src/assets/captures/relay/local-add.png",
     "hash": "11cd0f9b1d55349f"
@@ -750,6 +818,70 @@
   "magnetite-unit-cell": {
     "source": "site/src/assets/tutorials/chemistry/magnetite-unit-cell.png",
     "hash": "d698ff34a7fbf227"
+  },
+  "marimo-app-mode": {
+    "source": "site/src/assets/captures/browser/marimo-app-mode.png",
+    "hash": "108e84a0efbd6ea3"
+  },
+  "marimo-bootstrap-progress": {
+    "source": "site/src/assets/captures/browser/marimo-bootstrap-progress.png",
+    "hash": "2d7759557712149c"
+  },
+  "marimo-bootstrap-watch": {
+    "source": "site/src/assets/captures/browser/marimo-bootstrap-watch.png",
+    "hash": "29b68114813ae420"
+  },
+  "marimo-control-live-update": {
+    "source": "site/src/assets/captures/browser/marimo-control-live-update.png",
+    "hash": "7bbe4c69615420b0"
+  },
+  "marimo-edit-pairing": {
+    "source": "site/src/assets/captures/browser/marimo-edit-pairing.png",
+    "hash": "4e09eb2f61a47a41"
+  },
+  "marimo-exoplanet-compare": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-compare.png",
+    "hash": "318c4dbf8acaf218"
+  },
+  "marimo-exoplanet-overview": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-overview.png",
+    "hash": "845aff7cfde61c81"
+  },
+  "marimo-exoplanet-phone-overview": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-phone-overview.png",
+    "hash": "7d2d1b68ded76dec"
+  },
+  "marimo-exoplanet-phone-scatter": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-phone-scatter.png",
+    "hash": "bd175d72a07de6e9"
+  },
+  "marimo-exoplanet-relationships": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-relationships.png",
+    "hash": "c1570537d76908d8"
+  },
+  "marimo-exoplanet-systems-dark": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-systems-dark.png",
+    "hash": "7a89f6f6c4ceb0e6"
+  },
+  "marimo-exoplanet-systems-light": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-systems-light.png",
+    "hash": "253cba0a08bc91ef"
+  },
+  "marimo-offer-card": {
+    "source": "site/src/assets/captures/browser/marimo-offer-card.png",
+    "hash": "39f0be3f6d7ea2e5"
+  },
+  "marimo-pairing-watch-update": {
+    "source": "site/src/assets/captures/browser/marimo-pairing-watch-update.png",
+    "hash": "dae41baf02d1b548"
+  },
+  "marimo-single-file-export-disk": {
+    "source": "site/src/assets/captures/browser/marimo-single-file-export-disk.png",
+    "hash": "f8331ed148370377"
+  },
+  "marimo-wasm-export": {
+    "source": "site/src/assets/captures/browser/marimo-wasm-export.png",
+    "hash": "9dd83e0b78dcc48c"
   },
   "marketplaces": {
     "source": "site/src/assets/captures/connectors/marketplaces.png",
@@ -822,6 +954,34 @@
   "paper-threads-on-v2": {
     "source": "site/src/assets/captures/papers/paper-threads-on-v2.png",
     "hash": "bdd27ce424ada9d2"
+  },
+  "paper-twin-export-omit-document-images": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-export-omit-document-images.png",
+    "hash": "8765337f9792a6cc"
+  },
+  "paper-twin-gray-scott-log-axis": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-gray-scott-log-axis.png",
+    "hash": "aa11773fb3beafca"
+  },
+  "paper-twin-gray-scott-region-comment": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-gray-scott-region-comment.png",
+    "hash": "d0fc900e1e4db8b8"
+  },
+  "paper-twin-gray-scott-science-log": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-gray-scott-science-log.png",
+    "hash": "7fd1c473f90a6c04"
+  },
+  "paper-twin-gray-scott-validation": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-gray-scott-validation.png",
+    "hash": "363d2d663c2312fe"
+  },
+  "paper-twin-optics-twin": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-optics-twin.png",
+    "hash": "1fb693ae34906df7"
+  },
+  "paper-twin-optics-validation": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-optics-validation.png",
+    "hash": "0f289cb95299a428"
   },
   "paper-venue-checks": {
     "source": "site/src/assets/captures/papers/paper-venue-checks.png",

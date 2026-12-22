@@ -13,11 +13,15 @@ from __future__ import annotations
 from typing import Any
 
 #: Statuses that mean "nobody has recorded how this ended", per entry type.
+#: Note: ``conflict`` (``open`` = unresolved disagreement kept as a standing caveat) and
+#: ``check`` (``open`` = active standing check whose verdict is derived from Observations and
+#: gated at conclusion write time by :func:`clio_agent.gact.science_log.checks.gate_conclusion`)
+#: are intentionally excluded so an honest unresolved conflict or active check is never forced
+#: through ``set_status``.
 UNSETTLED: dict[str, frozenset[str]] = {
     "question": frozenset({"open"}),
     "hypothesis": frozenset({"open"}),
     "experiment": frozenset({"planned", "running"}),
-    "conflict": frozenset({"open"}),
 }
 LABEL_CHARS = 60
 

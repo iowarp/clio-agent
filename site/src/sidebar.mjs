@@ -60,6 +60,7 @@ export const sidebar = [
 			{ label: 'Design a board with KiCad', slug: 'docs/kicad' },
 			{ label: 'Ocean and weather science', slug: 'docs/ocean-and-weather' },
 			{ label: 'Quantum programs with IBM Quantum', slug: 'docs/ibm-quantum' },
+			{ label: 'Prove mathematics with Lean', slug: 'docs/lean' },
 			{
 				label: 'Run work on other computers', collapsed: true,
 				items: [
@@ -137,6 +138,7 @@ export const sidebar = [
 			{ label: 'Scientific questions for NDP', slug: 'docs/examples/ndp-science' },
 			{ label: 'Explore a hurricane in HDF5 data', slug: 'docs/examples/hdf5-paraview' },
 			{ label: 'A branched study', slug: 'docs/examples/branched-study' },
+			{ label: 'Build a paper twin', slug: 'docs/examples/paper-twin' },
 			{ label: 'A hybrid quantum classifier', slug: 'docs/examples/hybrid-qml' },
 			{ label: 'Computational chemistry', slug: 'docs/examples/chemistry' },
 			{ label: 'Live airflow past a wing', slug: 'docs/examples/wing-airflow' },

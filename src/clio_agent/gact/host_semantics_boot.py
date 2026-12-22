@@ -18,6 +18,7 @@ def install(app: Any) -> None:
 
     from clio_agent.gact.routes.activity import register_activity_routes  # noqa: PLC0415
     from clio_agent.gact.routes.compute import register_compute_routes  # noqa: PLC0415
+    from clio_agent.gact.routes.host_theme import register_host_theme_routes  # noqa: PLC0415
     from clio_agent.gact.routes.plugin_pages import register_plugin_page_routes  # noqa: PLC0415
     from clio_agent.gact.routes.plugin_tabs import register_plugin_tab_routes  # noqa: PLC0415
     from clio_agent.gact.routes.relays import register_relay_routes  # noqa: PLC0415
@@ -29,6 +30,7 @@ def install(app: Any) -> None:
     install_server_surfaces(app)
     register_activity_routes(app)
     register_compute_routes(app)
+    register_host_theme_routes(app)
     register_plugin_tab_routes(app)
     register_plugin_page_routes(app)
     register_relay_routes(app)

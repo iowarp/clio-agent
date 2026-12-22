@@ -116,6 +116,7 @@ def _reconcile_running_experiments(
 def science_log_view(app: Any, sid: str) -> dict[str, Any]:
     """The Science log tab's data for session ``sid`` (off the loop)."""
 
+    from clio_agent.gact.science_log.report import report_status  # noqa: PLC0415
     from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
     from clio_agent.gact.science_log.views import study_views  # noqa: PLC0415
 
@@ -123,6 +124,7 @@ def science_log_view(app: Any, sid: str) -> dict[str, Any]:
     study = log.study_of(sid)
     if study is None:
         return {"session_id": sid, "in_study": False}
+    raw_entries = log.study_entries(study)
     entries = log.effective(study)
     sessions = log.study_sessions(study)
     root = next(
@@ -138,21 +140,149 @@ def science_log_view(app: Any, sid: str) -> dict[str, Any]:
         "branches": [_branch(app, branch, root) for branch in branch_ids],
         "entries": reconciled,
         "views": study_views(app, reconciled, root),
+        "stops": log.stops(study),
+        "builds_on": _builds_on(log, reconciled),
+        "questions": _waiting_questions(app, branch_ids),
+        "report": report_status(app, sid, study, raw_entries),
     }
 
 
+def _builds_on(log: Any, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What this study's questions start from in other studies of the workspace (SL12)."""
+
+    from clio_agent.gact.science_log.sources import _summary  # noqa: PLC0415
+
+    rows = []
+    for entry in entries:
+        for link in entry.get("links") or ():
+            if link.get("relation") != "builds_on":
+                continue
+            target = log.find_entry(str(link["to"]), workspace_of=str(entry["branch"]))
+            if target is None:
+                continue
+            root = next(
+                (e for e in log.study_entries(target["study"]) if e["id"] == target["study"]),
+                None,
+            )
+            rows.append(
+                {
+                    "from": entry["id"],
+                    "entry": target["id"],
+                    "type": target["type"],
+                    "study": target["study"],
+                    "session_id": str((root or target).get("branch") or ""),
+                    "question": str(((root or {}).get("fields") or {}).get("statement") or ""),
+                    "summary": _summary(target),
+                }
+            )
+    return rows
+
+
+def _waiting_questions(app: Any, branch_ids: list[str]) -> list[dict[str, Any]]:
+    """The questions from this study's conversations that wait on the person."""
+
+    from clio_agent.arc.task_types import QuestionDefinition  # noqa: PLC0415
+
+    history = getattr(app.state, "task_history", None)
+    if history is None:
+        return []
+    rows = []
+    human = getattr(app.state, "human_principal", "")
+    with history.serialized():
+        seen: set[str] = set()
+        for session_id in branch_ids:
+            order = history.task_order(
+                "tree", session_id, human_id=human, kind="Question", active_only=True
+            )
+            for _created, handle in order:
+                task = history.task_snapshot(handle)
+                if (
+                    handle in seen
+                    or task is None
+                    or task.owner.session_id not in branch_ids
+                    or task.raw_status != "pending"
+                    or task.details is None
+                ):
+                    continue
+                seen.add(handle)
+                definition = QuestionDefinition.model_validate(history.read_content(task.details))
+                rows.append(
+                    {
+                        "handle": task.handle,
+                        "session_id": task.owner.session_id,
+                        "prompt": definition.prompt,
+                        "source": definition.source,
+                        "options": [
+                            {"label": option.label, "value": option.value}
+                            for option in definition.options
+                        ],
+                        "decision": str(definition.metadata.get("science_decision") or ""),
+                        "check": str(definition.metadata.get("science_check") or ""),
+                        "asked_at": task.created_at,
+                    }
+                )
+    return sorted(rows, key=lambda row: str(row["asked_at"]))
+
+
 def register_science_log_routes(app: FastAPI) -> None:
-    """Register the read routes the Science log tab and its views use."""
+    """Register the read and report routes the Science log tab and its views use."""
 
     from clio_agent.gact.routes.study_sources import register_study_source_routes  # noqa: PLC0415
+    from clio_agent.gact.science_log.report import generate_study_report  # noqa: PLC0415
+    from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
+    from clio_agent.gact.types import ErrorEnvelope, ErrorInfo  # noqa: PLC0415
 
     register_study_source_routes(app)
+
+    def _error(status: int, code: str, message: str, sid: str) -> HTTPException:
+        return HTTPException(
+            status_code=status,
+            detail=ErrorEnvelope(
+                error=ErrorInfo(
+                    error=code,
+                    message=message,
+                    details={"session_id": sid},
+                    recoverable=status != 404,
+                )
+            ).model_dump(exclude_none=True),
+        )
 
     @app.get("/v1/sessions/{sid}/science-log")
     async def get_science_log(sid: str) -> dict[str, Any]:
         if app.state.sessions.get(sid) is None:
             raise HTTPException(status_code=404, detail=f"session not found: {sid}")
         return await run_off_loop(science_log_view, app, sid)
+
+    @app.post("/v1/sessions/{sid}/science-log/report")
+    async def post_science_log_report(sid: str) -> dict[str, Any]:
+        session = app.state.sessions.get(sid)
+        if session is None:
+            raise _error(404, "not_found", f"session not found: {sid}", sid)
+        workspace_id = str(getattr(session, "workspace_id", "") or "")
+        ws = app.state.workspaces.get(workspace_id) if workspace_id else None
+        if ws is None or not str(getattr(ws, "root_path", "") or "").strip():
+            raise _error(
+                409,
+                "workspace_required",
+                "A workspace directory is required to write a study report.",
+                sid,
+            )
+        study = await run_off_loop(lambda: science_log(app).study_of(sid))
+        if not study:
+            raise _error(
+                409,
+                "not_in_study",
+                "This session does not belong to a study.",
+                sid,
+            )
+        try:
+            return await generate_study_report(app, sid)
+        except LookupError as exc:
+            raise _error(404, "not_found", str(exc), sid) from exc
+        except ValueError as exc:
+            raise _error(409, "invalid_report_state", str(exc), sid) from exc
+        except RuntimeError as exc:
+            raise _error(502, "report_generation_failed", str(exc), sid) from exc
 
 
 __all__ = ["register_science_log_routes", "science_log_view"]

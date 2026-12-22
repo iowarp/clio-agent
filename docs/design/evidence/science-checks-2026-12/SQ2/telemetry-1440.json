@@ -1,0 +1,90 @@
+{
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "sq2": {
+    "selectedAtOpen": "true",
+    "scrollWidth": 3388,
+    "clientWidth": 1329,
+    "scrollHeight": 1548,
+    "clientHeight": 635,
+    "initialScrollLeft": 1433,
+    "initialScrollTop": 913,
+    "answerInView": true,
+    "hasClioScrollbar": true,
+    "dayLabelMatches": [],
+    "minimapVisible": true,
+    "minimapMoved": true
+  },
+  "sq3": {
+    "wholeToolbarText": "Whole study\nBehind the answer\n69 cards\n100%",
+    "behindToolbarText": "Whole study\nBehind the answer\n23 cards\n100%"
+  },
+  "sq4": {
+    "factCount": 0,
+    "hoveredFactLabel": "",
+    "hwkOpened": true
+  },
+  "sq6": {
+    "found": true,
+    "initialScrollLeft": 1105,
+    "maxScrollLeft": 1115,
+    "openedNearNewest": true,
+    "stickyBeforeX": 57,
+    "stickyAfterX": 57,
+    "stickyHeld": true,
+    "runDrawerOpened": true
+  },
+  "sq7": {
+    "howWeKnow": {
+      "initialWidth": 432,
+      "draggedWidth": 516,
+      "keyWidth": 892,
+      "resetWidth": 432
+    },
+    "checks": [
+      {
+        "label": "Resize the check names",
+        "vertical": true,
+        "beforeVal": 420,
+        "afterDragVal": 480,
+        "afterArrowVal": 496,
+        "afterHomeVal": 160,
+        "afterEndVal": 720,
+        "afterResetVal": 420
+      },
+      {
+        "label": "Resize the run details",
+        "vertical": false,
+        "beforeVal": 260,
+        "afterDragVal": 310,
+        "afterArrowVal": 326,
+        "afterHomeVal": 140,
+        "afterEndVal": 640,
+        "afterResetVal": 260
+      }
+    ]
+  },
+  "sq12": {
+    "rawEntryIds": [],
+    "sl1WordsFound": [
+      "Idea",
+      "Run",
+      "Answer",
+      "Target",
+      "Met",
+      "Evidence",
+      "Passed",
+      "Failed",
+      "Not checked",
+      "Question changed"
+    ],
+    "reportViewerOpened": true,
+    "reportHasChecksNote": true,
+    "reportRawIds": [
+      "e_9acbec452516"
+    ],
+    "citationOpenedHowWeKnow": false
+  }
+}

@@ -27,6 +27,8 @@ __all__ = [
     "evidence_of",
     "parse_evidence",
     "record_evidence",
+    "refuse_bound_evidence",
+    "missing_lines",
     "rows_with",
     "unanswered_items",
     "unanswered_message",
@@ -194,12 +196,49 @@ def clear_evidence(app: Any, session_id: str) -> None:
     app.state.sessions.update(session_id, metadata_patch={EVIDENCE_KEY: {}})
 
 
-def rows_with(items: list[str], evidence: dict[str, str]) -> list[dict[str, Any]]:
-    """``[{item, text, evidence}]`` for the checklist (evidence ``""`` when not given)."""
-    return [
-        {"item": number, "text": text, "evidence": evidence.get(text, "")}
-        for number, text in enumerate(items, start=1)
-    ]
+def rows_with(
+    items: list[str],
+    evidence: dict[str, str],
+    bound: dict[int, dict[str, str]] | None = None,
+) -> list[dict[str, Any]]:
+    """``[{item, text, evidence}]`` for the checklist (evidence ``""`` when not given).
+
+    An item in ``bound`` is a check of the study (:mod:`clio_agent.gact.plan_checks`): its
+    row names the check and its evidence is read from the check, never from words.
+    """
+    rows: list[dict[str, Any]] = []
+    for number, text in enumerate(items, start=1):
+        check = (bound or {}).get(number)
+        if check is None:
+            rows.append({"item": number, "text": text, "evidence": evidence.get(text, "")})
+        else:
+            rows.append(
+                {
+                    "item": number,
+                    "text": text,
+                    "evidence": check["evidence"],
+                    "check": check["check"],
+                }
+            )
+    return rows
+
+
+def refuse_bound_evidence(
+    items: list[str], given: dict[str, str], bound: dict[int, dict[str, str]]
+) -> None:
+    """Evidence in words for an item that is a check is refused: the check's runs are it."""
+    from clio_agent.gact.session_plan import PlanError  # noqa: PLC0415
+
+    named = [number for number in sorted(bound) if items[number - 1] in given]
+    if named:
+        listed = ", ".join(f"{number} (check {bound[number]['check']})" for number in named)
+        raise PlanError(
+            f"Acceptance checklist item{'s' if len(named) != 1 else ''} {listed} "
+            f"{'are checks' if len(named) != 1 else 'is a check'} of the study: the evidence "
+            "is read from the check's recorded runs, so none is given in words. Leave "
+            f"{'them' if len(named) != 1 else 'it'} out of evidence.",
+            "plan_evidence_bound",
+        )
 
 
 def unanswered_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -207,10 +246,22 @@ def unanswered_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [row for row in rows if not row["evidence"]]
 
 
+def _missing_line(row: dict[str, Any]) -> str:
+    line = f"{row['item']}. {row['text']}"
+    if row.get("check"):
+        line += f"\n   (this item is check {row['check']}: its evidence is the check's runs)"
+    return line
+
+
+def missing_lines(rows: list[dict[str, Any]]) -> str:
+    """The checklist rows without evidence, one to a line, as a refusal or reminder lists them."""
+    return "\n".join(_missing_line(row) for row in unanswered_items(rows))
+
+
 def unanswered_message(rows: list[dict[str, Any]], status: str, *, kept: bool) -> str:
     """The refusal the agent reads when it closes a plan with items left without evidence."""
     missing = unanswered_items(rows)
-    listed = "\n".join(f"{row['item']}. {row['text']}" for row in missing)
+    listed = "\n".join(_missing_line(row) for row in missing)
     held = " The evidence given so far is kept." if kept else " Nothing in this call was written."
     return (
         f"The plan stays {status or 'open'}: {len(missing)} of {len(rows)} acceptance checklist "

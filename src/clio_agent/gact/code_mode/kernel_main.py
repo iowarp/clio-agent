@@ -14,7 +14,9 @@ newline-delimited JSON over stdin and the original stdout:
   ``{"type": "call", "id": k, "tool": name, "args": {...}, "binding"?: name}`` (``binding``:
   the plugin binding whose code made the call), ``{"type": "started", "id": n, "threads":
   k}`` (the threads earlier scripts left running, as a script starts) and ``{"type":
-  "done", "id": n, "ok": bool, "output": "...", "value": "...", "error": "..."}``.
+  "done", "id": n, "ok": bool, "output": "...", "value": ..., "value_repr": "...",
+  "error": "..."}`` (``value`` is a JSON-safe structured value, ``value_repr`` its
+  Python ``repr`` string).
 
 The script's names come from one binding registry: ``tools`` is its first entry, generated
 from the stubs; each plugin binding is its source run in a module that holds ``tools`` and
@@ -41,8 +43,10 @@ import asyncio
 import inspect
 import io
 import json
+import math
 import os
 import queue
+import socket
 import sys
 import tempfile
 import threading
@@ -51,6 +55,90 @@ import types
 from typing import Any, cast
 
 _FLAGS = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
+_LIMIT = 1_000_000
+_MAX_VALUE_DEPTH = 8
+_MAX_VALUE_ITEMS = 256
+_LOOPBACK_PORTS: dict[int, int] = {}
+_LOOPBACK_INSTALLED = False
+_ORIG_GETADDRINFO = socket.getaddrinfo
+_ORIG_CONNECT = socket.socket.connect
+_ORIG_CONNECT_EX = socket.socket.connect_ex
+
+
+def _set_loopback_map(raw: Any) -> None:
+    global _LOOPBACK_PORTS
+    new_map: dict[int, int] = {}
+    if isinstance(raw, dict):
+        for inner, outer in raw.items():
+            try:
+                new_map[int(inner)] = int(outer)
+            except (TypeError, ValueError):
+                continue
+    _LOOPBACK_PORTS = new_map
+
+
+def _loopback_port(host: Any, port: Any) -> int | None:
+    ports = _LOOPBACK_PORTS
+    if not ports or not isinstance(host, str):
+        return None
+    if host.strip("[]").lower() not in ("127.0.0.1", "localhost", "::1"):
+        return None
+    if isinstance(port, int) and not isinstance(port, bool):
+        return ports.get(port)
+    if isinstance(port, str) and port.isdigit():
+        return ports.get(int(port))
+    return None
+
+
+def _install_loopback_redirect() -> None:
+    """Redirect loopback socket dials to the host ports CLIO published for workspace listeners."""
+    global _LOOPBACK_INSTALLED
+    if _LOOPBACK_INSTALLED:
+        return
+    _LOOPBACK_INSTALLED = True
+
+    def _getaddrinfo(
+        host: Any,
+        port: Any,
+        family: int = 0,
+        type: int = 0,
+        proto: int = 0,
+        flags: int = 0,
+    ) -> Any:
+        mapped = _loopback_port(host, port)
+        if mapped is not None:
+            target_family = socket.AF_INET if family == socket.AF_INET6 else family
+            return _ORIG_GETADDRINFO("127.0.0.1", mapped, target_family, type, proto, flags)
+        return _ORIG_GETADDRINFO(host, port, family, type, proto, flags)
+
+    def _rewrite_address(sock: socket.socket, address: Any) -> Any:
+        ports = _LOOPBACK_PORTS
+        if (
+            ports
+            and sock.family == socket.AF_INET
+            and isinstance(address, tuple)
+            and len(address) == 2
+        ):
+            host, port = address
+            if (
+                isinstance(host, str)
+                and host.lower() in ("127.0.0.1", "localhost")
+                and isinstance(port, int)
+                and not isinstance(port, bool)
+                and port in ports
+            ):
+                return ("127.0.0.1", ports[port])
+        return address
+
+    def _connect(self: socket.socket, address: Any) -> None:
+        _ORIG_CONNECT(self, _rewrite_address(self, address))
+
+    def _connect_ex(self: socket.socket, address: Any) -> int:
+        return _ORIG_CONNECT_EX(self, _rewrite_address(self, address))
+
+    socket.getaddrinfo = _getaddrinfo
+    socket.socket.connect = _connect  # type: ignore[assignment]
+    socket.socket.connect_ex = _connect_ex  # type: ignore[assignment]
 
 
 class ToolError(Exception):
@@ -313,6 +401,58 @@ def _script_traceback(exc: BaseException) -> str:
     return "".join(traceback.format_exception(type(exc), exc, trace))
 
 
+def _bound_text(text: str) -> str:
+    return text if len(text) <= _LIMIT else text[:_LIMIT]
+
+
+def _safe_repr(value: Any) -> str:
+    try:
+        text = repr(value)
+    except Exception:  # noqa: BLE001 - a custom __repr__ must not fail the script
+        text = f"<{type(value).__name__}>"
+    return _bound_text(text)
+
+
+def _structured_value(value: Any, *, depth: int = 0, seen: frozenset[int] = frozenset()) -> Any:
+    """Convert a script's final expression into a bounded, cycle-safe, strict JSON value."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return bool(value)
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, float):
+        return float(value) if math.isfinite(value) else _safe_repr(value)
+    if isinstance(value, str):
+        return _bound_text(str(value))
+    if isinstance(value, os.PathLike):
+        path = os.fspath(value)
+        return _bound_text(path) if isinstance(path, str) else _safe_repr(value)
+    numpy = sys.modules.get("numpy")
+    if numpy is not None and isinstance(value, numpy.generic):
+        return _structured_value(value.item(), depth=depth + 1, seen=seen)
+    if numpy is not None and isinstance(value, numpy.ndarray):
+        if value.ndim == 0:
+            return _structured_value(value.item(), depth=depth + 1, seen=seen)
+        if value.size <= _MAX_VALUE_ITEMS:
+            return _structured_value(value.tolist(), depth=depth + 1, seen=seen)
+        return _safe_repr(value)
+    if isinstance(value, dict):
+        if depth < _MAX_VALUE_DEPTH and len(value) <= _MAX_VALUE_ITEMS and id(value) not in seen:
+            next_seen = seen | {id(value)}
+            return {
+                str(k): _structured_value(v, depth=depth + 1, seen=next_seen)
+                for k, v in value.items()
+            }
+        return _safe_repr(value)
+    if isinstance(value, list | tuple):
+        if depth < _MAX_VALUE_DEPTH and len(value) <= _MAX_VALUE_ITEMS and id(value) not in seen:
+            next_seen = seen | {id(value)}
+            return [_structured_value(v, depth=depth + 1, seen=next_seen) for v in value]
+        return _safe_repr(value)
+    return _safe_repr(value)
+
+
 def _execute(
     loop: asyncio.AbstractEventLoop,
     namespace: dict[str, Any],
@@ -323,14 +463,15 @@ def _execute(
     keep: bool = False,
 ) -> dict[str, Any]:
     saved = _redirect(capture.fileno())
-    ok, value, error = True, None, ""
+    ok, value, value_repr, error = True, None, None, ""
     try:
         body, tail = _compile(code)
         _run(loop, body, namespace)
         if tail is not None:
             result = _run(loop, tail, namespace)
             if result is not None:
-                value = repr(result)
+                value = _structured_value(result)
+                value_repr = _safe_repr(result)
                 namespace["_"] = result
     except SystemExit as exc:
         ok, error = False, f"SystemExit({exc.code!r}): the kernel keeps running"
@@ -348,11 +489,12 @@ def _execute(
             f"\n[{stopped} task{'s' if stopped != 1 else ''} this script started "
             f"{'were' if stopped != 1 else 'was'} still running and stopped with it.]"
         )
-    return {"ok": ok, "output": output, "value": value, "error": error}
+    return {"ok": ok, "output": output, "value": value, "value_repr": value_repr, "error": error}
 
 
 def main() -> None:
     """Serve scripts until stdin closes."""
+    _install_loopback_redirect()
     protocol = io.TextIOWrapper(os.fdopen(os.dup(1), "wb"), encoding="utf-8")
     host = _Host(protocol)
     requests = os.fdopen(os.dup(0), "r", encoding="utf-8")
@@ -370,6 +512,8 @@ def main() -> None:
             except json.JSONDecodeError:
                 continue
             if message.get("type") == "result":
+                if "loopback" in message:
+                    _set_loopback_map(message.get("loopback"))
                 host.answer(message)
             else:
                 work.put(message)
@@ -388,6 +532,7 @@ def main() -> None:
         if message.get("type") == "bind":
             host.send({"type": "bound", "failed": bindings.bind(message)})
         elif message.get("type") == "exec":
+            _set_loopback_map(message.get("loopback"))
             code = str(message.get("code") or "")
             path = str(message.get("output_path") or "")
             earlier = [t for t in threading.enumerate() if t not in own_threads]

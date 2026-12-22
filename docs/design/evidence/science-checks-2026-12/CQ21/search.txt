@@ -1,0 +1,9 @@
+# CQ21: Search clio-agent and gact-tui for a solver name, a unit or a tolerance introduced by this work
+
+## Command 1: clio-agent/src diff against integration base
+$ git --no-pager diff origin/claude/pensive-carson-bs4jtd -- src/ | rg -i '\b(abaqus|calculix|xcompact3d|openfoam|cadquery|mpa|kelvin|tolerance)\b|1e-[0-9]+'
+(0 matches)
+
+## Command 2: external/gact-tui packages/ and web/src/ diff against integration base
+$ git -C external/gact-tui --no-pager diff origin/claude/pensive-carson-bs4jtd -- packages/ web/src/components/ web/src/lib/ web/src/hooks/ | rg -i '\b(abaqus|calculix|xcompact3d|openfoam|cadquery|mpa|kelvin|tolerance)\b|1e-[0-9]+'
+(0 matches)

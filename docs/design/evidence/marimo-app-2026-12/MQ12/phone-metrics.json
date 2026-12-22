@@ -1,0 +1,479 @@
+{
+  "desktopPresentation": "app",
+  "desktopAddressInputs": 0,
+  "desktopLiveBox": {
+    "x": 864,
+    "y": 90,
+    "width": 532,
+    "height": 810
+  },
+  "secondWindow": {
+    "viewOnlyVisible": true,
+    "w2Console": [],
+    "w2Http403": []
+  },
+  "w1Console": [],
+  "w1Failed": [],
+  "phoneButtons": [
+    {
+      "idx": 0,
+      "aria": "Show the left bar",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 12,
+        "y": 13.5,
+        "width": 28,
+        "height": 28,
+        "top": 13.5,
+        "right": 40,
+        "bottom": 41.5,
+        "left": 12
+      }
+    },
+    {
+      "idx": 2,
+      "aria": "Actions for Oscillator damping explorer",
+      "title": "",
+      "text": "Oscillator damping explorer",
+      "rect": {
+        "x": 48,
+        "y": 13.5,
+        "width": 197.328125,
+        "height": 28,
+        "top": 13.5,
+        "right": 245.328125,
+        "bottom": 41.5,
+        "left": 48
+      }
+    },
+    {
+      "idx": 3,
+      "aria": "Conversation rail",
+      "title": "",
+      "text": "1\n1 running\nRun PowerShell",
+      "rect": {
+        "x": 254,
+        "y": 13.5,
+        "width": 52,
+        "height": 28,
+        "top": 13.5,
+        "right": 306,
+        "bottom": 41.5,
+        "left": 254
+      }
+    },
+    {
+      "idx": 4,
+      "aria": "Show the workbench",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 314,
+        "y": 13.5,
+        "width": 28,
+        "height": 28,
+        "top": 13.5,
+        "right": 342,
+        "bottom": 41.5,
+        "left": 314
+      }
+    },
+    {
+      "idx": 5,
+      "aria": "Conversation menu",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 350,
+        "y": 13.5,
+        "width": 28,
+        "height": 28,
+        "top": 13.5,
+        "right": 378,
+        "bottom": 41.5,
+        "left": 350
+      }
+    },
+    {
+      "idx": 6,
+      "aria": "Mark message",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 320,
+        "y": -258.25,
+        "width": 24,
+        "height": 24,
+        "top": -258.25,
+        "right": 344,
+        "bottom": -234.25,
+        "left": 320
+      }
+    },
+    {
+      "idx": 7,
+      "aria": "Copy message",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 346,
+        "y": -258.25,
+        "width": 24,
+        "height": 24,
+        "top": -258.25,
+        "right": 370,
+        "bottom": -234.25,
+        "left": 346
+      }
+    },
+    {
+      "idx": 8,
+      "aria": "",
+      "title": "",
+      "text": "Show 37 earlier",
+      "rect": {
+        "x": 54,
+        "y": -216.25,
+        "width": 98.875,
+        "height": 24,
+        "top": -216.25,
+        "right": 152.875,
+        "bottom": -192.25,
+        "left": 54
+      }
+    },
+    {
+      "idx": 9,
+      "aria": "Expand Keep",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 40,
+        "y": -183.25,
+        "width": 12,
+        "height": 18,
+        "top": -183.25,
+        "right": 52,
+        "bottom": -165.25,
+        "left": 40
+      }
+    },
+    {
+      "idx": 10,
+      "aria": "Show result for Keep",
+      "title": "",
+      "text": "Keep",
+      "rect": {
+        "x": 80,
+        "y": -183,
+        "width": 29.21875,
+        "height": 17.5,
+        "top": -183,
+        "right": 109.21875,
+        "bottom": -165.5,
+        "left": 80
+      }
+    },
+    {
+      "idx": 11,
+      "aria": "oscillator_app.py",
+      "title": "",
+      "text": "oscillator_app.py",
+      "rect": {
+        "x": 117.21875,
+        "y": -183.015625,
+        "width": 119.3125,
+        "height": 17.515625,
+        "top": -183.015625,
+        "right": 236.53125,
+        "bottom": -165.5,
+        "left": 117.21875
+      }
+    },
+    {
+      "idx": 14,
+      "aria": "Expand Check",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 40,
+        "y": -151.25,
+        "width": 12,
+        "height": 18,
+        "top": -151.25,
+        "right": 52,
+        "bottom": -133.25,
+        "left": 40
+      }
+    },
+    {
+      "idx": 15,
+      "aria": "Show result for Check",
+      "title": "",
+      "text": "Check",
+      "rect": {
+        "x": 80,
+        "y": -151,
+        "width": 35.328125,
+        "height": 17.5,
+        "top": -151,
+        "right": 115.328125,
+        "bottom": -133.5,
+        "left": 80
+      }
+    },
+    {
+      "idx": 17,
+      "aria": "Expand Run Python",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 40,
+        "y": -119.25,
+        "width": 12,
+        "height": 18,
+        "top": -119.25,
+        "right": 52,
+        "bottom": -101.25,
+        "left": 40
+      }
+    },
+    {
+      "idx": 18,
+      "aria": "Show result for Run Python",
+      "title": "",
+      "text": "Run Python",
+      "rect": {
+        "x": 80,
+        "y": -119,
+        "width": 66,
+        "height": 17.5,
+        "top": -119,
+        "right": 146,
+        "bottom": -101.5,
+        "left": 80
+      }
+    },
+    {
+      "idx": 20,
+      "aria": "Expand Create widget",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 40,
+        "y": -87.25,
+        "width": 12,
+        "height": 18,
+        "top": -87.25,
+        "right": 52,
+        "bottom": -69.25,
+        "left": 40
+      }
+    },
+    {
+      "idx": 21,
+      "aria": "Show result for Create widget",
+      "title": "",
+      "text": "Create widget",
+      "rect": {
+        "x": 80,
+        "y": -87,
+        "width": 79.671875,
+        "height": 17.5,
+        "top": -87,
+        "right": 159.671875,
+        "bottom": -69.5,
+        "left": 80
+      }
+    },
+    {
+      "idx": 22,
+      "aria": "Interface",
+      "title": "",
+      "text": "Interface",
+      "rect": {
+        "x": 167.671875,
+        "y": -87.015625,
+        "width": 64.109375,
+        "height": 17.515625,
+        "top": -87.015625,
+        "right": 231.78125,
+        "bottom": -69.5,
+        "left": 167.671875
+      }
+    },
+    {
+      "idx": 25,
+      "aria": "Capture labelled regions",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 246,
+        "y": -28.25,
+        "width": 28,
+        "height": 28,
+        "top": -28.25,
+        "right": 274,
+        "bottom": -0.25,
+        "left": 246
+      }
+    },
+    {
+      "idx": 26,
+      "aria": "Reference this",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 276,
+        "y": -28.25,
+        "width": 28,
+        "height": 28,
+        "top": -28.25,
+        "right": 304,
+        "bottom": -0.25,
+        "left": 276
+      }
+    },
+    {
+      "idx": 27,
+      "aria": "Full screen",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 306,
+        "y": -28.25,
+        "width": 28,
+        "height": 28,
+        "top": -28.25,
+        "right": 334,
+        "bottom": -0.25,
+        "left": 306
+      }
+    },
+    {
+      "idx": 28,
+      "aria": "More",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 336,
+        "y": -28.25,
+        "width": 28,
+        "height": 28,
+        "top": -28.25,
+        "right": 364,
+        "bottom": -0.25,
+        "left": 336
+      }
+    },
+    {
+      "idx": 29,
+      "aria": "Enlarge 127.0.0.1-p1-20261219-193344-1.png",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 32,
+        "y": -34.25,
+        "width": 338,
+        "height": 211.25,
+        "top": -34.25,
+        "right": 370,
+        "bottom": 177,
+        "left": 32
+      }
+    },
+    {
+      "idx": 49,
+      "aria": "",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 6,
+        "y": 0,
+        "width": 38,
+        "height": 55,
+        "top": 0,
+        "right": 44,
+        "bottom": 55,
+        "left": 6
+      }
+    },
+    {
+      "idx": 50,
+      "aria": "2 more tabs",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 10,
+        "y": 13.5,
+        "width": 36.90625,
+        "height": 28,
+        "top": 13.5,
+        "right": 46.90625,
+        "bottom": 41.5,
+        "left": 10
+      }
+    },
+    {
+      "idx": 51,
+      "aria": "Close workspace canvas",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 50.90625,
+        "y": 13.5,
+        "width": 28,
+        "height": 28,
+        "top": 13.5,
+        "right": 78.90625,
+        "bottom": 41.5,
+        "left": 50.90625
+      }
+    },
+    {
+      "idx": 52,
+      "aria": "Files",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 15,
+        "y": 62,
+        "width": 43,
+        "height": 36,
+        "top": 62,
+        "right": 58,
+        "bottom": 98,
+        "left": 15
+      }
+    },
+    {
+      "idx": 53,
+      "aria": "Sources",
+      "title": "",
+      "text": "",
+      "rect": {
+        "x": 15,
+        "y": 100,
+        "width": 43,
+        "height": 36,
+        "top": 100,
+        "right": 58,
+        "bottom": 136,
+        "left": 15
+      }
+    }
+  ],
+  "phoneLive": {
+    "box": {
+      "x": 1,
+      "y": 90,
+      "width": 345,
+      "height": 754
+    },
+    "nw": 344,
+    "nh": 752,
+    "phoneConsole": [],
+    "phoneFailed": []
+  }
+}

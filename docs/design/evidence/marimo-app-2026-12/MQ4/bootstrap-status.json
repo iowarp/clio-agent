@@ -1,0 +1,1 @@
+{"phase": "Refitting", "attempted": 106750, "total": 106750, "failed": 0, "state": "done", "job": {"csv_sha256": "6cde9603746930c414a1e192e7327ad302379d3d096755b338772808325e8f98", "damping": 0.02, "with_offset": true, "method": "centered-residual-v1"}, "elapsed_s": 210.67850469998666, "heartbeat": 1797711614.4665549}

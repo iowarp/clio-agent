@@ -431,4 +431,64 @@ before and after rotation).
 | `vault/needs-this-computer.png` | 1440 x 900 | Ares Working alongside Cloud Host showing amber Needs this computer after an unreachable GitHub renewal push. |
 | `vault/needs-this-computer-phone.png` | 390 x 844 | The same Working and Needs this computer rows on single lines at 390 px. |
 | `vault/after-takeback.png` | 1440 x 900 | After Take back: Ares moved to Ended under ended sharing records, and unreachable Cloud Host marked Taking back. |
+## Browser app presentation and marimo apps (2026-12-19)
+
+Untouched browser captures (`1440 × 900` desktop in dark and light mode, plus `390 × 844`
+touch phone) from the live Windows qualification runs of browser app presentation, the
+`oscillator.csv` marimo workflow (`sess_f7c6b21b3f75`), the Three.js HTML app-presentation
+check (`sess_655d9fa4871b`), and the clean single-turn `6,083`-row NASA Exoplanet Archive
+exploration app (`sess_7df399d96c4a` on `ws_4db87c95bef2`) on `copilot` / `gpt-6.2-sol`
+with marimo `0.26.1` and CLIO's host theme bridge (`external/gact-tui` `d43deaa40`,
+`external/clio-agent-marketplace` `e7cd8cf`). The full record is in
+`docs/design/sdk/marimo-app-ledger.md` and `docs/design/evidence/marimo-app-2026-12/`.
+
+| File | Viewport | Source | What it shows |
+| --- | --- | --- | --- |
+| `browser/browser-app-show-address.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ9/01-app-menu-show-address.png`) | **Oscillator decay** open in app presentation with the **…** menu showing **Show the address**. |
+| `browser/browser-app-region-comment.png` | 1440 × 900 | `sess_655d9fa4871b` (`MQ7/02-threejs-region-comment-1440x900.png`) | `three_scene.html` WebGL 3D phase torus opened from **Files** in app presentation with region mark `S1` and the comment box open. |
+| `browser/browser-app-link-switches-to-address.png` | 1440 × 900 | `sess_655d9fa4871b` (`MQ8/02-browser-presentation-address-shown-1440x900.png`) | Following an external link from app presentation switches the Browser tab to the full browser row showing `http://127.0.0.1:18813/`. |
+| `browser/marimo-offer-card.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ1/00-offer-marimo-plugin-card.png`) | **Add Marimo to this conversation?** compact offer card triggered from a plain app request. |
+| `browser/marimo-exoplanet-overview.png` | 1440 × 900 | `sess_7df399d96c4a` (`MQ13/01-overview-dark-1440x900.png`) | **Exoplanet Explorer** in app mode and CLIO dark theme beside the person's plain exploration prompt: summary cards (`6,083` planets, `4,518` hosts, `10` discovery methods), `Explore`, `Compare`, `Planets` and `Systems` tabs, and inline filters. |
+| `browser/marimo-exoplanet-relationships.png` | 1440 × 900 | `sess_7df399d96c4a` (`MQ13/02-explore-scatter-dark-1440x900.png`) | **Explore** view beside CLIO's reply (`Called 5 tools ✓`): filter and axis controls, brushable `6,059`-planet log-log scatter plot, and linked `Matching catalog rows` table. |
+| `browser/marimo-exoplanet-compare.png` | 1440 × 900 | `sess_7df399d96c4a` (`MQ13/03-compare-cohorts-dark-1440x900.png`) | **Compare** view: **Transit** vs **Radial Velocity** cohorts with empirical cumulative distribution curves and quantile statistics. |
+| `browser/marimo-exoplanet-systems-dark.png` | 1440 × 900 | `sess_7df399d96c4a` (`MQ13/05-systems-trappist1-dark-1440x900.png`) | **Systems** view in CLIO dark mode inspecting **TRAPPIST-1** (`7` planets) with orbital-period versus radius plot and stacked planet table. |
+| `browser/marimo-exoplanet-systems-light.png` | 1440 × 900 | `sess_7df399d96c4a` (`MQ13/06-systems-trappist1-light-1440x900.png`) | The same **Systems** view updated live in place after switching CLIO from dark to light mode. |
+| `browser/marimo-exoplanet-phone-overview.png` | 390 × 844 | `sess_7df399d96c4a` (`MQ13/09-phone-overview-dark-390x844.png`) | **Exoplanet Explorer** at touch-phone width (`390 × 844`) with wrapped summary cards and `Explore`, `Compare`, `Planets` and `Systems` tabs. |
+| `browser/marimo-exoplanet-phone-scatter.png` | 390 × 844 | `sess_7df399d96c4a` (`MQ13/10-phone-explore-controls-scatter-390x844.png`) | **Exoplanet Explorer** phone `Explore` controls stacked cleanly clear of marimo cell menus above the scatter plot. |
+| `browser/marimo-app-mode.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ1/01-app-desktop-1440x900.png`) | **Oscillator decay** in marimo app mode (`Damping 0.02`, `0.1251 s⁻¹`) with inline controls and fitted curve visible together in CLIO's dark theme. |
+| `browser/marimo-control-live-update.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ1/02-damping-0.10-updated-desktop-1440x900.png`) | **Oscillator decay** updated live at `Damping 0.10` (`0.6199 s⁻¹`). |
+| `browser/marimo-edit-pairing.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ2/01-marimo-edit-second-page-desktop.png`) | **Oscillator decay — code** (`marimo edit`) open with editable Python cells alongside the live **Oscillator decay** app tab. |
+| `browser/marimo-pairing-watch-update.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ3/02-after-mq3-app-no-reload-1440x900.png`) | **Oscillator decay** updated automatically via `--watch` (`Fit model: With offset`, `0.0270` offset) after a pairing edit, with no reload. |
+| `browser/marimo-bootstrap-progress.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ4/01-in-flight-bootstrap-progress-1440x900.png`) | In-flight background bootstrap (`31,771 / 106,750 refits (30%), 66 s elapsed`) while the app stays responsive. |
+| `browser/marimo-bootstrap-watch.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ4/02-settled-bootstrap-1440x900.png`) | Completed `106,750`-refit bootstrap interval (`0.1226–0.1275 s⁻¹`) and histogram updated in place from `mo.watch.file` with no reload. |
+| `browser/marimo-wasm-export.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ5/04-folder-export-http-bootstrap-histogram-1440x900.png`) | Exported WebAssembly folder app served over HTTP in a standalone browser, reading `public/oscillator.csv` and `public/bootstrap-results.json`. |
+| `browser/marimo-single-file-export-disk.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ6/02-single-file-opened-from-disk-address-1440x900.png`) | Single-file export `oscillator-decay.html` opened directly from `file://` with the disk path visible in the address bar. |
+
+## Lean proof verification and studies (2026-12-19)
+
+Untouched dark-mode browser captures (1440 × 900 desktop and 390 × 844 touch phone) from
+real Windows qualification runs of the `lean` connector and plugin (`clio-agent`
+`1432d90ff`, `gact-tui` `eb382226f`, `clio-agent-marketplace` `f1241b1`, Lean
+`v4.38.0-rc2`, `lean-lsp-mcp` `0.33.0`, provider `copilot`, model `gpt-6.2-sol`),
+accompanying [Prove mathematics with Lean](../../content/docs/docs/lean.mdx) and the Lean
+entry in [Connectors](../../content/docs/docs/connectors.mdx). Qualification records and
+archived HTML exports live in `docs/design/sdk/lean-ledger.md` and
+`docs/design/evidence/lean-2026-12/`.
+
+| File | Viewport | Source | What it shows |
+| --- | --- | --- | --- |
+| `lean/lean-discover-card.png` | 1440 × 900 | Settings → Extensions (`ws_5baca3a8181d`) | **Lean** plugin card before enabling: 3 skills (`install-lean`, `lean-verdict`, `prove-in-lean`), 1 MCP server, optional **Lean project folder**, and **Enable**. |
+| `lean/lean-offer-card.png` | 1440 × 900 | `sess_e5a060758fb4` (plain Langmuir request) | **Add Lean to this conversation?** offer card after CLIO states the algebraic proof. |
+| `lean/lean-install-ask.png` | 1440 × 900 | `sess_e5a060758fb4` (pre-`elan`) | Pre-install consent question stating user-account `elan` scope and Mathlib prebuilt cache download size. |
+| `lean/lean-install-ask-phone.png` | 390 × 844 | `sess_e5a060758fb4` (touch phone) | The same pre-install consent question at phone width. |
+| `lean/lean-plan-card.png` | 1440 × 900 | `sess_e5a060758fb4` | **Plan** card (*Kernel-check the Langmuir isotherm theorem*) with objective acceptance checklist awaiting approval. |
+| `lean/lean-setup-progress.png` | 1440 × 900 | `sess_9d2054adbe2a` (`lq2/lq2-progress.png`) | Live progress while CLIO writes the `.lean` module and runs background toolchain and Mathlib setup. |
+| `lean/lean-verified-verdict.png` | 1440 × 900 | `sess_e5a060758fb4` | Kernel-checked Langmuir equivalence and `[0, 1)` range with standard axioms and `Langmuir.lean` open in the workbench. |
+| `lean/lean-verified-verdict-phone.png` | 390 × 844 | `sess_e5a060758fb4` (touch phone) | The verified Langmuir verdict and `Langmuir.lean` artifact at phone width. |
+| `lean/lean-failed-verdict.png` | 1440 × 900 | `sess_e5a060758fb4` (Turn 2: drop positivity) | Zero-desorption (`k_des = 0`) counterexample explanation beside kernel-checked `LangmuirWithoutPositivity.lean` in the workbench. |
+| `lean/lean-failed-verdict-phone.png` | 390 × 844 | `sess_e5a060758fb4` (touch phone) | The zero-desorption counterexample verdict at phone width. |
+| `lean/lean-study-log.png` | 1440 × 900 | `sess_e5a060758fb4` | **Science log** workbench (`Concluded`, `1 of 1 evidence checks passed`) beside the Langmuir study conclusion and unvalidated empirical scope. |
+| `lean/lean-export-menu.png` | 1440 × 900 | `sess_e5a060758fb4` | **Conversation menu → Export → Download HTML** with **Artifacts** and **Workspace files** options. |
+| `lean/lean-exported-html.png` | 1440 × 900 | `sess_3c25f650bb87` (`lq5/sess_3c25f650bb87.html`) | Standalone exported Langmuir study HTML archive opened offline on its **Science log** tab (`Concluded`, `1 of 1` targets met, and study map). |
+| `lean/lean-exported-html-phone.png` | 390 × 844 | `sess_3c25f650bb87` (`lq5/sess_3c25f650bb87.html`, touch phone) | The exported Langmuir study HTML archive opened offline at phone width, showing the verified derivation and `Langmuir.lean`. |
 

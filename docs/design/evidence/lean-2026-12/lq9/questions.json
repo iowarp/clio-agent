@@ -1,0 +1,41 @@
+{
+  "questions": [
+    {
+      "id": "task_af91a0e737b4e733159e91dc333dcca6e2b106616841ff7051a96a05cb27ed47",
+      "task_handle": "task_af91a0e737b4e733159e91dc333dcca6e2b106616841ff7051a96a05cb27ed47",
+      "session_id": "sess_ab7788535a33",
+      "owner_session_id": "sess_ab7788535a33",
+      "attended_session_id": "sess_ab7788535a33",
+      "prompt": "Where is the runnable Gray\u2013Scott simulation? Please share its workspace path or attach the code so I can measure the change in total U + V at F = k = 0.",
+      "status": "pending",
+      "kind": "freeform",
+      "response_mode": "async",
+      "options": [],
+      "allow_freeform": true,
+      "created_at": "2026-12-19T14:39:08.306138+00:00",
+      "updated_at": "2026-12-19T14:39:08.427549+00:00",
+      "expires_at": "",
+      "answer": "",
+      "selected_options": [],
+      "answer_metadata": {},
+      "answer_comment": "",
+      "answer_input": null,
+      "source": "ask_user",
+      "metadata": {},
+      "turn_id": "call_5589acf8c00f",
+      "attempt_id": "",
+      "audience": null,
+      "agent_elicitation_routing": null,
+      "agent_elicitation_fallback_detail": null,
+      "answered_by": null
+    }
+  ],
+  "metadata": {
+    "status": null,
+    "total": 1
+  },
+  "total": 1,
+  "cursor": null,
+  "revision": 2862,
+  "latest_updated_at": "2026-12-19T14:39:08.427549+00:00"
+}

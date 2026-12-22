@@ -1,0 +1,37 @@
+{
+  "pages": [
+    {
+      "id": "p1",
+      "label": "Oscillator decay",
+      "presentation": "browser",
+      "url": "http://127.0.0.1:53435/",
+      "title": "Oscillator decay",
+      "closed": false
+    },
+    {
+      "id": "p3",
+      "label": "Oscillator decay — web export",
+      "presentation": "app",
+      "url": "http://127.0.0.1:55077/oscillator-decay.html",
+      "title": "Oscillator decay",
+      "closed": false
+    },
+    {
+      "id": "p4",
+      "label": "Oscillator decay — static site",
+      "presentation": "app",
+      "url": "http://127.0.0.1:61545/oscillator-site/",
+      "title": "Oscillator decay",
+      "closed": false
+    },
+    {
+      "id": "p5",
+      "label": "",
+      "presentation": "browser",
+      "url": "file:///D:/scratch-verif-marimo/ws-oscillator/oscillator-decay.html",
+      "title": "Oscillator decay",
+      "closed": false
+    }
+  ],
+  "consoleErrors": []
+}

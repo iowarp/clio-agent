@@ -1,0 +1,35 @@
+{
+  "shell_call_id": "call_c4b795fe29a3",
+  "wait_tasks_call_id": "call_d642c9a85d28",
+  "task_handle": "task_a4f9287c880b4d57b12ea3f50f3e8976",
+  "exit_code": 0,
+  "verdict_stdout": {
+    "verdict": "proved",
+    "reasons": [],
+    "theorem": "langmuir_of_rate_balance",
+    "file": "Proofs/Langmuir.lean",
+    "module": "Proofs.Langmuir",
+    "project": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+    "toolchain": "leanprover/lean4:v4.38.0-rc1",
+    "kind": "theorem",
+    "statement": "langmuir_of_rate_balance (theta P ka kd : \u211d) (hP : 0 \u2264 P) (ha : 0 \u2264 ka) (hd : 0 < kd)\n  (balance : ka * P * (1 - theta) = kd * theta) : theta = ka / kd * P / (1 + ka / kd * P)",
+    "axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "axioms_beyond_standard": [],
+    "standard_axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "build": {
+      "command": "lake build Proofs.Langmuir",
+      "exit_code": 0
+    },
+    "errors": [],
+    "sorries": [],
+    "kernel_check_off": []
+  }
+}

@@ -581,11 +581,16 @@ def supplied_server_values(
         PROVENANCE_CONFIG_VAR,
         RANGE_ORIGIN_VAR,
         SAVED_SSH_CONFIG_VAR,
+        THEME_FILE_VAR,
         references_variable,
     )
 
     specs = {name: row.get("spec") for name, row in mcp_servers.items()}
     values: dict[str, str] = {}
+    if references_variable(specs, THEME_FILE_VAR):
+        from clio_agent.runtime.theme_tokens import ensure_theme_file  # noqa: PLC0415
+
+        values[THEME_FILE_VAR] = str(ensure_theme_file())
     if references_variable(specs, RANGE_ORIGIN_VAR):
         from clio_agent.gact.storage.range_handles import range_origin  # noqa: PLC0415
 

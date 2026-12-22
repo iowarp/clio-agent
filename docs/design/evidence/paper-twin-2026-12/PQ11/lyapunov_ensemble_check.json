@@ -1,0 +1,52 @@
+{
+  "session_id": "sess_d258a633ebb2",
+  "provider": "copilot",
+  "model": "gpt-6.2-sol",
+  "procedure": "F=0.02, k=0.059; 20,000-step burn-in + 20-trial ensemble with +-1e-12 perturbation",
+  "checks": [
+    {
+      "key": "lambda",
+      "location": "p. 6, Fig. 6",
+      "quantity": "Lyapunov exponent (1/time)",
+      "reported_value": 0.0015,
+      "low": 0.00075,
+      "high": 0.003,
+      "recomputed_value": 0.0018483575065432595,
+      "difference": 0.00034835750654325947,
+      "state": "pass",
+      "role": "evidence",
+      "runs": 1,
+      "declared_after_run": false,
+      "statement": "Lyapunov exponent (1/time): require [0.00075, 0.003]",
+      "check_id": "e_4110f4c25ce1",
+      "observation_id": "e_e69eeaac5796",
+      "from_calls": "call:sess_d258a633ebb2/call_af789f62c934; call:sess_d258a633ebb2/call_bcc1612cbb2a",
+      "basis": "p. 6, Fig. 6; user-selected factor-of-two for explicitly rough estimates, otherwise printed precision or stated interval."
+    },
+    {
+      "key": "tau",
+      "location": "p. 6",
+      "quantity": "Lyapunov time",
+      "reported_value": 660.0,
+      "low": 655.0,
+      "high": 665.0,
+      "recomputed_value": 541.0208774330507,
+      "difference": -118.97912256694929,
+      "state": "fail",
+      "role": "evidence",
+      "runs": 1,
+      "declared_after_run": false,
+      "statement": "Lyapunov time: require [655, 665]",
+      "check_id": "e_13f7ee255a35",
+      "observation_id": "e_9eb3585c3db5",
+      "from_calls": "call:sess_d258a633ebb2/call_af789f62c934; call:sess_d258a633ebb2/call_bcc1612cbb2a",
+      "basis": "p. 6; user-selected factor-of-two for explicitly rough estimates, otherwise printed precision or stated interval."
+    }
+  ],
+  "lambda_recomputed": 0.0018483575065432595,
+  "tau_recomputed": 541.0208774330507,
+  "ensemble_shape": [
+    201,
+    20
+  ]
+}

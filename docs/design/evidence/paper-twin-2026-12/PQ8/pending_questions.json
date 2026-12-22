@@ -1,0 +1,44 @@
+[
+  {
+    "id": "task_1490d2a1fde900963161ffa545e7a4e8dabb474d11b1cf39703c388d9178fdb0",
+    "task_handle": "task_1490d2a1fde900963161ffa545e7a4e8dabb474d11b1cf39703c388d9178fdb0",
+    "session_id": "sess_6028077175c1",
+    "owner_session_id": "sess_6028077175c1",
+    "attended_session_id": "sess_6028077175c1",
+    "prompt": "How close should a recomputed value be to count as agreeing with the paper when it gives no uncertainty? This affects comparisons such as Fig. 1\u2019s approximate growth rates and the reported chiplet density, not the measured results we can\u2019t independently reproduce.",
+    "status": "pending",
+    "kind": "choice",
+    "response_mode": "async",
+    "options": [
+      {
+        "label": "Use the paper\u2019s rounding precision",
+        "value": "display_rounding",
+        "description": "Use half a unit of the last reported place; in whole numbers marked approximate, treat unmarked trailing zeros as rounding (for example, \u224840% is compared within 5 percentage points). Show the exact differences either way.",
+        "recommended": true
+      },
+      {
+        "label": "Use the last printed digit, even for approximate values",
+        "value": "strict_printed_digit",
+        "description": "Use half a unit of the last digit shown, including trailing zeros. For example, \u224840% is compared within 0.5 percentage points.",
+        "recommended": false
+      }
+    ],
+    "allow_freeform": true,
+    "created_at": "2026-12-19T09:31:18.839814+00:00",
+    "updated_at": "2026-12-19T09:31:18.857440+00:00",
+    "expires_at": "",
+    "answer": "",
+    "selected_options": [],
+    "answer_metadata": {},
+    "answer_comment": "",
+    "answer_input": null,
+    "source": "ask_user",
+    "metadata": {},
+    "turn_id": "call_6757d700fcfe",
+    "attempt_id": "",
+    "audience": null,
+    "agent_elicitation_routing": null,
+    "agent_elicitation_fallback_detail": null,
+    "answered_by": null
+  }
+]

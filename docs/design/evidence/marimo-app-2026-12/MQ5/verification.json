@@ -1,0 +1,11 @@
+{
+  "url": "http://127.0.0.1:18817/",
+  "folder": "D:\\scratch-verif-marimo\\ws-oscillator\\oscillator-site",
+  "publicFiles": [
+    "public/oscillator.csv",
+    "public/bootstrap-results.json"
+  ],
+  "toldOpenFromDisk": false,
+  "consoleErrors": [],
+  "failedRequests": []
+}

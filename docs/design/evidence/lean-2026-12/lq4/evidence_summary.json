@@ -1,0 +1,140 @@
+{
+  "row": "LQ4",
+  "session_id": "sess_c1bc08b54a5c",
+  "workspace_id": "ws_b87fdb924371",
+  "provider": "copilot",
+  "model": "gpt-6.2-sol",
+  "marketplace_commit": "2e7e433b2ec4c24282ae623ab1315ff2dc20c799",
+  "external_project": "D:\\scratch-verif-lean\\workspaces\\ws_lq4\\ext_proj",
+  "toolchain": "leanprover/lean4:v4.27.0",
+  "lean_subdir_created": false,
+  "pre_existing_files_unchanged": {
+    ".gitignore": true,
+    "ExtProofs.lean": true,
+    "lake-manifest.json": true,
+    "lakefile.toml": true,
+    "lean-toolchain": true,
+    "Main.lean": true,
+    "README.md": true,
+    ".github/workflows/lean_action_ci.yml": true,
+    "ExtProofs/Basic.lean": true
+  },
+  "added_files": [
+    "ExtProofs/NatAdditionComm.lean"
+  ],
+  "verdict": {
+    "verdict": "proved",
+    "reasons": [],
+    "theorem": "natAdditionComm",
+    "file": "ExtProofs/NatAdditionComm.lean",
+    "module": "ExtProofs.NatAdditionComm",
+    "project": "D:\\scratch-verif-lean\\workspaces\\ws_lq4\\ext_proj",
+    "toolchain": "leanprover/lean4:v4.27.0",
+    "kind": "theorem",
+    "statement": "natAdditionComm (m n : Nat) : m + n = n + m",
+    "axioms": [],
+    "axioms_beyond_standard": [],
+    "standard_axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "build": {
+      "command": "lake build ExtProofs.NatAdditionComm",
+      "exit_code": 0
+    },
+    "errors": [],
+    "sorries": [],
+    "kernel_check_off": []
+  },
+  "pre_hashes": [
+    {
+      "file": ".gitignore",
+      "sha256": "b3ad09fc93f83fdbd0bee771258dd4a58d3798fd7e6048611dde5a804bb43f1e"
+    },
+    {
+      "file": "ExtProofs.lean",
+      "sha256": "03e92af92a5e9fbd87e0d9f483f6b11d0e1917ff7d077276d7295c088e4f7055"
+    },
+    {
+      "file": "lake-manifest.json",
+      "sha256": "7fe9f62686e3b66d6082513dd227973d26ad9352b6662a4df8e38ffb8d1d6655"
+    },
+    {
+      "file": "lakefile.toml",
+      "sha256": "6ece66ae14097d8e0114dc57322759500db31d9c3784180353cf246e8a1a062a"
+    },
+    {
+      "file": "lean-toolchain",
+      "sha256": "d55ca0039a5479db5b38919d005b2c427b89b3be4f0184a20f2f4eae931f5bdb"
+    },
+    {
+      "file": "Main.lean",
+      "sha256": "d6aed2ac12c4d349b8e3f8fdbd4294b1a990aeb850ae27aaaff1db26c63ed6ad"
+    },
+    {
+      "file": "README.md",
+      "sha256": "ea0b7999dc0701ede678e32552a5e5aa3b2e9167b2d4cc4c3ad854c9df0040c3"
+    },
+    {
+      "file": ".github/workflows/lean_action_ci.yml",
+      "sha256": "ee2346831f3d27d3c532e86b153c306b28d019f5b4cd9f0b863eb0ba57799fc6"
+    },
+    {
+      "file": "ExtProofs/Basic.lean",
+      "sha256": "a88fef4d3efa63c9f9f5c948dd5ba1de3ea09d828ce8388ee83fa3d039e734a4"
+    }
+  ],
+  "post_hashes": [
+    {
+      "file": ".github/workflows/lean_action_ci.yml",
+      "sha256": "ee2346831f3d27d3c532e86b153c306b28d019f5b4cd9f0b863eb0ba57799fc6"
+    },
+    {
+      "file": ".gitignore",
+      "sha256": "b3ad09fc93f83fdbd0bee771258dd4a58d3798fd7e6048611dde5a804bb43f1e"
+    },
+    {
+      "file": "ExtProofs/Basic.lean",
+      "sha256": "a88fef4d3efa63c9f9f5c948dd5ba1de3ea09d828ce8388ee83fa3d039e734a4"
+    },
+    {
+      "file": "ExtProofs/NatAdditionComm.lean",
+      "sha256": "01a3c5833f3937331a8026515223969fdc43437e979996754b21f489e0976305"
+    },
+    {
+      "file": "ExtProofs.lean",
+      "sha256": "03e92af92a5e9fbd87e0d9f483f6b11d0e1917ff7d077276d7295c088e4f7055"
+    },
+    {
+      "file": "lake-manifest.json",
+      "sha256": "7fe9f62686e3b66d6082513dd227973d26ad9352b6662a4df8e38ffb8d1d6655"
+    },
+    {
+      "file": "lakefile.toml",
+      "sha256": "6ece66ae14097d8e0114dc57322759500db31d9c3784180353cf246e8a1a062a"
+    },
+    {
+      "file": "lean-toolchain",
+      "sha256": "d55ca0039a5479db5b38919d005b2c427b89b3be4f0184a20f2f4eae931f5bdb"
+    },
+    {
+      "file": "Main.lean",
+      "sha256": "d6aed2ac12c4d349b8e3f8fdbd4294b1a990aeb850ae27aaaff1db26c63ed6ad"
+    },
+    {
+      "file": "README.md",
+      "sha256": "ea0b7999dc0701ede678e32552a5e5aa3b2e9167b2d4cc4c3ad854c9df0040c3"
+    }
+  ],
+  "study": "e_0ab9cda589de",
+  "study_entry_ids": [
+    "e_0ab9cda589de",
+    "e_1fa78250da5e",
+    "e_1cb3784c30eb",
+    "e_9caf001edbfe",
+    "e_ca6b6b27f187",
+    "e_e761f38dc680",
+    "e_e7cface17fd5"
+  ]
+}
