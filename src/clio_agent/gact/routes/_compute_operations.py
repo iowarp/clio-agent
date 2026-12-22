@@ -212,9 +212,12 @@ def _operation_to_raw_jobs(
 ) -> list[tuple[dict[str, Any], str | None, str | None]]:
     from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
         doc_jobs_to_card_entries,
+        doc_never_submitted,
         expand_card_to_raw_jobs,
     )
 
+    if doc_never_submitted(doc):
+        return []
     parsed = _operation_to_raw_job(doc)
     if parsed is None:
         return []
