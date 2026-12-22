@@ -2262,6 +2262,7 @@ live. Efforts are estimates for one person, and they are rough.
 | 10 | **Management namespaces** (section 12), a few at a time | S11 | 1 | 2 weeks, alongside |
 | 11 | **`Remote(Ssh(...))`** | | 1 | 2.5 weeks |
 | 12 | **A script that answers the agent** (`attended=Attended(...)`) | | 1 | 1 week |
+| 13 | **Documentation** (16.4): the SDK as its own category on the website, and the README | | all | 2 weeks, plus a page drafted with each phase |
 
 Phases 2, 3, 4, 6, 10, 11 and 12 can run side by side once phase 1 is in.
 
@@ -2329,6 +2330,11 @@ Done when, per phase:
     reaches the permission callback, and its refusal is what the agent sees. A callback
     that never returns is counted as a refusal after the timeout. `Attended()` with one
     callback missing is a `TypeError`.
+13. The website builds with the new category, and the exported copy for the guide plugin
+    is up to date. Every example on those pages is a file a journey runs. The README's
+    quick start, pasted into an empty folder, runs live on `claude_code`. A coding agent
+    given only the published pages writes a working script for a task it was not shown
+    (plain request).
 
 ### 16.3 What reading the code could not settle
 
@@ -2347,6 +2353,63 @@ Each needs a run, or a machine this session does not have.
 - `Remote(Ssh(...))` on a real login node: second factors, reach to PyPI, proxies.
 - Whether a connector's values set in session metadata at creation mount the right
   server on the first turn (read as yes from `plugins/servers.py`; not run).
+
+### 16.4 The last phase: documentation
+
+The SDK is finished when someone who has never seen CLIO can use it from the website.
+
+**What exists.** The website has a category named "Build with the SDK"
+(`site/src/sidebar.mjs`, nine pages under `site/src/content/docs/docs/sdk/`). It is
+about writing plugins and agents for a marketplace. Nothing on the website covers running
+CLIO from a script; the client is documented only in `src/clio_agent/client/README.md`.
+The repository's `README.md` presents the app and does not mention Python.
+
+**The website: a category of its own, "CLIO from Python".** It sits before the existing
+category, which is renamed "Build plugins" so that two categories are not both called
+the SDK. One page per chapter of this plan, each opening with a complete script:
+
+| Page | Covers | From |
+| --- | --- | --- |
+| Start here | install, one script, run it, what the banner means | 1, 7.7 |
+| Define an agent | the class, inheritance, `plugins` and `without`, the shipped agents | 3 |
+| Plugins and marketplaces | imported plugins, other marketplaces, giving a plugin its inputs | 4, 10.1 |
+| Bring your own | instructions, skills, tools, hooks, MCP servers, subagents | 5 |
+| Models and keys | the main model, effort, the fast model, subagent models, keys | 6 |
+| Run | `run`, `stream`, `session`; files and images; stop, steer, retry; limits | 7 |
+| Answer the agent yourself | attended runs with callbacks | 7.8 |
+| Results | the typed result, artifacts, changes, usage, the trace | 8 |
+| Settings | tool policy, mode, the sandbox, the network, memory | 9 |
+| Data and compute | data sources, relay sites | 10.2, 10.4 |
+| Where CLIO runs | its own process, in the script's process, a remote server, SSH | 11 |
+| Set-up, secrets and CI | `clio-agent setup`, `Secret`, running with no person | 10.3 |
+| Manage a server | the client's namespaces | 12 |
+| Errors | each error, what it means and what to do | 13 |
+| Coming from LangChain, Flue or pi | the same small program in each, side by side, and what differs | |
+| Reference | every public name of `clio`, with its arguments | |
+
+Rules for these pages:
+
+- **An example on a page is a file that runs.** Each code block is taken from a script
+  under `examples/sdk/` that an `e2e` journey runs against the scripted model, so a page
+  cannot show code that no longer works.
+- **The reference cannot fall behind.** A check compares the names on the Reference page
+  with `clio.__all__` and fails on a public name with no entry.
+- **Pages are drafted with their phase** and marked with the version they need, as the
+  site's "Features and versions" page does. This phase completes, orders and edits them.
+- **The guide plugin gets them too.** The site's pages are exported into the built-in
+  guide plugin and checked in CI (`site/scripts/export-docs-markdown.mjs --check`), so
+  CLIO's own agent can answer questions about the SDK, and a coding agent can read the
+  same text.
+
+**The README.** Projects of this kind put a script on the first screen: pi's READMEs go
+straight from "Installation" to a "Quick Start", and Flue's opens on what the framework
+is for and its features. CLIO's README keeps its opening paragraph and then offers the
+two ways in, side by side: the app, and Python. The Python part has the install line,
+one complete script of about ten lines, the five things that script gets for free (a
+workspace and a fence, any provider, typed results, its own tools, a server it does not
+have to manage), and links to the new category and to `examples/sdk/`.
+`examples/sdk/README.md` becomes the index of the examples, and
+`src/clio_agent/client/README.md` shrinks to a pointer to the website.
 
 ---
 
