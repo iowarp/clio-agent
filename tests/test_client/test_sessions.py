@@ -118,3 +118,29 @@ def test_answer_question_with_option_selection(client: ClioClient) -> None:
     answered = client.sessions.answer_question(sess.id, qid, option_id="lzf")
     assert answered.status == "answered"
     assert "lzf" in answered.selected_options
+
+
+def test_answer_records_whether_the_recommended_option_was_accepted(client: ClioClient) -> None:
+    """The asker reads whose choice an answer was: taking the recommended option is
+    approval of the asker's choice, not the person's own proposal."""
+
+    sess = client.sessions.create(title="recommended choice")
+    created = client._request(
+        "POST",
+        f"/v1/sessions/{sess.id}/questions",
+        json={
+            "prompt": "Pick a compressor",
+            "kind": "choice",
+            "options": [
+                {"label": "GZIP", "value": "gzip", "recommended": True},
+                {"label": "LZF", "value": "lzf"},
+            ],
+        },
+    )
+    assert created.status_code == 201
+    qid = created.json()["id"]
+
+    client.sessions.answer_question(sess.id, qid, option_id="gzip")
+    reply = client._request("GET", f"/v1/sessions/{sess.id}/tasks/{qid}/result").json()["result"]
+    assert reply["selected_options"] == ["gzip"]
+    assert reply["accepted_recommendation"] is True
