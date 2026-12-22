@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import re
 import socket
 import threading
 from collections.abc import Mapping
@@ -26,8 +27,10 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from clio_agent.client.launcher import launched_options
 from clio_agent.client.options import ClioOptions
 from clio_agent.client.secret import Secret
+from clio_agent.client.ssh import Ssh, SshLauncher
 
 if TYPE_CHECKING:
     from clio_agent.client.client import ClioClient
@@ -94,21 +97,45 @@ class Local:
         return self.home is not None or self.isolated
 
 
+#: Where a CLIO started over SSH listens and lives on its machine.
+DEFAULT_PORT = 17800
+DEFAULT_INSTALL_ROOT = "~/.clio"
+
+
 @dataclass(frozen=True)
 class Remote:
-    """A CLIO server that already runs somewhere else.
+    """A CLIO server on another machine: one that runs at a URL, or one reached over SSH.
+
+    ``Remote(Ssh("polaris"))`` connects to the CLIO there, and starts one when there is
+    none (:mod:`clio_agent.client.ssh`).
 
     Attributes:
-        target: Its URL, such as ``"https://clio.lab.example"``.
-        token: Its bearer token. Default: ``CLIO_GACT_BEARER_TOKEN``.
+        target: Its URL, such as ``"https://clio.lab.example"``, or an ``Ssh`` machine.
+        token: Its bearer token. Default: ``CLIO_GACT_BEARER_TOKEN``. Not used for a server
+            started over SSH, which gets one of its own.
+        port: With ``Ssh``: the server's port on that machine's loopback.
+        install_root: With ``Ssh``: the folder CLIO is installed in there.
+        keep: With ``Ssh``: leave a server this script started running.
     """
 
-    target: str
+    target: str | Ssh
     token: Secret | str | None = field(default=None, repr=False)
+    port: int = DEFAULT_PORT
+    install_root: str = DEFAULT_INSTALL_ROOT
+    keep: bool = False
 
     def __post_init__(self) -> None:
+        if isinstance(self.target, Ssh):
+            return self._check_ssh()
+        if (self.port, self.install_root, self.keep) != (DEFAULT_PORT, DEFAULT_INSTALL_ROOT, False):
+            raise ValueError(
+                "Remote(url) connects to a server that runs: port=, install_root= and keep= "
+                "are for Remote(Ssh(...))"
+            )
         if not isinstance(self.target, str):
-            raise TypeError(f"Remote(...) takes a server's URL; got {type(self.target).__name__}")
+            raise TypeError(
+                f"Remote(...) takes a server's URL or Ssh(...); got {type(self.target).__name__}"
+            )
         parts = urlsplit(self.target)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError(
@@ -118,6 +145,15 @@ class Remote:
         if parts.username or parts.password:
             raise ValueError("Remote(...) takes the server's token as token=, not in its URL")
         object.__setattr__(self, "target", self.target.rstrip("/"))
+
+    def _check_ssh(self) -> None:
+        if not 1 <= self.port <= 65535:
+            raise ValueError(f"Remote(port=...) must be between 1 and 65535; got {self.port}")
+        if not re.fullmatch(r"(~|)(/[^\s/]+)+/?", self.install_root):
+            raise ValueError(
+                "Remote(install_root=...) must be a folder of its own, given from / or ~/ and "
+                f"without spaces; got {self.install_root!r}"
+            )
 
 
 #: What points a server at a home, a store or a daemon other than ``CLIO_AGENT_HOME``'s.
@@ -178,8 +214,11 @@ def free_port() -> int:
 def target_options(on: Local | Remote, base: ClioOptions) -> ClioOptions:
     """``base`` pointed at the server ``on`` names."""
 
+    if isinstance(on, Remote) and isinstance(on.target, Ssh):
+        launcher = SshLauncher(on.target, port=on.port, install_root=on.install_root, keep=on.keep)
+        return launched_options(base, launcher, on.token)
     if isinstance(on, Remote):
-        return replace(base, url=on.target, token=on.token, launch=False)
+        return replace(base, url=str(on.target), token=on.token, launch=False)
     if on.in_process:
         return replace(base, url="http://127.0.0.1", token=None, launch=True)
     port = on.port
@@ -324,6 +363,7 @@ def shared_client(
 __all__ = [
     "Local",
     "Remote",
+    "Ssh",
     "connect",
     "default_target",
     "shared_client",
