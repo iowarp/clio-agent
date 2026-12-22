@@ -8,11 +8,7 @@ source: https://clio.iowarp.ai/docs/examples/porosity-ti64/
 
 How CLIO tests its own answers and tracks every failed idea on a real titanium CT scan.
 
-:::note
-The full scan is still running on Ares. We'll add the final number when it finishes.
-:::
-
-Someone asked CLIO how porous a 3D-printed titanium part is, using a CT scan sitting on a university cluster.
+Someone asked CLIO how porous a titanium part is, using a CT scan sitting on a cluster.
 
 > "hey, how much porosity is in this titanium sample? the CT scan is on Ares in `/mnt/common/jcernudagarcia/clio-stage-2/data/utah/0-RawImages_VerticalHighRes`"
 
@@ -26,42 +22,51 @@ That one-third limit is a rule of thumb from pore-statistics guidance. Writing i
 
 ## 2. Its first answer failed that test, and CLIO said so
 
-CLIO's first pass over all 934 slices found 1.28% porosity. Nudging the brightness cutoff down gave 0.80% (down 38%), nudging it up gave 1.97% (up 54%), and counting touching spots diagonally gave 1.03% (down 20%).
+CLIO's first pass over all 934 slices found 1.28% apparent porosity. Nudging the brightness cutoff down gave 0.80%, nudging it up gave 1.97%, and counting touching spots diagonally gave 1.03%.
 
-Both cutoff nudges moved the answer by more than a third. CLIO set 1.28% aside and kept 0.80% to 1.97% only as a rough range.
+Both cutoff nudges moved the answer by more than a third. CLIO set 1.28% aside and kept 0.80% to 1.97% only as sensitivity to the cutoff, not as an uncertainty range.
 
 ## 3. It looked at the actual images to find out why
 
-Numbers alone could not explain why a small cutoff nudge changed the answer so much. Looking at Slice 468 showed grainy image noise inside the titanium and blur along the sample's outer surface, both of which looked like tiny pores to a simple cutoff.
+Numbers alone could not explain why a small cutoff nudge changed the answer so much. Looking at the slices showed grainy texture inside the titanium and blur along the sample's outer surface, both of which looked like tiny pores to a simple cutoff.
 
-CLIO pulled zoomed-in patches from the scan and laid them out next to the outlines and neighboring slices so the person could inspect them directly. Near the edge, the simple cutoff flagged about 4% of the metal, and a stricter check that compared each spot with metal at the same depth flagged about 0.01%. That gap showed the method mattered more than the metal, and CLIO couldn't yet tell which was closer to the truth.
+CLIO pulled zoomed-in patches from the scan and laid them out next to the outlines and neighboring slices so the person could inspect them directly. On the same 14,611,852 near-wall spots, the simple cutoff flagged 4.19857% of the metal, while comparing each spot with metal at the same depth flagged 0.01178% for clusters of at least 8 spots and 0.00359% for clusters of at least 27.
+
+Every local candidate was also flagged by the simple cutoff. That gap is neither a false-positive rate nor an uncertainty range: it only showed the two methods disagreed sharply, and CLIO could not yet tell which was closer to the truth.
 
 ![CLIO at 50% split view showing zoomed pore review patches in the workbench beside the conversation](plugin-asset://guide/captures/porosity-ti64-crops-50.webp)
 *Zoomed image patches opened in the workbench so the person can inspect plain slices beside outlines and neighboring slices.*
 
 ## 4. It changed its approach and moved the heavy work to Ares
 
-Because surface blur was causing the trouble, CLIO rebuilt its method around the real shape of the sample so it could keep the blurry edge separate from the solid interior.
+Because surface blur and exterior edges were causing the trouble, CLIO rebuilt its method around the real shape of the sample so it could keep unresolved outer edges and scan cuts separate from the solid interior.
 
-The full stack has 934 high-resolution slices, too heavy for a laptop. Connected to Ares over [Remote compute](docs/compute/overview.md), CLIO tested small slices first: a 48-slice pilot to check brightness against synthetic test images, then a 64-slice pilot across 20 cores after single-core runs took about 17 seconds per slice. When an 8-node job waited behind busy nodes, the user had CLIO cancel it and start one exclusive 20-core node (job 33603, six-hour limit) to process all 934 slices.
+The full stack has 934 high-resolution slices, too heavy for a laptop. Connected to Ares over [Remote compute](docs/compute/overview.md), CLIO ran a full-stack geometry pass across all 934 slices and tested 64-slice pilots before committing to a pore count. When the study narrowed to only the regions it could qualify, the last full-stack Ares experiment was abandoned and none of its results were admitted.
 
-![CLIO at 50% split view showing Ares job 33603 running on the left and the Science log Findings tab on the right](plugin-asset://guide/captures/porosity-ti64-findings-50.webp)
-*Left: job 33603 running on a 20-core Ares node while CLIO tracks progress. Right: the Science log Findings tab with five open checks waiting on the run.*
+![CLIO at 50% split view showing the final closeout summary on the left and the Science log Findings tab on the right](plugin-asset://guide/captures/porosity-ti64-findings-50.webp)
+*Left: CLIO's final closeout summary with the same-voxel comparison. Right: the Science log Findings tab.*
 
 ## 5. It keeps a log of every idea, including the ones that failed
 
-Nothing gets quietly erased when an idea doesn't work. Along the way, CLIO tried several ways to find the sample's walls on real slices and noisy synthetic images. None was good enough yet, and each failure stays in the [Science log](docs/science-log.md).
+Nothing gets quietly erased when an idea doesn't work. Along the way, CLIO tried several ways to find the sample's walls on real slices (including Slice 468) and noisy synthetic images. On nine fixed test cuts, its revised wall tracer passed on only 4, and the other variants did not qualify either.
 
-At one point CLIO tried to wrap up early. Its own open checks (13 of them) stopped it.
+Every idea, failed check, and abandoned run stays in the [Science log](docs/science-log.md). The Checks table in the final report is compiled automatically by the server from the log, not hand-typed by the model.
 
 ![Science log Map view maximized to 100% showing refuted and replaced ideas](plugin-asset://guide/captures/porosity-ti64-map-100.webp)
 *The Science log Map view showing how refuted and replaced ideas led to the narrowed conclusion.*
 
-![Science log Checks matrix maximized to 100% showing five pending checks for job 33603 above earlier passed and failed checks](plugin-asset://guide/captures/porosity-ti64-checks-100.webp)
-*The Science log Checks matrix: five checks are waiting on job 33603, above earlier passed and failed checks.*
+![Science log Checks matrix maximized to 100% showing passed, failed, inconclusive, and unrun checks across runs](plugin-asset://guide/captures/porosity-ti64-checks-100.webp)
+*The Science log Checks matrix: every passed, failed, inconclusive, and unrun check stays recorded against the runs that tested it.*
 
-## 6. It says plainly what it doesn't know yet
+## 6. Where CLIO stopped, and why
 
-Right now, there is still no final porosity number. Five checks are waiting for job 33603 to finish, covering the scan geometry, run timings, control regions, an independent recount of the pores, and reopening the final 3D mask in 3D Slicer alongside `report.md`.
+The study ended without a validated closed-pore fraction or count. The original 1.28% stays only as a provisional global-threshold result, with 0.80% to 1.97% showing sensitivity to the brightness cutoff.
 
-Until those five checks pass, CLIO says plainly that the answer isn't ready yet.
+The local near-wall check could not prove how many dark spots were real pores: its held-out metal control had only 81,843 spots, too small to measure rare grain clusters. The final full-stack Ares experiment was abandoned with none of its results admitted, and no final pore mask or 3D Slicer scene was released.
+
+Instead of guessing a final percentage, CLIO wrote `report.md` stating plainly what was measured, what failed its checks, and what remains open.
+
+![CLIO at 50% split view showing the final closeout summary on the left and the generated study report.md with clickable citation chips on the right](plugin-asset://guide/captures/porosity-ti64-report-50.webp)
+*Left: the final closeout summary. Right: report.md opened in the workbench with clickable links back to each Science log entry.*
+
+The full study record, report, and checks ledger are archived in [`docs/design/evidence/science-checks-2026-12/porosity-study/`](https://github.com/iowarp/clio-agent/tree/claude/pensive-carson-bs4jtd-checks/docs/design/evidence/science-checks-2026-12/porosity-study).

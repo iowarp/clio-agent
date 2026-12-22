@@ -83,30 +83,6 @@
     "source": "site/src/assets/captures/docs-child-tab.png",
     "hash": "e59c0554b06d1ca2"
   },
-  "docs-science-log-conflict": {
-    "source": "site/src/assets/captures/docs-science-log-conflict.png",
-    "hash": "6d987c70fe2412f7"
-  },
-  "docs-science-log-graph": {
-    "source": "site/src/assets/captures/docs-science-log-graph.png",
-    "hash": "648c5330a01e292e"
-  },
-  "docs-science-log-sources": {
-    "source": "site/src/assets/captures/docs-science-log-sources.png",
-    "hash": "693f5c7613143544"
-  },
-  "docs-science-log-tab": {
-    "source": "site/src/assets/captures/docs-science-log-tab.png",
-    "hash": "bfecc592753c655b"
-  },
-  "docs-science-log-tree": {
-    "source": "site/src/assets/captures/docs-science-log-tree.png",
-    "hash": "b14535f270eacfc1"
-  },
-  "docs-science-log-views": {
-    "source": "site/src/assets/captures/docs-science-log-views.png",
-    "hash": "322de70cf36ccad0"
-  },
   "docs-todos-completed": {
     "source": "site/src/assets/captures/docs-todos-completed.png",
     "hash": "10f64f7d4439c5d1"
@@ -257,7 +233,7 @@
   },
   "porosity-ti64-checks-100": {
     "source": "site/src/assets/captures/porosity-ti64-checks-100.png",
-    "hash": "0710fbca06fd4c48"
+    "hash": "9dac1b070aa25f67"
   },
   "porosity-ti64-crops-50": {
     "source": "site/src/assets/captures/porosity-ti64-crops-50.png",
@@ -265,11 +241,15 @@
   },
   "porosity-ti64-findings-50": {
     "source": "site/src/assets/captures/porosity-ti64-findings-50.png",
-    "hash": "1bb451da03edc5b7"
+    "hash": "515913e207b16c83"
   },
   "porosity-ti64-map-100": {
     "source": "site/src/assets/captures/porosity-ti64-map-100.png",
-    "hash": "049600338ffa19de"
+    "hash": "1668b59bafe6b1f2"
+  },
+  "porosity-ti64-report-50": {
+    "source": "site/src/assets/captures/porosity-ti64-report-50.png",
+    "hash": "83921155ac5f61cf"
   },
   "search-modal-50": {
     "source": "site/src/assets/captures/search-modal-50.png",

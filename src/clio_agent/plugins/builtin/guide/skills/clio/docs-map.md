@@ -21,7 +21,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/comments.md`: **Comment on results**. Mark the part of a document, figure, web page or answer you mean, and say what to change.
 - `docs/search.md`: **Search your work**. Find matching conversation passages and files, or ask the read-only CLIO Search assistant.
 - `docs/memory.md`: **Memory across sessions**. What CLIO remembers about you and your workspaces, how to search past sessions, and how to inspect the sources behind any answer.
-- `docs/science-log.md`: **Science log**. Ask CLIO to answer a question by experiment, then follow its hypotheses, measurements, evidence and conclusions in the Science log.
+- `docs/science-log.md`: **Science log**. Ask CLIO to answer a question by experiment, then follow its ideas, runs, checks, findings and report in the Science log.
 - `docs/following-work.md`: **Follow work in progress**. See what is running, what is waiting for you and which results are ready to inspect.
 
 ## Research, notebooks & apps
