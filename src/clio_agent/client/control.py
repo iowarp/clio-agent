@@ -182,6 +182,8 @@ class RunStream(Iterator[Any]):
         self._items = items
         #: The result, once the stream has reached it.
         self.result: RunResult | None = None
+        #: Called with the result before the stream yields it, to complete it.
+        self.on_result: Callable[[RunResult], None] | None = None
 
     def __iter__(self) -> RunStream:
         return self
@@ -191,6 +193,8 @@ class RunStream(Iterator[Any]):
 
         item = next(self._items)
         if isinstance(item, RunResult):
+            if self.on_result is not None:
+                self.on_result(item)
             self.result = item
         return item
 

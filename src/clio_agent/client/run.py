@@ -71,10 +71,19 @@ class TaskSettled(TaskStarted):
 class RunEngine:
     """Follows one session's runs; reused by a multi-turn session handle."""
 
-    def __init__(self, client: ClioClient, session_id: str, workspace_root: str = "") -> None:
+    def __init__(
+        self,
+        client: ClioClient,
+        session_id: str,
+        workspace_root: str = "",
+        *,
+        announces: bool | None = None,
+    ) -> None:
         self.client = client
         self.session_id = session_id
         self.workspace_root = workspace_root
+        #: Whether trusts, approvals and refusals are printed as they happen.
+        self.announces = client.options.banner if announces is None else announces
         self.announced: set[str] = set()
         self.approvals_seen = 0
         self.refusals_seen = 0
@@ -275,12 +284,12 @@ class RunEngine:
 
         approved = [dict(row) for row in metadata.get("unattended_approved") or []]
         for row in approved[self.approvals_seen :]:
-            if self.client.options.banner:
+            if self.announces:
                 print_approved(str(row.get("question") or ""), row.get("answer") or {})
         self.approvals_seen = max(self.approvals_seen, len(approved))
         refused = [dict(row) for row in metadata.get("unattended_refused") or []]
         for row in refused[self.refusals_seen :]:
-            if self.client.options.banner:
+            if self.announces:
                 print_refused(str(row.get("what") or ""), str(row.get("why") or ""))
         self.refusals_seen = max(self.refusals_seen, len(refused))
         return self._announce_trusted(metadata), approved, refused
@@ -291,7 +300,7 @@ class RunEngine:
         rows = list(metadata.get("unattended_trusted") or [])
         for row in rows:
             name = str(row.get("plugin"))
-            if name not in self.announced and self.client.options.banner:
+            if name not in self.announced and self.announces:
                 print_trusted(name, list(row.get("settings") or []))
             self.announced.add(name)
         return [str(row.get("plugin")) for row in rows]

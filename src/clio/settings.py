@@ -12,8 +12,9 @@ in one of three places, and the nearest one wins::
 :func:`resolve` applies that order and records the source of every value. A setting
 nobody gave is absent from the result: the server's own value applies.
 
-:data:`SETTINGS` is the registry. It is plain data, so a later capability adds its
-setting by adding a row.
+:data:`SETTINGS` lists every setting: the ones the run itself is made of
+(:data:`BUILT_IN`) and the ones the modules of :mod:`clio.run_settings` declare. A new
+setting is a new module there; nothing here changes.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import cache
 from typing import Any
 
 
@@ -44,26 +46,46 @@ class Mode(StrEnum):
     plan = "plan"
 
 
-#: Every setting a class, an instance or a run may give, with its meaning.
-SETTINGS: dict[str, str] = {
+#: The settings :mod:`clio.running` handles itself: which server, model and folder a run
+#: has, how long it may take, and whether it says so.
+BUILT_IN: dict[str, str] = {
     "model": "the model the agent runs on",
-    "effort": "how hard the model thinks (Effort)",
     "workspace": "the folder the run works in",
-    "mode": "edit or plan (Mode)",
-    "conversation": "science or coding",
-    "max_turns": "the most turns a run may take",
-    "max_budget_usd": "the most a run may spend",
     "timeout": "the most seconds a run may take",
-    "memory": "whether the run uses long-term memory",
-    "context": "how the conversation's context is kept in bounds",
-    "title": "the session's title",
-    "metadata": "free metadata kept with the session",
     "banner": "whether the start-up banner is printed",
     "on": "where CLIO runs",
 }
 
+#: Settings for which ``None`` means "not given" and the next layer applies, so
+#: ``run(..., model=args.model)`` keeps the class's model when the option was left out.
+_NONE_IS_UNSET = frozenset({"model", "workspace", "banner", "on"})
+
+
+@cache
+def known_settings() -> dict[str, str]:
+    """Every setting a class, an instance or a run may give, with its meaning.
+
+    Also importable as ``SETTINGS``. Built on first use, so defining an agent does not
+    load what runs one.
+    """
+
+    from clio.run_settings import modules  # noqa: PLC0415 - its modules import this one
+
+    known = dict(BUILT_IN)
+    for module in modules():
+        known |= module.SETTINGS
+    return known
+
+
+def __getattr__(name: str) -> dict[str, str]:
+    if name == "SETTINGS":
+        return known_settings()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 #: What an agent is. Changing one of these makes a different agent, so only a class can.
-DEFINITION: frozenset[str] = frozenset(
+#: :mod:`clio.definition` adds the attributes its modules register.
+_DEFINITION = frozenset(
     {
         "id",
         "version",
@@ -76,21 +98,22 @@ DEFINITION: frozenset[str] = frozenset(
         "requires",
         "prefers",
         "bare",
-        "instructions",
-        "skills",
-        "tools",
-        "hooks",
-        "mcp",
-        "subagents",
     }
 )
+
+
+def _is_definition(name: str) -> bool:
+    from clio.definition import attributes  # noqa: PLC0415 - loaded on first use
+
+    return name in _DEFINITION or name in attributes()
 
 
 @dataclass(frozen=True)
 class SettingValue:
     """A setting's value and who gave it.
 
-    ``source`` is ``"run"``, ``"instance"``, ``"class:<ClassName>"`` or ``"server"``.
+    ``source`` is ``"run"``, ``"instance"``, ``"class:<ClassName>"``, ``"server"``, or
+    ``"default"`` for what the script's side fills in, such as the current folder.
     """
 
     value: Any
@@ -110,10 +133,11 @@ def check_settings(class_name: str, names: Iterable[str], *, call: str = "") -> 
     """
 
     target = f"{class_name}.{call}" if call else class_name
+    known = known_settings()
     for name in names:
-        if name in SETTINGS:
+        if name in known:
             continue
-        if name in DEFINITION:
+        if _is_definition(name):
             listed = name in ("plugins", "without")
             noun, value = ("set of plugins", "[...]") if listed else (name, "...")
             raise TypeError(
@@ -123,7 +147,7 @@ def check_settings(class_name: str, names: Iterable[str], *, call: str = "") -> 
                 f"class {class_name}2({class_name}): {name} = {value}"
             )
         raise TypeError(
-            f"{target}() got an unknown setting {name!r}. Settings: {', '.join(SETTINGS)}."
+            f"{target}() got an unknown setting {name!r}. Settings: {', '.join(known)}."
         )
 
 
@@ -131,14 +155,15 @@ def resolve(agent: Any, run_settings: Mapping[str, Any] | None = None) -> dict[s
     """The value of every setting somebody gave, with its source.
 
     A setting given as ``None`` counts as given, so a run can lift a class's limit with
-    ``timeout=None``.
+    ``timeout=None``. ``model``, ``workspace``, ``on`` and ``banner`` have no such meaning
+    of ``None``: there it leaves the setting to the next layer.
 
     Args:
         agent: An ``Agent`` class or instance.
         run_settings: The settings given to this run or session.
 
     Returns:
-        The settings by name, in registry order; one nobody gave is absent.
+        The settings by name, in the order of ``SETTINGS``; one nobody gave is absent.
 
     Raises:
         TypeError: ``run_settings`` holds a name that is not a setting.
@@ -148,27 +173,23 @@ def resolve(agent: Any, run_settings: Mapping[str, Any] | None = None) -> dict[s
     cls = agent if isinstance(agent, type) else type(agent)
     check_settings(cls.__name__, run, call="run")
     instance = {} if isinstance(agent, type) else vars(agent)
+    layers: list[tuple[Mapping[str, Any], str]] = [(run, "run"), (instance, "instance")]
+    layers += [(klass.__dict__, f"class:{klass.__name__}") for klass in cls.__mro__]
     out: dict[str, SettingValue] = {}
-    for name in SETTINGS:
-        if name in run:
-            out[name] = SettingValue(run[name], "run")
-            continue
-        if name in instance:
-            out[name] = SettingValue(instance[name], "instance")
-            continue
-        for klass in cls.__mro__:
-            if name in klass.__dict__:
-                out[name] = SettingValue(klass.__dict__[name], f"class:{klass.__name__}")
+    for name in known_settings():
+        for values, source in layers:
+            if name in values and not (values[name] is None and name in _NONE_IS_UNSET):
+                out[name] = SettingValue(values[name], source)
                 break
     return out
 
 
 __all__ = [
-    "DEFINITION",
-    "SETTINGS",
+    "BUILT_IN",
     "Effort",
     "Mode",
     "SettingValue",
     "check_settings",
+    "known_settings",
     "resolve",
 ]

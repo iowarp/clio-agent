@@ -106,17 +106,38 @@ class _AsyncNamespace:
 
 
 class AsyncRunStream:
-    """:class:`RunStream` for async code: ``async for``, ending with the result."""
+    """:class:`RunStream` for async code: ``async for``, ending with the result.
 
-    def __init__(self, stream: RunStream) -> None:
-        self.sync = stream
-        self._items = aiterate(lambda: stream, on_cancel=stream.cancel)
+    Given a function instead of a stream, it calls it (on a thread) when first iterated.
+    """
+
+    def __init__(self, stream: RunStream | Callable[[], RunStream]) -> None:
+        self._sync = stream if isinstance(stream, RunStream) else None
+        self._make = stream
+        self._making = threading.Lock()
+        self._items = aiterate(self._open, on_cancel=self._stop)
+
+    def _open(self) -> RunStream:
+        with self._making:
+            if self._sync is None:
+                assert not isinstance(self._make, RunStream)
+                self._sync = self._make()
+            return self._sync
+
+    def _stop(self, children: StopChildren = "stop") -> None:
+        self._open().cancel(children)
+
+    @property
+    def sync(self) -> RunStream:
+        """The stream it follows, which can be blocking to ask for before it began."""
+
+        return self._open()
 
     @property
     def result(self) -> RunResult | None:
         """The result, once the stream has reached it."""
 
-        return self.sync.result
+        return self._sync.result if self._sync is not None else None
 
     def __aiter__(self) -> AsyncRunStream:
         return self
@@ -127,7 +148,7 @@ class AsyncRunStream:
     async def cancel(self, children: StopChildren = "stop") -> None:
         """See :meth:`RunStream.cancel`."""
 
-        await asyncio.to_thread(self.sync.cancel, children)
+        await asyncio.to_thread(self._stop, children)
 
     async def aclose(self) -> None:
         """Stop following the run. The run goes on."""

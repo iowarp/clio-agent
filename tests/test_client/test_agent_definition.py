@@ -13,7 +13,7 @@ import pytest
 
 from clio import Agent, AgentDefinitionError, Requires
 from clio.agent import AgentSpec
-from clio.marketplace.default import Science, Standard, browser, clio_relay, hdf5, ndp, shell, web
+from clio.marketplace.default import Science, Standard, browser, hdf5, ndp, relay, shell, web
 from clio.settings import SettingValue, resolve
 from tests._marketplace import REPO_ROOT
 
@@ -97,7 +97,7 @@ def test_an_agent_below_a_shipped_one_is_sent_as_its_changes() -> None:
     class Base(Science):
         """A bug triager that works from data."""
 
-        plugins = Science.plugins + [clio_relay, shell, hdf5 >= "2.1"]
+        plugins = Science.plugins + [relay, shell, hdf5 >= "2.1"]
         without = [browser, web]
 
     class Final(Base):
@@ -144,7 +144,7 @@ def test_the_nearest_setting_wins_and_says_where_it_came_from() -> None:
     assert "title" not in resolve(Tighter)
     with pytest.raises(TypeError, match=r"class Triage2\(Triage\): plugins = \[\.\.\.\]"):
         Triage(plugins=[web])
-    with pytest.raises(TypeError, match="unknown setting 'modle'.*model, effort"):
+    with pytest.raises(TypeError, match="unknown setting 'modle'.*Settings: model, .*effort"):
         Triage(modle="x")
 
 

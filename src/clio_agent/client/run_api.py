@@ -119,13 +119,14 @@ class RunSession:
         workspace_root: str,
         *,
         effort: Effort | None = None,
+        announces: bool | None = None,
     ) -> None:
         self.client = client
         self.id = session.id
         self.session = session
         #: The thinking level of each message that does not name its own.
         self.effort = effort
-        self._engine = RunEngine(client, session.id, workspace_root)
+        self._engine = RunEngine(client, session.id, workspace_root, announces=announces)
         self._handle: RunHandle | None = None
 
     def __enter__(self) -> RunSession:
@@ -183,7 +184,19 @@ class RunSession:
         returns stops the run."""
 
         level = effort or self.effort
-        ref = model_ref(model)
+        message = {"model": model_ref(model), "effort": level}
+        return self._stream(prompt, files, images, timeout, message)
+
+    def _stream(
+        self,
+        prompt: str,
+        files: Sequence[FileArg] | None,
+        images: Sequence[FileArg] | None,
+        timeout: float | None,
+        message: dict[str, Any],
+    ) -> RunStream:
+        """The stream of ``prompt``, posted with the keywords ``message`` of
+        :meth:`MessagesAPI.post`."""
 
         def prepare() -> Callable[[], str]:
             parts = message_parts(
@@ -197,7 +210,7 @@ class RunSession:
             key = f"sdk-{uuid.uuid4().hex}"
             return lambda: (
                 self.client.messages.post(
-                    self.id, parts=parts, model=ref, effort=level, idempotency_key=key
+                    self.id, parts=parts, idempotency_key=key, **message
                 ).message_id
             )
 
@@ -216,9 +229,13 @@ class RunSession:
         """Start ``prompt`` and return at once. ``result(timeout=)`` on what it returns
         waits for the run, and ``cancel()`` stops it. Takes :meth:`run`'s keywords."""
 
-        stream = self.stream(
-            prompt, files=files, images=images, effort=effort, model=model, timeout=timeout
+        return self._start(
+            self.stream(
+                prompt, files=files, images=images, effort=effort, model=model, timeout=timeout
+            )
         )
+
+    def _start(self, stream: RunStream) -> RunHandle:
         self._engine.claim(stream._flight)
         self._handle = RunHandle(stream)
         return self._handle
@@ -537,25 +554,34 @@ class RunAPI:
         own = dict(metadata or {})
         if memory is False:
             own[MEMORY_OFF] = True
+        created = self._create_session(
+            agent_ref,
+            workspace_id=workspace_id,
+            title=name,
+            mode=mode,
+            conversation_mode=conversation,
+            model=chosen.session_model,
+            flow=flow,
+            max_turns=chosen.max_turns,
+            max_budget_usd=chosen.max_budget_usd,
+            metadata=own,
+        )
+        return self._opened(created, root, effort, context)
+
+    def _create_session(self, agent_ref: str | None, **fields: Any) -> Session:
+        """An unattended session for a run; ``fields`` are :meth:`SessionsAPI.create`'s.
+
+        Raises:
+            AgentNotAvailable: The server cannot run the agent.
+        """
+
+        client: ClioClient = self  # type: ignore[assignment]
         try:
-            created = client.sessions.create(
-                workspace_id=workspace_id,
-                title=name,
-                mode=mode,
-                conversation_mode=conversation,
-                agent=agent_ref,
-                model=chosen.session_model,
-                flow=flow,
-                unattended=True,
-                max_turns=chosen.max_turns,
-                max_budget_usd=chosen.max_budget_usd,
-                metadata=own,
-            )
+            return client.sessions.create(agent=agent_ref, unattended=True, **fields)
         except ClioAPIError as exc:
             if exc.error == "agent_unavailable":
                 raise AgentNotAvailable(_agent_fix(agent_ref, exc)) from exc
             raise
-        return self._opened(created, root, effort, context)
 
     def _opened(
         self, session: Session, root: str, effort: Effort | None, context: Context | None
@@ -570,11 +596,12 @@ class RunAPI:
     # -- agent ---------------------------------------------------------------- #
 
     def _agent_ref(self, agent: str | type[Agent] | None) -> str | None:
-        """The server's ref for ``agent``: a name as given, or ``script/<id>`` for an
-        ``Agent`` class this script defines, whose spec is sent to the server first.
+        """The server's ref for ``agent``: a name as given, a shipped agent's own, or
+        ``script/<id>`` for an ``Agent`` class this script defines, whose record is sent
+        to the server first.
 
-        The spec is data (``Agent.spec()`` imports nothing): its plugins and flow are
-        ids the server resolves against what it has installed. Each distinct spec is
+        The record is data (``Agent.wire()`` imports nothing): its plugins and flow are
+        ids the server resolves against what it has installed. Each distinct record is
         sent once per client.
         """
 
@@ -585,16 +612,19 @@ class RunAPI:
         if not (isinstance(agent, type) and issubclass(agent, Agent)):
             raise TypeError(f"agent must be an agent id or an Agent class; got {agent!r}")
         client: ClioClient = self  # type: ignore[assignment]
-        spec = agent.spec()
-        known = client._script_agents.get(spec.checksum)
+        if shipped := agent.__dict__.get("__shipped__"):
+            return str(shipped)
+        record = agent.wire()
+        checksum = str(record["checksum"])
+        known = client._script_agents.get(checksum)
         if known:
             return known
         try:
-            entry = client._request("PUT", "/v1/agents/script", json=spec.to_dict()).json()
+            entry = client._request("PUT", "/v1/agents/script", json=record).json()
         except ClioAPIError as exc:
             raise AgentNotAvailable(_script_agent_fix(agent.__name__, exc)) from exc
-        client._script_agents[spec.checksum] = str(entry["ref"])
-        return client._script_agents[spec.checksum]
+        client._script_agents[checksum] = str(entry["ref"])
+        return client._script_agents[checksum]
 
     # -- workspace ----------------------------------------------------------- #
 

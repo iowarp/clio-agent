@@ -3,8 +3,11 @@
 Installed by ``pip install clio-agent`` (the PyPI name ``clio`` is an unrelated
 package). Everything a script or a plugin author uses is here:
 
-- **Running**: :class:`ClioClient`, :class:`ClioOptions`, :class:`RunResult`, the
-  typed API and its errors (:mod:`clio_agent.client`).
+- **Running**: ``Triage.run(...)`` on an :class:`Agent` class or instance, which returns
+  a :class:`RunResult` (:mod:`clio.running`), its settings (:mod:`clio.settings`), and
+  where CLIO runs (:mod:`clio.deploy`, :func:`use`, :func:`connect`).
+- **The client**: :class:`ClioClient`, the typed API of a server and its errors
+  (:mod:`clio_agent.client`).
 - **Models**: one class per provider in CLIO's catalog (:class:`ClaudeCode`,
   :class:`Anthropic`, :class:`OpenAI`, ...), all :class:`Provider`.
 - **Authoring**: :class:`Agent`, :class:`Plugin`, :func:`tool`, :func:`hook`,
@@ -18,14 +21,12 @@ Importing ``clio`` loads no server code and no model engine (``Flow`` loads its
 engine on first use).
 
 Example:
-    >>> from clio import Agent, ClaudeCode, ClioClient, ClioOptions
-    >>> class Triage(Agent):
-    ...     id = "triage"
-    ...     role = "a bug triager that reproduces a report and fixes it"
-    ...     plugins = Agent.plugins + ["workspace", "shell"]
-    >>> options = ClioOptions(agent=Triage, provider=ClaudeCode(model="claude-sonnet-5-5"))
-    >>> with ClioClient(options=options) as c:
-    ...     print(c.run("parse_duration('1h30m') returns 1800").text)
+    >>> from clio import ClaudeCode
+    >>> from clio.marketplace.default import Standard
+    >>> class Triage(Standard):
+    ...     "A bug triager that reproduces a report and fixes it."
+    ...     model = ClaudeCode("claude-sonnet-5-5")
+    >>> print(Triage.run("parse_duration('1h30m') returns 1800").text)
 """
 
 from typing import TYPE_CHECKING
@@ -34,29 +35,37 @@ from clio.agent import Agent, AgentDefinitionError, AgentSpec
 from clio.hooks import HOOK_EVENTS, HookEvent, hook
 from clio.model import Prefers, Requires
 from clio.plugin import Pack, Plugin
+from clio.settings import Effort, Mode, SettingValue
 from clio.subagent import PromptFile, Subagent
 from clio.tools import host_call, native_tool, tool
 from clio.versions import PluginRef
 from clio.workflow import Step, Workflow, WorkflowError
+from clio.workspaces import Scratch
 from clio_agent.client import *  # noqa: F403 - the run surface and provider classes
 from clio_agent.client import __all__ as _client_names
 
 if TYPE_CHECKING:
     from clio.flow import Flow as Flow
+    from clio.running import AgentSession as AgentSession
 
 __all__ = [
     "HOOK_EVENTS",
     "Agent",
     "AgentDefinitionError",
+    "AgentSession",
     "AgentSpec",
+    "Effort",
     "Flow",
     "HookEvent",
+    "Mode",
     "Pack",
     "Plugin",
     "PluginRef",
     "Prefers",
     "PromptFile",
     "Requires",
+    "Scratch",
+    "SettingValue",
     "Step",
     "Subagent",
     "Workflow",
@@ -75,4 +84,8 @@ def __getattr__(name: str) -> object:
         from clio.flow import Flow  # noqa: PLC0415
 
         return Flow
+    if name == "AgentSession":  # loaded with the first run
+        from clio.running import AgentSession  # noqa: PLC0415
+
+        return AgentSession
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

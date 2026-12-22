@@ -65,7 +65,7 @@ def _loaded_after(statement: str) -> list[str]:
 def test_importing_clio_loads_no_server_or_engine() -> None:
     assert _loaded_after("import clio") == []
     assert _loaded_after("import clio_agent.sdk") == []
-    assert _loaded_after("import clio.marketplace.default, clio.settings") == []
+    assert _loaded_after("import clio.marketplace.default, clio.settings, clio.running") == []
 
 
 def test_flow_is_one_class_under_both_names() -> None:

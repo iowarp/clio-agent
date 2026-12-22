@@ -35,11 +35,20 @@ import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
+from clio import definition
 from clio.model import Prefers, Requires
 from clio.settings import check_settings
 from clio.versions import PluginRef, VersionRangeError, parse_version, valid_plugin_id
+
+if TYPE_CHECKING:
+    from collections.abc import Coroutine
+
+    from clio.running import AgentSession
+    from clio_agent.client.aio import AsyncRunSession, AsyncRunStream
+    from clio_agent.client.control import RunStream
+    from clio_agent.client.results import RunResult
 
 CORE_PLUGIN = "core"
 #: Long-term memory and session recall: carried by every agent, removable by a delta.
@@ -249,7 +258,7 @@ def _default_instance(cls: type[Agent]) -> Agent:
         return cast(Agent, existing)
 
 
-class _Running:
+class _Running[Returned]:
     """``Agent.run`` and its siblings: usable on the class and on an instance.
 
     Forwards to the function of the same name in ``clio.running``, imported on call so
@@ -259,13 +268,13 @@ class _Running:
     def __init__(self, name: str) -> None:
         self._name = name
 
-    def __get__(self, instance: Agent | None, owner: type[Agent]) -> Callable[..., Any]:
+    def __get__(self, instance: Agent | None, owner: type[Agent]) -> Callable[..., Returned]:
         name = self._name
 
-        def call(*args: Any, **kwargs: Any) -> Any:
+        def call(*args: Any, **kwargs: Any) -> Returned:
             running = importlib.import_module("clio.running")
             agent = instance if instance is not None else _default_instance(owner)
-            return getattr(running, name)(agent, *args, **kwargs)
+            return cast("Returned", getattr(running, name)(agent, *args, **kwargs))
 
         call.__name__ = name
         call.__qualname__ = f"{owner.__name__}.{name}"
@@ -303,19 +312,20 @@ class Agent:
     __derived_id__: ClassVar[bool] = False
     _default_instance: ClassVar[Agent | None] = None
 
-    run = _Running("run")
-    stream = _Running("stream")
-    session = _Running("session")
-    close = _Running("close")
-    arun = _Running("arun")
-    astream = _Running("astream")
-    asession = _Running("asession")
+    #: How to run it: see the function of the same name in :mod:`clio.running`.
+    run: _Running[RunResult] = _Running("run")
+    stream: _Running[RunStream] = _Running("stream")
+    session: _Running[AgentSession] = _Running("session")
+    close: _Running[None] = _Running("close")
+    arun: _Running[Coroutine[Any, Any, RunResult]] = _Running("arun")
+    astream: _Running[AsyncRunStream] = _Running("astream")
+    asession: _Running[Coroutine[Any, Any, AsyncRunSession]] = _Running("asession")
 
     def __init__(self, **settings: Any) -> None:
         """Configure the agent.
 
         Args:
-            **settings: Any setting of :data:`clio.settings.SETTINGS`.
+            **settings: Any setting ``clio.settings.known_settings()`` lists.
 
         Raises:
             TypeError: A name is part of the agent's definition, or is not a setting.
@@ -381,6 +391,8 @@ class Agent:
                 f"{name}.without names {CORE_PLUGIN!r}, which every agent carries in this "
                 "version. An agent without it arrives with a later CLIO."
             )
+        if problem := definition.problem(cls):
+            raise AgentDefinitionError(problem)
         inherited, _layers = _flatten(cls._chain()[:-1])
         for plugin in dropped:
             if plugin not in inherited:
@@ -434,7 +446,7 @@ class Agent:
 
         shipped = next((klass for klass in cls.__mro__ if "__shipped__" in klass.__dict__), None)
         if shipped is None:
-            return cls.spec().to_dict()
+            return _signed(cls, cls.spec().body())
         parent = cast("type[Agent]", shipped)
         reference = str(shipped.__dict__["__shipped__"])
         if shipped is cls:
@@ -464,7 +476,17 @@ class Agent:
             provider = _provider(cls, attribute)
             if provider is not Agent and "__shipped__" not in provider.__dict__:
                 body[attribute] = getattr(spec, attribute)
-        return {**body, "checksum": _checksum(body)}
+        return _signed(cls, body)
+
+
+def _signed(cls: type[Agent], body: dict[str, Any]) -> dict[str, Any]:
+    """The record ``body`` of ``cls`` with what :mod:`clio.definition` adds, and its checksum."""
+
+    more = definition.added(cls)
+    if taken := sorted(set(more) & set(body)):
+        raise TypeError(f"a module of clio.definition replaces {taken[0]!r} of an agent's record")
+    body = {**body, **more}
+    return {**body, "checksum": _checksum(body)}
 
 
 def _source_name(cls: type) -> str:

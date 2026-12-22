@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import builtins
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
 import httpx
@@ -140,7 +140,9 @@ class ClioClient(RunAPI):
         self.permissions = PermissionsAPI(self)
         self.documents = DocumentsAPI(self)
         self._workspace_ids: dict[str, str] = {}
-        #: ``script/<id>`` refs of the Agent classes this client sent, by spec checksum.
+        #: Called by :meth:`close` while the server still answers (a scratch folder).
+        self._before_close: list[Callable[[], None]] = []
+        #: ``script/<id>`` refs of the Agent classes this client sent, by record checksum.
         self._script_agents: dict[str, str] = {}
 
     # -- lifecycle ---------------------------------------------------- #
@@ -187,6 +189,8 @@ class ClioClient(RunAPI):
         one attached) and release the connection pool."""
 
         try:
+            while self._before_close:
+                self._before_close.pop()()
             if self.connection is not None:
                 connection, self.connection = self.connection, None
                 close_connection(connection, self._http)
@@ -354,6 +358,7 @@ class SessionsAPI(SessionRecordsAPI):
         max_turns: int | None = None,
         max_budget_usd: float | None = None,
         metadata: dict[str, Any] | None = None,
+        fields: Mapping[str, Any] | None = None,
     ) -> Session:
         """POST /v1/sessions.
 
@@ -364,7 +369,8 @@ class SessionsAPI(SessionRecordsAPI):
         (``{"id", "options"}``) makes the session run that flow as its own work: the
         first message is its input. ``unattended`` marks a run nobody watches
         (questions answered "not available", asks denied, plugins trusted);
-        ``max_turns`` / ``max_budget_usd`` limit its whole session tree.
+        ``max_turns`` / ``max_budget_usd`` limit its whole session tree. ``fields`` are
+        request fields as the server names them, for one without a keyword here.
         """
 
         body: dict[str, Any] = {
@@ -387,6 +393,7 @@ class SessionsAPI(SessionRecordsAPI):
             "max_budget_usd": max_budget_usd,
         }
         body.update(_drop_missing(optional))
+        body.update(fields or {})
         response = self._client._request("POST", "/v1/sessions", json=body)
         return Session.model_validate(response.json())
 
@@ -434,9 +441,11 @@ class SessionsAPI(SessionRecordsAPI):
         approval_mode: str | None = None,
         metadata: dict[str, Any] | None = None,
         archived: bool | None = None,
+        fields: Mapping[str, Any] | None = None,
     ) -> Session:
         """PATCH /v1/sessions/{id} — only set fields are sent;
-        ``metadata`` merges shallowly server-side (SPEC §6.2)."""
+        ``metadata`` merges shallowly server-side (SPEC §6.2). ``fields`` are request
+        fields as the server names them."""
 
         body = _drop_missing(
             {
@@ -450,6 +459,7 @@ class SessionsAPI(SessionRecordsAPI):
                 "archived": archived,
             }
         )
+        body.update(fields or {})
         response = self._client._request("PATCH", f"/v1/sessions/{session_id}", json=body)
         return Session.model_validate(response.json())
 
@@ -580,6 +590,7 @@ class MessagesAPI:
         effort: str | None = None,
         delivery: str | None = None,
         idempotency_key: str | None = None,
+        fields: Mapping[str, Any] | None = None,
     ) -> PostMessageAck:
         """POST /v1/sessions/{sid}/messages — returns the ack; the
         assistant turn streams asynchronously over SSE.
@@ -590,7 +601,8 @@ class MessagesAPI:
         keeps a message's model as the session's from then on. ``delivery="steer"`` adds
         the message to the running turn. With an ``idempotency_key`` a post whose reply
         was lost is sent once more: the server answers the second with the first's ack,
-        so it cannot start two turns.
+        so it cannot start two turns. ``fields`` are request fields as the server names
+        them.
         """
 
         wire_parts = list(parts or [])
@@ -607,6 +619,7 @@ class MessagesAPI:
             body["delivery"] = delivery
         if idempotency_key:
             body["idempotency_key"] = idempotency_key
+        body.update(fields or {})
         path = f"/v1/sessions/{session_id}/messages"
         try:
             response = self._client._request("POST", path, json=body)
