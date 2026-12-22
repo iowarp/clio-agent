@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -72,9 +73,32 @@ CHECK_KIND_LABELS: dict[str, str] = {
 #: Safe path segment for a study id.
 _SAFE_STUDY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
-#: Per-(app_id, parent_session_id, study) concurrency locks and in-flight flags.
-_REPORT_LOCKS: dict[tuple[int, str, str], asyncio.Lock] = {}
-_WRITING_KEYS: set[tuple[int, str, str]] = set()
+
+@dataclass
+class _ReportWrite:
+    """Last attempt for one study, shared by all its branches in this server."""
+
+    started_at: str
+    phase: str = "starting"
+    side_id: str = ""
+    error: str | None = None
+
+    @property
+    def writing(self) -> bool:
+        return self.phase not in {"failed", "complete"}
+
+
+def _attempt(app: "FastAPI", study: str) -> _ReportWrite | None:
+    return getattr(app.state, "study_report_writes", {}).get(study)
+
+
+def report_log_read(app: "FastAPI", session_id: str, study: str) -> None:
+    """Advance only the active writer, after its first successful study read."""
+    attempt = _attempt(app, study)
+    if attempt and attempt.side_id == session_id and attempt.phase == "reading":
+        attempt.phase = "drafting"
+
+
 #: Latest saved report status per ephemeral side session id.
 _SIDE_TURN_RESULTS: dict[str, dict[str, Any]] = {}
 
@@ -181,7 +205,7 @@ def human_entry_labels(entries: list[dict[str, Any]]) -> dict[str, str]:
         elif etype == "hypothesis":
             labels[eid] = f"Idea {n}"
         elif etype == "experiment":
-            labels[eid] = f"Experiment {n}"
+            labels[eid] = f"Method {n}"
         elif etype == "observation":
             labels[eid] = f"Run {n}"
         elif etype == "evidence":
@@ -607,13 +631,21 @@ def compile_study_report(
 
 
 def _existing_artifact_version(
-    app: "FastAPI", workspace_id: str, abs_path: Path
+    app: "FastAPI", workspace_id: str, abs_path: Path, *, name: str | None = None
 ) -> tuple[str | None, int | None]:
     if not workspace_id:
         return None, None
     from clio_agent.gact.artifacts.registry import get_registry  # noqa: PLC0415
 
-    found = get_registry(app).find_version_by_path(workspace_id, str(abs_path))
+    reg = get_registry(app)
+    if name:
+        rec = reg.get(workspace_id, name)
+        if rec is not None and rec.versions:
+            ver = max(rec.versions, key=lambda v: v.version)
+            return ver.artifact_id, int(ver.version)
+    if not abs_path.is_file():
+        return None, None
+    found = reg.find_version_by_path(workspace_id, str(abs_path))
     if found is None:
         return None, None
     _record, ver = found
@@ -632,8 +664,7 @@ def report_status(
     log = science_log(app)
     raw_entries = entries if entries is not None else log.study_entries(study)
     current_entries = len(raw_entries)
-    key = (id(app), session_id, study)
-    writing = key in _WRITING_KEYS
+    attempt = _attempt(app, study)
 
     workspace_id, root = _workspace_info(app, session_id)
     abs_path = _report_abs_path(root, study) if root is not None else None
@@ -654,8 +685,10 @@ def report_status(
 
     artifact_id: str | None = None
     artifact_version: int | None = None
-    if abs_path is not None and workspace_id:
-        artifact_id, artifact_version = _existing_artifact_version(app, workspace_id, abs_path)
+    if exists and abs_path is not None and workspace_id:
+        artifact_id, artifact_version = _existing_artifact_version(
+            app, workspace_id, abs_path, name=rel
+        )
 
     header_version = (
         int(header["version"])
@@ -683,7 +716,10 @@ def report_status(
     return {
         "path": rel,
         "exists": exists,
-        "writing": writing,
+        "writing": bool(attempt and attempt.writing),
+        "started_at": attempt.started_at if attempt else None,
+        "phase": attempt.phase if attempt else None,
+        "error": attempt.error if attempt else None,
         "version": version if exists else None,
         "artifact_id": artifact_id if exists else None,
         "entries_at_write": entries_at_write if exists else None,
@@ -711,7 +747,9 @@ def save_study_report(
     abs_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Determine next version from existing artifact registry entry and/or file header.
-    _prev_art_id, prev_art_ver = _existing_artifact_version(app, workspace_id, abs_path)
+    _prev_art_id, prev_art_ver = _existing_artifact_version(
+        app, workspace_id, abs_path, name=report_relpath(study)
+    )
     prev_header_ver: int | None = None
     if abs_path.is_file():
         try:
@@ -724,7 +762,12 @@ def save_study_report(
             prev_header_ver = None
     next_version = max(prev_art_ver or 0, prev_header_ver or 0) + 1
 
+    attempt = _attempt(app, study)
+    if attempt and attempt.writing:
+        attempt.phase = "compiling"
     compiled = compile_study_report(app, study, draft_markdown, version=next_version)
+    if attempt and attempt.writing:
+        attempt.phase = "saving"
     abs_path.write_text(compiled, encoding="utf-8", newline="\n")
 
     from clio_agent.gact.artifacts.minting import mint_artifact  # noqa: PLC0415
@@ -915,34 +958,43 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
     if not study:
         raise ValueError(f"session {session_id} is not in a study")
 
-    key = (id(app), session_id, study)
-    lock = _REPORT_LOCKS.setdefault(key, asyncio.Lock())
+    from clio_agent.gact.events import Event  # noqa: PLC0415
 
-    async with lock:
-        _WRITING_KEYS.add(key)
+    # Claim the study on the event loop, before yielding. A second click in
+    # another tab must not enqueue a second version of the same report.
+    previous = _attempt(app, study)
+    if previous and previous.writing:
+        raise ValueError("A report is already being written for this study.")
+    if not hasattr(app.state, "study_report_writes"):
+        app.state.study_report_writes = {}
+    attempt = _ReportWrite(started_at=datetime.now(timezone.utc).isoformat())
+    app.state.study_report_writes[study] = attempt
+
+    def publish(status: dict[str, Any]) -> None:
         bus = getattr(app.state, "bus", None)
         if bus is not None:
-            from clio_agent.gact.events import Event  # noqa: PLC0415
-
-            starting_status = await run_off_loop(report_status, app, session_id, study)
             bus.publish(
                 Event(
                     type="science.entry",
                     session_id=session_id,
-                    payload={
-                        "study": study,
-                        "kind": "report",
-                        "report": starting_status,
-                    },
+                    payload={"study": study, "kind": "report", "report": status},
                 )
             )
-        side_id = ""
+
+    side_id = ""
+    try:
+        publish(await run_off_loop(report_status, app, session_id, study))
         try:
             entries_before = len(await run_off_loop(log.study_entries, study))
             deps = app.state.gact_deps
 
             async def _copy(src: str, dst: str) -> int:
-                return await asyncio.to_thread(copy_conversation, app, src, dst)
+                nonlocal side_id
+                side_id = dst
+                attempt.phase = "copying"
+                return await join_off_loop(
+                    copy_conversation, app, src, dst, user_messages_only=True
+                )
 
             async def _retire(target_id: str) -> Any:
                 target = app.state.sessions.get(target_id)
@@ -957,6 +1009,8 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                 retire=_retire,
             )
             side_id = side.id
+            attempt.side_id = side_id
+            attempt.phase = "reading"
             _SIDE_TURN_RESULTS.pop(side_id, None)
             copied_ids = {str(getattr(m, "id", "")) for m in app.state.messages.get(side_id, [])}
 
@@ -1017,7 +1071,6 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                     entries_after,
                 )
         finally:
-            _WRITING_KEYS.discard(key)
             _SIDE_TURN_RESULTS.pop(side_id, None)
             if side_id:
                 try:
@@ -1033,24 +1086,24 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                         exc,
                     )
 
-        # Refresh report status now that ``writing`` is False, and notify SSE subscribers.
-        final_status = await run_off_loop(report_status, app, session_id, study)
-        bus = getattr(app.state, "bus", None)
-        if bus is not None:
-            from clio_agent.gact.events import Event  # noqa: PLC0415
-
-            bus.publish(
-                Event(
-                    type="science.entry",
-                    session_id=session_id,
-                    payload={
-                        "study": study,
-                        "kind": "report",
-                        "report": final_status,
-                    },
-                )
-            )
-        return final_status
+        attempt.phase = "complete"
+    except (Exception, asyncio.CancelledError) as exc:
+        attempt.error = (
+            "Report writing was cancelled."
+            if isinstance(exc, asyncio.CancelledError)
+            else str(exc) or type(exc).__name__
+        )
+        attempt.phase = "failed"
+        raise
+    finally:
+        try:
+            final_status = await run_off_loop(report_status, app, session_id, study)
+        except Exception as exc:  # noqa: BLE001
+            trace.event("SCIENCE-REPORT", "report_status_failed study=%s error=%s", study, exc)
+            publish({"writing": False, "error": attempt.error or str(exc)})
+            raise
+        publish(final_status)
+    return final_status
 
 
 __all__ = [

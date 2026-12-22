@@ -1,12 +1,12 @@
 {
-  "id": "sess_5d744db8ca4e",
-  "workspace_id": "ws_c3e65f1fcd84",
-  "title": "sq21_opus_t6",
+  "id": "sess_bdd718c74187",
+  "workspace_id": "ws_396bf76738a8",
+  "title": "SQ21-Opus",
   "status": "idle",
-  "created_at": "2026-12-19T15:50:01.330137+00:00",
-  "updated_at": "2026-12-19T15:59:34.892529+00:00",
-  "last_interaction_at": "2026-12-19T15:59:33.649636+00:00",
-  "message_count": 4,
+  "created_at": "2026-12-22T04:55:22.649673+00:00",
+  "updated_at": "2026-12-22T05:00:14.347918+00:00",
+  "last_interaction_at": "2026-12-22T05:00:13.873576+00:00",
+  "message_count": 2,
   "parent_session_id": "",
   "model": {
     "provider_id": "copilot",
@@ -17,93 +17,75 @@
     "id": "science",
     "mode": ""
   },
-  "tokens_input": 2399278,
-  "tokens_output": 30106,
-  "cost_usd": 10.199231999999999,
+  "tokens_input": 1620979,
+  "tokens_output": 17353,
+  "cost_usd": 6.830976,
   "mode": "edit",
   "conversation_mode": "science",
   "edit_mode": "diff",
   "routing_mode": "auto",
   "approval_mode": "bypass",
   "metadata": {
-    "agent_ref": "clio/science",
+    "agent_ref": "science",
     "agent_delta": {
       "add": [
         "hidden-law-bench"
       ],
       "remove": []
     },
-    "agent_resolution": "dade61c97b7ac0e699e92206197f8d332c8b020f56b57aa7b49e8c95e1464285",
-    "composer_queue_paused": false,
-    "memory_snapshot": {
-      "text": "## Memory\nCore memories loaded in full, followed by a newest-first summary index. Expand indexed or omitted memories on demand with memory_search or memory_read.\n\n### Index (2 documents, newest first; expand with memory_search or memory_read)\n- user/environments/pendulum-bench-apparatus (environments): pendulum-bench-apparatus [1 fact, 2026-12-19]\n- user/topics/pendulum-timing-arm-length (topics): The user's research topic on bench pendulum timing and arm length. [2 facts, 2026-12-19]",
-      "placement": "system_prompt",
-      "loaded": [],
-      "core": [],
-      "core_overflow": [],
-      "indexed": [
-        "user/environments/pendulum-bench-apparatus",
-        "user/topics/pendulum-timing-arm-length"
-      ],
-      "omitted": 0,
-      "tokens": {
-        "core": 0,
-        "core_max": 1500,
-        "index": 62,
-        "index_max": 2000,
-        "total": 123
+    "agent_resolution": "aa24f8f1c60427ba75b122c522db472257a59922e629318ed39e574190c7fdb3",
+    "a2ui_client_capabilities": {
+      "v0.9": {
+        "supportedCatalogIds": [
+          "https://iowarp.ai/a2ui/catalogs/clio-workspace/v1"
+        ]
       }
     },
-    "loaded_tools": {
-      "pending": [
-        "capture_a2ui_surface",
-        "view_image"
-      ],
-      "listed": []
-    },
+    "composer_queue_paused": false,
     "artifacts": {
       "count": 1,
       "names": {
-        "pendulum_18s_confirmation.png": {
-          "v": 2,
-          "id": "artifact_10a7e3a654f541f0b0eb2d10071397ec",
-          "kind": "image"
+        "pendulum_arm_length.json": {
+          "v": 1,
+          "id": "artifact_a763b05af6bf46c39b92db83f66a3ada",
+          "kind": "config"
         }
       },
       "names_truncated": false
     },
+    "loaded_tools": {
+      "pending": [
+        "capture_a2ui_surface"
+      ],
+      "listed": []
+    },
     "context_usage_by_scope": {
       "science": {
-        "used_tokens": 88513,
+        "used_tokens": 81176,
         "source": "provider",
         "model": "copilot/claude-opus-5.5",
-        "cache_read_tokens": 90737,
-        "cache_write_tokens": 243,
+        "cache_read_tokens": 43118,
+        "cache_write_tokens": 39695,
         "cache_tokens_measured": true,
         "prompt_breakdown": {
           "method": "characters_div_4",
-          "tokens_estimated": 55888,
-          "media_items": 2,
+          "tokens_estimated": 58363,
+          "media_items": 0,
           "sections": [
             {
               "id": "system",
               "label": "System prompt",
-              "tokens_estimated": 10220,
-              "count": 10,
+              "tokens_estimated": 9382,
+              "count": 7,
               "items": [
                 {
                   "label": "Agent instructions",
-                  "tokens_estimated": 9083,
+                  "tokens_estimated": 8412,
                   "id": null
                 },
                 {
                   "label": "Tools you load when needed",
-                  "tokens_estimated": 1014,
-                  "id": null
-                },
-                {
-                  "label": "Memory",
-                  "tokens_estimated": 123,
+                  "tokens_estimated": 970,
                   "id": null
                 }
               ]
@@ -111,12 +93,12 @@
             {
               "id": "tools",
               "label": "Tool definitions",
-              "tokens_estimated": 19537,
-              "count": 46,
+              "tokens_estimated": 20411,
+              "count": 44,
               "items": [
                 {
                   "label": "log_entry",
-                  "tokens_estimated": 1611,
+                  "tokens_estimated": 1668,
                   "id": null
                 },
                 {
@@ -135,6 +117,11 @@
                   "id": null
                 },
                 {
+                  "label": "run_workflow",
+                  "tokens_estimated": 845,
+                  "id": null
+                },
+                {
                   "label": "connected_data_connect",
                   "tokens_estimated": 843,
                   "id": null
@@ -142,6 +129,11 @@
                 {
                   "label": "offer_plugin",
                   "tokens_estimated": 832,
+                  "id": null
+                },
+                {
+                  "label": "run_flow",
+                  "tokens_estimated": 810,
                   "id": null
                 },
                 {
@@ -202,11 +194,6 @@
                 {
                   "label": "fs_git_commit",
                   "tokens_estimated": 407,
-                  "id": null
-                },
-                {
-                  "label": "create_memory",
-                  "tokens_estimated": 379,
                   "id": null
                 },
                 {
@@ -280,16 +267,6 @@
                   "id": null
                 },
                 {
-                  "label": "view_image",
-                  "tokens_estimated": 211,
-                  "id": null
-                },
-                {
-                  "label": "memory_search",
-                  "tokens_estimated": 210,
-                  "id": null
-                },
-                {
                   "label": "fs_glob",
                   "tokens_estimated": 195,
                   "id": null
@@ -300,6 +277,11 @@
                   "id": null
                 },
                 {
+                  "label": "set_status",
+                  "tokens_estimated": 188,
+                  "id": null
+                },
+                {
                   "label": "search_tools",
                   "tokens_estimated": 185,
                   "id": null
@@ -307,11 +289,6 @@
                 {
                   "label": "bench_measure",
                   "tokens_estimated": 163,
-                  "id": null
-                },
-                {
-                  "label": "set_status",
-                  "tokens_estimated": 140,
                   "id": null
                 },
                 {
@@ -335,11 +312,6 @@
                   "id": null
                 },
                 {
-                  "label": "memory_read",
-                  "tokens_estimated": 86,
-                  "id": null
-                },
-                {
                   "label": "list_studies",
                   "tokens_estimated": 80,
                   "id": null
@@ -349,17 +321,22 @@
             {
               "id": "skills",
               "label": "Skills",
-              "tokens_estimated": 6921,
-              "count": 2,
+              "tokens_estimated": 18239,
+              "count": 3,
               "items": [
                 {
+                  "label": "a2ui-catalog-clio-workspace / catalog.json#/components/clio.chart.v1",
+                  "tokens_estimated": 10715,
+                  "id": null
+                },
+                {
                   "label": "run-a-study",
-                  "tokens_estimated": 4467,
+                  "tokens_estimated": 5075,
                   "id": null
                 },
                 {
                   "label": "Skill descriptions",
-                  "tokens_estimated": 2454,
+                  "tokens_estimated": 2449,
                   "id": null
                 }
               ]
@@ -367,17 +344,12 @@
             {
               "id": "messages",
               "label": "Messages",
-              "tokens_estimated": 10449,
-              "count": 68,
+              "tokens_estimated": 5719,
+              "count": 36,
               "items": [
                 {
                   "label": "Tool calls",
-                  "tokens_estimated": 9307,
-                  "id": null
-                },
-                {
-                  "label": "Assistant messages",
-                  "tokens_estimated": 1107,
+                  "tokens_estimated": 5684,
                   "id": null
                 },
                 {
@@ -390,57 +362,42 @@
             {
               "id": "results",
               "label": "Tool results",
-              "tokens_estimated": 5489,
-              "count": 58,
+              "tokens_estimated": 2959,
+              "count": 33,
               "items": [
                 {
-                  "label": "log_entry",
-                  "tokens_estimated": 1620,
+                  "label": "run_python",
+                  "tokens_estimated": 995,
                   "id": null
                 },
                 {
-                  "label": "run_python",
-                  "tokens_estimated": 1507,
+                  "label": "log_entry",
+                  "tokens_estimated": 851,
                   "id": null
                 },
                 {
                   "label": "search_tools",
-                  "tokens_estimated": 713,
+                  "tokens_estimated": 475,
                   "id": null
                 },
                 {
-                  "label": "memory_read",
-                  "tokens_estimated": 659,
+                  "label": "capture_a2ui_surface",
+                  "tokens_estimated": 240,
                   "id": null
                 },
                 {
                   "label": "set_status",
-                  "tokens_estimated": 368,
+                  "tokens_estimated": 138,
                   "id": null
                 },
                 {
-                  "label": "create_artifact",
-                  "tokens_estimated": 256,
-                  "id": null
-                },
-                {
-                  "label": "ask_user",
-                  "tokens_estimated": 125,
+                  "label": "create_a2ui_surface",
+                  "tokens_estimated": 123,
                   "id": null
                 },
                 {
                   "label": "bench_apparatus",
                   "tokens_estimated": 118,
-                  "id": null
-                },
-                {
-                  "label": "create_a2ui_surface",
-                  "tokens_estimated": 82,
-                  "id": null
-                },
-                {
-                  "label": "view_image",
-                  "tokens_estimated": 22,
                   "id": null
                 },
                 {
@@ -453,20 +410,20 @@
             {
               "id": "reasoning",
               "label": "Reasoning",
-              "tokens_estimated": 3272,
-              "count": 27,
+              "tokens_estimated": 1653,
+              "count": 17,
               "items": [
                 {
                   "label": "Retained reasoning",
-                  "tokens_estimated": 3272,
+                  "tokens_estimated": 1653,
                   "id": null
                 }
               ]
             }
           ]
         },
-        "turn_id": "turn_1b2f5a27a40f43a4a0faa8141e7b3fe4",
-        "recorded_at": "2026-12-19T15:59:31.705618+00:00"
+        "turn_id": "msg_user_e6c72819ab96",
+        "recorded_at": "2026-12-22T05:00:12.973653+00:00"
       }
     },
     "stop_loop": {

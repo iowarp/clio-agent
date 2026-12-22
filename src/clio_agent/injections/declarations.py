@@ -23,10 +23,13 @@ says otherwise: the code that fires it is the event.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+from clio_agent.platform_paths import win_extended_path
 
 __all__ = ["PREFIX", "Injection", "core_dir", "core_injections", "read_dir", "read_file"]
 
@@ -67,7 +70,9 @@ def read_file(path: Path, *, plugin: str = "core") -> Injection:
     """Parse one declaration. A plugin injection's name is ``<plugin>.<name>``."""
     from clio_agent.prompts import _parse_frontmatter  # noqa: PLC0415 - one flat parser
 
-    meta, body = _parse_frontmatter(path.read_text(encoding="utf-8"))
+    with open(win_extended_path(path.absolute()), encoding="utf-8") as fh:
+        raw = fh.read()
+    meta, body = _parse_frontmatter(raw)
     declared = str(meta.get("id") or "").removeprefix(PREFIX)
     own = str(meta.get("name") or declared or path.stem).strip()
     name = own if plugin == "core" else f"{plugin}.{own}"
@@ -99,9 +104,14 @@ def read_file(path: Path, *, plugin: str = "core") -> Injection:
 
 def read_dir(folder: Path, *, plugin: str) -> list[Injection]:
     """Every ``*.md`` declaration in ``folder`` (none when it does not exist)."""
-    if not folder.is_dir():
+    ext_folder = win_extended_path(folder.absolute())
+    if not os.path.isdir(ext_folder):
         return []
-    return [read_file(path, plugin=plugin) for path in sorted(folder.glob("*.md"))]
+    return [
+        read_file(folder / name, plugin=plugin)
+        for name in sorted(os.listdir(ext_folder))
+        if name.endswith(".md") and os.path.isfile(os.path.join(ext_folder, name))
+    ]
 
 
 def core_dir() -> Path:

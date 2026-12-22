@@ -908,7 +908,8 @@ def test_kernel_execute_emits_structured_value_and_preserves_model_text_repr(
     cyclic["self"] = cyclic
     structured_nan = kernel_main._structured_value({"bad": float("nan"), "loop": cyclic})
     assert isinstance(structured_nan["bad"], str)
-    assert isinstance(structured_nan["loop"], str)
+    assert isinstance(structured_nan["loop"], dict)
+    assert isinstance(structured_nan["loop"]["self"], str)
     json.dumps(structured_nan, allow_nan=False)
 
 
@@ -1210,11 +1211,12 @@ def test_background_task_citation_via_wait_tasks_and_settled_launch_receipt(
     bg_shell_ref = history.write_content(
         study.sid,
         {
+            "resultType": "complete",
             "taskId": "mcp_bg_shell_1",
             "status": "completed",
             "createdAt": now_iso,
             "lastUpdatedAt": now_iso,
-            "ttl": 60000,
+            "ttlMs": 60000,
             "result": {
                 "content": [{"type": "text", "text": "exit 0"}],
                 "structuredContent": {
@@ -1436,9 +1438,11 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     )["id"]
     # Runs have ended, hypothesis verdict not yet recorded -> awaiting_verdict.
     assert study.entries()[exp]["status"] == "awaiting_verdict"
-    ev = study.entry("evidence", {"strength": "strong"}, {"observation": [obs], "supports": h})[
-        "id"
-    ]
+    ev = study.entry(
+        "evidence",
+        {"interpretation": "9.4 N drag supports the <= 12 N bound.", "strength": "strong"},
+        {"observation": [obs], "supports": h},
+    )["id"]
     conflict = study.entry(
         "conflict",
         {"description": "CFD vs wind-tunnel offset of 0.4 N remains unexplained"},
@@ -1449,9 +1453,10 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     concl = study.entry(
         "conclusion",
         {
-            "claims": [{"text": "Drag is 9.4 N.", "entries": [ev]}],
+            "claims": [{"text": "Drag is 9.4 N.", "cites": [ev, obs]}],
             "confidence": "high",
-            "caveats": "0.4 N offset noted.",
+            "caveats": ["0.4 N offset noted."],
+            "unvalidated": ["Full wind-tunnel cross-check not run"],
             "relation": "answers",
         },
         {"question": q},
@@ -1544,15 +1549,17 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     # Read-only native tools (READ_ONLY_ATTR) and workspace MCP tools with readOnlyHint=True
     # do NOT count as empirical mutating calls, whereas workspace MCP tools without
     # readOnlyHint DO count.
-    from clio_agent.gact.runtime.app_state import per_app_dict
+    from types import SimpleNamespace
 
-    per_app_dict("tool_definitions", app=study.app)["bench_apparatus"] = {
-        "name": "bench_apparatus",
-        "annotations": {"readOnlyHint": True},
-    }
-    per_app_dict("tool_definitions", app=study.app)["bench_measure"] = {
-        "name": "bench_measure",
-        "annotations": {},
+    bench_defs = {
+        "bench_apparatus": {
+            "name": "bench_apparatus",
+            "annotations": {"readOnlyHint": True},
+        },
+        "bench_measure": {
+            "name": "bench_measure",
+            "annotations": {},
+        },
     }
     ro_messages = [
         Message(
@@ -1589,18 +1596,27 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
             ],
         )
     ]
-    assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {}
-    ro_messages[0].parts.append(
-        Part(
-            id="prt_ro_4",
-            type="tool_call",
-            call_id="c_meas",
-            tool_name="bench_measure",
-            input={"arm_length_m": 1.0},
-            metadata={"started_at": "2026-12-19T12:05:04+00:00"},
-        )
+    prev_agent = getattr(study.app.state, "agent", None)
+    study.app.state.agent = SimpleNamespace(
+        tool_executor=SimpleNamespace(get_all_tool_definitions=lambda: bench_defs)
     )
-    assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {"bench_measure": 1}
+    try:
+        assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {}
+        ro_messages[0].parts.append(
+            Part(
+                id="prt_ro_4",
+                type="tool_call",
+                call_id="c_meas",
+                tool_name="bench_measure",
+                input={"arm_length_m": 1.0},
+                metadata={"started_at": "2026-12-19T12:05:04+00:00"},
+            )
+        )
+        assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {
+            "bench_measure": 1
+        }
+    finally:
+        study.app.state.agent = prev_agent
 
     # Authoring a dashboard JSON file published via publish_dashboard_report does NOT count.
     dash_messages = [
@@ -1657,12 +1673,16 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
             ],
         )
     )
-    with gact_context.bind_turn(app=study.app, session_id=study.sid):
+    tokens = [gact_context.set_app(study.app), gact_context.set_session_id(study.sid)]
+    try:
         first_hold = stop_decision(study.sid, held_before=False)
         assert first_hold is not None and first_hold["state"] == "work_after_last_entry"
         # Even when held_before resets to False on an interposed plan_reminder/conversational turn,
         # the already-held call does not re-trigger work_after_last_entry.
         assert stop_decision(study.sid, held_before=False) is None
+    finally:
+        for token in reversed(tokens):
+            gact_context.reset(token)
 
 
 def test_study_report_compiles_checks_normalizes_citations_and_versions(
@@ -1681,13 +1701,11 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
 
     q1 = study.entry("question", {"statement": "Can the wing lift 120 N?"})["id"]
     old_target = _check(study, q1, role="objective", statement="Old mass target under 2.5 kg")["id"]
-    q2 = study.entry("question", {"statement": "Can the wing lift 120 N under 2.1 kg?"})["id"]
-    reframe = study.entry(
-        "reframe",
-        {"rationale": "Payload tightened the mass limit"},
-        {"old_question": q1, "new_question": q2},
-    )
-    assert reframe["accepted"], reframe
+    q2 = study.entry(
+        "question",
+        {"statement": "Can the wing lift 120 N under 2.1 kg?"},
+        {"reframes": q1},
+    )["id"]
 
     target_pass = _check(study, q2, role="objective", statement="Cruise lift at least 120 N")["id"]
     target_waived = _check(study, q2, role="objective", statement="Wind-tunnel smoke test")["id"]
@@ -1697,13 +1715,6 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
         role="evidence",
         kind="convergence",
         statement="Grid convergence within 1%",
-    )["id"]
-    ev_pending = _check(
-        study,
-        q2,
-        role="evidence",
-        kind="known_case",
-        statement="NACA 2412 benchmark match",
     )["id"]
 
     idea = study.entry(
@@ -1723,6 +1734,12 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
         },
         {"experiment": exp, "check": target_pass},
     )["id"]
+    reframe = study.entry(
+        "reframe",
+        {"rationale": "Payload tightened the mass limit"},
+        {"old_question": q1, "new_question": q2, "evidence": obs_pass},
+    )
+    assert reframe["accepted"], reframe
     c_fail = study.call("run_python", {"ok": False})
     obs_fail = study.entry(
         "observation",
@@ -1748,6 +1765,15 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
         {"question": q2},
     )
     assert concl["accepted"], concl
+    # Add a pending evidence check before compiling v1 so ## Checks exercises the "No run" row
+    # without tripping the conclusion gate's unresolved-check refusal.
+    ev_pending = _check(
+        study,
+        q2,
+        role="evidence",
+        kind="known_case",
+        statement="NACA 2412 benchmark match",
+    )["id"]
 
     draft = (
         "# Wing lift study\n\n"
@@ -1862,12 +1888,10 @@ def test_report_writer_acl_and_session_tool_posture(study: Study) -> None:
         policies=[],
         mode=REPORT_WRITER_POLICY_MODE,
     )
-    assert allow_report.action == "allow"
+    assert allow_report == "allow"
     for blocked in ("fs_write", "run_python", "shell_bash", "log_entry", "set_status"):
         decision = resolve("tool", blocked, policies=[], mode=REPORT_WRITER_POLICY_MODE)
-        assert decision.action == "deny", (
-            f"{blocked} should be denied in {REPORT_WRITER_POLICY_MODE}"
-        )
+        assert decision == "deny", f"{blocked} should be denied in {REPORT_WRITER_POLICY_MODE}"
 
     # Tool posture: report side session sees query_log + write_study_report, never log_entry/set_status/fs_write.
     def _dummy_write() -> str:
@@ -1879,6 +1903,7 @@ def test_report_writer_acl_and_session_tool_posture(study: Study) -> None:
         name="fs_write",
         domain="workspace",
         desc="write file",
+        args={},
     )
     candidate_tools = [
         build_query_log_tool(),
@@ -1983,9 +2008,13 @@ def test_session_export_includes_science_log_section_in_sl1_words(study: Study) 
 
 def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> None:
     """Experiment status comes from active/ended run records and hypothesis verdicts across
-    TaskHistory, relay OperationState, and legacy stored status records."""
-    from clio_agent.arc.schema import TaskSnapshot
-    from clio_agent.gact.routes._compute_operations import OperationState
+    TaskHistory, relay operation state, cold message ledgers, and legacy stored status records."""
+    from types import SimpleNamespace
+
+    from clio_agent.arc.task_types import TaskOwner, TaskSnapshot
+
+    history = study.app.state.task_history
+    owner = TaskOwner(human_id="local", session_id=study.sid, assignment_id="assign_exp_status")
 
     q = study.entry("question", {"statement": "Does porosity stay below 0.5%?"})["id"]
     h = study.entry(
@@ -1998,57 +2027,61 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
 
     # Authoring files or listing paths does not make an experiment running or awaiting_verdict.
     study.call("fs_write_file", {"status": "written"})
-    study.call("ls", {"entries": ["pilot.py"]})
+    study.call("bash", {"entries": ["pilot.py"]}, args={"command": "ls"})
     assert study.entries()[exp]["status"] == "planned"
 
     # Active background TaskSnapshot -> running.
     bg_handle = "task_exp_pilot_1"
-    bg_call = study.call("shell_bash", {"handle": bg_handle})
-    study.app.state.agent.arc.task_history.record(
+    bg_call = study.call("shell_bash", {"handle": bg_handle}, args={"command": "python pilot.py"})
+    t_start = (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat()
+    history.record_snapshot(
         TaskSnapshot(
             handle=bg_handle,
-            session_id=study.sid,
-            kind="shell_bg",
+            kind="Shell",
+            owner=owner,
             label="pilot run",
+            description="python pilot.py",
+            description_missing=False,
             invocation_id=bg_call,
-            command="python pilot.py",
-            created_at="2026-12-20T01:00:00+00:00",
-            started_at="2026-12-20T01:00:00+00:00",
-            ended_at=None,
-            exit_code=None,
-            stdout_path="",
-            stderr_path="",
-            meta_path="",
+            tool="shell_bash",
+            created_at=t_start,
+            updated_at=t_start,
             status="running",
-            summary="",
+            raw_status="running",
         ),
         observation_id="obs_exp_pilot_start",
-        timestamp=1.0,
     )
     assert study.entries()[exp]["status"] == "running"
 
     # Once the run ends, experiment shows awaiting_verdict even before observation is written.
-    study.app.state.agent.arc.task_history.record(
+    t_done = (datetime.now(timezone.utc) + timedelta(seconds=90)).isoformat()
+    result_ref = history.write_content(
+        study.sid,
+        {
+            "status": "completed",
+            "value": {"porosity_pct": 0.18, "ok": True},
+            "value_repr": "{'porosity_pct': 0.18, 'ok': True}",
+        },
+    )
+    history.record_snapshot(
         TaskSnapshot(
             handle=bg_handle,
-            session_id=study.sid,
-            kind="shell_bg",
+            kind="Shell",
+            owner=owner,
             label="pilot run",
+            description="python pilot.py",
+            description_missing=False,
             invocation_id=bg_call,
-            command="python pilot.py",
-            created_at="2026-12-20T01:00:00+00:00",
-            started_at="2026-12-20T01:00:00+00:00",
-            ended_at="2026-12-20T01:00:20+00:00",
-            exit_code=0,
-            stdout_path="",
-            stderr_path="",
-            meta_path="",
+            tool="shell_bash",
+            created_at=t_start,
+            updated_at=t_done,
+            terminal_at=t_done,
             status="completed",
-            summary="done",
-            result_data={"porosity_pct": 0.18, "ok": True},
+            raw_status="completed",
+            settlement="confirmed",
+            result=result_ref,
         ),
         observation_id="obs_exp_pilot_done",
-        timestamp=2.0,
     )
     assert study.entries()[exp]["status"] == "awaiting_verdict"
 
@@ -2058,7 +2091,10 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
         {
             "from_calls": [bg_call],
             "measurements": [
-                {"metric": "porosity_pct", "source": {"call": bg_call, "field": "porosity_pct"}}
+                {
+                    "metric": "porosity_pct",
+                    "source": {"call": bg_call, "field": "value.porosity_pct"},
+                }
             ],
         },
         {"experiment": exp},
@@ -2066,12 +2102,31 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
     assert obs["accepted"], obs
     assert study.entries()[exp]["status"] == "awaiting_verdict"
 
+    # Cold ResidentLedgerSet-style store (peek_resident -> None) must still derive status
+    # from TaskHistory without calling get() to rehydrate multi-MB transcripts.
+    class _ColdLedgerProxy:
+        def __init__(self, inner: dict[str, Any]) -> None:
+            self._inner = inner
+
+        def peek_resident(self, _sid: str) -> None:
+            return None
+
+        def get(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise AssertionError("science-log status must not cold-rehydrate message ledgers")
+
+    orig_messages = study.app.state.messages
+    study.app.state.messages = _ColdLedgerProxy(orig_messages)
+    try:
+        assert study.entries()[exp]["status"] == "awaiting_verdict"
+    finally:
+        study.app.state.messages = orig_messages
+
     # Recording the hypothesis verdict transitions the experiment to done.
     assert study.tool("set_status", h, "supported", "0.18% < 0.5%")["accepted"]
     assert study.entries()[exp]["status"] == "done"
 
-    # Active relay OperationState -> running; completed -> awaiting_verdict; legacy stored
-    # status="running" meta-entry in JSONL never traps the experiment in running.
+    # Active relay operation -> running; completed -> awaiting_verdict; legacy stored
+    # status="running" meta-entry in log never traps the experiment in running.
     h2 = study.entry(
         "hypothesis",
         {"claim": "Near-surface enriched", "refuting_prediction": "Flat profile"},
@@ -2080,37 +2135,91 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
     exp2 = study.entry("experiment", {"method": "Ares full job"}, {"hypothesis": h2})["id"]
     op_id = "op_ares_934"
     study.app.state.compute_operations = {
-        op_id: OperationState(
+        op_id: SimpleNamespace(
             operation_id=op_id,
             kind="job_submit",
             site_id="ares",
             state="running",
+            created_at=(datetime.now(timezone.utc) + timedelta(seconds=120)).isoformat(),
         )
     }
     study.call("mcp_clio-relay_jobs", {"operation_id": op_id, "job_id": "slurm_99"})
     assert study.entries()[exp2]["status"] == "running"
     study.app.state.compute_operations[op_id].state = "completed"
-    # Inject a historical stored status="running" record directly into the study JSONL and reload.
-    import json
-
-    log_file = study.log._path / f"{q}.jsonl"
-    with log_file.open("a", encoding="utf-8") as fh:
-        fh.write(
-            json.dumps(
-                {
-                    "id": "e_legacy_running",
-                    "seq": 999,
-                    "study": q,
-                    "session_id": study.sid,
-                    "branch": None,
-                    "call_id": "c_legacy",
-                    "at": "2026-12-20T01:01:00+00:00",
-                    "type": "status",
-                    "fields": {"status": "running", "reason": "first run recorded"},
-                    "links": {"target": exp2},
-                }
-            )
-            + "\n"
-        )
-    study.log._studies.pop(q, None)
+    # Inject a historical stored status="running" record directly into ScienceLog.
+    study.log._record(
+        study.sid,
+        q,
+        {
+            "id": "e_legacy_running",
+            "study": q,
+            "branch": study.sid,
+            "session": study.sid,
+            "type": "status",
+            "fields": {"entry": exp2, "status": "running", "reason": "first run recorded"},
+            "links": [],
+            "status": None,
+            "created_at": (datetime.now(timezone.utc) + timedelta(seconds=130)).isoformat(),
+            "invocation": "c_legacy",
+        },
+    )
     assert study.entries()[exp2]["status"] == "awaiting_verdict"
+
+    # An intermediate relay_describe snapshot that saw state="running" (without a handle)
+    # must not trap an experiment in "running" once the relay_run task handle settles in TaskHistory.
+    h3 = study.entry(
+        "hypothesis",
+        {"claim": "Local contrast separates pores", "refuting_prediction": "Follows texture"},
+        {"question": q},
+    )["id"]
+    exp3 = study.entry(
+        "experiment", {"method": "Ares full local-contrast job"}, {"hypothesis": h3}
+    )["id"]
+    relay_handle = "task_relay_full_33352"
+    relay_op = "op_ares_full_33352"
+    relay_call = study.call(
+        "relay_run",
+        {"handle": relay_handle, "operation_id": relay_op, "state": "submitted"},
+    )
+    study.call("relay_describe", {"operation_id": relay_op, "state": "running", "job_id": "33352"})
+    t_relay_start = (datetime.now(timezone.utc) + timedelta(seconds=200)).isoformat()
+    history.record_snapshot(
+        TaskSnapshot(
+            handle=relay_handle,
+            kind="MCP",
+            owner=owner,
+            label="relay_run",
+            description="relay_run",
+            description_missing=False,
+            invocation_id=relay_call,
+            tool="relay_run",
+            created_at=t_relay_start,
+            updated_at=t_relay_start,
+            status="running",
+            raw_status="running",
+        ),
+        observation_id="obs_relay_start",
+    )
+    assert study.entries()[exp3]["status"] == "running"
+
+    t_relay_done = (datetime.now(timezone.utc) + timedelta(seconds=260)).isoformat()
+    history.record_snapshot(
+        TaskSnapshot(
+            handle=relay_handle,
+            kind="MCP",
+            owner=owner,
+            label="relay_run",
+            description="relay_run",
+            description_missing=False,
+            invocation_id=relay_call,
+            tool="relay_run",
+            created_at=t_relay_start,
+            updated_at=t_relay_done,
+            terminal_at=t_relay_done,
+            status="completed",
+            raw_status="completed",
+            settlement="confirmed",
+        ),
+        observation_id="obs_relay_done",
+    )
+    assert study.entries()[exp3]["status"] == "awaiting_verdict"

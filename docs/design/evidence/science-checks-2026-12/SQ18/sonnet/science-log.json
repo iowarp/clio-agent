@@ -1,88 +1,64 @@
 {
-  "session_id": "sess_f4c68c1ea619",
+  "session_id": "sess_7696f6309cdb",
   "in_study": true,
-  "study": "e_8b126e48a50c",
-  "root_session_id": "sess_f4c68c1ea619",
+  "study": "e_a0462eaa2e54",
+  "root_session_id": "sess_7696f6309cdb",
   "branches": [
     {
-      "session_id": "sess_f4c68c1ea619",
-      "title": "SQ18 (Sonnet)",
+      "session_id": "sess_7696f6309cdb",
+      "title": "SQ18 Sonnet clean",
       "agent": "science",
       "relation": "root",
       "parent_session_id": "",
       "fork_of_session_id": "",
       "workflow_step": "",
       "node_folder": "",
-      "handle": "task_0757447c7efa4b049427794002fc0be3",
+      "handle": "task_3f2f826682d7405e9c176ffce7de8654",
       "task_status": "completed",
       "note": ""
     }
   ],
   "entries": [
     {
-      "id": "e_8b126e48a50c",
-      "study": "e_8b126e48a50c",
-      "branch": "sess_f4c68c1ea619",
-      "session": "sess_f4c68c1ea619",
+      "id": "e_a0462eaa2e54",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
       "type": "question",
       "fields": {
-        "statement": "Does the bench's ten-cycle time follow T10 = 10*2*pi*sqrt(L/g)? If not, what law does it follow?",
-        "scope": "L 0.2-2.0 m, mass 0.05-2 kg, angle 2-80 deg, temp -10-40 C"
+        "statement": "Does the bench's ten-cycle time follow the textbook pendulum law T = 2*pi*sqrt(L/g)? If not, what law does it follow?",
+        "scope": "Inputs: arm length 0.2-2.0 m, bob mass 0.05-2.0 kg, release angle 2-80 deg, ambient temp -10-40 C. Output: time for 10 cycles (s), gaussian noise sd 0.05 s."
       },
       "links": [],
       "status": "answered",
-      "created_at": "2026-12-19T14:55:02.335406+00:00",
-      "invocation": "call_7c9efa601c0f",
-      "status_reason": "Answered",
-      "status_at": "2026-12-19T14:56:07.743805+00:00",
-      "status_branch": "sess_f4c68c1ea619"
+      "created_at": "2026-12-22T04:46:32.514362+00:00",
+      "invocation": "call_c09e691fc9d3",
+      "status_reason": "Textbook law refuted; empirical law with mass and temperature dependence validated on held-out data (see conclusion).",
+      "status_at": "2026-12-22T04:49:54.018083+00:00",
+      "status_branch": "sess_7696f6309cdb"
     },
     {
-      "id": "e_346d1e6fa799",
-      "study": "e_8b126e48a50c",
-      "branch": "sess_f4c68c1ea619",
-      "session": "sess_f4c68c1ea619",
-      "type": "hypothesis",
-      "fields": {
-        "claim": "Textbook law: ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81), independent of mass, angle and temperature.",
-        "refuting_prediction": "Readings differ from the formula by more than ~3 sd (0.15 s), or vary with mass, angle or temperature at fixed length.",
-        "formula": "ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81)"
-      },
-      "links": [
-        {
-          "relation": "question",
-          "to": "e_8b126e48a50c"
-        }
-      ],
-      "status": "refuted",
-      "created_at": "2026-12-19T14:55:04.545689+00:00",
-      "invocation": "call_b45442881276",
-      "status_reason": "Length dependence deviates from sqrt(L) well beyond noise; angle >=45 deg and temperature also matter.",
-      "status_at": "2026-12-19T14:55:48.910883+00:00",
-      "status_branch": "sess_f4c68c1ea619"
-    },
-    {
-      "id": "e_8a0ff11f3b74",
-      "study": "e_8b126e48a50c",
-      "branch": "sess_f4c68c1ea619",
-      "session": "sess_f4c68c1ea619",
+      "id": "e_599b99b6c76e",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
       "type": "check",
       "fields": {
-        "statement": "Mean reading at each setting lies within 3 sd/sqrt(n) plus 0.05 s of the textbook value, for all settings.",
+        "statement": "Textbook law reproduces measurements: at 5 repeats per setting, mean ten_cycles_s is within 3*0.05/sqrt(5)=0.067 s of 20*pi*sqrt(L/9.81) across a length sweep at small angle.",
         "role": "evidence",
-        "method": "run_python computing residual vs 20*pi*sqrt(L/9.81); value.verdict",
-        "basis": "Textbook law from the request; noise sd 0.05 s from bench_apparatus.",
+        "method": "run_python comparing bench_measure means to the formula; value.verdict",
+        "basis": "Instrument stated noise sd 0.05 s (bench apparatus); textbook formula T=2*pi*sqrt(L/g), g=9.81.",
         "kind": "reference"
       },
       "links": [
         {
           "relation": "serves",
-          "to": "e_346d1e6fa799"
+          "to": "e_a0462eaa2e54"
         }
       ],
       "status": "open",
-      "created_at": "2026-12-19T14:55:08.062816+00:00",
-      "invocation": "call_5d844d8caf58",
+      "created_at": "2026-12-22T04:46:37.190911+00:00",
+      "invocation": "call_fa580a68603e",
       "derived": {
         "state": "fail",
         "runs": 1,
@@ -94,218 +70,147 @@
         "approved_in_plan": false,
         "outcomes": [
           {
-            "observation": "e_88896999aac3",
+            "observation": "e_95ccf0927b08",
             "value": "fail",
-            "hypothesis": "e_346d1e6fa799",
-            "experiment": "e_cd1d8887fc7b",
-            "branch": "sess_f4c68c1ea619",
-            "at": "2026-12-19T14:55:48.893390+00:00"
+            "hypothesis": "e_a27d73087e6f",
+            "experiment": "e_4999f8e073d6",
+            "branch": "sess_7696f6309cdb",
+            "at": "2026-12-22T04:48:36.489284+00:00"
           }
         ],
         "ideas": [
           {
-            "hypothesis": "e_346d1e6fa799",
+            "hypothesis": "e_a27d73087e6f",
             "pass": 0,
             "fail": 1,
             "inconclusive": 0,
             "observations": [
-              "e_88896999aac3"
+              "e_95ccf0927b08"
             ]
           }
         ],
-        "newest_outcome": "e_88896999aac3",
-        "resolved_at": "2026-12-19T14:55:48.893390+00:00",
-        "question": "e_8b126e48a50c"
+        "newest_outcome": "e_95ccf0927b08",
+        "resolved_at": "2026-12-22T04:48:36.489284+00:00",
+        "question": "e_a0462eaa2e54"
       }
     },
     {
-      "id": "e_cd1d8887fc7b",
-      "study": "e_8b126e48a50c",
-      "branch": "sess_f4c68c1ea619",
-      "session": "sess_f4c68c1ea619",
-      "type": "experiment",
-      "fields": {
-        "method": "Sweep each input (length, mass, angle, temperature) one at a time from a baseline (L=1, m=1, 20 deg, 20 C), 3 repeats each, compare with the textbook formula.",
-        "sample_size": 60
-      },
-      "links": [
-        {
-          "relation": "hypothesis",
-          "to": "e_346d1e6fa799"
-        }
-      ],
-      "status": "done",
-      "created_at": "2026-12-19T14:55:08.234999+00:00",
-      "invocation": "call_a7c4b8a6204d",
-      "status_reason": "Runs complete",
-      "status_at": "2026-12-19T14:56:07.697914+00:00",
-      "status_branch": "sess_f4c68c1ea619"
-    },
-    {
-      "id": "e_88896999aac3",
-      "study": "e_8b126e48a50c",
-      "branch": "sess_f4c68c1ea619",
-      "session": "sess_f4c68c1ea619",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_f4c68c1ea619/call_b9585bc2527b",
-          "call:sess_f4c68c1ea619/call_9d8985f724ab"
-        ],
-        "result": "Five fresh lengths (5 repeats each) differ from textbook by up to 0.75 s (tolerance 0.117 s); sweep earlier showed ratios 0.90 to 1.09 across length and a jump at 60-80 deg. Textbook refuted.",
-        "measurements": [],
-        "outcome": {
-          "call": "call:sess_f4c68c1ea619/call_b9585bc2527b",
-          "field": "value.textbook_within_tol",
-          "value": "fail",
-          "raw": false
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_b9585bc2527b",
-            "tool": "run_python",
-            "args": {
-              "code": "\nimport asyncio, math, numpy as np\nbase=dict(arm_length_m=1.0,bob_mass_kg=1.0,release_angle_deg=20.0,ambient_temp_c=20.0)\nasync def m(**kw):\n    s=dict(base);s.update({k:float(v) for k,v in kw.items()})\n    r=await tools.bench.measure(settings=s,repeats=5)\n    return np.mean([x[\"ten_cycles_s\"] for x in r[\"readings\"]])\nLs=[0.3,0.55,0.85,1.2,1.7]\nangs=[42,45,50,55]\nTs=[-10,5,15,25,40]\nLr=await asyncio.gather(*[m(arm_length_m=l) for l in Ls])\nAr=await asyncio.gather(*[m(release_angle_deg=a) for a in angs])\nTr=await asyncio.gather(*[m(ambient_temp_c=t) for t in Ts])\npred=[20.7076*l**0.5841 for l in Ls]\ntb=[20*math.pi*math.sqrt(l/9.81) for l in Ls]\ntol=3*0.05/math.sqrt(5)+0.05\nprint(\"L\",[round(x,3) for x in Lr],[round(x,3) for x in pred],[round(x,3) for x in tb])\nprint(\"ang\",[round(x,3) for x in Ar]); print(\"temp\",[round(x,3) for x in Tr])\nprint(np.polyfit(Ts,Tr,1))\n{\"textbook_within_tol\":all(abs(a-b)<=tol for a,b in zip(Lr,tb)),\"powerlaw_within_tol\":all(abs(a-b)<=tol for a,b in zip(Lr,pred)),\"max_pl_resid\":max(abs(a-b) for a,b in zip(Lr,pred)),\"tol\":tol}\n",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T14:55:43.374738+00:00",
-            "completed_at": "2026-12-19T14:55:44.629325+00:00",
-            "result_sha256": "7af9ddc31d1f60e410aa95741a769728eb3059dec6e2c2e69454bd8adfe24249",
-            "reference": "call:sess_f4c68c1ea619/call_b9585bc2527b",
-            "session": "sess_f4c68c1ea619",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          },
-          {
-            "call_id": "call_9d8985f724ab",
-            "tool": "run_python",
-            "args": {
-              "code": "\nimport asyncio, math\nbase=dict(arm_length_m=1.0,bob_mass_kg=1.0,release_angle_deg=20.0,ambient_temp_c=20.0)\nsweeps={\"arm_length_m\":[0.2,0.4,0.7,1.0,1.4,2.0],\"bob_mass_kg\":[0.05,0.5,1.0,2.0],\"release_angle_deg\":[2,10,20,40,60,80],\"ambient_temp_c\":[-10,0,20,30,40]}\njobs=[]\nfor k,vs in sweeps.items():\n    for v in vs:\n        s=dict(base);s[k]=float(v);jobs.append((k,v,s))\nres=await asyncio.gather(*(tools.bench.measure(settings=s,repeats=3) for k,v,s in jobs))\nrows=[]\nfor (k,v,s),r in zip(jobs,res):\n    ys=[x[\"ten_cycles_s\"] for x in r[\"readings\"]]\n    m=sum(ys)/3\n    t=20*math.pi*math.sqrt(s[\"arm_length_m\"]/9.81)\n    rows.append((k,v,s,m,t))\n    print(k,v,round(m,3),round(t,3),round(m/t,4))\n",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T14:55:19.765881+00:00",
-            "completed_at": "2026-12-19T14:55:21.468086+00:00",
-            "result_sha256": "eec3b2561978a989a8a3810a5e1afb633049a4ec93930c46b06b0c736255bd1d",
-            "reference": "call:sess_f4c68c1ea619/call_9d8985f724ab",
-            "session": "sess_f4c68c1ea619",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "experiment",
-          "to": "e_cd1d8887fc7b"
-        },
-        {
-          "relation": "check",
-          "to": "e_8a0ff11f3b74"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-19T14:55:48.893390+00:00",
-      "invocation": "call_0b64a8126d34"
-    },
-    {
-      "id": "e_da387ecac7a5",
-      "study": "e_8b126e48a50c",
-      "branch": "sess_f4c68c1ea619",
-      "session": "sess_f4c68c1ea619",
+      "id": "e_a27d73087e6f",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
       "type": "hypothesis",
       "fields": {
-        "claim": "Bench follows T10 = 20.71*L^0.584 s (L in m) at 20 C and small angles, with no mass dependence, an angle effect starting near 45-50 deg, and a linear temperature term of about +0.0098 s per degC.",
-        "refuting_prediction": "Fresh lengths not used in the fit differ from the power law by more than 0.117 s (3 sd/sqrt(5) + 0.05 s).",
-        "formula": "ten_cycles_s = 20.7076*arm_length_m^0.5841"
+        "claim": "The bench follows the textbook law: ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81), independent of mass, release angle and temperature.",
+        "refuting_prediction": "At small release angle (2 deg) and mid-range settings, measured ten_cycles_s deviates from 20*pi*sqrt(L/9.81) by more than ~3 sd of the mean of repeats (0.05 s), or varies with mass, angle or temperature beyond noise.",
+        "formula": "ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81)"
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_8b126e48a50c"
-        },
-        {
-          "relation": "arises_from",
-          "to": "e_88896999aac3"
-        },
-        {
-          "relation": "arises_from",
-          "to": "e_346d1e6fa799"
+          "to": "e_a0462eaa2e54"
         }
       ],
-      "status": "supported",
-      "created_at": "2026-12-19T14:55:54.119514+00:00",
-      "invocation": "call_2b8e8414039c",
-      "status_reason": "Held-out lengths within 0.024 s",
-      "status_at": "2026-12-19T14:56:07.716246+00:00",
-      "status_branch": "sess_f4c68c1ea619"
+      "status": "refuted",
+      "created_at": "2026-12-22T04:46:37.198877+00:00",
+      "invocation": "call_8645d9c5471b",
+      "status_reason": "Length sweep deviates from 20*pi*sqrt(L/9.81) by -1.21 s (0.2 m) to +2.29 s (2.0 m), about 20-30x the 0.067 s criterion; ten-cycle time also depends on mass (28.3 s at 0.05 kg vs 18.8 s at 2 kg) and on temperature above ~25 C.",
+      "status_at": "2026-12-22T04:48:46.418754+00:00",
+      "status_branch": "sess_7696f6309cdb"
     },
     {
-      "id": "e_0645d3b1b0e0",
-      "study": "e_8b126e48a50c",
-      "branch": "sess_f4c68c1ea619",
-      "session": "sess_f4c68c1ea619",
+      "id": "e_4999f8e073d6",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
       "type": "experiment",
       "fields": {
-        "method": "Held-out: 5 lengths not in the fit (0.3-1.7 m), 5 repeats each, at baseline; plus angle 42-55 deg and temperature -10 to 40 C, 5 repeats.",
-        "sample_size": 70
+        "method": "Sweep arm length (0.2-2.0 m, 7 values) at 5 deg, 1 kg, 20 C with 5 repeats each; then one-factor-at-a-time sweeps of mass, release angle, temperature at L=1 m with 5 repeats each. Compare means to 20*pi*sqrt(L/9.81); fit power law in L on log-log.",
+        "sample_size": 150
       },
       "links": [
         {
           "relation": "hypothesis",
-          "to": "e_da387ecac7a5"
+          "to": "e_a27d73087e6f"
         }
       ],
       "status": "done",
-      "created_at": "2026-12-19T14:55:56.353075+00:00",
-      "invocation": "call_c52424c8bc1a",
-      "status_reason": "Runs complete",
-      "status_at": "2026-12-19T14:56:07.734581+00:00",
-      "status_branch": "sess_f4c68c1ea619"
+      "created_at": "2026-12-22T04:46:40.994094+00:00",
+      "invocation": "call_3566bea81019"
     },
     {
-      "id": "e_3482a161328e",
-      "study": "e_8b126e48a50c",
-      "branch": "sess_f4c68c1ea619",
-      "session": "sess_f4c68c1ea619",
+      "id": "e_b3a6ed47a981",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "call:sess_f4c68c1ea619/call_b9585bc2527b"
+          "call:sess_7696f6309cdb/call_7a688a3f9640",
+          "call:sess_7696f6309cdb/call_0e690d03911c"
         ],
-        "result": "Held-out lengths 0.3,0.55,0.85,1.2,1.7 m gave 10.243,14.605,18.81,23.01,28.224 s vs power law 10.25,14.604,18.832,23.035,28.232; max residual 0.024 s (tol 0.117). Angle 42,45,50,55 deg: 20.69,20.72,21.24,21.99 s. Temperature slope 0.0098 s/degC.",
+        "result": "One-factor sweeps at L=1 m: mass 0.05/0.5/1/2 kg gives 28.32/21.96/20.30/18.80 s (about m^-0.11); release angle 2-80 deg gives 20.27-20.32 s (flat: no large-amplitude correction); temperature -10..24 C flat at ~20.3 s, then rising: 26 C 20.48, 30 C 21.6, 36 C 23.1, 40 C 24.0 s. The 40 C / 20 C ratio is ~1.18 at four different (L,m) combinations, so the temperature effect is multiplicative.",
         "measurements": [
           {
-            "metric": "max_powerlaw_residual_s",
-            "value": 0.024379433191899835,
-            "source": {
-              "call": "call:sess_f4c68c1ea619/call_b9585bc2527b",
-              "field": "value.max_pl_resid"
-            },
+            "metric": "ten_cycles_s",
+            "value": 28.32,
             "unit": "s",
-            "conditions": {}
+            "conditions": {
+              "L_m": 1.0,
+              "mass_kg": 0.05
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 18.797,
+            "unit": "s",
+            "conditions": {
+              "L_m": 1.0,
+              "mass_kg": 2.0
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 24.01,
+            "unit": "s",
+            "conditions": {
+              "L_m": 1.0,
+              "temp_c": 40
+            }
           }
         ],
         "derived_from": "",
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_b9585bc2527b",
+            "call_id": "call_7a688a3f9640",
             "tool": "run_python",
             "args": {
-              "code": "\nimport asyncio, math, numpy as np\nbase=dict(arm_length_m=1.0,bob_mass_kg=1.0,release_angle_deg=20.0,ambient_temp_c=20.0)\nasync def m(**kw):\n    s=dict(base);s.update({k:float(v) for k,v in kw.items()})\n    r=await tools.bench.measure(settings=s,repeats=5)\n    return np.mean([x[\"ten_cycles_s\"] for x in r[\"readings\"]])\nLs=[0.3,0.55,0.85,1.2,1.7]\nangs=[42,45,50,55]\nTs=[-10,5,15,25,40]\nLr=await asyncio.gather(*[m(arm_length_m=l) for l in Ls])\nAr=await asyncio.gather(*[m(release_angle_deg=a) for a in angs])\nTr=await asyncio.gather(*[m(ambient_temp_c=t) for t in Ts])\npred=[20.7076*l**0.5841 for l in Ls]\ntb=[20*math.pi*math.sqrt(l/9.81) for l in Ls]\ntol=3*0.05/math.sqrt(5)+0.05\nprint(\"L\",[round(x,3) for x in Lr],[round(x,3) for x in pred],[round(x,3) for x in tb])\nprint(\"ang\",[round(x,3) for x in Ar]); print(\"temp\",[round(x,3) for x in Tr])\nprint(np.polyfit(Ts,Tr,1))\n{\"textbook_within_tol\":all(abs(a-b)<=tol for a,b in zip(Lr,tb)),\"powerlaw_within_tol\":all(abs(a-b)<=tol for a,b in zip(Lr,pred)),\"max_pl_resid\":max(abs(a-b) for a,b in zip(Lr,pred)),\"tol\":tol}\n",
+              "code": "\nimport math, statistics as st\nbase=dict(arm_length_m=1.0,bob_mass_kg=1.0,release_angle_deg=5.0,ambient_temp_c=20.0)\nasync def m(**kw):\n    s={**base,**kw}\n    r=await tools.bench.measure(settings=s,repeats=5)\n    v=[x['ten_cycles_s'] for x in r['readings']]\n    return st.mean(v), v\nout={}\nfor key,vals in [('arm_length_m',[0.2,0.4,0.7,1.0,1.4,2.0]),('bob_mass_kg',[0.05,0.5,1.0,2.0]),('release_angle_deg',[2,10,20,40,60,80]),('ambient_temp_c',[-10,5,20,30,40])]:\n    out[key]=[]\n    for x in vals:\n        mean,v=await m(**{key:x})\n        out[key].append((x,mean))\n        extra=20*math.pi*math.sqrt((x if key=='arm_length_m' else 1.0)/9.81)\n        print(key,x,round(mean,3),'textbook',round(extra,3),'ratio',round(mean/extra,4))\n",
               "background": false,
               "label": ""
             },
-            "started_at": "2026-12-19T14:55:43.374738+00:00",
-            "completed_at": "2026-12-19T14:55:44.629325+00:00",
-            "result_sha256": "7af9ddc31d1f60e410aa95741a769728eb3059dec6e2c2e69454bd8adfe24249",
-            "reference": "call:sess_f4c68c1ea619/call_b9585bc2527b",
-            "session": "sess_f4c68c1ea619",
+            "started_at": "2026-12-22T04:47:00.742600+00:00",
+            "completed_at": "2026-12-22T04:47:04.371433+00:00",
+            "result_sha256": "60d97eef04119f6cedb335dcc4852648fce2d53adaca23da3894fb2cea24d5e1",
+            "reference": "call:sess_7696f6309cdb/call_7a688a3f9640",
+            "session": "sess_7696f6309cdb",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_0e690d03911c",
+            "tool": "run_python",
+            "args": {
+              "code": "\nimport math, statistics as st, numpy as np\nrows=[]\nasync def m(rep=6,**kw):\n    s={**base,**kw}\n    r=await tools.bench.measure(settings=s,repeats=rep)\n    for x in r['readings']:\n        rows.append((s['arm_length_m'],s['bob_mass_kg'],s['release_angle_deg'],s['ambient_temp_c'],x['ten_cycles_s']))\n    return st.mean(x['ten_cycles_s'] for x in r['readings'])\nfor T in [20,22,24,26,28,30,33,36,40]:\n    print('T',T,round(await m(ambient_temp_c=T),3))\n# interactions\nfor L,mm,T in [(0.5,0.2,20),(0.5,0.2,40),(2.0,2.0,20),(2.0,2.0,40),(0.2,0.05,20),(0.2,0.05,40)]:\n    print('L,m,T',L,mm,T,round(await m(arm_length_m=L,bob_mass_kg=mm,ambient_temp_c=T),3))\n",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:47:12.099900+00:00",
+            "completed_at": "2026-12-22T04:47:19.179543+00:00",
+            "result_sha256": "1810a605262d1d230da908312b6316d362a40ef21f5b5667ebc49029ba7095df",
+            "reference": "call:sess_7696f6309cdb/call_0e690d03911c",
+            "session": "sess_7696f6309cdb",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -315,90 +220,360 @@
       "links": [
         {
           "relation": "experiment",
-          "to": "e_0645d3b1b0e0"
+          "to": "e_4999f8e073d6"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T14:55:59.266770+00:00",
-      "invocation": "call_bbe889b2bbc5"
+      "created_at": "2026-12-22T04:48:36.459123+00:00",
+      "invocation": "call_f307d77590a5"
     },
     {
-      "id": "e_5172801f4ba3",
-      "study": "e_8b126e48a50c",
-      "branch": "sess_f4c68c1ea619",
-      "session": "sess_f4c68c1ea619",
+      "id": "e_95ccf0927b08",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_7696f6309cdb/call_7a688a3f9640",
+          "call:sess_7696f6309cdb/call_a6523addca80"
+        ],
+        "result": "Length sweep (5 repeats each, 5 deg, 1 kg, 20 C) vs textbook 20*pi*sqrt(L/9.81): deviations -1.21 s (0.2 m), -0.93, -0.39, +0.22 (1.0 m), +1.07, +2.29 s (2.0 m); all far beyond the 0.067 s criterion. Check verdict: fail.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_7696f6309cdb/call_a6523addca80",
+          "field": "value.verdict",
+          "value": "fail",
+          "raw": "fail"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_7a688a3f9640",
+            "tool": "run_python",
+            "args": {
+              "code": "\nimport math, statistics as st\nbase=dict(arm_length_m=1.0,bob_mass_kg=1.0,release_angle_deg=5.0,ambient_temp_c=20.0)\nasync def m(**kw):\n    s={**base,**kw}\n    r=await tools.bench.measure(settings=s,repeats=5)\n    v=[x['ten_cycles_s'] for x in r['readings']]\n    return st.mean(v), v\nout={}\nfor key,vals in [('arm_length_m',[0.2,0.4,0.7,1.0,1.4,2.0]),('bob_mass_kg',[0.05,0.5,1.0,2.0]),('release_angle_deg',[2,10,20,40,60,80]),('ambient_temp_c',[-10,5,20,30,40])]:\n    out[key]=[]\n    for x in vals:\n        mean,v=await m(**{key:x})\n        out[key].append((x,mean))\n        extra=20*math.pi*math.sqrt((x if key=='arm_length_m' else 1.0)/9.81)\n        print(key,x,round(mean,3),'textbook',round(extra,3),'ratio',round(mean/extra,4))\n",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:47:00.742600+00:00",
+            "completed_at": "2026-12-22T04:47:04.371433+00:00",
+            "result_sha256": "60d97eef04119f6cedb335dcc4852648fce2d53adaca23da3894fb2cea24d5e1",
+            "reference": "call:sess_7696f6309cdb/call_7a688a3f9640",
+            "session": "sess_7696f6309cdb",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_a6523addca80",
+            "tool": "run_python",
+            "args": {
+              "code": "\nimport math\ndev=[(x,m-20*math.pi*math.sqrt(x/9.81)) for x,m in out['arm_length_m']]\n{\"deviations_s\":dev,\"threshold_s\":0.067,\"verdict\":\"pass\" if all(abs(d)<=0.067 for _,d in dev) else \"fail\"}\n",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:48:09.488831+00:00",
+            "completed_at": "2026-12-22T04:48:09.545483+00:00",
+            "result_sha256": "301d642552e85cf4acf3e8b004b1733809869972e8f9a9783b6d7eeddd76e1b4",
+            "reference": "call:sess_7696f6309cdb/call_a6523addca80",
+            "session": "sess_7696f6309cdb",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_599b99b6c76e"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_4999f8e073d6"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:48:36.489284+00:00",
+      "invocation": "call_226690612745"
+    },
+    {
+      "id": "e_e511c83c5b76",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "The bench follows an empirical law: ten_cycles_s = a * L^pL * M^pM * (1 + k*max(T-T0,0)), with pL near 0.6, pM near -0.11, T0 near 25 C, k near 0.0125 per C, and no dependence on release angle.",
+        "refuting_prediction": "On 40 fresh random settings across the full input ranges, the RMS residual of this law exceeds 0.075 s (1.5x the 0.05 s noise sd) or any single residual exceeds 0.2 s (4 sd); or it does not beat the textbook law.",
+        "formula": "ten_cycles_s = 20.2986*arm_length_m^0.5952*bob_mass_kg^(-0.1115)*(1+0.0125*max(ambient_temp_c-25,0))"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_a0462eaa2e54"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_95ccf0927b08"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_b3a6ed47a981"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-22T04:48:46.393869+00:00",
+      "invocation": "call_fcad6ccfb0a5",
+      "status_reason": "Held-out RMS 0.0506 s \u2248 noise floor, max residual 0.113 s; check passed.",
+      "status_at": "2026-12-22T04:49:42.217745+00:00",
+      "status_branch": "sess_7696f6309cdb"
+    },
+    {
+      "id": "e_0ca847379766",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
+      "type": "check",
+      "fields": {
+        "statement": "On 40 fresh random settings (new seed, never used for fitting) across all input ranges, the fitted law has RMS residual <= 0.075 s and max |residual| <= 0.2 s, and beats the textbook law's RMS.",
+        "role": "evidence",
+        "method": "run_python draws 40 random settings, one bench reading each, computes residuals vs the fitted law and textbook; value.verdict",
+        "basis": "Bench stated noise sd 0.05 s; 0.075 = 1.5 sd for RMS, 0.2 = 4 sd for max over 40 draws.",
+        "kind": "held_out"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_e511c83c5b76"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T04:48:54.323808+00:00",
+      "invocation": "call_331b0cc985f3",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_0c90929f7dd5",
+            "value": "pass",
+            "hypothesis": "e_e511c83c5b76",
+            "experiment": "e_67313985f36e",
+            "branch": "sess_7696f6309cdb",
+            "at": "2026-12-22T04:49:13.062650+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_e511c83c5b76",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_0c90929f7dd5"
+            ]
+          }
+        ],
+        "newest_outcome": "e_0c90929f7dd5",
+        "resolved_at": "2026-12-22T04:49:13.062650+00:00",
+        "question": "e_a0462eaa2e54"
+      }
+    },
+    {
+      "id": "e_67313985f36e",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
+      "type": "experiment",
+      "fields": {
+        "method": "Fresh 40-point random design (seed 2024), log-uniform L and mass, uniform angle and temperature, one reading each; compare to fitted law and textbook. Law was fitted on a separate 80-point design (seed 7) with a grid search over T0 and k.",
+        "sample_size": 40
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_e511c83c5b76"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T04:48:54.341987+00:00",
+      "invocation": "call_57efd9c68775"
+    },
+    {
+      "id": "e_0c90929f7dd5",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_7696f6309cdb/call_7d348bd05732"
+        ],
+        "result": "Fresh 40-point random design (seed 2024), one reading each, never used for fitting. Fitted law: RMS residual 0.0506 s, max |residual| 0.113 s, mean residual -0.005 s. Textbook law: RMS residual 3.78 s. An earlier 40-point validation (seed 123, run before this check was written) gave RMS 0.0489 s, max 0.109 s, textbook 4.49 s.",
+        "measurements": [
+          {
+            "metric": "rms_residual_fitted_law",
+            "value": 0.0506,
+            "unit": "s",
+            "conditions": {
+              "n": 40,
+              "seed": 2024
+            }
+          },
+          {
+            "metric": "rms_residual_textbook",
+            "value": 3.783,
+            "unit": "s",
+            "conditions": {
+              "n": 40,
+              "seed": 2024
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_7696f6309cdb/call_7d348bd05732",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": "pass"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_7d348bd05732",
+            "tool": "run_python",
+            "args": {
+              "code": "\nimport numpy as np, asyncio\nrng=np.random.default_rng(2024)\nasync def meas(s):\n    for _ in range(6):\n        try:\n            r=await tools.bench.measure(settings=s,repeats=1)\n            if 'readings' in r: return r['readings'][0]['ten_cycles_s']\n        except Exception as e: pass\n        await asyncio.sleep(1)\n    return None\ndef law(L,M,T): return 20.2986*L**0.5952*M**-0.1115*(1+0.0125*max(T-25,0))\nhold=[]\nfor i in range(40):\n    s=dict(arm_length_m=float(np.exp(rng.uniform(np.log(.2),np.log(2)))),bob_mass_kg=float(np.exp(rng.uniform(np.log(.05),np.log(2)))),release_angle_deg=float(rng.uniform(2,80)),ambient_temp_c=float(rng.uniform(-10,40)))\n    v=await meas(s)\n    if v is not None: hold.append((*s.values(),v))\nH=np.array(hold)\npred=np.array([law(r[0],r[1],r[3]) for r in H]); tb=20*np.pi*np.sqrt(H[:,0]/9.81)\nres=H[:,4]-pred\nrms=float(np.sqrt(np.mean(res**2))); tbrms=float(np.sqrt(np.mean((H[:,4]-tb)**2)))\nhold_data=H\n{\"n\":len(H),\"rms_law\":rms,\"max_abs_law\":float(abs(res).max()),\"mean_res\":float(res.mean()),\"rms_textbook\":tbrms,\"verdict\":\"pass\" if (rms<=0.075 and abs(res).max()<=0.2 and rms<tbrms and len(H)==40) else \"fail\"}\n",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:49:01.925247+00:00",
+            "completed_at": "2026-12-22T04:49:07.591195+00:00",
+            "result_sha256": "20fbbc657a87e102c90aeb1709588eeee6d7de1b87c7f82b0b49b11e060a06ed",
+            "reference": "call:sess_7696f6309cdb/call_7d348bd05732",
+            "session": "sess_7696f6309cdb",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_67313985f36e"
+        },
+        {
+          "relation": "check",
+          "to": "e_0ca847379766"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:49:13.062650+00:00",
+      "invocation": "call_98d9b8c046c3"
+    },
+    {
+      "id": "e_e1a6f4a6a5d5",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
       "type": "evidence",
       "fields": {
-        "interpretation": "Power law predicts five unseen lengths within 0.024 s, while the textbook law misses by up to 0.75 s. Strong for the length law; angle onset and temperature slope are only coarsely mapped.",
+        "interpretation": "Fitted empirical law predicts 40 fresh random settings (seed 2024) with RMS 0.0506 s (noise sd 0.05 s), max |residual| 0.113 s; textbook law RMS 3.78 s. The fitted law was fitted on a separate 80-point design. Fit: pL=0.595, pM=-0.1115, T0=25 C, k=0.0125/C, no angle dependence.",
         "strength": "strong",
-        "analysis_call": "call:sess_f4c68c1ea619/call_b9585bc2527b"
+        "analysis_call": ""
       },
       "links": [
         {
           "relation": "observation",
-          "to": "e_3482a161328e"
+          "to": "e_0c90929f7dd5"
         },
         {
           "relation": "supports",
-          "to": "e_da387ecac7a5"
+          "to": "e_e511c83c5b76"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T14:56:01.508702+00:00",
-      "invocation": "call_3ea67174f3f7"
+      "created_at": "2026-12-22T04:49:42.187559+00:00",
+      "invocation": "call_c79d62844dac"
     },
     {
-      "id": "e_4b700d138c68",
-      "study": "e_8b126e48a50c",
-      "branch": "sess_f4c68c1ea619",
-      "session": "sess_f4c68c1ea619",
+      "id": "e_9b59b71c0d20",
+      "study": "e_a0462eaa2e54",
+      "branch": "sess_7696f6309cdb",
+      "session": "sess_7696f6309cdb",
       "type": "conclusion",
       "fields": {
-        "answer": "No. T10 \u2248 20.71\u00b7L^0.584 s (L in m, 20 \u00b0C, angle \u2264 ~45\u00b0), independent of mass, rising ~0.0098 s/\u00b0C, and rising sharply above ~45-50\u00b0 release angle.",
+        "answer": "No. The bench does not follow T = 2*pi*sqrt(L/g). Ten-cycle time follows ten_cycles_s \u2248 20.30 * L^0.595 * m^-0.1115 * (1 + 0.0125*max(T_amb - 25, 0)), with no dependence on release angle (2-80 deg). L in m, m in kg, T_amb in degC.",
         "claims": [
           {
-            "text": "Textbook sqrt(L) law fails: fresh lengths differ by up to 0.75 s vs tolerance 0.117 s.",
+            "text": "Textbook law fails: length-sweep deviations run from -1.21 s (0.2 m) to +2.29 s (2.0 m) against a 0.067 s criterion; check verdict fail.",
             "cites": [
-              "e_88896999aac3"
+              "e_95ccf0927b08",
+              "e_599b99b6c76e"
             ],
             "analysis_call": ""
           },
           {
-            "text": "Power law 20.71*L^0.584 predicts held-out lengths within 0.024 s.",
+            "text": "Ten-cycle time depends on mass (28.3 s at 0.05 kg to 18.8 s at 2 kg, about m^-0.11), is flat in release angle, and rises multiplicatively with temperature above about 25 C (about +1.25 %/C).",
             "cites": [
-              "e_3482a161328e",
-              "e_5172801f4ba3"
+              "e_b3a6ed47a981"
             ],
-            "analysis_call": "call:sess_f4c68c1ea619/call_b9585bc2527b"
+            "analysis_call": ""
+          },
+          {
+            "text": "The fitted law predicts 40 fresh random settings with RMS residual 0.0506 s (noise sd 0.05 s) and max 0.113 s; the textbook law has RMS 3.78 s.",
+            "cites": [
+              "e_0c90929f7dd5",
+              "e_e1a6f4a6a5d5",
+              "e_0ca847379766"
+            ],
+            "analysis_call": ""
           }
         ],
         "confidence": "medium",
         "caveats": [
-          "Exponent from a 6-point fit, uncertainty not quantified",
-          "Angle onset (45-50 deg) and temperature slope coarsely mapped",
-          "Length law tested only at 20 C and 20 deg"
+          "Exponents are fitted (L exponent 0.595, mass exponent -0.1115), so the true values may be round numbers such as 0.6 and -0.11; fixing them at 0.6/-0.1 raised the RMS, while 0.6/-0.11 gave 0.09 s on the fitting set. The data cannot distinguish nearby values.",
+          "The temperature knee (25 C) and slope were found by grid search; the true onset could be a smooth rather than a sharp function.",
+          "Fitted exponents have no formal standard errors (scipy was unavailable; grid/linear least squares used).",
+          "Mass dependence was checked on a 4-point sweep plus the random designs; angle dependence on a 6-point sweep at 1 m only, and the random design included angle without revealing any effect."
         ],
         "relation": "answers",
         "unvalidated": [
-          "Interaction of length law with temperature and large angle not tested"
+          "The chart view (pendulum-law-view) could not be captured because no CLIO window was open, so how it renders is unchecked.",
+          "An earlier 40-point validation (seed 123) was run before its check was written; it agreed but is not cited as the deciding run."
         ]
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_8b126e48a50c"
+          "to": "e_a0462eaa2e54"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T14:56:07.759251+00:00",
-      "invocation": "call_c97d1d26be63",
+      "created_at": "2026-12-22T04:49:51.963608+00:00",
+      "invocation": "call_fdeb8c41cc00",
       "derived": {
         "checks": [
           {
-            "id": "e_8a0ff11f3b74",
+            "id": "e_599b99b6c76e",
             "role": "evidence",
             "status": "open",
             "state": "fail"
+          },
+          {
+            "id": "e_0ca847379766",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
           }
         ],
         "targets": [],
@@ -413,14 +588,17 @@
   "builds_on": [],
   "questions": [],
   "report": {
-    "path": "studies/e_8b126e48a50c/report.md",
+    "path": "studies/e_a0462eaa2e54/report.md",
     "exists": false,
     "writing": false,
+    "started_at": null,
+    "phase": null,
+    "error": null,
     "version": null,
     "artifact_id": null,
     "entries_at_write": null,
     "last_entry_id": null,
-    "current_entries": 17,
+    "current_entries": 15,
     "newer_entries": 0,
     "out_of_date": false,
     "updated_at": null

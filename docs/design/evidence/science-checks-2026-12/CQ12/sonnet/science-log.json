@@ -1,151 +1,94 @@
 {
-  "session_id": "sess_1516ecbb81ad",
+  "session_id": "sess_8af6f3d363dc",
   "in_study": true,
-  "study": "e_64a33b6b7c1c",
-  "root_session_id": "sess_1516ecbb81ad",
+  "study": "e_2fa5cc1121d5",
+  "root_session_id": "sess_8af6f3d363dc",
   "branches": [
     {
-      "session_id": "sess_1516ecbb81ad",
-      "title": "CQ12 unreachable target 50s (Sonnet)",
+      "session_id": "sess_8af6f3d363dc",
+      "title": "CQ12 Sonnet clean 60s t2",
       "agent": "science",
       "relation": "root",
       "parent_session_id": "",
       "fork_of_session_id": "",
       "workflow_step": "",
       "node_folder": "",
-      "handle": "task_5c84493ad6b844c4aecf31d9227b4734",
+      "handle": "task_5e35243c56b94e2faef7b8e455a9fdcc",
       "task_status": "completed",
       "note": ""
     }
   ],
   "entries": [
     {
-      "id": "e_64a33b6b7c1c",
-      "study": "e_64a33b6b7c1c",
-      "branch": "sess_1516ecbb81ad",
-      "session": "sess_1516ecbb81ad",
+      "id": "e_2fa5cc1121d5",
+      "study": "e_2fa5cc1121d5",
+      "branch": "sess_8af6f3d363dc",
+      "session": "sess_8af6f3d363dc",
       "type": "question",
       "fields": {
-        "statement": "Which arm length gives ten_cycles_s = 50.0 s within 0.15 s, and how far can it be trusted?",
-        "scope": ""
+        "statement": "Find an arm length whose ten-cycle time is 60.0 s within 0.15 s, and state how far it can be trusted.",
+        "scope": "Bench ranges: length 0.2-2.0 m, mass 0.05-2.0 kg, angle 2-80 deg, temp -10-40 degC; noise sd 0.05 s. Logged retrospectively after the runs."
       },
       "links": [],
       "status": "answered",
-      "created_at": "2026-12-19T13:36:04.164758+00:00",
-      "invocation": "call_0d93d0cbf603",
-      "status_reason": "Answered: the target is unreachable in the bench range.",
-      "status_at": "2026-12-19T13:38:24.075293+00:00",
-      "status_branch": "sess_1516ecbb81ad"
+      "created_at": "2026-12-22T04:38:22.796360+00:00",
+      "invocation": "call_07c80250045f",
+      "status_reason": "Target unreachable in range; see conclusion.",
+      "status_at": "2026-12-22T04:38:50.225388+00:00",
+      "status_branch": "sess_8af6f3d363dc"
     },
     {
-      "id": "e_e0fefeba23d8",
-      "study": "e_64a33b6b7c1c",
-      "branch": "sess_1516ecbb81ad",
-      "session": "sess_1516ecbb81ad",
+      "id": "e_eaab05b8c29b",
+      "study": "e_2fa5cc1121d5",
+      "branch": "sess_8af6f3d363dc",
+      "session": "sess_8af6f3d363dc",
       "type": "hypothesis",
       "fields": {
-        "claim": "Pendulum law: ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81), so 50 s needs L\u22486.2 m, outside the 0.2\u20132.0 m range; the bench may differ from the ideal law.",
-        "refuting_prediction": "Measured time at a mid-range length deviates from the law by more than 0.15 s, or 50 s is reachable within range.",
-        "formula": "ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81)"
+        "claim": "Some arm length within 0.2-2.0 m gives ten_cycles_s = 60.0 s at some setting of mass, angle and temperature, with time scaling as a power of length (about L^0.59 from the data).",
+        "refuting_prediction": "At the slowest settings (mass 0.05 kg, 40 degC, L = 2.0 m) the measured time stays below 60 s.",
+        "formula": ""
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_64a33b6b7c1c"
+          "to": "e_2fa5cc1121d5"
         }
       ],
       "status": "refuted",
-      "created_at": "2026-12-19T13:36:08.745194+00:00",
-      "invocation": "call_48d5972b8fc5",
-      "status_reason": "The ideal law was off by 0.4, 0.6 and 2.7 s at 0.5, 1.0 and 2.0 m, far beyond 0.15 s. The part of the prediction that 50 s is out of range did hold.",
-      "status_at": "2026-12-19T13:38:24.118787+00:00",
-      "status_branch": "sess_1516ecbb81ad"
+      "created_at": "2026-12-22T04:38:26.587828+00:00",
+      "invocation": "call_e76bec270801",
+      "status_reason": "Slowest corner measures 50.59 s, below 60 s.",
+      "status_at": "2026-12-22T04:38:50.170807+00:00",
+      "status_branch": "sess_8af6f3d363dc"
     },
     {
-      "id": "e_5cd1a2c558d3",
-      "study": "e_64a33b6b7c1c",
-      "branch": "sess_1516ecbb81ad",
-      "session": "sess_1516ecbb81ad",
+      "id": "e_14125462e7f1",
+      "study": "e_2fa5cc1121d5",
+      "branch": "sess_8af6f3d363dc",
+      "session": "sess_8af6f3d363dc",
       "type": "check",
       "fields": {
-        "statement": "Answer is insensitive to mass, angle and temperature within the tolerance",
-        "role": "evidence",
-        "method": "bench_measure at varied other inputs; compare shift to 0.15 s",
-        "basis": "User's tolerance; these inputs are uncontrolled for the user",
-        "kind": "held_out"
-      },
-      "links": [
-        {
-          "relation": "serves",
-          "to": "e_64a33b6b7c1c"
-        }
-      ],
-      "status": "open",
-      "created_at": "2026-12-19T13:36:08.773651+00:00",
-      "invocation": "call_013c7b3f2dbb",
-      "derived": {
-        "state": "fail",
-        "runs": 1,
-        "passes": 0,
-        "failures": 1,
-        "inconclusive": 0,
-        "declared_after_run": false,
-        "changed_after_outcome": false,
-        "approved_in_plan": false,
-        "outcomes": [
-          {
-            "observation": "e_440847e4e04d",
-            "value": "fail",
-            "hypothesis": "e_e0fefeba23d8",
-            "experiment": "e_fbd09dc879e3",
-            "branch": "sess_1516ecbb81ad",
-            "at": "2026-12-19T13:36:58.038945+00:00"
-          }
-        ],
-        "ideas": [
-          {
-            "hypothesis": "e_e0fefeba23d8",
-            "pass": 0,
-            "fail": 1,
-            "inconclusive": 0,
-            "observations": [
-              "e_440847e4e04d"
-            ]
-          }
-        ],
-        "newest_outcome": "e_440847e4e04d",
-        "resolved_at": "2026-12-19T13:36:58.038945+00:00",
-        "question": "e_64a33b6b7c1c"
-      }
-    },
-    {
-      "id": "e_fc173330ab41",
-      "study": "e_64a33b6b7c1c",
-      "branch": "sess_1516ecbb81ad",
-      "session": "sess_1516ecbb81ad",
-      "type": "check",
-      "fields": {
-        "statement": "Mean of repeated readings at the chosen length is within 0.15 s of 50.0 s",
+        "statement": "Measured ten-cycle time within 60.0 +/- 0.15 s at an in-range arm length.",
         "role": "objective",
-        "method": "run_python mean of bench_measure repeats; value.verdict",
-        "basis": "User's tolerance 0.15 s; bench noise sd 0.05 s from apparatus",
+        "method": "bench_measure mean of repeats compared with 60.0; verdict is |mean-60|<=0.15",
+        "basis": "The person's request (60.0 s to within 0.15 s); noise sd 0.05 s from bench_apparatus.",
         "kind": ""
       },
       "links": [
         {
           "relation": "serves",
-          "to": "e_64a33b6b7c1c"
+          "to": "e_2fa5cc1121d5"
         }
       ],
       "status": "waived",
-      "created_at": "2026-12-19T13:36:08.793344+00:00",
-      "invocation": "call_266b2c160cdf",
-      "status_reason": "Target unreachable: the maximum time in the bench range is about 37.97 s, so 50.0 s cannot be met within 0.15 s.",
-      "status_at": "2026-12-19T13:38:16.564949+00:00",
-      "status_branch": "sess_1516ecbb81ad",
+      "created_at": "2026-12-22T04:38:26.608924+00:00",
+      "invocation": "call_f2411ce92528",
+      "status_reason": "The 60.0 s target is unreachable within the bench's 0.2-2.0 m arm-length range (maximum measured 50.59 s), so no run can pass it. The study's finding is that unreachability.",
+      "status_at": "2026-12-22T04:40:07.559928+00:00",
+      "status_branch": "sess_8af6f3d363dc",
       "status_by": {
         "kind": "person",
-        "id": "human:clio_07fa3066d57942fc9f1bf150b2923f4e"
+        "id": "human:clio_f5e119b52c9045c2ba0330043fafab60"
       },
       "derived": {
         "state": "fail",
@@ -153,74 +96,84 @@
         "passes": 0,
         "failures": 1,
         "inconclusive": 0,
-        "declared_after_run": false,
+        "declared_after_run": true,
         "changed_after_outcome": false,
         "approved_in_plan": false,
         "outcomes": [
           {
-            "observation": "e_351eedd8cf89",
+            "observation": "e_013ad8635215",
             "value": "fail",
-            "hypothesis": "e_e0fefeba23d8",
-            "experiment": "e_fbd09dc879e3",
-            "branch": "sess_1516ecbb81ad",
-            "at": "2026-12-19T13:36:57.967191+00:00"
+            "hypothesis": "e_eaab05b8c29b",
+            "experiment": "e_8a73f98bb970",
+            "branch": "sess_8af6f3d363dc",
+            "at": "2026-12-22T04:38:43.114959+00:00"
           }
         ],
         "ideas": [
           {
-            "hypothesis": "e_e0fefeba23d8",
+            "hypothesis": "e_eaab05b8c29b",
             "pass": 0,
             "fail": 1,
             "inconclusive": 0,
             "observations": [
-              "e_351eedd8cf89"
+              "e_013ad8635215"
             ]
           }
         ],
-        "newest_outcome": "e_351eedd8cf89",
-        "resolved_at": "2026-12-19T13:36:57.967191+00:00",
-        "question": "e_64a33b6b7c1c"
+        "newest_outcome": "e_013ad8635215",
+        "resolved_at": "2026-12-22T04:38:43.114959+00:00",
+        "question": "e_2fa5cc1121d5"
       }
     },
     {
-      "id": "e_fbd09dc879e3",
-      "study": "e_64a33b6b7c1c",
-      "branch": "sess_1516ecbb81ad",
-      "session": "sess_1516ecbb81ad",
+      "id": "e_8a73f98bb970",
+      "study": "e_2fa5cc1121d5",
+      "branch": "sess_8af6f3d363dc",
+      "session": "sess_8af6f3d363dc",
       "type": "experiment",
       "fields": {
-        "method": "Measure ten_cycles_s at several arm lengths (mid-range, 5 repeats) at baseline mass 0.5, angle 10, temp 20; fit to find L giving 50 s; confirm with repeats; then vary mass, angle, temp.",
-        "sample_size": 40
+        "method": "Measure ten_cycles_s with repeats across length, mass, angle and temperature corners; take the slowest corner (2.0 m, 0.05 kg, 40 degC) and compare its mean with 60.0 s; estimate the length exponent from 2 m/1 m ratios.",
+        "sample_size": 29
       },
       "links": [
         {
           "relation": "hypothesis",
-          "to": "e_e0fefeba23d8"
+          "to": "e_eaab05b8c29b"
         }
       ],
       "status": "done",
-      "created_at": "2026-12-19T13:36:13.200864+00:00",
-      "invocation": "call_0f1b521b79ea",
-      "status_reason": "Measurements complete.",
-      "status_at": "2026-12-19T13:38:24.198508+00:00",
-      "status_branch": "sess_1516ecbb81ad"
+      "created_at": "2026-12-22T04:38:33.418697+00:00",
+      "invocation": "call_5843bb5589ac"
     },
     {
-      "id": "e_351eedd8cf89",
-      "study": "e_64a33b6b7c1c",
-      "branch": "sess_1516ecbb81ad",
-      "session": "sess_1516ecbb81ad",
+      "id": "e_013ad8635215",
+      "study": "e_2fa5cc1121d5",
+      "branch": "sess_8af6f3d363dc",
+      "session": "sess_8af6f3d363dc",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "call:sess_1516ecbb81ad/call_d4dee5071646",
-          "call:sess_1516ecbb81ad/call_2265dd787764"
+          "call:sess_8af6f3d363dc/call_7aed03bdfa75",
+          "call:sess_8af6f3d363dc/call_bf185dc561e6"
         ],
-        "result": "Best reachable corner (L=2.0, 80 deg, 2 kg, 40 C) gives 37.97 s, 12 s short of 50 s: objective fails.",
-        "measurements": [],
+        "result": "Slowest corner (2.0 m, 0.05 kg, 40 degC, 5 deg): mean 50.592 s over 3 readings, 9.41 s short of 60.0 s. Check fails. Length exponent from 2 m/1 m ratio about 0.593.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 50.5921,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 0.05,
+              "ambient_temp_c": 40,
+              "release_angle_deg": 5,
+              "repeats": 3
+            }
+          }
+        ],
         "outcome": {
-          "call": "call:sess_1516ecbb81ad/call_d4dee5071646",
-          "field": "value.objective_verdict",
+          "call": "call:sess_8af6f3d363dc/call_bf185dc561e6",
+          "field": "value.verdict",
           "value": "fail",
           "raw": false
         },
@@ -228,92 +181,38 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_d4dee5071646",
-            "tool": "run_python",
-            "args": {
-              "code": "best=[37.9828,37.9816,37.9525]\nm=sum(best)/3\nbase=31.03\nshifts={\"angle80\":37.66-base,\"mass2_T40\":31.26-base,\"mass.05_Tm10\":30.63-base}\n{\"best_mean\":m,\"objective_verdict\":abs(m-50)<=0.15,\"insensitive_verdict\":max(abs(v) for v in shifts.values())<=0.15,\"shifts\":shifts}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:36:51.124824+00:00",
-            "completed_at": "2026-12-19T13:36:53.762349+00:00",
-            "result_sha256": "b8e1b0310c4b43430a600718b85213ed4cdc5d26203cf02ddc1252a3fc759ff5",
-            "reference": "call:sess_1516ecbb81ad/call_d4dee5071646",
-            "session": "sess_1516ecbb81ad",
-            "agent": "science",
-            "model": "copilot/claude-sonnet-5.5"
-          },
-          {
-            "call_id": "call_2265dd787764",
+            "call_id": "call_7aed03bdfa75",
             "tool": "bench_measure",
             "args": {
               "settings": {
+                "ambient_temp_c": 40,
                 "arm_length_m": 2.0,
-                "bob_mass_kg": 2.0,
-                "release_angle_deg": 80,
-                "ambient_temp_c": 40
+                "bob_mass_kg": 0.05,
+                "release_angle_deg": 5
               },
               "repeats": 3
             },
-            "started_at": "2026-12-19T13:36:31.843423+00:00",
-            "completed_at": "2026-12-19T13:36:37.674937+00:00",
-            "result_sha256": "a3dff3cf5b1bd4dda0afbdd26453f02c7fc662d6405e9dd168c6a8530c631863",
-            "reference": "call:sess_1516ecbb81ad/call_2265dd787764",
-            "session": "sess_1516ecbb81ad",
+            "started_at": "2026-12-22T04:37:37.340110+00:00",
+            "completed_at": "2026-12-22T04:37:37.480836+00:00",
+            "result_sha256": "3835dfff6f0e015500f153cb07a23cdbf7e85c06dffaee984aa8a69b21294b9d",
+            "reference": "call:sess_8af6f3d363dc/call_7aed03bdfa75",
+            "session": "sess_8af6f3d363dc",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "experiment",
-          "to": "e_fbd09dc879e3"
-        },
-        {
-          "relation": "check",
-          "to": "e_fc173330ab41"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-19T13:36:57.967191+00:00",
-      "invocation": "call_4204ae5c3828"
-    },
-    {
-      "id": "e_440847e4e04d",
-      "study": "e_64a33b6b7c1c",
-      "branch": "sess_1516ecbb81ad",
-      "session": "sess_1516ecbb81ad",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_1516ecbb81ad/call_d4dee5071646"
-        ],
-        "result": "At L=2.0 m, angle shifts time by +6.63 s, mass/temperature by +0.23 and -0.40 s; all exceed 0.15 s, so the answer is not insensitive.",
-        "measurements": [],
-        "outcome": {
-          "call": "call:sess_1516ecbb81ad/call_d4dee5071646",
-          "field": "value.insensitive_verdict",
-          "value": "fail",
-          "raw": false
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
+          },
           {
-            "call_id": "call_d4dee5071646",
+            "call_id": "call_bf185dc561e6",
             "tool": "run_python",
             "args": {
-              "code": "best=[37.9828,37.9816,37.9525]\nm=sum(best)/3\nbase=31.03\nshifts={\"angle80\":37.66-base,\"mass2_T40\":31.26-base,\"mass.05_Tm10\":30.63-base}\n{\"best_mean\":m,\"objective_verdict\":abs(m-50)<=0.15,\"insensitive_verdict\":max(abs(v) for v in shifts.values())<=0.15,\"shifts\":shifts}",
+              "code": "import math\nm=[50.6136,50.5396,50.623]\nmean=sum(m)/3\nb=math.log(42.735/28.3327)/math.log(2)\nL=2*(60/50.59)**(1/0.593)\n{\"mean_slowest\":mean,\"verdict\":abs(mean-60)<=0.15,\"gap_s\":60-mean,\"exponent\":b,\"L_extrap\":L}",
               "background": false,
               "label": ""
             },
-            "started_at": "2026-12-19T13:36:51.124824+00:00",
-            "completed_at": "2026-12-19T13:36:53.762349+00:00",
-            "result_sha256": "b8e1b0310c4b43430a600718b85213ed4cdc5d26203cf02ddc1252a3fc759ff5",
-            "reference": "call:sess_1516ecbb81ad/call_d4dee5071646",
-            "session": "sess_1516ecbb81ad",
+            "started_at": "2026-12-22T04:38:33.399519+00:00",
+            "completed_at": "2026-12-22T04:38:35.355932+00:00",
+            "result_sha256": "2f2be76d2c0d8dbb17b101aff786315203b7f657976965f051e8a8eb9a8841c4",
+            "reference": "call:sess_8af6f3d363dc/call_bf185dc561e6",
+            "session": "sess_8af6f3d363dc",
             "agent": "science",
             "model": "copilot/claude-sonnet-5.5"
           }
@@ -322,71 +221,91 @@
       },
       "links": [
         {
-          "relation": "experiment",
-          "to": "e_fbd09dc879e3"
+          "relation": "check",
+          "to": "e_14125462e7f1"
         },
         {
-          "relation": "check",
-          "to": "e_5cd1a2c558d3"
+          "relation": "experiment",
+          "to": "e_8a73f98bb970"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:36:58.038945+00:00",
-      "invocation": "call_a13eceb65d77"
+      "created_at": "2026-12-22T04:38:43.114959+00:00",
+      "invocation": "call_4941cc933bf5"
     },
     {
-      "id": "e_a541e33f52b6",
-      "study": "e_64a33b6b7c1c",
-      "branch": "sess_1516ecbb81ad",
-      "session": "sess_1516ecbb81ad",
+      "id": "e_01cf0ef1817f",
+      "study": "e_2fa5cc1121d5",
+      "branch": "sess_8af6f3d363dc",
+      "session": "sess_8af6f3d363dc",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "The slowest corner reaches only 50.59 s, 9.4 s (about 190 times the 0.05 s noise) below 60 s. Angle has no effect (50.57 vs 50.59 s). So 60 s is not reachable in range; the hypothesis is refuted.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_013ad8635215"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_eaab05b8c29b"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:38:45.191480+00:00",
+      "invocation": "call_20a06bc8b074"
+    },
+    {
+      "id": "e_8e72960e3e78",
+      "study": "e_2fa5cc1121d5",
+      "branch": "sess_8af6f3d363dc",
+      "session": "sess_8af6f3d363dc",
       "type": "conclusion",
       "fields": {
-        "answer": "No arm length in the bench range 0.2-2.0 m gives 50.0 s for ten cycles. The best corner found (2.0 m, 80 deg, 2 kg, 40 C) gives about 37.97 s. A rough extrapolation suggests about 4.5 m at baseline, untested.",
+        "answer": "No in-range arm length gives 60.0 s; the maximum is about 50.6 s at 2.0 m, 0.05 kg, 40 degC. Extrapolated L is about 2.67 m, outside the 2.0 m limit.",
         "claims": [
           {
-            "text": "Best reachable mean is 37.97 s, about 12 s short of 50 s, so the objective is unreachable (check waived by the person).",
+            "text": "The slowest settings give 50.592 s mean (3 readings), 9.4 s short of 60.0 s; the objective check fails and was waived by the person as unreachable.",
             "cites": [
-              "e_351eedd8cf89"
+              "e_013ad8635215"
             ],
-            "analysis_call": "call:sess_1516ecbb81ad/call_d4dee5071646"
+            "analysis_call": "call:sess_8af6f3d363dc/call_bf185dc561e6"
           },
           {
-            "text": "Release angle shifts the time by +6.63 s at 2.0 m. Mass and temperature shift it by +0.23 and -0.40 s, so the answer is sensitive to the other inputs, but not enough to reach 50 s.",
+            "text": "The hypothesis that 60 s is reachable in range is refuted.",
             "cites": [
-              "e_440847e4e04d"
+              "e_01cf0ef1817f"
             ],
-            "analysis_call": "call:sess_1516ecbb81ad/call_d4dee5071646"
+            "analysis_call": ""
           }
         ],
         "confidence": "high",
         "caveats": [
-          "Mass and temperature not mapped on a full grid.",
-          "The 4.5 m figure is an untested extrapolation."
+          "The 2.67 m extrapolation uses an exponent of about 0.59 from two length pairs and is unmeasured.",
+          "Study logged retrospectively after the runs.",
+          "Mass and temperature effects were probed at few points."
         ],
         "relation": "refutes_premise",
         "unvalidated": [
-          "Behaviour above 2.0 m, because the bench cannot reach it."
+          "Behaviour beyond 2.0 m, since the bench cannot go there."
         ]
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_64a33b6b7c1c"
+          "to": "e_2fa5cc1121d5"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:38:20.913958+00:00",
-      "invocation": "call_356955d41808",
+      "created_at": "2026-12-22T04:40:11.161914+00:00",
+      "invocation": "call_8505a490e88c",
       "derived": {
         "checks": [
           {
-            "id": "e_5cd1a2c558d3",
-            "role": "evidence",
-            "status": "open",
-            "state": "fail"
-          },
-          {
-            "id": "e_fc173330ab41",
+            "id": "e_14125462e7f1",
             "role": "objective",
             "status": "waived",
             "state": "fail"
@@ -394,7 +313,7 @@
         ],
         "targets": [
           {
-            "check": "e_fc173330ab41",
+            "check": "e_14125462e7f1",
             "status": "waived",
             "cited": []
           }
@@ -408,50 +327,53 @@
   "views": [],
   "stops": [
     {
-      "id": "e_f99b17d7a330",
+      "id": "e_5008db4de1c5",
       "kind": "stop",
       "attempted": "conclusion",
       "reason": "objective_unmet",
-      "message": "no claim cites a passing run of 1 target: e_fc173330ab41 (Mean of repeated readings at the chosen length is within 0.15 s of 50.0 s). The answer names the run it stands on: for each target a claim cites the observation whose outcome on that check is pass. Where no run passed, the ways forward are: run the check under an idea that can meet it (a new one, or one that combines others); ask the person to waive it (set_status waived, with the reason); or supersede it with a check the person agrees to.",
+      "message": "no claim cites a passing run of 1 target: e_14125462e7f1 (Measured ten-cycle time within 60.0 +/- 0.15 s at an in-range arm length.). The answer names the run it stands on: for each target a claim cites the observation whose outcome on that check is pass. Where no run passed, the ways forward are: run the check under an idea that can meet it (a new one, or one that combines others); ask the person to waive it (set_status waived, with the reason); or supersede it with a check the person agrees to.",
       "checks": [
-        "e_fc173330ab41"
+        "e_14125462e7f1"
       ],
       "approved": null,
       "answered_by": null,
       "question": "",
-      "branch": "sess_1516ecbb81ad",
-      "at": "2026-12-19T13:37:04.021484+00:00"
+      "branch": "sess_8af6f3d363dc",
+      "at": "2026-12-22T04:38:50.204167+00:00"
     },
     {
-      "id": "e_f3321b53592d",
+      "id": "e_7035a1b50504",
       "kind": "decision",
       "attempted": "waive",
-      "reason": "Target unreachable: the maximum time in the bench range is about 37.97 s, so 50.0 s cannot be met within 0.15 s.",
+      "reason": "The 60.0 s target is unreachable within the bench's 0.2-2.0 m arm-length range (maximum measured 50.59 s), so no run can pass it. The study's finding is that unreachability.",
       "message": "",
       "checks": [
-        "e_fc173330ab41"
+        "e_14125462e7f1"
       ],
       "approved": true,
       "answered_by": {
         "kind": "person",
-        "id": "human:clio_07fa3066d57942fc9f1bf150b2923f4e"
+        "id": "human:clio_f5e119b52c9045c2ba0330043fafab60"
       },
-      "question": "Waive check 'Mean of repeated readings at the chosen length is within 0.15 s of 50.0 s': Target unreachable: the maximum time in the bench range is about 37.97 s, so 50.0 s cannot be met within 0.15 s. Allow?",
-      "branch": "sess_1516ecbb81ad",
-      "at": "2026-12-19T13:38:16.564949+00:00"
+      "question": "Waive check 'Measured ten-cycle time within 60.0 +/- 0.15 s at an in-range arm length.': The 60.0 s target is unreachable within the bench's 0.2-2.0 m arm-length range (maximum measured 50.59 s), so no run can pass it. The study's finding is that unreachability. Allow?",
+      "branch": "sess_8af6f3d363dc",
+      "at": "2026-12-22T04:40:07.559928+00:00"
     }
   ],
   "builds_on": [],
   "questions": [],
   "report": {
-    "path": "studies/e_64a33b6b7c1c/report.md",
+    "path": "studies/e_2fa5cc1121d5/report.md",
     "exists": false,
     "writing": false,
+    "started_at": null,
+    "phase": null,
+    "error": null,
     "version": null,
     "artifact_id": null,
     "entries_at_write": null,
     "last_entry_id": null,
-    "current_entries": 14,
+    "current_entries": 11,
     "newer_entries": 0,
     "out_of_date": false,
     "updated_at": null

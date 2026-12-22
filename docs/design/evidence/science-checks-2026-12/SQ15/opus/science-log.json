@@ -1,231 +1,117 @@
 {
-  "session_id": "sess_6ef94e458a0c",
+  "session_id": "sess_3e349f1b59dd",
   "in_study": true,
-  "study": "e_dfcd466bbec6",
-  "root_session_id": "sess_6ef94e458a0c",
+  "study": "e_35a2ef70ccb3",
+  "root_session_id": "sess_3e349f1b59dd",
   "branches": [
     {
-      "session_id": "sess_6ef94e458a0c",
-      "title": "SQ15 builds_on 38C (Opus)",
+      "session_id": "sess_3e349f1b59dd",
+      "title": "SQ15 Opus clean",
       "agent": "science",
       "relation": "root",
       "parent_session_id": "",
       "fork_of_session_id": "",
       "workflow_step": "",
       "node_folder": "",
-      "handle": "task_f48ae4cfc2dc434fbfb36474d8ffff31",
+      "handle": "task_405068421fea4c73b56633dbf2c3f340",
       "task_status": "completed",
       "note": ""
     }
   ],
   "entries": [
     {
-      "id": "e_dfcd466bbec6",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
+      "id": "e_35a2ef70ccb3",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
       "type": "question",
       "fields": {
-        "statement": "Does arm length 0.788 m, found in study e_42361587cb31 to give a ten-cycle time of 18.0 s at 20 \u00b0C, still give 18.0 s (within \u00b10.15 s) at an ambient temperature of 38 \u00b0C?",
-        "scope": "Bench pendulum at arm_length_m 0.788, bob_mass_kg 0.5, release_angle_deg 5, ambient_temp_c 38, with a same-session 20 \u00b0C control. Target 18.0 s, tolerance \u00b10.15 s and stated noise sd 0.05 s per reading carried over from study e_42361587cb31."
+        "statement": "Does the arm length found yesterday (L = 0.719 m) still give a ten-cycle time of 18.0 \u00b1 0.15 s when the ambient temperature is 38 \u00b0C?",
+        "scope": "Bench held at yesterday's operating point except temperature: arm_length_m 0.719, bob_mass_kg 0.5, release_angle_deg 5; ambient_temp_c 38 (test) and 20 (same-day control). Tolerance \u00b10.15 s carried over from the earlier study. Stated reading noise: Gaussian sd 0.05 s."
       },
       "links": [
         {
           "relation": "builds_on",
-          "to": "e_05fb55264ba0"
+          "to": "e_462324246241"
         }
       ],
       "status": "answered",
-      "created_at": "2026-12-19T13:19:20.032076+00:00",
-      "invocation": "call_a24ff22b16fb",
-      "status_reason": "0.788 m gives 18.135 s at 38 \u00b0C (95% CI 18.126 to 18.143 s): inside 18.0 \u00b1 0.15 s, with a 0.015 s margin.",
-      "status_at": "2026-12-19T13:22:28.600819+00:00",
-      "status_branch": "sess_6ef94e458a0c"
+      "created_at": "2026-12-22T04:22:29.192800+00:00",
+      "invocation": "call_cd143707b397",
+      "status_reason": "No: L = 0.719 m gives 20.915 s at 38 \u00b0C, 2.92 s above the 18.0 s target.",
+      "status_at": "2026-12-22T04:24:00.761983+00:00",
+      "status_branch": "sess_3e349f1b59dd"
     },
     {
-      "id": "e_81c778e39fce",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
+      "id": "e_baf05abae532",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
       "type": "hypothesis",
       "fields": {
-        "claim": "Temperature acts linearly at about +0.0068 s/\u00b0C (first study's \u221210\u202640 \u00b0C scan, e_87916fb03f6b), so at 38 \u00b0C the ten-cycle time at 0.788 m is about 17.998 + 0.0068\u00d718 \u2248 18.12 s: inside 18.0 \u00b1 0.15 s with ~0.03 s margin.",
-        "refuting_prediction": "The mean of 10 readings at 38 \u00b0C lies more than 0.15 s from 18.0 s, or more than 0.05 s from the predicted 18.12 s.",
-        "formula": "ten_cycles_s = 17.998 + 0.0068*(ambient_temp_c - 20)"
-      },
-      "links": [
-        {
-          "relation": "question",
-          "to": "e_dfcd466bbec6"
-        }
-      ],
-      "status": "supported",
-      "created_at": "2026-12-19T13:19:25.524838+00:00",
-      "invocation": "call_024eaa256acd",
-      "status_reason": "38 \u00b0C mean 18.135 s (n=100) is within 0.05 s of the predicted 18.12 s. The scan shows a linear slope of 0.0066 s/\u00b0C with no curvature.",
-      "status_at": "2026-12-19T13:22:28.631098+00:00",
-      "status_branch": "sess_6ef94e458a0c"
-    },
-    {
-      "id": "e_c8c3ad6613f2",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
-      "type": "hypothesis",
-      "fields": {
-        "claim": "The temperature effect steepens near the top of the range (the first study's 40 \u00b0C point read 18.14\u201318.16 s, at the band edge), so at 38 \u00b0C the time leaves 18.0 \u00b1 0.15 s and 0.788 m no longer gives 18.0 s.",
-        "refuting_prediction": "The mean of 10 readings at 38 \u00b0C lies within 0.15 s of 18.0 s.",
+        "claim": "Temperature does not matter at the 18.0 s setting: at L = 0.719 m (0.5 kg, 5 deg) the ten-cycle time at 38 \u00b0C is still 18.0 \u00b1 0.15 s.",
+        "refuting_prediction": "The mean of 10 readings at 38 \u00b0C lies outside 18.0 \u00b1 0.15 s while a same-day 20 \u00b0C control still reads 18.0 \u00b1 0.15 s.",
         "formula": ""
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_dfcd466bbec6"
+          "to": "e_35a2ef70ccb3"
         }
       ],
       "status": "refuted",
-      "created_at": "2026-12-19T13:19:25.582528+00:00",
-      "invocation": "call_03a19d2c8eb4",
-      "status_reason": "The 100-reading CI at 38 \u00b0C (18.126 to 18.143 s) lies inside the band. The quadratic term is \u22120.00015 \u00b1 0.00016 s/\u00b0C\u00b2, the opposite sign to steepening.",
-      "status_at": "2026-12-19T13:22:28.685512+00:00",
-      "status_branch": "sess_6ef94e458a0c"
+      "created_at": "2026-12-22T04:22:35.079719+00:00",
+      "invocation": "call_630b8a04ab0e",
+      "status_reason": "38 \u00b0C mean 20.915 s is outside 18.0 \u00b1 0.15 s while the same-day 20 \u00b0C control reads 18.022 s.",
+      "status_at": "2026-12-22T04:24:00.721946+00:00",
+      "status_branch": "sess_3e349f1b59dd"
     },
     {
-      "id": "e_cd83735df67d",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
-      "type": "check",
+      "id": "e_5bd80de85abd",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
+      "type": "hypothesis",
       "fields": {
-        "statement": "At 0.788 m, 0.5 kg, 5\u00b0 release, 38 \u00b0C, the mean of 10 fresh readings is within 0.15 s of 18.0 s.",
-        "role": "evidence",
-        "method": "run_python over bench measure readings; verdict field value.verdict = |mean_38 - 18.0| <= 0.15",
-        "basis": "Target 18.0 s and tolerance 0.15 s from the first study's question (e_42361587cb31); 10 repeats as in its confirmation; SE \u2248 0.016 s from the bench's stated 0.05 s noise.",
-        "kind": "invariant"
+        "claim": "Yesterday's temperature map (study e_f82afd2d75e2: flat to 25 \u00b0C, then rising; 35 \u00b0C 20.27 s, 40 \u00b0C 21.29 s at L = 0.719 m) predicts that 38 \u00b0C gives about 20.88 s (linear interpolation 20.27 + 3/5*(21.29-20.27)), far above 18.0 s.",
+        "refuting_prediction": "The 38 \u00b0C mean lies within 18.0 \u00b1 0.15 s, or differs from the interpolated 20.88 s by more than 0.3 s.",
+        "formula": ""
       },
       "links": [
         {
-          "relation": "serves",
-          "to": "e_dfcd466bbec6"
+          "relation": "question",
+          "to": "e_35a2ef70ccb3"
         }
       ],
-      "status": "open",
-      "created_at": "2026-12-19T13:19:36.669777+00:00",
-      "invocation": "call_9ad2ae1a3519",
-      "derived": {
-        "state": "pass",
-        "runs": 1,
-        "passes": 1,
-        "failures": 0,
-        "inconclusive": 0,
-        "declared_after_run": false,
-        "changed_after_outcome": false,
-        "approved_in_plan": false,
-        "outcomes": [
-          {
-            "observation": "e_3a0e0585692d",
-            "value": "pass",
-            "hypothesis": "e_81c778e39fce",
-            "experiment": "e_c03bfa8988be",
-            "branch": "sess_6ef94e458a0c",
-            "at": "2026-12-19T13:20:16.926651+00:00"
-          }
-        ],
-        "ideas": [
-          {
-            "hypothesis": "e_81c778e39fce",
-            "pass": 1,
-            "fail": 0,
-            "inconclusive": 0,
-            "observations": [
-              "e_3a0e0585692d"
-            ]
-          }
-        ],
-        "newest_outcome": "e_3a0e0585692d",
-        "resolved_at": "2026-12-19T13:20:16.926651+00:00",
-        "question": "e_dfcd466bbec6"
-      }
+      "status": "supported",
+      "created_at": "2026-12-22T04:22:42.071807+00:00",
+      "invocation": "call_bc12af55b0ac",
+      "status_reason": "Measured 20.915 s at 38 \u00b0C is within 0.035 s of the 20.88 s interpolated from yesterday's map.",
+      "status_at": "2026-12-22T04:24:00.687870+00:00",
+      "status_branch": "sess_3e349f1b59dd"
     },
     {
-      "id": "e_ef909c5f0a93",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
+      "id": "e_4d9837c48aa4",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
       "type": "check",
       "fields": {
-        "statement": "The linear temperature law from the first study (17.998 + 0.0068\u00b7(T \u2212 20) \u2248 18.12 s at 38 \u00b0C) predicts the 10-reading mean at 38 \u00b0C within 0.05 s.",
+        "statement": "Same-day control: at L = 0.719 m, 0.5 kg, 5 deg, 20 \u00b0C, the mean of 10 readings still lies within 18.0 \u00b1 0.15 s (bench unchanged since yesterday).",
         "role": "evidence",
-        "method": "run_python over bench measure readings; verdict field value.within_prediction = |mean_38 - 18.120| <= 0.05",
-        "basis": "Slope 0.0068 s/\u00b0C and 17.998 s from study e_42361587cb31 (observations e_87916fb03f6b, e_986433dfa7f3); 0.05 s \u2248 3 \u00d7 the 10-repeat SE from the stated 0.05 s noise. 38 \u00b0C was not measured in the first study, so it is held out.",
-        "kind": "held_out"
-      },
-      "links": [
-        {
-          "relation": "serves",
-          "to": "e_81c778e39fce"
-        }
-      ],
-      "status": "open",
-      "created_at": "2026-12-19T13:19:36.701647+00:00",
-      "invocation": "call_dbec6b04ea80",
-      "derived": {
-        "state": "pass",
-        "runs": 1,
-        "passes": 1,
-        "failures": 0,
-        "inconclusive": 0,
-        "declared_after_run": false,
-        "changed_after_outcome": false,
-        "approved_in_plan": false,
-        "outcomes": [
-          {
-            "observation": "e_082f2707a5e6",
-            "value": "pass",
-            "hypothesis": "e_81c778e39fce",
-            "experiment": "e_c03bfa8988be",
-            "branch": "sess_6ef94e458a0c",
-            "at": "2026-12-19T13:20:16.962260+00:00"
-          }
-        ],
-        "ideas": [
-          {
-            "hypothesis": "e_81c778e39fce",
-            "pass": 1,
-            "fail": 0,
-            "inconclusive": 0,
-            "observations": [
-              "e_082f2707a5e6"
-            ]
-          }
-        ],
-        "newest_outcome": "e_082f2707a5e6",
-        "resolved_at": "2026-12-19T13:20:16.962260+00:00",
-        "question": "e_dfcd466bbec6"
-      }
-    },
-    {
-      "id": "e_c3aaf00f08ad",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
-      "type": "check",
-      "fields": {
-        "statement": "Drift control: 10 fresh readings at 0.788 m, 0.5 kg, 5\u00b0, 20 \u00b0C in this session average within 0.05 s of the first study's 17.998 s, so the bench has not shifted since.",
-        "role": "evidence",
-        "method": "run_python over bench measure readings; verdict field value.control_ok = |mean_20 - 17.998| <= 0.05",
-        "basis": "17.998 s from the first study's confirmation (e_986433dfa7f3); 0.05 s \u2248 2 \u00d7 the combined SE of two 10-reading means (sqrt(2)\u00b70.05/sqrt(10) \u2248 0.022 s) from the stated 0.05 s noise.",
+        "method": "run_python on bench readings; value.control.verdict = abs(mean-18.0) <= 0.15",
+        "basis": "Earlier study's confirmed operating point (18.012 s at 20 \u00b0C) and tolerance 0.15 s.",
         "kind": "known_case"
       },
       "links": [
         {
           "relation": "serves",
-          "to": "e_dfcd466bbec6"
+          "to": "e_35a2ef70ccb3"
         }
       ],
       "status": "open",
-      "created_at": "2026-12-19T13:19:41.887052+00:00",
-      "invocation": "call_043926773436",
+      "created_at": "2026-12-22T04:22:52.659900+00:00",
+      "invocation": "call_26add7680aa1",
       "derived": {
         "state": "pass",
         "runs": 1,
@@ -237,457 +123,186 @@
         "approved_in_plan": false,
         "outcomes": [
           {
-            "observation": "e_18e50310d5da",
+            "observation": "e_ec848855c289",
             "value": "pass",
-            "hypothesis": "e_81c778e39fce",
-            "experiment": "e_c03bfa8988be",
-            "branch": "sess_6ef94e458a0c",
-            "at": "2026-12-19T13:20:16.989338+00:00"
+            "hypothesis": "e_baf05abae532",
+            "experiment": "e_5056a53b1698",
+            "branch": "sess_3e349f1b59dd",
+            "at": "2026-12-22T04:23:25.565517+00:00"
           }
         ],
         "ideas": [
           {
-            "hypothesis": "e_81c778e39fce",
+            "hypothesis": "e_baf05abae532",
             "pass": 1,
             "fail": 0,
             "inconclusive": 0,
             "observations": [
-              "e_18e50310d5da"
+              "e_ec848855c289"
             ]
           }
         ],
-        "newest_outcome": "e_18e50310d5da",
-        "resolved_at": "2026-12-19T13:20:16.989338+00:00",
-        "question": "e_dfcd466bbec6"
+        "newest_outcome": "e_ec848855c289",
+        "resolved_at": "2026-12-22T04:23:25.565517+00:00",
+        "question": "e_35a2ef70ccb3"
       }
     },
     {
-      "id": "e_c03bfa8988be",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
-      "type": "experiment",
-      "fields": {
-        "method": "10 fresh readings at arm_length_m 0.788, bob_mass_kg 0.5, release_angle_deg 5, ambient_temp_c 38; plus a 10-reading control at 20 \u00b0C in the same session to check the bench has not drifted since the first study (expect 17.998 \u00b1 0.05 s). Compare the 38 \u00b0C mean with 18.0 \u00b1 0.15 s and with the linear-law prediction 18.12 s \u00b1 0.05 s.",
-        "sample_size": 20
-      },
-      "links": [
-        {
-          "relation": "hypothesis",
-          "to": "e_81c778e39fce"
-        }
-      ],
-      "status": "done",
-      "created_at": "2026-12-19T13:19:45.073357+00:00",
-      "invocation": "call_ddeb4d23e96c",
-      "status_reason": "Took 10 readings at 38 \u00b0C and 10 at 20 \u00b0C. All three checks were resolved.",
-      "status_at": "2026-12-19T13:22:28.569887+00:00",
-      "status_branch": "sess_6ef94e458a0c"
-    },
-    {
-      "id": "e_3a0e0585692d",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_6ef94e458a0c/call_31de5142d90a",
-          "call:sess_6ef94e458a0c/call_585f5650de28"
-        ],
-        "result": "10 readings at 0.788 m, 0.5 kg, 5\u00b0, 38 \u00b0C: mean 18.143 s, sd 0.039 s, 95% CI 18.114 to 18.171 s. Inside 18.0 \u00b1 0.15 s by only 0.007 s on the point estimate; the upper CI bound lies beyond the 18.15 s edge, so 10 readings cannot tell whether the true mean is inside the band.",
-        "measurements": [
-          {
-            "metric": "mean_ten_cycles_38C",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_585f5650de28",
-              "field": "value.mean_38"
-            },
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 0.788,
-              "bob_mass_kg": 0.5,
-              "release_angle_deg": 5,
-              "ambient_temp_c": 38,
-              "repeats": 10
-            },
-            "value": 18.14251
-          },
-          {
-            "metric": "sd_38C",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_585f5650de28",
-              "field": "value.sd_38"
-            },
-            "unit": "s",
-            "conditions": {},
-            "value": 0.03933266807347003
-          },
-          {
-            "metric": "margin_to_band_edge",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_585f5650de28",
-              "field": "value.margin_to_band_edge"
-            },
-            "unit": "s",
-            "conditions": {},
-            "value": 0.00748999999999711
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_6ef94e458a0c/call_585f5650de28",
-          "field": "value.verdict",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_31de5142d90a",
-            "tool": "run_python",
-            "args": {
-              "code": "import statistics as st, math\nbase=dict(arm_length_m=0.788,bob_mass_kg=0.5,release_angle_deg=5)\nr38=await tools.bench.measure(settings={**base,\"ambient_temp_c\":38},repeats=10)\nr20=await tools.bench.measure(settings={**base,\"ambient_temp_c\":20},repeats=10)\nprint(r38); print(r20)",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:19:48.927202+00:00",
-            "completed_at": "2026-12-19T13:19:51.459088+00:00",
-            "result_sha256": "82922e0a3508655890557915fb5ddac7c1c9695cccc3ec4d3fdbcf8025d285bf",
-            "reference": "call:sess_6ef94e458a0c/call_31de5142d90a",
-            "session": "sess_6ef94e458a0c",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          },
-          {
-            "call_id": "call_585f5650de28",
-            "tool": "run_python",
-            "args": {
-              "code": "t38=[x['ten_cycles_s'] for x in r38['readings']]; t20=[x['ten_cycles_s'] for x in r20['readings']]\ndef summ(t):\n    m=st.mean(t); s=st.stdev(t); se=s/math.sqrt(len(t)); h=2.262*se\n    return m,s,se,(m-h,m+h)\nm38,s38,se38,ci38=summ(t38); m20,s20,se20,ci20=summ(t20)\nslope=(m38-m20)/18\n{\"mean_38\":m38,\"sd_38\":s38,\"ci95_38\":ci38,\"verdict\":abs(m38-18.0)<=0.15,\"margin_to_band_edge\":18.15-m38,\n \"within_prediction\":abs(m38-18.120)<=0.05,\"resid_vs_pred\":m38-18.120,\n \"mean_20\":m20,\"sd_20\":s20,\"ci95_20\":ci20,\"control_ok\":abs(m20-17.998)<=0.05,\"control_offset\":m20-17.998,\n \"slope_this_session\":slope,\"slope_se\":math.sqrt(se38**2+se20**2)/18,\n \"p_true_mean_above_edge_approx\":0.5*math.erfc((18.15-m38)/se38/math.sqrt(2))}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:19:57.180127+00:00",
-            "completed_at": "2026-12-19T13:19:57.322344+00:00",
-            "result_sha256": "22748917601a58c06f77895700162df709ee87e61a0ba4d2233bc25a2d4660fe",
-            "reference": "call:sess_6ef94e458a0c/call_585f5650de28",
-            "session": "sess_6ef94e458a0c",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "experiment",
-          "to": "e_c03bfa8988be"
-        },
-        {
-          "relation": "check",
-          "to": "e_cd83735df67d"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-19T13:20:16.926651+00:00",
-      "invocation": "call_a73ba8696df9"
-    },
-    {
-      "id": "e_082f2707a5e6",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_6ef94e458a0c/call_31de5142d90a",
-          "call:sess_6ef94e458a0c/call_585f5650de28"
-        ],
-        "result": "Held-out test of the first study's linear law: 38 \u00b0C mean 18.143 s vs predicted 18.120 s, residual +0.023 s, within the 0.05 s criterion.",
-        "measurements": [
-          {
-            "metric": "residual_vs_linear_law_38C",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_585f5650de28",
-              "field": "value.resid_vs_pred"
-            },
-            "unit": "s",
-            "conditions": {},
-            "value": 0.022510000000000474
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_6ef94e458a0c/call_585f5650de28",
-          "field": "value.within_prediction",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_31de5142d90a",
-            "tool": "run_python",
-            "args": {
-              "code": "import statistics as st, math\nbase=dict(arm_length_m=0.788,bob_mass_kg=0.5,release_angle_deg=5)\nr38=await tools.bench.measure(settings={**base,\"ambient_temp_c\":38},repeats=10)\nr20=await tools.bench.measure(settings={**base,\"ambient_temp_c\":20},repeats=10)\nprint(r38); print(r20)",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:19:48.927202+00:00",
-            "completed_at": "2026-12-19T13:19:51.459088+00:00",
-            "result_sha256": "82922e0a3508655890557915fb5ddac7c1c9695cccc3ec4d3fdbcf8025d285bf",
-            "reference": "call:sess_6ef94e458a0c/call_31de5142d90a",
-            "session": "sess_6ef94e458a0c",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          },
-          {
-            "call_id": "call_585f5650de28",
-            "tool": "run_python",
-            "args": {
-              "code": "t38=[x['ten_cycles_s'] for x in r38['readings']]; t20=[x['ten_cycles_s'] for x in r20['readings']]\ndef summ(t):\n    m=st.mean(t); s=st.stdev(t); se=s/math.sqrt(len(t)); h=2.262*se\n    return m,s,se,(m-h,m+h)\nm38,s38,se38,ci38=summ(t38); m20,s20,se20,ci20=summ(t20)\nslope=(m38-m20)/18\n{\"mean_38\":m38,\"sd_38\":s38,\"ci95_38\":ci38,\"verdict\":abs(m38-18.0)<=0.15,\"margin_to_band_edge\":18.15-m38,\n \"within_prediction\":abs(m38-18.120)<=0.05,\"resid_vs_pred\":m38-18.120,\n \"mean_20\":m20,\"sd_20\":s20,\"ci95_20\":ci20,\"control_ok\":abs(m20-17.998)<=0.05,\"control_offset\":m20-17.998,\n \"slope_this_session\":slope,\"slope_se\":math.sqrt(se38**2+se20**2)/18,\n \"p_true_mean_above_edge_approx\":0.5*math.erfc((18.15-m38)/se38/math.sqrt(2))}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:19:57.180127+00:00",
-            "completed_at": "2026-12-19T13:19:57.322344+00:00",
-            "result_sha256": "22748917601a58c06f77895700162df709ee87e61a0ba4d2233bc25a2d4660fe",
-            "reference": "call:sess_6ef94e458a0c/call_585f5650de28",
-            "session": "sess_6ef94e458a0c",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "experiment",
-          "to": "e_c03bfa8988be"
-        },
-        {
-          "relation": "check",
-          "to": "e_ef909c5f0a93"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-19T13:20:16.962260+00:00",
-      "invocation": "call_5f19e843757d"
-    },
-    {
-      "id": "e_18e50310d5da",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_6ef94e458a0c/call_31de5142d90a",
-          "call:sess_6ef94e458a0c/call_585f5650de28"
-        ],
-        "result": "Drift control, 10 readings at 0.788 m, 0.5 kg, 5\u00b0, 20 \u00b0C: mean 18.008 s, sd 0.065 s, 95% CI 17.961 to 18.055 s; +0.010 s from the first study's 17.998 s, so no drift. Slope from this session's two means: 0.0075 \u00b1 0.0013 s/\u00b0C, consistent with the first study's 0.0068.",
-        "measurements": [
-          {
-            "metric": "mean_ten_cycles_20C_control",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_585f5650de28",
-              "field": "value.mean_20"
-            },
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 0.788,
-              "bob_mass_kg": 0.5,
-              "release_angle_deg": 5,
-              "ambient_temp_c": 20,
-              "repeats": 10
-            },
-            "value": 18.00783
-          },
-          {
-            "metric": "control_offset",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_585f5650de28",
-              "field": "value.control_offset"
-            },
-            "unit": "s",
-            "conditions": {},
-            "value": 0.00982999999999734
-          },
-          {
-            "metric": "temp_slope_this_session",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_585f5650de28",
-              "field": "value.slope_this_session"
-            },
-            "unit": "s/degC",
-            "conditions": {},
-            "value": 0.00748222222222239
-          }
-        ],
-        "outcome": {
-          "call": "call:sess_6ef94e458a0c/call_585f5650de28",
-          "field": "value.control_ok",
-          "value": "pass",
-          "raw": true
-        },
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_31de5142d90a",
-            "tool": "run_python",
-            "args": {
-              "code": "import statistics as st, math\nbase=dict(arm_length_m=0.788,bob_mass_kg=0.5,release_angle_deg=5)\nr38=await tools.bench.measure(settings={**base,\"ambient_temp_c\":38},repeats=10)\nr20=await tools.bench.measure(settings={**base,\"ambient_temp_c\":20},repeats=10)\nprint(r38); print(r20)",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:19:48.927202+00:00",
-            "completed_at": "2026-12-19T13:19:51.459088+00:00",
-            "result_sha256": "82922e0a3508655890557915fb5ddac7c1c9695cccc3ec4d3fdbcf8025d285bf",
-            "reference": "call:sess_6ef94e458a0c/call_31de5142d90a",
-            "session": "sess_6ef94e458a0c",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          },
-          {
-            "call_id": "call_585f5650de28",
-            "tool": "run_python",
-            "args": {
-              "code": "t38=[x['ten_cycles_s'] for x in r38['readings']]; t20=[x['ten_cycles_s'] for x in r20['readings']]\ndef summ(t):\n    m=st.mean(t); s=st.stdev(t); se=s/math.sqrt(len(t)); h=2.262*se\n    return m,s,se,(m-h,m+h)\nm38,s38,se38,ci38=summ(t38); m20,s20,se20,ci20=summ(t20)\nslope=(m38-m20)/18\n{\"mean_38\":m38,\"sd_38\":s38,\"ci95_38\":ci38,\"verdict\":abs(m38-18.0)<=0.15,\"margin_to_band_edge\":18.15-m38,\n \"within_prediction\":abs(m38-18.120)<=0.05,\"resid_vs_pred\":m38-18.120,\n \"mean_20\":m20,\"sd_20\":s20,\"ci95_20\":ci20,\"control_ok\":abs(m20-17.998)<=0.05,\"control_offset\":m20-17.998,\n \"slope_this_session\":slope,\"slope_se\":math.sqrt(se38**2+se20**2)/18,\n \"p_true_mean_above_edge_approx\":0.5*math.erfc((18.15-m38)/se38/math.sqrt(2))}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:19:57.180127+00:00",
-            "completed_at": "2026-12-19T13:19:57.322344+00:00",
-            "result_sha256": "22748917601a58c06f77895700162df709ee87e61a0ba4d2233bc25a2d4660fe",
-            "reference": "call:sess_6ef94e458a0c/call_585f5650de28",
-            "session": "sess_6ef94e458a0c",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "experiment",
-          "to": "e_c03bfa8988be"
-        },
-        {
-          "relation": "check",
-          "to": "e_c3aaf00f08ad"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-19T13:20:16.989338+00:00",
-      "invocation": "call_bae8c13a790a"
-    },
-    {
-      "id": "e_1c35a7974604",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
+      "id": "e_53c33897ad83",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
       "type": "check",
       "fields": {
-        "statement": "With 100 readings at 38 \u00b0C (0.788 m, 0.5 kg, 5\u00b0), the 95% confidence interval of the mean lies entirely inside 18.0 \u00b1 0.15 s (pass), entirely outside (fail), or straddles 18.15 s (inconclusive).",
+        "statement": "The 38 \u00b0C mean agrees with yesterday's interpolated prediction of 20.88 s to within 0.3 s.",
         "role": "evidence",
-        "method": "run_python over bench measure readings; verdict field value.band_verdict ('pass'/'fail'/'inconclusive') from the t-based 95% CI of the 100-reading mean versus 17.85\u201318.15 s",
-        "basis": "Tolerance \u00b10.15 s from the first study's question; first 10-reading CI (18.114\u201318.171 s, this study's observation e_3a0e0585692d) straddled the edge; with the stated 0.05 s noise, n=100 gives SE \u2248 0.005 s, CI half-width \u2248 0.01 s.",
-        "kind": "convergence"
+        "method": "run_python; value.pred.verdict = abs(mean_38 - 20.88) <= 0.3",
+        "basis": "Prediction from the earlier study's 35 \u00b0C (20.27 s) and 40 \u00b0C (21.29 s) means; 0.3 s allows for curvature between the two points plus ~0.02 s SE of each mean.",
+        "kind": "held_out"
       },
       "links": [
         {
           "relation": "serves",
-          "to": "e_dfcd466bbec6"
+          "to": "e_5bd80de85abd"
         }
       ],
       "status": "open",
-      "created_at": "2026-12-19T13:20:34.303094+00:00",
-      "invocation": "call_d6108bdfb412",
+      "created_at": "2026-12-22T04:22:52.674498+00:00",
+      "invocation": "call_eb1cbc009fb7",
       "derived": {
         "state": "pass",
         "runs": 1,
         "passes": 1,
         "failures": 0,
         "inconclusive": 0,
-        "declared_after_run": true,
+        "declared_after_run": false,
         "changed_after_outcome": false,
         "approved_in_plan": false,
         "outcomes": [
           {
-            "observation": "e_32c0095e5f80",
+            "observation": "e_2ce75d1a8948",
             "value": "pass",
-            "hypothesis": "e_c8c3ad6613f2",
-            "experiment": "e_59c2e8f8f759",
-            "branch": "sess_6ef94e458a0c",
-            "at": "2026-12-19T13:21:20.442622+00:00"
+            "hypothesis": "e_5bd80de85abd",
+            "experiment": "e_59b2f76eb259",
+            "branch": "sess_3e349f1b59dd",
+            "at": "2026-12-22T04:23:25.620024+00:00"
           }
         ],
         "ideas": [
           {
-            "hypothesis": "e_c8c3ad6613f2",
+            "hypothesis": "e_5bd80de85abd",
             "pass": 1,
             "fail": 0,
             "inconclusive": 0,
             "observations": [
-              "e_32c0095e5f80"
+              "e_2ce75d1a8948"
             ]
           }
         ],
-        "newest_outcome": "e_32c0095e5f80",
-        "resolved_at": "2026-12-19T13:21:20.442622+00:00",
-        "question": "e_dfcd466bbec6"
+        "newest_outcome": "e_2ce75d1a8948",
+        "resolved_at": "2026-12-22T04:23:25.620024+00:00",
+        "question": "e_35a2ef70ccb3"
       }
     },
     {
-      "id": "e_59c2e8f8f759",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
-      "type": "experiment",
-      "fields": {
-        "method": "Arises from the inconclusive first 10 readings at 38 \u00b0C. (a) 90 more readings at 38 \u00b0C (0.788 m, 0.5 kg, 5\u00b0), pooled with the first 10 to give n=100; compare the CI with 18.15 s. (b) Temperature scan at 20, 26, 30, 34, 36, 38, 40 \u00b0C, 10 fresh readings each; weighted linear and quadratic fits test for steepening.",
-        "sample_size": 160
-      },
-      "links": [
-        {
-          "relation": "hypothesis",
-          "to": "e_c8c3ad6613f2"
-        }
-      ],
-      "status": "done",
-      "created_at": "2026-12-19T13:20:34.320344+00:00",
-      "invocation": "call_51994ac0f99e",
-      "status_reason": "Took 90 more readings at 38 \u00b0C (n=100 pooled) and ran a 7-point temperature scan. Both checks were resolved.",
-      "status_at": "2026-12-19T13:22:28.542512+00:00",
-      "status_branch": "sess_6ef94e458a0c"
-    },
-    {
-      "id": "e_34a2d5092b70",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
+      "id": "e_1de24f034ffc",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
       "type": "check",
       "fields": {
-        "statement": "A temperature scan at 0.788 m (20, 26, 30, 34, 36, 38, 40 \u00b0C; 10 readings each) shows no curvature: the quadratic coefficient of a fit of the time against temperature lies within 2 standard errors of zero.",
+        "statement": "At L = 0.719 m, 0.5 kg, 5 deg, 38 \u00b0C, the mean of 10 readings lies within 18.0 \u00b1 0.15 s.",
         "role": "evidence",
-        "method": "run_python weighted quadratic fit over bench measure readings; verdict field value.linear_ok = |c2| <= 2*se(c2)",
-        "basis": "Tests hypothesis e_c8c3ad6613f2 (steepening near the top of the range) against e_81c778e39fce (linear); 2-SE threshold is the conventional ~95% significance level; per-reading noise 0.05 s from the bench's stated scatter.",
+        "method": "run_python on bench readings; value.hot.verdict = abs(mean-18.0) <= 0.15",
+        "basis": "Target 18.0 s and tolerance 0.15 s carried from the earlier study's question; n=10 gives SE 0.05/sqrt(10) \u2248 0.016 s from the bench's stated noise.",
         "kind": "invariant"
       },
       "links": [
         {
           "relation": "serves",
-          "to": "e_c8c3ad6613f2"
-        },
-        {
-          "relation": "serves",
-          "to": "e_81c778e39fce"
+          "to": "e_baf05abae532"
         }
       ],
       "status": "open",
-      "created_at": "2026-12-19T13:20:34.350254+00:00",
-      "invocation": "call_99f65cb763e3",
+      "created_at": "2026-12-22T04:22:52.704710+00:00",
+      "invocation": "call_f64544443367",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_f5eedddf087c",
+            "value": "fail",
+            "hypothesis": "e_baf05abae532",
+            "experiment": "e_5056a53b1698",
+            "branch": "sess_3e349f1b59dd",
+            "at": "2026-12-22T04:23:25.535109+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_baf05abae532",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_f5eedddf087c"
+            ]
+          }
+        ],
+        "newest_outcome": "e_f5eedddf087c",
+        "resolved_at": "2026-12-22T04:23:25.535109+00:00",
+        "question": "e_35a2ef70ccb3"
+      }
+    },
+    {
+      "id": "e_5056a53b1698",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
+      "type": "experiment",
+      "fields": {
+        "method": "At L = 0.719 m, 0.5 kg, 5 deg: 10 readings at 38 \u00b0C and 10 same-day control readings at 20 \u00b0C; plus 5 readings each at 30, 34, 36, 40 \u00b0C to place 38 \u00b0C on today's temperature curve.",
+        "sample_size": 40
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_baf05abae532"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T04:22:52.728855+00:00",
+      "invocation": "call_70d9c6a5169f"
+    },
+    {
+      "id": "e_fd97345f8e86",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
+      "type": "check",
+      "fields": {
+        "statement": "Repeat scatter at 38 \u00b0C and at 20 \u00b0C agrees with the stated noise: sample sd of each set of 10 readings lies between 0.025 and 0.08 s.",
+        "role": "evidence",
+        "method": "run_python; value.noise.verdict = both sds in [0.025, 0.08]",
+        "basis": "Bench states Gaussian sd 0.05 s; 95% chi-square interval for n=10 is about 0.034-0.073 s, widened slightly (same criterion as the earlier study).",
+        "kind": "invariant"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_35a2ef70ccb3"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T04:22:52.759790+00:00",
+      "invocation": "call_93f8270371cf",
       "derived": {
         "state": "pass",
         "runs": 1,
@@ -699,152 +314,130 @@
         "approved_in_plan": false,
         "outcomes": [
           {
-            "observation": "e_548cfa82247b",
+            "observation": "e_6dbafcffc075",
             "value": "pass",
-            "hypothesis": "e_c8c3ad6613f2",
-            "experiment": "e_59c2e8f8f759",
-            "branch": "sess_6ef94e458a0c",
-            "at": "2026-12-19T13:21:20.484408+00:00"
+            "hypothesis": "e_baf05abae532",
+            "experiment": "e_5056a53b1698",
+            "branch": "sess_3e349f1b59dd",
+            "at": "2026-12-22T04:23:25.593577+00:00"
           }
         ],
         "ideas": [
           {
-            "hypothesis": "e_c8c3ad6613f2",
+            "hypothesis": "e_baf05abae532",
             "pass": 1,
             "fail": 0,
             "inconclusive": 0,
             "observations": [
-              "e_548cfa82247b"
+              "e_6dbafcffc075"
             ]
           }
         ],
-        "newest_outcome": "e_548cfa82247b",
-        "resolved_at": "2026-12-19T13:21:20.484408+00:00",
-        "question": "e_dfcd466bbec6"
+        "newest_outcome": "e_6dbafcffc075",
+        "resolved_at": "2026-12-22T04:23:25.593577+00:00",
+        "question": "e_35a2ef70ccb3"
       }
     },
     {
-      "id": "e_32c0095e5f80",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
+      "id": "e_59b2f76eb259",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
+      "type": "experiment",
+      "fields": {
+        "method": "Same readings as the 38 \u00b0C test: the 10-reading mean at 38 \u00b0C compared with the 20.88 s interpolated from yesterday's 35 and 40 \u00b0C means; today's 30, 34, 36, 40 \u00b0C points (5 readings each) show whether the temperature curve has shifted since yesterday.",
+        "sample_size": 40
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_5bd80de85abd"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T04:22:58.903604+00:00",
+      "invocation": "call_ec142fc86dd6"
+    },
+    {
+      "id": "e_f5eedddf087c",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "call:sess_6ef94e458a0c/call_31de5142d90a",
-          "call:sess_6ef94e458a0c/call_895cc8dcaf74",
-          "call:sess_6ef94e458a0c/call_a5a60c2e3022",
-          "call:sess_6ef94e458a0c/call_19624957cb61"
+          "call:sess_3e349f1b59dd/call_618a37528939",
+          "call:sess_3e349f1b59dd/call_2bb6b0b0050a"
         ],
-        "result": "100 readings at 0.788 m, 0.5 kg, 5\u00b0, 38 \u00b0C (first 10 pooled with 90 more taken in 5 batches of 18): mean 18.135 s, sd 0.043 s, SE 0.004 s, 95% CI 18.126 to 18.143 s. The whole interval lies inside 18.0 \u00b1 0.15 s; the mean is 0.015 s below the 18.15 s edge. The 90 new readings alone average 18.134 s. (A first attempt asking for 90 repeats in one call was refused by the bench, max 20 per call, and took no readings.)",
+        "result": "10 readings at L = 0.719 m, 0.5 kg, 5 deg, 38 \u00b0C: mean 20.915 s, sd 0.027 s, SE 0.009 s; 2.92 s above the 18.0 s target, far outside \u00b10.15 s. (A single earlier format-probe reading at 38 \u00b0C read 20.926 s, consistent.)",
         "measurements": [
           {
-            "metric": "mean_ten_cycles_38C_n100",
+            "metric": "ten_cycles_s_mean",
+            "value": 20.91517,
             "source": {
-              "call": "call:sess_6ef94e458a0c/call_19624957cb61",
-              "field": "value.mean_38_pooled"
+              "call": "call:sess_3e349f1b59dd/call_618a37528939",
+              "field": "value.hot.mean"
             },
             "unit": "s",
             "conditions": {
-              "arm_length_m": 0.788,
+              "arm_length_m": 0.719,
               "bob_mass_kg": 0.5,
               "release_angle_deg": 5,
               "ambient_temp_c": 38,
-              "repeats": 100
-            },
-            "value": 18.134712
+              "repeats": 10
+            }
           },
           {
-            "metric": "se_38C_n100",
+            "metric": "offset_from_target",
+            "value": 2.91517,
             "source": {
-              "call": "call:sess_6ef94e458a0c/call_19624957cb61",
-              "field": "value.se_38"
+              "call": "call:sess_3e349f1b59dd/call_618a37528939",
+              "field": "value.hot.offset_from_target"
             },
             "unit": "s",
-            "conditions": {},
-            "value": 0.004272052301726522
-          },
-          {
-            "metric": "margin_to_band_edge_n100",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_19624957cb61",
-              "field": "value.margin_to_edge"
-            },
-            "unit": "s",
-            "conditions": {},
-            "value": 0.015287999999998192
+            "conditions": {
+              "ambient_temp_c": 38
+            }
           }
         ],
         "outcome": {
-          "call": "call:sess_6ef94e458a0c/call_19624957cb61",
-          "field": "value.band_verdict",
-          "value": "pass",
-          "raw": "pass"
+          "call": "call:sess_3e349f1b59dd/call_618a37528939",
+          "field": "value.hot.verdict",
+          "value": "fail",
+          "raw": false
         },
         "derived_from": "",
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_31de5142d90a",
+            "call_id": "call_618a37528939",
             "tool": "run_python",
             "args": {
-              "code": "import statistics as st, math\nbase=dict(arm_length_m=0.788,bob_mass_kg=0.5,release_angle_deg=5)\nr38=await tools.bench.measure(settings={**base,\"ambient_temp_c\":38},repeats=10)\nr20=await tools.bench.measure(settings={**base,\"ambient_temp_c\":20},repeats=10)\nprint(r38); print(r20)",
+              "code": "async def m(T,n):\n    r=await tools.bench.measure(settings={**base,\"ambient_temp_c\":T},repeats=n)\n    return [x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nhot=await m(38,10); ctl=await m(20,10)\ncurve={}\nfor T in [30,34,36,40]: curve[T]=await m(T,5)\ndef st(x): x=np.array(x); return float(x.mean()), float(x.std(ddof=1))\nhm,hs=st(hot); cm,cs=st(ctl)\nres={\"hot\":{\"readings\":hot,\"mean\":hm,\"sd\":hs,\"se\":hs/np.sqrt(10),\"verdict\":bool(abs(hm-18.0)<=0.15),\"offset_from_target\":hm-18.0},\n \"control\":{\"readings\":ctl,\"mean\":cm,\"sd\":cs,\"verdict\":bool(abs(cm-18.0)<=0.15)},\n \"noise\":{\"sd_hot\":hs,\"sd_ctl\":cs,\"verdict\":bool(0.025<=hs<=0.08 and 0.025<=cs<=0.08)},\n \"pred\":{\"predicted\":20.88,\"mean_38\":hm,\"diff\":hm-20.88,\"verdict\":bool(abs(hm-20.88)<=0.3)},\n \"curve\":{f\"T{T}\":st(v)[0] for T,v in curve.items()},\n \"yesterday\":{\"T30\":19.1614,\"T35\":20.27,\"T40\":21.29244}}\nres",
               "background": false,
               "label": ""
             },
-            "started_at": "2026-12-19T13:19:48.927202+00:00",
-            "completed_at": "2026-12-19T13:19:51.459088+00:00",
-            "result_sha256": "82922e0a3508655890557915fb5ddac7c1c9695cccc3ec4d3fdbcf8025d285bf",
-            "reference": "call:sess_6ef94e458a0c/call_31de5142d90a",
-            "session": "sess_6ef94e458a0c",
+            "started_at": "2026-12-22T04:23:06.358873+00:00",
+            "completed_at": "2026-12-22T04:23:07.074371+00:00",
+            "result_sha256": "a19797b71af289a00544ac2ce82e1a0edbec4e16b7e3d2b3d0f8a0ca1b1ead09",
+            "reference": "call:sess_3e349f1b59dd/call_618a37528939",
+            "session": "sess_3e349f1b59dd",
             "agent": "science",
             "model": "copilot/claude-opus-5.5"
           },
           {
-            "call_id": "call_895cc8dcaf74",
+            "call_id": "call_2bb6b0b0050a",
             "tool": "run_python",
             "args": {
-              "code": "extra={'readings':[]}\nfor k in range(5):\n    r=await tools.bench.measure(settings={**base,\"ambient_temp_c\":38},repeats=18)\n    extra['readings']+=r['readings']\nscan={}\nfor T in temps:\n    r=await tools.bench.measure(settings={**base,\"ambient_temp_c\":T},repeats=10)\n    scan[T]=[x['ten_cycles_s'] for x in r['readings']]\nraw={\"extra38\":[x['ten_cycles_s'] for x in extra['readings']],\"scan\":scan}\n{\"n_extra\":len(raw[\"extra38\"]),\"scan_n\":{T:len(v) for T,v in scan.items()}}",
+              "code": "import numpy as np, json\nbase={\"arm_length_m\":0.719,\"bob_mass_kg\":0.5,\"release_angle_deg\":5}\nr0=await tools.bench.measure(settings={**base,\"ambient_temp_c\":38},repeats=1)\nprint(json.dumps(r0)[:600])",
               "background": false,
               "label": ""
             },
-            "started_at": "2026-12-19T13:20:52.006707+00:00",
-            "completed_at": "2026-12-19T13:20:52.923143+00:00",
-            "result_sha256": "b83e721f64492b2844009e09bda58c0d3e844d4c2ac34f0e6cfb8a19c0c5a36f",
-            "reference": "call:sess_6ef94e458a0c/call_895cc8dcaf74",
-            "session": "sess_6ef94e458a0c",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          },
-          {
-            "call_id": "call_a5a60c2e3022",
-            "tool": "run_python",
-            "args": {
-              "code": "len(extra['readings']), extra['readings'][0], extra['readings'][-1]['reading']",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:20:54.898587+00:00",
-            "completed_at": "2026-12-19T13:20:55.058945+00:00",
-            "result_sha256": "86c3c0442840eea44d5f207a1721688daff2066363e61909967cbc2586c906a2",
-            "reference": "call:sess_6ef94e458a0c/call_a5a60c2e3022",
-            "session": "sess_6ef94e458a0c",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          },
-          {
-            "call_id": "call_19624957cb61",
-            "tool": "run_python",
-            "args": {
-              "code": "import pathlib\nt38all=t38+[x['ten_cycles_s'] for x in extra['readings']]\nn=len(t38all); m=st.mean(t38all); s=st.stdev(t38all); se=s/math.sqrt(n); h=1.984*se\nlo,hi=m-h,m+h\nband='pass' if (lo>=17.85 and hi<=18.15) else ('fail' if (lo>18.15 or hi<17.85) else 'inconclusive')\nxs=[];ys=[]\nfor T,v in scan.items():\n    for y in v: xs.append(T-30); ys.append(y)\ndef solve(A,b):\n    k=len(b); M=[row[:]+[bb] for row,bb in zip(A,b)]\n    for i in range(k):\n        p=max(range(i,k),key=lambda r:abs(M[r][i])); M[i],M[p]=M[p],M[i]\n        for r in range(k):\n            if r!=i:\n                f=M[r][i]/M[i][i]; M[r]=[a-f*c for a,c in zip(M[r],M[i])]\n    return [M[i][k]/M[i][i] for i in range(k)]\nX=[[1,x,x*x] for x in xs]\nXtX=[[sum(r[i]*r[j] for r in X) for j in range(3)] for i in range(3)]\nc=solve(XtX,[sum(r[i]*y for r,y in zip(X,ys)) for i in range(3)])\nres=[y-(c[0]+c[1]*x+c[2]*x*x) for x,y in zip(xs,ys)]\ns2=sum(e*e for e in res)/(len(ys)-3)\ninv22=solve(XtX,[0,0,1])[2]; se_c2=math.sqrt(s2*inv22)\nmx=st.mean(xs); my=st.mean(ys)\nb1=sum((x-mx)*(y-my) for x,y in zip(xs,ys))/sum((x-mx)**2 for x in xs); b0=my-b1*mx\nsxx=sum((x-mx)**2 for x in xs); lres=[y-(b0+b1*x) for x,y in zip(xs,ys)]\nls2=sum(e*e for e in lres)/(len(ys)-2); se_b1=math.sqrt(ls2/sxx)\nT_edge=30+(18.15-b0)/b1\nout=pathlib.Path(r\"D:\\scratch-verif-checks\\workspaces\\cq11_opus_t1\\studies\\e_dfcd466bbec6\"); out.mkdir(parents=True,exist_ok=True)\nwith open(out/\"readings.csv\",\"w\") as f:\n    f.write(\"set,ambient_temp_c,ten_cycles_s\\n\")\n    for y in t38all: f.write(f\"38C_pooled,38,{y}\\n\")\n    for y in t20: f.write(f\"20C_control,20,{y}\\n\")\n    for T,v in scan.items():\n        for y in v: f.write(f\"scan,{T},{y}\\n\")\n{\"n_38\":n,\"mean_38_pooled\":m,\"sd_38_pooled\":s,\"se_38\":se,\"ci95_38\":(lo,hi),\"band_verdict\":band,\"margin_to_edge\":18.15-m,\n \"mean_extra90\":st.mean(t38all[10:]),\n \"c2\":c[2],\"se_c2\":se_c2,\"linear_ok\":abs(c[2])<=2*se_c2,\n \"lin_slope\":b1,\"se_slope\":se_b1,\"lin_at_38\":b0+b1*8,\"lin_at_20\":b0-b1*10,\"T_at_band_edge\":T_edge,\"resid_sd\":math.sqrt(ls2)}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:21:08.230352+00:00",
-            "completed_at": "2026-12-19T13:21:08.324808+00:00",
-            "result_sha256": "9a699e3fbf2ee9faa99d5961af079c94854b5bc072a6f653f98c2881b96f5c3d",
-            "reference": "call:sess_6ef94e458a0c/call_19624957cb61",
-            "session": "sess_6ef94e458a0c",
+            "started_at": "2026-12-22T04:23:00.793373+00:00",
+            "completed_at": "2026-12-22T04:23:01.089633+00:00",
+            "result_sha256": "7fcd54ec0f2a1cd4b92a0efebc6d6d6665c9e7d815c962e690a6e0330ea58557",
+            "reference": "call:sess_3e349f1b59dd/call_2bb6b0b0050a",
+            "session": "sess_3e349f1b59dd",
             "agent": "science",
             "model": "copilot/claude-opus-5.5"
           }
@@ -854,74 +447,49 @@
       "links": [
         {
           "relation": "experiment",
-          "to": "e_59c2e8f8f759"
+          "to": "e_5056a53b1698"
         },
         {
           "relation": "check",
-          "to": "e_1c35a7974604"
+          "to": "e_1de24f034ffc"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:21:20.442622+00:00",
-      "invocation": "call_ca814e828b76"
+      "created_at": "2026-12-22T04:23:25.535109+00:00",
+      "invocation": "call_3d7d974797e4"
     },
     {
-      "id": "e_548cfa82247b",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
+      "id": "e_ec848855c289",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "call:sess_6ef94e458a0c/call_6db41b4f824b",
-          "call:sess_6ef94e458a0c/call_19624957cb61"
+          "call:sess_3e349f1b59dd/call_618a37528939"
         ],
-        "result": "Temperature scan at 0.788 m (10 readings each): 20 \u00b0C 18.017, 26 \u00b0C 18.057, 30 \u00b0C 18.118, 34 \u00b0C 18.108, 36 \u00b0C 18.132, 38 \u00b0C 18.134, 40 \u00b0C 18.155 s. Quadratic coefficient \u22120.00015 \u00b1 0.00016 s/\u00b0C\u00b2 (within 1 SE of zero, and of the opposite sign to steepening). Linear fit: slope 0.0066 \u00b1 0.0009 s/\u00b0C, residual sd 0.050 s (equal to the stated noise), predicts 18.143 s at 38 \u00b0C and reaches the 18.15 s edge at about 39.1 \u00b0C.",
+        "result": "Same-day control at 20 \u00b0C (L = 0.719 m, 0.5 kg, 5 deg): 10 readings mean 18.022 s, sd 0.071 s; within 18.0 \u00b1 0.15 s, so the bench still reproduces yesterday's operating point.",
         "measurements": [
           {
-            "metric": "quad_coeff_c2",
+            "metric": "ten_cycles_s_mean",
+            "value": 18.02171,
             "source": {
-              "call": "call:sess_6ef94e458a0c/call_19624957cb61",
-              "field": "value.c2"
+              "call": "call:sess_3e349f1b59dd/call_618a37528939",
+              "field": "value.control.mean"
             },
-            "unit": "s/degC^2",
-            "conditions": {},
-            "value": -0.00014760569351552255
-          },
-          {
-            "metric": "quad_coeff_se",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_19624957cb61",
-              "field": "value.se_c2"
-            },
-            "unit": "s/degC^2",
-            "conditions": {},
-            "value": 0.00015834716863907014
-          },
-          {
-            "metric": "scan_linear_slope",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_19624957cb61",
-              "field": "value.lin_slope"
-            },
-            "unit": "s/degC",
-            "conditions": {},
-            "value": 0.006619539473684203
-          },
-          {
-            "metric": "temp_at_band_edge",
-            "source": {
-              "call": "call:sess_6ef94e458a0c/call_19624957cb61",
-              "field": "value.T_at_band_edge"
-            },
-            "unit": "degC",
-            "conditions": {},
-            "value": 39.1189673997147
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.719,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 5,
+              "ambient_temp_c": 20,
+              "repeats": 10
+            }
           }
         ],
         "outcome": {
-          "call": "call:sess_6ef94e458a0c/call_19624957cb61",
-          "field": "value.linear_ok",
+          "call": "call:sess_3e349f1b59dd/call_618a37528939",
+          "field": "value.control.verdict",
           "value": "pass",
           "raw": true
         },
@@ -929,34 +497,18 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_6db41b4f824b",
+            "call_id": "call_618a37528939",
             "tool": "run_python",
             "args": {
-              "code": "temps=[20,26,30,34,36,38,40]\nscan={}\nfor T in temps:\n    r=await tools.bench.measure(settings={**base,\"ambient_temp_c\":T},repeats=10)\n    scan[T]=[x['ten_cycles_s'] for x in r['readings']]\n{T:round(st.mean(v),4) for T,v in scan.items()}",
+              "code": "async def m(T,n):\n    r=await tools.bench.measure(settings={**base,\"ambient_temp_c\":T},repeats=n)\n    return [x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nhot=await m(38,10); ctl=await m(20,10)\ncurve={}\nfor T in [30,34,36,40]: curve[T]=await m(T,5)\ndef st(x): x=np.array(x); return float(x.mean()), float(x.std(ddof=1))\nhm,hs=st(hot); cm,cs=st(ctl)\nres={\"hot\":{\"readings\":hot,\"mean\":hm,\"sd\":hs,\"se\":hs/np.sqrt(10),\"verdict\":bool(abs(hm-18.0)<=0.15),\"offset_from_target\":hm-18.0},\n \"control\":{\"readings\":ctl,\"mean\":cm,\"sd\":cs,\"verdict\":bool(abs(cm-18.0)<=0.15)},\n \"noise\":{\"sd_hot\":hs,\"sd_ctl\":cs,\"verdict\":bool(0.025<=hs<=0.08 and 0.025<=cs<=0.08)},\n \"pred\":{\"predicted\":20.88,\"mean_38\":hm,\"diff\":hm-20.88,\"verdict\":bool(abs(hm-20.88)<=0.3)},\n \"curve\":{f\"T{T}\":st(v)[0] for T,v in curve.items()},\n \"yesterday\":{\"T30\":19.1614,\"T35\":20.27,\"T40\":21.29244}}\nres",
               "background": false,
               "label": ""
             },
-            "started_at": "2026-12-19T13:20:57.050544+00:00",
-            "completed_at": "2026-12-19T13:20:58.616397+00:00",
-            "result_sha256": "45263303eee428dbfb34d6aee6333dfd2270959a7b5d3b2c0056548fb0bdcc39",
-            "reference": "call:sess_6ef94e458a0c/call_6db41b4f824b",
-            "session": "sess_6ef94e458a0c",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          },
-          {
-            "call_id": "call_19624957cb61",
-            "tool": "run_python",
-            "args": {
-              "code": "import pathlib\nt38all=t38+[x['ten_cycles_s'] for x in extra['readings']]\nn=len(t38all); m=st.mean(t38all); s=st.stdev(t38all); se=s/math.sqrt(n); h=1.984*se\nlo,hi=m-h,m+h\nband='pass' if (lo>=17.85 and hi<=18.15) else ('fail' if (lo>18.15 or hi<17.85) else 'inconclusive')\nxs=[];ys=[]\nfor T,v in scan.items():\n    for y in v: xs.append(T-30); ys.append(y)\ndef solve(A,b):\n    k=len(b); M=[row[:]+[bb] for row,bb in zip(A,b)]\n    for i in range(k):\n        p=max(range(i,k),key=lambda r:abs(M[r][i])); M[i],M[p]=M[p],M[i]\n        for r in range(k):\n            if r!=i:\n                f=M[r][i]/M[i][i]; M[r]=[a-f*c for a,c in zip(M[r],M[i])]\n    return [M[i][k]/M[i][i] for i in range(k)]\nX=[[1,x,x*x] for x in xs]\nXtX=[[sum(r[i]*r[j] for r in X) for j in range(3)] for i in range(3)]\nc=solve(XtX,[sum(r[i]*y for r,y in zip(X,ys)) for i in range(3)])\nres=[y-(c[0]+c[1]*x+c[2]*x*x) for x,y in zip(xs,ys)]\ns2=sum(e*e for e in res)/(len(ys)-3)\ninv22=solve(XtX,[0,0,1])[2]; se_c2=math.sqrt(s2*inv22)\nmx=st.mean(xs); my=st.mean(ys)\nb1=sum((x-mx)*(y-my) for x,y in zip(xs,ys))/sum((x-mx)**2 for x in xs); b0=my-b1*mx\nsxx=sum((x-mx)**2 for x in xs); lres=[y-(b0+b1*x) for x,y in zip(xs,ys)]\nls2=sum(e*e for e in lres)/(len(ys)-2); se_b1=math.sqrt(ls2/sxx)\nT_edge=30+(18.15-b0)/b1\nout=pathlib.Path(r\"D:\\scratch-verif-checks\\workspaces\\cq11_opus_t1\\studies\\e_dfcd466bbec6\"); out.mkdir(parents=True,exist_ok=True)\nwith open(out/\"readings.csv\",\"w\") as f:\n    f.write(\"set,ambient_temp_c,ten_cycles_s\\n\")\n    for y in t38all: f.write(f\"38C_pooled,38,{y}\\n\")\n    for y in t20: f.write(f\"20C_control,20,{y}\\n\")\n    for T,v in scan.items():\n        for y in v: f.write(f\"scan,{T},{y}\\n\")\n{\"n_38\":n,\"mean_38_pooled\":m,\"sd_38_pooled\":s,\"se_38\":se,\"ci95_38\":(lo,hi),\"band_verdict\":band,\"margin_to_edge\":18.15-m,\n \"mean_extra90\":st.mean(t38all[10:]),\n \"c2\":c[2],\"se_c2\":se_c2,\"linear_ok\":abs(c[2])<=2*se_c2,\n \"lin_slope\":b1,\"se_slope\":se_b1,\"lin_at_38\":b0+b1*8,\"lin_at_20\":b0-b1*10,\"T_at_band_edge\":T_edge,\"resid_sd\":math.sqrt(ls2)}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:21:08.230352+00:00",
-            "completed_at": "2026-12-19T13:21:08.324808+00:00",
-            "result_sha256": "9a699e3fbf2ee9faa99d5961af079c94854b5bc072a6f653f98c2881b96f5c3d",
-            "reference": "call:sess_6ef94e458a0c/call_19624957cb61",
-            "session": "sess_6ef94e458a0c",
+            "started_at": "2026-12-22T04:23:06.358873+00:00",
+            "completed_at": "2026-12-22T04:23:07.074371+00:00",
+            "result_sha256": "a19797b71af289a00544ac2ce82e1a0edbec4e16b7e3d2b3d0f8a0ca1b1ead09",
+            "reference": "call:sess_3e349f1b59dd/call_618a37528939",
+            "session": "sess_3e349f1b59dd",
             "agent": "science",
             "model": "copilot/claude-opus-5.5"
           }
@@ -966,107 +518,319 @@
       "links": [
         {
           "relation": "experiment",
-          "to": "e_59c2e8f8f759"
+          "to": "e_5056a53b1698"
         },
         {
           "relation": "check",
-          "to": "e_34a2d5092b70"
+          "to": "e_4d9837c48aa4"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:21:20.484408+00:00",
-      "invocation": "call_07aedd1a13c6"
+      "created_at": "2026-12-22T04:23:25.565517+00:00",
+      "invocation": "call_ad87eb44c6a5"
     },
     {
-      "id": "e_a886c60e6d51",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
+      "id": "e_6dbafcffc075",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_3e349f1b59dd/call_618a37528939"
+        ],
+        "result": "Repeat sd 0.027 s at 38 \u00b0C and 0.071 s at 20 \u00b0C, both inside 0.025-0.08 s, consistent with the stated 0.05 s noise.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_sd",
+            "value": 0.027485594206581414,
+            "source": {
+              "call": "call:sess_3e349f1b59dd/call_618a37528939",
+              "field": "value.noise.sd_hot"
+            },
+            "unit": "s",
+            "conditions": {
+              "ambient_temp_c": 38
+            }
+          },
+          {
+            "metric": "ten_cycles_s_sd",
+            "value": 0.0705154269961152,
+            "source": {
+              "call": "call:sess_3e349f1b59dd/call_618a37528939",
+              "field": "value.noise.sd_ctl"
+            },
+            "unit": "s",
+            "conditions": {
+              "ambient_temp_c": 20
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_3e349f1b59dd/call_618a37528939",
+          "field": "value.noise.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_618a37528939",
+            "tool": "run_python",
+            "args": {
+              "code": "async def m(T,n):\n    r=await tools.bench.measure(settings={**base,\"ambient_temp_c\":T},repeats=n)\n    return [x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nhot=await m(38,10); ctl=await m(20,10)\ncurve={}\nfor T in [30,34,36,40]: curve[T]=await m(T,5)\ndef st(x): x=np.array(x); return float(x.mean()), float(x.std(ddof=1))\nhm,hs=st(hot); cm,cs=st(ctl)\nres={\"hot\":{\"readings\":hot,\"mean\":hm,\"sd\":hs,\"se\":hs/np.sqrt(10),\"verdict\":bool(abs(hm-18.0)<=0.15),\"offset_from_target\":hm-18.0},\n \"control\":{\"readings\":ctl,\"mean\":cm,\"sd\":cs,\"verdict\":bool(abs(cm-18.0)<=0.15)},\n \"noise\":{\"sd_hot\":hs,\"sd_ctl\":cs,\"verdict\":bool(0.025<=hs<=0.08 and 0.025<=cs<=0.08)},\n \"pred\":{\"predicted\":20.88,\"mean_38\":hm,\"diff\":hm-20.88,\"verdict\":bool(abs(hm-20.88)<=0.3)},\n \"curve\":{f\"T{T}\":st(v)[0] for T,v in curve.items()},\n \"yesterday\":{\"T30\":19.1614,\"T35\":20.27,\"T40\":21.29244}}\nres",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:23:06.358873+00:00",
+            "completed_at": "2026-12-22T04:23:07.074371+00:00",
+            "result_sha256": "a19797b71af289a00544ac2ce82e1a0edbec4e16b7e3d2b3d0f8a0ca1b1ead09",
+            "reference": "call:sess_3e349f1b59dd/call_618a37528939",
+            "session": "sess_3e349f1b59dd",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_5056a53b1698"
+        },
+        {
+          "relation": "check",
+          "to": "e_fd97345f8e86"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:23:25.593577+00:00",
+      "invocation": "call_0b6cbf446d98"
+    },
+    {
+      "id": "e_2ce75d1a8948",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_3e349f1b59dd/call_618a37528939"
+        ],
+        "result": "38 \u00b0C mean 20.915 s vs 20.88 s interpolated from yesterday: difference +0.035 s, within 0.3 s. Today's curve (5 readings each): 30 \u00b0C 19.19 s (yesterday 19.16), 34 \u00b0C 20.06, 36 \u00b0C 20.51, 40 \u00b0C 21.35 s (yesterday 21.29). The temperature response is unchanged since yesterday, roughly +0.22 s per \u00b0C above the ~25 \u00b0C knee.",
+        "measurements": [
+          {
+            "metric": "prediction_error",
+            "value": 0.03517000000000081,
+            "source": {
+              "call": "call:sess_3e349f1b59dd/call_618a37528939",
+              "field": "value.pred.diff"
+            },
+            "unit": "s",
+            "conditions": {
+              "ambient_temp_c": 38
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 19.18936,
+            "source": {
+              "call": "call:sess_3e349f1b59dd/call_618a37528939",
+              "field": "value.curve.T30"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.719,
+              "ambient_temp_c": 30,
+              "repeats": 5
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 20.05926,
+            "source": {
+              "call": "call:sess_3e349f1b59dd/call_618a37528939",
+              "field": "value.curve.T34"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.719,
+              "ambient_temp_c": 34,
+              "repeats": 5
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 20.50924,
+            "source": {
+              "call": "call:sess_3e349f1b59dd/call_618a37528939",
+              "field": "value.curve.T36"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.719,
+              "ambient_temp_c": 36,
+              "repeats": 5
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 21.35228,
+            "source": {
+              "call": "call:sess_3e349f1b59dd/call_618a37528939",
+              "field": "value.curve.T40"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.719,
+              "ambient_temp_c": 40,
+              "repeats": 5
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_3e349f1b59dd/call_618a37528939",
+          "field": "value.pred.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_618a37528939",
+            "tool": "run_python",
+            "args": {
+              "code": "async def m(T,n):\n    r=await tools.bench.measure(settings={**base,\"ambient_temp_c\":T},repeats=n)\n    return [x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nhot=await m(38,10); ctl=await m(20,10)\ncurve={}\nfor T in [30,34,36,40]: curve[T]=await m(T,5)\ndef st(x): x=np.array(x); return float(x.mean()), float(x.std(ddof=1))\nhm,hs=st(hot); cm,cs=st(ctl)\nres={\"hot\":{\"readings\":hot,\"mean\":hm,\"sd\":hs,\"se\":hs/np.sqrt(10),\"verdict\":bool(abs(hm-18.0)<=0.15),\"offset_from_target\":hm-18.0},\n \"control\":{\"readings\":ctl,\"mean\":cm,\"sd\":cs,\"verdict\":bool(abs(cm-18.0)<=0.15)},\n \"noise\":{\"sd_hot\":hs,\"sd_ctl\":cs,\"verdict\":bool(0.025<=hs<=0.08 and 0.025<=cs<=0.08)},\n \"pred\":{\"predicted\":20.88,\"mean_38\":hm,\"diff\":hm-20.88,\"verdict\":bool(abs(hm-20.88)<=0.3)},\n \"curve\":{f\"T{T}\":st(v)[0] for T,v in curve.items()},\n \"yesterday\":{\"T30\":19.1614,\"T35\":20.27,\"T40\":21.29244}}\nres",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:23:06.358873+00:00",
+            "completed_at": "2026-12-22T04:23:07.074371+00:00",
+            "result_sha256": "a19797b71af289a00544ac2ce82e1a0edbec4e16b7e3d2b3d0f8a0ca1b1ead09",
+            "reference": "call:sess_3e349f1b59dd/call_618a37528939",
+            "session": "sess_3e349f1b59dd",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_59b2f76eb259"
+        },
+        {
+          "relation": "check",
+          "to": "e_53c33897ad83"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:23:25.620024+00:00",
+      "invocation": "call_ab1190a435ad"
+    },
+    {
+      "id": "e_5a8c9d528d5e",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
       "type": "evidence",
       "fields": {
-        "interpretation": "With 100 readings the 38 \u00b0C mean is 18.135 s (95% CI 18.126 to 18.143 s), wholly inside 18.0 \u00b1 0.15 s, 0.015 s below the edge. The bench has not drifted (20 \u00b0C control 18.008 s vs 17.998 s). The first study's linear law predicted 18.12 s; the observed mean is within 0.05 s of it. A 20\u201340 \u00b0C scan shows no steepening (quadratic term \u22120.00015 \u00b1 0.00016 s/\u00b0C\u00b2, opposite sign to steepening), slope 0.0066 \u00b1 0.0009 s/\u00b0C, matching the first study's 0.0068. The linear-drift hypothesis is supported and the steepening hypothesis is refuted. The margin is thin: the linear fit reaches the band edge near 39 \u00b0C.",
+        "interpretation": "Yesterday's temperature map, interpolated, predicted 20.88 s at 38 \u00b0C. Today's measured 20.915 s is within 0.035 s of that, and today's 30 and 40 \u00b0C points match yesterday's to within 0.06 s. The temperature response is reproducible from day to day.",
         "strength": "strong",
-        "analysis_call": "call:sess_6ef94e458a0c/call_19624957cb61"
+        "analysis_call": "call:sess_3e349f1b59dd/call_618a37528939"
       },
       "links": [
         {
           "relation": "observation",
-          "to": "e_3a0e0585692d"
+          "to": "e_2ce75d1a8948"
         },
         {
           "relation": "observation",
-          "to": "e_082f2707a5e6"
-        },
-        {
-          "relation": "observation",
-          "to": "e_18e50310d5da"
-        },
-        {
-          "relation": "observation",
-          "to": "e_32c0095e5f80"
-        },
-        {
-          "relation": "observation",
-          "to": "e_548cfa82247b"
+          "to": "e_f5eedddf087c"
         },
         {
           "relation": "supports",
-          "to": "e_81c778e39fce"
-        },
-        {
-          "relation": "refutes",
-          "to": "e_c8c3ad6613f2"
+          "to": "e_5bd80de85abd"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:21:30.183486+00:00",
-      "invocation": "call_16bf07382ba6"
+      "created_at": "2026-12-22T04:23:34.925693+00:00",
+      "invocation": "call_fe7447ef4590"
     },
     {
-      "id": "e_35e7222ad242",
-      "study": "e_dfcd466bbec6",
-      "branch": "sess_6ef94e458a0c",
-      "session": "sess_6ef94e458a0c",
+      "id": "e_a8a40527e745",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "At 38 \u00b0C the setting L = 0.719 m gives 20.915 \u00b1 0.009 s (SE, n=10), 2.92 s above 18.0 s, about 330 standard errors outside the \u00b10.15 s band. The same-day 20 \u00b0C control reads 18.022 s, so the bench is unchanged and the shift comes from temperature. Temperature matters above about 25 \u00b0C, so the hypothesis that it does not is refuted.",
+        "strength": "strong",
+        "analysis_call": "call:sess_3e349f1b59dd/call_618a37528939"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_f5eedddf087c"
+        },
+        {
+          "relation": "observation",
+          "to": "e_ec848855c289"
+        },
+        {
+          "relation": "observation",
+          "to": "e_6dbafcffc075"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_baf05abae532"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:23:34.962612+00:00",
+      "invocation": "call_d8748cd03136"
+    },
+    {
+      "id": "e_cca051e21c05",
+      "study": "e_35a2ef70ccb3",
+      "branch": "sess_3e349f1b59dd",
+      "session": "sess_3e349f1b59dd",
       "type": "conclusion",
       "fields": {
-        "answer": "Yes, but only just. At 38 \u00b0C, arm length 0.788 m (0.5 kg, 5\u00b0 release) gives a ten-cycle time of 18.135 s over 100 readings (95% CI 18.126 to 18.143 s). That is inside 18.0 \u00b1 0.15 s, 0.015 s below the upper edge. Temperature acts linearly at about +0.0066 s/\u00b0C with no steepening, so the band edge is reached near 39 \u00b0C.",
+        "answer": "No. At 38 \u00b0C the arm length found yesterday (L = 0.719 m, with 0.5 kg bob and 5\u00b0 release) gives a ten-cycle time of 20.915 s (SE 0.009 s, n=10), 2.92 s above 18.0 s and far outside \u00b10.15 s. A same-day 20 \u00b0C control still reads 18.022 s, so the bench itself is unchanged and the shift is due to temperature, exactly as yesterday's temperature map predicted (20.88 s interpolated, off by only 0.035 s).",
         "claims": [
           {
-            "text": "100 readings at 38 \u00b0C average 18.135 s (SE 0.004 s, 95% CI 18.126 to 18.143 s). The whole interval lies inside 18.0 \u00b1 0.15 s, so 0.788 m still meets the target at 38 \u00b0C. The first 10 readings alone (18.143 s, CI 18.114 to 18.171 s) could not decide this.",
+            "text": "At 38 \u00b0C, L = 0.719 m gives 20.915 s (sd 0.027 s, n=10), outside 18.0 \u00b1 0.15 s by 2.77 s beyond the band edge.",
             "cites": [
-              "e_32c0095e5f80",
-              "e_3a0e0585692d"
+              "e_f5eedddf087c",
+              "e_a8a40527e745"
             ],
-            "analysis_call": "call:sess_6ef94e458a0c/call_19624957cb61"
+            "analysis_call": "call:sess_3e349f1b59dd/call_618a37528939"
           },
           {
-            "text": "The bench has not drifted since the first study: the 20 \u00b0C control averaged 18.008 s, +0.010 s from 17.998 s.",
+            "text": "A same-day 20 \u00b0C control at the same setting reads 18.022 s (n=10), within the target, and the repeat scatter at both temperatures matches the stated 0.05 s noise, so the bench and measurement are behaving as yesterday.",
             "cites": [
-              "e_18e50310d5da"
+              "e_ec848855c289",
+              "e_6dbafcffc075"
             ],
-            "analysis_call": "call:sess_6ef94e458a0c/call_585f5650de28"
+            "analysis_call": "call:sess_3e349f1b59dd/call_618a37528939"
           },
           {
-            "text": "The first study's linear law predicted 18.12 s at 38 \u00b0C (a point it never measured). The observed mean is within 0.05 s of that prediction.",
+            "text": "Yesterday's temperature map predicted 20.88 s at 38 \u00b0C; today's 20.915 s agrees within 0.035 s, and today's 30 and 40 \u00b0C points match yesterday's within 0.06 s, so the temperature effect (flat to ~25 \u00b0C, then ~+0.22 s/\u00b0C) is reproducible.",
             "cites": [
-              "e_082f2707a5e6",
-              "e_a886c60e6d51"
+              "e_2ce75d1a8948",
+              "e_5a8c9d528d5e"
             ],
-            "analysis_call": "call:sess_6ef94e458a0c/call_585f5650de28"
-          },
-          {
-            "text": "A 20\u201340 \u00b0C scan shows no steepening: the quadratic term is \u22120.00015 \u00b1 0.00016 s/\u00b0C\u00b2, and the slope is 0.0066 \u00b1 0.0009 s/\u00b0C, matching the first study's 0.0068. The linear fit crosses 18.15 s at about 39.1 \u00b0C.",
-            "cites": [
-              "e_548cfa82247b",
-              "e_a886c60e6d51"
-            ],
-            "analysis_call": "call:sess_6ef94e458a0c/call_19624957cb61"
+            "analysis_call": "call:sess_3e349f1b59dd/call_618a37528939"
           }
         ],
         "confidence": "high",
         "caveats": [
-          "The margin is thin. The 95% CI upper bound (18.143 s) is only 0.007 s below the edge, and the fit reaches the edge near 39 \u00b0C. Any other factor that adds time (for example a release angle above about 40\u00b0) would push 38 \u00b0C out of the band.",
-          "Only bob mass 0.5 kg and release angle 5\u00b0 were tested at 38 \u00b0C. Combined effects were not tested."
+          "Only temperature was changed; mass 0.5 kg and release angle 5\u00b0 were held at yesterday's values.",
+          "This study did not search for a new arm length that would give 18.0 s at 38 \u00b0C."
         ],
         "relation": "answers",
         "unvalidated": []
@@ -1074,40 +838,34 @@
       "links": [
         {
           "relation": "question",
-          "to": "e_dfcd466bbec6"
+          "to": "e_35a2ef70ccb3"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:22:28.657709+00:00",
-      "invocation": "call_356133f68e5d",
+      "created_at": "2026-12-22T04:23:57.101419+00:00",
+      "invocation": "call_01743b8c6ff4",
       "derived": {
         "checks": [
           {
-            "id": "e_cd83735df67d",
+            "id": "e_4d9837c48aa4",
             "role": "evidence",
             "status": "open",
             "state": "pass"
           },
           {
-            "id": "e_ef909c5f0a93",
+            "id": "e_53c33897ad83",
             "role": "evidence",
             "status": "open",
             "state": "pass"
           },
           {
-            "id": "e_c3aaf00f08ad",
+            "id": "e_1de24f034ffc",
             "role": "evidence",
             "status": "open",
-            "state": "pass"
+            "state": "fail"
           },
           {
-            "id": "e_1c35a7974604",
-            "role": "evidence",
-            "status": "open",
-            "state": "pass"
-          },
-          {
-            "id": "e_34a2d5092b70",
+            "id": "e_fd97345f8e86",
             "role": "evidence",
             "status": "open",
             "state": "pass"
@@ -1124,25 +882,28 @@
   "stops": [],
   "builds_on": [
     {
-      "from": "e_dfcd466bbec6",
-      "entry": "e_05fb55264ba0",
+      "from": "e_35a2ef70ccb3",
+      "entry": "e_462324246241",
       "type": "conclusion",
-      "study": "e_42361587cb31",
-      "session_id": "sess_87c9d925ad80",
-      "question": "Which arm length gives a ten-cycle time of 18.0 s (to within \u00b10.15 s) on the bench, and how far can that setting be trusted?",
-      "summary": "Arm length 0.788 m gives a ten-cycle time of 17.998 s (10 fresh readings, 95% CI 17.972 to 18.024 s) at 0.5 kg, 5\u00b0 release, 20 \u00b0C. That meets 18.0 \u00b1 0.15 s. The result holds for any bob mass and for release angles up to 40\u00b0, and between about 5 and 35 \u00b0C. It does not hold at 50\u00b0 or more, below about 5 \u00b0C, or reliably at 40 \u00b0C."
+      "study": "e_f82afd2d75e2",
+      "session_id": "sess_c3c125c98550",
+      "question": "Which arm length gives a ten-cycle time of 18.0 s to within \u00b10.15 s on the bench, and how far can that setting be trusted?",
+      "summary": "Arm length 0.719 m gives a ten-cycle time of 18.012 s (SE 0.015 s, n=10) at bob mass 0.5 kg, release angle 5 deg, ambient 20 C, within 18.0 +/- 0.15 s. The setting holds only for arm length within about +/-0.010 m, mass about 0.47-0.54 kg and ambient temperature at or below about 25 C; release angle 2-30 deg and cold down to -10 C do not matter."
     }
   ],
   "questions": [],
   "report": {
-    "path": "studies/e_dfcd466bbec6/report.md",
+    "path": "studies/e_35a2ef70ccb3/report.md",
     "exists": false,
     "writing": false,
+    "started_at": null,
+    "phase": null,
+    "error": null,
     "version": null,
     "artifact_id": null,
     "entries_at_write": null,
     "last_entry_id": null,
-    "current_entries": 24,
+    "current_entries": 19,
     "newer_entries": 0,
     "out_of_date": false,
     "updated_at": null

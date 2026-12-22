@@ -1,5 +1,5 @@
 {
-  "study": "e_adafc998b1a5",
+  "study": "e_801ce084187f",
   "source": "checks",
   "schema": [
     {
@@ -89,114 +89,93 @@
   ],
   "columns": {
     "id": [
-      "e_9eff9805d3be",
-      "e_f9a71938437d",
-      "e_1da75e3839b6"
+      "e_2211ea21d6fa",
+      "e_f692c9150e71"
     ],
     "statement": [
-      "At the chosen arm length, the mean of a fresh batch of 1000 readings (taken after the length was fixed) lies within 18.0 \u00b1 0.0035 s.",
-      "Repeat confirmation: three further independent fresh batches of 1000 readings at the same fixed length each have a mean within 18.0 \u00b1 0.0035 s, and the pooled 4000-reading mean's 95% interval lies inside the tolerance band.",
-      "Repeat confirmation on independent data only: readings deduplicated by distinct 20-reading call response (the bench replays at most 50 per setting); a local linear fit of ten_cycles_s vs arm length over fresh settings 0.7860\u20130.7880 m (each with its own independent pool) predicts T at the chosen length with a 95% interval inside 18.0 \u00b1 0.0035 s, and the chosen length's own deduplicated mean also lies within the band."
+      "On a fresh confirmation sample of 800 readings at the chosen arm length (not used for tuning), |mean ten-cycle time \u2212 18.0| \u2264 0.0035 s.",
+      "Three further fresh 800-reading repeats at the chosen arm length each have |mean \u2212 18.0| \u2264 0.0035 s and agree with each other within scatter."
     ],
     "role": [
       "objective",
-      "evidence",
       "evidence"
     ],
     "kind": [
       "",
-      "convergence",
-      "independent_route"
+      "convergence"
     ],
     "method": [
-      "run_python: bench.measure with repeats=1000 at the fixed settings; value.verdict = |mean - 18.0| <= 0.0035",
-      "run_python: bench.measure repeats=1000 three times; value.verdict = all batches pass and pooled 95% CI within [17.9965, 18.0035]",
-      "run_python: bench.measure 60 calls x 20 at 11 lengths, dedupe identical call responses, weighted linear fit; value.verdict = CI95 of fitted T(L_final) within [17.9965,18.0035] and |dedup mean at L_final \u2212 18| <= 0.0035"
+      "run_python over bench_measure readings; verdict in value.verdict",
+      "run_python over three further independent bench_measure samples of 800 readings at the same arm length; verdict in value.verdict (true only if every repeat's mean is within 0.0035 s of 18.0 and the repeat means agree within 3 standard errors of each other)"
     ],
     "basis": [
-      "Target 18.0 s and tolerance 0.0035 s from the person's request; n=1000 because the apparatus states sd 0.05 s per reading, giving a standard error of 0.0016 s so a 95% interval (\u00b10.0031 s) fits inside the tolerance.",
-      "The person asked to repeat the check until it is trusted; batch size and interval from the apparatus's stated 0.05 s noise.",
-      "Person's target 18.0 s \u00b1 0.0035 s and request to repeat until trusted; replay limit found in call_2f3c4a9d677c; per-reading sd 0.05 s from apparatus."
+      "Target 18.0 s and tolerance 0.0035 s from the person's request; n=800 so the standard error (0.05/sqrt(800)=0.0018 s, apparatus-stated sd) is about half the tolerance.",
+      "Person asked to repeat the check until trusted; tolerance 0.0035 s from the request; sd 0.05 s from the apparatus noise spec gives SE 0.0018 s per 800-reading sample."
     ],
     "status": [
       "open",
-      "superseded",
       "open"
     ],
     "state": [
       "pass",
-      "unresolved",
-      "mixed"
+      "pass"
     ],
     "runs": [
-      2.0,
-      0.0,
-      4.0
+      1.0,
+      1.0
     ],
     "passes": [
-      2.0,
-      0.0,
-      3.0
+      1.0,
+      1.0
     ],
     "failures": [
       0.0,
-      0.0,
-      1.0
+      0.0
     ],
     "inconclusive": [
-      0.0,
       0.0,
       0.0
     ],
     "declared_after_run": [
       false,
-      false,
       false
     ],
     "changed_after_outcome": [
-      false,
       false,
       false
     ],
     "approved_in_plan": [
       false,
-      false,
       false
     ],
     "serves": [
-      "e_adafc998b1a5",
-      "e_adafc998b1a5",
-      "e_adafc998b1a5"
+      "e_801ce084187f",
+      "e_801ce084187f"
     ],
     "ideas": [
-      "e_3949e15e7d0a, e_e2cd50aa27b7",
-      "",
-      "e_3949e15e7d0a, e_e2cd50aa27b7"
+      "e_053bef66adce",
+      "e_053bef66adce"
     ],
     "branch": [
-      "sess_5d744db8ca4e",
-      "sess_5d744db8ca4e",
-      "sess_5d744db8ca4e"
+      "sess_bdd718c74187",
+      "sess_bdd718c74187"
     ],
     "branch_title": [
-      "sq21_opus_t6",
-      "sq21_opus_t6",
-      "sq21_opus_t6"
+      "SQ21-Opus",
+      "SQ21-Opus"
     ],
     "newest_outcome": [
-      "e_eef7847ec31a",
-      "",
-      "e_19ce4c0761b3"
+      "e_0dddc6d6719f",
+      "e_c9092b29b8aa"
     ],
     "resolved_at": [
-      "2026-12-19T15:57:35.317103+00:00",
-      "",
-      "2026-12-19T15:57:35.516012+00:00"
+      "2026-12-22T04:58:24.034013+00:00",
+      "2026-12-22T04:59:22.001298+00:00"
     ]
   },
-  "totalRows": 3,
-  "matchedRows": 3,
-  "returnedRows": 3,
+  "totalRows": 2,
+  "matchedRows": 2,
+  "returnedRows": 2,
   "truncated": false,
   "offset": 0,
   "downsample": {
@@ -206,8 +185,7 @@
     "column": "__row",
     "values": [
       0,
-      1,
-      2
+      1
     ]
   },
   "cached": false

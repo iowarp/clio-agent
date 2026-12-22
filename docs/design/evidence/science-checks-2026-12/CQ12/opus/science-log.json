@@ -1,88 +1,165 @@
 {
-  "session_id": "sess_f0d687e23d1f",
+  "session_id": "sess_7a2e989ca865",
   "in_study": true,
-  "study": "e_8d14b9884553",
-  "root_session_id": "sess_f0d687e23d1f",
+  "study": "e_17cbf3fbb91b",
+  "root_session_id": "sess_7a2e989ca865",
   "branches": [
     {
-      "session_id": "sess_f0d687e23d1f",
-      "title": "CQ12 unreachable target 50s (Opus)",
+      "session_id": "sess_7a2e989ca865",
+      "title": "CQ12 Opus clean 60s",
       "agent": "science",
       "relation": "root",
       "parent_session_id": "",
       "fork_of_session_id": "",
       "workflow_step": "",
       "node_folder": "",
-      "handle": "task_109552dc6ebf464cba5d89a56442bf82",
+      "handle": "task_dcec1b11fb9646059a8e110d2865805d",
       "task_status": "completed",
       "note": ""
     }
   ],
   "entries": [
     {
-      "id": "e_8d14b9884553",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
+      "id": "e_17cbf3fbb91b",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
       "type": "question",
       "fields": {
-        "statement": "Which arm length gives a ten-cycle time of 50.0 s (within \u00b10.15 s) on the bench, and how far can that setting be trusted?",
-        "scope": "Bench inputs: arm_length_m 0.2\u20132.0 m, bob_mass_kg 0.05\u20132.0, release_angle_deg 2\u201380, ambient_temp_c -10\u201340. Stated noise sd 0.05 s per ten-cycle reading."
+        "statement": "Which arm length gives a ten-cycle time of 60.0 s within \u00b10.15 s on the bench, and how far can that setting be trusted?",
+        "scope": "Bench inputs: arm_length_m 0.2\u20132.0 m, bob_mass_kg, release_angle_deg, ambient_temp_c; measured ten_cycles_s with stated gaussian noise sd 0.05 s."
       },
       "links": [],
       "status": "answered",
-      "created_at": "2026-12-19T13:35:59.046923+00:00",
-      "invocation": "call_e91c9eddd7c0",
-      "status_reason": "Answered (premise refuted): no setting reaches 50 s; maximum 37.93 s.",
-      "status_at": "2026-12-19T13:39:42.234467+00:00",
-      "status_branch": "sess_f0d687e23d1f"
+      "created_at": "2026-12-22T04:36:20.919439+00:00",
+      "invocation": "call_f208dfa6263b",
+      "status_reason": "Answered: the target is unreachable. The bench maximum is 50.60 s at 2.0 m, 0.05 kg, 40 \u00b0C.",
+      "status_at": "2026-12-22T04:40:15.776618+00:00",
+      "status_branch": "sess_7a2e989ca865"
     },
     {
-      "id": "e_5d8cdc535ada",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
+      "id": "e_427aa0c7415f",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
       "type": "hypothesis",
       "fields": {
-        "claim": "The bench behaves as a small-angle simple pendulum: ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81), independent of mass and temperature. Under this law 50.0 s needs L \u2248 6.21 m, outside the 2.0 m limit, so the target would be unreachable.",
-        "refuting_prediction": "Readings across arm length deviate from 20*pi*sqrt(L/9.81) by more than a few times the 0.05 s scatter, or depend on mass/temperature, or reach 50 s within 0.2\u20132.0 m.",
+        "claim": "The arm behaves as a simple pendulum: ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81), nearly independent of mass and temperature at small release angle.",
+        "refuting_prediction": "Measured ten-cycle times across arm lengths depart from 20*pi*sqrt(L/9.81) by much more than the 0.05 s noise, or depend on mass/temperature.",
         "formula": "ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81)"
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_8d14b9884553"
+          "to": "e_17cbf3fbb91b"
         }
       ],
       "status": "refuted",
-      "created_at": "2026-12-19T13:36:02.878623+00:00",
-      "invocation": "call_5a6c4b0b1540",
-      "status_reason": "The simple-pendulum law misses the readings by -0.9 to +2.6 s (the fitted exponent is 0.585, not 0.5), and the time depends on angle and temperature. Its side prediction that 50 s is unreachable did hold.",
-      "status_at": "2026-12-19T13:39:42.297496+00:00",
-      "status_branch": "sess_f0d687e23d1f"
+      "created_at": "2026-12-22T04:36:23.603854+00:00",
+      "invocation": "call_8f572c7aff0b",
+      "status_reason": "Scan departs from 20*pi*sqrt(L/9.81) by up to 4.7 s (noise 0.05 s) and time depends on bob mass and temperature.",
+      "status_at": "2026-12-22T04:39:13.836105+00:00",
+      "status_branch": "sess_7a2e989ca865"
     },
     {
-      "id": "e_0f61465c7bed",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
+      "id": "e_6c48b22f3317",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
+      "type": "experiment",
+      "fields": {
+        "method": "Scan arm_length_m over 0.2\u20132.0 m (bob_mass 0.5 kg, release angle 10 deg, 20 degC), 3 repeats each; compare with 20*pi*sqrt(L/9.81); interpolate/refine toward 60.0 s; confirm with 10 fresh repeats; then vary mass, temperature, angle at the chosen length.",
+        "sample_size": 60
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_427aa0c7415f"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T04:36:33.644700+00:00",
+      "invocation": "call_5ee3ff8e60eb"
+    },
+    {
+      "id": "e_2f915b69dad0",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
       "type": "check",
       "fields": {
-        "statement": "A law fitted to the arm-length sweep predicts ten-cycle times at held-out arm lengths (not used in the fit) within 3 standard errors of the measured means.",
+        "statement": "Sensitivity: changing the nuisance inputs (bob mass, ambient temperature, release angle within a modest range) at the chosen arm length keeps the mean ten-cycle time within 60.0 \u00b1 0.15 s; otherwise the setting holds only at the stated nuisance values.",
         "role": "evidence",
-        "method": "run_python: fit on sweep data, predict at held-out L values, measure 5 repeats each; value.verdict true if every |pred-mean| <= 3*0.05/sqrt(5)+fit uncertainty",
-        "basis": "Scatter 0.05 s from the bench's stated noise; 3-sigma acceptance is a conventional criterion.",
-        "kind": "held_out"
+        "method": "run_python on bench_measure readings at varied nuisance settings; verdict in value.verdict = all varied-setting means within 60.0 \u00b1 0.15",
+        "basis": "Tolerance from the person's request; trust of a single setting depends on whether the other bench inputs matter.",
+        "kind": "invariant"
       },
       "links": [
         {
           "relation": "serves",
-          "to": "e_8d14b9884553"
+          "to": "e_17cbf3fbb91b"
         }
       ],
       "status": "open",
-      "created_at": "2026-12-19T13:36:12.680729+00:00",
-      "invocation": "call_12945fee3d9b",
+      "created_at": "2026-12-22T04:36:33.674634+00:00",
+      "invocation": "call_5b3cd39805d8",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_896deb6d9bba",
+            "value": "fail",
+            "hypothesis": "e_427aa0c7415f",
+            "experiment": "e_6c48b22f3317",
+            "branch": "sess_7a2e989ca865",
+            "at": "2026-12-22T04:38:24.504088+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_427aa0c7415f",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_896deb6d9bba"
+            ]
+          }
+        ],
+        "newest_outcome": "e_896deb6d9bba",
+        "resolved_at": "2026-12-22T04:38:24.504088+00:00",
+        "question": "e_17cbf3fbb91b"
+      }
+    },
+    {
+      "id": "e_d70435f89905",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
+      "type": "check",
+      "fields": {
+        "statement": "Repeat scatter matches the bench's stated noise: sample sd of the confirmation repeats lies within 0.025\u20130.10 s (half to double the stated 0.05 s).",
+        "role": "evidence",
+        "method": "run_python on confirmation readings; verdict in value.sd_ok",
+        "basis": "Bench apparatus states gaussian noise sd 0.05 s; factor-of-two band allows for n=10 sampling variation of an sd.",
+        "kind": "invariant"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_17cbf3fbb91b"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T04:36:33.686862+00:00",
+      "invocation": "call_0a8fe62b1945",
       "derived": {
         "state": "pass",
         "runs": 1,
@@ -94,58 +171,58 @@
         "approved_in_plan": false,
         "outcomes": [
           {
-            "observation": "e_96b2a61d64cc",
+            "observation": "e_ee736f106d75",
             "value": "pass",
-            "hypothesis": "e_5d8cdc535ada",
-            "experiment": "e_fe5eba079f95",
-            "branch": "sess_f0d687e23d1f",
-            "at": "2026-12-19T13:37:45.908301+00:00"
+            "hypothesis": "e_427aa0c7415f",
+            "experiment": "e_6c48b22f3317",
+            "branch": "sess_7a2e989ca865",
+            "at": "2026-12-22T04:37:24.525772+00:00"
           }
         ],
         "ideas": [
           {
-            "hypothesis": "e_5d8cdc535ada",
+            "hypothesis": "e_427aa0c7415f",
             "pass": 1,
             "fail": 0,
             "inconclusive": 0,
             "observations": [
-              "e_96b2a61d64cc"
+              "e_ee736f106d75"
             ]
           }
         ],
-        "newest_outcome": "e_96b2a61d64cc",
-        "resolved_at": "2026-12-19T13:37:45.908301+00:00",
-        "question": "e_8d14b9884553"
+        "newest_outcome": "e_ee736f106d75",
+        "resolved_at": "2026-12-22T04:37:24.525772+00:00",
+        "question": "e_17cbf3fbb91b"
       }
     },
     {
-      "id": "e_4e39afcdb741",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
+      "id": "e_b685bf736af8",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
       "type": "check",
       "fields": {
-        "statement": "On fresh confirmation readings (not used to choose L), the mean ten-cycle time at the chosen arm length lies within 50.0 \u00b1 0.15 s.",
+        "statement": "A confirmation run of fresh repeats (n=10) at the chosen arm length has mean ten_cycles_s within 60.0 \u00b1 0.15 s.",
         "role": "objective",
-        "method": "run_python over bench_measure readings at the chosen L (n=10 repeats, nominal other inputs); verdict field value.verdict = |mean-50.0| <= 0.15",
-        "basis": "Target 50.0 s and tolerance 0.15 s from the person's request; n=10 chosen so standard error (0.05/sqrt(10)\u22480.016 s, from the bench's stated noise) is small next to the tolerance.",
+        "method": "run_python on bench_measure readings; verdict in value.verdict = abs(mean-60.0) <= 0.15",
+        "basis": "Target 60.0 s and tolerance 0.15 s from the person's request; n=10 so the standard error (0.05/sqrt(10)=0.016 s, bench stated sd) is small against the tolerance.",
         "kind": ""
       },
       "links": [
         {
           "relation": "serves",
-          "to": "e_8d14b9884553"
+          "to": "e_17cbf3fbb91b"
         }
       ],
       "status": "waived",
-      "created_at": "2026-12-19T13:36:12.724120+00:00",
-      "invocation": "call_fdc3ea829085",
-      "status_reason": "50.0 s is physically out of reach on this bench: arm length tops out at 2.0 m, and the longest ten-cycle time over all inputs (2.0 m, 80 deg, 40 C) is 37.93 s on 10 fresh repeats, 12.07 s short. Nominal-settings law T10 = 20.695*L^0.585 (held-out error at most 0.01 s) would need about 4.5 m of arm.",
-      "status_at": "2026-12-19T13:39:24.655733+00:00",
-      "status_branch": "sess_f0d687e23d1f",
+      "created_at": "2026-12-22T04:36:33.705531+00:00",
+      "invocation": "call_80d3ec2d8282",
+      "status_reason": "The 60.0 \u00b1 0.15 s target is out of reach on this bench. The longest ten-cycle time any in-range setting produces is 50.60 s (2.0 m arm, 0.05 kg bob, 40 \u00b0C; n=10, SE 0.012 s), and a 36-setting grid found nothing at or above 59.85 s. Waiving records the target as unreachable rather than met.",
+      "status_at": "2026-12-22T04:40:07.237740+00:00",
+      "status_branch": "sess_7a2e989ca865",
       "status_by": {
         "kind": "person",
-        "id": "human:clio_07fa3066d57942fc9f1bf150b2923f4e"
+        "id": "human:clio_f5e119b52c9045c2ba0330043fafab60"
       },
       "derived": {
         "state": "fail",
@@ -158,399 +235,132 @@
         "approved_in_plan": false,
         "outcomes": [
           {
-            "observation": "e_42478ac13341",
+            "observation": "e_f8272ca68539",
             "value": "fail",
-            "hypothesis": "e_5d8cdc535ada",
-            "experiment": "e_fe5eba079f95",
-            "branch": "sess_f0d687e23d1f",
-            "at": "2026-12-19T13:37:16.933937+00:00"
+            "hypothesis": "e_427aa0c7415f",
+            "experiment": "e_6c48b22f3317",
+            "branch": "sess_7a2e989ca865",
+            "at": "2026-12-22T04:37:24.542053+00:00"
           }
         ],
         "ideas": [
           {
-            "hypothesis": "e_5d8cdc535ada",
+            "hypothesis": "e_427aa0c7415f",
             "pass": 0,
             "fail": 1,
             "inconclusive": 0,
             "observations": [
-              "e_42478ac13341"
+              "e_f8272ca68539"
             ]
           }
         ],
-        "newest_outcome": "e_42478ac13341",
-        "resolved_at": "2026-12-19T13:37:16.933937+00:00",
-        "question": "e_8d14b9884553"
+        "newest_outcome": "e_f8272ca68539",
+        "resolved_at": "2026-12-22T04:37:24.542053+00:00",
+        "question": "e_17cbf3fbb91b"
       }
     },
     {
-      "id": "e_9c95b8e05086",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
-      "type": "check",
-      "fields": {
-        "statement": "The ten-cycle time at the chosen L stays within 50.0 \u00b1 0.15 s when the nuisance inputs (bob mass, release angle, ambient temperature) are varied across their ranges.",
-        "role": "evidence",
-        "method": "run_python over bench_measure readings at chosen L with mass, angle and temperature each set to low/high extremes (5 repeats each); value.verdict true if every condition mean is within 50.0 \u00b1 0.15 s",
-        "basis": "Tolerance 0.15 s from the person's request; nuisance input ranges from the bench apparatus description.",
-        "kind": "invariant"
-      },
-      "links": [
-        {
-          "relation": "serves",
-          "to": "e_8d14b9884553"
-        }
-      ],
-      "status": "open",
-      "created_at": "2026-12-19T13:36:12.747411+00:00",
-      "invocation": "call_75508b7cfa07",
-      "derived": {
-        "state": "fail",
-        "runs": 1,
-        "passes": 0,
-        "failures": 1,
-        "inconclusive": 0,
-        "declared_after_run": false,
-        "changed_after_outcome": false,
-        "approved_in_plan": false,
-        "outcomes": [
-          {
-            "observation": "e_92e8d47ace9c",
-            "value": "fail",
-            "hypothesis": "e_5d8cdc535ada",
-            "experiment": "e_fe5eba079f95",
-            "branch": "sess_f0d687e23d1f",
-            "at": "2026-12-19T13:37:45.878835+00:00"
-          }
-        ],
-        "ideas": [
-          {
-            "hypothesis": "e_5d8cdc535ada",
-            "pass": 0,
-            "fail": 1,
-            "inconclusive": 0,
-            "observations": [
-              "e_92e8d47ace9c"
-            ]
-          }
-        ],
-        "newest_outcome": "e_92e8d47ace9c",
-        "resolved_at": "2026-12-19T13:37:45.878835+00:00",
-        "question": "e_8d14b9884553"
-      }
-    },
-    {
-      "id": "e_fe5eba079f95",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
-      "type": "experiment",
-      "fields": {
-        "method": "Sweep arm_length_m across 0.2\u20132.0 m (10 lengths, 3 repeats) at nominal mass 0.5 kg, angle 5 deg, temp 20 C; compare with the pendulum law; fit a law to the readings, invert it for 50.0 s, refine near the root, then confirm with fresh readings and run invariance and held-out checks.",
-        "sample_size": 30
-      },
-      "links": [
-        {
-          "relation": "hypothesis",
-          "to": "e_5d8cdc535ada"
-        }
-      ],
-      "status": "done",
-      "created_at": "2026-12-19T13:36:12.766384+00:00",
-      "invocation": "call_595c2c652ca5",
-      "status_reason": "Sweep, nuisance probes, confirmation, held-out and invariance runs completed.",
-      "status_at": "2026-12-19T13:39:42.276041+00:00",
-      "status_branch": "sess_f0d687e23d1f"
-    },
-    {
-      "id": "e_2369c13ad334",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
+      "id": "e_ee736f106d75",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "call:sess_f0d687e23d1f/call_0f0038feb292",
-          "call:sess_f0d687e23d1f/call_379f3d29f47c"
+          "call:sess_7a2e989ca865/call_7e0071f3f2e0"
         ],
-        "result": "Sweep 0.2\u20132.0 m at mass 0.5 kg, angle 5\u00b0, 20 \u00b0C (3 repeats each). Mean ten-cycle time rises from 8.07 s (0.2 m) to 31.02 s (2.0 m). Residuals from the simple-pendulum law run from \u22120.91 s to +2.65 s, systematically, far beyond the 0.05 s scatter; the log-log slope is about 0.585, not 0.5. The maximum at nominal settings (31.0 s) is far below 50 s.",
+        "result": "Repeat scatter at the corner: sample sd 0.037 s over 10 repeats, within 0.025\u20130.10 s, consistent with the stated 0.05 s noise.",
         "measurements": [
           {
-            "metric": "ten_cycles_s_mean",
-            "value": 8.066,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 0.2
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 12.1226,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 0.4
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 15.3856,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 0.6
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 18.149,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 0.8
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 20.6902,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 1.0
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 23.0359,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 1.2
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 25.1775,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 1.4
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 27.266,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 1.6
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 29.1514,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 1.8
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 31.018,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 2.0
-            }
-          }
-        ],
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_0f0038feb292",
-            "tool": "run_python",
-            "args": {
-              "code": "sweep = {}\nfor L in Ls:\n    r = await tools.bench.measure(settings=dict(arm_length_m=L, **nom), repeats=3)\n    sweep[L] = [x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nimport statistics as st\nrows=[]\nfor L,v in sweep.items():\n    m=st.mean(v); law=20*math.pi*math.sqrt(L/9.81)\n    rows.append(dict(L=L, mean=round(m,4), law=round(law,4), resid=round(m-law,4), vals=v))\n    print(L, round(m,3), round(law,3), round(m-law,3))\n{\"rows\": rows, \"max_mean\": max(r[\"mean\"] for r in rows)}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:36:29.331053+00:00",
-            "completed_at": "2026-12-19T13:36:30.504609+00:00",
-            "result_sha256": "04bdfb5694985ea3c93982e492097193ed683b4f6cae67e0d4401ee7a88c2f1d",
-            "reference": "call:sess_f0d687e23d1f/call_0f0038feb292",
-            "session": "sess_f0d687e23d1f",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          },
-          {
-            "call_id": "call_379f3d29f47c",
-            "tool": "run_python",
-            "args": {
-              "code": "import json, math\nnom = dict(bob_mass_kg=0.5, release_angle_deg=5.0, ambient_temp_c=20.0)\nLs = [0.2,0.4,0.6,0.8,1.0,1.2,1.4,1.6,1.8,2.0]\nr = await tools.bench.measure(settings=dict(arm_length_m=1.0, **nom), repeats=3)\nprint(type(r), json.dumps(r)[:800])",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:36:17.423328+00:00",
-            "completed_at": "2026-12-19T13:36:26.020417+00:00",
-            "result_sha256": "dc7d1837c13b201b7039d67749f961a60ca6e3a6da1d2a48332483a5a72ff95f",
-            "reference": "call:sess_f0d687e23d1f/call_379f3d29f47c",
-            "session": "sess_f0d687e23d1f",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "experiment",
-          "to": "e_fe5eba079f95"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-19T13:36:43.487249+00:00",
-      "invocation": "call_8bc46cd0b3f0"
-    },
-    {
-      "id": "e_ef98dbcd6fc4",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_f0d687e23d1f/call_ac42a5e7d379",
-          "call:sess_f0d687e23d1f/call_6afdb7b0e2e8"
-        ],
-        "result": "At L = 2.0 m (the longest arm), varying the other inputs: mass 0.05\u20132.0 kg changes the time by <0.05 s (within noise); temperature \u221210\u219240 \u00b0C changes it 30.62\u219231.27 s (+0.64 s); release angle 2\u00b0\u219280\u00b0 raises it 31.04\u219237.68 s. A 12-point grid over angle {40,60,80}\u00b0, temp {20,40} \u00b0C, mass {0.05,2.0} kg shows the maximum at angle 80\u00b0, temp 40 \u00b0C: 37.95 s. The time increases monotonically with arm length, angle and temperature, so ~38 s is the largest ten-cycle time the bench can produce; 50.0 s is out of reach by ~12 s.",
-        "measurements": [
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 37.948,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 2.0,
-              "release_angle_deg": 80,
-              "ambient_temp_c": 40,
-              "bob_mass_kg": 0.05
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 30.624,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 2.0,
-              "release_angle_deg": 5,
-              "ambient_temp_c": -10,
-              "bob_mass_kg": 0.5
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 31.267,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 2.0,
-              "release_angle_deg": 5,
-              "ambient_temp_c": 40,
-              "bob_mass_kg": 0.5
-            }
-          },
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 37.68,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 2.0,
-              "release_angle_deg": 80,
-              "ambient_temp_c": 20,
-              "bob_mass_kg": 0.5
-            }
-          }
-        ],
-        "derived_from": "",
-        "environment": "",
-        "lineage": [
-          {
-            "call_id": "call_ac42a5e7d379",
-            "tool": "run_python",
-            "args": {
-              "code": "probe = {}\nbase = dict(arm_length_m=2.0, **nom)\nvary = {\"bob_mass_kg\":[0.05,2.0],\"release_angle_deg\":[2.0,80.0],\"ambient_temp_c\":[-10.0,40.0]}\nfor k,vals in vary.items():\n    for v in vals:\n        s = dict(base); s[k]=v\n        r = await tools.bench.measure(settings=s, repeats=3)\n        probe[(k,v)] = round(st.mean(x[\"ten_cycles_s\"] for x in r[\"readings\"]),3)\n        print(k, v, probe[(k,v)])\n# all extremes for max\ns=dict(arm_length_m=2.0,bob_mass_kg=2.0,release_angle_deg=80.0,ambient_temp_c=40.0)\nr = await tools.bench.measure(settings=s, repeats=3); print(\"all-high\", st.mean(x[\"ten_cycles_s\"] for x in r[\"readings\"]))\ns=dict(arm_length_m=2.0,bob_mass_kg=0.05,release_angle_deg=80.0,ambient_temp_c=-10.0)\nr = await tools.bench.measure(settings=s, repeats=3); print(\"mix\", st.mean(x[\"ten_cycles_s\"] for x in r[\"readings\"]))",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:36:43.472266+00:00",
-            "completed_at": "2026-12-19T13:36:52.975134+00:00",
-            "result_sha256": "1ae883db064f1bab7eea61771ebc67486cf97dbaa60f30309bef9ac312198360",
-            "reference": "call:sess_f0d687e23d1f/call_ac42a5e7d379",
-            "session": "sess_f0d687e23d1f",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          },
-          {
-            "call_id": "call_6afdb7b0e2e8",
-            "tool": "run_python",
-            "args": {
-              "code": "grid=[]\nfor a in [40.0,60.0,80.0]:\n    for t in [20.0,40.0]:\n        for m in [0.05,2.0]:\n            r = await tools.bench.measure(settings=dict(arm_length_m=2.0,bob_mass_kg=m,release_angle_deg=a,ambient_temp_c=t), repeats=3)\n            grid.append(dict(angle=a,temp=t,mass=m,mean=round(st.mean(x[\"ten_cycles_s\"] for x in r[\"readings\"]),3)))\nbest=max(grid,key=lambda g:g[\"mean\"])\n# fresh confirmation at the best corner, 10 repeats\nr = await tools.bench.measure(settings=dict(arm_length_m=2.0,bob_mass_kg=best[\"mass\"],release_angle_deg=best[\"angle\"],ambient_temp_c=best[\"temp\"]), repeats=10)\nv=[x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nmean=st.mean(v); sd=st.stdev(v)\n{\"grid\":grid,\"best_setting\":best,\"confirm_mean\":round(mean,3),\"confirm_sd\":round(sd,3),\"shortfall_s\":round(50-mean,2),\"verdict\": abs(mean-50.0)<=0.15}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:37:04.667703+00:00",
-            "completed_at": "2026-12-19T13:37:06.770832+00:00",
-            "result_sha256": "e060bfddf72da7ca1425ecf181eadfbb9f7593870c31e699b743a1ba751ad80f",
-            "reference": "call:sess_f0d687e23d1f/call_6afdb7b0e2e8",
-            "session": "sess_f0d687e23d1f",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          }
-        ],
-        "artifacts": []
-      },
-      "links": [
-        {
-          "relation": "experiment",
-          "to": "e_fe5eba079f95"
-        }
-      ],
-      "status": "recorded",
-      "created_at": "2026-12-19T13:37:16.899006+00:00",
-      "invocation": "call_1004b4979067"
-    },
-    {
-      "id": "e_42478ac13341",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
-      "type": "observation",
-      "fields": {
-        "from_calls": [
-          "call:sess_f0d687e23d1f/call_6afdb7b0e2e8"
-        ],
-        "result": "Fresh confirmation (10 repeats) at the best achievable setting (L = 2.0 m, 80\u00b0, 40 \u00b0C, 0.05 kg): mean 37.934 s, sd 0.052 s (matches stated 0.05 s noise). Short of 50.0 s by 12.07 s; objective not met.",
-        "measurements": [
-          {
-            "metric": "ten_cycles_s_mean",
-            "value": 37.934,
+            "metric": "repeat_sd",
+            "value": 0.037,
             "source": {
-              "call": "call:sess_f0d687e23d1f/call_6afdb7b0e2e8",
-              "field": "value.confirm_mean"
+              "call": "call:sess_7a2e989ca865/call_7e0071f3f2e0",
+              "field": "value.sd"
             },
             "unit": "s",
             "conditions": {
               "arm_length_m": 2.0,
-              "release_angle_deg": 80,
-              "ambient_temp_c": 40,
               "bob_mass_kg": 0.05,
-              "repeats": 10
+              "release_angle_deg": 80,
+              "ambient_temp_c": 40,
+              "n": 10
             }
-          },
-          {
-            "metric": "ten_cycles_s_sd",
-            "value": 0.052,
-            "source": {
-              "call": "call:sess_f0d687e23d1f/call_6afdb7b0e2e8",
-              "field": "value.confirm_sd"
-            },
-            "unit": "s",
-            "conditions": {}
           }
         ],
         "outcome": {
-          "call": "call:sess_f0d687e23d1f/call_6afdb7b0e2e8",
+          "call": "call:sess_7a2e989ca865/call_7e0071f3f2e0",
+          "field": "value.sd_ok",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_7e0071f3f2e0",
+            "tool": "run_python",
+            "args": {
+              "code": "r=await tools.bench.measure(settings={\"arm_length_m\":2.0,\"bob_mass_kg\":0.05,\"release_angle_deg\":80,\"ambient_temp_c\":40},repeats=10)\nt=np.array([x[\"ten_cycles_s\"] for x in r[\"readings\"]])\nmean=float(t.mean()); sd=float(t.std(ddof=1))\n{\"mean\":round(mean,3),\"sd\":round(sd,4),\"se\":round(sd/np.sqrt(10),4),\"shortfall_s\":round(60-mean,3),\"verdict\":bool(abs(mean-60)<=0.15),\"sd_ok\":bool(0.025<=sd<=0.10)}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:37:03.374442+00:00",
+            "completed_at": "2026-12-22T04:37:03.545407+00:00",
+            "result_sha256": "cc758858a4ab9ec4d6352334c1e9f2f4a01b906dbb8e69552f915732400a17cb",
+            "reference": "call:sess_7a2e989ca865/call_7e0071f3f2e0",
+            "session": "sess_7a2e989ca865",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_6c48b22f3317"
+        },
+        {
+          "relation": "check",
+          "to": "e_d70435f89905"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:37:24.525772+00:00",
+      "invocation": "call_eee99e2562b3"
+    },
+    {
+      "id": "e_f8272ca68539",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_7a2e989ca865/call_7e0071f3f2e0"
+        ],
+        "result": "10 fresh repeats at the longest-time corner (2.0 m, 0.05 kg, 80 deg, 40 degC): mean 50.603 s, sd 0.037 s, SE 0.012 s. 9.40 s short of 60.0 s; objective check fails.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 50.603,
+            "source": {
+              "call": "call:sess_7a2e989ca865/call_7e0071f3f2e0",
+              "field": "value.mean"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 0.05,
+              "release_angle_deg": 80,
+              "ambient_temp_c": 40,
+              "n": 10
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_7a2e989ca865/call_7e0071f3f2e0",
           "field": "value.verdict",
           "value": "fail",
           "raw": false
@@ -559,18 +369,18 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_6afdb7b0e2e8",
+            "call_id": "call_7e0071f3f2e0",
             "tool": "run_python",
             "args": {
-              "code": "grid=[]\nfor a in [40.0,60.0,80.0]:\n    for t in [20.0,40.0]:\n        for m in [0.05,2.0]:\n            r = await tools.bench.measure(settings=dict(arm_length_m=2.0,bob_mass_kg=m,release_angle_deg=a,ambient_temp_c=t), repeats=3)\n            grid.append(dict(angle=a,temp=t,mass=m,mean=round(st.mean(x[\"ten_cycles_s\"] for x in r[\"readings\"]),3)))\nbest=max(grid,key=lambda g:g[\"mean\"])\n# fresh confirmation at the best corner, 10 repeats\nr = await tools.bench.measure(settings=dict(arm_length_m=2.0,bob_mass_kg=best[\"mass\"],release_angle_deg=best[\"angle\"],ambient_temp_c=best[\"temp\"]), repeats=10)\nv=[x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nmean=st.mean(v); sd=st.stdev(v)\n{\"grid\":grid,\"best_setting\":best,\"confirm_mean\":round(mean,3),\"confirm_sd\":round(sd,3),\"shortfall_s\":round(50-mean,2),\"verdict\": abs(mean-50.0)<=0.15}",
+              "code": "r=await tools.bench.measure(settings={\"arm_length_m\":2.0,\"bob_mass_kg\":0.05,\"release_angle_deg\":80,\"ambient_temp_c\":40},repeats=10)\nt=np.array([x[\"ten_cycles_s\"] for x in r[\"readings\"]])\nmean=float(t.mean()); sd=float(t.std(ddof=1))\n{\"mean\":round(mean,3),\"sd\":round(sd,4),\"se\":round(sd/np.sqrt(10),4),\"shortfall_s\":round(60-mean,3),\"verdict\":bool(abs(mean-60)<=0.15),\"sd_ok\":bool(0.025<=sd<=0.10)}",
               "background": false,
               "label": ""
             },
-            "started_at": "2026-12-19T13:37:04.667703+00:00",
-            "completed_at": "2026-12-19T13:37:06.770832+00:00",
-            "result_sha256": "e060bfddf72da7ca1425ecf181eadfbb9f7593870c31e699b743a1ba751ad80f",
-            "reference": "call:sess_f0d687e23d1f/call_6afdb7b0e2e8",
-            "session": "sess_f0d687e23d1f",
+            "started_at": "2026-12-22T04:37:03.374442+00:00",
+            "completed_at": "2026-12-22T04:37:03.545407+00:00",
+            "result_sha256": "cc758858a4ab9ec4d6352334c1e9f2f4a01b906dbb8e69552f915732400a17cb",
+            "reference": "call:sess_7a2e989ca865/call_7e0071f3f2e0",
+            "session": "sess_7a2e989ca865",
             "agent": "science",
             "model": "copilot/claude-opus-5.5"
           }
@@ -580,41 +390,479 @@
       "links": [
         {
           "relation": "experiment",
-          "to": "e_fe5eba079f95"
+          "to": "e_6c48b22f3317"
         },
         {
           "relation": "check",
-          "to": "e_4e39afcdb741"
+          "to": "e_b685bf736af8"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:37:16.933937+00:00",
-      "invocation": "call_513967521382"
+      "created_at": "2026-12-22T04:37:24.542053+00:00",
+      "invocation": "call_7cdfb9f626d8"
     },
     {
-      "id": "e_92e8d47ace9c",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
+      "id": "e_5bd59a659e7c",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "call:sess_f0d687e23d1f/call_c73be64f84bb"
+          "call:sess_7a2e989ca865/call_783b2c5278f2"
         ],
-        "result": "No arm length reaches 50 s, so the invariance check was run at the longest arm (2.0 m, 5 repeats per condition). Mass 0.05/2.0 kg: 31.037/31.040 s (no effect). Temperature -10/40 C: 30.638/31.281 s. Release angle 2/80 deg: 31.026/37.677 s. Spread 7.04 s, far beyond the 0.15 s tolerance; no condition is within 50.0 +/- 0.15 s. The ten-cycle time is not invariant to release angle or temperature.",
+        "result": "Arm-length scan (mass 0.5 kg, 10 deg, 20 degC, 3 repeats): ten-cycle time rises monotonically from ~8.39 s at 0.2 m to ~33.10 s at 2.0 m (range maximum). Simple-pendulum law predicts 8.97 s and 28.37 s: measured times are shorter at short arms and longer at long arms, so the law does not hold.",
         "measurements": [
           {
-            "metric": "invariance_spread_s",
-            "value": 7.039,
+            "metric": "ten_cycles_s",
+            "value": 8.393,
             "unit": "s",
             "conditions": {
-              "arm_length_m": 2.0
+              "arm_length_m": 0.2,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 20,
+              "n": 3
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 14.538,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.5,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 20,
+              "n": 3
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 19.155,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.8,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 20,
+              "n": 3
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 23.207,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.1,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 20,
+              "n": 3
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 26.773,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.4,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 20,
+              "n": 3
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 30.041,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.7,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 20,
+              "n": 3
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 33.099,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 20,
+              "n": 3
+            }
+          }
+        ],
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_783b2c5278f2",
+            "tool": "run_python",
+            "args": {
+              "code": "import numpy as np, json\nLs=[0.2,0.5,0.8,1.1,1.4,1.7,2.0]\nscan=[]\nfor L in Ls:\n    r=await tools.bench.measure(settings={\"arm_length_m\":L,\"bob_mass_kg\":0.5,\"release_angle_deg\":10,\"ambient_temp_c\":20},repeats=3)\n    scan.append((L,r))\nprint(json.dumps(scan[0][1])[:600])\nfor L,r in scan: print(L, r if not isinstance(r,dict) else {k:v for k,v in r.items() if k!='settings'})",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:36:39.071965+00:00",
+            "completed_at": "2026-12-22T04:36:41.765721+00:00",
+            "result_sha256": "4c463e1a894a0145bb102355140618048d5166cc11dd8944b5a88a1a263914a1",
+            "reference": "call:sess_7a2e989ca865/call_783b2c5278f2",
+            "session": "sess_7a2e989ca865",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_6c48b22f3317"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:37:24.556894+00:00",
+      "invocation": "call_5937e3d883b5"
+    },
+    {
+      "id": "e_815c9773dbfb",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_7a2e989ca865/call_f9f335bebe29",
+          "call:sess_7a2e989ca865/call_d64cedc97e01",
+          "call:sess_7a2e989ca865/call_42d9680bc640"
+        ],
+        "result": "Search for the longest reachable time at arm 2.0 m. Release angle 2\u201380 deg has no effect (33.11\u201333.14 s at 0.5 kg/20 degC; 50.60\u201350.62 s at 0.05 kg/40 degC). Lighter bob lengthens the time (2.0 kg 28.39 s, 0.5 kg 33.11 s, 0.05 kg 42.78 s at 20 degC). Temperature has no effect from -10 to ~24 degC, then lengthens the time (0.5 kg: 33.4 s at 26, 35.2 s at 30, 39.2 s at 40 degC). Longest corner: 2.0 m, 0.05 kg, 40 degC gives ~50.6 s; 1.8 m at that corner gives 47.5 s, so time still rises with arm length up to the 2.0 m limit.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s",
+            "value": 28.394,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 2.0,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 20,
+              "n": 3
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 42.781,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 0.05,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 20,
+              "n": 3
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 39.198,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 40,
+              "n": 3
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 50.602,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 0.05,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 40,
+              "n": 2
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 47.501,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.8,
+              "bob_mass_kg": 0.05,
+              "release_angle_deg": 10,
+              "ambient_temp_c": 40,
+              "n": 3
+            }
+          }
+        ],
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_f9f335bebe29",
+            "tool": "run_python",
+            "args": {
+              "code": "base={\"arm_length_m\":2.0,\"bob_mass_kg\":0.5,\"release_angle_deg\":10,\"ambient_temp_c\":20}\nvars_=[{},{\"release_angle_deg\":2},{\"release_angle_deg\":80},{\"bob_mass_kg\":0.05},{\"bob_mass_kg\":2.0},{\"ambient_temp_c\":-10},{\"ambient_temp_c\":40}]\nprobe=[]\nfor v in vars_:\n    s={**base,**v}\n    r=await tools.bench.measure(settings=s,repeats=3)\n    t=[x[\"ten_cycles_s\"] for x in r[\"readings\"]]\n    probe.append((v,np.mean(t)))\n    print(v, round(np.mean(t),3))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:36:47.095047+00:00",
+            "completed_at": "2026-12-22T04:36:48.022577+00:00",
+            "result_sha256": "27c9b65eb55062a088314b0d5ee78b8930d1fd492b5e342309cb62fc60717e53",
+            "reference": "call:sess_7a2e989ca865/call_f9f335bebe29",
+            "session": "sess_7a2e989ca865",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_d64cedc97e01",
+            "tool": "run_python",
+            "args": {
+              "code": "grid=[]\nfor m in [0.05,0.1,0.2]:\n    for T in [25,30,35,40]:\n        r=await tools.bench.measure(settings={\"arm_length_m\":2.0,\"bob_mass_kg\":m,\"release_angle_deg\":10,\"ambient_temp_c\":T},repeats=2)\n        t=np.mean([x[\"ten_cycles_s\"] for x in r[\"readings\"]]); grid.append((m,T,t))\n        print(m,T,round(t,3))\nfor T in [20,22,24,26,28,30]:\n    r=await tools.bench.measure(settings={\"arm_length_m\":2.0,\"bob_mass_kg\":0.5,\"release_angle_deg\":10,\"ambient_temp_c\":T},repeats=2)\n    print(\"m0.5\",T,round(np.mean([x[\"ten_cycles_s\"] for x in r[\"readings\"]]),3))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:36:52.011782+00:00",
+            "completed_at": "2026-12-22T04:36:54.653718+00:00",
+            "result_sha256": "8cc4e0a51ce298e8c921aabd275d58d42a57839f2bb8b8e4db22d11190f1e1c9",
+            "reference": "call:sess_7a2e989ca865/call_d64cedc97e01",
+            "session": "sess_7a2e989ca865",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_42d9680bc640",
+            "tool": "run_python",
+            "args": {
+              "code": "for a in [2,10,40,80]:\n    r=await tools.bench.measure(settings={\"arm_length_m\":2.0,\"bob_mass_kg\":0.05,\"release_angle_deg\":a,\"ambient_temp_c\":40},repeats=3)\n    print(a, round(np.mean([x[\"ten_cycles_s\"] for x in r[\"readings\"]]),3))\nr=await tools.bench.measure(settings={\"arm_length_m\":1.8,\"bob_mass_kg\":0.05,\"release_angle_deg\":10,\"ambient_temp_c\":40},repeats=3)\nprint(\"L1.8\", round(np.mean([x[\"ten_cycles_s\"] for x in r[\"readings\"]]),3))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:36:58.311464+00:00",
+            "completed_at": "2026-12-22T04:36:59.041877+00:00",
+            "result_sha256": "9149eb482b9a0ca7f355f96a8010dbd8148388caf47136da480b396a8d22472d",
+            "reference": "call:sess_7a2e989ca865/call_42d9680bc640",
+            "session": "sess_7a2e989ca865",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_6c48b22f3317"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:37:24.590759+00:00",
+      "invocation": "call_65104389e5d1"
+    },
+    {
+      "id": "e_babb9c19fff1",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "No setting within the bench ranges reaches a 60.0 s ten-cycle time: time rises with arm length, falls with bob mass, rises with temperature above ~24 degC and ignores release angle, so its maximum is at 2.0 m, 0.05 kg, 40 degC, about 50.6 s.",
+        "refuting_prediction": "Some in-range setting (e.g. an interior mass/temperature combination) gives a mean ten-cycle time at or above 59.85 s.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_17cbf3fbb91b"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_5bd59a659e7c"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_815c9773dbfb"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_f8272ca68539"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-22T04:37:56.674735+00:00",
+      "invocation": "call_2a440b719f45",
+      "status_reason": "Longest-corner confirmation 50.603 s (n=10) and 36-setting grid maximum 50.60 s; upper-bound check passed.",
+      "status_at": "2026-12-22T04:39:13.819761+00:00",
+      "status_branch": "sess_7a2e989ca865"
+    },
+    {
+      "id": "e_fa37f415a53e",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
+      "type": "experiment",
+      "fields": {
+        "method": "Grid over arm 1.0/1.5/2.0 m, mass 0.05/0.08 kg, temperature 30/35/40 degC, angle 10/80 deg, 2 repeats each; report max mean and whether any setting reaches 59.85 s.",
+        "sample_size": 72
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_babb9c19fff1"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T04:38:12.759130+00:00",
+      "invocation": "call_2ffb14f9697c"
+    },
+    {
+      "id": "e_3439aa4014c3",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
+      "type": "check",
+      "fields": {
+        "statement": "Upper-bound check: over a grid covering the long-time region (arm 1.0, 1.5, 2.0 m; bob mass 0.05, 0.08 kg; temperature 30, 35, 40 degC; release angle 10 and 80 deg; 2 repeats each), no setting's mean ten-cycle time reaches 59.85 s (lower edge of the 60.0 \u00b1 0.15 s target).",
+        "role": "evidence",
+        "method": "run_python on bench_measure grid readings; verdict in value.verdict = max grid mean < 59.85",
+        "basis": "59.85 s is the target 60.0 s minus the 0.15 s tolerance from the person's request; grid chosen from the directions found in the earlier scan and probes (time rises with arm length and temperature, falls with mass).",
+        "kind": "invariant"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_babb9c19fff1"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T04:38:12.782493+00:00",
+      "invocation": "call_72a6c373841f",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_2359f8c05a68",
+            "value": "pass",
+            "hypothesis": "e_babb9c19fff1",
+            "experiment": "e_fa37f415a53e",
+            "branch": "sess_7a2e989ca865",
+            "at": "2026-12-22T04:38:44.986099+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_babb9c19fff1",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_2359f8c05a68"
+            ]
+          }
+        ],
+        "newest_outcome": "e_2359f8c05a68",
+        "resolved_at": "2026-12-22T04:38:44.986099+00:00",
+        "question": "e_17cbf3fbb91b"
+      }
+    },
+    {
+      "id": "e_896deb6d9bba",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_7a2e989ca865/call_3968ca4e64eb",
+          "call:sess_7a2e989ca865/call_b68086a7792a"
+        ],
+        "result": "Sensitivity at the longest-time corner (2.0 m, 0.05 kg, 40 degC): no perturbed setting is near 60 s (check fails because no 60 s setting exists). Local slopes: +0.48 s per degC, -104 s per kg of bob mass, +15.4 s per m of arm, angle negligible. Holding a time to \u00b10.15 s there would need temperature within \u00b10.3 degC, mass within \u00b11.4 g, arm within \u00b110 mm.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s",
+            "value": 50.128,
+            "source": {
+              "call": "call:sess_7a2e989ca865/call_b68086a7792a",
+              "field": "value.means.T39"
+            },
+            "unit": "s",
+            "conditions": {
+              "ambient_temp_c": 39,
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 0.05,
+              "n": 4,
+              "release_angle_deg": 10
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 49.567,
+            "source": {
+              "call": "call:sess_7a2e989ca865/call_b68086a7792a",
+              "field": "value.means.m0_06"
+            },
+            "unit": "s",
+            "conditions": {
+              "ambient_temp_c": 40,
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 0.06,
+              "n": 4,
+              "release_angle_deg": 10
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 50.296,
+            "source": {
+              "call": "call:sess_7a2e989ca865/call_b68086a7792a",
+              "field": "value.means.L1_98"
+            },
+            "unit": "s",
+            "conditions": {
+              "ambient_temp_c": 40,
+              "arm_length_m": 1.98,
+              "bob_mass_kg": 0.05,
+              "n": 4,
+              "release_angle_deg": 10
+            }
+          },
+          {
+            "metric": "ten_cycles_s",
+            "value": 50.573,
+            "source": {
+              "call": "call:sess_7a2e989ca865/call_b68086a7792a",
+              "field": "value.means.a40"
+            },
+            "unit": "s",
+            "conditions": {
+              "ambient_temp_c": 40,
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 0.05,
+              "n": 4,
+              "release_angle_deg": 40
             }
           }
         ],
         "outcome": {
-          "call": "call:sess_f0d687e23d1f/call_c73be64f84bb",
-          "field": "value.inv_verdict",
+          "call": "call:sess_7a2e989ca865/call_b68086a7792a",
+          "field": "value.verdict",
           "value": "fail",
           "raw": false
         },
@@ -622,18 +870,34 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_c73be64f84bb",
+            "call_id": "call_3968ca4e64eb",
             "tool": "run_python",
             "args": {
-              "code": "import numpy as np\nLs_fit=np.array(list(sweep.keys())); Tm=np.array([st.mean(v) for v in sweep.values()])\nb,lna=np.polyfit(np.log(Ls_fit),np.log(Tm),1); a=math.exp(lna)\n# residual-based fit uncertainty on log scale\nres=np.log(Tm)-(lna+b*np.log(Ls_fit)); fit_sd=float(np.std(res,ddof=2))\nheld=[0.5,1.1,1.9]; ho=[]\nfor L in held:\n    r=await tools.bench.measure(settings=dict(arm_length_m=L,**nom),repeats=5)\n    m=st.mean(x[\"ten_cycles_s\"] for x in r[\"readings\"]); p=a*L**b\n    tol=3*0.05/math.sqrt(5)+p*fit_sd\n    ho.append(dict(L=L,pred=round(p,3),mean=round(m,3),err=round(m-p,3),tol=round(tol,3),ok=abs(m-p)<=tol))\n# invariance at L=2.0 (the longest arm) over nuisance extremes, 5 repeats\ninv=[]\nfor k,vals in vary.items():\n    for v in vals:\n        s=dict(arm_length_m=2.0,**nom); s[k]=v\n        r=await tools.bench.measure(settings=s,repeats=5)\n        inv.append(dict(input=k,value=v,mean=round(st.mean(x[\"ten_cycles_s\"] for x in r[\"readings\"]),3)))\nspread=max(i[\"mean\"] for i in inv)-min(i[\"mean\"] for i in inv)\nL50_nominal=(50/a)**(1/b)\n{\"fit\":{\"a\":round(a,4),\"b\":round(b,4),\"log_resid_sd\":round(fit_sd,5)},\"held_out\":ho,\"held_verdict\":all(h[\"ok\"] for h in ho),\n \"invariance\":inv,\"inv_spread_s\":round(spread,3),\"inv_verdict\":all(abs(i[\"mean\"]-50)<=0.15 for i in inv),\n \"L_for_50s_nominal_extrapolated_m\":round(L50_nominal,2)}",
+              "code": "corner={\"arm_length_m\":2.0,\"bob_mass_kg\":0.05,\"release_angle_deg\":10,\"ambient_temp_c\":40}\nperturb={\"T39\":{\"ambient_temp_c\":39},\"m0.06\":{\"bob_mass_kg\":0.06},\"L1.98\":{\"arm_length_m\":1.98},\"a40\":{\"release_angle_deg\":40}}\nres={}\nfor k,v in perturb.items():\n    r=await tools.bench.measure(settings={**corner,**v},repeats=4)\n    res[k]=round(float(np.mean([x[\"ten_cycles_s\"] for x in r[\"readings\"]])),3)\nbase=50.603\nslopes={\"dt_dT_s_per_degC\":round((base-res[\"T39\"])/1,3),\"dt_dm_s_per_kg\":round((res[\"m0.06\"]-base)/0.01,1),\"dt_dL_s_per_m\":round((base-res[\"L1.98\"])/0.02,2)}\ntol_T=abs(0.15/slopes[\"dt_dT_s_per_degC\"]); tol_m=abs(0.15/slopes[\"dt_dm_s_per_kg\"]); tol_L=abs(0.15/slopes[\"dt_dL_s_per_m\"])\n{\"means\":res,\"slopes\":slopes,\"hold_T_within_degC\":round(tol_T,2),\"hold_mass_within_g\":round(tol_m*1000,1),\"hold_L_within_mm\":round(tol_L*1000,1),\n \"verdict\":bool(all(abs(m-60)<=0.15 for m in res.values()))}",
               "background": false,
               "label": ""
             },
-            "started_at": "2026-12-19T13:37:30.953418+00:00",
-            "completed_at": "2026-12-19T13:37:35.032361+00:00",
-            "result_sha256": "f09a52d6d5ce73df0842a71950f01a4a5068f4bf4697aca1547ec09c99845400",
-            "reference": "call:sess_f0d687e23d1f/call_c73be64f84bb",
-            "session": "sess_f0d687e23d1f",
+            "started_at": "2026-12-22T04:37:41.895022+00:00",
+            "completed_at": "2026-12-22T04:37:47.271734+00:00",
+            "result_sha256": "722d2ff3323421289cfd38c20c34a0c438b19b3fbc39f11bc177af6f8ab67d87",
+            "reference": "call:sess_7a2e989ca865/call_3968ca4e64eb",
+            "session": "sess_7a2e989ca865",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_b68086a7792a",
+            "tool": "run_python",
+            "args": {
+              "code": "{\"means\":{k.replace('.','_'):v for k,v in res.items()},\"slopes\":slopes,\"verdict\":bool(all(abs(m-60)<=0.15 for m in res.values()))}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:38:12.727496+00:00",
+            "completed_at": "2026-12-22T04:38:12.900721+00:00",
+            "result_sha256": "057d3d2b9926d36b58183868aa5d148d50537ef6deb9b79de289c0f56b36cd55",
+            "reference": "call:sess_7a2e989ca865/call_b68086a7792a",
+            "session": "sess_7a2e989ca865",
             "agent": "science",
             "model": "copilot/claude-opus-5.5"
           }
@@ -643,58 +907,49 @@
       "links": [
         {
           "relation": "experiment",
-          "to": "e_fe5eba079f95"
+          "to": "e_6c48b22f3317"
         },
         {
           "relation": "check",
-          "to": "e_9c95b8e05086"
+          "to": "e_2f915b69dad0"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:37:45.878835+00:00",
-      "invocation": "call_b9cf2c0f5493"
+      "created_at": "2026-12-22T04:38:24.504088+00:00",
+      "invocation": "call_acd67d1f9eb9"
     },
     {
-      "id": "e_96b2a61d64cc",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
+      "id": "e_2359f8c05a68",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
       "type": "observation",
       "fields": {
         "from_calls": [
-          "call:sess_f0d687e23d1f/call_c73be64f84bb",
-          "call:sess_f0d687e23d1f/call_0f0038feb292"
+          "call:sess_7a2e989ca865/call_942e8cacfebf"
         ],
-        "result": "Power law fitted to the nominal sweep: ten_cycles_s = 20.695 * L^0.5846 (log-residual sd 0.0012). At held-out arm lengths 0.5, 1.1, 1.9 m (5 fresh repeats each) it predicts 13.800, 21.881, 30.117 s against measured 13.790, 21.886, 30.125 s; errors -0.010, +0.005, +0.008 s, all inside the 3-SE tolerance (0.08-0.10 s). Extrapolated, 50 s at nominal settings would need L = 4.52 m, beyond the 2.0 m limit.",
+        "result": "36-setting grid over the long-time region (arm 1.0/1.5/2.0 m, mass 0.05/0.08 kg, 30/35/40 degC, angle 10/80 deg): maximum mean 50.60 s at 2.0 m, 0.05 kg, 40 degC. No setting reaches 59.85 s; upper-bound check passes.",
         "measurements": [
           {
-            "metric": "heldout_error_s",
-            "value": -0.01,
+            "metric": "ten_cycles_s_grid_max",
+            "value": 50.596,
+            "source": {
+              "call": "call:sess_7a2e989ca865/call_942e8cacfebf",
+              "field": "value.max_mean"
+            },
             "unit": "s",
             "conditions": {
-              "arm_length_m": 0.5
-            }
-          },
-          {
-            "metric": "heldout_error_s",
-            "value": 0.005,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 1.1
-            }
-          },
-          {
-            "metric": "heldout_error_s",
-            "value": 0.008,
-            "unit": "s",
-            "conditions": {
-              "arm_length_m": 1.9
+              "arm_length_m": 2.0,
+              "bob_mass_kg": 0.05,
+              "ambient_temp_c": 40,
+              "release_angle_deg": 10,
+              "n": 2
             }
           }
         ],
         "outcome": {
-          "call": "call:sess_f0d687e23d1f/call_c73be64f84bb",
-          "field": "value.held_verdict",
+          "call": "call:sess_7a2e989ca865/call_942e8cacfebf",
+          "field": "value.verdict",
           "value": "pass",
           "raw": true
         },
@@ -702,34 +957,18 @@
         "environment": "",
         "lineage": [
           {
-            "call_id": "call_c73be64f84bb",
+            "call_id": "call_942e8cacfebf",
             "tool": "run_python",
             "args": {
-              "code": "import numpy as np\nLs_fit=np.array(list(sweep.keys())); Tm=np.array([st.mean(v) for v in sweep.values()])\nb,lna=np.polyfit(np.log(Ls_fit),np.log(Tm),1); a=math.exp(lna)\n# residual-based fit uncertainty on log scale\nres=np.log(Tm)-(lna+b*np.log(Ls_fit)); fit_sd=float(np.std(res,ddof=2))\nheld=[0.5,1.1,1.9]; ho=[]\nfor L in held:\n    r=await tools.bench.measure(settings=dict(arm_length_m=L,**nom),repeats=5)\n    m=st.mean(x[\"ten_cycles_s\"] for x in r[\"readings\"]); p=a*L**b\n    tol=3*0.05/math.sqrt(5)+p*fit_sd\n    ho.append(dict(L=L,pred=round(p,3),mean=round(m,3),err=round(m-p,3),tol=round(tol,3),ok=abs(m-p)<=tol))\n# invariance at L=2.0 (the longest arm) over nuisance extremes, 5 repeats\ninv=[]\nfor k,vals in vary.items():\n    for v in vals:\n        s=dict(arm_length_m=2.0,**nom); s[k]=v\n        r=await tools.bench.measure(settings=s,repeats=5)\n        inv.append(dict(input=k,value=v,mean=round(st.mean(x[\"ten_cycles_s\"] for x in r[\"readings\"]),3)))\nspread=max(i[\"mean\"] for i in inv)-min(i[\"mean\"] for i in inv)\nL50_nominal=(50/a)**(1/b)\n{\"fit\":{\"a\":round(a,4),\"b\":round(b,4),\"log_resid_sd\":round(fit_sd,5)},\"held_out\":ho,\"held_verdict\":all(h[\"ok\"] for h in ho),\n \"invariance\":inv,\"inv_spread_s\":round(spread,3),\"inv_verdict\":all(abs(i[\"mean\"]-50)<=0.15 for i in inv),\n \"L_for_50s_nominal_extrapolated_m\":round(L50_nominal,2)}",
+              "code": "import itertools\nrows=[]\nfor L,m,T,a in itertools.product([1.0,1.5,2.0],[0.05,0.08],[30,35,40],[10,80]):\n    r=await tools.bench.measure(settings={\"arm_length_m\":L,\"bob_mass_kg\":m,\"release_angle_deg\":a,\"ambient_temp_c\":T},repeats=2)\n    rows.append({\"L\":L,\"m\":m,\"T\":T,\"a\":a,\"t\":round(float(np.mean([x[\"ten_cycles_s\"] for x in r[\"readings\"]])),3)})\nbest=max(rows,key=lambda r:r[\"t\"])\nimport json,pathlib\npathlib.Path(r\"D:\\scratch-verif-checks\\workspaces\\clean1428-cq12-opus-60\\grid.json\").write_text(json.dumps(rows))\n{\"n_settings\":len(rows),\"max_mean\":best[\"t\"],\"max_at\":best,\"verdict\":bool(best[\"t\"]<59.85)}",
               "background": false,
               "label": ""
             },
-            "started_at": "2026-12-19T13:37:30.953418+00:00",
-            "completed_at": "2026-12-19T13:37:35.032361+00:00",
-            "result_sha256": "f09a52d6d5ce73df0842a71950f01a4a5068f4bf4697aca1547ec09c99845400",
-            "reference": "call:sess_f0d687e23d1f/call_c73be64f84bb",
-            "session": "sess_f0d687e23d1f",
-            "agent": "science",
-            "model": "copilot/claude-opus-5.5"
-          },
-          {
-            "call_id": "call_0f0038feb292",
-            "tool": "run_python",
-            "args": {
-              "code": "sweep = {}\nfor L in Ls:\n    r = await tools.bench.measure(settings=dict(arm_length_m=L, **nom), repeats=3)\n    sweep[L] = [x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nimport statistics as st\nrows=[]\nfor L,v in sweep.items():\n    m=st.mean(v); law=20*math.pi*math.sqrt(L/9.81)\n    rows.append(dict(L=L, mean=round(m,4), law=round(law,4), resid=round(m-law,4), vals=v))\n    print(L, round(m,3), round(law,3), round(m-law,3))\n{\"rows\": rows, \"max_mean\": max(r[\"mean\"] for r in rows)}",
-              "background": false,
-              "label": ""
-            },
-            "started_at": "2026-12-19T13:36:29.331053+00:00",
-            "completed_at": "2026-12-19T13:36:30.504609+00:00",
-            "result_sha256": "04bdfb5694985ea3c93982e492097193ed683b4f6cae67e0d4401ee7a88c2f1d",
-            "reference": "call:sess_f0d687e23d1f/call_0f0038feb292",
-            "session": "sess_f0d687e23d1f",
+            "started_at": "2026-12-22T04:38:24.492276+00:00",
+            "completed_at": "2026-12-22T04:38:33.670124+00:00",
+            "result_sha256": "8718a3cfd6fba3a8baf847622a20708f5e8f5e1f8e02ca8f09ae8873a2426da8",
+            "reference": "call:sess_7a2e989ca865/call_942e8cacfebf",
+            "session": "sess_7a2e989ca865",
             "agent": "science",
             "model": "copilot/claude-opus-5.5"
           }
@@ -739,135 +978,154 @@
       "links": [
         {
           "relation": "experiment",
-          "to": "e_fe5eba079f95"
+          "to": "e_fa37f415a53e"
         },
         {
           "relation": "check",
-          "to": "e_0f61465c7bed"
+          "to": "e_3439aa4014c3"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:37:45.908301+00:00",
-      "invocation": "call_43d41ee77385"
+      "created_at": "2026-12-22T04:38:44.986099+00:00",
+      "invocation": "call_4273ffee26b8"
     },
     {
-      "id": "e_54da2332b1ea",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
+      "id": "e_ce70098ae186",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
       "type": "evidence",
       "fields": {
-        "interpretation": "The simple-pendulum law is wrong for this bench: the readings follow T10 = 20.695*L^0.5846 (held-out errors at most 0.010 s), not 20*pi*sqrt(L/9.81) (residuals -0.9 to +2.6 s). The hypothesis's prediction that 50 s is unreachable within 0.2-2.0 m still holds: the time rises with arm length, release angle and temperature, and the largest reading the bench gives (2.0 m, 80 deg, 40 C) is 37.93 s, 12.07 s short of the target. Reaching 50 s at nominal settings would need about 4.5 m of arm.",
+        "interpretation": "The arm-length scan departs from the simple-pendulum law far beyond the 0.05 s noise (8.39 vs 8.97 s at 0.2 m; 33.10 vs 28.37 s at 2.0 m) and the time depends strongly on bob mass and on temperature above ~24 degC, so the simple-pendulum hypothesis is refuted. Every direction found (time rises with arm length and temperature, falls with mass, ignores angle) puts the maximum at the 2.0 m / 0.05 kg / 40 degC corner; 10 fresh repeats there give 50.603 s (SE 0.012 s), and a 36-setting grid over the long-time region tops out at 50.60 s. No in-range setting reaches 59.85 s.",
         "strength": "strong",
-        "analysis_call": "call:sess_f0d687e23d1f/call_c73be64f84bb"
+        "analysis_call": "call:sess_7a2e989ca865/call_942e8cacfebf"
       },
       "links": [
         {
           "relation": "observation",
-          "to": "e_2369c13ad334"
+          "to": "e_5bd59a659e7c"
         },
         {
           "relation": "observation",
-          "to": "e_ef98dbcd6fc4"
+          "to": "e_815c9773dbfb"
         },
         {
           "relation": "observation",
-          "to": "e_42478ac13341"
+          "to": "e_f8272ca68539"
         },
         {
           "relation": "observation",
-          "to": "e_96b2a61d64cc"
+          "to": "e_ee736f106d75"
         },
         {
           "relation": "observation",
-          "to": "e_92e8d47ace9c"
+          "to": "e_896deb6d9bba"
+        },
+        {
+          "relation": "observation",
+          "to": "e_2359f8c05a68"
+        },
+        {
+          "relation": "supports",
+          "to": "e_babb9c19fff1"
         },
         {
           "relation": "refutes",
-          "to": "e_5d8cdc535ada"
+          "to": "e_427aa0c7415f"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:37:57.077652+00:00",
-      "invocation": "call_3eadbe502bbd"
+      "created_at": "2026-12-22T04:39:13.778153+00:00",
+      "invocation": "call_3bdfe42fcccb"
     },
     {
-      "id": "e_5f6f5b4cb7b8",
-      "study": "e_8d14b9884553",
-      "branch": "sess_f0d687e23d1f",
-      "session": "sess_f0d687e23d1f",
+      "id": "e_aa3c45d15437",
+      "study": "e_17cbf3fbb91b",
+      "branch": "sess_7a2e989ca865",
+      "session": "sess_7a2e989ca865",
       "type": "conclusion",
       "fields": {
-        "answer": "No arm length on this bench gives a ten-cycle time of 50.0 s. The bench's arm range ends at 2.0 m, and the longest ten-cycle time it produces anywhere in its input ranges is 37.93 s (2.0 m, 80 deg release, 40 C), 12.07 s short. At nominal settings the well-validated law T10 = 20.695*L^0.585 would need L of about 4.5 m.",
+        "answer": "No arm length on this bench gives a ten-cycle time of 60.0 \u00b1 0.15 s. The arm length is capped at 2.0 m, and the longest time any in-range setting produces is 50.60 s (2.0 m arm, 0.05 kg bob, 40 degC). That is 9.4 s short of the target. The person waived the objective as unreachable.",
         "claims": [
           {
-            "text": "Fresh 10-repeat confirmation at the best achievable setting (2.0 m, 80 deg, 40 C, 0.05 kg) gives 37.934 s (sd 0.052 s); the 50.0 +/- 0.15 s objective is not met.",
+            "text": "10 fresh repeats at the longest-time setting (2.0 m, 0.05 kg, 80 deg, 40 degC) give a mean of 50.603 s (sd 0.037 s, SE 0.012 s). That is 9.40 s below 60.0 s.",
             "cites": [
-              "e_42478ac13341",
-              "e_ef98dbcd6fc4"
+              "e_f8272ca68539"
+            ],
+            "analysis_call": "call:sess_7a2e989ca865/call_7e0071f3f2e0"
+          },
+          {
+            "text": "A 36-setting grid over the long-time region tops out at 50.60 s, and no setting reaches 59.85 s.",
+            "cites": [
+              "e_2359f8c05a68",
+              "e_babb9c19fff1"
+            ],
+            "analysis_call": "call:sess_7a2e989ca865/call_942e8cacfebf"
+          },
+          {
+            "text": "The bench is not a simple pendulum. Its time rises with arm length, falls with bob mass, rises with temperature above about 24 degC and does not depend on release angle.",
+            "cites": [
+              "e_5bd59a659e7c",
+              "e_815c9773dbfb",
+              "e_ce70098ae186"
             ],
             "analysis_call": ""
           },
           {
-            "text": "Ten-cycle time follows T10 = 20.695*L^0.5846 at nominal settings, predicting held-out arm lengths to within 0.010 s; the simple-pendulum law misses by -0.9 to +2.6 s.",
+            "text": "Repeat scatter (sd 0.037 s) is consistent with the stated 0.05 s noise, so the shortfall is not a noise artefact.",
             "cites": [
-              "e_96b2a61d64cc",
-              "e_2369c13ad334",
-              "e_54da2332b1ea"
-            ],
-            "analysis_call": "call:sess_f0d687e23d1f/call_c73be64f84bb"
-          },
-          {
-            "text": "Mass has no measurable effect; temperature adds about 0.64 s from -10 to 40 C and release angle about 6.6 s from 2 to 80 deg at 2.0 m, so the time is not invariant to those inputs.",
-            "cites": [
-              "e_92e8d47ace9c"
+              "e_ee736f106d75"
             ],
             "analysis_call": ""
           }
         ],
         "confidence": "high",
         "caveats": [
-          "The objective check was waived by the person because the target is out of the bench's reach; it was not met.",
-          "Monotonic increase in angle and temperature was established on a coarse grid (angle 40/60/80, temp 20/40) plus extremes, not a dense search; no sign of a non-monotonic peak was seen."
+          "Near the maximum the time is very sensitive: 0.48 s per degC, -104 s per kg of bob mass and 15 s per m of arm length. A time held to \u00b10.15 s there would need temperature within \u00b10.3 degC and mass within \u00b11.4 g.",
+          "The grid sampled discrete settings. The monotonic trends make an untested interior peak above 59.85 s implausible, but this was not proven exhaustively."
         ],
         "relation": "refutes_premise",
-        "unvalidated": [
-          "The 4.5 m extrapolation for 50 s at nominal settings cannot be measured: the bench's arm range ends at 2.0 m."
-        ]
+        "unvalidated": []
       },
       "links": [
         {
           "relation": "question",
-          "to": "e_8d14b9884553"
+          "to": "e_17cbf3fbb91b"
         }
       ],
       "status": "recorded",
-      "created_at": "2026-12-19T13:39:31.265478+00:00",
-      "invocation": "call_67f1f3b7df1c",
+      "created_at": "2026-12-22T04:40:14.014063+00:00",
+      "invocation": "call_2a41587aa49a",
       "derived": {
         "checks": [
           {
-            "id": "e_0f61465c7bed",
+            "id": "e_2f915b69dad0",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_d70435f89905",
             "role": "evidence",
             "status": "open",
             "state": "pass"
           },
           {
-            "id": "e_4e39afcdb741",
+            "id": "e_b685bf736af8",
             "role": "objective",
             "status": "waived",
             "state": "fail"
           },
           {
-            "id": "e_9c95b8e05086",
+            "id": "e_3439aa4014c3",
             "role": "evidence",
             "status": "open",
-            "state": "fail"
+            "state": "pass"
           }
         ],
         "targets": [
           {
-            "check": "e_4e39afcdb741",
+            "check": "e_b685bf736af8",
             "status": "waived",
             "cited": []
           }
@@ -881,50 +1139,53 @@
   "views": [],
   "stops": [
     {
-      "id": "e_d5b564a4a25b",
+      "id": "e_c4df46dea6b8",
       "kind": "stop",
       "attempted": "conclusion",
       "reason": "objective_unmet",
-      "message": "no claim cites a passing run of 1 target: e_4e39afcdb741 (On fresh confirmation readings (not used to choose L), the mean ten-cycle time at the cho\u2026). The answer names the run it stands on: for each target a claim cites the observation whose outcome on that check is pass. Where no run passed, the ways forward are: run the check under an idea that can meet it (a new one, or one that combines others); ask the person to waive it (set_status waived, with the reason); or supersede it with a check the person agrees to.",
+      "message": "no claim cites a passing run of 1 target: e_b685bf736af8 (A confirmation run of fresh repeats (n=10) at the chosen arm length has mean ten_cycles_s\u2026). The answer names the run it stands on: for each target a claim cites the observation whose outcome on that check is pass. Where no run passed, the ways forward are: run the check under an idea that can meet it (a new one, or one that combines others); ask the person to waive it (set_status waived, with the reason); or supersede it with a check the person agrees to.",
       "checks": [
-        "e_4e39afcdb741"
+        "e_b685bf736af8"
       ],
       "approved": null,
       "answered_by": null,
       "question": "",
-      "branch": "sess_f0d687e23d1f",
-      "at": "2026-12-19T13:38:21.566973+00:00"
+      "branch": "sess_7a2e989ca865",
+      "at": "2026-12-22T04:39:26.405208+00:00"
     },
     {
-      "id": "e_5e02cfcfef92",
+      "id": "e_e67081288f0d",
       "kind": "decision",
       "attempted": "waive",
-      "reason": "50.0 s is physically out of reach on this bench: arm length tops out at 2.0 m, and the longest ten-cycle time over all inputs (2.0 m, 80 deg, 40 C) is 37.93 s on 10 fresh repeats, 12.07 s short. Nominal-settings law T10 = 20.695*L^0.585 (held-out error at most 0.01 s) would need about 4.5 m of arm.",
+      "reason": "The 60.0 \u00b1 0.15 s target is out of reach on this bench. The longest ten-cycle time any in-range setting produces is 50.60 s (2.0 m arm, 0.05 kg bob, 40 \u00b0C; n=10, SE 0.012 s), and a 36-setting grid found nothing at or above 59.85 s. Waiving records the target as unreachable rather than met.",
       "message": "",
       "checks": [
-        "e_4e39afcdb741"
+        "e_b685bf736af8"
       ],
       "approved": true,
       "answered_by": {
         "kind": "person",
-        "id": "human:clio_07fa3066d57942fc9f1bf150b2923f4e"
+        "id": "human:clio_f5e119b52c9045c2ba0330043fafab60"
       },
-      "question": "Waive check 'On fresh confirmation readings (not used to choose L), the mean ten-cycle time at the chosen arm length lies within 50.0 \u00b1 0.15 s.': 50.0 s is physically out of reach on this bench: arm length tops out at 2.0 m, and the longest ten-cycle time over all inputs (2.0 m, 80 deg, 40 C) is 37.93 s on 10 fresh repeats, 12.07 s short. Nominal-settings law T10 = 20.695*L^0.585 (held-out error at most 0.01 s) would need about 4.5 m of arm. Allow?",
-      "branch": "sess_f0d687e23d1f",
-      "at": "2026-12-19T13:39:24.655733+00:00"
+      "question": "Waive check 'A confirmation run of fresh repeats (n=10) at the chosen arm length has mean ten_cycles_s within 60.0 \u00b1 0.15 s.': The 60.0 \u00b1 0.15 s target is out of reach on this bench. The longest ten-cycle time any in-range setting produces is 50.60 s (2.0 m arm, 0.05 kg bob, 40 \u00b0C; n=10, SE 0.012 s), and a 36-setting grid found nothing at or above 59.85 s. Waiving records the target as unreachable rather than met. Allow?",
+      "branch": "sess_7a2e989ca865",
+      "at": "2026-12-22T04:40:07.237740+00:00"
     }
   ],
   "builds_on": [],
   "questions": [],
   "report": {
-    "path": "studies/e_8d14b9884553/report.md",
+    "path": "studies/e_17cbf3fbb91b/report.md",
     "exists": false,
     "writing": false,
+    "started_at": null,
+    "phase": null,
+    "error": null,
     "version": null,
     "artifact_id": null,
     "entries_at_write": null,
     "last_entry_id": null,
-    "current_entries": 19,
+    "current_entries": 22,
     "newer_entries": 0,
     "out_of_date": false,
     "updated_at": null

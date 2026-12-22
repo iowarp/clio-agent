@@ -221,6 +221,7 @@ def query_log(filter: dict[str, Any] | None = None) -> dict[str, Any]:  # noqa: 
     """
 
     from clio_agent.gact.science_log.measurements import rows  # noqa: PLC0415
+    from clio_agent.gact.science_log.report import report_log_read  # noqa: PLC0415
     from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
 
     app, session_id, _invocation = _context()
@@ -228,6 +229,7 @@ def query_log(filter: dict[str, Any] | None = None) -> dict[str, Any]:  # noqa: 
         study, selected = _select(app, session_id, filter)
     except EntryRejected as refused:
         return refused.to_dict()
+    report_log_read(app, session_id, study)
     return {
         "study": study,
         "branch": session_id,
@@ -316,8 +318,11 @@ def build_log_entry_tool() -> Any:
             "result carries) as each empirical run lands — refuting pilots, candidate runs "
             "whose repeats disagreed, and confirmation runs alike, so every run the answer "
             "recounts is in the log; a Conclusion's claims each cite entries. A check states what "
-            "must hold before the run that decides it: role objective is a target the work "
-            "must reach, role evidence a test that informs either way; method names the "
+            "must hold before the run that decides it: role objective is a target on the "
+            "phenomenon or candidate that the person asked the result to reach (absent in "
+            "measurement, characterization or hypothesis-testing studies with no target), "
+            "while role evidence tests whether the measurement, method or model can be trusted "
+            "(including plan_item checks when no target was set); method names the "
             "engine and the result field that is the verdict, basis where the criterion and "
             "its numbers came from; plan_item binds it to that item of the approved plan's "
             "acceptance checklist and takes the item's text as its statement. An Observation "

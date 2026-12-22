@@ -25,8 +25,11 @@ it (the person's edit).
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 from typing import Any
+
+from clio_agent.platform_paths import win_extended_path
 
 __all__ = [
     "ACTIVE_STATUSES",
@@ -101,6 +104,25 @@ def _cut_plan(text: str) -> str | None:
     return text[: tokens * CHARS_PER_TOKEN].rstrip()
 
 
+def _plan_is_file(path: Path) -> bool:
+    return os.path.isfile(win_extended_path(path.absolute()))
+
+
+def _read_plan_text(path: Path) -> str:
+    ext = win_extended_path(path.absolute())
+    if not os.path.isfile(ext):
+        return ""
+    with open(ext, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _write_plan_text(path: Path, text: str) -> None:
+    ext = win_extended_path(path.absolute())
+    os.makedirs(os.path.dirname(ext), exist_ok=True)
+    with open(ext, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
 def plan_state(session: Any) -> dict[str, Any]:
     """``{path, status, text, exists}`` for a session's plan (text ``""`` when absent)."""
     metadata = getattr(session, "metadata", None) or {}
@@ -109,7 +131,7 @@ def plan_state(session: Any) -> dict[str, Any]:
     text = ""
     if path:
         try:
-            text = Path(path).read_text(encoding="utf-8")
+            text = _read_plan_text(Path(path))
         except OSError:
             text = ""
     return {"path": path, "status": status, "text": text, "exists": bool(path and text)}
@@ -259,7 +281,7 @@ def _record_plan_version(
     source: str = "plan_update",
 ) -> None:
     """Record a plan write as an immutable artifact version at the moment it happens."""
-    if not path.is_file():
+    if not _plan_is_file(path):
         return
     try:
         from clio_agent.gact import context as _ctx  # noqa: PLC0415
@@ -373,7 +395,7 @@ def update_plan(
             "plan_wait_with_close",
         )
     path = _plan_path(app, session_id, session)
-    before = path.read_text(encoding="utf-8") if path.exists() else ""
+    before = _read_plan_text(path)
     change, after = "", before
     if content is not None:
         if not content.strip():
@@ -435,7 +457,7 @@ def update_plan(
                 "plan_checklist_unanswered",
             )
     if change:
-        path.write_text(after, encoding="utf-8")
+        _write_plan_text(path, after)
         _record_plan_version(app, session_id, path, source=source)
     if reopened:
         checklist.clear_evidence(app, session_id)
@@ -467,7 +489,7 @@ def update_plan(
     if waits is not None and not status:
         reminder.store_wait(app, session_id, waits)
     _publish_work(app, session_id)
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    text = _read_plan_text(path)
     result: dict[str, Any] = {
         "plan_file": str(path),
         "status": next_status,
@@ -576,7 +598,7 @@ def build_plan_update_tool() -> Any:
             reason=reason,
         )
         if result["change"] in {"whole", "passage"}:  # the agent holds this text as this call
-            text = Path(result["plan_file"]).read_text(encoding="utf-8")
+            text = _read_plan_text(Path(result["plan_file"]))
             app.state.sessions.update(session_id, metadata_patch={WRITTEN_KEY: _digest(text)})
         declare_structured_content(result)
         what = {
@@ -593,7 +615,13 @@ def build_plan_update_tool() -> Any:
                 f" Acceptance checklist: {len(rows)} item{'s' if len(rows) != 1 else ''}, "
                 f"{answered} with evidence"
             )
-            reply += "." if result["status"] == "done" else "; done takes evidence for each."
+            if result["status"] == "done":
+                bound = [
+                    str(row["evidence"]) for row in rows if row.get("check") and row.get("evidence")
+                ]
+                reply += f" ({'; '.join(bound)})." if bound else "."
+            else:
+                reply += "; done takes evidence for each."
         if result["status"] == "done" and (left := _unfinished_todos(app, session_id)):
             reply += f" The todos still list {left} item{'s' if left != 1 else ''} not completed."
         waits = result.get("waiting_on")
