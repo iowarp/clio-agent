@@ -3,11 +3,28 @@
   "workspace_id": "ws_2c5d51380d6c",
   "export_action": "Export -> Download HTML",
   "filename": "Titanium-Sample-Porosity-CT-Analysis.transcript.html",
+  "release_tag": "porosity-ti64-2026-12",
+  "release_url": "https://github.com/JaimeCernuda/clio-exports/releases/tag/porosity-ti64-2026-12",
+  "download_url": "https://github.com/JaimeCernuda/clio-exports/releases/download/porosity-ti64-2026-12/Titanium-Sample-Porosity-CT-Analysis.transcript.html",
   "local_path": "D:\\clio-verification-handoff\\exports\\Titanium-Sample-Porosity-CT-Analysis.transcript.html",
   "bytes": 714250928,
   "mib": 681.16,
   "sha256": "59b1c76b3497a31d9fb05647dfbd67df5779c395150f05cf16f2c68e6a549f91",
   "child_sessions_bundled": 115,
   "science_log_entries": 340,
-  "note": "Lossless single-file HTML export (115 child sessions, 75,037 semantic trace events, 7,344 tool records, 340 science-log entries) exceeds GitHub's 100 MB git blob push limit; stored on D:\\ at local_path and hashed here for release attachment."
+  "browser_load_verification": {
+    "browser": "Google Chrome (x64, Windows)",
+    "loads_interactively": false,
+    "initial_fallback_paint_s": 5.0,
+    "dom_content_loaded_ms": 235568,
+    "load_event_ms": 235829,
+    "renderer_oom_crash_s": 250.1,
+    "dom_nodes_at_180s": 1857601,
+    "peak_renderer_working_set_mib": 9791.4,
+    "peak_renderer_private_commit_mib": 10107.7,
+    "peak_chrome_total_working_set_mib": 10318.6,
+    "peak_chrome_total_private_commit_mib": 10441.7,
+    "screenshot": "docs/design/evidence/science-checks-2026-12/porosity-study/offline-export-681mb-open.png",
+    "summary": "Top static fallback HTML paints within ~5s while streaming, then HTML parsing runs 235.8s (3m55.8s, >1.85M DOM nodes) climbing to 9.56 GiB renderer RSS (10.08 GiB total Chrome RSS / 10.20 GiB commit) at DOMContentLoaded/load; ~14s after load (~250s total), the renderer OOM-terminates when the boot script decodes/gunzips the embedded archive."
+  }
 }
