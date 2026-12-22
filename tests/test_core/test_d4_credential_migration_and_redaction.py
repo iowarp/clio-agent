@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +13,7 @@ from clio_agent.gact.storage.auth import StorageAuth
 from clio_agent.providers.model_discovery.overlay import stored_vault_api_key
 from clio_agent.runtime.report_redaction import redactor_for_this_computer, stored_secrets
 from clio_agent.tools import mcp_secrets
+from clio_agent.tools.mcp_durable_oauth import VaultTokenStorage
 from clio_agent.vault import VAULT_MIGRATION_RECEIPT, get_vault, migrate_to_vault, reset_vault
 
 
@@ -84,6 +86,40 @@ def test_legacy_migration_and_report_redaction_without_json_files(
             encoding="utf-8",
         )
 
+        mcp_url = "https://mcp.example.test/v1"
+        mcp_access = "mcp-d4-access-token-9876543210"
+        gateway_key = "gw-d4-typed-secret-9876543210"
+        (sdir / "mcp_oauth_tokens.json").write_text(
+            json.dumps(
+                {
+                    "schema": "clio-agent.mcp-oauth-tokens.v1",
+                    "entries": {
+                        mcp_url: {
+                            "tokens": {
+                                "access_token": mcp_access,
+                                "token_type": "Bearer",
+                                "refresh_token": "mcp-d4-refresh-token-9876543210",
+                                "expires_in": 3600,
+                            },
+                            "token_expires_at": 1999999999.0,
+                            "authorization_context": {
+                                "metadata": {"token_endpoint": "https://mcp.example.test/token"},
+                                "issuer": "https://mcp.example.test",
+                            },
+                            "client_info": {
+                                "client_id": "mcp-d4-client",
+                                "redirect_uris": ["http://127.0.0.1:1/callback"],
+                            },
+                        },
+                        '["clio-server-secrets","gateway"]': {
+                            "secrets": {"headers.X-Gateway-Key": gateway_key}
+                        },
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
         # Opening the vault runs the one-time migration; an explicit rerun is a no-op.
         vault = get_vault()
         report = migrate_to_vault(vault, config_dir=cfg)
@@ -91,6 +127,7 @@ def test_legacy_migration_and_report_redaction_without_json_files(
         assert not storage_creds.exists()
         assert not (sdir / "provider_api_keys.json").exists()
         assert not (sdir / "codex_credential.json").exists()
+        assert not (sdir / "mcp_oauth_tokens.json").exists()
         # Codex CLI-client sign-ins are retired: the dynamic-client flow needs a new sign-in.
         receipt = json.loads((vault.directory / VAULT_MIGRATION_RECEIPT).read_text("utf-8"))
         assert receipt["retired_codex_keys"] == ["provider-oauth/codex/default"]
@@ -98,6 +135,19 @@ def test_legacy_migration_and_report_redaction_without_json_files(
         # Rewired consumers read the migrated Vault entries seamlessly.
         assert stored_vault_api_key("openai") == api_key
         assert StorageAuth(storage_creds).account_connected("os-owner:alice", "clio_1", "github")
+        # MCP servers stay signed in, and a typed server secret still fills its reference.
+        mcp_store = VaultTokenStorage(mcp_url)
+        assert mcp_store.has_tokens()
+        mcp_tokens = asyncio.run(mcp_store.get_tokens())
+        assert mcp_tokens is not None and mcp_tokens.access_token == mcp_access
+        assert mcp_store.token_expiry() == 1999999999.0
+        client = asyncio.run(mcp_store.get_client_info())
+        assert client is not None and client.client_id == "mcp-d4-client"
+        mcp_raw = vault.store.get_entry_raw(f"mcp/{mcp_store._account}")
+        assert mcp_raw is not None
+        assert json.loads(mcp_raw)["renewal"]["token_endpoint"] == "https://mcp.example.test/token"
+        filled = mcp_secrets.fill("gateway", {"X-Gateway-Key": "${secret.headers.X-Gateway-Key}"})
+        assert filled == {"X-Gateway-Key": gateway_key}
 
         # Problem-report redaction catches every token via get_vault().secret_strings().
         vault_secrets = get_vault().secret_strings()
