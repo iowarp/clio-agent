@@ -7,13 +7,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
-from clio_schemas.vault import Bearer
 
 from clio_agent.gact.storage.auth import StorageAuth
 from clio_agent.providers.model_discovery.overlay import stored_vault_api_key
 from clio_agent.runtime.report_redaction import redactor_for_this_computer, stored_secrets
 from clio_agent.tools import mcp_secrets
-from clio_agent.vault import get_vault, migrate_to_vault, reset_vault
+from clio_agent.vault import VAULT_MIGRATION_RECEIPT, get_vault, migrate_to_vault, reset_vault
 
 
 def test_legacy_migration_and_report_redaction_without_json_files(
@@ -85,30 +84,29 @@ def test_legacy_migration_and_report_redaction_without_json_files(
             encoding="utf-8",
         )
 
+        # Opening the vault runs the one-time migration; an explicit rerun is a no-op.
         vault = get_vault()
         report = migrate_to_vault(vault, config_dir=cfg)
-        assert report.status == "migrated"
+        assert report.already_migrated and not report.errors
         assert not storage_creds.exists()
         assert not (sdir / "provider_api_keys.json").exists()
         assert not (sdir / "codex_credential.json").exists()
+        # Codex CLI-client sign-ins are retired: the dynamic-client flow needs a new sign-in.
+        receipt = json.loads((vault.directory / VAULT_MIGRATION_RECEIPT).read_text("utf-8"))
+        assert receipt["retired_codex_keys"] == ["provider-oauth/codex/default"]
 
         # Rewired consumers read the migrated Vault entries seamlessly.
         assert stored_vault_api_key("openai") == api_key
-        loaded_codex = vault.get("codex")
-        assert isinstance(loaded_codex.secret, Bearer)
-        assert loaded_codex.secret.token == codex_tok
         assert StorageAuth(storage_creds).account_connected("os-owner:alice", "clio_1", "github")
 
         # Problem-report redaction catches every token via get_vault().secret_strings().
         vault_secrets = get_vault().secret_strings()
         assert gh_token in vault_secrets
         assert api_key in vault_secrets
-        assert codex_tok in vault_secrets
 
         secrets_found = stored_secrets(cfg)
         assert gh_token in secrets_found
         assert api_key in secrets_found
-        assert codex_tok in secrets_found
         redacted = redactor_for_this_computer(config_dir=cfg).apply(f"leak: {gh_token} / {api_key}")
         assert gh_token not in redacted
         assert api_key not in redacted
@@ -185,8 +183,10 @@ def test_sign_out_revokes_upstream_and_clears_local_artifacts(tmp_path: Path, mo
         with patch.object(httpx.Client, "post", side_effect=fake_post):
             outcomes = auth.sign_out("os-owner:alice", "clio_1", "google_drive")
 
-        assert len(calls) == 1
-        assert calls[0][1] == {"token": "1//test_refresh_token_value"}
+        assert calls[0] == (
+            "https://oauth2.googleapis.com/revoke",
+            {"token": "1//test_refresh_token_value"},
+        )
         assert all(o.status == "revoked" for o in outcomes)
         assert not auth.account_connected("os-owner:alice", "clio_1", "google_drive")
         assert not (account_grants.grants_root() / "sample-plugin" / "google_drive.json").exists()
