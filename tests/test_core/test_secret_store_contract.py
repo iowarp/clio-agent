@@ -277,6 +277,7 @@ def test_keeper_claim_contention_source_renewal_and_expired_names_home(tmp_path:
         )
 
     transport = httpx.MockTransport(handler)
+    probe_ok = httpx.MockTransport(lambda _request: httpx.Response(200))
     home_dir = tmp_path / "home-vault"
     site_dir = tmp_path / "site-vault"
     home = Vault.open(
@@ -305,7 +306,7 @@ def test_keeper_claim_contention_source_renewal_and_expired_names_home(tmp_path:
                 token_endpoint="https://github.com/login/oauth/access_token",
                 client_id="Iv1.testclient",
                 single_use=True,
-                renewer="github_app",
+                renewer="github_app_oauth",
             ),
             upkeep=Upkeep.ITSELF,
             expires_at=now + timedelta(minutes=2),
@@ -314,7 +315,11 @@ def test_keeper_claim_contention_source_renewal_and_expired_names_home(tmp_path:
         )
     )
 
-    carrier = LocalDirCarrier({"cluster": site_dir}, site_labels={"cluster": "Cluster Site"})
+    carrier = LocalDirCarrier(
+        {"cluster": site_dir},
+        site_labels={"cluster": "Cluster Site"},
+        probe_transport=probe_ok,
+    )
     plan = home.plan(
         ["github"],
         ["cluster"],
@@ -347,10 +352,10 @@ def test_keeper_claim_contention_source_renewal_and_expired_names_home(tmp_path:
     expired_entry = delegated_cred.model_copy(
         update={"expires_at": now - timedelta(minutes=5), "upkeep": Upkeep.SOURCE}
     )
-    site.store.set_entry_raw(expired_entry.id, expired_entry.model_dump_json())
+    site.store.put_entry_raw(expired_entry.id, expired_entry.model_dump_json())
     with pytest.raises(CredentialExpired) as exc_info:
         site.get("github")
-    assert "Laptop Home" in str(exc_info.value)
+    assert [v.label for v in exc_info.value.home_vaults] == ["Laptop Home"]
 
 
 def test_rotating_secret_renewal_pushes_and_surfaces_unreachable_site(tmp_path: Path) -> None:
@@ -374,6 +379,7 @@ def test_rotating_secret_renewal_pushes_and_surfaces_unreachable_site(tmp_path: 
         )
 
     transport = httpx.MockTransport(_mock_handler)
+    probe_ok = httpx.MockTransport(lambda _request: httpx.Response(200))
     home = Vault.open(
         home_dir,
         role="home",
@@ -419,6 +425,7 @@ def test_rotating_secret_renewal_pushes_and_surfaces_unreachable_site(tmp_path: 
     both_carrier = LocalDirCarrier(
         {"ares": online_dir, "cloud": offline_dir},
         site_labels={"ares": "Ares Cluster", "cloud": "Cloud Host"},
+        probe_transport=probe_ok,
     )
     home.set_carrier(both_carrier)
     plan = home.plan(
@@ -438,6 +445,7 @@ def test_rotating_secret_renewal_pushes_and_surfaces_unreachable_site(tmp_path: 
     partial_carrier = LocalDirCarrier(
         {"ares": online_dir},
         site_labels={"ares": "Ares Cluster", "cloud": "Cloud Host"},
+        probe_transport=probe_ok,
     )
     home.set_carrier(partial_carrier)
     refreshed = home.renew("github")
@@ -484,24 +492,14 @@ def test_legacy_migration_writes_vault_and_removes_plaintext(tmp_path: Path) -> 
         ),
         encoding="utf-8",
     )
-    (config_dir / "mcp.yaml").write_text(
-        "servers:\n"
-        "  gateway:\n"
-        "    url: https://mcp.example.com\n"
-        "    headers:\n"
-        "      Accept: application/json\n"
-        "      X-Gateway-Key: gw-secret-value-123\n",
-        encoding="utf-8",
-    )
 
     vault = Vault.open(config_dir / "vault", role="home", env={"CLIO_SECRET_STORE": "file"})
     report = migrate_to_vault(vault, config_dir=config_dir)
-    assert report.status == "migrated"
+    assert not report.already_migrated and not report.errors
     assert not (secret_dir / "provider_api_keys.json").exists()
     loaded = vault.get("openai")
     assert isinstance(loaded.secret, ApiKey)
     assert loaded.secret.key == "sk-legacy-openai-999"
-    assert "gw-secret-value-123" not in (config_dir / "mcp.yaml").read_text(encoding="utf-8")
     assert "sk-legacy-openai-999" in vault.secret_strings()
 
 

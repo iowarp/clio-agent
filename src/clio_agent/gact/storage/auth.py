@@ -500,6 +500,7 @@ class StorageAuth:
         metadata: dict[str, str] = {}
         client_id = str(tokens.get("client_id") or "")
         client_secret: str | None = None
+        token_endpoint = ""
         if provider == "ndp":
             issuer = str(tokens.get("issuer") or "")
             if (issuer, client_id) != ndp_oauth.configuration():
@@ -511,6 +512,7 @@ class StorageAuth:
             try:
                 endpoints = ndp_oauth.discovery(issuer, int(time.time() // 300))
                 revocation_endpoint = str(endpoints.get("revocation_endpoint") or "")
+                token_endpoint = str(endpoints.get("token_endpoint") or "")
             except Exception:  # noqa: BLE001
                 ndp_oauth.revoke(tokens)
                 return RevocationOutcome(
@@ -530,15 +532,18 @@ class StorageAuth:
                 if not client_id:
                     client_id = app.client_id
                 client_secret = app.client_secret or None
+                token_endpoint = app.token_url
 
+        # The vault schema carries a refresh token only inside a complete Renewal, so an
+        # entry whose OAuth application is unknown cannot offer it for revocation.
         renewal = (
             Renewal(
                 refresh_token=refresh_token,
-                token_endpoint="",
+                token_endpoint=token_endpoint,
                 client_id=client_id,
                 client_secret=client_secret,
             )
-            if refresh_token
+            if refresh_token and token_endpoint and client_id
             else None
         )
         cred = Credential(
@@ -554,7 +559,12 @@ class StorageAuth:
             metadata=metadata,
         )
         revoker_name = spec.kinds[0].revoker if (spec is not None and spec.kinds) else None
-        return revoke_credential(cred, revoker_name=revoker_name, manage_url=manage_url)
+        outcome = revoke_credential(cred, revoker_name=revoker_name, manage_url=manage_url)
+        if refresh_token and renewal is None:
+            note = "refresh token not revoked: provider OAuth application unknown"
+            detail = f"{outcome.detail}; {note}" if outcome.detail else note
+            outcome = outcome.model_copy(update={"detail": detail})
+        return outcome
 
     def sign_out(
         self, principal: str, clio_id: str, provider: str, host_id: str = "local"
