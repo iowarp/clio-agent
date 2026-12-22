@@ -81,16 +81,29 @@ def _user_agent_float_param(agent_def: AgentDef, name: str, default: float) -> f
         raise ValueError(f"user agent parameter {name!r} must be a number") from exc
 
 
-def _gact_turn_timeout_s(app: Optional["FastAPI"] = None) -> float:
+def _gact_turn_timeout_s(app: Optional["FastAPI"] = None, session_id: str = "") -> float:
+    """The no-progress timeout of a turn of ``session_id``: the session tree's own
+    ``limits.turn_timeout_s`` (:mod:`clio_agent.gact.session_settings`), else the server's
+    (:func:`_server_turn_timeout_s`). ``<=0`` disables it.
+    """
+    from clio_agent.gact.session_settings import session_value  # noqa: PLC0415
+
+    own = session_value("limits.turn_timeout_s", session_id=session_id, app=app)
+    return float(own) if own is not None else _server_turn_timeout_s(app)
+
+
+def _server_turn_timeout_s(app: Optional["FastAPI"] = None) -> float:
     """Return the per-turn no-progress timeout in seconds; <=0 disables it.
 
-    Precedence: a RUNTIME value set via ``PUT /v1/providers/lm`` (``turn_timeout_s``,
+    Precedence: an operator's managed lock; then a RUNTIME value set via ``PUT /v1/providers/lm`` (``turn_timeout_s``,
     stored on ``app.state.lm_config``) wins, so a client configures this on the
     SAME channel it configures the LM — no disconnected server-launch env. When
     unset (0/absent), fall back to the conf pathway (file → ``CLIO_GACT_TURN_TIMEOUT_S``
     → 900s default).
     """
-    if app is not None:
+    from clio_agent.policy.loader import is_key_locked  # noqa: PLC0415
+
+    if app is not None and not is_key_locked("limits.turn_timeout_s"):
         cfg = getattr(getattr(app, "state", None), "lm_config", None)
         if isinstance(cfg, Mapping):
             try:

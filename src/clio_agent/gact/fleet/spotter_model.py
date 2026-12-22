@@ -66,7 +66,7 @@ def default_spotter_ref(app: "FastAPI | None" = None, session: "Session | None" 
             from clio_agent.gact.fleet.child_model import caller_model  # noqa: PLC0415
 
             account = caller_model(app, cast("StoredSession", session))["provider_id"]
-            fast = fast_identity(app=app, account=account)
+            fast = fast_identity(app=app, account=account, session_id=session.id)
         else:
             from clio_agent.gact.fleet.fast_model import configured_fast  # noqa: PLC0415
 

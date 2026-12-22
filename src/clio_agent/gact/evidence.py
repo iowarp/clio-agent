@@ -212,6 +212,7 @@ def _dynamic_agent_runtime_provenance(
 
     from clio_agent.gact.providers.config import _active_lm_model_ref  # noqa: PLC0415
     from clio_agent.gact.turn_reasoning import turn_reasoning_provenance  # noqa: PLC0415
+    from clio_agent.gact.turn_sampling import turn_sampling_provenance  # noqa: PLC0415
 
     active_model = _active_lm_model_ref(app)
     provider_id = agent_def.default_provider or active_model.get("provider_id", "")
@@ -253,6 +254,7 @@ def _dynamic_agent_runtime_provenance(
         # The thinking level this turn's LM runs with and the provider kwargs it
         # maps to, so a per-message reasoning effort is verifiable in the trace.
         "reasoning": turn_reasoning_provenance(app, agent_def, provider_id, model_id),
+        **turn_sampling_provenance(agent_def),
     }
     agent_ref = str(agent_def.metadata.get("agent_ref") or "").strip()
     if agent_ref:

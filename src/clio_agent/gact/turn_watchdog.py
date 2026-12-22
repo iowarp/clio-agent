@@ -70,7 +70,7 @@ def make_turn_cancel_event(state: "TurnState") -> None:
     # stage -> profile -> plot, each emitting bus events) must run to completion;
     # only a turn that goes silent for the whole window is wedged and aborted.
     # See [[clio-no-session-timeout]].
-    state.turn_progress_timeout_s = _gact_turn_timeout_s(state.app)
+    state.turn_progress_timeout_s = _gact_turn_timeout_s(state.app, state.sid)
     # Poll the progress heartbeat on a short cadence so abort latency after the
     # turn truly wedges stays small without busy-waiting. Cap by the window so a
     # tiny configured timeout still polls at least as often.

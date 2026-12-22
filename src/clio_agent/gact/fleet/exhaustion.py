@@ -35,7 +35,8 @@ def model_exhausted(app: "FastAPI", sid: str, details: dict[str, Any]) -> dict[s
     session = app.state.sessions.get(sid)
     metadata = dict(getattr(session, "metadata", None) or {})
     choice = metadata.get(MODEL_CHOICE_KEY)
-    chooser = "clio" if isinstance(choice, dict) and choice.get("source") != "person" else "person"
+    chosen = isinstance(choice, dict) and choice.get("source") not in {"person", "script"}
+    chooser = "clio" if chosen else "person"
     model = dict(getattr(session, "model", None) or {})
     account = str(model.get("provider_id") or details.get("provider_id") or "")
     model_id = str(model.get("model_id") or details.get("model") or "")

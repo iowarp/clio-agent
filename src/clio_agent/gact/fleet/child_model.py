@@ -60,21 +60,31 @@ def choose_child_model(
     explicit: str,
     same_agent: bool,
     chooser: ChoiceSource = "explicit",
+    target: str = "",
 ) -> ModelChoice:
     """The child's model choice; ``same_agent`` (a flow run of the caller's own agent)
     skips preferences, since the caller already runs that agent. ``chooser`` is
-    who named ``explicit`` (``"person"`` for a model the person picked)."""
+    who named ``explicit`` (``"person"`` for a model the person picked). ``target`` is the
+    id the caller spawned, which the session's ``fleet.subagents`` may name a model for."""
 
+    from clio_agent.gact.session_settings import session_value  # noqa: PLC0415
+
+    named = session_value("fleet.subagents", session_id=parent.id, app=app) or {}
+    setting = None if same_agent else named.get(target)
     section: dict[str, Any] = dict(getattr(child, "model", None) or {})
     chain = [] if same_agent else list(section.get("prefers_chain") or [])
+    needed = bool(explicit.strip() or setting or chain or section.get("requires"))
     return choose_model(
-        fleet_entries(app, needed=bool(explicit.strip() or chain or section.get("requires"))),
+        fleet_entries(app, needed=needed),
         explicit=explicit,
         prefers_chain=chain,
         requires=Requires.from_dict(section.get("requires") or {}),
         attribution=dict(section.get("attribution") or {}),
         inherited=caller_model(app, parent),
         explicit_source=chooser,
+        setting=setting,
+        session_id=parent.id,
+        app=app,
     )
 
 

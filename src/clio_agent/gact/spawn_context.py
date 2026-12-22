@@ -233,6 +233,7 @@ def prepare_child_session(
         explicit=model,
         same_agent=agent_id == "self" or source is not None,
         chooser="person" if is_person_choice(app, parent, agent_id, model) else "explicit",
+        target=agent_id,
     )
     pin = {**pin, "spawn_target": agent_id, MODEL_CHOICE_KEY: choice.to_dict()}
     title = (

@@ -44,6 +44,7 @@ from clio_agent.gact.runtime.globals import (
     _tool_session_context,
 )
 from clio_agent.gact.turn_reasoning import apply_turn_reasoning, record_turn_reasoning
+from clio_agent.gact.turn_sampling import apply_turn_sampling
 from clio_agent.gact.turn_watchdog import await_turn_work, cancel_requested
 
 if TYPE_CHECKING:
@@ -275,6 +276,7 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
     dynamic_agent = apply_turn_reasoning(
         state.user_msg, dynamic_agent, app=state.app, session=state.sess
     )
+    dynamic_agent = apply_turn_sampling(dynamic_agent, app=state.app, session_id=state.sid)
     state.prompt_resolution = dict(dynamic_agent.metadata.get("prompt_resolution") or {})
     state.dynamic_agent_used = dynamic_agent
     execution_mode = f"flow_{(resolution.agent.get('flow') or {}).get('id') or 'react'}"
