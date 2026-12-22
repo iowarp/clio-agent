@@ -876,6 +876,7 @@ def run_query(
         )
         with ClioClient(options) as client:
             result = client.session(title=session_title).run(query)
+            artifacts = [artifact.path for artifact in result.artifacts]
     except (ClioSDKError, ValueError) as exc:
         if json_output:
             print(json.dumps({"error": str(exc), "status": "failed"}))
@@ -890,7 +891,7 @@ def run_query(
             "status": result.status,
             "session_id": result.session_id,
             "error_info": error,
-            "artifacts": [artifact.path for artifact in result.artifacts],
+            "artifacts": artifacts,
             "trusted": result.trusted,
             "usage": result.usage,
             "duration_ms": (time.time() - started) * 1000.0,
@@ -902,8 +903,8 @@ def run_query(
             console.print(Panel(Markdown(str(error.get("message") or "")), title="CLIO Error"))
         else:
             console.print(Panel(Markdown(result.text or "_(no answer)_"), title="CLIO"))
-        for artifact in result.artifacts:
-            console.print(f"[dim]artifact:[/dim] {escape(artifact.path)}")
+        for path in artifacts:
+            console.print(f"[dim]artifact:[/dim] {escape(path)}")
         if verbose:
             console.print(f"[dim]session {result.session_id}; usage {result.usage}[/dim]")
     return 0 if result.status == "completed" else 1

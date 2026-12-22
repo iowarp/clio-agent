@@ -23,11 +23,14 @@ Example:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from clio_agent.client.types import ErrorInfo
+
+if TYPE_CHECKING:
+    from clio_agent.client.results import RunResult
 
 
 class ClioSDKError(Exception):
@@ -96,6 +99,76 @@ class InternalServerError(ClioAPIError):
     """5xx unclassified backend failure."""
 
 
+class ModelCannotSeeImages(UnsupportedError):
+    """Images were sent to a model that takes none; the server refused before the turn."""
+
+    def __init__(self, status_code: int, info: ErrorInfo) -> None:
+        provider = str(info.details.get("provider") or "")
+        model = str(info.details.get("model") or "")
+        name = "/".join(part for part in (provider, model) if part) or "The run's model"
+        message = (
+            f"{name} takes no images, so the run was not started. Choose a model that reads "
+            "images (model=...), or leave the images out."
+        )
+        super().__init__(status_code, info.model_copy(update={"message": message}))
+
+
+# --------------------------------------------------------------------------- #
+# errors of a run a script drives
+# --------------------------------------------------------------------------- #
+
+
+class RunFailed(ClioSDKError):
+    """A run did not complete (from ``result.raise_for_status()``).
+
+    Attributes:
+        result: The run's :class:`~clio_agent.client.results.RunResult`.
+    """
+
+    def __init__(self, result: RunResult) -> None:
+        self.result = result
+        detail = ""
+        if result.error is not None:
+            detail = f" ({result.error.code}): {result.error.message}"
+        where = f" Session: {result.session_id}." if result.session_id else ""
+        super().__init__(f"The run ended {result.status}{detail}{where}")
+
+
+class RunInFlight(ClioSDKError):
+    """A second run was asked of a session whose run has not ended."""
+
+
+class NothingRunning(ClioSDKError):
+    """``steer()`` was called on a session that is not running a turn."""
+
+
+class RetryRefused(ClioSDKError):
+    """The server recorded a retry but did not run it; ``reason`` is its typed reason."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class UploadFailed(ClioSDKError):
+    """A file given to a run could not be made ready on the server.
+
+    Attributes:
+        path: The file on this machine.
+        state: The server's state for it (``failed``, ``quarantined``, ``uploading``).
+    """
+
+    def __init__(self, path: str, state: str, message: str) -> None:
+        super().__init__(message)
+        self.path = path
+        self.state = state
+
+
+class ResultUnavailable(ClioSDKError):
+    """Part of a result can not be read: the client is closed, the task is still running,
+    or the server keeps the value in a file instead of returning it."""
+
+
 # Tag → class. Open set: unknown tags fall through to the status map.
 _TAG_MAP: dict[str, type[ClioAPIError]] = {
     "not_found": NotFoundError,
@@ -112,6 +185,8 @@ _TAG_MAP: dict[str, type[ClioAPIError]] = {
     "dependency_missing": ServiceUnavailableError,
     "upstream_unavailable": ServiceUnavailableError,
     "agent_unavailable": ServiceUnavailableError,
+    "unsupported_multimodal_image": ModelCannotSeeImages,
+    "unsupported_resource_modality": ModelCannotSeeImages,
     "upstream_error": InternalServerError,
     "memory_update_failed": InternalServerError,
 }

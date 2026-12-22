@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _WireModel(BaseModel):
@@ -40,8 +40,9 @@ class _WireModel(BaseModel):
 class ErrorInfo(_WireModel):
     """SPEC §14.1 typed error envelope.
 
-    ``error`` is the machine-readable taxonomy tag (open set); v0.1
-    backends called it ``code`` — the SDK's error mapper tolerates both.
+    ``code`` is the machine-readable taxonomy tag (open set). On the wire it is
+    ``error`` (v0.1 backends sent ``code``, which is read too), and that name keeps
+    working: ``info.code`` and ``info.error`` are the same value.
     """
 
     error: str = ""
@@ -49,6 +50,19 @@ class ErrorInfo(_WireModel):
     details: dict[str, Any] = Field(default_factory=dict)
     recoverable: bool = False
     retry_after_s: int | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_code(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "code" in data and "error" not in data:
+            return {**{k: v for k, v in data.items() if k != "code"}, "error": data["code"]}
+        return data
+
+    @property
+    def code(self) -> str:
+        """The machine-readable tag, e.g. ``run_limit_reached``."""
+
+        return self.error
 
 
 # --------------------------------------------------------------------------- #
@@ -313,6 +327,9 @@ class PostMessageAck(_WireModel):
     message_id: str
     accepted_at: str = ""
     task_handle: str | None = None
+    #: ``started`` (a turn began) or ``pending_steer`` (it joins the running turn).
+    state: str = "started"
+    idempotent_replay: bool = False
 
 
 # --------------------------------------------------------------------------- #

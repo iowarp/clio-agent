@@ -5,7 +5,7 @@ Every run creates (or continues) an *unattended* session: the server grants ever
 permission, answers its questions "the user is not available", takes a tool's declared
 defaults and trusts the plugins it needs (:mod:`clio_agent.gact.unattended`). The
 options' ``agent``, ``model``, ``max_turns`` and ``max_budget_usd`` apply unless a call
-overrides them.
+overrides them. :class:`RunSession` runs and controls one conversation.
 
 A refused flow (an unknown flow, options that do not load) and every failed run
 return ``status="failed"`` with the server's typed error. Errors in the script's own
@@ -17,18 +17,54 @@ from __future__ import annotations
 
 import dataclasses
 import os
-from collections.abc import Iterator
-from typing import TYPE_CHECKING, Any
+import time
+import uuid
+from collections.abc import Callable, Iterator, Sequence
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, Unpack
 
 from clio_agent.client.connection import ServerSetupError
-from clio_agent.client.errors import ClioAPIError, ConflictError
-from clio_agent.client.run import RunEngine, RunResult
+from clio_agent.client.control import Context, RunHandle, RunStream
+from clio_agent.client.errors import (
+    ClioAPIError,
+    ConflictError,
+    NothingRunning,
+    RetryRefused,
+)
+from clio_agent.client.provider import Provider
+from clio_agent.client.results import RunRecords, RunResult, RunTask
+from clio_agent.client.run import BUSY_STATUSES, RunEngine
+from clio_agent.client.session_api import ExportMode, StopChildren
+from clio_agent.client.types import PostMessageAck
+from clio_agent.client.uploads import FileArg, message_parts
 
 if TYPE_CHECKING:
     from clio import Agent, Workflow
     from clio_agent.client.client import ClioClient
     from clio_agent.client.options import ClioOptions
     from clio_agent.client.types import Session
+
+#: How hard the model thinks on a turn; each model offers some of these.
+Effort = Literal["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+#: ``edit`` works; ``plan`` reads and proposes, and changes nothing.
+SessionMode = Literal["edit", "plan"]
+Conversation = Literal["science", "coding"]
+
+
+class SessionSettings(TypedDict, total=False):
+    """What a run may set on the session made for it (:meth:`RunAPI.session`'s keywords)."""
+
+    agent: str | type[Agent] | None
+    model: str | Provider | None
+    max_turns: int | None
+    max_budget_usd: float | None
+    mode: SessionMode | None
+    conversation: Conversation | None
+    title: str
+    metadata: dict[str, Any] | None
+    memory: bool | None
+    effort: Effort | None
+    context: Context | None
+
 
 #: ``run_flow`` refusals: returned as a failed result, the way ``run_flow`` refuses an agent.
 FLOW_REFUSALS = frozenset(
@@ -43,28 +79,293 @@ FLOW_REFUSALS = frozenset(
 )
 
 
+#: The session metadata that turns memory off; the server reads it from creation on
+#: (``gact/memory/policy.py``).
+MEMORY_OFF = "memory_off"
+#: How long closing a session waits for the run it cancelled to be let go of.
+_CLOSE_WAIT_S = 10.0
+_SETTLE_WAIT_S = 30.0
+
+
+def model_ref(model: str | Provider | None) -> str | None:
+    """``account/model`` for a model given as that text or as a :class:`Provider`."""
+
+    if model is None:
+        return None
+    ref = f"{model.id}/{model.model}" if isinstance(model, Provider) else model
+    if "/" not in ref:
+        raise ValueError(
+            f"model must be an account/model id, such as claude_code/claude-sonnet-5-5; got {ref!r}"
+        )
+    return ref
+
+
 class AgentNotAvailable(ServerSetupError):
     """The requested agent is not installed in any trusted marketplace."""
 
 
 class RunSession:
-    """A session for several runs: ``run`` and ``stream`` again on the same conversation."""
+    """One conversation across several runs, and the control of the run under way.
 
-    def __init__(self, client: ClioClient, session: Session, workspace_root: str) -> None:
+    Use it as a context manager (or call :meth:`close`): leaving the block while a run is
+    in flight cancels that run on the server first. The session itself stays, to be
+    continued with ``client.session(id=...)`` or in the app.
+    """
+
+    def __init__(
+        self,
+        client: ClioClient,
+        session: Session,
+        workspace_root: str,
+        *,
+        effort: Effort | None = None,
+    ) -> None:
         self.client = client
         self.id = session.id
         self.session = session
+        #: The thinking level of each message that does not name its own.
+        self.effort = effort
         self._engine = RunEngine(client, session.id, workspace_root)
+        self._handle: RunHandle | None = None
 
-    def run(self, prompt: str, *, files: list[str] | None = None) -> RunResult:
-        """Run ``prompt`` in this session and return its result."""
+    def __enter__(self) -> RunSession:
+        return self
 
-        return self._engine.run(prompt, files)
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
 
-    def stream(self, prompt: str, *, files: list[str] | None = None) -> Iterator[Any]:
-        """Run ``prompt`` and yield its typed events, ending with the :class:`RunResult`."""
+    # -- running ------------------------------------------------------------- #
 
-        return self._engine.stream(prompt, files)
+    def run(
+        self,
+        prompt: str,
+        *,
+        files: Sequence[FileArg] | None = None,
+        images: Sequence[FileArg] | None = None,
+        effort: Effort | None = None,
+        model: str | Provider | None = None,
+        timeout: float | None = None,
+    ) -> RunResult:
+        """Run ``prompt`` in this session and return its result.
+
+        Args:
+            prompt: What to do.
+            files: Files the agent should have. One in the workspace is referenced; any
+                other file on this machine is uploaded.
+            images: Image files (or URLs) the model should see.
+            effort: The thinking level of this message.
+            model: The model of this message, and of the session from then on.
+            timeout: Seconds the run may take. When they run out the run is cancelled on
+                the server, its subagents too, and the result's status is ``cancelled``.
+
+        Raises:
+            ModelCannotSeeImages: ``images`` (or an image in ``files``) for a model that
+                takes none.
+            RunInFlight: The session's last run has not ended.
+        """
+
+        return self.stream(
+            prompt, files=files, images=images, effort=effort, model=model, timeout=timeout
+        ).finish()
+
+    def stream(
+        self,
+        prompt: str,
+        *,
+        files: Sequence[FileArg] | None = None,
+        images: Sequence[FileArg] | None = None,
+        effort: Effort | None = None,
+        model: str | Provider | None = None,
+        timeout: float | None = None,
+    ) -> RunStream:
+        """Run ``prompt`` and iterate its typed events, ending with the
+        :class:`RunResult`. Takes :meth:`run`'s keywords; ``cancel()`` on what it
+        returns stops the run."""
+
+        level = effort or self.effort
+        ref = model_ref(model)
+
+        def prepare() -> Callable[[], str]:
+            parts = message_parts(
+                self.client,
+                prompt,
+                files=files,
+                images=images,
+                workspace_id=self.session.workspace_id,
+                workspace_root=self._engine.workspace_root,
+            )
+            key = f"sdk-{uuid.uuid4().hex}"
+            return lambda: (
+                self.client.messages.post(
+                    self.id, parts=parts, model=ref, effort=level, idempotency_key=key
+                ).message_id
+            )
+
+        return self._engine.stream(prepare, timeout)
+
+    def start(
+        self,
+        prompt: str,
+        *,
+        files: Sequence[FileArg] | None = None,
+        images: Sequence[FileArg] | None = None,
+        effort: Effort | None = None,
+        model: str | Provider | None = None,
+        timeout: float | None = None,
+    ) -> RunHandle:
+        """Start ``prompt`` and return at once. ``result(timeout=)`` on what it returns
+        waits for the run, and ``cancel()`` stops it. Takes :meth:`run`'s keywords."""
+
+        stream = self.stream(
+            prompt, files=files, images=images, effort=effort, model=model, timeout=timeout
+        )
+        self._engine.claim(stream._flight)
+        self._handle = RunHandle(stream)
+        return self._handle
+
+    # -- control ------------------------------------------------------------- #
+
+    def cancel(self, children: StopChildren = "stop") -> None:
+        """Stop what this session is running, whoever started it; idle, it does nothing.
+
+        ``children="stop"`` also stops the subagents and background work it started;
+        ``"keep"`` leaves them running.
+        """
+
+        flight = self._engine.flight
+        if flight is not None and not flight.over.is_set():
+            flight.cancel(children)
+        else:
+            self.client.sessions.cancel(self.id, children=children)
+
+    def steer(self, text: str) -> PostMessageAck:
+        """Add ``text`` to the turn that is running; the agent reads it at its next step.
+
+        A message the turn ends without reading gets a turn of its own, and the run ends
+        after that one.
+
+        Raises:
+            NothingRunning: No turn is running; use :meth:`run`.
+        """
+
+        flight = self._engine.flight
+        if flight is not None:
+            flight.posted.wait()
+            with flight.steering:
+                if not flight.over.is_set():
+                    ack = self._send_steer(text)
+                    flight.steers.append(ack.message_id)
+                    return ack
+        status = self.client.sessions.get(self.id).status
+        if status not in BUSY_STATUSES:
+            raise NothingRunning(
+                f"Session {self.id} is not running a turn (it is {status}), so there is "
+                "nothing to steer. Use run() to give it the message."
+            )
+        return self._send_steer(text)
+
+    def _send_steer(self, text: str) -> PostMessageAck:
+        key = f"sdk-{uuid.uuid4().hex}"
+        return self.client.messages.post(self.id, text, delivery="steer", idempotency_key=key)
+
+    def rewind(self, to: str) -> None:
+        """Drop every message after the message ``to`` (``result.message_id`` of a run).
+
+        The agent forgets them too. Files it changed stay as they are; undo those with
+        ``result.changes[i].revert()``.
+        """
+
+        self._settle()
+        self.client.sessions.rewind(self.id, to)
+
+    def retry(self, *, timeout: float | None = None) -> RunResult:
+        """Run the session's last turn again, from the same message, and return its result.
+
+        Raises:
+            RetryRefused: The server did not run it; ``reason`` is why.
+        """
+
+        return self.retrying(timeout=timeout).finish()
+
+    def retrying(self, *, timeout: float | None = None) -> RunStream:
+        """:meth:`retry` as a stream of the turn's events, ending with its result."""
+
+        def send() -> str:
+            self._settle()
+            messages = self.client.messages.list(self.id)  # newest first
+            last = next(
+                (
+                    message.id
+                    for message in messages
+                    if message.role == "user" and message.metadata.get("delivery") != "steer"
+                ),
+                "",
+            )
+            if not last:
+                raise RetryRefused("no_turn", f"Session {self.id} has no turn to run again.")
+            attempt = self.client.sessions.retry(self.id, last)
+            metadata = attempt.get("metadata") or {}
+            turn = str(metadata.get("queued_user_message_id") or "")
+            if not turn:
+                reason = str(metadata.get("execution_blocked_reason") or attempt.get("status"))
+                raise RetryRefused(
+                    reason, f"The server did not run the last turn of {self.id} again: {reason}."
+                )
+            return turn
+
+        return self._engine.stream(lambda: send, timeout)
+
+    def fork(self, title: str | None = None) -> RunSession:
+        """A new session that continues from here on its own; this one is unchanged."""
+
+        branch = self.client.sessions.fork(self.id, title=title)
+        root = self._engine.workspace_root
+        return RunSession(self.client, branch, root, effort=self.effort)
+
+    def export(self, mode: ExportMode = "full") -> bytes:
+        """The session as a file: a ZIP archive for ``full`` and ``effects``, an HTML page
+        for ``transcript``."""
+
+        return self.client.sessions.export(self.id, mode)
+
+    def compact(self) -> dict[str, Any]:
+        """Summarize the conversation so far now, to free the context window. Returns the
+        server's record of it."""
+
+        return self.client.sessions.compact(self.id)
+
+    @property
+    def tasks(self) -> list[RunTask]:
+        """The subagents and background work of the session so far, as they are now."""
+
+        return RunRecords(self.client, self.id, self._engine.workspace_root).tasks()
+
+    def close(self) -> None:
+        """Let go of the session, cancelling a run that is still in flight."""
+
+        flight = self._engine.flight
+        if flight is None or flight.settled:
+            return
+        if flight.over.is_set() and not self._still_running():
+            return  # its stream was left early, and the run has ended since
+        flight.cancel(reason="closed")
+        if self._handle is not None:
+            self._handle._thread.join(_CLOSE_WAIT_S)
+
+    def _settle(self) -> None:
+        """Wait, a moment at most, for a turn that has answered to let go of the session:
+        its closing work runs after the answer, and the server refuses to change the
+        conversation under it."""
+
+        flight = self._engine.flight
+        if flight is not None and not flight.settled:
+            return  # a run in flight: the server's refusal says so
+        deadline = time.monotonic() + _SETTLE_WAIT_S
+        while self._still_running() and time.monotonic() < deadline:
+            time.sleep(0.1)
+
+    def _still_running(self) -> bool:
+        return self.client.sessions.get(self.id).status in BUSY_STATUSES
 
 
 class RunAPI:
@@ -78,50 +379,37 @@ class RunAPI:
         self,
         prompt: str,
         *,
-        files: list[str] | None = None,
-        agent: str | type[Agent] | None = None,
-        model: str | None = None,
-        max_turns: int | None = None,
-        max_budget_usd: float | None = None,
+        files: Sequence[FileArg] | None = None,
+        images: Sequence[FileArg] | None = None,
+        timeout: float | None = None,
+        **settings: Unpack[SessionSettings],
     ) -> RunResult:
         """Run an agent on ``prompt`` in a new session and wait for it to finish.
 
-        ``files`` are workspace paths attached as workspace-file references, the way
-        the composer attaches them.
+        ``files``, ``images`` and ``timeout`` are :meth:`RunSession.run`'s; every other
+        keyword is :meth:`session`'s.
         """
 
-        handle = self.session(
-            agent=agent,
-            model=model,
-            max_turns=max_turns,
-            max_budget_usd=max_budget_usd,
-            title=prompt,
-        )
-        return handle.run(prompt, files=files)
+        settings.setdefault("title", prompt)
+        return self.session(**settings).run(prompt, files=files, images=images, timeout=timeout)
 
     def run_flow(
         self,
         flow_id: str,
         input: str,  # noqa: A002 - the flow's input, as run_flow names it
         *,
-        agent: str | type[Agent] | None = None,
         options: dict[str, Any] | None = None,
-        model: str | None = None,
-        max_turns: int | None = None,
-        max_budget_usd: float | None = None,
+        timeout: float | None = None,
+        **settings: Unpack[SessionSettings],
     ) -> RunResult:
-        """Run flow ``flow_id`` on ``input`` as a session's own work and wait for it."""
+        """Run flow ``flow_id`` on ``input`` as a session's own work and wait for it.
 
+        ``options`` are the flow's; every other keyword is :meth:`run`'s.
+        """
+
+        stream = self.stream_flow(flow_id, input, options=options, timeout=timeout, **settings)
         result: Any = None
-        for item in self.stream_flow(
-            flow_id,
-            input,
-            agent=agent,
-            options=options,
-            model=model,
-            max_turns=max_turns,
-            max_budget_usd=max_budget_usd,
-        ):
+        for item in stream:
             result = item
         return result
 
@@ -130,30 +418,23 @@ class RunAPI:
         flow_id: str,
         input: str,  # noqa: A002
         *,
-        agent: str | type[Agent] | None = None,
         options: dict[str, Any] | None = None,
-        model: str | None = None,
-        max_turns: int | None = None,
-        max_budget_usd: float | None = None,
+        timeout: float | None = None,
+        **settings: Unpack[SessionSettings],
     ) -> Iterator[Any]:
         """Run a flow and yield its typed events (its children as :class:`TaskStarted` /
         :class:`TaskSettled`), ending with the :class:`RunResult`."""
 
+        settings.setdefault("title", f"{flow_id}: {input}")
+        flow = {"id": flow_id, "options": dict(options or {})}
         try:
-            handle = self.session(
-                agent=agent,
-                model=model,
-                max_turns=max_turns,
-                max_budget_usd=max_budget_usd,
-                flow={"id": flow_id, "options": dict(options or {})},
-                title=f"{flow_id}: {input}",
-            )
+            handle = self.session(flow=flow, **settings)
         except ClioAPIError as exc:
             if exc.error not in FLOW_REFUSALS:
                 raise
             yield RunResult(status="failed", text="", session_id="", error=exc.info)
             return
-        yield from handle.stream(input)
+        yield from handle.stream(input, timeout=timeout)
 
     def run_workflow(self, workflow: Workflow, task: str, **kwargs: Any) -> RunResult:
         """Run ``workflow`` on ``task`` as a session's own work and wait for it.
@@ -189,44 +470,102 @@ class RunAPI:
         *,
         id: str | None = None,  # noqa: A002 - the session id to continue
         agent: str | type[Agent] | None = None,
-        model: str | None = None,
+        model: str | Provider | None = None,
         max_turns: int | None = None,
         max_budget_usd: float | None = None,
-        flow: dict[str, Any] | None = None,
+        mode: SessionMode | None = None,
+        conversation: Conversation | None = None,
         title: str = "",
+        metadata: dict[str, Any] | None = None,
+        memory: bool | None = None,
+        effort: Effort | None = None,
+        context: Context | None = None,
+        flow: dict[str, Any] | None = None,
     ) -> RunSession:
         """A new session for several runs, or ``id``: continue a session made earlier
-        (by this script or in the UI)."""
+        (by this script or in the UI). What is not given takes the server's default.
+
+        Args:
+            id: The session to continue. ``model``, ``mode``, ``conversation``, ``title``,
+                ``metadata`` and ``context`` then change it; its agent, limits, flow and
+                memory were fixed when it was made.
+            agent: An agent id, or an ``Agent`` class of this script.
+            model: ``account/model``, or a :class:`Provider`.
+            max_turns: Most model steps of the whole session tree.
+            max_budget_usd: Most the whole session tree may spend.
+            mode: ``edit``, or ``plan``: read and propose, change nothing.
+            conversation: ``science`` or ``coding``.
+            title: The session's name in the app. Default: made from the first message.
+            metadata: Your own keys on the session. The server refuses the ones it owns.
+            memory: ``False``: no long-term memory and no recall of past sessions, for the
+                session and its subagents, for good.
+            effort: The thinking level of every message that does not name its own.
+            context: When the session compacts (:class:`Context`).
+            flow: ``{"id", "options"}``: the flow each message runs.
+        """
 
         client: ClioClient = self  # type: ignore[assignment]
+        name = " ".join(title.split())[:80]
         if id is not None:
-            existing = client.sessions.get(id)
+            fixed = {
+                "agent": agent,
+                "max_turns": max_turns,
+                "max_budget_usd": max_budget_usd,
+                "flow": flow,
+                "memory": memory,
+            }
+            _refuse_fixed(id, [key for key, value in fixed.items() if value is not None])
+            changes: dict[str, Any] = {
+                "title": name or None,
+                "mode": mode,
+                "conversation_mode": conversation,
+                "metadata": metadata or None,
+                "model": model_ref(model),
+            }
+            changes = {key: value for key, value in changes.items() if value is not None}
+            existing = client.sessions.update(id, **changes) if changes else client.sessions.get(id)
             root = client.workspaces.get(existing.workspace_id).root_path
-            return RunSession(client, existing, root)
+            return self._opened(existing, root, effort, context)
         chosen = self.options.with_overrides(
             agent=agent,
-            model=model,
+            model=model_ref(model),
             max_turns=max_turns,
             max_budget_usd=max_budget_usd,
         )
         workspace_id, root = self._workspace(chosen.workspace_path())
         agent_ref = self._agent_ref(chosen.agent)
+        own = dict(metadata or {})
+        if memory is False:
+            own[MEMORY_OFF] = True
         try:
             created = client.sessions.create(
                 workspace_id=workspace_id,
-                title=" ".join(title.split())[:80],
+                title=name,
+                mode=mode,
+                conversation_mode=conversation,
                 agent=agent_ref,
                 model=chosen.session_model,
                 flow=flow,
                 unattended=True,
                 max_turns=chosen.max_turns,
                 max_budget_usd=chosen.max_budget_usd,
+                metadata=own,
             )
         except ClioAPIError as exc:
             if exc.error == "agent_unavailable":
                 raise AgentNotAvailable(_agent_fix(agent_ref, exc)) from exc
             raise
-        return RunSession(client, created, root)
+        return self._opened(created, root, effort, context)
+
+    def _opened(
+        self, session: Session, root: str, effort: Effort | None, context: Context | None
+    ) -> RunSession:
+        client: ClioClient = self  # type: ignore[assignment]
+        if context is not None and context != Context():
+            client.sessions.set_context_preferences(
+                session.id, auto_compact=context.auto_compact, compact_at=context.compact_at
+            )
+        return RunSession(client, session, root, effort=effort)
 
     # -- agent ---------------------------------------------------------------- #
 
@@ -288,6 +627,14 @@ class RunAPI:
         return None
 
 
+def _refuse_fixed(session_id: str, given: list[str]) -> None:
+    if given:
+        raise ValueError(
+            f"{', '.join(given)} can only be set when a session is made, and {session_id} "
+            "exists. Leave it out, or start a new session (without id=)."
+        )
+
+
 def _agent_fix(agent: str | None, exc: ClioAPIError) -> str:
     reason = str(exc.details.get("reason") or exc.error)
     return (
@@ -313,4 +660,14 @@ def _script_agent_fix(name: str, exc: ClioAPIError) -> str:
     )
 
 
-__all__ = ["FLOW_REFUSALS", "AgentNotAvailable", "RunAPI", "RunSession"]
+__all__ = [
+    "FLOW_REFUSALS",
+    "AgentNotAvailable",
+    "Conversation",
+    "Effort",
+    "RunAPI",
+    "RunSession",
+    "SessionMode",
+    "SessionSettings",
+    "model_ref",
+]

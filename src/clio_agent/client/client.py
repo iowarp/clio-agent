@@ -27,10 +27,12 @@ from typing import Any, Literal
 import httpx
 
 from clio_agent.client.connection import Connection, close_connection, open_connection
+from clio_agent.client.control import stop_interrupted
 from clio_agent.client.errors import ClioConnectionError, error_from_response
 from clio_agent.client.events import EventStream
 from clio_agent.client.options import ClioOptions
 from clio_agent.client.run_api import RunAPI
+from clio_agent.client.session_api import SessionRecordsAPI
 from clio_agent.client.types import (
     AgentInfo,
     Capabilities,
@@ -58,6 +60,13 @@ def _drop_missing(payload: dict[str, Any]) -> dict[str, Any]:
     """Remove ``None`` entries so PATCH bodies only carry set fields."""
 
     return {k: v for k, v in payload.items() if v is not None}
+
+
+def _model_ref(model: str) -> dict[str, str]:
+    """``account/model`` as the wire's model ref; the model keeps slashes of its own."""
+
+    account, _, model_id = model.partition("/")
+    return {"provider_id": account, "model_id": model_id}
 
 
 class ClioClient(RunAPI):
@@ -116,6 +125,8 @@ class ClioClient(RunAPI):
         return self
 
     def __exit__(self, *exc: Any) -> None:
+        if exc and isinstance(exc[1], KeyboardInterrupt):
+            stop_interrupted(self)
         self.close()
 
     def open(self) -> ClioClient:
@@ -152,14 +163,28 @@ class ClioClient(RunAPI):
         json: Any | None = None,
         params: dict[str, Any] | None = None,
         ok_statuses: tuple[int, ...] = (),
+        content: bytes | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
     ) -> httpx.Response:
-        """One REST call; non-2xx (minus ``ok_statuses``) raises typed errors."""
+        """One REST call; non-2xx (minus ``ok_statuses``) raises typed errors.
+
+        ``timeout`` replaces the client's own for a route that takes longer.
+        """
 
         self.open()
         attempts_left = self._retries if method == "GET" else 0
         while True:
             try:
-                response = self._http.request(method, path, json=json, params=params)
+                response = self._http.request(
+                    method,
+                    path,
+                    json=json,
+                    params=params,
+                    content=content,
+                    headers=headers,
+                    timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+                )
                 break
             except httpx.TransportError as exc:
                 if attempts_left <= 0:
@@ -182,6 +207,12 @@ class ClioClient(RunAPI):
         self.open()
         timeout = httpx.Timeout(30.0, read=self._stream_read_timeout)
         return self._http.stream(method, path, headers=headers, timeout=timeout)
+
+    @property
+    def resources(self) -> ResourcesAPI:
+        """Files uploaded to a workspace (:class:`ResourcesAPI`)."""
+
+        return ResourcesAPI(self)
 
     # -- root surfaces (§3) -------------------------------------------- #
 
@@ -257,8 +288,12 @@ class ClioClient(RunAPI):
         return LMProvider.model_validate(response.json())
 
 
-class SessionsAPI:
-    """Session lifecycle (SPEC §6.2) + the per-session SSE feed (§7)."""
+class SessionsAPI(SessionRecordsAPI):
+    """Session lifecycle (SPEC §6.2) + the per-session SSE feed (§7).
+
+    Stopping, rewinding, retrying, exporting and compacting a session, and the records
+    its runs leave, are in :mod:`clio_agent.client.session_api`.
+    """
 
     def __init__(self, client: ClioClient) -> None:
         self._client = client
@@ -268,8 +303,9 @@ class SessionsAPI:
         *,
         workspace_id: str = "ws_default",
         title: str = "",
-        mode: str = "edit",  # P1.1 #1063: ``chat`` mode removed (unenforced == edit)
-        edit_mode: str = "diff",
+        mode: str | None = None,
+        edit_mode: str | None = None,
+        conversation_mode: str | None = None,
         agent: str | None = None,
         model: str | None = None,
         approval_mode: str | None = None,
@@ -282,7 +318,9 @@ class SessionsAPI:
         """POST /v1/sessions.
 
         ``agent`` is an installed agent id (or ``marketplace/id``), ``model`` an
-        ``account/model`` id; unset, the server's defaults apply. ``flow``
+        ``account/model`` id, ``mode`` is ``edit`` or ``plan`` and ``conversation_mode``
+        ``science`` or ``coding``; what is unset takes the server's defaults for new
+        sessions. ``flow``
         (``{"id", "options"}``) makes the session run that flow as its own work: the
         first message is its input. ``unattended`` marks a run nobody watches
         (questions answered "not available", asks denied, plugins trusted);
@@ -292,17 +330,17 @@ class SessionsAPI:
         body: dict[str, Any] = {
             "workspace_id": workspace_id,
             "title": title,
-            "mode": mode,
-            "edit_mode": edit_mode,
             "metadata": metadata or {},
             "unattended": unattended,
         }
         if agent:
             body["agent"] = {"id": agent}
         if model:
-            account, _, model_id = model.partition("/")
-            body["model"] = {"provider_id": account, "model_id": model_id}
+            body["model"] = _model_ref(model)
         optional = {
+            "mode": mode,
+            "edit_mode": edit_mode,
+            "conversation_mode": conversation_mode,
             "approval_mode": approval_mode,
             "flow": flow,
             "max_turns": max_turns,
@@ -351,6 +389,8 @@ class SessionsAPI:
         title: str | None = None,
         mode: str | None = None,
         edit_mode: str | None = None,
+        conversation_mode: str | None = None,
+        model: str | None = None,
         approval_mode: str | None = None,
         metadata: dict[str, Any] | None = None,
         archived: bool | None = None,
@@ -363,6 +403,8 @@ class SessionsAPI:
                 "title": title,
                 "mode": mode,
                 "edit_mode": edit_mode,
+                "conversation_mode": conversation_mode,
+                "model": _model_ref(model) if model else None,
                 "approval_mode": approval_mode,
                 "metadata": metadata,
                 "archived": archived,
@@ -493,25 +535,46 @@ class MessagesAPI:
         text: str | None = None,
         *,
         parts: list[dict[str, Any]] | None = None,
-        agent_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        model: str | None = None,
+        effort: str | None = None,
+        delivery: str | None = None,
+        idempotency_key: str | None = None,
     ) -> PostMessageAck:
         """POST /v1/sessions/{sid}/messages — returns the ack; the
         assistant turn streams asynchronously over SSE.
 
         ``text`` is the convenience form (sent as a single text part,
         the canonical shape); pass ``parts`` for anything richer.
+        ``model`` (``account/model``) and ``effort`` are this message's own; the server
+        keeps a message's model as the session's from then on. ``delivery="steer"`` adds
+        the message to the running turn. With an ``idempotency_key`` a post whose reply
+        was lost is sent once more: the server answers the second with the first's ack,
+        so it cannot start two turns.
         """
 
         wire_parts = list(parts or [])
         if text is not None:
             wire_parts.append({"type": "text", "text": text})
         body: dict[str, Any] = {"parts": wire_parts}
-        if agent_id:
-            body["agent_id"] = agent_id
         if metadata:
             body["metadata"] = metadata
-        response = self._client._request("POST", f"/v1/sessions/{session_id}/messages", json=body)
+        if model:
+            body["model"] = _model_ref(model)
+        if effort:
+            body["behavior"] = {"reasoning_effort": effort}
+        if delivery:
+            body["delivery"] = delivery
+        if idempotency_key:
+            body["idempotency_key"] = idempotency_key
+        path = f"/v1/sessions/{session_id}/messages"
+        try:
+            response = self._client._request("POST", path, json=body)
+        except ClioConnectionError as exc:
+            if not idempotency_key:
+                raise
+            logger.warning("%s; sending the message once more under the same key", exc)
+            response = self._client._request("POST", path, json=body)
         return PostMessageAck.model_validate(response.json())
 
     def list(self, session_id: str) -> list[Message]:
@@ -588,6 +651,54 @@ class WorkspacesAPI:
         (409 ``permission_error``, SPEC §6.1)."""
 
         self._client._request("DELETE", f"/v1/workspaces/{workspace_id}")
+
+
+class ResourcesAPI:
+    """Files uploaded to a workspace, in resumable chunks (``gact/routes/resources.py``).
+
+    ``run(files=[...])`` uses it for a file the server cannot see.
+    """
+
+    def __init__(self, client: ClioClient) -> None:
+        self._client = client
+
+    def create(
+        self, workspace_id: str, *, name: str, size: int, media_type: str = "", upload_id: str = ""
+    ) -> dict[str, Any]:
+        """POST /v1/workspaces/{wid}/resources — begin an upload of ``size`` bytes, or find
+        the one already begun under ``upload_id``."""
+
+        body = {
+            "name": name,
+            "size": size,
+            "media_type": media_type,
+            "client_upload_id": upload_id,
+        }
+        path = f"/v1/workspaces/{workspace_id}/resources"
+        return dict(self._client._request("POST", path, json=body).json())
+
+    def append(self, workspace_id: str, resource_id: str, offset: int, data: bytes) -> int:
+        """PATCH .../content — send the bytes at ``offset``; returns the next offset."""
+
+        response = self._client._request(
+            "PATCH",
+            f"/v1/workspaces/{workspace_id}/resources/{resource_id}/content",
+            content=data,
+            headers={"Upload-Offset": str(offset), "Content-Type": "application/octet-stream"},
+        )
+        return int(response.headers["Upload-Offset"])
+
+    def offset(self, workspace_id: str, resource_id: str) -> int:
+        """HEAD .../content — how many bytes the server has."""
+
+        path = f"/v1/workspaces/{workspace_id}/resources/{resource_id}/content"
+        return int(self._client._request("HEAD", path).headers["Upload-Offset"])
+
+    def get(self, workspace_id: str, resource_id: str) -> dict[str, Any]:
+        """GET /v1/workspaces/{wid}/resources/{rid}."""
+
+        path = f"/v1/workspaces/{workspace_id}/resources/{resource_id}"
+        return dict(self._client._request("GET", path).json())
 
 
 class DocumentsAPI:
