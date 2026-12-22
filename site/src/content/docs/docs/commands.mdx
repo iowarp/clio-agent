@@ -6,17 +6,9 @@ description: Run a command with /, bring in a subagent, workflow, flow or tool s
 import { Aside, Steps } from "@astrojs/starlight/components";
 import Capture from "../../../components/overview/Capture";
 import { captureImage } from "../../../lib/captures";
-import slashMenu from "../../../assets/captures/commands/slash-menu.png";
-import prompts from "../../../assets/captures/commands/slash-menu-prompts.png";
-import ambiguous from "../../../assets/captures/commands/slash-menu-same-name.png";
-import atPopover from "../../../assets/captures/commands/at-popover.png";
-import atTyped from "../../../assets/captures/commands/at-popover-typed.png";
-import notStarted from "../../../assets/captures/commands/summon-not-started.png";
-import chip from "../../../assets/captures/commands/chip-in-draft.png";
-import phone from "../../../assets/captures/commands/two-chips-phone.png";
-import summoned from "../../../assets/captures/commands/summoned-subagent.png";
-import summonedServer from "../../../assets/captures/commands/summoned-server.png";
-import promptSent from "../../../assets/captures/commands/mcp-prompt-sent.png";
+
+import slashMenu from "../../../assets/captures/commands-slash-menu-50.png";
+import commandsView from "../../../assets/captures/commands-50.png";
 
 Type `/` in the message box to run a command, or `@` to bring a subagent, a workflow, a
 flow or a tool server into your message. Both menus list only what this conversation's
@@ -35,7 +27,13 @@ agent has.
 </Steps>
 
 <Capture client:visible image={await captureImage(slashMenu)}
-  alt="The / menu groups commands, skills and a tool server's prompts."
+  alt="CLIO conversation at 50% split with the / slash command menu open above the composer"
+  caption="Type / in the composer to browse commands, skills, and prompts."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
+<Capture client:visible image={await captureImage(commandsView)}
+  alt="CLIO workspace at 50% split showing a completed real run with the workbench open"
+  caption="Commands run in the same session alongside files and workbench views."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 Each row says where it comes from (a plugin, this workspace or your own folder) and
@@ -58,25 +56,12 @@ what it takes. A row that cannot run says why in words: **Reserved name**,
   open **Prompt … from …** under your message to read it. When a server adds a prompt
   while you work, it appears in the menu the next time you type `/`.
 
-<Capture client:visible image={await captureImage(promptSent)}
-  alt="A sent /mcp__fixture-docs__show_figure command with its image and the opened prompt text"
-  caption="The prompt's text, the resource it named and the assistant message it included, opened under the message that sent it."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
-<Capture client:visible image={await captureImage(prompts)}
-  alt="A tool server's prompts listed under its own heading in the / menu."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
 ### When two commands share a name
 
 Two plugins can ship a command of the same name. The menu then lists both under their
 full names, such as `/commands-fixture:review-notes` and `/commands-clash:review-notes`,
 marked **Same name elsewhere**. Type the full name to run one; the short name alone is
 refused and the refusal names both.
-
-<Capture client:visible image={await captureImage(ambiguous)}
-  alt="Two plugins' commands of the same name, each listed under its full name."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Write your own commands
 
@@ -132,19 +117,6 @@ reason. See [Hooks](/docs/hooks/) and [Agents and plugins](/docs/agents-and-plug
 
 </Steps>
 
-<Capture client:visible image={await captureImage(atPopover)}
-  alt="The @ menu with the workspace files listed and Agents, Workflows, Flows and Tools collapsed with their counts."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
-<Capture client:visible image={await captureImage(atTyped)}
-  alt="The @ menu after typing @dr: a matching agent, the draft-review workflow, files and conversations."
-  caption="A few letters show the matches in every category."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
-<Capture client:visible image={await captureImage(chip)}
-  alt="A subagent chip at the start of a message."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
 - **A subagent, workflow or flow** you name is what you ask the agent to use for this
   message. Nothing starts before the agent reads it: the agent writes the brief from
   the whole conversation (so "the folder we talked about" becomes the folder's path),
@@ -158,28 +130,10 @@ reason. See [Hooks](/docs/hooks/) and [Agents and plugins](/docs/agents-and-plug
   them straight away. Under your message: **You pointed this message at the hdf5
   tools**.
 
-<Capture client:visible image={await captureImage(summoned)}
-  alt="An answer that reports what explore found, with the line Started explore as you asked under it."
-  caption="The agent wrote explore's brief from the conversation, waited for its report and used it."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
-<Capture client:visible image={await captureImage(notStarted)}
-  alt="A message with an @review chip that says never mind, a one-line answer, and the line review was not started."
-  caption="Nothing is forced: when the agent does not start what you asked for, the answer says so."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
-
-<Capture client:visible image={await captureImage(summonedServer)}
-  alt="A message pointed at the fixture-docs tools, answered with two of its tools"
-  caption="The server's tools are loaded for the message, and the agent calls them without searching for them first."
-  sizes="(min-width: 50rem) 46rem, 100vw" />
 - Typing the full name also works: `@explore` as its own word becomes a chip when you
   send. An address such as `bob@example.org` stays text.
 - A name the agent has no subagent or server for never becomes a chip; it is sent as
   ordinary text.
-
-<Capture client:visible image={await captureImage(phone)}
-  alt="Two chips and the rest of the message wrapping on a phone."
-  sizes="(min-width: 50rem) 24rem, 100vw" />
 
 ## Plugins written for Claude Code
 
@@ -206,8 +160,15 @@ CLIO.
 | `model`, `allowed-tools`, `disable-model-invocation` in a command | read, not used | the menu says **Some fields ignored** |
 | `output-styles/`, `outputStyles`, `lspServers` | not used | `plugin check` warns |
 
+## Answering questions from the agent
+
+When an agent (or a running subagent or workflow) hits a choice that depends on your preference — units, a threshold, which branch to pursue, or whether to add a workflow step — it pauses and presents a structured question card in the conversation.
+
+- Choose one of the listed options or enter your own answer; the paused agent resumes with your exact reply.
+- Questions from a subagent are labeled with that subagent's name and still appear in the main conversation so you never have to hunt through child tabs.
+- While a question is waiting for your reply, the agent's turn timer is paused.
+
 ## Related
 
 - [Subagents](/docs/subagents/): what subagents are and how their work appears.
-- [Tool servers](/docs/mcp-servers/): connect the servers whose tools and prompts you use.
-- [Agents and plugins](/docs/agents-and-plugins/): where commands, skills and subagents come from.
+- [Plugins and connectors](/docs/plugins-and-connectors/): connect tool servers, plugins, and prompts.

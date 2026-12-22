@@ -1,0 +1,232 @@
+{
+  "session_id": "sess_6028077175c1",
+  "study_id": null,
+  "counts_by_type": {
+    "question": 1,
+    "hypothesis": 2,
+    "experiment": 13,
+    "check": 27,
+    "observation": 28,
+    "evidence": 1,
+    "conclusion": 1
+  },
+  "checks_with_observation_and_calls": [
+    {
+      "check_id": "e_6cab0d213c04",
+      "observation_id": "e_b2059aef0899",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Ethernet lane growth",
+      "recomputed_value": 18.32159566199232
+    },
+    {
+      "check_id": "e_886e3909ca4f",
+      "observation_id": "e_61d0a9c6848f",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Switch capacity growth",
+      "recomputed_value": 41.42135623730952
+    },
+    {
+      "check_id": "e_26327037bcb0",
+      "observation_id": "e_e85d48617c39",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Processor FLOPS growth",
+      "recomputed_value": 73.20508075688772
+    },
+    {
+      "check_id": "e_424ad438d391",
+      "observation_id": "e_dcff9952e834",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "AI parameter growth",
+      "recomputed_value": 1900.0
+    },
+    {
+      "check_id": "e_25f144850aed",
+      "observation_id": "e_a8dc3206d032",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Edge density, 1 row(s)",
+      "recomputed_value": 246.37681159420288
+    },
+    {
+      "check_id": "e_b68e377d2a78",
+      "observation_id": "e_a7766bf2ec2e",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Edge density, 2 row(s)",
+      "recomputed_value": 492.75362318840575
+    },
+    {
+      "check_id": "e_3fd1a118e30d",
+      "observation_id": "e_5faea2caa75b",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Edge density, 3 row(s)",
+      "recomputed_value": 739.1304347826086
+    },
+    {
+      "check_id": "e_7368c5d15a98",
+      "observation_id": "e_3a254f7f5e2c",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Edge density, 4 row(s)",
+      "recomputed_value": 985.5072463768115
+    },
+    {
+      "check_id": "e_6478555c62b0",
+      "observation_id": "e_9e3c5978947a",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Nominal class: 16 \u00d7 100",
+      "recomputed_value": 1.6
+    },
+    {
+      "check_id": "e_4872eacaa57c",
+      "observation_id": "e_ea0538515155",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Module energy per bit",
+      "recomputed_value": 3.9411764705882355
+    },
+    {
+      "check_id": "e_aa82983e4dcf",
+      "observation_id": "e_5cc5f4844009",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Characterization electrical loss",
+      "recomputed_value": 24.0
+    },
+    {
+      "check_id": "e_31a2f034801d",
+      "observation_id": "e_27dfc9c06f5e",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Aggregate electrical loss at test endpoint",
+      "recomputed_value": 58.0
+    },
+    {
+      "check_id": "e_901dd209a898",
+      "observation_id": "e_f9b399f8aca9",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Loss advantage vs copper",
+      "recomputed_value": 13.0
+    },
+    {
+      "check_id": "e_20eedff44765",
+      "observation_id": "e_22c21637f13f",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Switches for full-radix example",
+      "recomputed_value": 16.0
+    },
+    {
+      "check_id": "e_a7b8cae17ee4",
+      "observation_id": "e_60432cf4a001",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Fiber array capacity",
+      "recomputed_value": 36.0
+    },
+    {
+      "check_id": "e_a7baf5369854",
+      "observation_id": "e_a98cad16f189",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Worst LR BER below KP4 (near 6 orders)",
+      "recomputed_value": 5.535113201697349
+    },
+    {
+      "check_id": "e_be07d1616d16",
+      "observation_id": "e_37f76f593c25",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Literal 16 \u00d7 112-Gb/s parenthetical",
+      "recomputed_value": 1.792
+    },
+    {
+      "check_id": "e_b6c8fe10f5da",
+      "observation_id": "e_d504ac2d06b1",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "quantity": "Nyquist if operating at 106.25 Gb/s PAM4",
+      "recomputed_value": 26.5625
+    },
+    {
+      "check_id": "e_7169ed34f277",
+      "observation_id": "e_eb2d5e45a1d2",
+      "from_calls": [
+        "call:sess_6028077175c1/call_9f84b344995a"
+      ],
+      "quantity": "repeat",
+      "recomputed_value": null
+    },
+    {
+      "check_id": "e_cf1af6034bca",
+      "observation_id": "e_c41229005114",
+      "from_calls": [
+        "call:sess_6028077175c1/call_9f84b344995a"
+      ],
+      "quantity": "no_data",
+      "recomputed_value": null
+    },
+    {
+      "check_id": "e_26b77a159654",
+      "observation_id": "e_524144a2de7e",
+      "from_calls": [
+        "call:sess_6028077175c1/call_9f84b344995a"
+      ],
+      "quantity": "sign",
+      "recomputed_value": null
+    },
+    {
+      "check_id": "e_0684e5ea0d4e",
+      "observation_id": "e_2609c411a81c",
+      "from_calls": [
+        "call:sess_6028077175c1/call_9f84b344995a",
+        "call:sess_6028077175c1/call_6a1845abc2ca"
+      ],
+      "quantity": "ref24",
+      "recomputed_value": null
+    }
+  ]
+}

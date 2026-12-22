@@ -24,11 +24,11 @@ The install script adds a `clio` command. It starts the CLIO backend when needed
 | `clio logs [N]` | Follows service logs, starting with the last N lines (40 by default). |
 | `clio update` | Upgrades `clio-agent` to the latest release. Linux and macOS only. |
 | `clio doctor` | Checks the backend binary, port and launcher (plus `curl` on macOS and Linux). The frozen TUI is not required. |
-| `clio sandbox status` | Shows whether the OS write fence is active. See [Permissions and sandbox](docs/permissions.md). |
+| `clio sandbox status` | Shows whether the OS write fence is active. See [Permissions and sandbox](https://clio.iowarp.ai/docs/permissions/). |
 | `clio sandbox setup` | Prepares and verifies protected execution. Older Windows runtimes may request administrator approval for first-time setup. |
 | `clio report` | Prints versions, environment, health, and the last 40 lines of each log, for pasting into a bug report. |
 | `clio completion bash` or `zsh` | Prints a shell completion script. |
-| `clio uninstall [--purge] [--yes]` | Uninstalls CLIO. See [Uninstall](docs/uninstall.md). |
+| `clio uninstall [--purge] [--yes]` | Uninstalls CLIO. See [Uninstall](https://clio.iowarp.ai/docs/uninstall/). |
 | `clio help` | Shows help. |
 
 The legacy TUI is **frozen and unsupported as of 0.9.5.1**. `clio attach` and
@@ -73,7 +73,7 @@ Set `CLIO_LOG` to write the backend log to a different file on macOS and Linux. 
 
 ## Update checks
 
-On macOS and Linux, the `clio` command checks PyPI for a newer `clio-agent` at most about once a day and prints a one-line hint. To turn the check off, set `CLIO_NO_UPDATE_CHECK=1`. See [Data and network](docs/privacy.md).
+On macOS and Linux, the `clio` command checks PyPI for a newer `clio-agent` at most about once a day and prints a one-line hint. To turn the check off, set `CLIO_NO_UPDATE_CHECK=1`. See [Data and network](https://clio.iowarp.ai/docs/privacy/).
 
 ## Protected execution warning
 
@@ -85,7 +85,7 @@ When protected execution (the OS sandbox) is off, the agent's tools can change a
 
 | Command | What it does |
 |---|---|
-| `clio-agent serve` | Runs the backend in the foreground. Options: `--host` (default `127.0.0.1`) and `--port` (default `8100`). |
+| `clio-agent serve` | Runs the backend in the foreground. Options: `--host` (default `127.0.0.1`) and `--port` (default `17800`, or `gact.port` / `CLIO_PORT`). |
 | `clio-agent doctor` | Runs deeper checks than `clio doctor`: file access policy, model provider, memory store, tool gateway, and API. Add `--json` for machine-readable output. |
 | `clio-agent sandbox status` and `clio-agent sandbox setup` | The same sandbox commands as `clio`. |
 | `clio-agent --version` | Prints the installed version. |
@@ -98,7 +98,7 @@ When protected execution (the OS sandbox) is off, the agent's tools can change a
 
 > **Note**
 >
-> `clio-agent serve` listens on port 8100 unless you pass `--port`. The `clio` command passes port 17800 for you.
+> Both `clio` and `clio-agent serve` resolve the port in the same order: `--port`, `gact.port` in your user `config.yaml`, `CLIO_PORT`, then `17800`.
 
 Use Desktop or Web settings to inspect tool servers and configure your model.
 

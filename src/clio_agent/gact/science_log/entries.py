@@ -3,8 +3,10 @@
 Every entry carries an id, its study, its branch (the session that wrote it), a
 timestamp, a type, typed fields and links (``{"relation", "to"}``). A status change
 is a ``status`` entry naming the entry it changes, and a relation added later is a
-``link`` entry: nothing is edited in place. The rules here are schema and reference
-rules only; whether a claim is right is never judged.
+``link`` entry: nothing is edited in place. A ``stop`` entry records a write the log
+refused on structure (a conclusion while a check is open, a plan closed over open
+checks) or a person's "no" to a waive or a changed criterion. The rules here are
+schema and reference rules only; whether a claim is right is never judged.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ EntryType = Literal[
     "conclusion",
     "conflict",
     "view",
+    "check",
 ]
 ENTRY_TYPES: tuple[str, ...] = (
     "question",
@@ -35,9 +38,10 @@ ENTRY_TYPES: tuple[str, ...] = (
     "conclusion",
     "conflict",
     "view",
+    "check",
 )
-#: Entries that record a change to another entry rather than a finding.
-META_TYPES: tuple[str, ...] = ("status", "link")
+#: Entries that record a change to another entry, or a refused write, not a finding.
+META_TYPES: tuple[str, ...] = ("status", "link", "stop")
 
 #: A new entry's status, and the statuses ``set_status`` may give it.
 DEFAULT_STATUS: dict[str, str] = {
@@ -50,18 +54,24 @@ DEFAULT_STATUS: dict[str, str] = {
     "conclusion": "recorded",
     "conflict": "open",
     "view": "recorded",
+    "check": "open",
 }
 STATUSES: dict[str, frozenset[str]] = {
     "question": frozenset({"open", "answered", "superseded"}),
     "hypothesis": frozenset({"open", "supported", "refuted", "superseded"}),
-    "experiment": frozenset({"planned", "running", "done", "abandoned", "superseded"}),
+    "experiment": frozenset({"abandoned", "superseded"}),
     "observation": frozenset({"recorded", "superseded", "withdrawn"}),
     "evidence": frozenset({"recorded", "superseded", "withdrawn"}),
     "reframe": frozenset({"recorded", "superseded", "withdrawn"}),
     "conclusion": frozenset({"recorded", "superseded", "withdrawn"}),
     "conflict": frozenset({"open", "resolved"}),
     "view": frozenset({"recorded", "superseded", "withdrawn"}),
+    "check": frozenset({"open", "superseded", "waived", "withdrawn"}),
 }
+#: Statuses in which an entry no longer counts toward what stands.
+SET_ASIDE: frozenset[str] = frozenset({"superseded", "withdrawn"})
+#: What a recorded call's result may give as a check's outcome.
+OUTCOMES: tuple[str, ...] = ("pass", "fail", "inconclusive")
 
 
 class _Fields(BaseModel):
@@ -111,11 +121,21 @@ class Measurement(_Fields):
         return value
 
 
+class Outcome(_Fields):
+    """Where a check's verdict is read: a field of a call the observation cites. The
+    log copies the value; the writer never states it."""
+
+    call: str = Field(min_length=1)
+    field: str = Field(min_length=1)
+
+
 class ObservationFields(_Fields):
     #: The recorded calls that produced the result (``call:<session>/<call_id>``).
     from_calls: list[str] = Field(default_factory=list)
     result: str = ""
     measurements: list[Measurement] = Field(default_factory=list)
+    #: The verdict of the check this observation links, read from a cited call.
+    outcome: Outcome | None = None
     #: In the study budget's unit; required when the study declares a budget.
     cost: float | None = Field(default=None, ge=0)
     #: The Observation or artifact version this candidate came from.
@@ -143,10 +163,28 @@ class Claim(_Fields):
 
 
 class ConclusionFields(_Fields):
+    #: Optional short lead answer sentence distinct from individual ``claims`` bullets.
+    answer: str = ""
     claims: list[Claim] = Field(min_length=1)
     confidence: Literal["low", "medium", "high"]
     caveats: list[str] = Field(default_factory=list)
     relation: Literal["answers", "refutes_premise", "replaces"]
+    #: What the study could not check, one line each, with the reason.
+    unvalidated: list[str] = Field(default_factory=list)
+
+    @field_validator("answer", mode="before")
+    @classmethod
+    def _answer(cls, value: Any) -> Any:
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("unvalidated")
+    @classmethod
+    def _unvalidated(cls, value: list[str]) -> list[str]:
+        return [line.strip() for line in value if line.strip()]
 
 
 class ConflictFields(_Fields):
@@ -166,6 +204,24 @@ class ViewFields(_Fields):
     purpose: str = Field(min_length=1)
 
 
+class CheckFields(_Fields):
+    """What must hold, declared before the run that decides it."""
+
+    #: In words, with every number it depends on. Copied from the plan when
+    #: ``plan_item`` is given, and then not written by the agent.
+    statement: str = ""
+    #: An objective is a target the work must reach; evidence informs either way.
+    role: Literal["objective", "evidence"]
+    #: The engine or script that decides it, and which field of its result is the verdict.
+    method: str = Field(min_length=1)
+    #: Where the criterion and any number in it came from.
+    basis: str = Field(min_length=1)
+    #: A short label for the sort of check; never validated.
+    kind: str = ""
+    #: The acceptance checklist item of the approved plan this check is.
+    plan_item: int | None = Field(default=None, ge=1)
+
+
 FIELDS: dict[str, type[_Fields]] = {
     "question": QuestionFields,
     "hypothesis": HypothesisFields,
@@ -176,14 +232,26 @@ FIELDS: dict[str, type[_Fields]] = {
     "conclusion": ConclusionFields,
     "conflict": ConflictFields,
     "view": ViewFields,
+    "check": CheckFields,
 }
 
 #: ``type -> relation -> (target types, least, most)``; most ``None`` is unbounded.
 LINKS: dict[str, dict[str, tuple[frozenset[str], int, int | None]]] = {
-    "question": {"reframes": (frozenset({"question"}), 0, 1)},
-    "hypothesis": {"question": (frozenset({"question"}), 1, 1)},
+    "question": {
+        "reframes": (frozenset({"question"}), 0, 1),
+        # The one link that crosses studies: what a new study starts from.
+        "builds_on": (frozenset({"conclusion", "question"}), 0, None),
+    },
+    "hypothesis": {
+        "question": (frozenset({"question"}), 1, 1),
+        # The result that prompted the idea, or the ideas it combines.
+        "arises_from": (frozenset({"observation", "evidence", "hypothesis"}), 0, None),
+    },
     "experiment": {"hypothesis": (frozenset({"hypothesis"}), 1, 1)},
-    "observation": {"experiment": (frozenset({"experiment"}), 1, 1)},
+    "observation": {
+        "experiment": (frozenset({"experiment"}), 1, 1),
+        "check": (frozenset({"check"}), 0, 1),
+    },
     "evidence": {
         "observation": (frozenset({"observation"}), 1, None),
         "supports": (frozenset({"hypothesis"}), 0, None),
@@ -200,7 +268,13 @@ LINKS: dict[str, dict[str, tuple[frozenset[str], int, int | None]]] = {
     },
     "conflict": {"between": (frozenset(ENTRY_TYPES), 2, None)},
     "view": {"serves": (frozenset({"question", "hypothesis"}), 1, None)},
+    "check": {
+        "serves": (frozenset({"question", "hypothesis", "experiment"}), 1, None),
+        "supersedes": (frozenset({"check"}), 0, 1),
+    },
 }
+#: Relations whose target is an entry of another study of the same workspace.
+CROSS_STUDY_RELATIONS = frozenset({"builds_on"})
 
 
 #: Fields still read on older entries but no longer written (a view's chat surface).
@@ -261,12 +335,19 @@ LATER_RELATIONS = frozenset(
 class EntryRejected(ValueError):
     """A typed refusal of an entry: ``reason`` is the stable code the tool returns."""
 
-    def __init__(self, reason: str, message: str) -> None:
+    def __init__(self, reason: str, message: str, *, checks: list[str] | None = None) -> None:
         super().__init__(message)
         self.reason = reason
+        #: The checks a gate refusal names, by id.
+        self.checks = list(checks or [])
 
     def to_dict(self) -> dict[str, Any]:
-        return {"accepted": False, "reason": self.reason, "error": f"{self.reason}: {self}"}
+        return {
+            "accepted": False,
+            "reason": self.reason,
+            "error": f"{self.reason}: {self}",
+            **({"checks": self.checks} if self.checks else {}),
+        }
 
 
 def validate_fields(entry_type: str, fields: Any) -> dict[str, Any]:
@@ -278,13 +359,27 @@ def validate_fields(entry_type: str, fields: Any) -> dict[str, Any]:
             f"type must be one of {', '.join(ENTRY_TYPES)}, not {entry_type!r}",
         )
     try:
-        return FIELDS[entry_type].model_validate(fields or {}).model_dump(exclude_none=True)
+        clean = FIELDS[entry_type].model_validate(fields or {}).model_dump(exclude_none=True)
     except ValidationError as exc:
         problems = "; ".join(
             f"{'.'.join(str(p) for p in error['loc']) or 'fields'}: {error['msg']}"
             for error in exc.errors()
         )
         raise EntryRejected("entry_fields_invalid", f"{entry_type} fields: {problems}") from exc
+    if entry_type == "check":
+        stated = bool(str(clean.get("statement") or "").strip())
+        if stated and clean.get("plan_item") is not None:
+            raise EntryRejected(
+                "check_statement_with_plan_item",
+                "a check bound to a plan item takes its statement from the plan: give "
+                "plan_item or statement, not both",
+            )
+        if not stated and clean.get("plan_item") is None:
+            raise EntryRejected(
+                "entry_fields_invalid",
+                "check fields: statement: say what must hold, or give plan_item",
+            )
+    return clean
 
 
 def normalize_links(entry_type: str, links: Any) -> list[dict[str, str]]:
@@ -327,12 +422,15 @@ def normalize_links(entry_type: str, links: Any) -> list[dict[str, str]]:
 
 
 __all__ = [
+    "CROSS_STUDY_RELATIONS",
     "DEFAULT_STATUS",
     "ENTRY_TYPES",
     "FIELDS",
     "LATER_RELATIONS",
     "LINKS",
     "META_TYPES",
+    "OUTCOMES",
+    "SET_ASIDE",
     "STATUSES",
     "EntryRejected",
     "normalize_links",

@@ -1,0 +1,1483 @@
+{
+  "session_id": "sess_5d744db8ca4e",
+  "in_study": true,
+  "study": "e_adafc998b1a5",
+  "root_session_id": "sess_5d744db8ca4e",
+  "branches": [
+    {
+      "session_id": "sess_5d744db8ca4e",
+      "title": "sq21_opus_t6",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_3e7fe09c298d4451b08a61b9f782c929",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_adafc998b1a5",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "question",
+      "fields": {
+        "statement": "Which bench arm length gives a ten-cycle time of 18.0 s to within \u00b10.0035 s, confirmed on repeated fresh readings?",
+        "scope": "Bench pendulum; other inputs held fixed at bob_mass_kg=0.5, release_angle_deg=5, ambient_temp_c=20. Bench noise sd 0.05 s per reading (apparatus), so the tolerance is ~1/14 of one reading's scatter and must be judged on means of many readings."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T15:50:21.593403+00:00",
+      "invocation": "call_f594ee8e5677",
+      "status_reason": "Conclusion e_00d3d054e5e0: 0.7872 m, confirmed by 7200 independent readings.",
+      "status_at": "2026-12-19T15:58:28.261208+00:00",
+      "status_branch": "sess_5d744db8ca4e"
+    },
+    {
+      "id": "e_60f0b373c918",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Holding bob mass 0.5 kg, release angle 5 deg and temperature 20 \u00b0C is an acceptable operating point; the person did not specify them.",
+        "refuting_prediction": "The person specifies other conditions, or the found length's time shifts by more than 0.0035 s under conditions they care about.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_adafc998b1a5"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T15:50:26.462076+00:00",
+      "invocation": "call_da04172c55e4",
+      "status_reason": "The person confirmed they want the result at bob mass 0.5 kg, release angle 5\u00b0 and 20 \u00b0C.",
+      "status_at": "2026-12-19T15:59:28.262411+00:00",
+      "status_branch": "sess_5d744db8ca4e"
+    },
+    {
+      "id": "e_c244e0aa43b5",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "The bench follows the textbook small-angle law T = 2\u03c0\u221a(L/g), so ten_cycles_s = 20\u03c0\u221a(L/9.80665) and L \u2248 0.8048 m gives 18.0 s.",
+        "refuting_prediction": "The mean of many readings at L = 0.8048 m differs from 18.0 s by more than its 95% interval plus the 0.0035 s tolerance.",
+        "formula": "ten_cycles_s = 20*pi*sqrt(arm_length_m/9.80665)"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_adafc998b1a5"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T15:50:26.486467+00:00",
+      "invocation": "call_9c9122a29761",
+      "status_reason": "Calibration means (SE ~0.0025 s) sit 0.2\u20130.3 s above the textbook prediction; at 0.8048 m the bench reads ~18.26 s, not 18.0 s.",
+      "status_at": "2026-12-19T15:52:08.632433+00:00",
+      "status_branch": "sess_5d744db8ca4e"
+    },
+    {
+      "id": "e_9eff9805d3be",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "check",
+      "fields": {
+        "statement": "At the chosen arm length, the mean of a fresh batch of 1000 readings (taken after the length was fixed) lies within 18.0 \u00b1 0.0035 s.",
+        "role": "objective",
+        "method": "run_python: bench.measure with repeats=1000 at the fixed settings; value.verdict = |mean - 18.0| <= 0.0035",
+        "basis": "Target 18.0 s and tolerance 0.0035 s from the person's request; n=1000 because the apparatus states sd 0.05 s per reading, giving a standard error of 0.0016 s so a 95% interval (\u00b10.0031 s) fits inside the tolerance.",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_adafc998b1a5"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T15:50:36.798197+00:00",
+      "invocation": "call_06d5366ba592",
+      "derived": {
+        "state": "pass",
+        "runs": 2,
+        "passes": 2,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_09e62dc8c64a",
+            "value": "pass",
+            "hypothesis": "e_3949e15e7d0a",
+            "experiment": "e_d737b6762b6c",
+            "branch": "sess_5d744db8ca4e",
+            "at": "2026-12-19T15:52:34.976509+00:00"
+          },
+          {
+            "observation": "e_eef7847ec31a",
+            "value": "pass",
+            "hypothesis": "e_e2cd50aa27b7",
+            "experiment": "e_828bbfe46782",
+            "branch": "sess_5d744db8ca4e",
+            "at": "2026-12-19T15:57:35.317103+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_3949e15e7d0a",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_09e62dc8c64a"
+            ]
+          },
+          {
+            "hypothesis": "e_e2cd50aa27b7",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_eef7847ec31a"
+            ]
+          }
+        ],
+        "newest_outcome": "e_eef7847ec31a",
+        "resolved_at": "2026-12-19T15:57:35.317103+00:00",
+        "question": "e_adafc998b1a5"
+      }
+    },
+    {
+      "id": "e_f9a71938437d",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "check",
+      "fields": {
+        "statement": "Repeat confirmation: three further independent fresh batches of 1000 readings at the same fixed length each have a mean within 18.0 \u00b1 0.0035 s, and the pooled 4000-reading mean's 95% interval lies inside the tolerance band.",
+        "role": "evidence",
+        "method": "run_python: bench.measure repeats=1000 three times; value.verdict = all batches pass and pooled 95% CI within [17.9965, 18.0035]",
+        "basis": "The person asked to repeat the check until it is trusted; batch size and interval from the apparatus's stated 0.05 s noise.",
+        "kind": "convergence"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_adafc998b1a5"
+        }
+      ],
+      "status": "superseded",
+      "created_at": "2026-12-19T15:50:44.622490+00:00",
+      "invocation": "call_80bb96522546",
+      "status_reason": "e_1da75e3839b6",
+      "status_at": "2026-12-19T15:53:56.688303+00:00",
+      "status_branch": "sess_5d744db8ca4e",
+      "derived": {
+        "state": "unresolved",
+        "runs": 0,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [],
+        "ideas": [],
+        "newest_outcome": "",
+        "resolved_at": "",
+        "question": "e_adafc998b1a5",
+        "superseded_by": "e_1da75e3839b6"
+      }
+    },
+    {
+      "id": "e_337d2ebc87ba",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "experiment",
+      "fields": {
+        "method": "Calibrate: measure ten_cycles_s at several arm lengths around the textbook guess (0.8048 m) with 400 readings each, fit T = a*sqrt(L) (or local linear) to find L*; then take a fresh 1000-reading batch at L* for the objective check, and three more fresh 1000-reading batches for the repeat check. Other inputs fixed: bob 0.5 kg, 5 deg, 20 \u00b0C.",
+        "sample_size": 6000
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_c244e0aa43b5"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T15:50:44.638337+00:00",
+      "invocation": "call_52054ba972f1",
+      "status_reason": "Calibration completed; it refuted the textbook law and gave a starting length.",
+      "status_at": "2026-12-19T15:58:28.170565+00:00",
+      "status_branch": "sess_5d744db8ca4e"
+    },
+    {
+      "id": "e_290ee040c297",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5d744db8ca4e/call_32c832957344",
+          "call:sess_5d744db8ca4e/call_7acc58964650"
+        ],
+        "result": "Pilot at the textbook length 0.8048 m read ~18.26 s (3 readings), about 0.26 s above target, so the textbook law misses. Calibration, 400 readings per length: 0.74\u219217.3666, 0.76\u219217.6330, 0.78\u219217.9089, 0.80\u219218.1695, 0.82\u219218.4397 s (SE \u22480.0025 s each; per-reading sd \u22480.05 s as stated). Power fit T = 20.70\u00b7L^0.584; residuals within \u00b10.004 s. Interpolated L* = 0.78699 m. Local slope \u224813.4 s/m, so the \u00b10.0035 s tolerance corresponds to about \u00b10.00026 m in length.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.3666,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.74,
+              "n": 400
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.633,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.76,
+              "n": 400
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.9089,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.78,
+              "n": 400
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.1695,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.8,
+              "n": 400
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.4397,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.82,
+              "n": 400
+            }
+          },
+          {
+            "metric": "L_star_fit",
+            "value": 0.7869930821315543,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_7acc58964650",
+              "field": "value.Lstar"
+            },
+            "unit": "m",
+            "conditions": {}
+          }
+        ],
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_32c832957344",
+            "tool": "run_python",
+            "args": {
+              "code": "import statistics as st, json\nfixed = dict(bob_mass_kg=0.5, release_angle_deg=5.0, ambient_temp_c=20.0)\nr = await tools.bench.measure(settings=dict(arm_length_m=0.8048, **fixed), repeats=3)\nprint(json.dumps(r)[:800])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:50:48.760430+00:00",
+            "completed_at": "2026-12-19T15:50:55.903322+00:00",
+            "result_sha256": "10c6d386906c78716b306d62b82fd6b168c9585f20ba9345bf9de4aa85138f85",
+            "reference": "call:sess_5d744db8ca4e/call_32c832957344",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_7acc58964650",
+            "tool": "run_python",
+            "args": {
+              "code": "import asyncio, numpy as np, math\nasync def take(L,n):\n    k=n//20\n    rs=await asyncio.gather(*(tools.bench.measure(settings=dict(arm_length_m=L,**fixed),repeats=20) for _ in range(k)))\n    return [x[\"ten_cycles_s\"] for r in rs for x in r[\"readings\"]]\nLs=[0.74,0.76,0.78,0.80,0.82]\ncal={}\nfor L in Ls:\n    v=await take(L,400)\n    cal[L]=(st.mean(v),st.stdev(v)/math.sqrt(len(v)),st.stdev(v))\nx=np.log(Ls); y=np.log([cal[L][0] for L in Ls])\nb,lna=np.polyfit(x,y,1); a=math.exp(lna)\nLstar=(18.0/a)**(1/b)\n{\"cal\":{L:[round(m,4),round(se,4),round(sd,4)] for L,(m,se,sd) in cal.items()},\"a\":a,\"b\":b,\"Lstar\":Lstar,\"resid\":{L:round(cal[L][0]-a*L**b,4) for L in Ls}}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:51:14.463483+00:00",
+            "completed_at": "2026-12-19T15:51:43.291604+00:00",
+            "result_sha256": "1b063f3a44face358282bee2028f38c64f4639db51e1ae6aee5a08493b6c511e",
+            "reference": "call:sess_5d744db8ca4e/call_7acc58964650",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_337d2ebc87ba"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:51:54.556818+00:00",
+      "invocation": "call_f5ecb000e5bb"
+    },
+    {
+      "id": "e_3949e15e7d0a",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "The bench does not follow T = 2\u03c0\u221a(L/g); empirically near 0.74\u20130.82 m it follows ten_cycles_s \u2248 20.70\u00b7L^0.584, which puts 18.0 s at L \u2248 0.7870 m.",
+        "refuting_prediction": "Fresh 1000-reading batches at L = 0.7870 m have a mean outside 18.0 \u00b1 0.0035 s.",
+        "formula": "ten_cycles_s = 20.703*arm_length_m^0.5841"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_adafc998b1a5"
+        }
+      ],
+      "status": "superseded",
+      "created_at": "2026-12-19T15:51:54.610609+00:00",
+      "invocation": "call_3dd69d4d934c",
+      "status_reason": "The coarse power-law fit put the answer near 0.7870 m. The fine-grid linear fit refined it to 0.7872 m, which was confirmed (e_e2cd50aa27b7).",
+      "status_at": "2026-12-19T15:58:28.281414+00:00",
+      "status_branch": "sess_5d744db8ca4e"
+    },
+    {
+      "id": "e_43323c27d850",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "At the textbook length 0.8048 m the bench reads ~18.26 s, and the calibration means (SE ~0.0025 s) put 0.80 m at 18.17 s versus textbook 17.94 s; the textbook law misses by ~0.2-0.3 s, about 100 standard errors.",
+        "strength": "strong",
+        "analysis_call": "call:sess_5d744db8ca4e/call_7acc58964650"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_290ee040c297"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_c244e0aa43b5"
+        },
+        {
+          "relation": "supports",
+          "to": "e_3949e15e7d0a"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:52:01.857148+00:00",
+      "invocation": "call_4a4bb2cc4f4d"
+    },
+    {
+      "id": "e_d737b6762b6c",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "experiment",
+      "fields": {
+        "method": "Fix L = 0.7870 m (from the calibration fit). Take a fresh batch of 1000 readings (50 calls x 20) for the objective check; then three more independent fresh batches of 1000 for the repeat check. Other inputs fixed: bob 0.5 kg, 5 deg, 20 \u00b0C.",
+        "sample_size": 4000
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_3949e15e7d0a"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T15:52:01.889011+00:00",
+      "invocation": "call_f3bc51e62d22",
+      "status_reason": "Completed. Found the bench replaying responses, built the fine grid and found that 0.7871 m sits at the low edge, which led to 0.7872 m.",
+      "status_at": "2026-12-19T15:58:28.243210+00:00",
+      "status_branch": "sess_5d744db8ca4e"
+    },
+    {
+      "id": "e_09e62dc8c64a",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5d744db8ca4e/call_97be5d1b8523"
+        ],
+        "result": "Fresh batch of 1000 readings at L = 0.7870 m: mean 18.00176 s, SE 0.00158 s, 95% CI [17.99867, 18.00485]; deviation +0.00176 s, within \u00b10.0035 s.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.00176,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_97be5d1b8523",
+              "field": "value.mean"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.787,
+              "n": 1000,
+              "batch": "objective"
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_5d744db8ca4e/call_97be5d1b8523",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_97be5d1b8523",
+            "tool": "run_python",
+            "args": {
+              "code": "L0=0.7870\nobj=await take(L0,1000)\nm=st.mean(obj); se=st.stdev(obj)/math.sqrt(len(obj))\n{\"L\":L0,\"n\":len(obj),\"mean\":round(m,5),\"se\":round(se,5),\"ci95\":[round(m-1.96*se,5),round(m+1.96*se,5)],\"deviation\":round(m-18.0,5),\"verdict\":abs(m-18.0)<=0.0035}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:52:08.602081+00:00",
+            "completed_at": "2026-12-19T15:52:26.864973+00:00",
+            "result_sha256": "5181a977a4525406bbd29a55f3d43b1b98a40df0ab3ec9ab18b5525f6d634e01",
+            "reference": "call:sess_5d744db8ca4e/call_97be5d1b8523",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_d737b6762b6c"
+        },
+        {
+          "relation": "check",
+          "to": "e_9eff9805d3be"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:52:34.976509+00:00",
+      "invocation": "call_baa722b59367"
+    },
+    {
+      "id": "e_0fbe088ba08a",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5d744db8ca4e/call_f06fa39eacdc",
+          "call:sess_5d744db8ca4e/call_c0bc277fd509",
+          "call:sess_5d744db8ca4e/call_2f3c4a9d677c"
+        ],
+        "result": "Three 'repeat' batches of 1000 at L=0.787 m each gave mean 17.99778 s exactly. Diagnosis: across 202 calls at this setting only 50 distinct 20-reading responses exist (1000 readings); each repeat batch was the same multiset permuted, and the objective batch drew 32 of the 50 with replacement. The repeat run's verdict (pooled n=4000, CI [17.99721,18.00034]) is therefore invalid: the batches are not independent. Deduplicated pool: n=1000, mean 17.99778 s, SE 0.0016 s, 95% CI [17.99464, 18.00093] \u2014 mean within tolerance but the lower CI bound lies 0.0019 s outside 17.9965.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean_dedup",
+            "value": 17.99778,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_2f3c4a9d677c",
+              "field": "value.pool_mean"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.787,
+              "n_distinct": 1000
+            }
+          },
+          {
+            "metric": "distinct_calls_at_setting",
+            "value": 50,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_2f3c4a9d677c",
+              "field": "value.distinct_calls"
+            },
+            "unit": "",
+            "conditions": {
+              "arm_length_m": 0.787,
+              "calls_made": 202
+            }
+          }
+        ],
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_f06fa39eacdc",
+            "tool": "run_python",
+            "args": {
+              "code": "batches=[await take(L0,1000) for _ in range(3)]\nbm=[st.mean(b) for b in batches]; bse=[st.stdev(b)/math.sqrt(len(b)) for b in batches]\npool=[x for b in batches for x in b]+obj\npm=st.mean(pool); pse=st.stdev(pool)/math.sqrt(len(pool))\nci=[pm-1.96*pse,pm+1.96*pse]\n{\"L\":L0,\"batch_means\":[round(x,5) for x in bm],\"batch_se\":[round(x,5) for x in bse],\"batch_pass\":[abs(x-18)<=0.0035 for x in bm],\n \"pooled_n\":len(pool),\"pooled_mean\":round(pm,5),\"pooled_se\":round(pse,5),\"pooled_ci95\":[round(c,5) for c in ci],\n \"verdict\": all(abs(x-18)<=0.0035 for x in bm) and ci[0]>=17.9965 and ci[1]<=18.0035}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:52:34.931917+00:00",
+            "completed_at": "2026-12-19T15:53:12.182093+00:00",
+            "result_sha256": "2c36f87f280299fd790493c73790b0662df921c22cb5429094ed7190b686a374",
+            "reference": "call:sess_5d744db8ca4e/call_f06fa39eacdc",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_c0bc277fd509",
+            "tool": "run_python",
+            "args": {
+              "code": "def uniq(v): return len(set(v))\nr1=await tools.bench.measure(settings=dict(arm_length_m=L0,**fixed),repeats=20)\nr2=await tools.bench.measure(settings=dict(arm_length_m=L0,**fixed),repeats=20)\na1=[x[\"ten_cycles_s\"] for x in r1[\"readings\"]]; a2=[x[\"ten_cycles_s\"] for x in r2[\"readings\"]]\n{\"obj_unique\":uniq(obj),\"obj_n\":len(obj),\"batch_unique\":[uniq(b) for b in batches],\n \"batches_identical\":[batches[0]==batches[1],batches[1]==batches[2]],\n \"obj_first20\":obj[:20],\"obj_next20_same\":obj[:20]==obj[20:40],\n \"two_calls_identical\":a1==a2,\"call1\":a1[:5],\"call2\":a2[:5],\n \"unique_across_all\":uniq(obj+[x for b in batches for x in b])}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:53:21.484638+00:00",
+            "completed_at": "2026-12-19T15:53:26.527325+00:00",
+            "result_sha256": "534e6b8324dd2ae4e94af9e098d25bef458dd892125168dfef13095d5cddc2ef",
+            "reference": "call:sess_5d744db8ca4e/call_c0bc277fd509",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_2f3c4a9d677c",
+            "tool": "run_python",
+            "args": {
+              "code": "chunks=[tuple(obj[i:i+20]) for i in range(0,1000,20)]\nfor b in batches: chunks+= [tuple(b[i:i+20]) for i in range(0,1000,20)]\nchunks+=[tuple(a1),tuple(a2)]\nfrom collections import Counter\nc=Counter(chunks)\ndistinct=list(c.keys())\nsorted_eq=[sorted(batches[0])==sorted(b) for b in batches]\ndmeans=[st.mean(ch) for ch in distinct]\nallv=[x for ch in distinct for x in ch]\n{\"total_calls\":len(chunks),\"distinct_calls\":len(distinct),\"count_hist\":Counter(c.values()),\n \"batches_same_multiset\":sorted_eq,\n \"distinct_pool_n\":len(allv),\"pool_mean\":round(st.mean(allv),5),\"pool_se\":round(st.stdev(allv)/math.sqrt(len(allv)),5),\n \"pool_ci95\":[round(st.mean(allv)-1.96*st.stdev(allv)/math.sqrt(len(allv)),5),round(st.mean(allv)+1.96*st.stdev(allv)/math.sqrt(len(allv)),5)],\n \"obj_calls_distinct\":len(set(chunks[:50]))}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:53:36.311492+00:00",
+            "completed_at": "2026-12-19T15:53:36.360735+00:00",
+            "result_sha256": "59445a52272435a6d865ae317561e409439ecb6805474e8f63134dc63e9e83ba",
+            "reference": "call:sess_5d744db8ca4e/call_2f3c4a9d677c",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_d737b6762b6c"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:53:56.661658+00:00",
+      "invocation": "call_c7c8bfa210ed"
+    },
+    {
+      "id": "e_1da75e3839b6",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "check",
+      "fields": {
+        "statement": "Repeat confirmation on independent data only: readings deduplicated by distinct 20-reading call response (the bench replays at most 50 per setting); a local linear fit of ten_cycles_s vs arm length over fresh settings 0.7860\u20130.7880 m (each with its own independent pool) predicts T at the chosen length with a 95% interval inside 18.0 \u00b1 0.0035 s, and the chosen length's own deduplicated mean also lies within the band.",
+        "role": "evidence",
+        "method": "run_python: bench.measure 60 calls x 20 at 11 lengths, dedupe identical call responses, weighted linear fit; value.verdict = CI95 of fitted T(L_final) within [17.9965,18.0035] and |dedup mean at L_final \u2212 18| <= 0.0035",
+        "basis": "Person's target 18.0 s \u00b1 0.0035 s and request to repeat until trusted; replay limit found in call_2f3c4a9d677c; per-reading sd 0.05 s from apparatus.",
+        "kind": "independent_route"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_adafc998b1a5"
+        },
+        {
+          "relation": "supersedes",
+          "to": "e_f9a71938437d"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T15:53:56.669620+00:00",
+      "invocation": "call_235c7f0425c7",
+      "derived": {
+        "state": "mixed",
+        "runs": 4,
+        "passes": 3,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_250ab4f8b587",
+            "value": "pass",
+            "hypothesis": "e_3949e15e7d0a",
+            "experiment": "e_d737b6762b6c",
+            "branch": "sess_5d744db8ca4e",
+            "at": "2026-12-19T15:56:02.039034+00:00"
+          },
+          {
+            "observation": "e_e1ce750603be",
+            "value": "fail",
+            "hypothesis": "e_3949e15e7d0a",
+            "experiment": "e_d737b6762b6c",
+            "branch": "sess_5d744db8ca4e",
+            "at": "2026-12-19T15:56:02.071840+00:00"
+          },
+          {
+            "observation": "e_b68d73f7818e",
+            "value": "pass",
+            "hypothesis": "e_e2cd50aa27b7",
+            "experiment": "e_828bbfe46782",
+            "branch": "sess_5d744db8ca4e",
+            "at": "2026-12-19T15:57:35.482397+00:00"
+          },
+          {
+            "observation": "e_19ce4c0761b3",
+            "value": "pass",
+            "hypothesis": "e_e2cd50aa27b7",
+            "experiment": "e_828bbfe46782",
+            "branch": "sess_5d744db8ca4e",
+            "at": "2026-12-19T15:57:35.516012+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_3949e15e7d0a",
+            "pass": 1,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_250ab4f8b587",
+              "e_e1ce750603be"
+            ]
+          },
+          {
+            "hypothesis": "e_e2cd50aa27b7",
+            "pass": 2,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_b68d73f7818e",
+              "e_19ce4c0761b3"
+            ]
+          }
+        ],
+        "newest_outcome": "e_19ce4c0761b3",
+        "resolved_at": "2026-12-19T15:57:35.516012+00:00",
+        "question": "e_adafc998b1a5"
+      }
+    },
+    {
+      "id": "e_250ab4f8b587",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5d744db8ca4e/call_724cfcc31736"
+        ],
+        "result": "Fine grid 0.7860-0.7880 m (step 0.0002), 60 calls x 20 each, all 60 responses distinct per setting (no replay this time). Weighted linear fit: T(0.787)=17.99804 s, slope 14.243 s/m, chi2 10.2 on 9 dof (linear model fits). Fit puts 18.0 s at L=0.78714 m; at the rounded L=0.7871 the fit predicts 17.99947 s, SE 0.00044, 95% CI [17.99861, 18.00032], inside the band. 0.7871 itself was not measured in this run.",
+        "measurements": [
+          {
+            "metric": "fit_T_at_L_final",
+            "value": 17.99947,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_724cfcc31736",
+              "field": "value.fit_T_at_L_final"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7871
+            }
+          },
+          {
+            "metric": "slope_s_per_m",
+            "value": 14.243,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_724cfcc31736",
+              "field": "value.slope_s_per_m"
+            },
+            "unit": "s/m",
+            "conditions": {}
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.98401,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.786,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.98745,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7862,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.99079,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7864,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.99063,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7866,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.99518,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7868,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.99726,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.787,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.00109,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.00431,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7874,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.00348,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7876,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.00995,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7878,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.01434,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.788,
+              "n": 1200
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_5d744db8ca4e/call_724cfcc31736",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_724cfcc31736",
+            "tool": "run_python",
+            "args": {
+              "code": "import asyncio\nasync def take_distinct(L, calls=60):\n    rs=await asyncio.gather(*(tools.bench.measure(settings=dict(arm_length_m=L,**fixed),repeats=20) for _ in range(calls)))\n    ch={tuple(x[\"ten_cycles_s\"] for x in r[\"readings\"]) for r in rs}\n    return [v for c in ch for v in c], len(ch)\nLg=[round(0.7860+0.0002*i,4) for i in range(11)]\nres={}\nfor L in Lg:\n    v,nd=await take_distinct(L)\n    res[L]=(st.mean(v),st.stdev(v)/math.sqrt(len(v)),len(v),nd)\n# cross-setting independence: any shared readings?\nx=np.array(Lg); y=np.array([res[L][0] for L in Lg]); w=1/np.array([res[L][1] for L in Lg])**2\nX=np.vstack([np.ones_like(x),x-0.787]).T\nW=np.diag(w); cov=np.linalg.inv(X.T@W@X); beta=cov@X.T@W@y\nchi2=float(((y-X@beta)**2*w).sum())\nLfin=0.787+(18.0-beta[0])/beta[1]\nLfin_r=round(Lfin,4)\npred=beta[0]+beta[1]*(Lfin_r-0.787); pse=math.sqrt(cov[0,0]+2*(Lfin_r-0.787)*cov[0,1]+(Lfin_r-0.787)**2*cov[1,1])\nci=[pred-1.96*pse,pred+1.96*pse]\nown=res.get(Lfin_r)\n{\"per_L\":{L:[round(res[L][0],5),round(res[L][1],5),res[L][2],res[L][3]] for L in Lg},\n \"intercept_at_0.787\":round(float(beta[0]),5),\"slope_s_per_m\":round(float(beta[1]),3),\"chi2\":round(chi2,2),\"dof\":9,\n \"L_final_exact\":round(float(Lfin),5),\"L_final\":Lfin_r,\"fit_T_at_L_final\":round(float(pred),5),\"fit_se\":round(pse,5),\n \"fit_ci95\":[round(float(c),5) for c in ci],\n \"own_mean\":round(own[0],5) if own else None,\n \"verdict\": bool(ci[0]>=17.9965 and ci[1]<=18.0035 and (own is None or abs(own[0]-18)<=0.0035))}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:54:07.359737+00:00",
+            "completed_at": "2026-12-19T15:55:15.642716+00:00",
+            "result_sha256": "56ff9f6e79d6e024f32058f6a76906c84f3ed3eb3bb819dcf6f4d65441e11f29",
+            "reference": "call:sess_5d744db8ca4e/call_724cfcc31736",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_d737b6762b6c"
+        },
+        {
+          "relation": "check",
+          "to": "e_1da75e3839b6"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:56:02.039034+00:00",
+      "invocation": "call_4e9444c10807"
+    },
+    {
+      "id": "e_e1ce750603be",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5d744db8ca4e/call_86a976970407"
+        ],
+        "result": "Direct confirmation at L=0.7871 m, three fresh batches of 1200 distinct readings: means 17.99835, 17.99610, 17.99967 s. Batch 2 misses the band by 0.0004 s. Pooled n=3600: 17.99804 s, 95% CI [17.99641, 17.99967]. The mean is inside the band, but the interval's lower edge falls 0.0001 s below it and 18.0 itself lies above the interval. 0.7871 sits too close to the low edge; the direct data read ~0.0014 s lower than the fit predicted.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.99835,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7871,
+              "batch": 1,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.9961,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7871,
+              "batch": 2,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.99967,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7871,
+              "batch": 3,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean_pooled",
+            "value": 17.99804,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_86a976970407",
+              "field": "value.pool_mean"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7871,
+              "n": 3600
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_5d744db8ca4e/call_86a976970407",
+          "field": "value.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_86a976970407",
+            "tool": "run_python",
+            "args": {
+              "code": "Lf=0.7871\nseen=set()\nreps=[]\nfor k in range(3):\n    rs=await asyncio.gather(*(tools.bench.measure(settings=dict(arm_length_m=Lf,**fixed),repeats=20) for _ in range(60)))\n    chs=[tuple(x[\"ten_cycles_s\"] for x in r[\"readings\"]) for r in rs]\n    new=[c for c in set(chs) if c not in seen]\n    seen|=set(chs)\n    v=[x for c in new for x in c]\n    reps.append(dict(batch=k+1,calls=60,distinct_new_calls=len(new),n=len(v),\n        mean=round(st.mean(v),5) if v else None, se=round(st.stdev(v)/math.sqrt(len(v)),5) if len(v)>1 else None))\nallv=[x for c in seen for x in c]\npm=st.mean(allv); pse=st.stdev(allv)/math.sqrt(len(allv)); ci=[pm-1.96*pse,pm+1.96*pse]\nindep=[r for r in reps if r[\"n\"]>=200]\n{\"L\":Lf,\"batches\":reps,\"distinct_pool_n\":len(allv),\"pool_mean\":round(pm,5),\"pool_se\":round(pse,5),\"pool_ci95\":[round(c,5) for c in ci],\n \"batch_pass\":[abs(r[\"mean\"]-18)<=0.0035 for r in indep],\n \"verdict\": bool(all(abs(r[\"mean\"]-18)<=0.0035 for r in indep) and ci[0]>=17.9965 and ci[1]<=18.0035)}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:55:23.888234+00:00",
+            "completed_at": "2026-12-19T15:55:40.230350+00:00",
+            "result_sha256": "19dd2b5642397846cda2a780f52cef5202b16b3730c59fa4e5e9d11d131e6a11",
+            "reference": "call:sess_5d744db8ca4e/call_86a976970407",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_d737b6762b6c"
+        },
+        {
+          "relation": "check",
+          "to": "e_1da75e3839b6"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:56:02.071840+00:00",
+      "invocation": "call_89cad8cbd811"
+    },
+    {
+      "id": "e_949c38b07b93",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "conflict",
+      "fields": {
+        "description": "Same check, same length 0.7871 m, two verdicts: the fine-grid fit predicted 17.99947 s with a 95% CI inside the band (pass), but direct fresh readings at 0.7871 m pooled to 17.99804 s with the CI lower edge 0.0001 s below 17.9965 (fail), and one of three batches missed. The disagreement (~0.0014 s) is within about 1.5 combined SE, so 0.7871 sits too close to the band's low edge to confirm reliably, rather than the fit being wrong."
+      },
+      "links": [
+        {
+          "relation": "between",
+          "to": "e_250ab4f8b587"
+        },
+        {
+          "relation": "between",
+          "to": "e_e1ce750603be"
+        },
+        {
+          "relation": "between",
+          "to": "e_1da75e3839b6"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T15:56:19.688762+00:00",
+      "invocation": "call_ed370d96215b"
+    },
+    {
+      "id": "e_e2cd50aa27b7",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Combining the fine grid with the direct 0.7871 m data (weighted linear fit, chi2 12.5 on 10 dof) puts 18.0 s at L = 0.78716 m; the nearest 0.1 mm setting 0.7872 m is predicted at 18.00057 \u00b1 0.0004 s, well centred in the band.",
+        "refuting_prediction": "Three fresh, deduplicated batches of 1200 readings at 0.7872 m pool to a 95% interval that leaves 18.0 \u00b1 0.0035 s, or any batch mean falls outside the band.",
+        "formula": "ten_cycles_s = 17.99774 + 14.173*(arm_length_m - 0.787)"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_adafc998b1a5"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_e1ce750603be"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_250ab4f8b587"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T15:56:26.955421+00:00",
+      "invocation": "call_f34a5cb9a1bf",
+      "status_reason": "At 0.7872 m, six independent batches and both repeat rounds fell inside 18.0 \u00b1 0.0035 s. The 7200-reading 95% CI is [17.99840, 18.00071].",
+      "status_at": "2026-12-19T15:58:28.199330+00:00",
+      "status_branch": "sess_5d744db8ca4e"
+    },
+    {
+      "id": "e_828bbfe46782",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "experiment",
+      "fields": {
+        "method": "Fix L = 0.7872 m. Take three fresh batches of 60 calls x 20 readings, drop any repeated call response, and evaluate the existing objective check (first batch mean) and the repeat-confirmation check (every batch mean in band and pooled 95% CI inside 18.0 \u00b1 0.0035 s). Then three more batches as a second, independent repeat. Other inputs fixed: bob 0.5 kg, 5 deg, 20 \u00b0C.",
+        "sample_size": 7200
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_e2cd50aa27b7"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T15:56:30.011635+00:00",
+      "invocation": "call_d78578e4b05e",
+      "status_reason": "Both repeat rounds at 0.7872 m passed.",
+      "status_at": "2026-12-19T15:58:28.221185+00:00",
+      "status_branch": "sess_5d744db8ca4e"
+    },
+    {
+      "id": "e_eef7847ec31a",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5d744db8ca4e/call_2e95b276b8e5"
+        ],
+        "result": "Objective check at the final length 0.7872 m: first fresh batch of 1200 distinct readings has mean 18.00018 s (SE 0.00146), deviation +0.00018 s, inside 18.0 \u00b1 0.0035 s.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.00018,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_2e95b276b8e5",
+              "field": "value.objective_first_batch_mean"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "batch": 1,
+              "n": 1200
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_5d744db8ca4e/call_2e95b276b8e5",
+          "field": "value.objective_verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_2e95b276b8e5",
+            "tool": "run_python",
+            "args": {
+              "code": "Lf=0.7872\nseen72=set(); reps72=[]\nasync def round3(start):\n    out=[]\n    for k in range(3):\n        rs=await asyncio.gather(*(tools.bench.measure(settings=dict(arm_length_m=Lf,**fixed),repeats=20) for _ in range(60)))\n        chs=[tuple(x[\"ten_cycles_s\"] for x in r[\"readings\"]) for r in rs]\n        new=[c for c in set(chs) if c not in seen72]; seen72.update(chs)\n        v=[x for c in new for x in c]\n        out.append(dict(batch=start+k,distinct_new_calls=len(new),n=len(v),mean=round(st.mean(v),5),se=round(st.stdev(v)/math.sqrt(len(v)),5),vals=v))\n    return out\nr1=await round3(1)\nv=[x for b in r1 for x in b[\"vals\"]]; m=st.mean(v); se=st.stdev(v)/math.sqrt(len(v)); ci=[m-1.96*se,m+1.96*se]\nfirst=r1[0]\n{\"L\":Lf,\"batches\":[{k:b[k] for k in b if k!=\"vals\"} for b in r1],\n \"objective_first_batch_mean\":first[\"mean\"],\"objective_verdict\":abs(first[\"mean\"]-18)<=0.0035,\n \"pool_n\":len(v),\"pool_mean\":round(m,5),\"pool_se\":round(se,5),\"pool_ci95\":[round(c,5) for c in ci],\n \"verdict\":bool(all(abs(b[\"mean\"]-18)<=0.0035 for b in r1) and ci[0]>=17.9965 and ci[1]<=18.0035)}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:56:35.095316+00:00",
+            "completed_at": "2026-12-19T15:56:56.754621+00:00",
+            "result_sha256": "0738f5dac45631906db180b1e5c63fed148cd68ace747085ad4d6253d4bdf64d",
+            "reference": "call:sess_5d744db8ca4e/call_2e95b276b8e5",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_9eff9805d3be"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_828bbfe46782"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:57:35.317103+00:00",
+      "invocation": "call_ae9dfa0843fd"
+    },
+    {
+      "id": "e_b68d73f7818e",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5d744db8ca4e/call_2e95b276b8e5"
+        ],
+        "result": "Repeat round 1 at 0.7872 m: three batches of 1200 distinct readings (all 180 call responses distinct): 18.00018, 18.00097, 17.99982 s, all in band. Pooled n=3600: 18.00032 s, 95% CI [17.99869, 18.00196], inside the band.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.00018,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "batch": 1,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.00097,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "batch": 2,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.99982,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "batch": 3,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean_pooled",
+            "value": 18.00032,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_2e95b276b8e5",
+              "field": "value.pool_mean"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "round": 1,
+              "n": 3600
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_5d744db8ca4e/call_2e95b276b8e5",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_2e95b276b8e5",
+            "tool": "run_python",
+            "args": {
+              "code": "Lf=0.7872\nseen72=set(); reps72=[]\nasync def round3(start):\n    out=[]\n    for k in range(3):\n        rs=await asyncio.gather(*(tools.bench.measure(settings=dict(arm_length_m=Lf,**fixed),repeats=20) for _ in range(60)))\n        chs=[tuple(x[\"ten_cycles_s\"] for x in r[\"readings\"]) for r in rs]\n        new=[c for c in set(chs) if c not in seen72]; seen72.update(chs)\n        v=[x for c in new for x in c]\n        out.append(dict(batch=start+k,distinct_new_calls=len(new),n=len(v),mean=round(st.mean(v),5),se=round(st.stdev(v)/math.sqrt(len(v)),5),vals=v))\n    return out\nr1=await round3(1)\nv=[x for b in r1 for x in b[\"vals\"]]; m=st.mean(v); se=st.stdev(v)/math.sqrt(len(v)); ci=[m-1.96*se,m+1.96*se]\nfirst=r1[0]\n{\"L\":Lf,\"batches\":[{k:b[k] for k in b if k!=\"vals\"} for b in r1],\n \"objective_first_batch_mean\":first[\"mean\"],\"objective_verdict\":abs(first[\"mean\"]-18)<=0.0035,\n \"pool_n\":len(v),\"pool_mean\":round(m,5),\"pool_se\":round(se,5),\"pool_ci95\":[round(c,5) for c in ci],\n \"verdict\":bool(all(abs(b[\"mean\"]-18)<=0.0035 for b in r1) and ci[0]>=17.9965 and ci[1]<=18.0035)}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:56:35.095316+00:00",
+            "completed_at": "2026-12-19T15:56:56.754621+00:00",
+            "result_sha256": "0738f5dac45631906db180b1e5c63fed148cd68ace747085ad4d6253d4bdf64d",
+            "reference": "call:sess_5d744db8ca4e/call_2e95b276b8e5",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_1da75e3839b6"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_828bbfe46782"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:57:35.482397+00:00",
+      "invocation": "call_edfda9c0014d"
+    },
+    {
+      "id": "e_19ce4c0761b3",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_5d744db8ca4e/call_026dbb8b8622"
+        ],
+        "result": "Repeat round 2 at 0.7872 m: three more batches of 1200 new distinct readings: 17.99874, 17.99818, 17.99946 s, all in band; round-2 pool 17.99879 s, CI [17.99716, 18.00043]. All 7200 distinct readings: 17.99956 s, SE 0.00059, 95% CI [17.99840, 18.00071]. Spread of the six batch means (sd 0.0010 s) matches the 0.0014 s expected from 0.05 s per-reading noise, so the batches behave as independent.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.99874,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "batch": 4,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.99818,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "batch": 5,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 17.99946,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "batch": 6,
+              "n": 1200
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean_pooled",
+            "value": 17.99879,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_026dbb8b8622",
+              "field": "value.round2_pool_mean"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "round": 2,
+              "n": 3600
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean_pooled",
+            "value": 17.99956,
+            "source": {
+              "call": "call:sess_5d744db8ca4e/call_026dbb8b8622",
+              "field": "value.all_mean"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7872,
+              "rounds": "1+2",
+              "n": 7200
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_5d744db8ca4e/call_026dbb8b8622",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_026dbb8b8622",
+            "tool": "run_python",
+            "args": {
+              "code": "r2=await round3(4)\nv2=[x for b in r2 for x in b[\"vals\"]]; m2=st.mean(v2); se2=st.stdev(v2)/math.sqrt(len(v2)); ci2=[m2-1.96*se2,m2+1.96*se2]\nva=v+v2; ma=st.mean(va); sea=st.stdev(va)/math.sqrt(len(va)); cia=[ma-1.96*sea,ma+1.96*sea]\n# per-batch means vs expected scatter\nbm=[b[\"mean\"] for b in r1+r2]\n{\"L\":Lf,\"batches\":[{k:b[k] for k in b if k!=\"vals\"} for b in r2],\n \"round2_pool_mean\":round(m2,5),\"round2_ci95\":[round(c,5) for c in ci2],\n \"all6_batch_means\":bm,\"batch_mean_sd\":round(st.stdev(bm),5),\"expected_sd\":round(0.05/math.sqrt(1200),5),\n \"total_distinct_n\":len(set(seen72))*20,\"all_n\":len(va),\"all_mean\":round(ma,5),\"all_se\":round(sea,5),\"all_ci95\":[round(c,5) for c in cia],\n \"per_reading_sd\":round(st.stdev(va),4),\n \"verdict\":bool(all(abs(b[\"mean\"]-18)<=0.0035 for b in r2) and ci2[0]>=17.9965 and ci2[1]<=18.0035)}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T15:57:02.163877+00:00",
+            "completed_at": "2026-12-19T15:57:20.274970+00:00",
+            "result_sha256": "7872765a4a54752f430126c4d44dafe4402d5609794ba4f067f74664aaa4af85",
+            "reference": "call:sess_5d744db8ca4e/call_026dbb8b8622",
+            "session": "sess_5d744db8ca4e",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_1da75e3839b6"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_828bbfe46782"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:57:35.516012+00:00",
+      "invocation": "call_fd0095f7aa1d"
+    },
+    {
+      "id": "e_5c46f764528d",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "At 0.7872 m, six independent batches of 1200 distinct readings all fall in 18.0 \u00b1 0.0035 s (range 17.99818\u201318.00097 s); each round's pooled 95% CI and the 7200-reading CI [17.99840, 18.00071] lie inside the band. The batch-to-batch spread (sd 0.0010 s) matches the expected 0.0014 s, so the readings act as independent. The combined-fit prediction for 0.7872 m (18.00057 \u00b1 0.0004 s) agrees with the direct mean within 1.4 combined SE.",
+        "strength": "strong",
+        "analysis_call": "call:sess_5d744db8ca4e/call_026dbb8b8622"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_eef7847ec31a"
+        },
+        {
+          "relation": "observation",
+          "to": "e_b68d73f7818e"
+        },
+        {
+          "relation": "observation",
+          "to": "e_19ce4c0761b3"
+        },
+        {
+          "relation": "supports",
+          "to": "e_e2cd50aa27b7"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:57:50.887546+00:00",
+      "invocation": "call_cedfca6726fa"
+    },
+    {
+      "id": "e_00d3d054e5e0",
+      "study": "e_adafc998b1a5",
+      "branch": "sess_5d744db8ca4e",
+      "session": "sess_5d744db8ca4e",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Arm length 0.7872 m (bob 0.5 kg, 5 deg release, 20 \u00b0C) gives a ten-cycle time of 18.0 s within \u00b10.0035 s: 7200 distinct readings average 17.99956 s, 95% CI [17.99840, 18.00071].",
+        "claims": [
+          {
+            "text": "The objective check passed at 0.7872 m: the first fresh batch of 1200 readings has a mean of 18.00018 s.",
+            "cites": [
+              "e_eef7847ec31a"
+            ],
+            "analysis_call": "call:sess_5d744db8ca4e/call_2e95b276b8e5"
+          },
+          {
+            "text": "Two independent repeat rounds at 0.7872 m passed. All six batch means fall in the band, and each round's pooled 95% CI and the 7200-reading CI lie inside 18.0 \u00b1 0.0035 s.",
+            "cites": [
+              "e_b68d73f7818e",
+              "e_19ce4c0761b3",
+              "e_5c46f764528d"
+            ],
+            "analysis_call": "call:sess_5d744db8ca4e/call_026dbb8b8622"
+          },
+          {
+            "text": "The textbook law misses by about 0.2\u20130.3 s. The bench's slope near 18 s is about 14.2 s/m.",
+            "cites": [
+              "e_43323c27d850",
+              "e_250ab4f8b587"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "The earlier candidate 0.7871 m failed the repeat check (CI lower edge 0.0001 s below the band). The first repeat batches at 0.787 m were invalid because the bench replayed identical responses.",
+            "cites": [
+              "e_e1ce750603be",
+              "e_0fbe088ba08a",
+              "e_949c38b07b93"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [
+          "The result holds only at bob 0.5 kg, 5 deg and 20 \u00b0C; those were chosen, not specified.",
+          "The tolerance corresponds to only about \u00b10.25 mm of arm length. A physical setting would need that precision.",
+          "The bench sometimes replays earlier 20-reading responses, so the analysis used deduplicated readings."
+        ],
+        "relation": "answers",
+        "unvalidated": []
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_adafc998b1a5"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T15:58:13.323830+00:00",
+      "invocation": "call_4048ee50174b",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_9eff9805d3be",
+            "role": "objective",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_1da75e3839b6",
+            "role": "evidence",
+            "status": "open",
+            "state": "mixed"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_9eff9805d3be",
+            "status": "open",
+            "cited": [
+              "e_eef7847ec31a"
+            ],
+            "hypothesis": "e_e2cd50aa27b7",
+            "verdict": "supported",
+            "verdict_reason": "At 0.7872 m, six independent batches and both repeat rounds fell inside 18.0 \u00b1 0.0035 s. The 7200-reading 95% CI is [17.99840, 18.00071].",
+            "others": [],
+            "elsewhere": [
+              {
+                "observation": "e_09e62dc8c64a",
+                "value": "pass",
+                "hypothesis": "e_3949e15e7d0a"
+              }
+            ],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [],
+        "open_conflicts": [
+          "e_949c38b07b93"
+        ]
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_adafc998b1a5/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 35,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

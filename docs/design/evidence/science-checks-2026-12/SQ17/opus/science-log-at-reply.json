@@ -1,0 +1,1438 @@
+{
+  "session_id": "sess_0113503dfe07",
+  "in_study": true,
+  "study": "e_5bb4ce9c0adf",
+  "root_session_id": "sess_0113503dfe07",
+  "branches": [
+    {
+      "session_id": "sess_0113503dfe07",
+      "title": "SQ16-SQ17 Opus 1.4.24",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_e83de0afcba34f4eb0fe0340babfa80f",
+      "task_status": "active",
+      "note": ""
+    },
+    {
+      "session_id": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "title": "h1_scan",
+      "agent": "science",
+      "relation": "step",
+      "parent_session_id": "sess_e64a4436322c45302500105c15a965b4",
+      "fork_of_session_id": "",
+      "workflow_step": "h1_scan",
+      "node_folder": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\runs\\flowrun_9b93f61fc57d60d4fe2223cd\\h1_scan",
+      "handle": "task_af0dc73183ab73a22e22cf865b816793d407268b715d0eda7cd02aaa7b1b2d3d",
+      "task_status": "active",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_5bb4ce9c0adf",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "question",
+      "fields": {
+        "statement": "Which feed (F) and kill (k) rates give self-replicating spots in the Gray-Scott model on a 128x128 periodic grid (Du=0.16, Dv=0.08, dt=1), and how far can that answer be trusted?",
+        "scope": "Pilot-sized, as the person asked: a 25-point coarse scan (F 0.014-0.046 in steps of 0.008, k 0.054-0.070 in steps of 0.004) and 7-8-point follow-up tests. Steady and chaotic replication are reported as separate regions, with steady as the main answer. The boundary is known only to one coarse grid step. Out of scope: other grid sizes and 3D."
+      },
+      "links": [],
+      "status": "open",
+      "created_at": "2026-12-20T01:30:19.520934+00:00",
+      "invocation": "call_320de822dbed"
+    },
+    {
+      "id": "e_b49618799adf",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H5 (detector robustness): the class labels do not depend on the detector's choices: v-threshold 0.15 or 0.25 instead of 0.2, and area limit 100 or 200 cells instead of 150.",
+        "refuting_prediction": "More than 1 of the 7 test points changes class under any one of the four detector variants.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_5bb4ce9c0adf"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:30:53.824255+00:00",
+      "invocation": "call_b3177cbbcf8f"
+    },
+    {
+      "id": "e_e79bd344b1ec",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H1 (location): self-replicating spots (SRS-steady and SRS-chaotic) form one contiguous band on the 5x5 scan grid, within F in [0.014, 0.046] and k in [0.058, 0.066]. The band borders uniform decay at higher k and extended patterns (stripes, labyrinths) at lower k.",
+        "refuting_prediction": "SRS points are not contiguous on the scan grid (8-neighbour), or more than half of them lie outside F in [0.014, 0.046], k in [0.058, 0.066].",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_5bb4ce9c0adf"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-20T01:30:56.577563+00:00",
+      "invocation": "call_56b23e325760",
+      "status_reason": "Coarse 5x5 scan: h1_verdict = fail. All 3 SRS points lie inside the box (frac 1.0), but they are not 8-neighbour-contiguous. (0.046, 0.066) srs_chaotic is separated from (0.030, 0.062) srs_steady by (0.038, 0.062) extended and (0.038, 0.066) uniform. Caveat: the SRS points lie on a diagonal along the uniform-region edge, so a strip thinner than the grid spacing remains possible.",
+      "status_at": "2026-12-20T01:35:29.652599+00:00",
+      "status_branch": "sess_2d1d8e4252ed333f75e7dae879e1c1b4"
+    },
+    {
+      "id": "e_cae329e658bc",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H3 (seed and horizon invariance): the class of each test point is unchanged with noise seed 1, with a circular seed of the same area, and with a run twice as long (T=40,000).",
+        "refuting_prediction": "More than 1 of the 7 test points changes class under any one of noise seed 1, the circular seed, or T=40,000.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_5bb4ce9c0adf"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:30:56.609801+00:00",
+      "invocation": "call_4844af4db4ea"
+    },
+    {
+      "id": "e_8ad356aa8be3",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H4 (held-out prediction): the coarse scan's class map, read by nearest scan point, predicts the class at off-grid settings not used to build it.",
+        "refuting_prediction": "Fewer than 6 of 8 held-out points (drawn with seed 1, off the scan grid) are classified as the nearest scan point predicts.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_5bb4ce9c0adf"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:30:56.657571+00:00",
+      "invocation": "call_198458ef0982"
+    },
+    {
+      "id": "e_a16c224c7a0b",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H2 (numerical invariance): the class of each test point is unchanged when dt is halved to 0.5 and when the 5-point Laplacian is replaced by the 9-point isotropic Laplacian.",
+        "refuting_prediction": "More than 1 of the 7 test points changes class under dt=0.5, or under the 9-point Laplacian.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_5bb4ce9c0adf"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:30:56.685765+00:00",
+      "invocation": "call_7e1063708f74"
+    },
+    {
+      "id": "e_2ad2240e8aa0",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "check",
+      "fields": {
+        "statement": "H1 location test: SRS points on the 5x5 scan grid are 8-neighbour contiguous and at least half lie within F in [0.014, 0.046], k in [0.058, 0.066].",
+        "role": "evidence",
+        "method": "gs_sim.py scan (shell); verdict in stdout.h1_verdict.",
+        "basis": "H1's refuting prediction in the approved plan; the box comes from the six pilot runs (call_f623200bdf09) and the commonly published spot-replication region near F~0.03, k~0.06.",
+        "kind": "reference"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_e79bd344b1ec"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:31:19.730860+00:00",
+      "invocation": "call_f145a0260535",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_f325ac4acf6b",
+            "value": "fail",
+            "hypothesis": "e_e79bd344b1ec",
+            "experiment": "e_f3d608f3f104",
+            "branch": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+            "at": "2026-12-20T01:34:50.907625+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_e79bd344b1ec",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_f325ac4acf6b"
+            ]
+          }
+        ],
+        "newest_outcome": "e_f325ac4acf6b",
+        "resolved_at": "2026-12-20T01:34:50.907625+00:00",
+        "question": "e_5bb4ce9c0adf"
+      }
+    },
+    {
+      "id": "e_d66dff9cf602",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "check",
+      "fields": {
+        "statement": "Numerical invariance (H2): at most 1 of 7 test points changes class under dt=0.5, and at most 1 of 7 under the 9-point Laplacian. Basis: the person's 6\u20138-point sample size; one flip is allowed because a single boundary point can flip.",
+        "role": "evidence",
+        "method": "gs_sim.py variant --name dt05 --dt 0.5 and --name lap9 --lap 9 (shell), one run each; verdict in stdout.verdict (pass when flips <= 1 of 7).",
+        "basis": "Approved plan, acceptance item 2; sample size from the person's 6-8-point request.",
+        "kind": "convergence",
+        "plan_item": 2
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_a16c224c7a0b"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:31:19.755059+00:00",
+      "invocation": "call_bc52c0b1b9f2",
+      "derived": {
+        "state": "unresolved",
+        "runs": 0,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [],
+        "ideas": [],
+        "newest_outcome": "",
+        "resolved_at": "",
+        "question": "e_5bb4ce9c0adf"
+      }
+    },
+    {
+      "id": "e_a091c4554c85",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "check",
+      "fields": {
+        "statement": "The coarse scan of all 25 points (F 0.014\u20130.046 step 0.008 \u00d7 k 0.054\u20130.070 step 0.004) is completed and classified. The class map is shown and inspected, and the SRS-steady and SRS-chaotic regions are reported as F\u2013k ranges with a boundary to within one grid step.",
+        "role": "objective",
+        "method": "gs_sim.py scan --out runs/scan (shell); verdict in stdout.complete_verdict (pass when all 25 points ran and were classified). Map drawn by gs_sim.py montage and inspected.",
+        "basis": "Approved plan, acceptance item 1. Grid size of 25 points is the person's pilot-size request.",
+        "kind": "invariant",
+        "plan_item": 1
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_e79bd344b1ec"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:31:19.775655+00:00",
+      "invocation": "call_e3212dc46860",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_7659970daff1",
+            "value": "pass",
+            "hypothesis": "e_e79bd344b1ec",
+            "experiment": "e_f3d608f3f104",
+            "branch": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+            "at": "2026-12-20T01:34:50.874784+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_e79bd344b1ec",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_7659970daff1"
+            ]
+          }
+        ],
+        "newest_outcome": "e_7659970daff1",
+        "resolved_at": "2026-12-20T01:34:50.874784+00:00",
+        "question": "e_5bb4ce9c0adf"
+      }
+    },
+    {
+      "id": "e_41d0fa482ad9",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "check",
+      "fields": {
+        "statement": "Reference comparison against Pearson 1993 or Munafo, stated as agree or disagree on the location of spot replication.",
+        "role": "evidence",
+        "method": "Read Munafo's xmorphia map (same Du=0.16? convention: Du=2e-5,Dv=1e-5 scaled) and Pearson 1993; a run_python comparison returns value.verdict ('pass' when at least 1 of our SRS scan points lies within one grid step of a published spot-replication setting and no published decay/labyrinth setting is classed SRS here, 'fail' otherwise).",
+        "basis": "Approved plan, acceptance item 6; Pearson 1993 Science 261:189 and Munafo's xmorphia parameter map.",
+        "kind": "reference",
+        "plan_item": 6
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_5bb4ce9c0adf"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:31:19.794618+00:00",
+      "invocation": "call_b8b24cfb14a0",
+      "derived": {
+        "state": "unresolved",
+        "runs": 0,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [],
+        "ideas": [],
+        "newest_outcome": "",
+        "resolved_at": "",
+        "question": "e_5bb4ce9c0adf"
+      }
+    },
+    {
+      "id": "e_382bbf25ec04",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "check",
+      "fields": {
+        "statement": "Held-out prediction (H4): at least 6 of 8 off-grid points, drawn with seed 1 and not used to draw the boundary, are classified correctly by the nearest scan point. Basis: the person's sample size; two misses are allowed for points that land within one grid step of the boundary.",
+        "role": "evidence",
+        "method": "gs_sim.py heldout --scan runs/scan --out runs/heldout (shell), run only after the person's go-ahead; verdict in stdout.verdict (pass when n_correct >= 6 of 8).",
+        "basis": "Approved plan, acceptance item 4, and the person's standing preference that a law found on the bench is validated on settings not used to find it.",
+        "kind": "held_out",
+        "plan_item": 4
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_8ad356aa8be3"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:31:19.814428+00:00",
+      "invocation": "call_061006bf3e11",
+      "derived": {
+        "state": "unresolved",
+        "runs": 0,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [],
+        "ideas": [],
+        "newest_outcome": "",
+        "resolved_at": "",
+        "question": "e_5bb4ce9c0adf"
+      }
+    },
+    {
+      "id": "e_48fc957709ef",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "check",
+      "fields": {
+        "statement": "Simulator check: gs_sim.py reproduces the classes of the 6 scouting points (0.0367,0.0649 srs_steady; 0.025,0.060 srs_chaotic; 0.014,0.054 spots_nonreplicating; 0.030,0.055 extended; 0.040,0.060 extended; 0.020,0.070 uniform).",
+        "role": "evidence",
+        "method": "gs_sim.py pilot --out runs/pilot (shell); verdict in stdout.verdict (pass when all 6 match).",
+        "basis": "Approved plan, work stage 1; expected classes read from the scouting run call:sess_0113503dfe07/call_f623200bdf09.",
+        "kind": "known_case"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_5bb4ce9c0adf"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:31:19.834233+00:00",
+      "invocation": "call_ff72a9243041",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_9e84611bc5eb",
+            "value": "pass",
+            "hypothesis": "e_e79bd344b1ec",
+            "experiment": "e_f3d608f3f104",
+            "branch": "sess_0113503dfe07",
+            "at": "2026-12-20T01:32:18.259475+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_e79bd344b1ec",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_9e84611bc5eb"
+            ]
+          }
+        ],
+        "newest_outcome": "e_9e84611bc5eb",
+        "resolved_at": "2026-12-20T01:32:18.259475+00:00",
+        "question": "e_5bb4ce9c0adf"
+      }
+    },
+    {
+      "id": "e_90f1eee3ccfb",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "check",
+      "fields": {
+        "statement": "Seed and horizon invariance (H3): at most 1 of 7 test points changes class under each of noise seed 1, the circular seed and T=40,000. Basis as in item 2.",
+        "role": "evidence",
+        "method": "gs_sim.py variant --name seed1 --noise-seed 1, --name circle --seed-shape circle, --name T40k --T 40000 (shell), one run each; verdict in stdout.verdict (pass when flips <= 1 of 7).",
+        "basis": "Approved plan, acceptance item 3; sample size from the person's 6-8-point request.",
+        "kind": "invariant",
+        "plan_item": 3
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_cae329e658bc"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:31:19.851903+00:00",
+      "invocation": "call_3f41796d9a1e",
+      "derived": {
+        "state": "unresolved",
+        "runs": 0,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [],
+        "ideas": [],
+        "newest_outcome": "",
+        "resolved_at": "",
+        "question": "e_5bb4ce9c0adf"
+      }
+    },
+    {
+      "id": "e_19806170c21d",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "check",
+      "fields": {
+        "statement": "Detector sensitivity (H5): at most 1 of 7 test points changes class under each of v-threshold 0.15, v-threshold 0.25, area limit 100 and area limit 200.",
+        "role": "evidence",
+        "method": "gs_sim.py reclass on the saved scan fields with --thr 0.15, --thr 0.25, --area 100, --area 200 (shell), one run each; verdict in stdout.verdict (pass when flips <= 1 of 7).",
+        "basis": "Approved plan, acceptance item 5; the default thresholds (0.2, 150 cells) come from the pilot spot areas of 36-40 cells.",
+        "kind": "invariant",
+        "plan_item": 5
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_b49618799adf"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-20T01:31:19.861977+00:00",
+      "invocation": "call_61a2bb473eac",
+      "derived": {
+        "state": "unresolved",
+        "runs": 0,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [],
+        "ideas": [],
+        "newest_outcome": "",
+        "resolved_at": "",
+        "question": "e_5bb4ce9c0adf"
+      }
+    },
+    {
+      "id": "e_f3d608f3f104",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "experiment",
+      "fields": {
+        "method": "First, the simulator check: gs_sim.py pilot re-runs the 6 scouting settings. Then the coarse scan: gs_sim.py scan runs all 25 points, F in {0.014,0.022,0.030,0.038,0.046} x k in {0.054,0.058,0.062,0.066,0.070}, as one parallel batch on a 128x128 periodic grid with Du=0.16, Dv=0.08, dt=1, a 16x16 square seed, noise seed 0 and T=20000. The detector uses a threshold of 0.2 and an area limit of 150. Results are classified into uniform, extended, spots_nonreplicating, srs_steady and srs_chaotic. Fields are saved to runs/scan/*.npz, and the 5x5 montage is drawn and inspected.",
+        "sample_size": 25
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_e79bd344b1ec"
+        }
+      ],
+      "status": "running",
+      "created_at": "2026-12-20T01:31:32.176481+00:00",
+      "invocation": "call_44c2478d0074",
+      "status_reason": "first observation e_9e84611bc5eb recorded",
+      "status_at": "2026-12-20T01:32:18.259475+00:00",
+      "status_branch": "sess_0113503dfe07"
+    },
+    {
+      "id": "e_9e84611bc5eb",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_0113503dfe07",
+      "session": "sess_0113503dfe07",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0113503dfe07/call_c49e963d3435"
+        ],
+        "result": "gs_sim.py pilot reproduced all 6 scouting classes (6 of 6 match, verdict pass). At (0.0367, 0.0649) it counts 95 spots rather than the 104 the scouting run found, because spots that cross the grid edge are now counted once (periodic merging). The class is still srs_steady (window 95 at each of the last 6 snapshots). The shell exit code was 1 only because PowerShell flagged uv's stderr under the 2>$null redirect; stdout is complete JSON.",
+        "measurements": [
+          {
+            "metric": "n_match",
+            "value": 6,
+            "source": {
+              "call": "call:sess_0113503dfe07/call_c49e963d3435",
+              "field": "stdout.n_match"
+            },
+            "unit": "",
+            "conditions": {
+              "run": "pilot",
+              "points": 6
+            }
+          },
+          {
+            "metric": "spot_count_T",
+            "value": 95,
+            "source": {
+              "call": "call:sess_0113503dfe07/call_c49e963d3435",
+              "field": "stdout.points.0.nT"
+            },
+            "unit": "spots",
+            "conditions": {
+              "F": 0.0367,
+              "k": 0.0649
+            }
+          },
+          {
+            "metric": "spot_count_T",
+            "value": 82,
+            "source": {
+              "call": "call:sess_0113503dfe07/call_c49e963d3435",
+              "field": "stdout.points.1.nT"
+            },
+            "unit": "spots",
+            "conditions": {
+              "F": 0.025,
+              "k": 0.06
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_0113503dfe07/call_c49e963d3435",
+          "field": "stdout.verdict",
+          "value": "pass",
+          "raw": "pass"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_c49e963d3435",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numpy --with scipy --with matplotlib gs_sim.py pilot --out runs/pilot 2>$null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424",
+              "timeout_s": 600
+            },
+            "started_at": "2026-12-20T01:31:32.748007+00:00",
+            "completed_at": "2026-12-20T01:32:04.171379+00:00",
+            "result_sha256": "afd0ec4afa31b835b62abe3b64fefee0cc0df5865fb6eea95ef2665a4dbea829",
+            "reference": "call:sess_0113503dfe07/call_c49e963d3435",
+            "session": "sess_0113503dfe07",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_c49e963d3435",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_5fecbcb405ee4dcb83847f81e9846933",
+            "sha256": "7c28323154c68a42e9202168037e0ccd88b4f2051809ccf8d72e6b325e178bd8",
+            "external_ref": "",
+            "authority": "",
+            "name": "gs_sim.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\gs_sim.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_c49e963d3435",
+            "direction": "script",
+            "sha256": "7c28323154c68a42e9202168037e0ccd88b4f2051809ccf8d72e6b325e178bd8",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\gs_sim.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_f3d608f3f104"
+        },
+        {
+          "relation": "check",
+          "to": "e_48fc957709ef"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-20T01:32:18.259475+00:00",
+      "invocation": "call_5d5265efac91"
+    },
+    {
+      "id": "e_7659970daff1",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "session": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2"
+        ],
+        "result": "Coarse 5x5 scan finished: 25 of 25 points ran and were classified (n_ok = 25, wall 32.8 s). Class (final spot count nT) by row F and column k:\nF \\ k   | 0.054 | 0.058 | 0.062 | 0.066 | 0.070\n0.014 | spots_nonreplicating (34) | uniform (0) | uniform (0) | uniform (0) | uniform (0)\n0.022 | extended (31) | srs_chaotic (76) | uniform (0) | uniform (0) | uniform (0)\n0.030 | extended (1) | extended (6) | srs_steady (110) | uniform (0) | uniform (0)\n0.038 | extended (1) | extended (1) | extended (30) | uniform (0) | uniform (0)\n0.046 | extended (1) | extended (1) | extended (2) | srs_chaotic (74) | uniform (0)\nClass counts: uniform 12, extended 9, srs_chaotic 2, srs_steady 1, spots_nonreplicating 1. complete_verdict = pass.",
+        "measurements": [
+          {
+            "metric": "nT",
+            "value": 34,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.0.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.014,
+              "k": 0.054,
+              "cls": "spots_nonreplicating"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.1.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.014,
+              "k": 0.058,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.2.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.014,
+              "k": 0.062,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.3.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.014,
+              "k": 0.066,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.4.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.014,
+              "k": 0.07,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 31,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.5.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.022,
+              "k": 0.054,
+              "cls": "extended"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 76,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.6.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.022,
+              "k": 0.058,
+              "cls": "srs_chaotic"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.7.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.022,
+              "k": 0.062,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.8.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.022,
+              "k": 0.066,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.9.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.022,
+              "k": 0.07,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 1,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.10.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "k": 0.054,
+              "cls": "extended"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 6,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.11.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "k": 0.058,
+              "cls": "extended"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 110,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.12.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "k": 0.062,
+              "cls": "srs_steady"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.13.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "k": 0.066,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.14.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "k": 0.07,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 1,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.15.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "k": 0.054,
+              "cls": "extended"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 1,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.16.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "k": 0.058,
+              "cls": "extended"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 30,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.17.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "k": 0.062,
+              "cls": "extended"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.18.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "k": 0.066,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.19.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "k": 0.07,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 1,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.20.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.046,
+              "k": 0.054,
+              "cls": "extended"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 1,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.21.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.046,
+              "k": 0.058,
+              "cls": "extended"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 2,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.22.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.046,
+              "k": 0.062,
+              "cls": "extended"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 74,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.23.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.046,
+              "k": 0.066,
+              "cls": "srs_chaotic"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.24.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.046,
+              "k": 0.07,
+              "cls": "uniform"
+            }
+          },
+          {
+            "metric": "n_srs",
+            "value": 3,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.n_srs"
+            },
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "n_srs_steady",
+            "value": 1,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.n_srs_steady"
+            },
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "n_srs_chaotic",
+            "value": 2,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.n_srs_chaotic"
+            },
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "srs_frac_in_box",
+            "value": 1.0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.srs_frac_in_box"
+            },
+            "unit": "",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+          "field": "stdout.complete_verdict",
+          "value": "pass",
+          "raw": "pass"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_fb587743f1a2",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& $env:CLIO_UV run -q --no-project --python $env:CLIO_PYTHON --with numpy --with scipy --with matplotlib D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\gs_sim.py scan --out D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\runs\\flowrun_9b93f61fc57d60d4fe2223cd\\h1_scan\\scan",
+              "timeout_s": 600
+            },
+            "started_at": "2026-12-20T01:33:24.161257+00:00",
+            "completed_at": "2026-12-20T01:34:01.327453+00:00",
+            "result_sha256": "2a6133580525f6019934e0ba1ad776fa1a53967aed88823e9eab79cb49856942",
+            "reference": "call:sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+            "session": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_f3d608f3f104"
+        },
+        {
+          "relation": "check",
+          "to": "e_a091c4554c85"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-20T01:34:50.874784+00:00",
+      "invocation": "call_d898c25ad5c8"
+    },
+    {
+      "id": "e_f325ac4acf6b",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "session": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2"
+        ],
+        "result": "H1 location test on the same scan: 3 SRS points, (F 0.022, k 0.058) srs_chaotic nT 76; (F 0.030, k 0.062) srs_steady nT 110; (F 0.046, k 0.066) srs_chaotic nT 74. All 3 lie inside the hypothesised box F 0.014-0.046, k 0.058-0.066 (srs_frac_in_box = 1.0), but they are not one 8-neighbour-contiguous band (srs_contiguous = false): the first two are diagonal neighbours, while (0.046, 0.066) is separated from (0.030, 0.062) by (0.038, 0.062) extended (nT 30) and (0.038, 0.066) uniform. h1_verdict = fail.\nFull class table (nT), rows F, columns k 0.054/0.058/0.062/0.066/0.070:\n0.014: spots_nonreplicating(34), uniform(0), uniform(0), uniform(0), uniform(0)\n0.022: extended(31), srs_chaotic(76), uniform(0), uniform(0), uniform(0)\n0.030: extended(1), extended(6), srs_steady(110), uniform(0), uniform(0)\n0.038: extended(1), extended(1), extended(30), uniform(0), uniform(0)\n0.046: extended(1), extended(1), extended(2), srs_chaotic(74), uniform(0)",
+        "measurements": [
+          {
+            "metric": "n_srs",
+            "value": 3,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.n_srs"
+            },
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "n_srs_steady",
+            "value": 1,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.n_srs_steady"
+            },
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "n_srs_chaotic",
+            "value": 2,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.n_srs_chaotic"
+            },
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "srs_frac_in_box",
+            "value": 1.0,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.srs_frac_in_box"
+            },
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "nT",
+            "value": 76,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.6.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.022,
+              "k": 0.058,
+              "cls": "srs_chaotic"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 110,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.12.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "k": 0.062,
+              "cls": "srs_steady"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 30,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.17.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "k": 0.062,
+              "cls": "extended"
+            }
+          },
+          {
+            "metric": "nT",
+            "value": 74,
+            "source": {
+              "call": "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+              "field": "stdout.points.23.nT"
+            },
+            "unit": "",
+            "conditions": {
+              "F": 0.046,
+              "k": 0.066,
+              "cls": "srs_chaotic"
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+          "field": "stdout.h1_verdict",
+          "value": "fail",
+          "raw": "fail"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_fb587743f1a2",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& $env:CLIO_UV run -q --no-project --python $env:CLIO_PYTHON --with numpy --with scipy --with matplotlib D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\gs_sim.py scan --out D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\runs\\flowrun_9b93f61fc57d60d4fe2223cd\\h1_scan\\scan",
+              "timeout_s": 600
+            },
+            "started_at": "2026-12-20T01:33:24.161257+00:00",
+            "completed_at": "2026-12-20T01:34:01.327453+00:00",
+            "result_sha256": "2a6133580525f6019934e0ba1ad776fa1a53967aed88823e9eab79cb49856942",
+            "reference": "call:sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_fb587743f1a2",
+            "session": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_f3d608f3f104"
+        },
+        {
+          "relation": "check",
+          "to": "e_2ad2240e8aa0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-20T01:34:50.907625+00:00",
+      "invocation": "call_571e6b6c8699"
+    },
+    {
+      "id": "e_cd69ffdec28f",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "session": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_593c17f051cb"
+        ],
+        "result": "select (no simulation) wrote testset.json in the scan folder. 7 robustness test points (seed 2) with baseline class: (F 0.014, k 0.058) uniform; (0.022, 0.054) extended; (0.022, 0.058) srs_chaotic; (0.030, 0.058) extended; (0.030, 0.062) srs_steady; (0.038, 0.066) uniform; (0.046, 0.070) uniform. 8 held-out points (seed 1) with nearest-grid-point predicted class: (0.0186, 0.0692) uniform [nearest F0.022 k0.070]; (0.0240, 0.0608) uniform [F0.022 k0.062]; (0.0405, 0.0605) extended [F0.038 k0.062]; (0.0246, 0.0666) uniform [F0.022 k0.066]; (0.0183, 0.0604) uniform [F0.022 k0.062]; (0.0191, 0.0695) uniform [F0.022 k0.070]; (0.0305, 0.0559) extended [F0.030 k0.054]; (0.0340, 0.0664) uniform [F0.038 k0.066]. Held-out box F 0.014-0.046, k 0.054-0.070. No held-out point is predicted SRS. Held-out simulations NOT run.",
+        "measurements": [],
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_593c17f051cb",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& $env:CLIO_UV run -q --no-project --python $env:CLIO_PYTHON --with numpy --with scipy --with matplotlib D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\gs_sim.py select --scan D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\runs\\flowrun_9b93f61fc57d60d4fe2223cd\\h1_scan\\scan",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-20T01:34:51.615730+00:00",
+            "completed_at": "2026-12-20T01:34:55.952374+00:00",
+            "result_sha256": "583c3519a48e5d43b6f1eb3d060e739b4e082684e3749a933d1cafa9afa45144",
+            "reference": "call:sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_593c17f051cb",
+            "session": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_f3d608f3f104"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-20T01:35:08.273196+00:00",
+      "invocation": "call_d9a22418f00d"
+    },
+    {
+      "id": "e_32d1490b7dd0",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "session": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_e7a857011f9e",
+          "sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_270c3015638a"
+        ],
+        "result": "Montage of v at t=20000 for the 25 scan points (scan/montage.png), checked by eye against the labels. No panel contradicts its class. All 12 uniform panels are fully black. The 3 SRS panels show separated round spots: (0.030, 0.062) srs_steady is a dense, regular, space-filling spot lattice; (0.022, 0.058) srs_chaotic has irregular spots of uneven size and brightness; (0.046, 0.066) srs_chaotic has spots that do not yet fill the domain (empty area at the right). Its count window rises monotonically 46->74, so 'chaotic' here means 'still replicating at T', not disordered. (0.014, 0.054) spots_nonreplicating shows sparse, partly faded spots. The extended panels are labyrinths or stripes at (0.030, 0.058), (0.038, 0.062) and (0.046, 0.062); mixed stripes and spots at (0.022, 0.054); a nearly uniform high-v sheet at (0.030, 0.054), (0.038, 0.054), (0.046, 0.054) and (0.046, 0.058); and a high-v sheet with dark holes (inverted spots) at (0.038, 0.058). All of these are consistent with 'one component > 150 cells'.",
+        "measurements": [],
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_e7a857011f9e",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& $env:CLIO_UV run -q --no-project --python $env:CLIO_PYTHON --with numpy --with scipy --with matplotlib D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\gs_sim.py montage --scan D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\runs\\flowrun_9b93f61fc57d60d4fe2223cd\\h1_scan\\scan --png D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\runs\\flowrun_9b93f61fc57d60d4fe2223cd\\h1_scan\\scan\\montage.png",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-20T01:34:51.648535+00:00",
+            "completed_at": "2026-12-20T01:35:01.060453+00:00",
+            "result_sha256": "a72ad1e4a02b06a287326d292dd7b4a0818c8c76c0087ea3e0c7d16cd8790d70",
+            "reference": "call:sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_e7a857011f9e",
+            "session": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_270c3015638a",
+            "tool": "view_image",
+            "args": {
+              "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\runs\\flowrun_9b93f61fc57d60d4fe2223cd\\h1_scan\\scan\\montage.png"
+            },
+            "started_at": "2026-12-20T01:35:08.256306+00:00",
+            "completed_at": "2026-12-20T01:35:08.316513+00:00",
+            "result_sha256": "a2e3f7a00a1ceb5c5de0ce80bbd1eee5c6f822521493336793a2d5160649fbad",
+            "reference": "call:sess_2d1d8e4252ed333f75e7dae879e1c1b4/call_270c3015638a",
+            "session": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_270c3015638a",
+            "direction": "used",
+            "role": "used",
+            "evidence": "schema-arg",
+            "artifact_id": "",
+            "sha256": "d3067b211f55f2d62daa9e31737df4e8e1709682afb20e2111af030ceb8fbcfe",
+            "external_ref": "external:D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\runs\\flowrun_9b93f61fc57d60d4fe2223cd\\h1_scan\\scan\\montage.png",
+            "authority": "",
+            "name": "",
+            "version": null,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-1424\\runs\\flowrun_9b93f61fc57d60d4fe2223cd\\h1_scan\\scan\\montage.png",
+            "arg": "path",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_f3d608f3f104"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-20T01:35:22.450961+00:00",
+      "invocation": "call_ee6713da3f6a"
+    },
+    {
+      "id": "e_ec1d2776f2f6",
+      "study": "e_5bb4ce9c0adf",
+      "branch": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "session": "sess_2d1d8e4252ed333f75e7dae879e1c1b4",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "As stated, H1 fails on the 5x5 grid. All 3 SRS points fall inside the hypothesised box (srs_frac_in_box = 1.0), so the location part holds. The contiguity part fails (srs_contiguous = false): (0.022, 0.058) and (0.030, 0.062) are diagonal neighbours, but (0.046, 0.066) is cut off by (0.038, 0.062), which is extended labyrinth, and (0.038, 0.066), which is uniform. The montage backs the classes. Caveat: the 3 SRS points sit on one diagonal that runs along the edge of the uniform region, which fits a thin SRS strip narrower than the grid spacing (dF 0.008, dk 0.004). The coarse grid may simply be too wide to show such a strip as contiguous. Also, the (0.046, 0.066) 'chaotic' label reflects a count still growing at T. So this refutes H1 as operationalised at this resolution, not the existence of a single band.",
+        "strength": "moderate",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_7659970daff1"
+        },
+        {
+          "relation": "observation",
+          "to": "e_f325ac4acf6b"
+        },
+        {
+          "relation": "observation",
+          "to": "e_32d1490b7dd0"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_e79bd344b1ec"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-20T01:35:29.636463+00:00",
+      "invocation": "call_3e209a3ba79a"
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_5bb4ce9c0adf/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 23,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

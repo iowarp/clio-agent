@@ -224,6 +224,12 @@ def _publish_task_notice(
                 },
             )
         if content is None:
+            from clio_agent.gact.task_interruption_messages import (  # noqa: PLC0415
+                read_submission_arguments,
+                task_notice_fallback_message,
+            )
+
+            args = read_submission_arguments(history, current)
             content = history.write_content(
                 current.owner.session_id,
                 {
@@ -231,9 +237,9 @@ def _publish_task_notice(
                     "status": current.status,
                     "settlement": current.settlement,
                     "episode": episode,
-                    "message": "Task state is uncertain; inspect effects before deciding to retry."
-                    if episode
-                    else "Task settled.",
+                    "message": task_notice_fallback_message(
+                        current, uncertain=bool(episode), arguments=args
+                    ),
                     **({"details": current.progress.message} if episode else {}),
                     **(kept_refusals(history, current) if episode else {}),
                 },

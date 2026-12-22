@@ -3,16 +3,16 @@ import { ArrowRight } from 'lucide-react';
 import SectionHeading from './SectionHeading.astro';
 import Capture from './Capture';
 import { captureImage } from '@/lib/captures';
-import lineage from '@/assets/captures/current-lineage.png';
+import lineage from '@/assets/captures/first-session-100.png';
 const image = await captureImage(lineage);
 ---
 
 <section class="provenance not-content" aria-labelledby="provenance">
 	<SectionHeading id="provenance" label="Follow the evidence" title="A result has" emphasis="a history." />
-	<p class="intro">Open an artifact’s <strong>Lineage</strong> tab to follow its recorded inputs, producing actions and outputs. The graph stays with the file, alongside its preview and version history.</p>
+	<p class="intro">Inspect the underlying HDF5 datasets, recorded scripts, and provenance metadata directly beside your analysis so every number can be traced back to its source file.</p>
 	<Capture client:visible image={image}
-		alt="CLIO artifact lineage graph connecting bike-stations.csv through three create_artifact actions and their checks to morning-findings.md"
-		caption="Synthetic worked example: the source branches into balance, availability and capacity checks, then joins in the report. The tools recorded the declared input relationships and hashed file versions. Missing relationships are not inferred."
+		alt="CLIO HDF5 file inspector displaying Hurricane Helene 2024 Gulf buoy groups, datasets, attributes, and summary statistics at full workbench width"
+		caption="Real NOAA HURDAT2 and NDBC Gulf buoy HDF5 archive inspected directly in the CLIO workbench, with group hierarchy, attributes, and dataset previews."
 		sizes="(min-width: 80rem) 76rem, 100vw" />
 	<ol class="reading-guide">
 		<li><strong>Start at the source.</strong><span>Find the input file and the version used for this result.</span></li>

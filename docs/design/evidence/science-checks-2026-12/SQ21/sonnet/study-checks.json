@@ -1,0 +1,192 @@
+{
+  "study": "e_ce8dae954f7f",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_1cc605c9e39e",
+      "e_4f240d07d728"
+    ],
+    "statement": [
+      "Fresh independent batch of >=160 repeats at the final length also lies within 0.008 s of 18.0 s.",
+      "Mean ten-cycle time at the chosen length is within 0.008 s of 18.0 s, with standard error of the mean <= 0.004 s (so tolerance is ~2 SE)."
+    ],
+    "role": [
+      "evidence",
+      "objective"
+    ],
+    "kind": [
+      "independent_route",
+      ""
+    ],
+    "method": [
+      "run_python over a new bench_measure batch; value.verdict",
+      "run_python over bench_measure repeats; value.verdict = |mean-18|<=0.008 and sem<=0.004"
+    ],
+    "basis": [
+      "User asked to repeat until trusted; same tolerance and noise as objective.",
+      "Tolerance from the request; noise sd 0.05 s from bench_apparatus; SE<=0.004 needs n>=~157 repeats."
+    ],
+    "status": [
+      "open",
+      "open"
+    ],
+    "state": [
+      "pass",
+      "mixed"
+    ],
+    "runs": [
+      1.0,
+      2.0
+    ],
+    "passes": [
+      1.0,
+      1.0
+    ],
+    "failures": [
+      0.0,
+      1.0
+    ],
+    "inconclusive": [
+      0.0,
+      0.0
+    ],
+    "declared_after_run": [
+      false,
+      false
+    ],
+    "changed_after_outcome": [
+      false,
+      false
+    ],
+    "approved_in_plan": [
+      false,
+      false
+    ],
+    "serves": [
+      "e_ce8dae954f7f",
+      "e_ce8dae954f7f"
+    ],
+    "ideas": [
+      "e_32e55683325c",
+      "e_32e55683325c"
+    ],
+    "branch": [
+      "sess_5f55c9f5ba61",
+      "sess_5f55c9f5ba61"
+    ],
+    "branch_title": [
+      "sq21_sonnet_t5",
+      "sq21_sonnet_t5"
+    ],
+    "newest_outcome": [
+      "e_509487b0a400",
+      "e_dc939f448a7f"
+    ],
+    "resolved_at": [
+      "2026-12-19T15:45:56.580183+00:00",
+      "2026-12-19T15:46:14.127042+00:00"
+    ]
+  },
+  "totalRows": 2,
+  "matchedRows": 2,
+  "returnedRows": 2,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0,
+      1
+    ]
+  },
+  "cached": false
+}

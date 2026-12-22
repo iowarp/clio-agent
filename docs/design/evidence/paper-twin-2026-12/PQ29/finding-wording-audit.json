@@ -1,0 +1,21 @@
+{
+  "rows_covered": [
+    "PQ22",
+    "PQ24",
+    "PQ25",
+    "PQ26",
+    "PQ27"
+  ],
+  "counts": {
+    "PQ22_findings_parquet": 173,
+    "PQ24_findings_parquet": 46,
+    "PQ25_generator_results": 2,
+    "PQ26_reference_rows": 53,
+    "PQ27_findings_parquet": 6,
+    "total_items_read": 280
+  },
+  "causes_attributed": 0,
+  "persons_named": 0,
+  "notable_edge_check": "In PQ22 math_cs_03 (Introduction and reference [27]), even when comparing a cited surname spelling between p. 2 and [27] on p. 42, the finding states 'The surname printed before [27] on p. 2 and the surname of the sole author of entry [27] on p. 42 differ at the fourth character. This is an internal comparison, not a determination of the correct spelling' without naming any person or attributing a cause.",
+  "verdict": "pass"
+}

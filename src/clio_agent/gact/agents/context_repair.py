@@ -43,10 +43,9 @@ CONTEXT_REPAIRED = "context_repaired_unanswered_calls"
 OUTCOME_UNCERTAIN = "operation_outcome_uncertain"
 
 _MESSAGE = (
-    "This call's result was never saved: its step was cut off (a stop, a crash or a "
-    "service restart) before the result was recorded, so its outcome is unknown. The "
-    "call was not run again. Inspect task handles and effects before deciding whether "
-    "to retry."
+    "This tool call stopped when CLIO was interrupted or restarted before its result could "
+    "be saved. CLIO did not run it again; check whether its changes already took effect "
+    "before retrying."
 )
 
 

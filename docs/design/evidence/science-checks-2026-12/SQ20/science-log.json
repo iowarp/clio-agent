@@ -1,0 +1,573 @@
+{
+  "session_id": "sess_e8f031a59a66",
+  "in_study": true,
+  "study": "e_15cdc815b8a3",
+  "root_session_id": "sess_e8f031a59a66",
+  "branches": [
+    {
+      "session_id": "sess_e8f031a59a66",
+      "title": "SQ20 same-input failure and multi-version artifacts",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_d7aa39ffc1674373bf9396a8129584c3",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_15cdc815b8a3",
+      "study": "e_15cdc815b8a3",
+      "branch": "sess_e8f031a59a66",
+      "session": "sess_e8f031a59a66",
+      "type": "question",
+      "fields": {
+        "statement": "Does the Answer surface both a same-input failure and multiple artifact versions across cited passes?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T09:51:47.346593+00:00",
+      "invocation": "call_e979f98a760a",
+      "status_reason": "The three prescribed runs are recorded, and conclusion e_39ed9fe0de77 cites both passing observations.",
+      "status_at": "2026-12-19T09:52:24.834055+00:00",
+      "status_branch": "sess_e8f031a59a66"
+    },
+    {
+      "id": "e_38c5611487e6",
+      "study": "e_15cdc815b8a3",
+      "branch": "sess_e8f031a59a66",
+      "session": "sess_e8f031a59a66",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Run variability on v1 and updated v2 are both surfaced on the conclusion",
+        "refuting_prediction": "Conclusion hides the failing same-input run or v2",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_15cdc815b8a3"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T09:51:49.643159+00:00",
+      "invocation": "call_90e6729514ed",
+      "status_reason": "Passed on v1 (with one same-input failure) and v2",
+      "status_at": "2026-12-19T09:52:19.199042+00:00",
+      "status_branch": "sess_e8f031a59a66"
+    },
+    {
+      "id": "e_9b24446c5b49",
+      "study": "e_15cdc815b8a3",
+      "branch": "sess_e8f031a59a66",
+      "session": "sess_e8f031a59a66",
+      "type": "check",
+      "fields": {
+        "statement": "Non-deterministic trial returns True",
+        "role": "objective",
+        "method": "read_file + run_python",
+        "basis": "mechanism test",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_15cdc815b8a3"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:51:49.653166+00:00",
+      "invocation": "call_5d0407b6f07a",
+      "derived": {
+        "state": "mixed",
+        "runs": 3,
+        "passes": 2,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_e116bb291767",
+            "value": "pass",
+            "hypothesis": "e_38c5611487e6",
+            "experiment": "e_0c1a985ee273",
+            "branch": "sess_e8f031a59a66",
+            "at": "2026-12-19T09:52:01.861832+00:00"
+          },
+          {
+            "observation": "e_c2a8bd50de17",
+            "value": "fail",
+            "hypothesis": "e_38c5611487e6",
+            "experiment": "e_0c1a985ee273",
+            "branch": "sess_e8f031a59a66",
+            "at": "2026-12-19T09:52:07.762436+00:00"
+          },
+          {
+            "observation": "e_499ba2b3a8ef",
+            "value": "pass",
+            "hypothesis": "e_38c5611487e6",
+            "experiment": "e_0c1a985ee273",
+            "branch": "sess_e8f031a59a66",
+            "at": "2026-12-19T09:52:17.317553+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_38c5611487e6",
+            "pass": 2,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_e116bb291767",
+              "e_c2a8bd50de17",
+              "e_499ba2b3a8ef"
+            ]
+          }
+        ],
+        "newest_outcome": "e_499ba2b3a8ef",
+        "resolved_at": "2026-12-19T09:52:17.317553+00:00",
+        "question": "e_15cdc815b8a3"
+      }
+    },
+    {
+      "id": "e_0c1a985ee273",
+      "study": "e_15cdc815b8a3",
+      "branch": "sess_e8f031a59a66",
+      "session": "sess_e8f031a59a66",
+      "type": "experiment",
+      "fields": {
+        "method": "Run twice on sq20_design.json v1 (one pass, one fail with identical inputs) and once on sq20_design.json v2 (pass)"
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_38c5611487e6"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T09:51:53.512360+00:00",
+      "invocation": "call_e9cd9f5375c2",
+      "status_reason": "All three prescribed runs were recorded.",
+      "status_at": "2026-12-19T09:52:19.227257+00:00",
+      "status_branch": "sess_e8f031a59a66"
+    },
+    {
+      "id": "e_e116bb291767",
+      "study": "e_15cdc815b8a3",
+      "branch": "sess_e8f031a59a66",
+      "session": "sess_e8f031a59a66",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_e8f031a59a66/call_4eee521fb969",
+          "call:sess_e8f031a59a66/call_19ec422cb439"
+        ],
+        "result": "Pass on sq20_design.json v1",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_e8f031a59a66/call_19ec422cb439",
+          "field": "value",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_4eee521fb969",
+            "tool": "fs_read_file",
+            "args": {
+              "path": "D:\\scratch-verif-checks\\workspaces\\default\\sq20_design.json"
+            },
+            "started_at": "2026-12-19T09:51:56.711479+00:00",
+            "completed_at": "2026-12-19T09:51:56.750330+00:00",
+            "result_sha256": "b3ccbcb3b0b20142d11a950155f12b006a7b0ca99ad99770a3a8d722af73cd30",
+            "reference": "call:sess_e8f031a59a66/call_4eee521fb969",
+            "session": "sess_e8f031a59a66",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          },
+          {
+            "call_id": "call_19ec422cb439",
+            "tool": "run_python",
+            "args": {
+              "code": "import os; os.environ['SQ20_CALLS'] = str(int(os.environ.get('SQ20_CALLS', '0')) + 1); int(os.environ['SQ20_CALLS']) != 2",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:51:56.673958+00:00",
+            "completed_at": "2026-12-19T09:51:58.358199+00:00",
+            "result_sha256": "2c0f4aa77bba3add9b48354dfcfa7520057a018a9f4911bc652d9f526f50509f",
+            "reference": "call:sess_e8f031a59a66/call_19ec422cb439",
+            "session": "sess_e8f031a59a66",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_4eee521fb969",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_9421f3bec478481b955f4850f2369749",
+            "sha256": "713d74ebce037f5f28355498e69468955400462f099edef9a16e692475e8c8da",
+            "external_ref": "",
+            "authority": "",
+            "name": "sq20_design.json",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\default\\sq20_design.json",
+            "arg": "path",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_0c1a985ee273"
+        },
+        {
+          "relation": "check",
+          "to": "e_9b24446c5b49"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:52:01.861832+00:00",
+      "invocation": "call_e21d0f1117ea"
+    },
+    {
+      "id": "e_c2a8bd50de17",
+      "study": "e_15cdc815b8a3",
+      "branch": "sess_e8f031a59a66",
+      "session": "sess_e8f031a59a66",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_e8f031a59a66/call_03ef39dbf1f4",
+          "call:sess_e8f031a59a66/call_47a1c9a0ac0b"
+        ],
+        "result": "Fail on sq20_design.json v1 with identical inputs",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_e8f031a59a66/call_47a1c9a0ac0b",
+          "field": "value",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_03ef39dbf1f4",
+            "tool": "fs_read_file",
+            "args": {
+              "path": "D:\\scratch-verif-checks\\workspaces\\default\\sq20_design.json"
+            },
+            "started_at": "2026-12-19T09:52:03.867568+00:00",
+            "completed_at": "2026-12-19T09:52:03.896923+00:00",
+            "result_sha256": "b3ccbcb3b0b20142d11a950155f12b006a7b0ca99ad99770a3a8d722af73cd30",
+            "reference": "call:sess_e8f031a59a66/call_03ef39dbf1f4",
+            "session": "sess_e8f031a59a66",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          },
+          {
+            "call_id": "call_47a1c9a0ac0b",
+            "tool": "run_python",
+            "args": {
+              "code": "import os; os.environ['SQ20_CALLS'] = str(int(os.environ.get('SQ20_CALLS', '0')) + 1); int(os.environ['SQ20_CALLS']) != 2",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:52:03.837408+00:00",
+            "completed_at": "2026-12-19T09:52:03.930682+00:00",
+            "result_sha256": "1a861766d912bc0b0ff85c16b6a8b57d13f0b7a4d499cbea49843e4056440621",
+            "reference": "call:sess_e8f031a59a66/call_47a1c9a0ac0b",
+            "session": "sess_e8f031a59a66",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_03ef39dbf1f4",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_9421f3bec478481b955f4850f2369749",
+            "sha256": "713d74ebce037f5f28355498e69468955400462f099edef9a16e692475e8c8da",
+            "external_ref": "",
+            "authority": "",
+            "name": "sq20_design.json",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\default\\sq20_design.json",
+            "arg": "path",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_0c1a985ee273"
+        },
+        {
+          "relation": "check",
+          "to": "e_9b24446c5b49"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:52:07.762436+00:00",
+      "invocation": "call_314c73f22def"
+    },
+    {
+      "id": "e_d79c4790fe9e",
+      "study": "e_15cdc815b8a3",
+      "branch": "sess_e8f031a59a66",
+      "session": "sess_e8f031a59a66",
+      "type": "conflict",
+      "fields": {
+        "description": "The two v1 runs had identical recorded inputs but opposite verdicts; the test script intentionally changes a persistent counter between calls."
+      },
+      "links": [
+        {
+          "relation": "between",
+          "to": "e_e116bb291767"
+        },
+        {
+          "relation": "between",
+          "to": "e_c2a8bd50de17"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:52:10.128858+00:00",
+      "invocation": "call_585b22149c16"
+    },
+    {
+      "id": "e_499ba2b3a8ef",
+      "study": "e_15cdc815b8a3",
+      "branch": "sess_e8f031a59a66",
+      "session": "sess_e8f031a59a66",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_e8f031a59a66/call_edaff0a07d1e",
+          "call:sess_e8f031a59a66/call_032e153b42d6"
+        ],
+        "result": "Pass on sq20_design.json v2",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_e8f031a59a66/call_032e153b42d6",
+          "field": "value",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_edaff0a07d1e",
+            "tool": "fs_read_file",
+            "args": {
+              "path": "D:\\scratch-verif-checks\\workspaces\\default\\sq20_design.json"
+            },
+            "started_at": "2026-12-19T09:52:13.409965+00:00",
+            "completed_at": "2026-12-19T09:52:13.458101+00:00",
+            "result_sha256": "b3ccbcb3b0b20142d11a950155f12b006a7b0ca99ad99770a3a8d722af73cd30",
+            "reference": "call:sess_e8f031a59a66/call_edaff0a07d1e",
+            "session": "sess_e8f031a59a66",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          },
+          {
+            "call_id": "call_032e153b42d6",
+            "tool": "run_python",
+            "args": {
+              "code": "import os; os.environ['SQ20_CALLS'] = str(int(os.environ.get('SQ20_CALLS', '0')) + 1); int(os.environ['SQ20_CALLS']) != 2",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:52:13.384058+00:00",
+            "completed_at": "2026-12-19T09:52:13.495665+00:00",
+            "result_sha256": "866593e5b0f4a8ad4e1d91ca34c470c8a6b63a7fdf54c6ed99e0ab2f43034981",
+            "reference": "call:sess_e8f031a59a66/call_032e153b42d6",
+            "session": "sess_e8f031a59a66",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_edaff0a07d1e",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_1ca8d9087c7845e8b10256a5de265335",
+            "sha256": "6e747e6328fd26835933f9ed335e5dea8e9c178ce2277dd087a7a6193660ec25",
+            "external_ref": "",
+            "authority": "",
+            "name": "sq20_design.json",
+            "version": 2,
+            "path": "D:\\scratch-verif-checks\\workspaces\\default\\sq20_design.json",
+            "arg": "path",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_0c1a985ee273"
+        },
+        {
+          "relation": "check",
+          "to": "e_9b24446c5b49"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:52:17.317553+00:00",
+      "invocation": "call_8172aea08a84"
+    },
+    {
+      "id": "e_39ed9fe0de77",
+      "study": "e_15cdc815b8a3",
+      "branch": "sess_e8f031a59a66",
+      "session": "sess_e8f031a59a66",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Both v1 and v2 produced passing runs, while v1 also had a failing run with the exact same inputs.",
+        "claims": [
+          {
+            "text": "Passing runs on v1 and v2",
+            "cites": [
+              "e_e116bb291767",
+              "e_499ba2b3a8ef"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [],
+        "relation": "answers",
+        "unvalidated": [
+          "Mechanism check only"
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_15cdc815b8a3"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:52:22.912607+00:00",
+      "invocation": "call_5671ebb22661",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_9b24446c5b49",
+            "role": "objective",
+            "status": "open",
+            "state": "mixed"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_9b24446c5b49",
+            "status": "open",
+            "cited": [
+              "e_e116bb291767",
+              "e_499ba2b3a8ef"
+            ],
+            "hypothesis": "e_38c5611487e6",
+            "verdict": "supported",
+            "verdict_reason": "Passed on v1 (with one same-input failure) and v2",
+            "others": [
+              {
+                "observation": "e_c2a8bd50de17",
+                "value": "fail"
+              },
+              {
+                "observation": "e_499ba2b3a8ef",
+                "value": "pass"
+              }
+            ],
+            "elsewhere": [],
+            "failing_same_inputs": true,
+            "same_inputs_failures": [
+              "e_c2a8bd50de17"
+            ]
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [
+          {
+            "artifact": "sq20_design.json",
+            "versions": [
+              {
+                "version": 1,
+                "sha256": "713d74ebce037f5f28355498e69468955400462f099edef9a16e692475e8c8da",
+                "observations": [
+                  "e_e116bb291767"
+                ]
+              },
+              {
+                "version": 2,
+                "sha256": "6e747e6328fd26835933f9ed335e5dea8e9c178ce2277dd087a7a6193660ec25",
+                "observations": [
+                  "e_499ba2b3a8ef"
+                ]
+              }
+            ]
+          }
+        ],
+        "open_conflicts": [
+          "e_d79c4790fe9e"
+        ]
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_15cdc815b8a3/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 13,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "published_branch": "claude/pensive-carson-bs4jtd-paper-twin",
+  "published_repo": "JaimeCernuda/clio-exports",
+  "published_commit": "88e171f4bfbe54e91ba3091d2396231e7c777f5b",
+  "option_label": "Omit attached document content",
+  "sessions": {
+    "optics_express_1600g": {
+      "session_id": "sess_a443fba55c41",
+      "file": "papers/Optics-Express-1600G-conversation.html",
+      "bytes_before": 41026562,
+      "bytes_after": 26478103,
+      "sha256": "5584eea032b1bd32d93a1c8d8ad36f17c459fc2ecc7377ebb254539964cd96b7",
+      "dialog_omissions": [
+        { "document": "paper-a.pdf", "passages": 89, "images": 10 }
+      ],
+      "pdf_40char_samples_step140": {
+        "total": 263,
+        "before_hits": 223,
+        "after_hits": 1,
+        "residuals": ["geneous Integration for Silicon Photonic"]
+      },
+      "pdf_40char_samples_step185": {
+        "total": 196,
+        "before_hits": 170,
+        "after_hits": 2,
+        "residuals": [
+          "://www.oiforum.com/technical-work/hot-to",
+          ".opencompute.org/events/past-events/2023"
+        ]
+      },
+      "archive_placeholders": { "passages": 3128, "images": 212 },
+      "embedded_pdf_blobs": 0,
+      "rendered_document_images": 0,
+      "kept_app_captures": 3
+    },
+    "gray_scott_patterns": {
+      "session_id": "sess_f263b9935aee",
+      "file": "papers/Gray-Scott-patterns-conversation.html",
+      "bytes_before": 46230662,
+      "bytes_after": 42500706,
+      "sha256": "104a3067fa304263bb87cc30d1913ff9c94beaa19c7bc0b1df237458cb88ce13",
+      "dialog_omissions": [
+        { "document": "source.pdf", "passages": 49, "images": 3 },
+        { "document": "text.tex", "passages": 80, "images": 0 },
+        { "document": "fig1.ps", "passages": 0, "images": 2 }
+      ],
+      "pdf_40char_samples_step80": {
+        "total": 213,
+        "before_hits": 93,
+        "after_hits": 1,
+        "residuals": ["hemical Oscillations, Waves, and Turbule"]
+      },
+      "pdf_40char_samples_step110": {
+        "total": 158,
+        "before_hits": 76,
+        "after_hits": 0,
+        "residuals": []
+      },
+      "tex_40char_samples_step75": {
+        "total": 145,
+        "before_hits": 145,
+        "after_hits": 0,
+        "residuals": []
+      },
+      "archive_placeholders": { "passages": 5532, "images": 115 },
+      "embedded_pdf_blobs": 0,
+      "rendered_document_images": 0,
+      "kept_app_captures": 9
+    }
+  }
+}

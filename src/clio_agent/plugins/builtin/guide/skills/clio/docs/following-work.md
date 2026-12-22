@@ -47,7 +47,7 @@ An exit code or failure belongs to that operation. Read its output and CLIO's
 explanation to see whether it recovered, needs your input, or left work incomplete.
 A later successful call does not erase an earlier failure from the record.
 
-The activity collection also includes [injections](docs/injections.md), such as a
+The activity collection also includes [injections](https://clio.iowarp.ai/docs/injections/), such as a
 todo reminder or a background result delivered to the agent. Expand one to see
 the context CLIO supplied.
 
@@ -112,7 +112,7 @@ actions. Use the task's cancellation control when you intend to stop that work.
 *This recorded wait had no deadline and returned one collected result. Turn ended describes the child agent's status; the text beneath it is the result to inspect.*
 
 Long-running goals can also park until a task finishes and resume when its result
-arrives. See [Goals, loops and scheduled work](docs/long-running-work.md).
+arrives. See [Goals, loops and scheduled work](https://clio.iowarp.ai/docs/long-running-work/).
 
 ## Follow the session plan
 
@@ -146,6 +146,16 @@ one-line note and decides whether the plan needs one. When the agent marks a pla
 CLIO tells it how many threads the plan still marks as open or active, or that no thread
 carries a state such as `[open]` or `[closed]`.
 
+In a [science study](docs/science-log.md#checks-the-conclusion-gate-and-what-is-not-checked),
+each acceptance checklist item a run can decide in an approved plan becomes a bound
+**check** in the science log (`plan_item`), inheriting the item's exact wording and
+marking the check as approved in the plan. Once bound, the agent cannot type evidence
+onto that checklist item by hand (`plan_evidence_bound`): its evidence fills from the
+check's recorded outcomes (passing runs for a target check, or settled outcomes for an
+evidence check). Marking the plan **Done** is refused (`plan_checks_open`, recorded as a
+stop in the study) while any check in the study still lacks an outcome or any target
+check lacks a passing run, and the turn-end reminder names the checks still open.
+
 ## Focus on current todos
 
 Pending and in-progress items appear first. **Show completed** reveals finished
@@ -169,4 +179,4 @@ Show what is still running, what needs my answer, and the evidence for the check
 ```
 
 - [Your workspace](docs/workspace-panels.md): Choose Work, Evidence, Timeline, Gantt, or Context for the detail you need.
-- [Answer an open question](docs/questions.md): Respond without losing track of the work that asked.
+- [Answer an open question](https://clio.iowarp.ai/docs/questions/): Respond without losing track of the work that asked.

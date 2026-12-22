@@ -46,8 +46,8 @@ VIEW_CALL_INTERRUPTED = "mcp_app_call_interrupted"
 #: Typed reason when a view's submission failed with its acceptance unknown.
 VIEW_CALL_FAILED = "mcp_app_call_failed"
 VIEW_CALL_INTERRUPTED_TEXT = (
-    f"{VIEW_CALL_INTERRUPTED}: CLIO stopped while the view's call was in flight; nothing "
-    "was resubmitted and whether the service acted on it is not known."
+    f"{VIEW_CALL_INTERRUPTED}: this app action was interrupted when CLIO restarted before "
+    "the server replied. CLIO did not send it again; check the app before repeating the action."
 )
 
 

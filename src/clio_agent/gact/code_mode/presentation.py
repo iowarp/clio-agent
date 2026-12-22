@@ -125,8 +125,12 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
         )
     if row.get("output"):
         blocks.append({"id": "output", "type": "text", "label": "Output", "text": row["output"]})
-    if row.get("value") is not None:
-        blocks.append({"id": "value", "type": "text", "label": "Value", "text": str(row["value"])})
+    if row.get("value_repr") is not None:
+        blocks.append(
+            {"id": "value", "type": "text", "label": "Value", "text": str(row["value_repr"])}
+        )
+    elif row.get("value") is not None:
+        blocks.append({"id": "value", "type": "text", "label": "Value", "text": repr(row["value"])})
     if row.get("error"):
         blocks.append(
             {
@@ -137,7 +141,12 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
                 "text": row["error"],
             }
         )
-    if not (row.get("output") or row.get("error") or row.get("value") is not None):
+    if not (
+        row.get("output")
+        or row.get("error")
+        or row.get("value") is not None
+        or row.get("value_repr") is not None
+    ):
         blocks.append({"id": "silent", "type": "text", "text": "The script printed nothing."})
     blocks.extend(_attached(row))
     # The calls themselves are nested rows under this one; naming them again here

@@ -153,7 +153,12 @@ def _fingerprint(state: dict[str, Any], evidence: dict[str, str]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _reminder_text(state: dict[str, Any], rows: list[dict[str, Any]], again: bool) -> str:
+def _reminder_text(
+    state: dict[str, Any],
+    rows: list[dict[str, Any]],
+    again: bool,
+    open_checks: list[dict[str, Any]] | None = None,
+) -> str:
     from clio_agent.gact import plan_checklist as checklist  # noqa: PLC0415
 
     missing = checklist.unanswered_items(rows)
@@ -163,13 +168,22 @@ def _reminder_text(state: dict[str, Any], rows: list[dict[str, Any]], again: boo
     if not rows:
         items = " It has no acceptance checklist."
     elif missing:
-        listed = "\n".join(f"{row['item']}. {row['text']}" for row in missing)
+        listed = checklist.missing_lines(rows)
         items = (
             f" {len(missing)} of {len(rows)} acceptance checklist item"
             f"{'s have' if len(missing) != 1 else ' has'} no evidence yet:\n{listed}\n"
         )
     else:
         items = f" All {len(rows)} acceptance checklist items have evidence."
+    if open_checks:
+        from clio_agent.gact import plan_checks  # noqa: PLC0415
+
+        items += (
+            f"\nThis conversation is in a study, and {len(open_checks)} of its checks "
+            f"{'are' if len(open_checks) != 1 else 'is'} still open (no outcome, or a target "
+            "with no passing run), which keeps the plan open:\n"
+            f"{plan_checks.open_study_checks_text(open_checks)}"
+        )
     return (
         f"{head}{items}\n"
         "A plan ends in one of two ways, with plan_update: status done, with evidence for "
@@ -190,6 +204,28 @@ def _skip(session_id: str, reason: str) -> None:
     from clio_agent.runtime import trace  # noqa: PLC0415
 
     trace.event("PLAN", "plan_reminder_skipped reason=%s session=%s", reason, session_id)
+
+
+def _latest_human_origin(messages: list[Any]) -> str:
+    """Latest timestamp of a human user message or answered question/approval."""
+    latest = ""
+    for message in messages:
+        role = str(getattr(message, "role", "") or "")
+        created = str(getattr(message, "created_at", "") or "")
+        if role == "user":
+            if created > latest:
+                latest = created
+            continue
+        if role == "assistant":
+            for part in getattr(message, "parts", None) or ():
+                if getattr(part, "type", "") != "injection":
+                    continue
+                text = str(getattr(part, "text", "") or "")
+                if text.startswith(("[CLIO; question_answer;", "[CLIO; approval;")):
+                    if created > latest:
+                        latest = created
+                    break
+    return latest
 
 
 def _waits_on_person(app: Any, session_id: str) -> bool:
@@ -251,10 +287,27 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
     if waits:
         _skip(session_id, "waiting_on_task")
         return False
+    from clio_agent.gact import plan_checks  # noqa: PLC0415
+
+    items = checklist.checklist_items(state["text"])
     rows = checklist.rows_with(
-        checklist.checklist_items(state["text"]), checklist.evidence_of(session)
+        items, checklist.evidence_of(session), plan_checks.bound_items(app, session_id, items)
     )
-    fingerprint = _fingerprint(state, checklist.evidence_of(session))
+    open_checks = plan_checks.open_study_checks(app, session_id)
+    fingerprint = _fingerprint(
+        state,
+        {
+            **checklist.evidence_of(session),
+            **{f"check:{row['item']}": row["evidence"] for row in rows if row.get("check")},
+            **{f"open:{row['id']}": row["missing"] for row in open_checks},
+        },
+    )
+    session_messages = (
+        list(app.state.messages.get(session_id, []))
+        if hasattr(getattr(app.state, "messages", None), "get")
+        else []
+    )
+    origin = _latest_human_origin(session_messages)
     stored_reminder = metadata.get(REMINDER_KEY)
     prior: dict[str, Any] = stored_reminder if isinstance(stored_reminder, dict) else {}
     previous = history.mail_item(session_id, str(prior.get("mail_id") or "")) if prior else None
@@ -263,16 +316,20 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
         and previous.admission is not None
         and previous.admission.turn_id == turn_id
     )
+    same_origin = bool(prior and "origin" in prior and prior.get("origin") == origin)
+    continuing = started_by_reminder or same_origin
     unchanged = (
         int(prior.get("unchanged") or 0) + 1
-        if started_by_reminder and prior.get("fingerprint") == fingerprint
+        if continuing and prior.get("fingerprint") == fingerprint
         else 0
     )
-    count = int(prior.get("count") or 0) + 1 if started_by_reminder else 1
+    count = int(prior.get("count") or 0) + 1 if continuing else 1
     if unchanged >= _UNCHANGED_LIMIT:
         app.state.sessions.update(
             session_id,
-            metadata_patch={REMINDER_KEY: {**prior, "unchanged": unchanged, "mail_id": ""}},
+            metadata_patch={
+                REMINDER_KEY: {**prior, "origin": origin, "unchanged": unchanged, "mail_id": ""}
+            },
         )
         _skip(session_id, "plan_reminder_unanswered")
         return False
@@ -283,6 +340,7 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
             REMINDER_KEY: {
                 "fingerprint": fingerprint,
                 "mail_id": mail_id,
+                "origin": origin,
                 "unchanged": unchanged,
                 "count": count,
             }
@@ -291,7 +349,7 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
     accept_session_input(
         app,
         session_id,
-        _reminder_text(state, rows, again=unchanged > 0),
+        _reminder_text(state, rows, unchanged > 0, open_checks),
         metadata={"stop_loop_redrive": True, "plan_reminder": count},
         steer_message_id=mail_id,
         source="hook",

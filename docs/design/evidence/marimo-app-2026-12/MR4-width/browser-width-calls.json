@@ -1,0 +1,58 @@
+{
+  "provider": "copilot",
+  "model": "gpt-6.2-sol",
+  "sess_f7c6b21b3f75_width_calls": [
+    {
+      "page": "p1",
+      "width": 390,
+      "full_page": true
+    },
+    {
+      "page": "p1",
+      "width": 390,
+      "full_page": true
+    },
+    {
+      "page": "p1",
+      "width": 1440,
+      "full_page": false
+    },
+    {
+      "page": "p1",
+      "width": 390,
+      "full_page": false
+    },
+    {
+      "page": "p1",
+      "width": 1440,
+      "full_page": false
+    },
+    {
+      "page": "p1",
+      "width": 390,
+      "full_page": false
+    }
+  ],
+  "sess_648425d73c4b_width_calls": [
+    {
+      "page": "p6",
+      "width": 1440,
+      "full_page": true
+    },
+    {
+      "page": "p6",
+      "width": 390,
+      "full_page": true
+    },
+    {
+      "page": "p6",
+      "width": 390,
+      "full_page": false
+    },
+    {
+      "page": "p6",
+      "width": 1440,
+      "full_page": false
+    }
+  ]
+}

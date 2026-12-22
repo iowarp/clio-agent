@@ -39,7 +39,15 @@ from urllib.parse import urlsplit
 
 from clio_agent import paths
 from clio_agent.gact.approval_wait_timing import track_startup
-from clio_agent.gact.browser import certificates, failures, favicon, install, picker, settings
+from clio_agent.gact.browser import (
+    certificates,
+    failures,
+    favicon,
+    install,
+    page_presentation,
+    picker,
+    settings,
+)
 from clio_agent.gact.browser.driver_loop import driver_loop
 from clio_agent.gact.browser.settings import BrowserError, errors, page_errors
 from clio_agent.runtime import trace
@@ -124,6 +132,13 @@ class PageRecord:
     #: The browser is relaunching under this page (it keeps its id), or just did.
     relaunching: bool = False
     restarted: bool = False
+    #: How the Browser tab draws the page, and the place an ``app`` page was opened on
+    #: (:mod:`page_presentation`).
+    presentation: str = "browser"
+    presented_place: str = ""
+    #: Initial URL that opened or navigated to this place (retains SPA query tokens
+    #: stripped by ``history.replaceState`` while the page stays on the same place).
+    launch_url: str = ""
 
     def host(self) -> str:
         return (urlsplit(self.url()).hostname or "").lower()
@@ -187,6 +202,33 @@ class BrowserService:
         #: Awaited when an agent call on a page starts (True) and ends (False), on the loop;
         #: the live view shows the agent's action annotations only meanwhile.
         self.agent_hooks: list[Callable[[PageRecord, bool], Awaitable[None]]] = []
+        from clio_agent.runtime.theme_tokens import subscribe_theme_changes  # noqa: PLC0415
+
+        subscribe_theme_changes(self._on_host_theme_changed)
+
+    def _on_host_theme_changed(self, snapshot: dict[str, Any]) -> None:
+        """Keep open browser pages on the host's active light/dark color scheme."""
+        loop = self._loop
+        if loop is None or not self.pages or self._thread is None or not self._thread.is_alive():
+            return
+        scheme = "light" if snapshot.get("color_scheme") == "light" else "dark"
+        asyncio.run_coroutine_threadsafe(self._apply_color_scheme(scheme), loop)
+
+    async def _apply_color_scheme(self, scheme: str) -> None:
+        for record in list(self.pages.values()):
+            if record.closed:
+                continue
+            try:
+                await record.page.emulate_media(color_scheme=scheme)
+            except Exception as exc:  # noqa: BLE001
+                trace.event(
+                    "BROWSER",
+                    "emulate_media_failed page=%s scheme=%s error=%s: %s",
+                    record.id,
+                    scheme,
+                    type(exc).__name__,
+                    exc,
+                )
 
     # ---- the loop ----------------------------------------------------------------------
     def _ensure_loop(self) -> asyncio.AbstractEventLoop:
@@ -313,12 +355,15 @@ class BrowserService:
         )
         user_data.mkdir(parents=True, exist_ok=True)
         from clio_agent.gact.browser.egress import proxy_for  # noqa: PLC0415
+        from clio_agent.runtime.theme_tokens import current_color_scheme  # noqa: PLC0415
 
         proxy, channel = proxy_for(self.app, session_id)
         options: dict[str, Any] = {
             **({"executable_path": str(executable)} if executable else {"channel": product}),
             "headless": True,
             "accept_downloads": True,
+            "color_scheme": current_color_scheme(),
+            "device_scale_factor": settings.device_scale_factor(),
             "viewport": {"width": 1280, "height": 800},
             "env": _chromium_env(),
             # The certificates the person trusted, pinned to their keys (browser addendum B).
@@ -377,7 +422,14 @@ class BrowserService:
         return f"p{next(self._ids)}"
 
     async def _register(
-        self, session_id: str, label: str, page: Any, profile: Profile
+        self,
+        session_id: str,
+        label: str,
+        page: Any,
+        profile: Profile,
+        *,
+        presentation: str = page_presentation.BROWSER,
+        url: str | None = None,
     ) -> PageRecord:
         record = PageRecord(
             id=self._new_id(),
@@ -387,6 +439,7 @@ class BrowserService:
             page=page,
             lock=asyncio.Lock(),
         )
+        page_presentation.present(record, presentation, url)
         self.pages[record.id] = record
         await self._bind(record, page)
         self.publish(PAGE_OPENED, record)
@@ -395,17 +448,37 @@ class BrowserService:
     async def _bind(self, record: PageRecord, page: Any) -> None:
         """Give ``record`` its browser page: listeners, the host gate, no default timeouts."""
         from clio_agent.gact.browser import host_gate  # noqa: PLC0415
+        from clio_agent.runtime.theme_tokens import current_color_scheme  # noqa: PLC0415
 
         record.page = page
         page.set_default_timeout(0)
         page.set_default_navigation_timeout(0)
+        with contextlib.suppress(Exception):
+            await page.emulate_media(color_scheme=current_color_scheme())
         page.on("download", lambda download: self._on_download(record, download))
         page.on("response", lambda response: self._on_response(record, response))
         page.on("close", lambda closed: self._forget(record) if closed is record.page else None)
         page.on("load", lambda _page: self._loaded(record))
+        page.on(
+            "framenavigated",
+            lambda frame: (
+                page_presentation.navigated(self, record, str(frame.url))
+                if frame.parent_frame is None
+                else None
+            ),
+        )
         await host_gate.attach(self, record)
 
-    async def open(self, session_id: str, label: str, call_ids: tuple[str, ...] = ()) -> PageRecord:
+    async def open(
+        self,
+        session_id: str,
+        label: str,
+        call_ids: tuple[str, ...] = (),
+        *,
+        presentation: str = page_presentation.BROWSER,
+        url: str | None = None,
+    ) -> PageRecord:
+        """A new page of ``session_id``, drawn as ``presentation`` for the ``url`` it will load."""
         open_pages = [p for p in self.pages.values() if not p.closed]
         if len(open_pages) >= settings.max_pages():
             mine = sum(1 for p in open_pages if p.session_id == session_id)
@@ -424,7 +497,14 @@ class BrowserService:
                 others=len(open_pages) - mine,
             )
         profile = await self.profile(session_id, call_ids=call_ids)
-        return await self._register(session_id, label, await profile.context.new_page(), profile)
+        return await self._register(
+            session_id,
+            label,
+            await profile.context.new_page(),
+            profile,
+            presentation=presentation,
+            url=url,
+        )
 
     async def _adopt(self, page: Any) -> None:
         """A page the page itself opened (a popup) belongs to its opener's session."""
@@ -723,14 +803,25 @@ class BrowserService:
     def state(self, record: PageRecord) -> dict[str, Any]:
         """The page as the UI and the live view see it (on Chromium's error page, the address
         it could not load)."""
+        from clio_agent.gact.browser.redact import redact_url  # noqa: PLC0415
+
         profile = self.profiles.get(record.profile)
-        shown = record.main_url if record.url().startswith("chrome-error:") else record.url()
+        raw_shown = record.main_url if record.url().startswith("chrome-error:") else record.url()
+        shown = redact_url(raw_shown)
+        launch = (
+            redact_url(record.launch_url)
+            if record.launch_url
+            and page_presentation.place(record.launch_url) == page_presentation.place(raw_shown)
+            else ""
+        )
         return {
             "id": record.id,
             "session_id": record.session_id,
             "label": record.label,
+            "presentation": record.presentation,
             "url": shown,
-            "host": (urlsplit(shown).hostname or "").lower(),
+            "launch_url": launch,
+            "host": (urlsplit(raw_shown).hostname or "").lower(),
             "title": record.title,
             "favicon": record.favicon,
             "loading": record.loading,

@@ -170,7 +170,7 @@ def person_window_s() -> float:
 def frame_quality() -> int:
     """JPEG quality (1-100) of the live view's frames."""
     value = conf.resolve(
-        "browser.frame_quality", env="CLIO_BROWSER_FRAME_QUALITY", default=70, cast=conf.as_int
+        "browser.frame_quality", env="CLIO_BROWSER_FRAME_QUALITY", default=85, cast=conf.as_int
     )
     if not 1 <= value <= 100:
         raise ValueError(f"browser.frame_quality must be 1 to 100, not {value}")
@@ -180,10 +180,23 @@ def frame_quality() -> int:
 def frame_width() -> int:
     """Width in pixels of the live view's frames; the height keeps the page's aspect."""
     value = conf.resolve(
-        "browser.frame_width", env="CLIO_BROWSER_FRAME_WIDTH", default=1280, cast=conf.as_int
+        "browser.frame_width", env="CLIO_BROWSER_FRAME_WIDTH", default=2560, cast=conf.as_int
     )
     if value < 320:
         raise ValueError(f"browser.frame_width must be at least 320, not {value}")
+    return value
+
+
+def device_scale_factor() -> float:
+    """Default device pixel ratio (1.0-3.0) for headless browser pages before a viewer reports its scale."""
+    value = conf.resolve(
+        "browser.device_scale_factor",
+        env="CLIO_BROWSER_DEVICE_SCALE_FACTOR",
+        default=2.0,
+        cast=conf.as_float,
+    )
+    if not 1.0 <= value <= 3.0:
+        raise ValueError(f"browser.device_scale_factor must be 1.0 to 3.0, not {value}")
     return value
 
 

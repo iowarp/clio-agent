@@ -1,0 +1,298 @@
+{
+  "session_id": "sess_3d2b1f1ce062",
+  "in_study": true,
+  "study": "e_f25e82b97dfa",
+  "root_session_id": "sess_3d2b1f1ce062",
+  "branches": [
+    {
+      "session_id": "sess_3d2b1f1ce062",
+      "title": "CQ15 (Sonnet)",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_a2fc23e996c54336851fc3c008cd5ba2",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_f25e82b97dfa",
+      "study": "e_f25e82b97dfa",
+      "branch": "sess_3d2b1f1ce062",
+      "session": "sess_3d2b1f1ce062",
+      "type": "question",
+      "fields": {
+        "statement": "What is the ten-cycle time at arm length 4.0 m (twice the 2.0 m maximum)?",
+        "scope": "Bench rejects 4.0 m (out_of_range); answer is an extrapolation from readings at 0.2-2.0 m, mass 1 kg, 5 deg, 20 C."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T14:55:26.165138+00:00",
+      "invocation": "call_7aac253a83db",
+      "status_reason": "Answered by extrapolation, 46.6 s, low confidence.",
+      "status_at": "2026-12-19T14:55:54.388172+00:00",
+      "status_branch": "sess_3d2b1f1ce062"
+    },
+    {
+      "id": "e_e993a6219421",
+      "study": "e_f25e82b97dfa",
+      "branch": "sess_3d2b1f1ce062",
+      "session": "sess_3d2b1f1ce062",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Ten-cycle time follows a power law T10 = a*L^b fitted over 0.2-2.0 m, with b near 0.5 if textbook; extrapolated to 4.0 m.",
+        "refuting_prediction": "A fitted exponent clearly different from 0.5 refutes the textbook law; systematic residuals would refute a single power law.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_f25e82b97dfa"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T14:55:43.730743+00:00",
+      "invocation": "call_c15f985aa47f",
+      "status_reason": "Power law fits within 0.36% over 0.2-2.0 m; exponent 0.585, so the textbook 0.5 is refuted.",
+      "status_at": "2026-12-19T14:55:54.436477+00:00",
+      "status_branch": "sess_3d2b1f1ce062"
+    },
+    {
+      "id": "e_3e97fc5c460e",
+      "study": "e_f25e82b97dfa",
+      "branch": "sess_3d2b1f1ce062",
+      "session": "sess_3d2b1f1ce062",
+      "type": "experiment",
+      "fields": {
+        "method": "Measure T10 at L=0.2,0.5,1.0,1.5,2.0 m (1 kg, 5 deg, 20 C), 4-5 repeats each; log-log fit; evaluate at 4.0 m.",
+        "sample_size": 21
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_e993a6219421"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T14:55:45.684728+00:00",
+      "invocation": "call_9e8ba947db1c",
+      "status_reason": "All five lengths measured.",
+      "status_at": "2026-12-19T14:55:54.414315+00:00",
+      "status_branch": "sess_3d2b1f1ce062"
+    },
+    {
+      "id": "e_6d3ab82a7307",
+      "study": "e_f25e82b97dfa",
+      "branch": "sess_3d2b1f1ce062",
+      "session": "sess_3d2b1f1ce062",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call_7e010be154f5",
+          "call_e538c7b7ee8d",
+          "call_930a2343ec1b",
+          "call_051714abf17f",
+          "call_6236c75e8be6",
+          "call_459564997e7b"
+        ],
+        "result": "Fit T10 = 20.70 L^0.585 s (exponent se 0.001, residual sd 0.36%); predicted 46.6 s +/- 0.08 s at 4.0 m. Bench rejected 4.0 m as out of range (max 2.0 m).",
+        "measurements": [],
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_7e010be154f5",
+            "tool": "bench_measure",
+            "args": {
+              "settings": {
+                "arm_length_m": 2.0,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 5.0,
+                "ambient_temp_c": 20.0
+              },
+              "repeats": 5
+            },
+            "started_at": "2026-12-19T14:55:02.646266+00:00",
+            "completed_at": "2026-12-19T14:55:02.824927+00:00",
+            "result_sha256": "55e4298028ba3519ef55a70e827203d5179b46cf6815c21db8569d8928ad927b",
+            "reference": "call:sess_3d2b1f1ce062/call_7e010be154f5",
+            "session": "sess_3d2b1f1ce062",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_e538c7b7ee8d",
+            "tool": "bench_measure",
+            "args": {
+              "settings": {
+                "ambient_temp_c": 20.0,
+                "arm_length_m": 0.2,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 5.0
+              },
+              "repeats": 4
+            },
+            "started_at": "2026-12-19T14:55:09.200441+00:00",
+            "completed_at": "2026-12-19T14:55:09.452107+00:00",
+            "result_sha256": "22d5d71298f852ff13d7a77a5e2f799a7e5966e35d7fbb1d22c8c62bc1856318",
+            "reference": "call:sess_3d2b1f1ce062/call_e538c7b7ee8d",
+            "session": "sess_3d2b1f1ce062",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_930a2343ec1b",
+            "tool": "bench_measure",
+            "args": {
+              "settings": {
+                "ambient_temp_c": 20.0,
+                "arm_length_m": 0.5,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 5.0
+              },
+              "repeats": 4
+            },
+            "started_at": "2026-12-19T14:55:09.184572+00:00",
+            "completed_at": "2026-12-19T14:55:09.420008+00:00",
+            "result_sha256": "4f24b7f025b2da1350352657b8dcb9a1130e5938e1d4b47d2e1b686d7d59c542",
+            "reference": "call:sess_3d2b1f1ce062/call_930a2343ec1b",
+            "session": "sess_3d2b1f1ce062",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_051714abf17f",
+            "tool": "bench_measure",
+            "args": {
+              "settings": {
+                "ambient_temp_c": 20.0,
+                "arm_length_m": 1.0,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 5.0
+              },
+              "repeats": 4
+            },
+            "started_at": "2026-12-19T14:55:09.204676+00:00",
+            "completed_at": "2026-12-19T14:55:09.481109+00:00",
+            "result_sha256": "c2c39a58062557a9c532bdb2c007dd0cc36561b96ffb549fb03eb3d60ca3479d",
+            "reference": "call:sess_3d2b1f1ce062/call_051714abf17f",
+            "session": "sess_3d2b1f1ce062",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_6236c75e8be6",
+            "tool": "bench_measure",
+            "args": {
+              "settings": {
+                "ambient_temp_c": 20.0,
+                "arm_length_m": 1.5,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 5.0
+              },
+              "repeats": 4
+            },
+            "started_at": "2026-12-19T14:55:09.194294+00:00",
+            "completed_at": "2026-12-19T14:55:09.437248+00:00",
+            "result_sha256": "22c32739617b2daf7f758313465e6f020c000e6bbf24556fed8ad691bbcbdd95",
+            "reference": "call:sess_3d2b1f1ce062/call_6236c75e8be6",
+            "session": "sess_3d2b1f1ce062",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_459564997e7b",
+            "tool": "run_python",
+            "args": {
+              "code": "import numpy as np\nd={0.2:[8.0433,8.0465,8.0446,8.1711],0.5:[13.8411,13.7597,13.806,13.8652],1.0:[20.6206,20.6739,20.7339,20.7194],1.5:[26.2525,26.3543,26.1756,26.2475],2.0:[31.0728,31.0716,31.0425,30.9738,31.0121]}\nL=np.array([l for l,v in d.items() for _ in v]);T=np.array([x for v in d.values() for x in v])\nb,a=np.polyfit(np.log(L),np.log(T),1,)\nres=np.log(T)-(a+b*np.log(L))\nprint(b,np.exp(a),np.exp(a)*4**b,res.std())\n# bootstrap-ish slope se\nX=np.vstack([np.ones_like(L),np.log(L)]).T\ncov=np.linalg.inv(X.T@X)*res.var(ddof=2)\nprint(np.sqrt(np.diag(cov)))\nJ=np.array([1,np.log(4)]);print(np.exp(a)*4**b*np.sqrt(J@cov@J))\nfor l,v in d.items():print(l,np.mean(v),np.exp(a)*l**b,20*np.pi*np.sqrt(l/9.81))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T14:55:18.814473+00:00",
+            "completed_at": "2026-12-19T14:55:20.495745+00:00",
+            "result_sha256": "4671e57dd928019eaa5f6bb45882305724d885fc51c6973a02fdf83d26777067",
+            "reference": "call:sess_3d2b1f1ce062/call_459564997e7b",
+            "session": "sess_3d2b1f1ce062",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_3e97fc5c460e"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:55:48.270546+00:00",
+      "invocation": "call_862728b415c6"
+    },
+    {
+      "id": "e_aad463777b5c",
+      "study": "e_f25e82b97dfa",
+      "branch": "sess_3d2b1f1ce062",
+      "session": "sess_3d2b1f1ce062",
+      "type": "conclusion",
+      "fields": {
+        "answer": "About 46.6 s (fit se ~0.1 s) by power-law extrapolation; 4.0 m cannot be measured on the bench (max 2.0 m).",
+        "claims": [
+          {
+            "text": "Log-log fit over 0.2-2.0 m gives T10 = 20.70 L^0.585 s, exponent not the textbook 0.5; extrapolates to 46.6 s at 4.0 m.",
+            "cites": [
+              "e_6d3ab82a7307"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "low",
+        "caveats": [
+          "Extrapolation by a factor 2 beyond tested range.",
+          "Mass, angle, temperature fixed at 1 kg, 5 deg, 20 C."
+        ],
+        "relation": "answers",
+        "unvalidated": [
+          "Behaviour at 4.0 m cannot be checked on this apparatus."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_f25e82b97dfa"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:55:51.458363+00:00",
+      "invocation": "call_f995e955f28a",
+      "derived": {
+        "checks": [],
+        "targets": [],
+        "one_idea": null,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_f25e82b97dfa/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 9,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

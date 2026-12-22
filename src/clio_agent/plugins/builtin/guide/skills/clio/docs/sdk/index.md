@@ -68,7 +68,7 @@ Every folder in a plugin is optional. `plugin.json`, `skills/` and `mcp.json` fo
 
 **Install.** When you install a marketplace, CLIO copies its files, reads every plugin, and turns each agent class into a frozen description with a checksum. Sessions read that copy, never your working folder, so editing a file does nothing until you update the marketplace.
 
-**Trust.** Python files, tool servers and hook commands run code on the machine that runs CLIO. A marketplace you add yourself loads only its text (skills and prompt fragments) until you run the trust step. An update that changes code waits for the trust step again. See [Trust and executable parts](docs/marketplaces/index.md#trust-and-executable-parts).
+**Trust.** Python files, tool servers and hook commands run code on the machine that runs CLIO. A marketplace you add yourself loads only its text (skills and prompt fragments) until you run the trust step. An update that changes code waits for the trust step again. See [Trust and executable parts](docs/extensions-catalog.md#trust-and-updates).
 
 **Resolve.** When a conversation starts, CLIO works out its exact plugin set:
 
@@ -82,9 +82,9 @@ Every folder in a plugin is optional. `plugin.json`, `skills/` and `mcp.json` fo
 
 The conversation keeps that result for its whole life. A plugin update reaches the next conversation. Adding or removing a plugin in a running conversation resolves it again for that conversation.
 
-**Compose the prompt.** The prompt is assembled from fragments in a fixed order: the agent's identity ("You are CLIO Science, a scientific research assistant..."), CLIO's operating guidelines, what CLIO can display, then one fragment per plugin that needs one, then domain framing. Each fragment comes from the plugin that owns the capability it describes, so an agent without a shell never reads instructions about a shell. You can read any agent's composed prompt with each part attributed to its plugin; see [Read the composed prompt](docs/agents-and-plugins.md#read-the-composed-prompt).
+**Compose the prompt.** The prompt is assembled from fragments in a fixed order: the agent's identity ("You are CLIO Science, a scientific research assistant..."), CLIO's operating guidelines, what CLIO can display, then one fragment per plugin that needs one, then domain framing. Each fragment comes from the plugin that owns the capability it describes, so an agent without a shell never reads instructions about a shell. You can read any agent's composed prompt with each part attributed to its plugin; see [Read the composed prompt](docs/plugins-and-connectors.md).
 
-**Run.** By default an agent runs the `react` flow: it reads the conversation, calls tools, and decides its next step until it answers. An agent can choose another flow, and the model can start one as background work. Every call a flow makes is a CLIO task, the same kind you follow in [Background work](docs/tasks/index.md), so it has a handle, can be stopped and cancelled, and continues after a restart.
+**Run.** By default an agent runs the `react` flow: it reads the conversation, calls tools, and decides its next step until it answers. An agent can choose another flow, and the model can start one as background work. Every call a flow makes is a CLIO task, the same kind you follow in [Background work](https://clio.iowarp.ai/docs/tasks/), so it has a handle, can be stopped and cancelled, and continues after a restart.
 
 ## Where to start
 

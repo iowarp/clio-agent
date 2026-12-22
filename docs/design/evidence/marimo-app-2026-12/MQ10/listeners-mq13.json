@@ -1,0 +1,26 @@
+{
+    "session_id":  "sess_7df399d96c4a",
+    "marimo_listeners":  [
+                             {
+                                 "pid":  43732,
+                                 "name":  "python.exe",
+                                 "ip":  "::1",
+                                 "port":  18479,
+                                 "cmdline":  "\"C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe\"  -m clio_agent.ui.cli serve --host 127.0.0.1 --port 18811 "
+                             },
+                             {
+                                 "pid":  43732,
+                                 "name":  "python.exe",
+                                 "ip":  "127.0.0.1",
+                                 "port":  54668,
+                                 "cmdline":  "\"C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe\"  -m clio_agent.ui.cli serve --host 127.0.0.1 --port 18811 "
+                             },
+                             {
+                                 "pid":  50192,
+                                 "name":  "python.exe",
+                                 "ip":  "127.0.0.1",
+                                 "port":  18479,
+                                 "cmdline":  "\"D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmpRYhwlC\\Scripts\\python.exe\" \"D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmpRYhwlC\\Scripts\\marimo.exe\" run exoplanet_explorer.py --headless --host 127.0.0.1 -p 18479 --token-p"
+                             }
+                         ]
+}

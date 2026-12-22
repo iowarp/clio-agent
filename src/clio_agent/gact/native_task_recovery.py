@@ -19,6 +19,10 @@ from clio_agent.arc.task_types import (
 from clio_agent.gact.native_identity import local_runtime_gone, local_runtime_identity
 from clio_agent.gact.native_task_settlement import provider_locally_retired
 from clio_agent.gact.native_work import SUBMISSION_ARGUMENT, NativeWork, now
+from clio_agent.gact.task_interruption_messages import (
+    native_interrupted_message,
+    native_uncertain_message,
+)
 from clio_agent.gact.task_publication import publish_task_notice
 from clio_agent.tools.native_roots import NativeRootKind
 from clio_agent.tools.task_client import (
@@ -28,10 +32,6 @@ from clio_agent.tools.task_client import (
 
 if TYPE_CHECKING:
     from clio_agent.gact.native_tools import NativeTools
-
-_RUNTIME_GONE = (
-    "The previous memory-backed runtime is gone. Inspect effects before deliberately retrying."
-)
 
 
 async def restore(self: NativeTools, handles: tuple[str, ...] | None = None) -> None:
@@ -70,7 +70,11 @@ async def restore(self: NativeTools, handles: tuple[str, ...] | None = None) -> 
         if root is None:
             await self._record_or_defer(
                 "native-recovery:" + handle,
-                partial(self._uncertain, handle, "Original native root is unavailable"),
+                partial(
+                    self._uncertain,
+                    handle,
+                    native_uncertain_message(current, "unavailable_root", submission.arguments),
+                ),
             )
             continue
         if (
@@ -90,7 +94,9 @@ async def restore(self: NativeTools, handles: tuple[str, ...] | None = None) -> 
                     partial(
                         self._uncertain,
                         handle,
-                        "Original memory runtime visibility is unconfirmed; no operation was replayed.",
+                        native_uncertain_message(
+                            current, "unconfirmed_runtime", submission.arguments
+                        ),
                     ),
                 )
                 continue
@@ -104,6 +110,7 @@ async def restore(self: NativeTools, handles: tuple[str, ...] | None = None) -> 
                 handle: str = handle,
                 work: NativeWork = work,
                 original: TaskSnapshot = current,
+                submission_args: dict[str, Any] = submission.arguments,
             ) -> None:
                 task = self._current(handle)
                 if task.terminal_at is not None or task.submission != original.submission:
@@ -117,12 +124,13 @@ async def restore(self: NativeTools, handles: tuple[str, ...] | None = None) -> 
                     task = self._current(handle)
                     if task.terminal_at is not None or task.submission != original.submission:
                         return
+                    notice = native_interrupted_message(task, submission_args)
                     result = self.history.write_content(
                         task.owner.session_id,
                         {
                             "error": "native_runtime_interrupted",
                             "effects": "uncertain",
-                            "message": _RUNTIME_GONE,
+                            "message": notice,
                             "resubmitted": False,
                             "backend": task.backend.model_dump(mode="json")
                             if task.backend
@@ -136,7 +144,7 @@ async def restore(self: NativeTools, handles: tuple[str, ...] | None = None) -> 
                             "activity": "",
                             "connection_freshness": "lost",
                             "settlement": "unknown",
-                            "progress": task.progress.model_copy(update={"message": _RUNTIME_GONE}),
+                            "progress": task.progress.model_copy(update={"message": notice}),
                             "result": result,
                             "terminal_at": stamp,
                             "updated_at": stamp,
@@ -154,7 +162,7 @@ async def restore(self: NativeTools, handles: tuple[str, ...] | None = None) -> 
                 partial(
                     self._uncertain,
                     handle,
-                    "Original acceptance identity is unknown; no operation was replayed.",
+                    native_uncertain_message(current, "unknown_acceptance", submission.arguments),
                 ),
             )
             continue
@@ -164,7 +172,7 @@ async def restore(self: NativeTools, handles: tuple[str, ...] | None = None) -> 
                 partial(
                     self._uncertain,
                     handle,
-                    "Native backend configuration changed; original work was not resubmitted.",
+                    native_uncertain_message(current, "backend_changed", submission.arguments),
                 ),
             )
             continue

@@ -1,0 +1,170 @@
+{
+  "study": "e_0e51e8555679",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_2a9216817c43"
+    ],
+    "statement": [
+      "Probe returns True"
+    ],
+    "role": [
+      "evidence"
+    ],
+    "kind": [
+      ""
+    ],
+    "method": [
+      "run_python value"
+    ],
+    "basis": [
+      "mechanism test"
+    ],
+    "status": [
+      "open"
+    ],
+    "state": [
+      "pass"
+    ],
+    "runs": [
+      1.0
+    ],
+    "passes": [
+      1.0
+    ],
+    "failures": [
+      0.0
+    ],
+    "inconclusive": [
+      0.0
+    ],
+    "declared_after_run": [
+      true
+    ],
+    "changed_after_outcome": [
+      false
+    ],
+    "approved_in_plan": [
+      false
+    ],
+    "serves": [
+      "e_0e51e8555679"
+    ],
+    "ideas": [
+      "e_35a084551668"
+    ],
+    "branch": [
+      "sess_1141f6c4fc68"
+    ],
+    "branch_title": [
+      "CQ4 declared after run"
+    ],
+    "newest_outcome": [
+      "e_47cb0fcc0728"
+    ],
+    "resolved_at": [
+      "2026-12-19T09:37:58.970791+00:00"
+    ]
+  },
+  "totalRows": 1,
+  "matchedRows": 1,
+  "returnedRows": 1,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0
+    ]
+  },
+  "cached": false
+}

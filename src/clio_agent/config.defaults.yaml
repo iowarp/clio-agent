@@ -2010,13 +2010,16 @@ browser.backend: "managed"
 # there once).
 browser.channel: "chromium"
 
+# CLIO_BROWSER_DEVICE_SCALE_FACTOR  (float)  <- src/clio_agent/gact/browser/settings.py
+browser.device_scale_factor: 2.0
+
 # CLIO_BROWSER_FRAME_QUALITY  (int)  <- src/clio_agent/gact/browser/settings.py
 # JPEG quality, 1 to 100, of the live view's frames.
-browser.frame_quality: 70
+browser.frame_quality: 85
 
 # CLIO_BROWSER_FRAME_WIDTH  (int)  <- src/clio_agent/gact/browser/settings.py
 # Width in pixels of the live view's frames; lower it for a slow connection.
-browser.frame_width: 1280
+browser.frame_width: 2560
 
 # CLIO_BROWSER_GRANTED_HOSTS  (list)  <- src/clio_agent/gact/browser/settings.py
 # Comma-separated host patterns (*.example.org works) every conversation may

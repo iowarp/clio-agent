@@ -380,11 +380,18 @@ def session_agent_def(app: Any, session_id: str) -> AgentDef:
     return apply_session_tool_allowlist(app, agent_def, session_id=session_id)
 
 
+def _session_model_field(session: Any, key: str) -> str:
+    raw = getattr(session, "model", None)
+    if isinstance(raw, Mapping):
+        return str(raw.get(key) or "")
+    return str(getattr(raw, key, "") or "")
+
+
 def session_provider_id(app: Any, session_id: str) -> str:
     """The provider id the session's model runs on: the session's own choice, else the
     service's default provider (what an unset choice runs on)."""
     session = app.state.sessions.get(session_id)
-    chosen = str(getattr(getattr(session, "model", None), "provider_id", "") or "")
+    chosen = _session_model_field(session, "provider_id")
     if chosen:
         return chosen
     config = getattr(getattr(app.state, "agent", None), "_provider_config", None)
@@ -395,7 +402,7 @@ def session_model_id(app: Any, session_id: str) -> str:
     """The model id the session runs: the session's own choice, else the service's
     default model (what an unset choice runs)."""
     session = app.state.sessions.get(session_id)
-    chosen = str(getattr(getattr(session, "model", None), "model_id", "") or "")
+    chosen = _session_model_field(session, "model_id")
     if chosen:
         return chosen
     config = getattr(getattr(app.state, "agent", None), "_provider_config", None)
@@ -581,11 +588,16 @@ def supplied_server_values(
         PROVENANCE_CONFIG_VAR,
         RANGE_ORIGIN_VAR,
         SAVED_SSH_CONFIG_VAR,
+        THEME_FILE_VAR,
         references_variable,
     )
 
     specs = {name: row.get("spec") for name, row in mcp_servers.items()}
     values: dict[str, str] = {}
+    if references_variable(specs, THEME_FILE_VAR):
+        from clio_agent.runtime.theme_tokens import ensure_theme_file  # noqa: PLC0415
+
+        values[THEME_FILE_VAR] = str(ensure_theme_file())
     if references_variable(specs, RANGE_ORIGIN_VAR):
         from clio_agent.gact.storage.range_handles import range_origin  # noqa: PLC0415
 

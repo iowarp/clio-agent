@@ -1,0 +1,59 @@
+{
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "sq2": {
+    "selectedAtOpen": "true",
+    "scrollWidth": 3388,
+    "clientWidth": 345,
+    "scrollHeight": 1548,
+    "clientHeight": 383,
+    "initialScrollLeft": 1468,
+    "initialScrollTop": 1165,
+    "answerInView": true,
+    "hasClioScrollbar": true,
+    "dayLabelMatches": [],
+    "minimapVisible": false,
+    "minimapMoved": false
+  },
+  "sq3": {
+    "wholeToolbarText": "Whole study\nBehind the answer\n69 cards\n100%",
+    "behindToolbarText": "Whole study\nBehind the answer\n23 cards\n100%"
+  },
+  "sq4": {
+    "factCount": 0,
+    "hoveredFactLabel": "",
+    "hwkOpened": true
+  },
+  "sq6": {
+    "found": true,
+    "initialScrollLeft": 1880,
+    "maxScrollLeft": 1880,
+    "openedNearNewest": true,
+    "stickyBeforeX": 1,
+    "stickyAfterX": 1,
+    "stickyHeld": true,
+    "runDrawerOpened": true
+  },
+  "sq7": {},
+  "sq12": {
+    "rawEntryIds": [],
+    "sl1WordsFound": [
+      "Idea",
+      "Run",
+      "Answer",
+      "Target",
+      "Met",
+      "Evidence",
+      "Passed",
+      "Failed",
+      "Not checked",
+      "Question changed"
+    ],
+    "reportViewerOpened": true,
+    "reportHasChecksNote": true,
+    "reportRawIds": [],
+    "citationOpenedHowWeKnow": false
+  }
+}

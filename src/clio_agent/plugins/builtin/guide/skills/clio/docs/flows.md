@@ -71,8 +71,8 @@ A running step can fork itself to try another direction, such as a competing hyp
 - **Growth limits apply.** A fork counts as an added step against **Steps editors may add**. Past the limit, the fork is refused and the step carries on.
 - **A failed fork is a failed step.** It is offered to the editors, who may add a step that repairs it.
 
-![A workflow run in full screen: under Changes while it ran, the added signoff step and two answered questions, Fork step 'b' as 'b~1' and Add workflow step 'signoff'; the diagram shows a, then b with b~1 fork of b drawn below it, and a council C, all joining at merge, then edit and signoff](plugin-asset://guide/captures/docs-flow-fork.webp)
-*A workflow from a directed check of these features: step b forked b~1 after its question was answered, and the editor step edit added signoff. Both questions and your answers are listed under Changes while it ran.*
+![CLIO 50% split view showing the Runs panel with a real deep-research flow and parallel subagent sessions](plugin-asset://guide/captures/flows-50.webp)
+*A multi-step flow running parallel subagents in the Runs panel.*
 
 Outside workflows, **Forks per task** under Settings → **Execution & history** → **Subagents** limits how many forks one task, or one conversation, may have. Zero means unlimited.
 
@@ -87,7 +87,7 @@ and a merge step reads the folders of the steps it waited on.
 
 Isolation needs the operating system's write fence. Where the fence is not active,
 an isolated run is refused at start with that reason rather than run unconfined;
-[Permissions](docs/permissions.md) explains the fence.
+[Permissions](https://clio.iowarp.ai/docs/permissions/) explains the fence.
 
 ## Follow a run
 
@@ -98,11 +98,8 @@ A flow appears as a card in the conversation, with its name, its state, and a co
 - a fork is drawn with a dotted outline beside the step it was forked from;
 - each step's color shows its state, and the legend under the diagram names the states in words.
 
-![A completed council run: three members in parallel, then the synthesis, with the synthesized recommendation under the diagram](plugin-asset://guide/captures/docs-flow-council.webp)
-*A council run: three members answered independently, then one synthesis. The card stays in the conversation after the run ends.*
-
-![A completed workflow run with the steps draft, review and verify_stripe_default, where the last step was added by the critic](plugin-asset://guide/captures/docs-flow-workflow.webp)
-*A workflow with a critic editor. The critic added verify_stripe_default after reviewing the draft.*
+![CLIO 100% full-width Runs view showing the flow stages and completed child runs](plugin-asset://guide/captures/flows-100.webp)
+*Full-width Runs view for inspecting every stage and child run.*
 
 Select a step to see who runs it, what it waits on, its instructions, and its answer. A step an editor added says **Added** and shows who added it and why. **Open** opens the step's own conversation.
 
@@ -131,6 +128,10 @@ A workflow asks about each step's untrusted flow before any step starts. A new v
 
 Under **Bypass checks**, a flow that CLIO wrote itself, with its files unchanged, runs without asking, and the run is recorded. A flow from anyone else asks in every approval mode.
 
+## Best-of-N and iterative refinement
+
+When a single answer is not enough — for example checking a derivation, tuning a numerical script, or comparing competing interpretations — ask CLIO to sample several candidate answers and score them (**Best of N**) or iteratively critique and improve one answer (**Refine**). Both strategies record every candidate attempt and the selection criteria in the session history so you can inspect rejected drafts alongside the winner.
+
 ## Have CLIO write a flow
 
 CLIO can write a flow for a pattern you describe, such as two takes on a question with a moderator. It writes a plugin into its own folder, checks it, and installs it untrusted. The first run asks you, as above. The plugin appears in Settings under **Plugins & marketplaces**, where you can review, update, or remove it.
@@ -141,6 +142,6 @@ To write a flow or a workflow yourself, see [Write a flow](docs/sdk/flows.md) an
 >
 > A flow runs with the agent's limits for background work: how many subagents may run at once and how deeply they may nest. Those limits are in Settings under **Execution & history**, in **Subagents**.
 
-- [Agents and plugins](docs/agents-and-plugins.md): Which plugins an agent carries, and how to add or remove them.
-- [Background work](docs/tasks/index.md): Follow, wait for, and cancel the work a conversation starts.
-- [Answer a question](docs/questions.md): How questions from the agent and its flows reach you.
+- [Plugins and connectors](docs/plugins-and-connectors.md): Which plugins an agent carries, and how to add or remove them.
+- [Automations and long runs](docs/automations-and-long-runs.md): Follow, schedule, and cancel background work.
+- [Commands and questions](docs/commands.md): Slash commands and how questions from agents reach you.

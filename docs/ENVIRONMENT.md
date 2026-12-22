@@ -90,8 +90,9 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_BROWSER_BACKEND` | `browser.backend` | str | `managed` | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_CDP_URL` | `browser.cdp_url` | str | _(unset)_ | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_CHANNEL` | `browser.channel` | str | `chromium` | `src/clio_agent/gact/browser/settings.py` |
-| `CLIO_BROWSER_FRAME_QUALITY` | `browser.frame_quality` | int | `70` | `src/clio_agent/gact/browser/settings.py` |
-| `CLIO_BROWSER_FRAME_WIDTH` | `browser.frame_width` | int | `1280` | `src/clio_agent/gact/browser/settings.py` |
+| `CLIO_BROWSER_DEVICE_SCALE_FACTOR` | `browser.device_scale_factor` | float | `2.0` | `src/clio_agent/gact/browser/settings.py` |
+| `CLIO_BROWSER_FRAME_QUALITY` | `browser.frame_quality` | int | `85` | `src/clio_agent/gact/browser/settings.py` |
+| `CLIO_BROWSER_FRAME_WIDTH` | `browser.frame_width` | int | `2560` | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_GRANTED_HOSTS` | `browser.granted_hosts` | list | `empty` _(computed)_ | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_IDLE_MINUTES` | `browser.idle_minutes` | float | `30.0` | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_MAX_PAGES` | `browser.max_pages` | int | `12` | `src/clio_agent/gact/browser/settings.py` |
@@ -482,6 +483,8 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_DOCUMENT_TYPST_FONT` | unmigrated | `src/clio_agent/gact/documents/renditions.py` |
 | `CLIO_EGRESS_RELAY` | unmigrated | `src/clio_agent/runtime/net_connect.py` |
 | `CLIO_ENV_FILE` | bootstrap | `src/clio_agent/env_file.py` |
+| `CLIO_FENCE_HOME_EXCLUDED` | unmigrated | `src/clio_agent/runtime/_fence_site/sitecustomize.py` |
+| `CLIO_FENCE_HOME_STATE` | unmigrated | `src/clio_agent/runtime/_fence_site/sitecustomize.py`, `src/clio_agent/runtime/fence_container_env.py` |
 | `CLIO_FROM_SCRATCH` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py`, `src/clio_agent/gact/infrastructure/reuse.py` |
 | `CLIO_GACT_CAPABILITIES_REFRESH_S` | unmigrated | `src/clio_agent/gact/capabilities_snapshot.py` |
 | `CLIO_GIT` | unmigrated | `src/clio_agent/runtime/git_executable.py` |
@@ -511,7 +514,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_REMOTE_PYTHON` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
 | `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py` |
 | `CLIO_SANDBOX_MODE` | unmigrated | `src/clio_agent/gact/routes/boot_doctor_cache.py`, `src/clio_agent/gact/sandbox_setup.py` |
-| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/vault/store/__init__.py` |
+| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/vault/store/__init__.py`, `src/clio_agent/vault/vault.py` |
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |
 | `CLIO_SEMANTIC_TRACE_BACKEND` | unmigrated | `src/clio_agent/provenance_config.py` |
 | `CLIO_SHUTDOWN_BUDGET_S` | unmigrated | `src/clio_agent/gact/shutdown_budget.py` |
@@ -527,7 +530,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_TELEMETRY_AUTH_TOKEN` | unmigrated | `src/clio_agent/telemetry/config.py` |
 | `CLIO_UDP_EGRESS` | unmigrated | `src/clio_agent/runtime/net_udp_client.py` |
 | `CLIO_USER_DIR` | bootstrap | `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/store/scoping.py` |
-| `CLIO_VAULT_DIR` | bootstrap | `src/clio_agent/auth/adapters/api_key_model.py`, `src/clio_agent/auth/adapters/claude_code.py`, `src/clio_agent/auth/adapters/copilot.py`, `src/clio_agent/gact/app.py`, `src/clio_agent/lm/admitted_dspy.py`, `src/clio_agent/paths.py`, `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/claude_code_engine.py`, `src/clio_agent/providers/claude_code_options.py`, `src/clio_agent/providers/copilot/auth.py`, `src/clio_agent/providers/credentials.py`, `src/clio_agent/providers/model_discovery/claude_code.py`, `src/clio_agent/remote_deploy/jarvis_repo/clio_remote/clio_remote/clio_agent/supervisor.py`, `src/clio_agent/runtime/github_cli_account.py`, `src/clio_agent/runtime/read_rules.py`, `src/clio_agent/vault/__main__.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/vault.py` |
+| `CLIO_VAULT_DIR` | bootstrap | `src/clio_agent/auth/adapters/api_key_model.py`, `src/clio_agent/auth/adapters/claude_code.py`, `src/clio_agent/auth/adapters/copilot.py`, `src/clio_agent/gact/app.py`, `src/clio_agent/gact/routes/auth_delegations.py`, `src/clio_agent/lm/admitted_dspy.py`, `src/clio_agent/paths.py`, `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/claude_code_engine.py`, `src/clio_agent/providers/claude_code_options.py`, `src/clio_agent/providers/copilot/auth.py`, `src/clio_agent/providers/credentials.py`, `src/clio_agent/providers/model_discovery/claude_code.py`, `src/clio_agent/remote_deploy/jarvis_repo/clio_remote/clio_remote/clio_agent/supervisor.py`, `src/clio_agent/runtime/github_cli_account.py`, `src/clio_agent/runtime/read_rules.py`, `src/clio_agent/vault/__main__.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/vault.py` |
 | `CLIO_VAULT_PASSPHRASE` | secret | `src/clio_agent/vault/store/encrypted_file.py` |
 | `CLIO_VAULT_PASSPHRASE_FD` | secret | `src/clio_agent/vault/store/encrypted_file.py` |
 | `CLIO_VAULT_STORE` | bootstrap | `src/clio_agent/vault/store/__init__.py` |
