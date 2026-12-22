@@ -325,17 +325,21 @@ class AsyncNamespacePreparationMixin:
         raise NotImplementedError
 
     def merge_namespace_tools(self, namespace: str, tools: Mapping[str, Any]) -> None:
-        """Merge freshly mounted definitions into the live flat tool table.
+        """Replace ``namespace``'s definitions in the live flat tool table.
 
-        New names bump :attr:`tools_revision`, so a connected server's later tool-list
-        changes reach its agent (``live_tool_refresh``). Initial definitions are joined
-        before the first model request.
+        New, removed, or schema-changed definitions bump :attr:`tools_revision`, so a
+        connected server's live schema or later tool-list changes reach its agent
+        (``live_tool_refresh``). Initial definitions are joined before the first model
+        request.
         """
 
-        del namespace
-        added = any(name not in self._mcp_tools for name in tools)
-        self._mcp_tools = {**self._mcp_tools, **tools}
-        if added:
+        from clio_agent.tools import mcp_tools_changed as changed  # noqa: PLC0415
+
+        prior = self._mcp_tools
+        table, added, removed = changed.replace_namespace_entries(prior, namespace, tools)
+        schema_changed = any(prior.get(name) != definition for name, definition in tools.items())
+        self._mcp_tools = table
+        if added or removed or schema_changed:
             self.__dict__["_clio_tools_revision"] = self.tools_revision + 1
 
     @property
