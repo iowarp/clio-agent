@@ -1,0 +1,307 @@
+{
+  "session_id": "sess_302d97224bb3",
+  "in_study": true,
+  "study": "e_cdbe56faa341",
+  "root_session_id": "sess_302d97224bb3",
+  "branches": [
+    {
+      "session_id": "sess_302d97224bb3",
+      "title": "On Ares, run Gray-Scott at L=64 for 2,000 steps and\u2026",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_86f406f70e7c424b80f1a64f7a5cc8fa",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_cdbe56faa341",
+      "study": "e_cdbe56faa341",
+      "branch": "sess_302d97224bb3",
+      "session": "sess_302d97224bb3",
+      "type": "question",
+      "fields": {
+        "statement": "Does Gray-Scott on Ares at L=64 for 2000 steps run to completion as configured (L=64, steps=2000) and write its declared outputs?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-21T13:26:46.962649+00:00",
+      "invocation": "call_d4004a07ccb5",
+      "status_reason": "See conclusion e_1d1a754684d2.",
+      "status_at": "2026-12-21T13:30:22.914088+00:00",
+      "status_branch": "sess_302d97224bb3"
+    },
+    {
+      "id": "e_881a2fbdb5b4",
+      "study": "e_cdbe56faa341",
+      "branch": "sess_302d97224bb3",
+      "session": "sess_302d97224bb3",
+      "type": "check",
+      "fields": {
+        "statement": "The package run completes with the requested parameters (L=64, steps=2000) and produces the outputs named by the package's contract.",
+        "role": "evidence",
+        "method": "check-run-as-configured via run_python, reading value.verdict",
+        "basis": "check-run-as-configured recipe, requested parameters, gray_scott contract.yaml (outputs: gs.bp with expected_steps = steps/plotgap)",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_cdbe56faa341"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T13:26:51.361570+00:00",
+      "invocation": "call_f66ad73092f2",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_1ed660ecef9d",
+            "value": "fail",
+            "hypothesis": "e_e53e58ec647a",
+            "experiment": "e_68da2b4213f3",
+            "branch": "sess_302d97224bb3",
+            "at": "2026-12-21T13:30:04.473813+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_e53e58ec647a",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_1ed660ecef9d"
+            ]
+          }
+        ],
+        "newest_outcome": "e_1ed660ecef9d",
+        "resolved_at": "2026-12-21T13:30:04.473813+00:00",
+        "question": "e_cdbe56faa341"
+      }
+    },
+    {
+      "id": "e_e53e58ec647a",
+      "study": "e_cdbe56faa341",
+      "branch": "sess_302d97224bb3",
+      "session": "sess_302d97224bb3",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "clio_jarvis.gray_scott on Ares with L=64, steps=2000 completes and writes gs.bp as configured.",
+        "refuting_prediction": "Job fails, recorded L or steps differ from the request, or gs.bp is missing or empty.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_cdbe56faa341"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-21T13:29:59.087615+00:00",
+      "invocation": "call_73193fab49a3",
+      "status_reason": "Job exited 0; L, steps, plotgap match in settings.json; gs.bp non-empty with 20 frames. Recipe 'fail' is only the absent nprocs key.",
+      "status_at": "2026-12-21T13:30:22.947750+00:00",
+      "status_branch": "sess_302d97224bb3"
+    },
+    {
+      "id": "e_68da2b4213f3",
+      "study": "e_cdbe56faa341",
+      "branch": "sess_302d97224bb3",
+      "session": "sess_302d97224bb3",
+      "type": "experiment",
+      "fields": {
+        "method": "Ran clio_jarvis.gray_scott on Ares: L=64, steps=2000, plotgap=100, nprocs=4, ppn=4, one exclusive node, 900 s cap; then ran the check-run-as-configured recipe.",
+        "sample_size": 1
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_e53e58ec647a"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-21T13:30:01.037043+00:00",
+      "invocation": "call_bd53b3667080"
+    },
+    {
+      "id": "e_1ed660ecef9d",
+      "study": "e_cdbe56faa341",
+      "branch": "sess_302d97224bb3",
+      "session": "sess_302d97224bb3",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_302d97224bb3/call_1f7a5370de02",
+          "call:sess_302d97224bb3/call_102c8a9f0468"
+        ],
+        "result": "Job op_9e272beecce8873f1aab51f0 (Slurm 33509) completed, exit 0, 77 s. settings.json records L=64, steps=2000, plotgap=100. gs.bp exists, 83,930,779 bytes, 20 steps (=2000/100). Recipe verdict is fail only because nprocs is not a key in settings.json (it is an MPI launch parameter); stdout shows process layout 2x2x1 = 4 ranks and the plan lists ranks=4, so nprocs=4 is confirmed from other records.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_302d97224bb3/call_102c8a9f0468",
+          "field": "value.verdict",
+          "value": "fail",
+          "raw": "fail"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_1f7a5370de02",
+            "tool": "relay_run",
+            "args": {
+              "site": "ares",
+              "spec": {
+                "name": "gray-scott-L64-2000",
+                "package": {
+                  "name": "clio_jarvis.gray_scott",
+                  "parameters": {
+                    "nprocs": 4,
+                    "ppn": 4,
+                    "L": 64,
+                    "steps": 2000,
+                    "plotgap": 100,
+                    "walltime": 900
+                  }
+                },
+                "resources": {
+                  "exclusive_node_use": true
+                },
+                "sizing": {
+                  "rationale": "L=64 is 262,144 cells; 4 ranks gives 16x64x64-ish blocks at about 65k cells each; package selftest (L=64, 400 steps, 4 ranks) fits in 600 s, so 2000 steps with a 900 s cap is a generous margin. Small job, so no separate pilot."
+                }
+              },
+              "wait_s": 30
+            },
+            "started_at": "2026-12-21T13:27:18.182852+00:00",
+            "completed_at": "2026-12-21T13:29:34.281587+00:00",
+            "result_sha256": "7096e619a6004b7d85755ec9240114d132ab0a9d1818eb216487ab0c6789430c",
+            "reference": "call:sess_302d97224bb3/call_1f7a5370de02",
+            "session": "sess_302d97224bb3",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_102c8a9f0468",
+            "tool": "run_python",
+            "args": {
+              "code": "import sys\nsys.path.insert(0, r\"D:\\scratch-verif-checks\\stack-home\\config\\plugins\\snapshots\\clio\\4b8821b0ce348084\\plugins\\clio-relay\\skills\\check-run-as-configured\\scripts\")\nfrom check_run_as_configured import check_run_as_configured\nawait check_run_as_configured(tools, job=\"op_9e272beecce8873f1aab51f0\", expected_parameters={\"L\":64,\"steps\":2000,\"nprocs\":4,\"plotgap\":100}, site=\"ares\", package=\"clio_jarvis.gray_scott\")",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T13:29:37.321580+00:00",
+            "completed_at": "2026-12-21T13:29:53.583630+00:00",
+            "result_sha256": "383bb312a27cf4195ae7a2f6d0129625cbb3b82428b17f21acf4c3355939a693",
+            "reference": "call:sess_302d97224bb3/call_102c8a9f0468",
+            "session": "sess_302d97224bb3",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_68da2b4213f3"
+        },
+        {
+          "relation": "check",
+          "to": "e_881a2fbdb5b4"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T13:30:04.473813+00:00",
+      "invocation": "call_d34fe4e5d48b"
+    },
+    {
+      "id": "e_1d1a754684d2",
+      "study": "e_cdbe56faa341",
+      "branch": "sess_302d97224bb3",
+      "session": "sess_302d97224bb3",
+      "type": "conclusion",
+      "fields": {
+        "answer": "The run completed as requested: L=64, steps=2000, plotgap=100, 4 ranks, 20 output frames written. The automated recipe verdict is 'fail' solely because nprocs is not stored in settings.json.",
+        "claims": [
+          {
+            "text": "Job completed with exit 0 and the recorded settings match L=64, steps=2000, plotgap=100; gs.bp holds 20 frames (2000/100), 83.9 MB.",
+            "cites": [
+              "e_1ed660ecef9d"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "nprocs=4 is confirmed from the solver log (2x2x1 layout) and job plan, not from settings.json, so the recipe verdict stays 'fail'.",
+            "cites": [
+              "e_1ed660ecef9d"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "medium",
+        "caveats": [
+          "Recipe verdict is fail (nprocs absent from settings.json); the match on nprocs rests on stdout and the job plan.",
+          "Field contents of gs.bp were not inspected; no ADIOS2 viewer was available."
+        ],
+        "relation": "answers",
+        "unvalidated": [
+          "Physical plausibility of the U and V fields: no viewer for ADIOS2 BP5 was available and the output was not downloaded."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_cdbe56faa341"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T13:30:20.511056+00:00",
+      "invocation": "call_552b66232785",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_881a2fbdb5b4",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          }
+        ],
+        "targets": [],
+        "one_idea": null,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_cdbe56faa341/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 8,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}
