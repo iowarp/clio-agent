@@ -21,6 +21,7 @@ __all__ = [
     "require_claude_agent_sdk",
     "system_prompt_file",
     "thinking_key",
+    "with_context_limit",
     "with_output_cap",
 ]
 
@@ -61,6 +62,9 @@ def require_claude_agent_sdk() -> Any:
 #: The Claude CLI reads its per-reply output cap from this variable.
 MAX_OUTPUT_ENV = "CLAUDE_CODE_MAX_OUTPUT_TOKENS"
 _CAP_KEY = "max_output_tokens"
+#: The Claude CLI falls back from 1M to 200K context when this variable is set to 1.
+DISABLE_1M_ENV = "CLAUDE_CODE_DISABLE_1M_CONTEXT"
+_DISABLE_1M_KEY = "disable_1m_context"
 
 
 def with_output_cap(thinking: dict[str, Any] | None, max_tokens: int | None) -> Any:
@@ -74,6 +78,18 @@ def with_output_cap(thinking: dict[str, Any] | None, max_tokens: int | None) -> 
     if not max_tokens or int(max_tokens) <= 0:
         return thinking
     return {**(thinking or {}), _CAP_KEY: int(max_tokens)}
+
+
+def with_context_limit(thinking: dict[str, Any] | None, *, disable_1m: bool) -> Any:
+    """Fold a user's 200K working-context choice into the SDK call config.
+
+    Rides the same dict as thinking and output cap so :func:`thinking_key` keeps 1M
+    and 200K pooled CLI sessions separate; :func:`build_sdk_options` hands it to the
+    CLI as ``CLAUDE_CODE_DISABLE_1M_CONTEXT=1``.
+    """
+    if not disable_1m:
+        return thinking
+    return {**(thinking or {}), _DISABLE_1M_KEY: True}
 
 
 def thinking_key(thinking: dict[str, Any] | None) -> str | None:
@@ -192,6 +208,8 @@ def build_sdk_options(
         cap = config.pop(_CAP_KEY, None)
         if cap:
             kwargs["env"][MAX_OUTPUT_ENV] = str(cap)
+        if config.pop(_DISABLE_1M_KEY, False):
+            kwargs["env"][DISABLE_1M_ENV] = "1"
         effort = config.pop("effort", None)
         if config:
             kwargs["thinking"] = config
