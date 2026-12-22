@@ -6,7 +6,6 @@ Imported lazily by :func:`clio_agent.tools.mcp_runtime._oauth_provider_from_conf
 
 from __future__ import annotations
 
-import hashlib
 import json
 import time
 from collections.abc import AsyncGenerator, Mapping
@@ -15,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
-from clio_schemas.vault import Bearer, Credential, Renewal, SignedInOrigin, Upkeep
+from clio_schemas.vault import Bearer, Credential
 from mcp.client.auth.exceptions import OAuthFlowError
 from mcp.client.auth.oauth2 import OAuthClientProvider, TokenStorage
 from mcp.client.auth.utils import credentials_match_issuer
@@ -25,17 +24,14 @@ from clio_agent import paths
 from clio_agent.tools.mcp_config import MCPTransportError
 from clio_agent.tools.mcp_sign_in import MCPSignInNeeded
 from clio_agent.vault import Vault, get_vault
-
-
-def _entry_key(server_url: str, connection_id: str | None) -> str:
-    conn = (connection_id or "").strip()
-    if conn:
-        raw = f"{server_url.strip()}\n{conn}"
-        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
-        safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in conn)[:48]
-        return f"{safe}_{digest}"
-    digest = hashlib.sha256(server_url.strip().encode("utf-8")).hexdigest()[:24]
-    return f"url_{digest}"
+from clio_agent.vault.mcp import (
+    mcp_account_key,
+    mcp_credential,
+    mcp_credential_id,
+    mcp_meta_key,
+    mcp_secret_index_key,
+    mcp_secret_item_key,
+)
 
 
 class VaultTokenStorage(TokenStorage):
@@ -53,7 +49,7 @@ class VaultTokenStorage(TokenStorage):
         self.connection_id = (connection_id or "").strip()
         self._path = path
         self._vault_override = vault
-        self._account = _entry_key(self.server_url, self.connection_id)
+        self._account = mcp_account_key(self.server_url, self.connection_id)
 
     def _vault(self) -> Vault:
         if self._vault_override is not None:
@@ -69,16 +65,16 @@ class VaultTokenStorage(TokenStorage):
         return get_vault()
 
     def _meta_secret_key(self) -> str:
-        return f"mcp_oauth_meta/{self._account}"
+        return mcp_meta_key(self._account)
 
     def _secrets_index_key(self) -> str:
-        return f"mcp_secret_index/{self._account}"
+        return mcp_secret_index_key(self._account)
 
     def _secret_item_key(self, name: str) -> str:
-        return f"mcp_secret/{self._account}/{name}"
+        return mcp_secret_item_key(self._account, name)
 
     def _cred_id(self) -> str:
-        return f"mcp/{self._account}"
+        return mcp_credential_id(self._account)
 
     def _load_meta(self) -> dict[str, Any]:
         raw = self._vault().secret(self._meta_secret_key())
@@ -143,49 +139,15 @@ class VaultTokenStorage(TokenStorage):
             meta.pop("token_expiry", None)
         self._save_meta(meta)
 
-        token_endpoint = ""
-        auth_ctx = meta.get("authorization_context")
-        if isinstance(auth_ctx, dict):
-            md = auth_ctx.get("metadata")
-            if isinstance(md, dict) and isinstance(md.get("token_endpoint"), str):
-                token_endpoint = md["token_endpoint"].strip()
-        client_id = "mcp"
-        client_secret: str | None = None
-        client_info = meta.get("client_info")
-        if isinstance(client_info, dict):
-            if isinstance(client_info.get("client_id"), str) and client_info["client_id"].strip():
-                client_id = client_info["client_id"].strip()
-            if isinstance(client_info.get("client_secret"), str) and client_info["client_secret"]:
-                client_secret = client_info["client_secret"]
-
-        renewal: Renewal | None = None
-        if tokens.refresh_token and token_endpoint:
-            renewal = Renewal(
-                refresh_token=tokens.refresh_token,
-                token_endpoint=token_endpoint,
-                client_id=client_id,
-                client_secret=client_secret,
-                single_use=True,
-                renewer="oauth_refresh",
-            )
-        scopes = [s for s in (tokens.scope or "").split() if s]
-        cred = Credential(
-            id=self._cred_id(),
-            provider="mcp",
-            kind="oauth",
-            account=self._account,
-            resource=self.server_url or None,
-            secret=Bearer(token=tokens.access_token),
-            renewal=renewal,
-            upkeep=Upkeep.ITSELF if renewal is not None else Upkeep.NOTHING,
+        cred = mcp_credential(
+            server_url=self.server_url,
+            connection_id=self.connection_id,
+            meta=meta,
+            access_token=tokens.access_token,
+            refresh_token=tokens.refresh_token,
+            scope=tokens.scope,
             expires_at=expires_at_dt,
-            origin=SignedInOrigin(),
-            updated_at=datetime.now(UTC),
-            scopes=scopes,
-            metadata={
-                "server_url": self.server_url,
-                "connection_id": self.connection_id,
-            },
+            now=datetime.now(UTC),
         )
         self._vault().put(cred)
 

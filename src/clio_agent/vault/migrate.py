@@ -23,6 +23,13 @@ from clio_schemas.vault import (
 from filelock import FileLock
 
 from .catalog import format_utc_iso
+from .mcp import (
+    mcp_account_key,
+    mcp_credential,
+    mcp_meta_key,
+    mcp_secret_index_key,
+    mcp_secret_item_key,
+)
 from .paths_internal import atomic_write_text, default_user_config_dir
 from .store.encrypted_file import EncryptedFileStore
 from .store.os_keyring import OSKeyringStore
@@ -44,6 +51,8 @@ VAULT_MIGRATION_RECEIPT = "vault_migration_receipt.json"
 STORAGE_BINDINGS_FILE = "storage_bindings.json"
 LEGACY_CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 _S3_KEYS_PREFIX = "s3-keys:"
+_MCP_TOKENS_SCHEMA = "clio-agent.mcp-oauth-tokens.v1"
+_MCP_TOKENS_FILE = "mcp_oauth_tokens.json"
 _ALCF_AUTH_CLIENT_ID = "58fdd3bc-e1c3-4ce5-80ea-8d6b87cfb944"
 _ALCF_GATEWAY_RESOURCE = "681c10cc-f684-4540-bcd7-0b4df3bc26ef"
 _DEFAULT_STORAGE_OAUTH: dict[str, tuple[str, str, str | None]] = {
@@ -664,6 +673,96 @@ def _collect_envelope_stores(sdir: Path, entries: dict[str, str], legacy_files: 
         legacy_files.append(storage_path)
 
 
+def _legacy_mcp_connection(key: str) -> tuple[str, str]:
+    """The server URL and saved connection name behind a 0.9.x MCP token store key."""
+    if key.startswith("["):
+        try:
+            parsed = json.loads(key)
+        except ValueError:
+            parsed = None
+        if (
+            isinstance(parsed, list)
+            and len(parsed) == 2
+            and isinstance(parsed[0], str)
+            and isinstance(parsed[1], str | None)
+        ):
+            return parsed[0], parsed[1] or ""
+    return key, ""
+
+
+def _migrate_mcp_token_store(
+    vault: Vault, path: Path, report: MigrationReport, *, now: datetime
+) -> bool:
+    """Move a 0.9.x ``mcp_oauth_tokens.json`` into the vault; ``True`` when it may be removed.
+
+    Each connection keeps its sign-in (tokens, expiry, authorization context, registered
+    client) and the secrets the person typed for it, under the same vault keys the MCP token
+    storage reads, so MCP servers stay signed in across the upgrade.
+    """
+    entries = _read_envelope(path, _MCP_TOKENS_SCHEMA)
+    if entries is None:
+        return False
+    complete = True
+    for key, item in sorted(entries.items()):
+        if not isinstance(key, str) or not isinstance(item, dict):
+            continue
+        server_url, connection_id = _legacy_mcp_connection(key)
+        account = mcp_account_key(server_url, connection_id)
+        meta: dict[str, Any] = {}
+        tokens = item.get("tokens")
+        if not (isinstance(tokens, dict) and str(tokens.get("access_token") or "").strip()):
+            tokens = None
+        if tokens is not None:
+            meta["tokens"] = tokens
+            if isinstance(item.get("token_expires_at"), int | float):
+                meta["token_expiry"] = float(item["token_expires_at"])
+        for name in ("authorization_context", "client_info"):
+            if isinstance(item.get(name), dict):
+                meta[name] = item[name]
+        writes: dict[str, str] = {}
+        if meta:
+            writes[mcp_meta_key(account)] = json.dumps(meta, separators=(",", ":"))
+        raw_secrets = item.get("secrets")
+        secrets = (
+            {str(k): str(v) for k, v in raw_secrets.items() if v}
+            if isinstance(raw_secrets, dict)
+            else {}
+        )
+        for name, value in secrets.items():
+            writes[mcp_secret_item_key(account, name)] = value
+        if secrets:
+            writes[mcp_secret_index_key(account)] = json.dumps(sorted(secrets))
+        for name, value in writes.items():
+            vault.set_secret(name, value)
+            if vault.secret(name) == value:
+                report.migrated_named_secrets.append(name)
+            else:
+                report.errors.append(f"Named secret read-back failed for {name}")
+                complete = False
+        if tokens is not None:
+            expiry = meta.get("token_expiry")
+            cred = mcp_credential(
+                server_url=server_url,
+                connection_id=connection_id,
+                meta=meta,
+                access_token=str(tokens["access_token"]),
+                refresh_token=str(tokens.get("refresh_token") or "") or None,
+                scope=str(tokens.get("scope") or "") or None,
+                expires_at=datetime.fromtimestamp(expiry, tz=UTC) if expiry else None,
+                now=now,
+            )
+            vault.put(cred)
+            raw_back = vault.store.get_entry_raw(cred.id)
+            if raw_back is None or (
+                Credential.model_validate_json(raw_back).secret_values() != cred.secret_values()
+            ):
+                report.errors.append(f"Read-back verification failed for {cred.id}")
+                complete = False
+            else:
+                report.migrated_credentials.append(cred.id)
+    return complete
+
+
 def _collect_legacy_entries(
     vault: Vault,
     config_dir: Path,
@@ -912,6 +1011,12 @@ def migrate_to_vault(
                     report.errors.append(f"Named secret read-back failed for {scope_key}")
             else:
                 report.skipped_keys.append(scope_key)
+
+        mcp_dirs = [vault.directory, cfg / "storage-auth"]
+        for store_dir in dict.fromkeys(mcp_dirs):
+            mcp_path = store_dir / _MCP_TOKENS_FILE
+            if _migrate_mcp_token_store(vault, mcp_path, report, now=now):
+                legacy_files.append(mcp_path)
 
         if bindings_to_preserve:
             bindings_path = vault.directory / STORAGE_BINDINGS_FILE
