@@ -797,7 +797,7 @@ def enhanced_fallback_body(transcript: dict[str, Any], manifest: dict[str, Any])
     return (
         '<main><header><p class="eyebrow">CLIO session archive</p>'
         f"<h1>{escape(session['title'])}</h1>"
-        f'<p class="meta">{escape(" · ".join(meta_parts))}</p>'
+        f'<p class="meta">{escape(", ".join(meta_parts))}</p>'
         f"<p>{total_sessions} session(s), {total_messages} messages, "
         f"{total_tools} tool calls, {total_skills} loaded skills</p></header>"
         '<section id="conversation">'
