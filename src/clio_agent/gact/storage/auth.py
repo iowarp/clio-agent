@@ -281,6 +281,7 @@ class StorageAuth:
                     "CLIO_AGENT_CONFIG_DIR": str(self.private_root.parent),
                 }
                 isolated_env.pop("CLIO_VAULT_DIR", None)
+                isolated_env.pop("CLIO_HOME_VAULT_DIR", None)
                 self._isolated_vault = Vault.open(
                     self.private_root.parent / "vault",
                     role="home",

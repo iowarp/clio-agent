@@ -166,7 +166,9 @@ native OS directories (XDG on Linux, Application Support/Caches on macOS,
 Roaming/Local AppData on Windows). `CLIO_AGENT_HOME=/absolute/directory` relocates
 those four roles together; `CLIO_AGENT_CONFIG_DIR`, `CLIO_AGENT_DATA_DIR`,
 `CLIO_AGENT_STATE_DIR`, and `CLIO_AGENT_CACHE_DIR` override individual roles.
-Relative overrides fail. Existing `CLIO_USER_DIR` stores remain supported with
+Relative overrides fail. Saved keys and sign-ins live in the configuration folder, so a
+relocated home starts with none; `CLIO_HOME_VAULT_DIR=<configuration folder>/storage-auth`
+lets it use another home's. Existing `CLIO_USER_DIR` stores remain supported with
 a deprecation warning.
 
 New server sessions live in `state/server`; uploads and ARC live in `data`.

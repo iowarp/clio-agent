@@ -26,6 +26,7 @@ __all__ = [
     "default_home_vault_dir",
     "default_site_vault_dir",
     "default_user_config_dir",
+    "home_vault_override",
     "local_site_vault_dir",
     "short_stage_name",
     "win_extended_path",
@@ -230,13 +231,39 @@ def default_user_config_dir(
     return result
 
 
+def home_vault_override(
+    env: Mapping[str, str] | None = None, *, platform: Platform | None = None
+) -> Path | None:
+    """The folder ``CLIO_HOME_VAULT_DIR`` names, or ``None`` when it is unset.
+
+    It lets a CLIO with a home of its own (``CLIO_AGENT_HOME``) use the vault of another
+    home, normally the person's. Only the location changes: it stays a home vault, unlike
+    ``CLIO_VAULT_DIR``, which names a site's.
+    """
+    source = os.environ if env is None else env
+    raw = source.get("CLIO_HOME_VAULT_DIR", "").strip()
+    if not raw:
+        return None
+    windows = (platform or _current_platform()) == "windows"
+    path = Path(_plain_windows_path(raw) if windows else raw).expanduser()
+    if not path.is_absolute():
+        raise ValueError("CLIO_HOME_VAULT_DIR must be an absolute path")
+    return path
+
+
 def default_home_vault_dir(
     env: Mapping[str, str] | None = None,
     home: Path | None = None,
     *,
     platform: Platform | None = None,
 ) -> Path:
-    """Return the home vault directory (``<user_config_dir>/storage-auth``)."""
+    """Return the home vault directory.
+
+    ``CLIO_HOME_VAULT_DIR`` when set, else ``<user_config_dir>/storage-auth``.
+    """
+    shared = home_vault_override(env, platform=platform)
+    if shared is not None:
+        return shared
     return default_user_config_dir(env=env, home=home, platform=platform) / "storage-auth"
 
 

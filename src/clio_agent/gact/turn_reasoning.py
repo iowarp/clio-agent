@@ -1,4 +1,4 @@
-"""Per-message reasoning effort for one turn.
+"""Reasoning effort for one turn: the message's, else the session's.
 
 The composer sends ``behavior.reasoning_effort`` with every message, and
 ``message_submission`` stores it on the user message, but nothing read it: only
@@ -12,7 +12,8 @@ by :func:`clio_agent.lm.request_builder.build_request_kwargs` (via
 :func:`clio_agent.lm.dialect_wire.thinking_wire`, driven by the model's own
 ``ThinkingSpec``) into the provider-correct kwargs of the LM that runs under
 the turn's ``dspy.context``. Nothing global is mutated; the next turn without a
-per-message level runs on the configured level again.
+per-message level runs on the session's own effort (``metadata.effort``, when a person
+or a client chose one), else on the configured level again.
 
 :func:`turn_reasoning_provenance` records what was requested and what the
 provider will actually receive, so the effective level is visible in the
@@ -21,7 +22,7 @@ turn's ``agent_runtime`` provenance (the ``llm.request.started`` trace payload).
 Spawned children
 ----------------
 A child session's first message carries no level of its own. When the parent's
-turn ran on a PER-MESSAGE level, the child inherits that level if -- and only
+turn ran on a PER-MESSAGE level or its session's effort, the child inherits that level if -- and only
 if -- it resolves to the same provider and model as the parent turn (a level is
 a property of one model's effort scale; ``max`` on Fable means nothing on
 gpt-oss). Otherwise the child runs on its own/global level and its provenance
@@ -43,6 +44,10 @@ if TYPE_CHECKING:
 
 #: ``AgentDef.metadata`` key naming the layer that chose this turn's level.
 TURN_REASONING_SOURCE_KEY = "turn_reasoning_source"
+#: The source of a turn that runs on its session's effort (``metadata.effort``).
+TURN_REASONING_SOURCE_SESSION = "session"
+#: ``AgentDef.metadata`` key recording a session effort that could not be applied.
+TURN_REASONING_SESSION_KEY = "turn_reasoning_session"
 
 
 def message_reasoning_effort(user_msg: "Message") -> str:
@@ -130,7 +135,26 @@ def _parent_turn_reasoning(app: "FastAPI | None", user_msg: "Message") -> dict[s
     record = _registry(app).get(parent_turn_id)
     if not isinstance(record, dict) or not record.get("level"):
         return None
-    return record if record.get("source") in {"per_message", "parent_message"} else None
+    inherited = {"per_message", TURN_REASONING_SOURCE_SESSION, "parent_message"}
+    return record if record.get("source") in inherited else None
+
+
+def _session_level(session: Any) -> tuple[str, dict[str, Any] | None]:
+    """``(level, refusal)``: the session's own effort, or why its stored one is not used.
+
+    Session metadata is free-form, so a stored value that is not a level leaves the turn
+    on its other levels and is recorded instead of failing the turn.
+    """
+
+    from clio_agent.gact.session_defaults import session_effort  # noqa: PLC0415
+    from clio_agent.providers.thinking_levels import normalize_level  # noqa: PLC0415
+
+    metadata = getattr(session, "metadata", None)
+    stored = session_effort(metadata) if isinstance(metadata, dict) else None
+    try:
+        return normalize_level(stored) or "", None
+    except ValueError:
+        return "", {"applied": False, "level": str(stored), "reason": "unknown_level"}
 
 
 def _preferred_effort(session: Any) -> str:
@@ -155,14 +179,20 @@ def apply_turn_reasoning(
     A turn in plan mode runs at the plan-mode level (:mod:`clio_agent.gact.plan_reasoning`),
     which replaces the message's normal level. A turn outside plan mode carries the
     message's plan level for a mid-turn ``plan_enter``. Otherwise the message's own level wins,
-    then the effort a ``Prefers`` chose with the
+    then the session's effort (``metadata.effort``), then the effort a ``Prefers`` chose with the
     child's model (``model_choice.effort``). A spawned child without either inherits its
     parent turn's per-message level when it runs on the same provider+model
     (see the module docstring); otherwise the non-inheritance is recorded.
     Returns ``agent_def`` unchanged when no level applies.
     """
 
-    level = message_reasoning_effort(user_msg)
+    level, source = message_reasoning_effort(user_msg), "per_message"
+    if not level:
+        level, refused = _session_level(session)
+        source = TURN_REASONING_SOURCE_SESSION
+        if refused is not None:
+            metadata = {**agent_def.metadata, TURN_REASONING_SESSION_KEY: refused}
+            agent_def = agent_def.model_copy(update={"metadata": metadata})
     from clio_agent.gact import plan_reasoning  # noqa: PLC0415
 
     if plan_reasoning.in_plan_mode(session):
@@ -184,7 +214,7 @@ def apply_turn_reasoning(
         metadata = {**agent_def.metadata, plan_reasoning.TURN_PLAN_EFFORT_KEY: requested_plan}
         agent_def = agent_def.model_copy(update={"metadata": metadata})
     if level:
-        return _with_level(agent_def, level, **{TURN_REASONING_SOURCE_KEY: "per_message"})
+        return _with_level(agent_def, level, **{TURN_REASONING_SOURCE_KEY: source})
     preferred = _preferred_effort(session)
     if preferred:
         # The effort a Prefers chose with the child's model; a level the model
@@ -297,6 +327,9 @@ def turn_reasoning_provenance(
     inheritance = agent_def.metadata.get(TURN_REASONING_INHERITANCE_KEY)
     if isinstance(inheritance, dict):
         record.update(inheritance)
+    session_record = agent_def.metadata.get(TURN_REASONING_SESSION_KEY)
+    if isinstance(session_record, dict):
+        record["session_effort"] = dict(session_record)
     from clio_agent.gact.plan_reasoning import TURN_REASONING_PLAN_KEY  # noqa: PLC0415
 
     plan = agent_def.metadata.get(TURN_REASONING_PLAN_KEY)
@@ -307,7 +340,9 @@ def turn_reasoning_provenance(
 
 __all__ = [
     "TURN_REASONING_INHERITANCE_KEY",
+    "TURN_REASONING_SESSION_KEY",
     "TURN_REASONING_SOURCE_KEY",
+    "TURN_REASONING_SOURCE_SESSION",
     "apply_turn_reasoning",
     "forget_session_reasoning",
     "record_turn_reasoning",

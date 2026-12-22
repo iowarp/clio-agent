@@ -270,8 +270,8 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
     _refresh_argonne_lm_token(state.app.state.agent)
 
     dynamic_agent = _apply_turn_model_selection(state, dynamic_agent)
-    # The message's own reasoning effort overrides the configured level for
-    # this turn only (a local agent copy; see gact.turn_reasoning).
+    # The message's own reasoning effort, else the session's, overrides the configured
+    # level for this turn only (a local agent copy; see gact.turn_reasoning).
     dynamic_agent = apply_turn_reasoning(
         state.user_msg, dynamic_agent, app=state.app, session=state.sess
     )

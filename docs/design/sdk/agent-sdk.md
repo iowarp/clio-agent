@@ -177,7 +177,9 @@ The Sept 17 sketch let an agent own its prompt, experts, tools and skills. All o
 
 - **Agents live in marketplaces, or in the script that runs them.** A script may define an
   `Agent` subclass and pass it to the client (`ClioOptions(agent=Triage)`). The client sends
-  its frozen spec, data and never code, and the server keeps it as `script/<id>`. Plugins,
+  its frozen spec, data and never code, and the server keeps it as `script/<id>`. A
+  class that inherits from a shipped agent is sent as that agent plus its changes
+  (`extends`, `add`, `remove`), which the server resolves against its own copy. Plugins,
   flows and hooks still come only from installed plugins, so a script agent selects
   content but never ships it (`src/clio_agent/plugins/script_agents.py`).
 - **Hooks run from child to parent**, so pdf's hooks run before the science agent's. `before=` and `after=` can still adjust a specific pair.
