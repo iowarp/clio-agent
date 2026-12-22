@@ -70,7 +70,7 @@ export const sidebar = [
 			{ label: 'All worked examples', slug: 'docs/examples' },
 			{ label: 'Wing airflow & CadQuery', slug: 'docs/examples/wing-airflow' },
 			{ label: 'Copper CO₂ catalysis (DFT)', slug: 'docs/examples/copper-co2' },
-			{ label: 'Ti-6Al-4V CT porosity (Science log)', slug: 'docs/examples/porosity-ti64' },
+			{ label: 'Titanium CT porosity (Science log)', slug: 'docs/examples/porosity-ti64' },
 			{ label: 'Chemistry & molecular modeling', slug: 'docs/examples/chemistry' },
 			{ label: 'HDF5 and ParaView 3D', slug: 'docs/examples/hdf5-paraview' },
 			{ label: 'Hybrid quantum ML', slug: 'docs/examples/hybrid-qml' },

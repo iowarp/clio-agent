@@ -1,10 +1,10 @@
 ---
-title: "Measuring porosity in a Ti-6Al-4V micro-CT scan"
+title: "How porous is this titanium part? CLIO on a real CT scan"
 description: "How CLIO tests its own answers and tracks every failed idea on a real titanium CT scan."
 source: https://clio.iowarp.ai/docs/examples/porosity-ti64/
 ---
 
-# Measuring porosity in a Ti-6Al-4V micro-CT scan
+# How porous is this titanium part? CLIO on a real CT scan
 
 How CLIO tests its own answers and tracks every failed idea on a real titanium CT scan.
 
@@ -22,7 +22,7 @@ A CT scan is a stack of 2D X-ray slices. In each slice, solid titanium looks bri
 
 Before running on all 934 slices, CLIO wrote down how it would test its own number. It planned to nudge that brightness cutoff up and down by 5% of the gap between metal and air, and also check whether counting dark spots diagonally changed the answer. If any tweak moved the result by more than a third, the number would not be trusted.
 
-That one-third limit is a standard reporting rule from pore-statistics guidance. Writing it down beforehand stops CLIO from moving the goalposts after seeing the result.
+That one-third limit is a rule of thumb from pore-statistics guidance. Writing it down beforehand stops CLIO from moving the goalposts after seeing the result.
 
 ## 2. Its first answer failed that test, and CLIO said so
 
@@ -34,10 +34,10 @@ Both cutoff nudges moved the answer by more than a third. CLIO set 1.28% aside a
 
 Numbers alone could not explain why a small cutoff nudge changed the answer so much. Looking at Slice 468 showed grainy image noise inside the titanium and blur along the sample's outer surface, both of which looked like tiny pores to a simple cutoff.
 
-CLIO pulled zoomed-in patches from the scan and laid them out next to the outlines and neighboring slices so the person could inspect them directly. Comparing dark spots against bright noise at the same distance from the surface showed that almost everything the simple cutoff flagged near the edge was noise, leaving only about 0.01% as true local dark spots.
+CLIO pulled zoomed-in patches from the scan and laid them out next to the outlines and neighboring slices so the person could inspect them directly. Near the edge, the simple cutoff flagged about 4% of the metal, and a stricter check that compared each spot with metal at the same depth flagged about 0.01%. That gap showed the method mattered more than the metal, and CLIO couldn't yet tell which was closer to the truth.
 
 ![CLIO at 50% split view showing zoomed pore review patches in the workbench beside the conversation](plugin-asset://guide/captures/porosity-ti64-crops-50.webp)
-*Zoomed image patches (followup/production/crops-02.png) opened in the workbench so the person can inspect plain slices beside outlines and neighboring slices.*
+*Zoomed image patches opened in the workbench so the person can inspect plain slices beside outlines and neighboring slices.*
 
 ## 4. It changed its approach and moved the heavy work to Ares
 
@@ -50,9 +50,9 @@ The full stack has 934 high-resolution slices, too heavy for a laptop. Connected
 
 ## 5. It keeps a log of every idea, including the ones that failed
 
-Nothing gets quietly erased when an idea doesn't work. Along the way, CLIO tested ten different ways to trace the sample's walls on real slices and on noisy synthetic test images, and all ten failed. Some timed out on one core, and others missed the walls or mistook grain noise for the edge.
+Nothing gets quietly erased when an idea doesn't work. Along the way, CLIO tried several ways to find the sample's walls on real slices and noisy synthetic images. None was good enough yet, and each failure stays in the [Science log](docs/science-log.md).
 
-Every test and failed idea stays in the [Science log](docs/science-log.md). At one point the agent tried to wrap up early, and CLIO's check gate stopped it because 13 checks were still open.
+At one point CLIO tried to wrap up early. Its own open checks (13 of them) stopped it.
 
 ![Science log Map view maximized to 100% showing refuted and replaced ideas](plugin-asset://guide/captures/porosity-ti64-map-100.webp)
 *The Science log Map view showing how refuted and replaced ideas led to the narrowed conclusion.*

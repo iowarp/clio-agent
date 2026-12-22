@@ -15,7 +15,7 @@ Model wording, tool choices and layouts can vary.
 - [National Data Platform (NDP) & live streams](docs/data-sources/ndp.md): Search public National Data Platform catalogs, connect institutional Endpoints, sample live streams, and explore worked investigations.
 - [From a CAD sketch to live airflow on Ares](docs/examples/wing-airflow.md): A NACA 0012 wing modeled in CadQuery, then an Xcompact3d run on four Ares nodes, rendered live in CLIO by ParaView.
 - [Why copper turns CO₂ into fuel](docs/examples/copper-co2.md): A Cu(100) surface with CO₂ and intermediates relaxed with Quantum ESPRESSO on Ares and inspected live in CLIO.
-- [Measuring porosity in a Ti-6Al-4V micro-CT scan](docs/examples/porosity-ti64.md): A 934-slice titanium micro-CT porosity investigation run on Ares over relay and tracked end to end in CLIO's Science log.
+- [How porous is this titanium part? CLIO on a real CT scan](docs/examples/porosity-ti64.md): How CLIO tests its own answers and tracks every failed idea on a real titanium CT scan.
 - [Computational chemistry with Alembic](docs/examples/chemistry.md): An imaginary mode played in the 3D viewer, a conformer edited by hand, a reaction energy across xTB, MACE and DFT, and XANES of magnetite.
 - [Explore a hurricane in HDF5 data](docs/examples/hdf5-paraview.md): Track Hurricane Helene in public ERA5 files, see its clouds in ParaView and share a time-linked dashboard.
 - [Train a hybrid quantum classifier](docs/examples/hybrid-qml.md): A hybrid quantum-classical model and classical baseline with the IBM Quantum plugin, showing noisy device behavior.
