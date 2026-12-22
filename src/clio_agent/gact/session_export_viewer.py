@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import base64
-import gzip
 import hashlib
-import io
 import json
 import re
 import zipfile
 from collections.abc import Iterable
 from typing import Any
 
-from clio_agent.gact.session_export_document import CSS, document_body, embedded_evidence, escape
-from clio_agent.gact.session_export_projection import (
-    archive_transcript_views,
-    with_minted_artifacts,
+from clio_agent.gact.session_export_document import (
+    CSS,
+    document_body,
+    embedded_evidence,
+    enhanced_fallback_body,
+    escape,
+)
+from clio_agent.gact.session_export_pieces import (
+    iter_archive_piece_elements,
+    viewer_loader_script,
 )
 
 _STREAM_CHUNK_BYTES = 1024 * 1024
@@ -68,22 +72,6 @@ def _iter_page_parts(
 
 def _page(title: str, body: str, *, stylesheet: str = "", scripts: tuple[str, ...] = ()) -> str:
     return "".join(_iter_page_parts(title, (body,), stylesheet=stylesheet, scripts=scripts))
-
-
-def _gzip_json_bytes(value: Any) -> bytes:
-    encoder = json.JSONEncoder(ensure_ascii=False)
-    sink = io.BytesIO()
-    buf = bytearray()
-    with gzip.GzipFile(fileobj=sink, mode="wb", mtime=0) as gz:
-        for piece in encoder.iterencode(value):
-            buf.extend(piece.encode("utf-8"))
-            if len(buf) >= _STREAM_CHUNK_BYTES:
-                gz.write(buf)
-                buf.clear()
-        if buf:
-            gz.write(buf)
-            buf.clear()
-    return sink.getvalue()
 
 
 def tool_output_payload(
@@ -159,9 +147,9 @@ def write_archive_review(
 
     title = transcript["session"]["title"]
     snapshot = dict(visual_review["snapshot"]) if visual_review else {}
-    output_text, embedded_outputs = tool_output_payload(archive, manifest)
-    snapshot["tool_output_text"] = output_text
     if visual_review is None:
+        output_text, embedded_outputs = tool_output_payload(archive, manifest)
+        snapshot["tool_output_text"] = output_text
         encoder = json.JSONEncoder(ensure_ascii=False)
 
         def _plain_body() -> Iterable[str]:
@@ -182,45 +170,36 @@ def write_archive_review(
         write_parts("index.html", _iter_page_parts(title, _plain_body()))
         return
     javascript = str(visual_review["javascript"])
-    # Keep the native viewer inside the one HTML without embedding its large
-    # uncompressed bundle. This is ordinary inline code after decompression;
-    # no companion asset requests or new network permissions are introduced.
-    packed_viewer = base64.b64encode(gzip.compress(javascript.encode(), mtime=0)).decode()
-    loader = (
-        "new Response(new Blob([Uint8Array.from(atob("
-        + json.dumps(packed_viewer)
-        + "),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip')))"
-        ".text().then(source=>(0,eval)(source)).catch(error=>{"
-        "document.getElementById('archive-status').textContent="
-        "'Interactive review could not start; the saved document remains readable. '+error;});"
-    )
-    del packed_viewer
     stylesheet = str(visual_review["stylesheet"])
-    data = {
-        "transcript": transcript,
-        "transcript_views": with_minted_artifacts(archive_transcript_views(transcript), manifest),
-        "manifest": manifest,
-        "snapshot": snapshot,
-        "embedded_tool_outputs": embedded_outputs,
+    loader = viewer_loader_script()
+    # Read spilled tool outputs from the ZIP before write_parts opens index.html for writing;
+    # Python's ZipFile forbids reading entries while an open writing handle is active.
+    spilled_raw = {
+        str(item["archive_path"]): archive.read(str(item["archive_path"]))
+        for item in manifest.get("tool_output_files", [])
     }
-    compressed = _gzip_json_bytes(data)
-    del data
-    bootstrap = "window.CLIO_EXPORT_DATA=" + json.dumps(base64.b64encode(compressed).decode()) + ";"
-    del compressed
 
     def _enhanced_body() -> Iterable[str]:
         # Enhancement has a separate mount. Decoder/renderer failures leave the saved
         # document available rather than replacing it with an empty div.
         yield '<div id="archive-status" role="status"></div><div id="archive-document">'
-        yield document_body(transcript, manifest, snapshot)
-        yield embedded_evidence(transcript, manifest, snapshot)
+        yield enhanced_fallback_body(transcript, manifest)
         yield '</div><div id="root" hidden></div>'
+        # Piece-backed offline archive format (clio.archive-pieces.v1):
+        # stream compressed chunks directly into the HTML so neither export
+        # nor browser load has to materialize the whole session in RAM at once.
+        yield from iter_archive_piece_elements(
+            archive,
+            transcript,
+            manifest,
+            snapshot,
+            javascript,
+            spilled_raw=spilled_raw,
+        )
 
     write_parts(
         "index.html",
-        _iter_page_parts(
-            title, _enhanced_body(), stylesheet=stylesheet, scripts=(bootstrap, loader)
-        ),
+        _iter_page_parts(title, _enhanced_body(), stylesheet=stylesheet, scripts=(loader,)),
     )
 
 

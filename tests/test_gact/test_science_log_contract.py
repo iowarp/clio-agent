@@ -908,7 +908,8 @@ def test_kernel_execute_emits_structured_value_and_preserves_model_text_repr(
     cyclic["self"] = cyclic
     structured_nan = kernel_main._structured_value({"bad": float("nan"), "loop": cyclic})
     assert isinstance(structured_nan["bad"], str)
-    assert isinstance(structured_nan["loop"], str)
+    assert isinstance(structured_nan["loop"], dict)
+    assert isinstance(structured_nan["loop"]["self"], str)
     json.dumps(structured_nan, allow_nan=False)
 
 
@@ -1210,11 +1211,12 @@ def test_background_task_citation_via_wait_tasks_and_settled_launch_receipt(
     bg_shell_ref = history.write_content(
         study.sid,
         {
+            "resultType": "complete",
             "taskId": "mcp_bg_shell_1",
             "status": "completed",
             "createdAt": now_iso,
             "lastUpdatedAt": now_iso,
-            "ttl": 60000,
+            "ttlMs": 60000,
             "result": {
                 "content": [{"type": "text", "text": "exit 0"}],
                 "structuredContent": {
@@ -1436,9 +1438,11 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     )["id"]
     # Runs have ended, hypothesis verdict not yet recorded -> awaiting_verdict.
     assert study.entries()[exp]["status"] == "awaiting_verdict"
-    ev = study.entry("evidence", {"strength": "strong"}, {"observation": [obs], "supports": h})[
-        "id"
-    ]
+    ev = study.entry(
+        "evidence",
+        {"interpretation": "9.4 N drag supports the <= 12 N bound.", "strength": "strong"},
+        {"observation": [obs], "supports": h},
+    )["id"]
     conflict = study.entry(
         "conflict",
         {"description": "CFD vs wind-tunnel offset of 0.4 N remains unexplained"},
@@ -1449,9 +1453,10 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     concl = study.entry(
         "conclusion",
         {
-            "claims": [{"text": "Drag is 9.4 N.", "entries": [ev]}],
+            "claims": [{"text": "Drag is 9.4 N.", "cites": [ev, obs]}],
             "confidence": "high",
-            "caveats": "0.4 N offset noted.",
+            "caveats": ["0.4 N offset noted."],
+            "unvalidated": ["Full wind-tunnel cross-check not run"],
             "relation": "answers",
         },
         {"question": q},
@@ -1544,15 +1549,17 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     # Read-only native tools (READ_ONLY_ATTR) and workspace MCP tools with readOnlyHint=True
     # do NOT count as empirical mutating calls, whereas workspace MCP tools without
     # readOnlyHint DO count.
-    from clio_agent.gact.runtime.app_state import per_app_dict
+    from types import SimpleNamespace
 
-    per_app_dict("tool_definitions", app=study.app)["bench_apparatus"] = {
-        "name": "bench_apparatus",
-        "annotations": {"readOnlyHint": True},
-    }
-    per_app_dict("tool_definitions", app=study.app)["bench_measure"] = {
-        "name": "bench_measure",
-        "annotations": {},
+    bench_defs = {
+        "bench_apparatus": {
+            "name": "bench_apparatus",
+            "annotations": {"readOnlyHint": True},
+        },
+        "bench_measure": {
+            "name": "bench_measure",
+            "annotations": {},
+        },
     }
     ro_messages = [
         Message(
@@ -1589,18 +1596,27 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
             ],
         )
     ]
-    assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {}
-    ro_messages[0].parts.append(
-        Part(
-            id="prt_ro_4",
-            type="tool_call",
-            call_id="c_meas",
-            tool_name="bench_measure",
-            input={"arm_length_m": 1.0},
-            metadata={"started_at": "2026-12-19T12:05:04+00:00"},
-        )
+    prev_agent = getattr(study.app.state, "agent", None)
+    study.app.state.agent = SimpleNamespace(
+        tool_executor=SimpleNamespace(get_all_tool_definitions=lambda: bench_defs)
     )
-    assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {"bench_measure": 1}
+    try:
+        assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {}
+        ro_messages[0].parts.append(
+            Part(
+                id="prt_ro_4",
+                type="tool_call",
+                call_id="c_meas",
+                tool_name="bench_measure",
+                input={"arm_length_m": 1.0},
+                metadata={"started_at": "2026-12-19T12:05:04+00:00"},
+            )
+        )
+        assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {
+            "bench_measure": 1
+        }
+    finally:
+        study.app.state.agent = prev_agent
 
     # Authoring a dashboard JSON file published via publish_dashboard_report does NOT count.
     dash_messages = [
@@ -1657,12 +1673,16 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
             ],
         )
     )
-    with gact_context.bind_turn(app=study.app, session_id=study.sid):
+    tokens = [gact_context.set_app(study.app), gact_context.set_session_id(study.sid)]
+    try:
         first_hold = stop_decision(study.sid, held_before=False)
         assert first_hold is not None and first_hold["state"] == "work_after_last_entry"
         # Even when held_before resets to False on an interposed plan_reminder/conversational turn,
         # the already-held call does not re-trigger work_after_last_entry.
         assert stop_decision(study.sid, held_before=False) is None
+    finally:
+        for token in reversed(tokens):
+            gact_context.reset(token)
 
 
 def test_study_report_compiles_checks_normalizes_citations_and_versions(
@@ -1681,13 +1701,11 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
 
     q1 = study.entry("question", {"statement": "Can the wing lift 120 N?"})["id"]
     old_target = _check(study, q1, role="objective", statement="Old mass target under 2.5 kg")["id"]
-    q2 = study.entry("question", {"statement": "Can the wing lift 120 N under 2.1 kg?"})["id"]
-    reframe = study.entry(
-        "reframe",
-        {"rationale": "Payload tightened the mass limit"},
-        {"old_question": q1, "new_question": q2},
-    )
-    assert reframe["accepted"], reframe
+    q2 = study.entry(
+        "question",
+        {"statement": "Can the wing lift 120 N under 2.1 kg?"},
+        {"reframes": q1},
+    )["id"]
 
     target_pass = _check(study, q2, role="objective", statement="Cruise lift at least 120 N")["id"]
     target_waived = _check(study, q2, role="objective", statement="Wind-tunnel smoke test")["id"]
@@ -1697,13 +1715,6 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
         role="evidence",
         kind="convergence",
         statement="Grid convergence within 1%",
-    )["id"]
-    ev_pending = _check(
-        study,
-        q2,
-        role="evidence",
-        kind="known_case",
-        statement="NACA 2412 benchmark match",
     )["id"]
 
     idea = study.entry(
@@ -1723,6 +1734,12 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
         },
         {"experiment": exp, "check": target_pass},
     )["id"]
+    reframe = study.entry(
+        "reframe",
+        {"rationale": "Payload tightened the mass limit"},
+        {"old_question": q1, "new_question": q2, "evidence": obs_pass},
+    )
+    assert reframe["accepted"], reframe
     c_fail = study.call("run_python", {"ok": False})
     obs_fail = study.entry(
         "observation",
@@ -1748,6 +1765,15 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
         {"question": q2},
     )
     assert concl["accepted"], concl
+    # Add a pending evidence check before compiling v1 so ## Checks exercises the "No run" row
+    # without tripping the conclusion gate's unresolved-check refusal.
+    ev_pending = _check(
+        study,
+        q2,
+        role="evidence",
+        kind="known_case",
+        statement="NACA 2412 benchmark match",
+    )["id"]
 
     draft = (
         "# Wing lift study\n\n"
@@ -1862,12 +1888,10 @@ def test_report_writer_acl_and_session_tool_posture(study: Study) -> None:
         policies=[],
         mode=REPORT_WRITER_POLICY_MODE,
     )
-    assert allow_report.action == "allow"
+    assert allow_report == "allow"
     for blocked in ("fs_write", "run_python", "shell_bash", "log_entry", "set_status"):
         decision = resolve("tool", blocked, policies=[], mode=REPORT_WRITER_POLICY_MODE)
-        assert decision.action == "deny", (
-            f"{blocked} should be denied in {REPORT_WRITER_POLICY_MODE}"
-        )
+        assert decision == "deny", f"{blocked} should be denied in {REPORT_WRITER_POLICY_MODE}"
 
     # Tool posture: report side session sees query_log + write_study_report, never log_entry/set_status/fs_write.
     def _dummy_write() -> str:
@@ -1879,6 +1903,7 @@ def test_report_writer_acl_and_session_tool_posture(study: Study) -> None:
         name="fs_write",
         domain="workspace",
         desc="write file",
+        args={},
     )
     candidate_tools = [
         build_query_log_tool(),

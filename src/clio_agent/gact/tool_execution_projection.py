@@ -175,7 +175,13 @@ def resolve_call_structured_result(
             }:
                 try:
                     observed = decode_task_observer_result(history, snapshot)
-                except (ValueError, TypeError, ValidationError):
+                except (ValueError, TypeError, ValidationError) as exc:
+                    logger.warning(
+                        "Failed to decode terminal task observer result for handle=%s call_id=%s: %s",
+                        snapshot.handle,
+                        call_id,
+                        exc,
+                    )
                     observed = None
                 if observed is not None:
                     inner_sc = observed.get("structuredContent")
@@ -205,6 +211,7 @@ def resolve_call_structured_result(
                         else (dict(structured) if isinstance(structured, Mapping) else {})
                     )
                     return {**base, **dict(saved), "handle": snapshot.handle}, settled_at, None
+        return structured, settled_at, None
 
     if isinstance(structured, Mapping):
         handle = str(structured.get("handle") or "")

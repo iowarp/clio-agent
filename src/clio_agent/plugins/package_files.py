@@ -6,6 +6,8 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
+from clio_agent.platform_paths import win_extended_path
+
 _IGNORED_NAMES = frozenset({".git", "__pycache__", ".venv", "node_modules"})
 
 
@@ -22,12 +24,14 @@ def _raise_walk_error(error: OSError) -> None:
 
 def package_files(root: Path) -> Iterator[Path]:
     """Yield package files, pruning generated directories before entering them."""
-    for directory, directories, files in os.walk(root, onerror=_raise_walk_error):
+    ext_root = win_extended_path(root.absolute())
+    for directory, directories, files in os.walk(ext_root, onerror=_raise_walk_error):
         directories[:] = sorted(set(directories) - ignored_package_names(directory, directories))
+        rel = os.path.relpath(directory, ext_root)
+        logical_dir = root if rel == os.curdir else root / rel
         for name in sorted(set(files) - ignored_package_names(directory, files)):
-            path = Path(directory) / name
-            if path.is_file():
-                yield path
+            if os.path.isfile(os.path.join(directory, name)):
+                yield logical_dir / name
 
 
 def outside_link(root: Path) -> Path | None:
@@ -38,12 +42,17 @@ def outside_link(root: Path) -> Path | None:
     directory link is refused too: copying follows it, and it can loop.
     """
     inside = root.resolve()
-    for directory, directories, files in os.walk(root, onerror=_raise_walk_error):
+    ext_root = win_extended_path(root.absolute())
+    for directory, directories, files in os.walk(ext_root, onerror=_raise_walk_error):
         directories[:] = sorted(set(directories) - ignored_package_names(directory, directories))
+        rel = os.path.relpath(directory, ext_root)
+        logical_dir = root if rel == os.curdir else root / rel
         for name in [*directories, *sorted(set(files) - ignored_package_names(directory, files))]:
-            path = Path(directory) / name
-            if path.is_symlink() and (path.is_dir() or not path.resolve().is_relative_to(inside)):
-                return path
+            ext_path = os.path.join(directory, name)
+            if os.path.islink(ext_path):
+                logical = logical_dir / name
+                if os.path.isdir(ext_path) or not logical.resolve().is_relative_to(inside):
+                    return logical
     return None
 
 
@@ -58,7 +67,7 @@ def source_stamp(root: Path) -> str:
 
     digest = hashlib.sha256()
     for path in package_files(root):
-        info = path.stat()
+        info = os.stat(win_extended_path(path.absolute()))
         digest.update(
             f"{path.relative_to(root).as_posix()}\0{info.st_size}\0{info.st_mtime_ns}\n".encode()
         )

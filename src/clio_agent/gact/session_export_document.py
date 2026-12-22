@@ -642,3 +642,168 @@ def embedded_evidence(
             "",
         )
     return content
+
+
+_FALLBACK_MAX_MESSAGES = 20
+_FALLBACK_MAX_PART_CHARS = 4_000
+_FALLBACK_FULL_SCIENCE_LOG_ENTRIES = 40
+_FALLBACK_MAX_CONCLUSIONS = 5
+
+
+def _bounded_science_log_summary(science_log: dict[str, Any]) -> str:
+    """Render a compact Science log summary when a study has too many entries for static DOM."""
+    from clio_agent.gact.science_log.report import human_entry_labels  # noqa: PLC0415
+
+    entries = [e for e in science_log.get("entries") or () if isinstance(e, dict)]
+    stops = [s for s in science_log.get("stops") or () if isinstance(s, dict)]
+    labels = human_entry_labels(entries)
+    prose_id_re = re.compile(
+        r"(?i)\b(?:(?:question|hypothesis|experiment|observation|evidence|"
+        r"conclusion|check|reframe|conflict)\s+)?(e_[0-9a-f]{6,})\b"
+    )
+
+    def _clean(raw: Any) -> str:
+        text_val = str(raw or "").strip()
+        if not text_val:
+            return ""
+        return prose_id_re.sub(
+            lambda m: labels.get(m.group(1).lower(), m.group(0)),
+            text_val,
+        )
+
+    questions = [e for e in entries if e.get("type") == "question"]
+    active_questions = [
+        q for q in questions if str(q.get("status") or "") not in {"superseded", "reframed"}
+    ]
+    title_entry = (
+        active_questions[-1] if active_questions else (questions[-1] if questions else None)
+    )
+    study_title = (
+        _clean((title_entry.get("fields") or {}).get("statement") or "Study")
+        if title_entry is not None
+        else "Study"
+    )
+    ideas = sum(1 for e in entries if e.get("type") == "hypothesis")
+    runs = sum(1 for e in entries if e.get("type") == "observation")
+    checks = sum(1 for e in entries if e.get("type") == "check")
+    conclusions = [e for e in entries if e.get("type") == "conclusion"]
+
+    blocks: list[str] = [
+        '<section id="science-log" class="export-section">',
+        "<h2>Science log</h2>",
+        f"<h3>{escape(study_title)}</h3>",
+        f'<p class="meta">{ideas} ideas, {runs} runs, {checks} checks, '
+        f"{len(conclusions)} conclusions" + (f", {len(stops)} stops" if stops else "") + "</p>",
+    ]
+    if conclusions:
+        blocks.append("<h3>Answer</h3>")
+        for conclusion in reversed(conclusions[-_FALLBACK_MAX_CONCLUSIONS:]):
+            fields = conclusion.get("fields") or {}
+            label = labels.get(str(conclusion.get("id") or ""), "Answer")
+            answer_text = _clean(fields.get("answer"))
+            if len(answer_text) > _FALLBACK_MAX_PART_CHARS:
+                answer_text = answer_text[:_FALLBACK_MAX_PART_CHARS] + "\n\n..."
+            blocks.append(
+                f'<div class="science-card"><h4>{escape(label)}</h4>'
+                + (f"<p><strong>{escape(answer_text)}</strong></p>" if answer_text else "")
+                + "</div>"
+            )
+    blocks.append(
+        f'<p class="meta">Complete study log ({len(entries)} entries) is stored in compressed '
+        "archive pieces inside this HTML file and opens in the interactive viewer.</p></section>"
+    )
+    return "".join(blocks)
+
+
+def enhanced_fallback_body(transcript: dict[str, Any], manifest: dict[str, Any]) -> str:
+    """Render a bounded script-free summary for interactive piece-backed HTML exports.
+
+    Keeps small-session root prose readable without JS while preventing giant multi-session
+    studies from bloating the static DOM with millions of nodes before the viewer mounts.
+    """
+    renderer = DocumentRenderer(manifest, None)
+    rows = [transcript, *transcript.get("children", [])]
+    total_sessions = len(rows)
+    total_messages = sum(len(row.get("messages", [])) for row in rows)
+    total_tools = sum(len(row.get("tool_records", [])) for row in rows)
+    total_skills = sum(len(row.get("loaded_skills", [])) for row in rows)
+
+    session = transcript["session"]
+    mode = str(manifest.get("mode", transcript.get("mode", "transcript")))
+    exported_at = transcript.get("exported_at")
+    meta_parts = [f"Session {session['id']}"]
+    if exported_at:
+        meta_parts.append(f"Exported {exported_at}")
+    meta_parts.append(f"{mode.title()} export")
+
+    root_messages = transcript.get("messages", [])
+    articles: list[str] = []
+    for message in root_messages[:_FALLBACK_MAX_MESSAGES]:
+        prose_blocks: list[str] = []
+        for part in message.get("parts", []):
+            kind = part.get("type")
+            if kind == "notice" and isinstance(part.get("text"), str) and part.get("text"):
+                prose_blocks.append(f'<p class="notice">{escape(part["text"])}</p>')
+                continue
+            if part.get("omitted_from_export") is True and isinstance(part.get("placeholder"), str):
+                prose_blocks.append(f'<p class="notice">{escape(part["placeholder"])}</p>')
+                continue
+            if kind != "text":
+                continue
+            raw_text = str(part.get("text") or "")
+            if not raw_text:
+                continue
+            if len(raw_text) > _FALLBACK_MAX_PART_CHARS:
+                raw_text = raw_text[:_FALLBACK_MAX_PART_CHARS] + "\n\n..."
+            prose_blocks.append(renderer.text(raw_text))
+        if not prose_blocks:
+            continue
+        role = str(message.get("role") or "")
+        speaker = "You" if role == "user" else ("CLIO" if role == "assistant" else role)
+        articles.append(
+            f'<article class="{escape(role)}" id="{escape(message.get("id", ""))}">'
+            f"<h3>{escape(speaker)}</h3>"
+            f'<p class="meta">{escape(message.get("created_at", ""))}</p>'
+            + "".join(prose_blocks)
+            + "</article>"
+        )
+    if len(root_messages) > _FALLBACK_MAX_MESSAGES:
+        articles.append(
+            f'<p class="meta">Showing the first {_FALLBACK_MAX_MESSAGES} of '
+            f"{len(root_messages)} root messages in the static fallback. Open this file in a "
+            "browser with JavaScript enabled to inspect the complete archive.</p>"
+        )
+
+    children = transcript.get("children") or []
+    children_html = (
+        f'<section class="export-section"><h2>Child sessions ({len(children)})</h2>'
+        "<p>Child session transcripts, tool outputs, and raw trace records are stored in "
+        "compressed archive pieces inside this HTML file and open on demand in the "
+        "interactive viewer.</p></section>"
+        if children
+        else ""
+    )
+
+    science_log = transcript.get("science_log")
+    science_html = ""
+    if isinstance(science_log, dict) and science_log.get("in_study"):
+        entries = [e for e in science_log.get("entries") or () if isinstance(e, dict)]
+        science_html = (
+            _science_log_section(science_log)
+            if len(entries) <= _FALLBACK_FULL_SCIENCE_LOG_ENTRIES
+            else _bounded_science_log_summary(science_log)
+        )
+
+    return (
+        '<main><header><p class="eyebrow">CLIO session archive</p>'
+        f"<h1>{escape(session['title'])}</h1>"
+        f'<p class="meta">{escape(" · ".join(meta_parts))}</p>'
+        f"<p>{total_sessions} session(s), {total_messages} messages, "
+        f"{total_tools} tool calls, {total_skills} loaded skills</p></header>"
+        '<section id="conversation">'
+        + "".join(articles)
+        + "</section>"
+        + children_html
+        + science_html
+        + "</main>"
+    )
