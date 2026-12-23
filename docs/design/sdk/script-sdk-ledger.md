@@ -433,7 +433,7 @@ the last merge. Each request is plain: it names no tool and no steps.
 | `graph.py` (bug) | First run: exit 1 in 101 s, the bug fixed and not approved in 3 rounds ($1.53). That was a server defect, not the reviewers' judgement (below). After the fix: exit 0 in 57 s, approved in one round ($0.28) |
 | `graph.py --demo question`, `--demo feature` | Exit 0 in 28 s and 118 s |
 | `manage_server.py` | Exit 0 in 14 s against a server the script started: the marketplace installed, the agents listed, the schedule and the deny rule added. It runs no model |
-| `remote_ssh.py` | Not run on a real model: a real run installs CLIO from PyPI on the other machine, and no release carries this work yet. `e2e/test_remote_ssh.py` runs it against a real `sshd` on loopback with the scripted model, as plan 16.2 item 11 asks |
+| `remote_ssh.py` | Not run on a real model. The other machine's account needs a model of its own, and the only one here is the Claude Code CLI, signed in through this session's environment; handing that to a second account was refused and not worked around, and there is no provider key. `e2e/test_remote_ssh.py` runs the example against a real `sshd` on loopback (install, start, forward, run, stop) with the scripted model, as plan 16.2 item 11 asks |
 
 **The defect `chain.py` found.** The lane that restores work a shutdown left open starts
 behind the first chat (`gact/task_runtime.py`, `gact/obligations.py`). A workflow run does
