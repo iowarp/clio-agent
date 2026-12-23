@@ -49,6 +49,8 @@ GRACE_S = 5.0
 #: How often a waiting call looks whether its turn was stopped or its script is gone.
 _CHECK_S = 0.1
 _FORGET_S = 600.0
+#: How many conversations are remembered as left by their script.
+_LEFT_KEPT = 1024
 
 Kind = Literal["tool", "hook"]
 
@@ -133,6 +135,8 @@ class ScriptCalls:
         self.app = app
         self._lock = threading.Lock()
         self._hosts: dict[str, _Host] = {}
+        #: The script that last left each conversation: its watch may still be on its way.
+        self._left: dict[str, str] = {}
         self._calls: dict[str, _Call] = {}
 
     # -- the server's side: make a call ------------------------------------- #
@@ -227,6 +231,8 @@ class ScriptCalls:
         root = self._root(session_id)
         with self._lock:
             host = self._hosts.get(root)
+            if host is None and self._left.get(root) == host_id:
+                return None  # it said it left; a watch sent just before does not bring it back
             if host is None or (attach and host.id != host_id):
                 if host is not None and host.present:
                     logger.warning("script_host_replaced session=%s host=%s", root, host.id)
@@ -235,6 +241,7 @@ class ScriptCalls:
                 host = self._hosts[root] = _Host(
                     host_id, asyncio.get_running_loop(), threading.get_ident()
                 )
+                self._left.pop(root, None)
             if host.id != host_id:
                 return None
             host.watching += 1
@@ -287,6 +294,9 @@ class ScriptCalls:
             if host is None or host.id != host_id:
                 return False
             del self._hosts[root]
+            self._left[root] = host_id
+            while len(self._left) > _LEFT_KEPT:  # the oldest have long had their last watch
+                del self._left[next(iter(self._left))]
         self._wake(host)
         return True
 
