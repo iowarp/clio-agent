@@ -286,17 +286,18 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
         assert binding["a2a_context_id"] == context_id
         assert binding["a2a_active_task_id"] == task_id
         client.messages.post(child, "Oslo")
+        endpoint = f"/v1/agent-tasks/{handle}"
+        terminal = {"completed", "failed", "cancelled"}
         try:
             wait_for(
-                lambda: clio.get(f"/v1/agent-tasks/{handle}")["status"]
-                in {"completed", "failed", "cancelled"},
+                lambda: clio.get(endpoint)["status"] in terminal,
                 60,
                 "forecast",
             )
         except pytest.fail.Exception:
             print("Session:", client.sessions.get(child).status)
             print("Messages:", client.messages.list(child))
-            print("Task:", clio.get(f"/v1/agent-tasks/{handle}"))
+            print("Task:", clio.get(endpoint))
             lines = clio.log_path().read_text(encoding="utf-8", errors="replace").splitlines()
             print(
                 "\n".join(
@@ -306,9 +307,7 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
                 )[-20000:]
             )
             raise
-        assert clio.get(f"/v1/agent-tasks/{handle}")["status"] == "completed", client.messages.list(
-            child
-        )
+        assert clio.get(endpoint)["status"] == "completed", client.messages.list(child)
         assert any(weather.forecast in m.text() for m in client.messages.list(child))
     assert len(weather.messages) == 2
     assert (
