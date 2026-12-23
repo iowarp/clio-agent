@@ -28,19 +28,41 @@ short-lived `CLIO_MODEL_PROXY_TOKEN` in the environment (and
 credentials. CLIO's plugin always uses the vault-backed connection and its
 own confined launcher; it does not select a standalone local server.
 
+The optional standalone `acp --engine claude-code --session my-project` adapter
+requires the native Claude CLI and `claude-agent-acp` or `claude-code-acp`.
+It uses the native login, not a CLIO proxy grant. It is never a fallback.
+
 ## Ownership & Isolation
 
 `clio-coder` is an independent Python package (`clio_coder`). CLIO core
 (`clio_agent`) never imports `clio_coder` statically; instead, the thin
-marketplace `coding` plugin declares `clio_coder.launcher:FxCoderLauncher`
+marketplace `coding` plugin declares `clio_coder.launcher:CoderLauncher`
 and CLIO's generic `ExternalAgent` ACP runtime loads it dynamically.
+Both direct sessions and delegated tasks start the installed `clio-coder acp`
+console script. Missing scripts and unexpected ACP identities stop startup.
+Only `clio-coder` starts the engine, negotiates asking mode, appends thread
+instructions, and translates non-content hook events and steering receipts.
+
+The connected agent writes Git objects in the linked worktree's private store.
+The launcher promotes verified objects for review without moving the base
+branch. A completed reply's `external_agent.checkpoint` metadata records which
+rewind modes are available. `paired` restores files and a fork of native
+history; `files` keeps the conversation; `summary` starts a new engine session
+with excerpts of the kept conversation and leaves files alone. Before swapping,
+CLIO archives the continuation and records the peer's recovery snapshot. An
+interrupted restore blocks turns and landing. To restore the prior state, POST
+`{"mode":"recover","message_id":"<pending_rewind.message_id>"}` to the same
+`/v1/sessions/{sid}/rewind` endpoint. Recovery requires the original plugin,
+worktree and archive, and passes through the same destructive-action gate.
 
 ## Platform Support
 
-- **Linux / macOS**: runs the release-pinned `fx` binary natively.
-- **Windows (interim)**: runs the release-pinned Linux `fx` binary inside
-  WSL2 with `networkingMode=mirrored` and two-way host/WSL path translation,
-  or a local `CLIO_FX_BIN` override when explicitly configured.
+- **Linux / macOS**: `clio-coder` runs the release-pinned `fx` binary natively.
+  `CLIO_FX_BIN` must be an absolute path matching the platform's pinned digest.
+- **Windows (interim CLIO connection)**: the Windows `clio-coder.exe` entry
+  point starts the pinned Linux engine inside a confined WSL2 guest with
+  `networkingMode=mirrored` and two-way path translation. There is no pinned
+  native Windows engine in this release.
 
 ## Provisioning Pinned `fx`
 

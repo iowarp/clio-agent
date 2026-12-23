@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -10,7 +11,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from clio_coder import git_ops
+from clio_coder import engines, git_ops
+from clio_coder.acp import serve
 from clio_coder.fx_home import PROXY_TOKEN_ENV, default_state_root, prepare_fx_home
 from clio_coder.fx_packaging import resolve_fx_binary
 from clio_coder.types import CoderError
@@ -19,17 +21,45 @@ from clio_coder.types import CoderError
 def main() -> int:
     """Serve ACP over stdio or execute a single brief in a new Git worktree."""
     parser = argparse.ArgumentParser(prog="clio-coder", description=__doc__)
-    parser.add_argument("--model", required=True, help="Model ID on the selected server")
+    parser.add_argument("--model", default="", help="Model ID on the selected server")
     parser.add_argument(
         "--local-url",
         help="Unauthenticated loopback OpenAI API base (e.g. http://127.0.0.1:1234/v1)",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     acp = commands.add_parser("acp", help="Serve an ACP client on stdin/stdout")
+    acp.add_argument("--engine", choices=("fx", "claude-code"), default="fx")
     acp.add_argument("--session", required=True, help="Stable local state key for this ACP client")
     ask = commands.add_parser("ask", help="Run a coding request on a new isolated branch")
     ask.add_argument("prompt")
     args = parser.parse_args()
+    if args.command == "acp" and "CLIO_CODER_WORKSPACE" in os.environ:
+        if args.engine != "fx":
+            parser.error("The CLIO connection requires its vault-backed proxy")
+        workspace = json.loads(os.environ.pop("CLIO_CODER_WORKSPACE"))
+        if guest := os.environ.pop("CLIO_CODER_GUEST_ARGV", ""):
+            engine = json.loads(guest)
+        else:
+            binary, source = resolve_fx_binary()
+            if binary is None:
+                parser.error(source)
+            engine = [str(binary), "acp"]
+        return serve(engine, args.session, workspace, model=os.environ["FX_MODEL"])
+    if args.command == "acp" and args.engine == "claude-code":
+        if args.local_url or os.environ.get(PROXY_TOKEN_ENV):
+            parser.error("Native Claude ACP does not accept a model proxy or a local URL")
+        try:
+            command, overlay = engines.claude_command()
+            return serve(
+                command,
+                args.session,
+                {},
+                env={**os.environ, **overlay},
+                engine_spec=engines.CLAUDE,
+                model=args.model,
+            )
+        except (CoderError, OSError) as exc:
+            parser.error(str(exc))
     if not args.model.strip():
         parser.error("--model must not be empty")
     if args.command == "ask" and not args.prompt.strip():
@@ -72,12 +102,12 @@ def main() -> int:
         env.pop(PROXY_TOKEN_ENV, None)
         env.update(settings)
         cwd = Path.cwd()
-        command = [str(binary), "acp"]
-        if args.command == "ask":
-            tree = git_ops.create_worktree(cwd, root / "worktrees")
-            cwd = tree.worktree_path
-            print(f"{tree.branch}: {cwd}", file=sys.stderr, flush=True)
-            command = [str(binary), "ask", "--prompt-permissions", "--", args.prompt]
+        if args.command == "acp":
+            return serve([str(binary), "acp"], session, {}, env=env, model=args.model)
+        tree = git_ops.create_worktree(cwd, root / "worktrees")
+        cwd = tree.worktree_path
+        print(f"{tree.branch}: {cwd}", file=sys.stderr, flush=True)
+        command = [str(binary), "ask", "--prompt-permissions", "--", args.prompt]
         if os.name == "posix":
             os.chdir(cwd)
             os.execve(binary, command, env)

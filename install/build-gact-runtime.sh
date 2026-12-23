@@ -230,11 +230,15 @@ fi
 # Console-script shims embed the absolute build path — relocation traps.
 # Delete every non-interpreter entry in bin/ (regular files AND symlinks:
 # deleting 2to3-3.12 while leaving the 2to3 symlink dangling broke Tauri's
-# resource walk on the v0.7.1 unix legs); -m is the only entry.
+# resource walk on the v0.7.1 unix legs). Rebuild the coding agent entry below.
 # python*-config (file OR symlink) embeds build prefixes — same trap; the
 # v0.7.2 macOS leg died on the python3-config symlink left dangling.
 find "$OUT/python/bin" -maxdepth 1 \( -type f -o -type l \) ! -name 'python*' -delete
 find "$OUT/python/bin" -maxdepth 1 \( -type f -o -type l \) -name 'python*-config' -delete
+# Resolve the installed interpreter beside the entry point, never from PATH or the checkout.
+printf '%s\n' '#!/bin/sh' 'exec "${0%/*}/python'"$PYVER"'" -I -B -m clio_coder "$@"' \
+  >"$OUT/python/bin/clio-coder"
+chmod +x "$OUT/python/bin/clio-coder"
 # Windows launcher stubs vendored by distlib/setuptools inside site-packages
 # (t64.exe, w64-arm.exe, ...): dead weight on unix, and the release staging
 # sweeps *.exe as installers — a 180KB t64-arm.exe masqueraded as the bundled
@@ -387,6 +391,7 @@ RELOC="$(mktemp -d)/gact-runtime-relocated"
 cp -a "$OUT" "$RELOC"
 echo "[build-gact-runtime] sanity (relocated): $RELOC/$PYBIN_REL -m clio_agent.gact --help"
 "$RELOC/$PYBIN_REL" -I -B -m clio_agent.gact --help >/dev/null
+"$RELOC/python/bin/clio-coder" acp --help >/dev/null
 "$RELOC/$PYBIN_REL" -I -B -c 'from clio_kit import cli; cli()' --help >/dev/null
 "$RELOC/bin/uv" --version >/dev/null
 # The bundled git must work with no git on PATH and nothing inherited, through

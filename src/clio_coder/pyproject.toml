@@ -19,6 +19,12 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 only-include = [
+    "acp.py",
+    "checkpoints.py",
+    "fx_adapter.py",
+    "object_store.py",
+    "engines.py",
+    "task_report.py",
     "__init__.py",
     "__main__.py",
     "fx_home.py",
@@ -34,6 +40,12 @@ only-include = [
 
 [tool.hatch.build.targets.sdist]
 include = [
+    "acp.py",
+    "checkpoints.py",
+    "fx_adapter.py",
+    "object_store.py",
+    "engines.py",
+    "task_report.py",
     "__init__.py",
     "__main__.py",
     "fx_home.py",

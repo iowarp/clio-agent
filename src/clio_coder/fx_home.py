@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from clio_coder.fx_adapter import profile_settings
 from clio_coder.types import CoderError
 
 PROXY_TOKEN_ENV = "CLIO_MODEL_PROXY_TOKEN"
@@ -82,6 +83,7 @@ def prepare_fx_home(
 
     settings: dict[str, Any] = {
         "providers": {"clio_proxy": provider_entry},
+        **profile_settings(),
     }
     if extra_settings:
         for key, value in extra_settings.items():

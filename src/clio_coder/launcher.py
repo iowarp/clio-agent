@@ -1,4 +1,4 @@
-"""``FxCoderLauncher`` — dynamically loaded by CLIO's ACP client when the coding plugin is installed.
+"""``CoderLauncher`` — dynamically loaded by CLIO's ACP client when the coding plugin is installed.
 
 Implements the duck-typed launcher contract (``check_availability``,
 ``prepare_launch``, ``map_path_to_agent``, ``map_path_from_agent``,
@@ -8,20 +8,24 @@ never imports ``clio_coder`` directly.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
+import sysconfig
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from clio_coder import git_ops
+from clio_coder import git_ops, object_store
 from clio_coder.fx_home import PROXY_TOKEN_ENV, prepare_fx_home, remove_fx_home
 from clio_coder.fx_packaging import (
+    FX_RELEASE_MANIFEST,
     FX_RELEASE_VERSION,
     detect_platform_key,
     resolve_fx_binary,
 )
+from clio_coder.task_report import prepare_task, task_brief, task_report
 from clio_coder.types import CoderError, LandStrategy
 from clio_coder.wsl import (
     HOST_GIT_UNSUPPORTED,
@@ -39,8 +43,54 @@ from clio_coder.wsl import (
 _HOST_GIT_FIX = "Upgrade Git for Windows to 2.48 or newer (e.g. winget upgrade Git.Git)."
 
 
-class FxCoderLauncher:
+def _runtime_env() -> dict[str, str]:
+    """Keep platform and Git discovery, not the host's API keys or Python import paths."""
+    allowed = {
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "USER",
+        "USERNAME",
+        "SHELL",
+        "TERM",
+        "GIT_EXEC_PATH",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    }
+    return {k: v for k, v in os.environ.items() if k.upper() in allowed}
+
+
+def installed_entry_point() -> Path:
+    """Use this installation's console script, never a checkout or PATH substitute."""
+    name = "clio-coder.exe" if os.name == "nt" else "clio-coder"
+    script = Path(sysconfig.get_path("scripts")) / name
+    if not script.is_file() or not os.access(script, os.X_OK):
+        raise CoderError(
+            f"Required clio-coder executable not found at {script}",
+            reason="clio_coder_missing",
+            fix="Reinstall CLIO with the packaged clio-coder executable.",
+        )
+    return script
+
+
+class CoderLauncher:
     """Native (Linux/macOS) and interim WSL2 (Windows) launcher for ``clio-coder`` on ``fx``."""
+
+    task_report = staticmethod(task_report)
+    prepare_task = staticmethod(prepare_task)
+    task_brief = staticmethod(task_brief)
 
     def __init__(self, *, wsl_distro: str = "") -> None:
         self._explicit_distro = wsl_distro.strip()
@@ -52,8 +102,10 @@ class FxCoderLauncher:
         env_bin = os.environ.get("CLIO_FX_BIN", "").strip()
         if not env_bin:
             return None
-        override = Path(env_bin).expanduser()
-        return override if override.is_file() else None
+        binary, reason = resolve_fx_binary()
+        if binary is None:
+            raise CoderError(reason, reason="invalid_engine_override")
+        return binary
 
     @staticmethod
     def _probe_windows_host_git(cwd: str | None = None) -> tuple[str, str, str]:
@@ -101,6 +153,18 @@ class FxCoderLauncher:
 
     def check_availability(self) -> dict[str, Any]:
         """Return availability and concise hover reason for the Plugins UI."""
+        try:
+            executable = installed_entry_point()
+            availability = self._engine_availability()
+        except CoderError as exc:
+            return {"available": False, "route": "unavailable", **exc.to_dict()}
+        details = availability.setdefault("details", {})
+        if "binary" in details:
+            details["engine_binary"] = details.pop("binary")
+        details["binary"] = str(executable)
+        return availability
+
+    def _engine_availability(self) -> dict[str, Any]:
         if self._is_windows():
             override = self._local_fx_override()
             if override is not None:
@@ -223,9 +287,9 @@ class FxCoderLauncher:
             remove_fx_home(session_id)
         except Exception as exc:  # noqa: BLE001
             errors.append(f"default fx-home: {exc}")
-        if self._is_windows():
+        if self._is_windows() and (route.strip().lower() == "wsl2" or distro.strip()):
             resolved_distro = distro.strip() or select_wsl_distro(self._explicit_distro)
-            if resolved_distro and (route.strip().lower() == "wsl2" or distro.strip()):
+            if resolved_distro:
                 try:
                     remove_wsl_session_home(resolved_distro, session_id)
                 except CoderError as exc:
@@ -255,49 +319,33 @@ class FxCoderLauncher:
         metadata: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Prepare ``FX_HOME`` and return a launch-plan dict for CLIO's ACP client."""
+        installed_entry_point()
         if not proxy_url or not proxy_token:
             raise CoderError(
                 "clio-coder requires CLIO's loopback model proxy (url + token)",
                 reason="model_proxy_missing",
             )
-        resolved_model = model_id.strip() or "default"
+        resolved_model = model_id.strip()
+        if not resolved_model:
+            raise CoderError("Select a model first", reason="model_not_configured")
         persisted_distro = (
             str(metadata.get("wsl_distro") or metadata.get("distro") or "").strip()
             if isinstance(metadata, Mapping)
             else ""
         )
-        git_meta_roots = tuple(
-            str(p) for p in (git_ops.worktree_git_write_roots(cwd) if cwd else ())
+        if not metadata or not metadata.get("repo_root") or metadata.get("worktree_path") != cwd:
+            raise CoderError("Missing the thread's isolated worktree", reason="worktree_not_owned")
+        objects = object_store.object_environment(
+            Path(cwd), Path(metadata["repo_root"]), branch=metadata["branch"]
         )
+        git_meta_roots = tuple(str(p) for p in git_ops.worktree_git_write_roots(cwd))
+        if not git_meta_roots or git_ops._worktree_branch_from_gitdir(
+            Path(git_meta_roots[0])
+        ) != metadata.get("branch"):
+            raise CoderError("The checkout changed branches", reason="worktree_binding_changed")
 
-        if self._is_windows():
-            override = self._local_fx_override()
-            if override is not None:
-                home_override = (Path(instance_home) / "fx-home") if instance_home else None
-                _fx_home, fx_env = prepare_fx_home(
-                    session_id,
-                    proxy_url=proxy_url,
-                    proxy_token=proxy_token,
-                    proxy_token_env=proxy_token_env,
-                    model_id=resolved_model,
-                    protocol=protocol,
-                    model_metadata=model_metadata,
-                    home_override=home_override,
-                )
-                env = {**os.environ, **(dict(extra_env) if extra_env else {}), **fx_env}
-                return {
-                    "argv": (str(override), "acp"),
-                    "cwd": cwd,
-                    "agent_cwd": cwd,
-                    "env": env,
-                    "route": "local",
-                    "extra_write_roots": git_meta_roots,
-                    "mcp_servers": tuple(dict(row) for row in mcp_servers),
-                    "metadata": {
-                        "session_meta": {"_meta": {"fx": {"hooks": {"captureContent": False}}}},
-                    },
-                }
-            return self._prepare_windows_wsl_launch(
+        if self._is_windows() and self._local_fx_override() is None:
+            plan = self._prepare_windows_wsl_launch(
                 session_id=session_id,
                 cwd=cwd,
                 proxy_url=proxy_url,
@@ -307,17 +355,11 @@ class FxCoderLauncher:
                 protocol=protocol,
                 model_metadata=model_metadata,
                 mcp_servers=mcp_servers,
-                extra_env=extra_env,
+                extra_env={**(extra_env or {}), **objects},
                 distro=persisted_distro or self._explicit_distro,
             )
+            return self._coder_plan(plan, session_id, metadata)
 
-        binary, source = resolve_fx_binary()
-        if binary is None:
-            raise CoderError(
-                f"Pinned fx v{FX_RELEASE_VERSION} is not available ({source})",
-                reason="fx_binary_missing",
-                fix=f'"{sys.executable}" -m clio_coder.fx_packaging',
-            )
         home_override = (Path(instance_home) / "fx-home") if instance_home else None
         _fx_home, fx_env = prepare_fx_home(
             session_id,
@@ -329,19 +371,54 @@ class FxCoderLauncher:
             model_metadata=model_metadata,
             home_override=home_override,
         )
-        env = {**os.environ, **(dict(extra_env) if extra_env else {}), **fx_env}
-        return {
-            "argv": (str(binary), "acp"),
-            "cwd": cwd,
-            "agent_cwd": cwd,
-            "env": env,
-            "route": "local",
-            "extra_write_roots": git_meta_roots,
-            "mcp_servers": tuple(dict(row) for row in mcp_servers),
-            "metadata": {
-                "session_meta": {"_meta": {"fx": {"hooks": {"captureContent": False}}}},
+        env = {**_runtime_env(), **(extra_env or {}), **fx_env, **objects}
+        return self._coder_plan(
+            {
+                "cwd": cwd,
+                "agent_cwd": cwd,
+                "env": env,
+                "route": "local",
+                "extra_write_roots": git_meta_roots,
+                "mcp_servers": tuple(dict(row) for row in mcp_servers),
             },
-        }
+            session_id,
+            metadata,
+        )
+
+    @staticmethod
+    def settle_workspace(binding: Mapping[str, Any]) -> None:
+        """Make verified commits readable from the original repository, without landing."""
+        object_store.absorb_thread_objects(
+            Path(binding["worktree_path"]), Path(binding["repo_root"]), branch=binding["branch"]
+        )
+
+    @staticmethod
+    def _coder_plan(
+        plan: dict[str, Any], sid: str, metadata: Mapping[str, Any] | None
+    ) -> dict[str, Any]:
+        """Run the installed package, never a module from the repository under edit."""
+        env = plan["env"]
+        if plan["route"] == "wsl2":
+            env["CLIO_CODER_GUEST_ARGV"] = json.dumps(plan.pop("argv"))
+            env["CLIO_CODER_GUEST_CWD"] = plan["agent_cwd"]
+        else:
+            env.pop("CLIO_CODER_GUEST_ARGV", None)
+            binary, reason = resolve_fx_binary()
+            if binary is None:
+                raise CoderError(reason, reason="fx_binary_missing")
+            env["CLIO_FX_BIN"] = str(binary.resolve())
+        env["CLIO_CODER_WORKSPACE"] = json.dumps(
+            {
+                key: (metadata or {}).get(key, "")
+                for key in ("repo_root", "branch", "worktree_path", "base_commit")
+            }
+        )
+        env["PYTHONSAFEPATH"] = "1"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        plan["argv"] = (str(installed_entry_point()), "acp", "--session", sid)
+        plan.setdefault("metadata", {})["expected_agent_name"] = "clio-coder"
+        plan["metadata"]["inherit_env"] = False
+        return plan
 
     def _prepare_windows_wsl_launch(
         self,
@@ -436,14 +513,18 @@ class FxCoderLauncher:
         if extra_env:
             for key in extra_env:
                 if key not in shared_keys:
-                    shared_keys.append(key)
-        inherited_wslenv = os.environ.get("WSLENV", "").strip()
-        wslenv = ":".join([*([inherited_wslenv] if inherited_wslenv else []), *shared_keys])
+                    shared_keys.append(
+                        key + "/p"
+                        if key in {"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"}
+                        else key
+                    )
+        wslenv = ":".join(shared_keys)
         env = {
-            **os.environ,
+            **_runtime_env(),
             **(dict(extra_env) if extra_env else {}),
             **raw_env,
             "WSLENV": wslenv,
+            "CLIO_CODER_GUEST_PIN": FX_RELEASE_MANIFEST[probe.platform_key].binary_sha256,
         }
 
         argv: list[str] = [wsl]
@@ -460,15 +541,13 @@ class FxCoderLauncher:
             "agent_cwd": agent_cwd,
             "env": env,
             "route": "wsl2",
-            "confined_by_launcher": True,
+            "extra_write_roots": tuple(str(p) for p in git_ops.worktree_git_write_roots(cwd)),
             "confinement_mechanism": f"wsl_{probe.fence}",
             "mcp_servers": tuple(dict(row) for row in mcp_servers),
             "metadata": {
                 "distro": probe.distro,
                 "wsl_distro": probe.distro,
-                "confinement_status": "selected_by_launcher",
-                "confinement_mechanism": f"wsl_{probe.fence}",
-                "session_meta": {"_meta": {"fx": {"hooks": {"captureContent": False}}}},
+                "guest_confinement": f"wsl_{probe.fence}",
             },
         }
 
@@ -625,3 +704,7 @@ class FxCoderLauncher:
             "updated_checkout": res.updated_checkout,
             "thread_head": res.thread_head,
         }
+
+
+# Already installed coding plugins reference this attribute.
+FxCoderLauncher = CoderLauncher

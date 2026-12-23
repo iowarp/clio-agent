@@ -290,6 +290,8 @@ Issues = "https://github.com/iowarp/clio-agent/issues"
 
 [project.scripts]
 clio-agent = "clio_agent.ui.cli:main"
+clio-coder = "clio_coder.__main__:main"
+clio-coder-fx = "clio_coder.fx_packaging:main"
 clio-console = "clio_dashboard.server:main"
 clio-agent-api = "clio_agent.ui._deprecated_api:main"
 # Deprecation alias for the retired standalone gact entry point. `clio-agent
@@ -319,7 +321,7 @@ artifacts = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/clio_agent", "src/clio", "src/clio_dashboard"]
+packages = ["src/clio_agent", "src/clio", "src/clio_dashboard", "src/clio_coder"]
 exclude = [
     "src/clio_dashboard/web",
 ]
@@ -335,6 +337,7 @@ exclude = [
 # balloon the sdist to >200 MB and get rejected ("400 File too large").
 include = [
     "src/clio_agent",
+    "src/clio_coder",
     "src/clio",
     "src/clio_dashboard",
     "catalogs/connectors",

@@ -617,7 +617,7 @@ def worktree_git_write_roots(worktree_path: Path | str) -> list[Path]:
 
     Grants write access ONLY to:
     - the linked worktree's own admin dir (``.git/worktrees/<name>``)
-    - the content-addressed ``objects`` store
+    - a private object store inside that admin dir, never the shared ``objects``
     - this worktree's own exclusively owned branch ref/log namespace
       (``refs/heads/clio/<slug>`` and ``logs/refs/heads/clio/<slug>``)
 
@@ -655,15 +655,14 @@ def worktree_git_write_roots(worktree_path: Path | str) -> list[Path]:
         if common_raw:
             commondir = (gitdir / common_raw).resolve()
             if commondir.is_dir():
-                objects_dir = commondir / "objects"
-                if objects_dir.is_dir():
-                    roots.append(objects_dir)
                 branch = _worktree_branch_from_gitdir(gitdir)
                 namespace = _isolated_branch_namespace(branch)
                 if namespace:
                     leaf = branch.rsplit("/", 1)[-1]
                     ref_ns = commondir / "refs" / "heads" / Path(*namespace.split("/"))
                     log_ns = commondir / "logs" / "refs" / "heads" / Path(*namespace.split("/"))
+                    if ref_ns.resolve() != ref_ns or log_ns.resolve() != log_ns:
+                        raise CoderError("Redirected worktree refs", reason="worktree_not_owned")
                     sibling_branches = _sibling_worktree_branches_in_namespace(
                         commondir, gitdir, namespace
                     )
@@ -686,8 +685,8 @@ def worktree_git_write_roots(worktree_path: Path | str) -> list[Path]:
                             ref_extras=ref_extras,
                             log_extras=log_extras,
                         )
-                    if ref_ns.is_dir():
-                        roots.append(ref_ns)
+                    ref_ns.mkdir(parents=True, exist_ok=True)
+                    roots.append(ref_ns)
                     logs_root = commondir / "logs" / "refs" / "heads"
                     if logs_root.is_dir():
                         log_ns.mkdir(parents=True, exist_ok=True)
@@ -909,6 +908,11 @@ def _commit_list(cwd: Path, rev_range: str) -> list[CommitSummary]:
     return res
 
 
+def commits_since(worktree: Path, base_commit: str) -> list[CommitSummary]:
+    """List commits a session made beyond its recorded starting revision."""
+    return _commit_list(worktree, f"{base_commit}..HEAD")
+
+
 def land_branch(
     worktree_path: Path | str,
     *,
@@ -918,6 +922,8 @@ def land_branch(
     title: str = "",
 ) -> LandResult:
     """Land committed work from ``worktree_path``'s branch onto ``base_branch`` safely."""
+    if strategy not in ("auto", "ff_only", "squash"):
+        raise CoderError("Unknown landing strategy", reason="invalid_land_strategy")
     wt_root = resolve_repo_root(worktree_path)
     rc_b, out_b, _ = _run_git(wt_root, ["symbolic-ref", "--short", "-q", "HEAD"])
     branch = _decode(out_b) if rc_b == 0 else ""
@@ -962,7 +968,7 @@ def land_branch(
     tree = lines[0].strip() if lines else ""
     conflicts = sorted({line for line in lines[1:] if line}) if rc_mt == 1 else []
     notes = [line for line in msg_part.splitlines() if line.strip()]
-    if conflicts:
+    if rc_mt == 1:
         return replace(refused, outcome="conflicts", conflicts=conflicts, messages=notes)
 
     text = (message or "").strip()
@@ -990,6 +996,8 @@ def land_branch(
         (r.path for r in _list_worktrees(wt_root) if r.branch == base_branch and not r.bare), None
     )
     if checkout is not None:
+        if worktree_status(checkout).dirty or _rev(checkout, "HEAD") != base_before:
+            raise CoderError("Base checkout is dirty or has moved", reason="base_checkout_dirty")
         rc_adv, _, err_adv = _run_git(checkout, ["merge", "--ff-only", new_tip])
         if rc_adv != 0:
             raise CoderError(
@@ -1011,8 +1019,15 @@ def land_branch(
             "land_ref_update_failed",
             f"Failed to advance {base_branch!r}",
         )
+    if _rev(wt_root, f"refs/heads/{base_branch}") != new_tip:
+        raise CoderError("Base moved during landing", reason="land_base_changed")
     if outcome == "squashed":
-        _run_git(wt_root, ["reset", "--keep", new_tip])
+        _git_checked(
+            wt_root,
+            ["reset", "--keep", new_tip],
+            "land_thread_sync_failed",
+            f"Base advanced to {new_tip}, but the thread could not be synchronized",
+        )
 
     return replace(
         refused,

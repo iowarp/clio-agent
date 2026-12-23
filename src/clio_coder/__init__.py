@@ -6,7 +6,7 @@ from clio_coder.fx_packaging import (
     install_verified_fx_binary,
     resolve_fx_binary,
 )
-from clio_coder.launcher import FxCoderLauncher
+from clio_coder.launcher import CoderLauncher, FxCoderLauncher
 from clio_coder.types import CoderError, CodingReport, CodingTask, CommandEvidence
 from clio_coder.wsl import (
     WslFxProbe,
@@ -22,6 +22,7 @@ __all__ = [
     "FX_RELEASE_MANIFEST",
     "FX_RELEASE_VERSION",
     "CoderError",
+    "CoderLauncher",
     "CodingReport",
     "CodingTask",
     "CommandEvidence",

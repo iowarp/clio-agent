@@ -143,15 +143,17 @@ def resolve_fx_binary(
 ) -> tuple[Path | None, str]:
     """Resolve ``(binary, source)`` from verified cache or an explicit override."""
     environ = os.environ if env is None else env
-    if env_val := environ.get("CLIO_FX_BIN", "").strip():
-        override = Path(env_val).expanduser()
-        if not override.is_file():
-            return None, f"CLIO_FX_BIN points to missing file: {env_val}"
-        return override.resolve(), "env:CLIO_FX_BIN"
-
     active = FX_RELEASE_MANIFEST if manifest is None else manifest
     key = detect_platform_key() if platform_key is None else platform_key
     asset = active.get(key or "")
+    if env_val := environ.get("CLIO_FX_BIN", "").strip():
+        override = Path(env_val).expanduser()
+        if not override.is_absolute() or not override.is_file():
+            return None, "CLIO_FX_BIN requires an absolute path to a pinned binary"
+        if asset is None or not verify_file_sha256(override, asset.binary_sha256):
+            return None, "CLIO_FX_BIN does not match the pinned release for this platform"
+        return override.resolve(), "env:CLIO_FX_BIN"
+
     if asset is not None:
         cached = _cached_binary(asset, cache_root)
         if cached.is_file():
