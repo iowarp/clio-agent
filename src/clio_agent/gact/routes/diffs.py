@@ -53,6 +53,7 @@ from clio_agent.gact.file_change_revert import FileChangeRefusal, revert_file_ch
 from clio_agent.gact.file_changes import file_change_rows, file_change_to_wire
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.runtime.retention import ledger_guard
+from clio_agent.gact.session_changes import session_changes
 from clio_agent.gact.side_sessions import refuse_side_session_write
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
@@ -72,7 +73,11 @@ def register_diffs_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.get("/v1/sessions/{sid}/diffs")
     async def list_session_diffs(sid: str) -> dict[str, Any]:
-        """SPEC §6.6/§6.9 read endpoint: the files the agent changed in this session."""
+        """SPEC §6.6/§6.9 read endpoint: the files the agent changed in this session.
+
+        ``diffs`` is the live ledger of the file tools' own writes. ``changes`` is the
+        whole record, deletions and what commands wrote included, and outlives a restart.
+        """
 
         sess = app.state.sessions.get(sid)
         if sess is None:
@@ -86,7 +91,10 @@ def register_diffs_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        return {"diffs": [file_change_to_wire(row) for row in file_change_rows(app, sid)]}
+        # Off the loop: the record is read from the artifact index, whose first access folds.
+        changes = await asyncio.to_thread(session_changes, app, sess)
+        diffs = [file_change_to_wire(row) for row in file_change_rows(app, sid)]
+        return {"diffs": diffs, "changes": changes}
 
     @app.get("/v1/sessions/{sid}/messages/{message_id}/diffs")
     async def list_message_diffs(sid: str, message_id: str) -> dict[str, Any]:

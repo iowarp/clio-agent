@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -122,6 +123,53 @@ def test_session_and_message_diffs_return_conformance_shape(
         assert session_body["diffs"][0]["status"] == "applied"
         assert session_body["diffs"][0]["undo_available"] is True
         assert message_body["diffs"][0]["message_id"] == assistant["id"]
+
+
+def test_the_change_list_names_each_files_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    (root / "plan.md").write_text("old\n", encoding="utf-8")
+    monkeypatch.setenv("CLIO_ALLOWED_ROOTS", str(tmp_path))
+    agent = WritingAgent()
+    plan, made = str(root / "plan.md"), str(root / "made.toml")
+    agent.calls = [
+        ("fs_edit_file", {"path": plan, "old_string": "old", "new_string": "new"}),
+        ("fs_write_file", {"path": made, "content": "x = 1\n"}),
+    ]
+    with TestClient(build_app(sessions_path=tmp_path / "s.json", agent=agent)) as client:
+        sid = workspace_session(client, root, approval_mode="auto-edits")
+        complete_turn(client, sid, "change the files")
+
+        def changes() -> dict[str, dict[str, Any]]:
+            rows = client.get(f"/v1/sessions/{sid}/diffs").json()["changes"]
+            assert len(rows) == 2, agent.results
+            return {Path(row["path"]).name: row for row in rows}
+
+        # The live ledger and the artifact record alone (as after a restart) agree.
+        live = changes()
+        client.app.state.file_changes.clear()
+        for found in (live, changes()):
+            for row in found.values():
+                assert row["detected_by"] == "content_hash" and row["made_by"] == "agent"
+                assert row["status"] == "applied" and row["undo_available"] is True
+                assert row["id"] and row["call_id"] and row["recorded_at"]
+                assert {"sha256", "size_bytes", "mtime"} <= set(row["after"])
+            edited, created = found["plan.md"], found["made.toml"]
+            assert (edited["kind"], edited["tool_name"]) == ("modified", "fs_edit_file")
+            assert (created["kind"], created["tool_name"]) == ("created", "fs_write_file")
+            assert edited["before"]["sha256"] != edited["after"]["sha256"]
+            assert edited["before"]["artifact_id"] != edited["after"]["artifact_id"]
+            assert created["before"] is None
+            assert "-old" in edited["unified_diff"] and "+new" in edited["unified_diff"]
+
+        for row in found.values():
+            undone = client.post(f"/v1/sessions/{sid}/diffs/revert", json={"id": row["id"]})
+            assert undone.status_code == 200, undone.text
+        assert (root / "plan.md").read_text(encoding="utf-8") == "old\n"
+        assert not (root / "made.toml").exists()
+        assert {row["status"] for row in changes().values()} == {"reverted"}
 
 
 def test_workspace_repo_map_returns_tree_envelope(tmp_path: Path) -> None:

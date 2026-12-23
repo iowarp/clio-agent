@@ -164,6 +164,9 @@ def _erase_task_index(app: "FastAPI", session_id: str) -> int:
 
 
 def _erase_artifact_index(app: "FastAPI", session_id: str) -> int:
+    from clio_agent.gact.artifacts.change_tracking import forget_session  # noqa: PLC0415
+
+    forget_session(app, session_id)
     registry = getattr(app.state, "artifact_registry", None)
     backend = getattr(registry, "_backend", None)
     if registry is None or backend is None:
