@@ -14,7 +14,7 @@ agent's-own-flow branch of :func:`clio_agent.flows.runner.run_agent_flow`),
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
@@ -26,6 +26,9 @@ from clio_agent.gact.unattended import (
     record_trusted,
     reserved_keys,
 )
+
+if TYPE_CHECKING:
+    from clio_agent.gact.session_settings import SettingRefused
 
 
 class FlowRefused(RuntimeError):
@@ -83,16 +86,17 @@ def store_settings(req: Any, metadata: dict[str, Any]) -> None:
     try:
         settings = requested_settings(req.settings, unattended=req.unattended)
     except SettingRefused as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=ErrorEnvelope(
-                error=ErrorInfo(
-                    error=exc.code, message=str(exc), details=exc.details, recoverable=True
-                )
-            ).model_dump(exclude_none=True),
-        ) from exc
+        raise HTTPException(status_code=422, detail=refused_envelope(exc)) from exc
     if settings:
         metadata[SESSION_SETTINGS_KEY] = settings
+
+
+def refused_envelope(exc: SettingRefused) -> dict[str, Any]:
+    """The body for a refused setting: its typed reason, and the key at fault."""
+
+    return ErrorEnvelope(
+        error=ErrorInfo(error=exc.code, message=str(exc), details=exc.details, recoverable=True)
+    ).model_dump(exclude_none=True)
 
 
 def flow_refused_envelope(exc: FlowRefused) -> dict[str, Any]:
@@ -244,5 +248,6 @@ __all__ = [
     "prepare_run",
     "record_run_trust",
     "refuse_reserved_metadata",
+    "refused_envelope",
     "store_settings",
 ]

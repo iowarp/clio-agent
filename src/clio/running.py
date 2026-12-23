@@ -24,13 +24,13 @@ from typing import TYPE_CHECKING, Any
 
 from clio import run_settings, workspaces
 from clio.banner import print_run, print_server
-from clio.run_settings import Run
+from clio.run_settings import Run, _session
 from clio.script_plugin import server_env
 from clio.settings import SettingValue, check_settings, known_settings, resolve
 from clio_agent.client.aio import AsyncRunSession, AsyncRunStream, _finish
 from clio_agent.client.connection import ServerSetupError, SettingRefused
 from clio_agent.client.deploy import Local, Remote, default_target, shared_client
-from clio_agent.client.errors import NotFoundError
+from clio_agent.client.errors import ClioSDKError, NotFoundError
 from clio_agent.client.launch import require
 from clio_agent.client.model_check import ModelUse, check_model
 from clio_agent.client.provider import Provider
@@ -120,7 +120,8 @@ def session(agent: Agent, *, id: str | None = None, **settings: Any) -> AgentSes
     Args:
         agent: The agent instance.
         id: Continue this earlier session of a script. It keeps its agent, workspace,
-            memory setting and limits.
+            memory setting and limits. The other settings this agent gives apply to it
+            from now on, and those it does not give stay as the session has them.
         **settings: Settings for the session (:data:`clio.settings.SETTINGS`).
 
     Raises:
@@ -155,17 +156,18 @@ def astream(agent: Agent, prompt: str, **kwargs: Any) -> AsyncRunStream:
     return AsyncRunStream(functools.partial(stream, agent, prompt, **kwargs))
 
 
-async def asession(agent: Agent, **kwargs: Any) -> AsyncRunSession:
+async def asession(agent: Agent, **kwargs: Any) -> AsyncAgentSession:
     """:func:`session` for async code: ``async with await Triage().asession() as chat``."""
 
-    return AsyncRunSession(await asyncio.to_thread(functools.partial(session, agent, **kwargs)))
+    return AsyncAgentSession(await asyncio.to_thread(functools.partial(session, agent, **kwargs)))
 
 
 class AgentSession(RunSession):
     """One conversation of an agent, with the agent's settings.
 
     What the session was made with applies to each of its runs, so ``chat.run("...")``
-    repeats nothing. ``settings`` holds every setting's value and source.
+    repeats nothing. ``settings`` holds every setting's value and source, and :meth:`change`
+    changes some of them.
     """
 
     def __init__(
@@ -173,7 +175,10 @@ class AgentSession(RunSession):
     ) -> None:
         super().__init__(setup.client, session, setup.workspace_root, announces=announces)
         self._setup = setup
-        self._server: dict[str, Any] = {}
+        #: What the server gave the settings this script did not.
+        self._server: dict[str, SettingValue] = {}
+        #: What the session itself set, by server key, when it was last read.
+        self._own: dict[str, Any] | None = None
         self._announces = announces
         #: The agent instance's sessions that have not ended; closing it closes them.
         self._open_sessions = open_sessions
@@ -185,15 +190,54 @@ class AgentSession(RunSession):
 
         for module, act in run_settings.defining("on_session"):
             act(self._setup, run_settings.given(module, self._setup.settings))
-        for _module, read in run_settings.defining("server_values"):
-            self._server |= read(self._setup)
+        self._read_server()
         return self
 
     @property
     def settings(self) -> dict[str, SettingValue]:
-        """Every setting's value, and who gave it."""
+        """Every setting's value now, and who gave it. Asks the server."""
 
+        self._read_server()
         return self._shown(self._setup.settings)
+
+    def change(self, **settings: Any) -> None:
+        """Change settings of this session, for the rest of the conversation.
+
+        ``tool_policy``, ``fast_model``, ``subagent_models``, ``sampling`` and
+        ``turn_timeout`` can change; each value replaces the one the session has, and
+        ``None`` leaves the setting to the server. The other settings are fixed when the
+        session is made, or belong to a run.
+
+        While a run is going, ``fast_model``, ``subagent_models`` and the denied tools of
+        ``tool_policy`` can change: the agent's next step has them. The rest waits for the
+        run to end.
+
+        Raises:
+            TypeError: A setting is unknown or cannot change, or a value is of the wrong kind.
+            ConflictError: A run is going, and a setting is read when a turn starts.
+            InvalidRequestError: The server cannot use a value, or an operator locked it.
+        """
+
+        name = self._setup.agent.__name__
+        check_settings(name, settings, call="change")
+        can = {key for module, _keys in _session.kept_by_session() for key in module.SETTINGS}
+        if refused := [given for given in settings if given not in can]:
+            raise TypeError(
+                f"{', '.join(refused)} cannot change in a session that exists; "
+                f"{', '.join(sorted(can))} can"
+            )
+        chosen = {key: SettingValue(_check(key, value), "run") for key, value in settings.items()}
+        for module, act in run_settings.defining("before_session"):
+            if values := run_settings.given(module, chosen):
+                act(self._setup, values)
+        self._read_server()
+        _session.change(self.client, self.id, _session.changes(chosen))
+        self._setup.settings |= chosen
+        self._own = None  # what the session sets now is what this script gave
+        self._read_server()
+        self.client.sessions.update(
+            self.id, fields={"metadata": {SETTINGS_RECORD: _record(self._setup)}}
+        )
 
     def run(
         self,
@@ -290,6 +334,7 @@ class AgentSession(RunSession):
             if given not in per_run:
                 raise TypeError(
                     f"{given} belongs to the whole session: give it to {name}.session({given}=...)"
+                    f" or, where it can change, to its change({given}=...)"
                     f". A run in a session takes {', '.join(sorted(per_run))}."
                 )
         own = {
@@ -301,21 +346,70 @@ class AgentSession(RunSession):
 
     def _completing(self, chosen: dict[str, SettingValue], events: RunStream) -> RunStream:
         def complete(result: RunResult) -> None:
-            result.settings = self._shown(chosen)
+            try:
+                changed = self._read_server()
+            except ClioSDKError as error:  # the run is over: its result matters more
+                changed = set()
+                logger.warning(
+                    "the settings of session %s could not be read again, so result.settings "
+                    "holds what they were before this run: %s reason=session_settings_unread",
+                    self.id,
+                    error,
+                )
+            result.settings = self._shown({k: row for k, row in chosen.items() if k not in changed})
             for module, act in run_settings.defining("after_result"):
                 act(self._setup, result, run_settings.given(module, chosen))
 
         events.on_result = complete
         return events
 
+    def _read_server(self) -> set[str]:
+        """Read what the session has now; the settings somebody else changed since.
+
+        Those are no longer what this script gave, so they are dropped from its settings
+        and the session's own value shows in their place.
+        """
+
+        own, before = _session.refresh(self._setup), self._own
+        changed = {
+            name
+            for module, keys in _session.kept_by_session()
+            if before is not None and any(own.get(key) != before.get(key) for key in keys)
+            for name in module.SETTINGS
+        }
+        for name in changed:
+            self._setup.settings.pop(name, None)
+        self._own = own
+        keys_of = {
+            name: keys for module, keys in _session.kept_by_session() for name in module.SETTINGS
+        }
+        self._server = {
+            name: SettingValue(
+                value, "session" if any(key in own for key in keys_of.get(name, ())) else "server"
+            )
+            for _module, read in run_settings.defining("server_values")
+            for name, value in read(self._setup).items()
+        }
+        return changed
+
     def _shown(self, chosen: Mapping[str, SettingValue]) -> dict[str, SettingValue]:
         """``chosen`` as a person reads it, completed with what the server supplied."""
 
         rows = _readable(self._setup, chosen)
-        for name, value in self._server.items():
-            if name not in rows or (rows[name].value is None and value is not None):
-                rows[name] = SettingValue(value, "server")
+        for name, row in self._server.items():
+            if name not in rows or (rows[name].value is None and row.value is not None):
+                rows[name] = row
         return {name: rows[name] for name in known_settings() if name in rows}
+
+
+class AsyncAgentSession(AsyncRunSession):
+    """:class:`AgentSession` for async code: the same methods, as coroutines."""
+
+    async def change(self, **settings: Any) -> None:
+        """See :meth:`AgentSession.change`."""
+
+        assert isinstance(self.sync, AgentSession)
+        await asyncio.to_thread(functools.partial(self.sync.change, **settings))
 
 
 # --------------------------------------------------------------------------- #
@@ -397,6 +491,8 @@ def _open(
             agent_ref, workspace_id=setup.workspace_id, model=ref, fields=fields
         )
     else:
+        fields.pop("settings", None)  # an existing session has a route of its own for them
+        _session.change(client, opened.id, _session.changes(setup.settings))
         opened = client.sessions.update(opened.id, model=ref, fields=fields)
     result = AgentSession(setup, opened, announces=banner, open_sessions=state.sessions)._begin()
     if session_id is not None:
@@ -584,6 +680,7 @@ def _record(setup: Run) -> dict[str, Any]:
 __all__ = [
     "SETTINGS_RECORD",
     "AgentSession",
+    "AsyncAgentSession",
     "SessionAttended",
     "arun",
     "asession",

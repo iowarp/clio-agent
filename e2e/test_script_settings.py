@@ -77,6 +77,31 @@ def test_the_model_is_offered_only_what_the_policy_allows(clio: Clio, worker: Wo
 
 
 @pytest.mark.timeout(600)
+def test_a_conversation_changes_its_settings_from_a_script_and_from_the_app(
+    clio: Clio, worker: Worker
+) -> None:
+    clio.model.play([], default={"text": "Done."})
+    shell_bash = shell.tools.shell_bash.name
+
+    def offered(text: str) -> set[str]:
+        return set(_asked(clio, text)[-1]["offered"])
+
+    with worker.session() as chat:
+        chat.run("change one")
+        assert {shell_bash, "fs_read_file"} <= offered("change one"), clio.explain()
+        chat.change(tool_policy=ToolPolicy(deny=[shell_bash]))
+        chat.run("change two")
+        assert shell_bash not in offered("change two"), clio.explain()
+        # What the app's window sends.
+        denied = {"tools.permissions": {"fs_read_file": "deny"}}
+        shared_client(worker.on).request("PATCH", f"/v1/sessions/{chat.id}/settings", json=denied)
+        result = chat.run("change three")
+        now = offered("change three")
+        assert shell_bash in now and "fs_read_file" not in now, clio.explain()
+        assert result.settings["tool_policy"] == SettingValue(denied, "session")
+
+
+@pytest.mark.timeout(600)
 def test_the_title_is_written_by_the_fast_model(clio: Clio, worker: Worker) -> None:
     clio.model.play([], default={"text": "Done."})
     fast = LMStudio(f"{MODEL_ID}-fast")

@@ -45,8 +45,8 @@ from clio.versions import PluginRef, VersionRangeError, parse_version, valid_plu
 if TYPE_CHECKING:
     from collections.abc import Coroutine
 
-    from clio.running import AgentSession
-    from clio_agent.client.aio import AsyncRunSession, AsyncRunStream
+    from clio.running import AgentSession, AsyncAgentSession
+    from clio_agent.client.aio import AsyncRunStream
     from clio_agent.client.control import RunStream
     from clio_agent.client.results import RunResult
 
@@ -335,7 +335,7 @@ class Agent:
     close: _Running[None] = _Running("close")
     arun: _Running[Coroutine[Any, Any, RunResult]] = _Running("arun")
     astream: _Running[AsyncRunStream] = _Running("astream")
-    asession: _Running[Coroutine[Any, Any, AsyncRunSession]] = _Running("asession")
+    asession: _Running[Coroutine[Any, Any, AsyncAgentSession]] = _Running("asession")
 
     def __init__(self, **settings: Any) -> None:
         """Configure the agent.

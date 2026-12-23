@@ -9,7 +9,7 @@ from clio.run_settings import Run, _session
 from clio.settings import SettingValue
 
 SETTINGS = {"fast_model": "the model of CLIO's helper work"}
-FIXED = ("fast_model",)
+SESSION_KEYS = ("fleet.fast",)
 
 
 def check(name: str, value: Any) -> Any:

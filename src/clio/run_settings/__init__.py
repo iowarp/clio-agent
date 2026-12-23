@@ -15,6 +15,10 @@ What it may define:
 
 ``FIXED``
     The names a session keeps from its creation: ``session(id=..., <name>=...)`` is refused.
+``SESSION_KEYS``
+    The server's keys of a setting it keeps for the session tree (:mod:`._session`), so an
+    existing session can change it: ``session(id=..., <name>=...)`` and
+    ``chat.change(<name>=...)``. ``session_fields`` puts their values under ``settings``.
 ``check(name, value)``
     Validates one value before anything is connected. Not called for ``None``, which a
     script gives to lift a class's setting.
