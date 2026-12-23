@@ -157,6 +157,36 @@ def test_a_run_that_runs_out_of_time_is_cancelled(clio: Clio, triage: Triage) ->
 
 
 @pytest.mark.timeout(600)
+def test_a_run_in_plan_mode_ends_with_its_plan(clio: Clio, triage: Triage) -> None:
+    plan = "# Plan\n\n1. Seed the generator.\n2. Run the test 100 times.\n"
+    clio.model.play(
+        [
+            *tool_turn("the flaky test", "plan_update", {"content": plan}, say="Plan.", then="")[
+                :3
+            ],
+            *(
+                {
+                    "when": {"after_tool": "plan_update"},
+                    "reply": {
+                        "calls": [{"name": "plan_exit", "arguments": {"summary": "Seed it."}}]
+                    },
+                },
+                {"when": {"after_tool": "plan_exit"}, "reply": {"text": "The plan is ready."}},
+            ),
+        ]
+    )
+    result = triage.run("How would you fix the flaky test?", mode="plan")
+    assert result.status == "completed", f"{result.error}{clio.explain()}"
+    assert result.text.strip() == plan.strip(), clio.explain()
+    assert result.changes == []
+    # Nobody reviews it, so nothing is left waiting and no turn follows the run.
+    asked = clio.get(f"/v1/sessions/{result.session_id}/questions")["questions"]
+    assert asked == []
+    row = clio.get(f"/v1/sessions/{result.session_id}")
+    assert (row["status"], row["mode"]) == ("idle", "plan")
+
+
+@pytest.mark.timeout(600)
 def test_the_triage_example_runs_and_is_what_the_website_shows(clio: Clio, tmp_path: Path) -> None:
     source = (REPO / "examples" / "sdk" / "triage.py").read_text(encoding="utf-8")
     page = REPO / "site" / "src" / "content" / "docs" / "docs" / "python" / "index.mdx"

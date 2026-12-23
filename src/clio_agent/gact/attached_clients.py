@@ -4,7 +4,10 @@ Every program using this server registers when it attaches and releases when it
 closes: a script's ``ClioClient``, ``clio-agent -q``, the desktop app. A client on
 this machine gives its process id; one that exits without releasing is pruned when
 its process is gone (checked against its creation time, so a reused id is not
-mistaken for it).
+mistaken for it). A client on another machine has no process to watch: it gets a lease of
+:data:`LEASE_S` seconds, which its answer names, and renews it while it is open. One that
+lets the lease run out has vanished and is dropped the same way; a renewal that comes too
+late is told so (404), and the client attaches again.
 
 A server a script started (``clio_agent.serve.ensure_server`` sets
 :data:`STOP_WITH_LAST_CLIENT_ENV`) stops itself when its last client leaves, by
@@ -22,7 +25,9 @@ Routes (loopback needs no token; elsewhere the server's bearer applies, as for e
 route):
 
 * ``POST /v1/server/clients`` ``{"kind", "pid", "label"}`` → ``{"client_id", "attached",
-  "script_started", "launch_settings": {"set", "locked"}}``
+  "script_started", "launch_settings": {"set", "locked"}, "lease_s"}`` (``lease_s`` is
+  ``null`` for a client with a process id)
+* ``POST /v1/server/clients/{client_id}/renew`` → ``{"lease_s"}``
 * ``DELETE /v1/server/clients/{client_id}`` → ``{"attached", "stopping", "linger_s"}``
 * ``GET /v1/server/clients`` → ``{"attached", "clients", "stop_with_last_client",
   "linger_s", "script_started", "launch_settings"}``
@@ -33,6 +38,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -52,6 +58,9 @@ LINGER_ENV = "CLIO_LINGER_S"
 SCRIPT_KIND = "sdk"
 #: How often clients whose process is gone are pruned.
 PRUNE_INTERVAL_S = 2.0
+#: How long a client without a process id stays counted after it was last heard from. A
+#: client renews a few times within it, so one lost request or a short outage costs nothing.
+LEASE_S = 120.0
 
 
 class AttachRequest(BaseModel):
@@ -103,7 +112,7 @@ def _create_time(pid: int) -> float | None:
 def _alive(row: dict[str, Any]) -> bool:
     pid, created = row.get("pid"), row.get("create_time")
     if pid is None or created is None:
-        return True  # a remote client is counted until it releases
+        return time.monotonic() < row["lease_ends"]
     current = _create_time(int(pid))
     return current is not None and abs(current - float(created)) < 1.0
 
@@ -138,6 +147,8 @@ class AttachedClients:
             "label": request.label,
             "attached_at": datetime.now(timezone.utc).isoformat(),
         }
+        if created is None:
+            self.renew(client_id)
         if self._lingering is not None:
             self._lingering.cancel()
             self._lingering = None
@@ -149,7 +160,21 @@ class AttachedClients:
             "attached": len(self.rows),
             "script_started": self.script_started,
             "launch_settings": launch_settings_view(),
+            "lease_s": LEASE_S if created is None else None,
         }
+
+    def renew(self, client_id: str) -> dict[str, Any]:
+        """Count a client without a process id for another :data:`LEASE_S` seconds.
+
+        Raises:
+            KeyError: It is not attached, or no longer: its lease ran out.
+        """
+
+        row = self.rows[client_id]
+        if row["pid"] is not None:
+            return {"lease_s": None}
+        row["lease_ends"] = time.monotonic() + LEASE_S
+        return {"lease_s": LEASE_S}
 
     def release(self, client_id: str) -> dict[str, Any]:
         row = self.rows.pop(client_id, None)
@@ -162,7 +187,10 @@ class AttachedClients:
     def view(self) -> dict[str, Any]:
         return {
             "attached": len(self.rows),
-            "clients": list(self.rows.values()),
+            "clients": [
+                {key: value for key, value in row.items() if key != "lease_ends"}
+                for row in self.rows.values()
+            ],
             "stop_with_last_client": stops_with_last_client(),
             "stopping": self.stopping,
             "linger_s": linger_s(),
@@ -171,16 +199,24 @@ class AttachedClients:
         }
 
     def dead(self) -> list[str]:
-        """Clients whose process is gone (reads process tables: call off the loop)."""
+        """Clients whose process is gone, or whose lease ran out (reads process tables:
+        call off the loop)."""
 
         return [cid for cid, row in list(self.rows.items()) if not _alive(row)]
 
     def prune(self, gone: list[str]) -> None:
         """Drop the ``gone`` clients; stop when the last one left a script's server."""
 
-        dropped = [cid for cid in gone if self.rows.pop(cid, None) is not None]
+        now = time.monotonic()
+        renewed = {cid for cid, row in self.rows.items() if row.get("lease_ends", 0.0) > now}
+        dropped = [cid for cid in gone if cid in self.rows and cid not in renewed]
         for cid in dropped:
-            logger.warning("client %s exited without releasing; pruned", cid)
+            del self.rows[cid]
+        for cid in dropped:
+            logger.warning(
+                "client %s went away without releasing; no longer counted reason=client_vanished",
+                cid,
+            )
         if dropped:
             self._stop_if_last("client_exited")
 
@@ -253,6 +289,13 @@ def register_attached_client_routes(app: FastAPI) -> None:
         except ValueError as exc:
             raise _error(422, "client_process_unknown", str(exc)) from exc
 
+    @app.post("/v1/server/clients/{client_id}/renew")
+    async def renew_client(client_id: str) -> dict[str, Any]:
+        try:
+            return registry(app).renew(client_id)
+        except KeyError as exc:
+            raise _error(404, "not_found", f"no attached client {client_id}; attach again") from exc
+
     @app.delete("/v1/server/clients/{client_id}")
     async def release_client(client_id: str) -> dict[str, Any]:
         try:
@@ -266,6 +309,7 @@ def register_attached_client_routes(app: FastAPI) -> None:
 
 
 __all__ = [
+    "LEASE_S",
     "LINGER_ENV",
     "SCRIPT_KIND",
     "STOP_WITH_LAST_CLIENT_ENV",

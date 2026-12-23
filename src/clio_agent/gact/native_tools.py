@@ -43,7 +43,7 @@ from clio_agent.gact.native_task_replies import reply_status_line, unchanged_rep
 from clio_agent.gact.native_work import SUBMISSION_ARGUMENT, NativeWork, SubmissionAuthorizer, now
 from clio_agent.gact.task_access import TaskAccessDenied
 from clio_agent.gact.task_history import TaskHistory
-from clio_agent.gact.task_publication import publish_task_notice
+from clio_agent.gact.task_publication import HUMAN_SOURCE_INVOCATION, publish_task_notice
 from clio_agent.runtime.stream_audit import stream_audit
 from clio_agent.tools.native_roots import NativeRootKind, build_native_roots
 from clio_agent.tools.task_client import (
@@ -401,7 +401,11 @@ class NativeTools:
                 or context.owner.parent_handle != parent.handle
             ):
                 raise ValueError("Submission requires its confirmed owning assignment")
-            self.work["shell"]._check_admission(parent)
+            if (context.invocation_id or "").startswith(HUMAN_SOURCE_INVOCATION):
+                # A person's source work needs no turn: a settled assignment may own it.
+                self.work["shell"].admission(parent)
+            else:
+                self.work["shell"]._check_admission(parent)
             self.authorize(context)
             resource_id = (
                 context.arguments.get("source_id") if kind in {"Download", "Indexing"} else None

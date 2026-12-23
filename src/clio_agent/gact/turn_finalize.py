@@ -58,6 +58,7 @@ from clio_agent.gact.types import (
     Part,
     Tokens,
 )
+from clio_agent.gact.unattended_plan import append_plan
 from clio_agent.gact.usage import capture_reasoning_log
 from clio_agent.runtime import trace
 
@@ -104,8 +105,6 @@ def finalize_turn(
     Provider execution is already finished. Recording retry must never repeat
     grounding, artifact creation, prediction processing or tool execution.
     """
-
-    from clio_agent.gact.app import _enrich_cancellation_error_info  # noqa: PLC0415
 
     # Final user-facing text only: correct any fabricated local artifact path the
     # answer presents as produced, by grounding it against the session's REGISTERED
@@ -223,6 +222,7 @@ def finalize_turn(
         answer_part_id=answer_channel.part_id or "",
         agent_id=responder_agent_id,
     )
+    append_plan(state, responder_agent_id)
     append_turn_resource_links(
         state.app, state.sid, state.turn_id, state.transcript, agent_id=responder_agent_id
     )
@@ -237,7 +237,6 @@ def finalize_turn(
 
     finalize_cas_budget_check(state.app, state.sess, state.sid)
 
-    state.error_info = _enrich_cancellation_error_info(state.app, state.sid, state.error_info)
     state.cancelled_turn = state.error_info is not None and state.error_info.error == "cancelled"
     if state.cancelled_turn:
         state.app.state.cancel_flags.discard(state.sid)
@@ -375,7 +374,6 @@ def _cancellation_fields(error_info: ErrorInfo) -> dict[str, Any]:
     """What a cancelled turn's ``session.status_changed`` says was stopped."""
     return {
         "execution_cancellation": error_info.details.get("execution_cancellation"),
-        "cancellation_attempt": error_info.details.get("cancellation_attempt", {}),
     }
 
 

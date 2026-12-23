@@ -215,19 +215,6 @@ class _ReplaceSessionMessages(Protocol):
     def __call__(self, app: "FastAPI", session_id: str, messages: "list[Message]") -> None: ...
 
 
-class _CancellationAttemptSummary(Protocol):
-    """Callable seam projecting a cancellation attempt into its wire summary.
-
-    ``_cancellation_attempt_summary`` (in :mod:`clio_agent.gact.cancellation_attempts`) reduces the
-    in-memory cancellation-attempt record to the bounded summary published on
-    ``session.status_changed``. The turn engine reuses it when settling a cancelled
-    envelope, so it stays single-sourced in ``gact.app`` and travels here for the
-    session-cancel route.
-    """
-
-    def __call__(self, attempt: "Mapping[str, Any] | None") -> dict[str, Any]: ...
-
-
 class _ActiveLmModelRef(Protocol):
     """Callable seam returning the active global LM as a ModelRef-shaped dict.
 
@@ -345,7 +332,6 @@ class GactDeps:
     delete_session_context_files: _DeleteSessionContextFiles
     release_session_arc: _ReleaseSessionArc
     replace_session_messages: _ReplaceSessionMessages
-    cancellation_attempt_summary: _CancellationAttemptSummary
     active_lm_model_ref: _ActiveLmModelRef
     unsupported_model_ref_error: _UnsupportedModelRefError
     agent_not_available_error: _AgentNotAvailableError

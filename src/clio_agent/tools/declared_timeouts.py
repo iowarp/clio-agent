@@ -1,11 +1,13 @@
-"""The time limit a plugin declares for a tool, and what the model sees when it passes.
+"""The time limit declared for a tool, and what the model sees when it passes.
 
-Two declarations, both optional:
+Three declarations, all optional:
 
 - a Python tool: ``@tool(timeout=15)`` (:func:`limited` wraps the function);
 - an MCP server's tools, in ``plugin.json``: ``servers.<name>.timeout_s`` for each of
   them, or ``servers.<name>.tools.<tool>.timeout_s`` for one
-  (:meth:`~clio_agent.tools.mcp_executor.AsyncMCPToolExecutor.call_tool_result`).
+  (:meth:`~clio_agent.tools.mcp_executor.AsyncMCPToolExecutor.call_tool_result`);
+- the tools of a server a person declares, in ``mcp.yaml``: its ``timeout``, in
+  milliseconds (``MCPServerSpec.timeout_ms``).
 
 A call that takes its own ``timeout_seconds`` argument gets that on top, and a call that
 asked to wait for the end of its work (``wait_for_terminal``) has no limit. Without a
@@ -72,14 +74,20 @@ def remember(mcp_servers: Mapping[str, Mapping[str, Any]]) -> None:
 
 
 def server_tool_timeout(spec: Any, server: str, tool: str) -> float | None:
-    """The limit declared for ``tool`` of the plugin server ``spec`` describes."""
+    """The limit declared for ``tool`` of the server ``spec`` describes.
+
+    A plugin's own limit comes before the ``timeout`` of the server's declaration.
+    """
 
     from clio_agent.plugins.host_semantics import spec_plugin  # noqa: PLC0415
 
     plugin = spec_plugin(str(getattr(spec, "source", "") or ""))
     with _LOCK:
         declared = _SERVERS.get((plugin, server)) if plugin else None
-    return declared["tools"].get(tool, declared["all"]) if declared else None
+    limit = declared["tools"].get(tool, declared["all"]) if declared else None
+    if limit is None and (timeout_ms := getattr(spec, "timeout_ms", None)):
+        return float(timeout_ms) / 1000
+    return limit
 
 
 def timed_out(tool: str, seconds: float, *, stopped: bool, retry_safe: bool) -> dict[str, Any]:
@@ -173,7 +181,7 @@ def limited(
 
 
 class CallTimedOut(Exception):
-    """An MCP call passed the limit its plugin declares."""
+    """An MCP call passed the limit declared for it."""
 
 
 @asynccontextmanager

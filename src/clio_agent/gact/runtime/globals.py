@@ -184,10 +184,6 @@ def _new_part_id() -> str:
     return f"part_{uuid.uuid4().hex[:12]}"
 
 
-def _new_cancellation_attempt_id() -> str:
-    return f"cancel_{uuid.uuid4().hex[:12]}"
-
-
 def _new_question_id() -> str:
     return f"ques_{uuid.uuid4().hex[:12]}"
 

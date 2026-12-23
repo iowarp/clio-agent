@@ -4,8 +4,9 @@ Every task is owned by its session's latest assignment. A turn creates one, so w
 agent starts always has an owner. A person can start work with no turn: a click in a
 view or plugin tab calls a tool on an external server. When the session has never run a
 turn there is no assignment, so :func:`owning_assignment` records one already settled,
-as a finished turn leaves it. It holds no mail, so no turn runs, and the session's next
-message starts its successor as after any finished turn.
+as a finished turn leaves it. A data source the person downloads or indexes is owned the
+same way (:mod:`clio_agent.gact.storage.task_controls`). An anchor holds no mail, so no
+turn runs, and the session's next message starts its successor as after any finished turn.
 """
 
 from __future__ import annotations

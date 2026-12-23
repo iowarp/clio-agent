@@ -51,32 +51,28 @@ Cancelled assistant messages include:
 
 - `error_info.error` — `"cancelled"`
 - `error_info.details.execution_cancellation`
-- `error_info.details.cancellation_attempt`
+- `error_info.details.reason`, when something other than the person's Stop
+  cancelled the turn (`server_shutdown`, `run_limit_reached`) or it had not
+  started (`turn_prologue_never_ran`, `turn_cancelled_during_prologue`)
+- `error_info.details.error_after_stop` and `diagnostic`, when a model or tool
+  error landed after the Stop
 
-The `cancellation_attempt` object records what was ACTUALLY stopped (L1: the
-old constant `hard_abort_supported=false` / `upstream_abort="not_supported"`
-pair, and the `executor_work_may_continue` flag — redundant everywhere with
-`execution_cancellation` — are deleted; nothing replaces a fabricated fact with
-another one):
+What the Stop reached is on its own records. The `session.status_changed` event
+of the request carries `accepted_tasks_continue`, `composer_autostart`
+(whether the future-message queue was paused) and, with `children: "stop"`,
+`stopped_children` and `cancellations`. Each task it cancelled keeps
+`cancellation_requested_at` and the reason `conversation_stop`. Already
+submitted pending steers are not suspended: each starts with its accepted
+identity after the cancelled turn releases its slot. The queue pause persists
+across those feedback turns and restarts; an explicit idle send resumes the
+queue. Stop never deletes either kind of message.
 
-- `id`
-- `session_id`
-- `requested_at`
-- `in_flight`
-- `cooperative_signal_sent`
-- `asyncio_task_cancel_scheduled`
-- `asyncio_task_cancel_sent`
-- `children_cancelled` — count of descendant agent-task turns cancelled
-- `provider_streams_killed` — count of in-flight provider streams aborted: Claude Code
-  SDK streams and the HTTP streams of every other provider (vLLM, llama.cpp,
-  Ollama, remote), whose call scope the cancel closes at once
-- `composer_autostart_suspended` — whether the future-message queue was paused.
-  Already submitted pending steers are not suspended: each starts with its
-  accepted identity after the cancelled turn releases its slot. The queue pause
-  persists across those feedback turns and restarts; an explicit idle send
-  resumes the queue. Stop never deletes either kind of message.
+A turn that ran out of its no-progress time is a timeout
+(`error_info.error="provider_timeout"`), not a cancellation, even when its
+worker could not be ended (`details.worker_detached`).
 
-This makes post-hoc inspection possible after transient SSE events are gone.
+The message and the task records stay, so a cancellation can be read after the
+transient events are gone.
 
 ## Current Contract
 
@@ -106,6 +102,4 @@ The final backend contract is intentionally **best-effort**, not hard abort:
   already-running `UserPromptSubmit` hook subprocess outright;
 - cooperative agents that accept a cancellation callback can stop at safe
   boundaries and report `execution_cancellation="cooperative"`;
-- every cancelled turn carries durable cancellation-attempt evidence naming
-  what was actually stopped (children/streams/composer autostart) — never a
-  constant placeholder.
+- every task a Stop cancels keeps who asked and why on its own record.

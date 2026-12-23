@@ -213,6 +213,8 @@ class TurnState:
     # --- Mutable accumulators (reassigned as the turn progresses) ---
     error_info: "Optional[ErrorInfo]" = None
     answer_text: str = ""
+    #: The plan an unattended plan-mode turn ends with (``unattended_plan.settle``).
+    plan_result: dict[str, Any] | None = None
     selected_agent: str = ""
     rationale: str = ""
     route_source: str = ""

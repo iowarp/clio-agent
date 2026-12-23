@@ -73,7 +73,7 @@ from clio_agent.gact.semantic_events import (
     build_trace_backend,
 )
 from clio_agent.prompts import PromptRegistry, PromptSource
-from clio_agent.runtime import asyncio_wait_release, trace
+from clio_agent.runtime import asyncio_wait_release, own_downloads, trace
 from clio_agent.tools import request_locale
 
 logger = logging.getLogger(__name__)
@@ -116,7 +116,6 @@ from clio_agent.gact.runtime.globals import (  # noqa: E402, F401
     _iso_from_epoch,
     _llm_provider_payload,
     _new_attempt_id,
-    _new_cancellation_attempt_id,
     _new_context_frame_id,
     _new_memory_event_id,
     _new_message_id,
@@ -433,6 +432,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
 
     desktop_lifecycle.reset_for_boot()
+    own_downloads.allow()
     app.state.started_at = time.time()
     boot_timing.mark(app, "lifespan_started")
     app.state.mcp_app_loop = asyncio.get_running_loop()
@@ -575,6 +575,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             managed_packages_task,
             bundled_archives_task,
         )
+        await asyncio.to_thread(own_downloads.end_all)
 
         # Settle turns and task owners while their durable stores are still alive.
         runtime_stop.set()
@@ -884,7 +885,6 @@ def build_app(
     # the signal — no payload.
     app.state.cancel_flags = set()
     app.state.cancel_events = {}
-    app.state.cancel_attempts = {}
     # per-session context files. Keyed by
     # session_id, each value is an ordered dict of
     # path -> ContextFile dict.
@@ -1298,13 +1298,6 @@ def build_app(
 
         return resolve_session_agent(app, agent_id, session_id=session_id)
 
-    def _lazy_cancellation_attempt_summary(*args: Any, **kwargs: Any) -> Any:
-        from clio_agent.gact.cancellation_attempts import (  # noqa: PLC0415
-            _cancellation_attempt_summary,
-        )
-
-        return _cancellation_attempt_summary(*args, **kwargs)
-
     def _lazy_active_lm_model_ref(*args: Any, **kwargs: Any) -> Any:
         from clio_agent.gact.providers.config import _active_lm_model_ref  # noqa: PLC0415
 
@@ -1349,7 +1342,6 @@ def build_app(
         delete_session_context_files=_delete_session_context_files,
         release_session_arc=_release_session_arc,
         replace_session_messages=_replace_session_messages,
-        cancellation_attempt_summary=_lazy_cancellation_attempt_summary,
         active_lm_model_ref=_lazy_active_lm_model_ref,
         unsupported_model_ref_error=_lazy_unsupported_model_ref_error,
         agent_not_available_error=agent_initialization.agent_not_available_error,

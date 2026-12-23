@@ -269,14 +269,22 @@ def _run_install(
         # Playwright's cleanup lists its folder after deciding what is in use; run beside
         # the unpack, it could take the newly renamed Chromium folder for unused.
         env["PLAYWRIGHT_SKIP_BROWSER_GC"] = "1"
-    return subprocess.run(  # noqa: S603 - Playwright's own pinned installer
+    from clio_agent.runtime import own_downloads  # noqa: PLC0415
+    from clio_agent.runtime.document_stack.process import kill_tree  # noqa: PLC0415
+
+    process = own_downloads.start(  # Playwright's own pinned installer; ends with the server
         [node, cli, "install", "--no-shell", *names],
         env=env,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        timeout=_INSTALL_TIMEOUT_S,
-        check=False,
     )
+    try:
+        stdout, stderr = process.communicate(timeout=_INSTALL_TIMEOUT_S)
+    except BaseException:
+        kill_tree(process)
+        raise
+    return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
 
 
 def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> bool:

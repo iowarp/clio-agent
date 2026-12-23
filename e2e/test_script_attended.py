@@ -87,6 +87,7 @@ def test_a_refused_permission_is_what_the_agent_reads(
     assert request.session_id == result.session_id and request.summary
     assert not outside.exists()
     assert "This job may only edit the workspace." in result.text, clio.explain()
+    assert "Traceback" not in result.text, "the agent read where the refusal was raised"
     (refusal,) = result.refused
     assert (refusal["what"], refusal["reason"]) == ("fs_write_file", "attended_denied")
     assert result.settings["approval"] == SettingValue("ask", "run")

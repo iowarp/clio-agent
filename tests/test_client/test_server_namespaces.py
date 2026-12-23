@@ -71,6 +71,10 @@ def test_schedules(client: ClioClient) -> None:
     assert once.id not in {row.id for row in schedules.list()}
     with pytest.raises(NotFoundError):
         schedules.disable(once.id)
+    going = client.sessions.create(title="going")
+    schedules.add(going.id, "Never.", cron="0 7 * * *")
+    client._request("DELETE", f"/v1/sessions/{going.id}")
+    assert schedules.list(going.id) == []  # they leave with their conversation
     with pytest.raises(TypeError, match="one of cron=, at= and after="):
         schedules.add(session.id, "Never.")
     with pytest.raises(InvalidRequestError) as raised:
@@ -233,6 +237,23 @@ def test_sessions_waiting_on_a_person_and_a_copy_of_one(client: ClioClient) -> N
 
     copy = sessions.import_transcript(sessions.transcript(quiet.id))
     assert copy.id != quiet.id and copy.message_count == 2
+    # A file cannot make its conversation unattended or give it settings nobody checked,
+    # and the answer names whatever was left out.
+    edited = sessions.transcript(quiet.id)
+    edited["session"]["metadata"] = {"unattended": True, "session_settings": {"x": 1}, "pinned": 1}
+    edited["messages"].append({"role": "user"})
+    edited["workspace"] = {"id": "ws_none"}
+    kept = client._request("POST", "/v1/sessions/import", json=edited).json()
+    assert kept["metadata"] == {"pinned": 1} and kept["message_count"] == 2
+    report = kept["import_report"]
+    assert {(row["key"], row["reason"]) for row in report["dropped_metadata"]} == {
+        ("unattended", "metadata_reserved"),
+        ("session_settings", "metadata_reserved"),
+    }
+    assert [(r["index"], r["reason"]) for r in report["skipped_messages"]] == [
+        (2, "message_unreadable")
+    ]
+    assert report["workspace"]["reason"] == "workspace_unknown"
     with pytest.raises(NotFoundError):
         sessions.import_transcript(sessions.transcript(quiet.id), workspace_id="ws_none")
 

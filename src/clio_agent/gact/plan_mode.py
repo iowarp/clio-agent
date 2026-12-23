@@ -434,6 +434,10 @@ def _record_plan_exit_request(
             }
         },
     )
+    from clio_agent.gact import unattended, unattended_plan  # noqa: PLC0415
+
+    if unattended.is_unattended(app, sid):
+        return unattended_plan.HANDED_BACK.format(plan_file=plan_file)
     return (
         f"Plan handed back for approval. The person reviews {plan_file} and approves or rejects it, "
         "so your turn ends here. If they approve, you are resumed with the plan as your task, to "
@@ -593,7 +597,8 @@ def maybe_pause_for_plan_exit(
     errored, it mints the N-way approval :class:`~clio_agent.gact.types.UserQuestion`, flips the
     session to ``waiting_user``, finalizes the context frame, settles the transcript ledger, and
     returns ``True`` — the orchestrator then returns before the finalize region (exactly like the
-    ask-user pause). Returns ``False`` (turn proceeds normally) when there is nothing to surface.
+    ask-user pause). Returns ``False`` (turn proceeds normally) when there is nothing to surface,
+    and in an unattended run, whose turn ends with its plan (:mod:`~clio_agent.gact.unattended_plan`).
     """
 
     if getattr(state, "error_info", None) is not None:
@@ -627,6 +632,12 @@ def maybe_pause_for_plan_exit(
     summary = str(pending.get("summary") or "")
     recommended = str(pending.get("recommended_mode") or "")
     risk_notes = str(pending.get("risk_notes") or "")
+    from clio_agent.gact import unattended, unattended_plan  # noqa: PLC0415
+
+    if unattended.is_unattended(app, state.sid):
+        app.state.sessions.update(state.sid, metadata_patch={_PLAN_EXIT_PENDING_KEY: {}})
+        unattended_plan.settle(state, pending, plan_file)
+        return False  # nobody reviews it: the turn ends with its plan
     # The document presented for human review is the durable plan record. Register it at the
     # plan-exit boundary, before approval, so the review and the eventual execution reference the
     # same immutable artifact version. Approval reuses this ref; it must not mint a second version.

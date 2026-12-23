@@ -100,6 +100,10 @@ class _TurnResources:
     probed: asyncio.Event = field(default_factory=asyncio.Event)
 
 
+def _was_stopped(resources: _TurnResources) -> bool:
+    return resources.stop.is_set() and not resources.timed_out
+
+
 AdmitSegment = Callable[[str], Awaitable[tuple[str, Coroutine[Any, Any, Any]] | None]]
 
 
@@ -235,7 +239,7 @@ class TurnRunner:
                     try:
                         if resources.before_release is not None:
                             reconcile, resources.before_release = resources.before_release, None
-                            stopped = resources.stop.is_set() and not resources.timed_out
+                            stopped = _was_stopped(resources)
                             recording = asyncio.ensure_future(reconcile(stopped))
                             while not recording.done():
                                 try:
@@ -494,6 +498,16 @@ class TurnRunner:
         with self._lock:
             resources = self._turns.get(sid)
             return resources is not None and resources.stop.is_set()
+
+    def stopped(self, sid: str) -> bool:
+        """Whether someone stopped the segment, as opposed to its own timeout.
+
+        A timed-out worker that could not be ended keeps the token set so it unwinds when
+        it can (:meth:`end_timeout_stop`); that is still a timeout.
+        """
+        with self._lock:
+            resources = self._turns.get(sid)
+            return resources is not None and _was_stopped(resources)
 
     @contextmanager
     def holding(self, sid: str, reservation: threading.Event | None) -> Iterator[bool]:

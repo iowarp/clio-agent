@@ -747,14 +747,14 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
         return client, bare, namespace
 
     def _declared_timeout(self, name: str) -> float | None:
-        """The limit ``name``'s plugin declares for it (``declared_timeouts``), if any."""
+        """The limit declared for ``name`` (``declared_timeouts``), if any."""
 
         namespace, _, bare = name.partition("_")
         spec = (getattr(self, "_clio_namespace_specs", None) or {}).get(namespace)
         return declared_timeouts.server_tool_timeout(spec, namespace, bare) if spec else None
 
     def _declared_limit(self, name: str, args: Mapping[str, Any]) -> float | None:
-        """The limit of one product call: only what a plugin declares, never the global."""
+        """The limit of one product call: only a declared one, never the global."""
 
         if self._declared_timeout(name) is None:
             return None

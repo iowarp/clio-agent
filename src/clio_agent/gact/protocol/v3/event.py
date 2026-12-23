@@ -23,7 +23,6 @@ from clio_agent.gact.protocol.v3.variant import project_variant_event
 # session projection rather than being discarded with the rest of the payload.
 _CANCELLATION_FIELDS = (
     "execution_cancellation",
-    "cancellation_attempt",
     "composer_autostart",
 )
 

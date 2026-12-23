@@ -662,6 +662,22 @@ class ScheduleStore:
             self._flush()
         return existed
 
+    def delete_for_session(self, session_id: str) -> int:
+        """Delete every schedule that fires under ``session_id``; how many there were."""
+
+        with self._lock:
+            held = self._schedules
+            kept = {sid: row for sid, row in held.items() if row.session_id != session_id}
+            if len(kept) == len(held):
+                return 0
+            self._schedules = kept
+            try:
+                self._flush()
+            except OSError:
+                self._schedules = held  # still on disk: the caller's retry deletes them
+                raise
+            return len(held) - len(kept)
+
     # -- fire lifecycle ---------------------------------------------------- #
     def mark_fired(self, sid: str, *, now: Optional[datetime] = None) -> None:
         """Record a successful fire and advance/retire the schedule.

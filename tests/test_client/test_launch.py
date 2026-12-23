@@ -141,3 +141,25 @@ def test_a_lingering_server_waits_for_the_next_script_then_stops(
     second.client_id = None
     time.sleep(1.5)
     assert stops == ["serve"]
+
+
+def test_a_client_on_another_machine_is_counted_while_it_renews_its_lease(
+    running: httpx.Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(attached_clients, "LEASE_S", 1.0)
+    monkeypatch.setattr(attached_clients, "PRUNE_INTERVAL_S", 0.1)
+
+    here = _attach(running, {})  # this process: watched by its id, it holds no lease
+    remote = running.post("/v1/server/clients", json={"kind": "sdk"}).json()
+    assert remote["lease_s"] == 1.0
+    renew = f"/v1/server/clients/{remote['client_id']}/renew"
+    for _ in range(4):
+        time.sleep(0.4)
+        assert running.post(renew).json() == {"lease_s": 1.0}
+    assert running.get("/v1/server/clients").json()["attached"] == 2
+
+    time.sleep(1.5)  # it vanished
+    left = running.get("/v1/server/clients").json()
+    assert [row["client_id"] for row in left["clients"]] == [here.client_id]
+    assert running.post(renew).status_code == 404
+    conn.close_connection(here, running)
