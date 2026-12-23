@@ -7,20 +7,101 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 from clio_agent.arc.memory import ARCMemory
-from clio_agent.arc.task_types import AssignmentDetails, ContextBoundary, TaskOwner, TaskSnapshot
+from clio_agent.arc.task_types import (
+    AssignmentDetails,
+    ContextBoundary,
+    TaskOwner,
+    TaskProgress,
+    TaskSnapshot,
+)
+from clio_agent.gact.conversations import Conversations
 from clio_agent.gact.core_recovery import CoreRecovery
 from clio_agent.gact.external_tasks import ExternalTasks
 from clio_agent.gact.semantic_events import SemanticEvent
 from clio_agent.gact.sessions import SessionStore
-from clio_agent.gact.task_history import TaskHistory
+from clio_agent.gact.task_history import TaskHistory, content_reference
 from clio_agent.gact.task_migration import migrate_history
 from clio_agent.gact.task_migration_inputs import migrate_context_epochs
+from clio_agent.gact.task_output_pages import output_page
 
 STAMP = "2026-10-13T20:00:00Z"
+
+
+def test_delegated_progress_preserves_child_history_across_tool_only_steps(arc: ARCMemory) -> None:
+    history = TaskHistory(arc)
+    owner = TaskOwner(
+        human_id="human",
+        session_id="child",
+        assignment_id="task_child",
+        parent_handle="task_parent",
+    )
+    task = TaskSnapshot(
+        handle=owner.assignment_id,
+        kind="Subagent",
+        owner=owner,
+        label="Inspect files",
+        tool="conversation",
+        invocation_id="request",
+        created_at=STAMP,
+        updated_at=STAMP,
+    )
+    parent = task.model_copy(
+        update={
+            "handle": "task_parent",
+            "kind": "Session",
+            "owner": TaskOwner(human_id="human", session_id="parent", assignment_id="task_parent"),
+            "invocation_id": "parent-request",
+        }
+    )
+    history.record_snapshot(parent, observation_id="parent-accepted")
+    history.record_snapshot(task, observation_id="accepted")
+    writer = Conversations(Mock(), history, CoreRecovery(history), Mock(), Mock(), Mock(), Mock())
+    empty = content_reference("child", {"text": "", "thinking": []}).model_copy(
+        update={"scope": "standard", "content_id": ""}
+    )
+
+    def historical_chunk(session: str, digest: str) -> TaskSnapshot:
+        source = empty.model_copy(update={"session_id": session, "sha256": digest})
+        reference = history.write_output(
+            task.handle,
+            {"chunk_id": "", "output_source": source.model_dump(mode="json"), "tools": ["list"]},
+        )
+        return task.model_copy(update={"progress": TaskProgress(output=reference)})
+
+    for invalid in (historical_chunk("parent", empty.sha256), historical_chunk("child", "0" * 64)):
+        with pytest.raises(ValueError):
+            output_page(history, invalid, None, None)
+    legacy = historical_chunk("child", empty.sha256)
+    history.record_snapshot(legacy, observation_id="legacy")
+    thought = {"text": "Reading the manifest", "thinking": []}
+    for session in ("parent", "child"):
+        segment = arc.append_segment(session, "standard", "thought", thought)
+        source = content_reference(session, thought).model_copy(
+            update={"scope": "standard", "content_id": segment.id}
+        )
+        if session == "parent":
+            with pytest.raises(ValueError):
+                writer.record_progress(task.handle, source, ("read",), 1)
+        else:
+            writer.record_progress(task.handle, source, ("read",), 1)
+    writer.record_progress(task.handle, None, ("inspect",), 2, chunk_id="call-2")
+    restored = TaskHistory(arc)
+    restored.restore()
+    saved = restored.task_snapshot(task.handle)
+    assert saved is not None and saved.owner == owner
+    chunks, cursor, _, more = output_page(restored, saved, None, None)
+    assert not more and not output_page(restored, saved, cursor, None)[0]
+    assert [chunk["output"] for chunk in chunks] == [
+        {"text": "", "tools": ["inspect"]},
+        {"text": thought["text"], "tools": ["read"]},
+        {"text": "", "tools": ["list"]},
+    ]
+    assert all(chunk["chunk_id"] for chunk in chunks)
 
 
 @pytest.mark.asyncio

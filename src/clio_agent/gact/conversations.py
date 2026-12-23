@@ -479,29 +479,48 @@ class Conversations:
             }
 
     def record_progress(
-        self, handle: str, source: CoreReference, tools: tuple[str, ...], step: int
+        self,
+        handle: str,
+        source: CoreReference | None,
+        tools: tuple[str, ...],
+        step: int,
+        *,
+        chunk_id: str | None = None,
     ) -> None:
         """Index public iteration output by reference; progress creates no mailbox wake."""
+        if source is not None:
+            if not source.content_id:
+                raise ValueError("Progress output source requires a non-empty content_id")
+            identity = source.content_id
+        else:
+            identity = chunk_id or ""
+            if not identity:
+                raise ValueError("Tool-only progress chunk requires a non-empty chunk_id")
 
         def record() -> None:
             with self.history.serialized():
                 task = self.history.task_snapshot(handle)
                 if task is None or task.terminal_at is not None:
                     return
+                if source is not None:
+                    if source.session_id != task.owner.session_id:
+                        raise ValueError("Progress output source must belong to the task owner")
+                    self.history.read_content(source)
                 previous = task.progress.output
                 if previous is not None:
                     old = self.history.read_content(previous)
-                    if isinstance(old, dict) and old.get("chunk_id") == source.content_id:
+                    if isinstance(old, dict) and old.get("chunk_id") == identity:
                         return
-                reference = self.history.write_output(
-                    task.handle,
-                    {
-                        "chunk_id": source.content_id,
-                        "output_source": source.model_dump(mode="json"),
-                        "tools": list(tools),
-                        "previous": previous.model_dump(mode="json") if previous else None,
-                    },
-                )
+                payload: dict[str, Any] = {
+                    "chunk_id": identity,
+                    "previous": previous.model_dump(mode="json") if previous else None,
+                }
+                if source is not None:
+                    payload["output_source"] = source.model_dump(mode="json")
+                    payload["tools"] = list(tools)
+                else:
+                    payload["output"] = {"text": "", "tools": list(tools)}
+                reference = self.history.write_output(task.handle, payload)
                 observed = task.model_copy(
                     update={
                         "updated_at": now(),
@@ -513,12 +532,12 @@ class Conversations:
                         ),
                     }
                 )
-                self.history.record_snapshot(
-                    observed, observation_id="progress:" + source.content_id
-                )
+                self.history.record_snapshot(observed, observation_id="progress:" + identity)
 
         try:
             record()
+        except ValueError:
+            raise
         except Exception:
             if self._loop is None:
                 raise
@@ -527,7 +546,7 @@ class Conversations:
                 await self.history.io.run(record)
 
             self._loop.call_soon_threadsafe(
-                self.recovery.defer, "conversation-progress:" + source.content_id, confirm
+                self.recovery.defer, "conversation-progress:" + identity, confirm
             )
 
     def cancelling(self, task: TaskSnapshot) -> bool:

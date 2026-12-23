@@ -619,17 +619,32 @@ class StepRecorder:
             from clio_agent.arc.task_types import CoreReference
             from clio_agent.gact.task_history import _encoded
 
-            owner.record_progress(
-                context.active_assignment_handle(),
-                CoreReference(
-                    session_id=self.session,
-                    scope=self.scope,
-                    content_id=thought_id,
-                    sha256=hashlib.sha256(_encoded(thought)).hexdigest(),
-                ),
-                tuple(call.name for call in calls),
-                step,
-            )
+            if has_thought:
+                if thought_id:
+                    owner.record_progress(
+                        context.active_assignment_handle(),
+                        CoreReference(
+                            session_id=self.session,
+                            scope=self.scope,
+                            content_id=thought_id,
+                            sha256=hashlib.sha256(_encoded(thought)).hexdigest(),
+                        ),
+                        tuple(call.name for call in calls),
+                        step,
+                    )
+            elif calls:
+                step_chunk_id = (
+                    ids[0]
+                    if (ids and ids[0])
+                    else f"step:{self.turn_id}:{self.expert_span_id}:{span}:{step}"
+                )
+                owner.record_progress(
+                    context.active_assignment_handle(),
+                    None,
+                    tuple(call.name for call in calls),
+                    step,
+                    chunk_id=step_chunk_id,
+                )
         mark("record_progress")
         _emit_react_step_event(
             expert_id=self.expert_id,
