@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.plugins.server_limits import gateway_limits
+from clio_agent.run_secrets import RUN_KEY
 
 PROVENANCE_CONFIG_VAR = "CLIO_PROVENANCE_CONFIG"
 RANGE_ORIGIN_VAR = "CLIO_SOURCE_RANGE_ORIGIN"
@@ -57,6 +58,10 @@ _SETS: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
 VARIANT_MARK = "~cv-"
 #: ``{variant: {connector id: {need: value}}}``: the overlay each variant was minted from.
 _VARIANTS: dict[str, dict[str, dict[str, str]]] = {}
+
+
+#: ``{variant: token}``: whose secrets the servers of each variant start with, if any.
+_VARIANT_RUNS: dict[str, str] = {}
 
 
 class ConnectionUnavailable(ValueError):
@@ -205,8 +210,14 @@ def register_server_set(
     *,
     connections: Mapping[str, Mapping[str, Any]] | None = None,
     connector_values: Mapping[str, Mapping[str, str]] | None = None,
+    run_token: str = "",
 ) -> str:
-    """Register a resolution's servers; return the set key ("" for none)."""
+    """Register a resolution's servers; return the set key ("" for none).
+
+    ``run_token`` names the secrets a script gave this conversation
+    (:mod:`clio_agent.run_secrets`). Its servers are then its own: they start with those
+    values, so no other conversation may share them.
+    """
 
     from clio_agent.connectors.overlay import digest  # noqa: PLC0415
 
@@ -220,18 +231,23 @@ def register_server_set(
     declarations = server_declarations(
         mcp_servers, supplied, connections=connections, connector_values=connector_values
     )
+    if run_token:
+        for servers in declarations.values():
+            for declaration in servers.values():
+                declaration[RUN_KEY] = run_token
     blob = json.dumps(declarations, sort_keys=True, separators=(",", ":"))
     key = "servers-" + hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
     # Every connector the conversation set values for, mounted here or not: a connector
     # turned on during a turn joins this fleet with them (connector discovery).
     overlay = {cid: dict(v) for cid, v in (connector_values or {}).items() if v}
-    variant = digest(overlay)
+    variant = digest({**overlay, **({RUN_KEY: {"token": run_token}} if run_token else {})})
     if variant:
         key += VARIANT_MARK + variant
     with _LOCK:
         _SETS[key] = declarations
         if variant:
             _VARIANTS[variant] = overlay
+            _VARIANT_RUNS[variant] = run_token
     return key
 
 
@@ -246,6 +262,13 @@ def variant_overlay(variant: str) -> dict[str, dict[str, str]]:
 
     with _LOCK:
         return {cid: dict(values) for cid, values in _VARIANTS.get(variant, {}).items()}
+
+
+def variant_run(variant: str) -> str:
+    """The :mod:`~clio_agent.run_secrets` token of a variant ("" when it has none)."""
+
+    with _LOCK:
+        return _VARIANT_RUNS.get(variant, "")
 
 
 def server_set_declarations(key: str) -> dict[str, dict[str, dict[str, Any]]]:

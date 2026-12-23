@@ -8,8 +8,9 @@ hook, and :func:`record` turns the result into the record's field. A class that 
 nothing sends no plugin.
 
 :func:`before_sending` does what must happen on the server first: it installs the
-marketplaces the class names, and checks that the server has the secrets its MCP servers
-read.
+marketplaces the class names. The secrets its MCP servers read travel with each session
+(:mod:`clio.run_inputs`); an agent that is a workflow's step has no session of its own, and
+is refused when the server's environment lacks one.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ import base64
 import json
 import os
 from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -142,6 +145,28 @@ def _servers(cls: type) -> Iterator[McpServer]:
     yield from mcp._servers(cls)
 
 
+def server_secrets(cls: type[Agent]) -> Iterator[tuple[str, Secret]]:
+    """The variable and the secret of each reference in the ``mcp.json`` that ``cls`` sends."""
+
+    for _server, _key, variable, secret in _secrets(cls):
+        yield variable, secret
+
+
+_WITH_SESSION: ContextVar[bool] = ContextVar("clio_secrets_with_session", default=False)
+
+
+@contextmanager
+def secrets_with_session() -> Iterator[None]:
+    """What sends an agent here also sends its secrets with the session it makes
+    (:mod:`clio.run_inputs`), so any server can be given them."""
+
+    token = _WITH_SESSION.set(True)
+    try:
+        yield
+    finally:
+        _WITH_SESSION.reset(token)
+
+
 def _secrets(cls: type[Agent]) -> Iterator[tuple[McpServer, str, str, Secret]]:
     """Each secret of the class's servers: server, header or variable, CLIO's variable."""
 
@@ -153,13 +178,10 @@ def _secrets(cls: type[Agent]) -> Iterator[tuple[McpServer, str, str, Secret]]:
 
 
 def server_env(cls: type[Agent]) -> dict[str, str]:
-    """What a CLIO server started for ``cls`` needs in its environment.
+    """What a CLIO server started for ``cls`` needs in its environment. A secret that cannot
+    be read is left out: :mod:`clio.setup_check` names it before the run."""
 
-    Raises:
-        SecretUnavailable: A secret names a variable this script does not have.
-    """
-
-    return {variable: secret.reveal() for _server, _key, variable, secret in _secrets(cls)}
+    return {name: secret.reveal() for name, secret in server_secrets(cls) if secret.available}
 
 
 def before_sending(client: ClioClient, cls: type[Agent]) -> None:
@@ -167,12 +189,15 @@ def before_sending(client: ClioClient, cls: type[Agent]) -> None:
 
     Raises:
         ServerSetupError: A marketplace the class names cannot be installed there, or a
-            secret cannot reach the server (:class:`SecretNotDelivered`).
+            secret of a workflow's step cannot reach the server
+            (:class:`SecretNotDelivered`).
     """
 
     from clio.marketplace.sources import install_named  # noqa: PLC0415 - import cycle
 
     install_named(client, cls)
+    if _WITH_SESSION.get():
+        return
     connection = client.connection
     for server, key, variable, secret in _secrets(cls):
         if not _holds(connection, variable, secret.reveal()):
@@ -198,10 +223,17 @@ def _undelivered(cls: type, server: McpServer, key: str, client: ClioClient) -> 
     )
     return (
         f"{cls.__name__}'s MCP server {server.name!r} takes a Secret as {key!r}, and {why}, so "
-        "the secret cannot reach it. A secret for one run arrives with a later CLIO. Until "
-        f"then, give {cls.__name__} a server of its own: "
-        f"{cls.__name__}(on=Local(isolated=True))."
+        f"a workflow's step cannot be given it. Run {cls.__name__} itself, or give the "
+        "workflow a server of its own: Local(isolated=True)."
     )
 
 
-__all__ = ["ScriptPlugin", "SecretNotDelivered", "before_sending", "record", "server_env"]
+__all__ = [
+    "ScriptPlugin",
+    "SecretNotDelivered",
+    "before_sending",
+    "record",
+    "secrets_with_session",
+    "server_env",
+    "server_secrets",
+]

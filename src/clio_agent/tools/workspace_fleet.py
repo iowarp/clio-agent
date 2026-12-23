@@ -28,7 +28,7 @@ from typing import Any
 from clio_agent.gact.mcp_gateway_refresh import (
     execution_client_factory as _execution_client_factory,
 )
-from clio_agent.plugins.servers import server_set_variant, variant_overlay
+from clio_agent.plugins.servers import server_set_variant, variant_overlay, variant_run
 from clio_agent.runtime import trace
 from clio_agent.runtime.source_policy_wait import await_source_policy_settled
 from clio_agent.tools.execution import (
@@ -260,6 +260,7 @@ def _resolve_locked(
         )
         # The conversation values this fleet's connectors run with (rebinds read it).
         _stamp(executor, "_clio_connector_values", variant_overlay(server_set_variant(server_set)))
+        _stamp(executor, "_clio_run_secrets", variant_run(server_set_variant(server_set)))
         executors[key] = executor
     elif server_set_missing:
         # A second session's server set joins the SAME resident fleet:

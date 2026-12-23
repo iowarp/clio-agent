@@ -57,6 +57,7 @@ RESERVED_METADATA_KEYS = frozenset(
         RUN_CLOCK_KEY,
         APPROVED_KEY,
         REFUSED_KEY,
+        "session_inputs",  # which inputs it was given, by name (session_inputs.KEY)
         "session_settings",  # checked at creation (session_settings.SESSION_SETTINGS_KEY)
         "mcp_app_view_grants",  # a person's allow of a view (mcp_app_view_grants)
     }
@@ -248,10 +249,11 @@ def record_refused(app: Any, session_id: str, what: str, why: str) -> None:
     app.state.sessions.update(root.id, metadata_patch={REFUSED_KEY: rows})
 
 
-def _settings(app: Any, plugin: str, marketplace: str) -> list[dict[str, Any]]:
+def _settings(app: Any, plugin: str, marketplace: str, root: str = "") -> list[dict[str, Any]]:
     """What ``plugin`` reads from the environment, and its state; every plugin of
     ``marketplace`` when that is what was trusted."""
 
+    from clio_agent import run_secrets  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.plugins import script_content  # noqa: PLC0415
     from clio_agent.plugins.records import SCRIPT_MARKETPLACE  # noqa: PLC0415
@@ -267,10 +269,12 @@ def _settings(app: Any, plugin: str, marketplace: str) -> list[dict[str, Any]]:
             for record in store.records()
             if record.marketplace == marketplace and plugin in (record.id, marketplace)
         ]
+    held = run_secrets.held(root)
+    environ = run_secrets.environment(held.token) if held is not None else None
     return [
         {"plugin": record.id, **setting}
         for record in records
-        for setting in plugin_settings(record.mcp_servers)
+        for setting in plugin_settings(record.mcp_servers, environ)
     ]
 
 
@@ -289,7 +293,7 @@ def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str =
             "marketplace": marketplace or plugin,
             "session_id": session_id,
             "trusted_at": datetime.now(timezone.utc).isoformat(),
-            "settings": _settings(app, plugin, marketplace or plugin),
+            "settings": _settings(app, plugin, marketplace or plugin, root.id),
         }
     )
     logger.warning(

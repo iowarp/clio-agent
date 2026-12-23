@@ -8,7 +8,8 @@ through the same check ``run_flow`` uses (adding the plugin that provides it whe
 agent lacks it, and trusting an untrusted one only in an unattended run), and writes
 the server-owned metadata: ``agent_flow`` without ``input`` or ``depth`` (the
 agent's-own-flow branch of :func:`clio_agent.flows.runner.run_agent_flow`),
-``unattended`` and ``run_limits``. :func:`store_settings` writes ``session_settings``.
+``unattended`` and ``run_limits``. :func:`store_settings` writes ``session_settings``, and
+:func:`accept_inputs` ``session_inputs``.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from clio_agent.gact.run_trust import Trusted, brought_by_script, delta_of, trust_for_run
+from clio_agent.gact.session_inputs import Accepted, InputsRefused, accept, record
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.gact.unattended import (
     RUN_LIMITS_KEY,
@@ -93,6 +95,26 @@ def store_settings(req: Any, metadata: dict[str, Any]) -> None:
         ) from exc
     if settings:
         metadata[SESSION_SETTINGS_KEY] = settings
+
+
+def accept_inputs(app: Any, req: Any, metadata: dict[str, Any]) -> Accepted:
+    """Check the request's ``inputs``, and put the plain values and the names of the rest in
+    the session's metadata (in place). The secrets are in what it returns alone.
+
+    Raises:
+        InputsRefused: One cannot be used (:mod:`clio_agent.gact.session_inputs`).
+    """
+
+    accepted = accept(app, req.inputs)
+    record(accepted, metadata)
+    return accepted
+
+
+def inputs_refused_envelope(exc: InputsRefused) -> dict[str, Any]:
+    """The 422 body for refused ``inputs``."""
+
+    error = ErrorInfo(error=exc.code, message=str(exc), details=exc.details, recoverable=True)
+    return ErrorEnvelope(error=error).model_dump(exclude_none=True)
 
 
 def flow_refused_envelope(exc: FlowRefused) -> dict[str, Any]:
@@ -240,7 +262,9 @@ def record_run_trust(app: Any, session_id: str, prepared: PreparedRun) -> None:
 __all__ = [
     "FlowRefused",
     "PreparedRun",
+    "accept_inputs",
     "flow_refused_envelope",
+    "inputs_refused_envelope",
     "prepare_run",
     "record_run_trust",
     "refuse_reserved_metadata",

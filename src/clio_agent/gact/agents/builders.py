@@ -63,6 +63,7 @@ from clio_agent.gact.runtime.type_parsing import (
     _parse_field_annotation,
     _structured_output_enabled,
 )
+from clio_agent.gact.session_inputs import with_required
 from clio_agent.gact.spawn_tools import build_spawn_runtime_tools
 from clio_agent.lm.session_clients import session_model
 from clio_agent.runtime import trace
@@ -242,7 +243,10 @@ def _agent_tools(
         with _build_phase("tools.refresh"):
             refresh_executor_tools(tool_executor)  # a server's tools/list_changed since last turn
         with _build_phase("tools.required_servers"):
-            start_required_servers(tool_executor, resolution.mcp_servers)
+            sid = _ctx.active_session_id() or ""
+            start_required_servers(
+                tool_executor, with_required(_ctx.active_app(), sid, resolution.mcp_servers)
+            )
         with _build_phase("tools.gateway"):
             picked, mount_failures = _gateway_and_namespace_tools(
                 tool_executor, gateway_names, namespaces

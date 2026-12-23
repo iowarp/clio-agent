@@ -23,8 +23,10 @@ Two things follow from it, and nothing is written to the person's CLIO settings:
   machine or a CI runner that is the server's default; a model the person saved in
   CLIO stays the default for their own sessions.
 
-A server the client attaches to must already be able to reach the provider (signed in,
-or its key in that server's environment): the key is never sent over the API.
+A server the client attaches to must already be able to reach the provider: signed in, or
+its key in that server's environment. A run of an ``Agent`` class sends the key the script
+names with its session, and the server holds it in memory for that conversation alone
+(:mod:`clio.run_inputs`).
 """
 
 from __future__ import annotations
@@ -99,7 +101,9 @@ class Provider:
         env = {"CLIO_LM_PROVIDER": self.id, "CLIO_LM_MODEL": self.model}
         if self.api_base:
             env["CLIO_LM_API_BASE"] = self.api_base
-        if key := reveal(self.api_key):
+        # A secret that cannot be read is named by the check before the run.
+        unread = isinstance(self.api_key, Secret) and not self.api_key.available
+        if not unread and (key := reveal(self.api_key)):
             env[self.key_env] = key
         return env
 

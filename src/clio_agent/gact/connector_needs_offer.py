@@ -55,9 +55,11 @@ def optional_needs(app: Any, session_id: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for connector_id in sorted(here):
         found = entries.get(connector_id)
-        if found is None or not state.choice(found.id).enabled:
+        if found is None:
             continue
         choice = session_choice(app, session_id, found)
+        if not choice.enabled:
+            continue
         for need in found.needs:
             if need.required or need.kind == "sign-in" or service.has_value(found, choice, need):
                 continue

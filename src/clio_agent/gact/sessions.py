@@ -692,6 +692,9 @@ class SessionStore:
                 self._records.delete(sid)
             self._forget(sid)
         if existed:
+            from clio_agent import run_secrets  # noqa: PLC0415
+
+            run_secrets.forget(sid)  # what a script gave this conversation ends with it
             # P2.3 SessionEnd lifecycle hook (observation): fires exactly once, only
             # when a session actually existed and was removed.
             from clio_agent.gact.hooks import dispatch_session_end  # noqa: PLC0415
