@@ -90,7 +90,11 @@ def _copy_files(source: str, target: str, *, link_immutable: bool = False) -> No
             if name not in ignored
         )
     if files:
-        place = _link_or_copy if link_immutable else shutil.copy2
+
+        def _copy_file(src: str, dst: str) -> None:
+            shutil.copy2(src, dst)
+
+        place = _link_or_copy if link_immutable else _copy_file
         workers = min(8, max(2, os.cpu_count() or 2), len(files))
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="clio-snapshot") as pool:
             for future in [pool.submit(place, src, dst) for src, dst in files]:
@@ -121,8 +125,17 @@ class _Prefetch:
             if wanted
             else None
         )
+        import contextvars  # noqa: PLC0415
+
         self._futures: dict[tuple[str, str], Future[FetchedSource]] = {
-            key: self._pool.submit(fetch, key[0], cache=cache, commit=key[1], declared=True)
+            key: self._pool.submit(
+                contextvars.copy_context().run,
+                fetch,
+                key[0],
+                cache=cache,
+                commit=key[1],
+                declared=True,
+            )
             for key in wanted
             if self._pool is not None
         }

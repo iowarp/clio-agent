@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.local_publish import PublishError
 from clio_agent.gact.local_publish_routes import publish_error, publish_status, publish_to_github
+from clio_agent.gact.marketplace_submit import submission_status, submit_to_marketplace
 from clio_agent.gact.plugin_authoring import installed_changed
 from clio_agent.gact.routes._body import json_body
 from clio_agent.plugins.local import (
@@ -140,6 +141,30 @@ def register_extension_routes(app: FastAPI) -> None:
             )
         return await asyncio.to_thread(
             publish_to_github, app, body["repository"], bool(body.get("allow_public"))
+        )
+
+    @app.get("/v1/plugins/local/{name}/marketplace-submission")
+    async def local_marketplace_submission_status(
+        name: str, refresh: bool = True
+    ) -> dict[str, Any]:
+        """Validate a private plugin, draft a public marketplace PR, and read any open PR state."""
+        return await asyncio.to_thread(submission_status, app, name, refresh=refresh)
+
+    @app.post("/v1/plugins/local/{name}/marketplace-submission", status_code=201)
+    async def submit_local_to_marketplace(name: str, request: Request) -> dict[str, Any]:
+        """Open a public marketplace pull request from the person's signed-in GitHub account."""
+        body = await json_body(request, route="Submit plugin to public marketplace")
+        if not isinstance(body, dict):
+            raise publish_error(
+                PublishError(422, "invalid_request", "Submission body must be a JSON object.")
+            )
+        return await asyncio.to_thread(
+            submit_to_marketplace,
+            app,
+            name,
+            title=str(body.get("title") or ""),
+            body=str(body.get("body") or ""),
+            approved=bool(body.get("approved")),
         )
 
     @app.get("/v1/extensions/mcp-registry")
