@@ -14,8 +14,8 @@ An injection (:mod:`clio_agent.injections.declarations`) is resolved for a sessi
 :func:`render` fires a core event: the core injection's text (unless switched off) and
 every active plugin injection attached to the same event, rendered against the event's
 variables and the session state they read. For a session whose agent does not carry
-``core``, core's injections are off (scope :data:`CORE_NOT_CARRIED`) except those marked
-``x_without_core``. A core or person's template that cannot
+``core``, core's injections are off (scope :data:`CORE_NOT_CARRIED`). A core or person's
+template that cannot
 render raises :class:`~clio_agent.injections.template.InjectionTemplateError` (a bug to
 fix, never empty text); a plugin's is skipped with the typed reason
 ``injection_plugin_render_failed`` on the trace and stream audit. :func:`fire` fires a
@@ -169,7 +169,7 @@ def _resolved_all(app: Any, session_id: str) -> dict[str, Resolved]:
             rows |= {
                 name: replace(rows[name], active=False, scope=CORE_NOT_CARRIED)
                 for name, row in declared.items()
-                if row.plugin == "core" and not row.without_core
+                if row.plugin == "core"
             }
         _CACHE[key] = rows
     return rows

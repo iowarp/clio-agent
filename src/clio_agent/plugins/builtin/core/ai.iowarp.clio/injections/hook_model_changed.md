@@ -7,6 +7,5 @@ x_active: true
 x_trigger: source hook: a BeforeModel hook patched a model request
 x_variables: change
 x_required: the operator configured this hook; the person must see every change a hook makes to a model call, never a silent one
-x_without_core: true
 ---
 A BeforeModel hook changed this model call: {{change}}.

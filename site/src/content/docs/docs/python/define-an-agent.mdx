@@ -99,7 +99,7 @@ class Fixer(Agent):
 
 ## An agent without `core`
 
-`core` can be dropped like any other plugin. An agent without it still runs in the same loop and keeps the tools of the plugins it does carry, but it gets none of CLIO's guidelines, tasks, questions or planning. CLIO also stops adding its own notes to the conversation: the workspace's facts, the plan, the to-do list, memory. It still says when something was cut from what the model reads, such as a tool result too long to fit.
+`core` can be dropped like any other plugin. An agent without it still runs in the same loop and keeps the tools of the plugins it does carry, but it gets none of CLIO's guidelines, tasks, questions or planning. CLIO also stops adding its own notes to the conversation: the workspace's facts, the plan, the to-do list, memory. That includes the note that says a tool result was too long and where the rest of it is, so keep `core` on an agent that reads large results.
 
 `Barebone` is `Agent` without all four plugins. It has no tools and its system prompt is its role alone, so it answers like a chat model, in one model call. That suits a plain question, a small local model with little room for instructions, and experiments on the model itself.
 

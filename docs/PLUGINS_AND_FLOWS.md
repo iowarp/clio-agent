@@ -340,8 +340,8 @@ class Researcher(StandardAgent):
 
 `plugins` adds to what the parent class carries and `without` drops from it. An
 agent without `core` keeps the `react` loop, its other plugins' tools and nothing
-else of CLIO's: core's injections do not fire, except those marked
-`x_without_core` (what happened to something the agent was given). With no plugins
+else of CLIO's: none of core's injections fire for it, because an injection belongs to
+its plugin. With no plugins
 its system prompt is the identity line, and with no `role` either it sends none.
 `submit` is offered only beside another tool or for a typed result. Each class that declares
 `plugins` is a layer; a plugin belongs to the layer that first added it, which

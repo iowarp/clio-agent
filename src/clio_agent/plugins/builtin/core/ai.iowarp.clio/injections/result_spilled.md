@@ -7,7 +7,6 @@ x_active: true
 x_trigger: source result_spilled; on every tool result that does not fit the room one result has in the context window (tools.result_share), or tools.recall_result_chars for recall_context, after the fixed marker [clio: result_spilled]
 x_variables: tokens, chars, shown, where, outline
 x_required: the agent is shown only the head of the result; without this it would take the head for the whole result and not know where the rest is
-x_without_core: true
 ---
 This result is about {{tokens}} tokens ({{chars}} characters), too large to put in your context: {{where}}.
 {%- if outline %}

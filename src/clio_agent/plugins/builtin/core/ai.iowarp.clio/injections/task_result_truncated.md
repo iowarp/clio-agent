@@ -7,6 +7,5 @@ x_active: true
 x_trigger: source task_result (or another non-atomic mail kind): the first notification of a step is longer than the budget and is cut
 x_variables: scope, task
 x_required: the agent is shown only part of the notification; it must know where the full content is kept
-x_without_core: true
 ---
 [Full content retained at {{scope}}; task {{task}}.]

@@ -18,10 +18,9 @@ The body is a sandboxed Jinja template (:mod:`clio_agent.injections.template`). 
 carry the ``x_`` prefix the Reminders tab writes (``x_kind``, ``x_active``,
 ``x_variables``, ``x_param_<name>``, ``x_required``, ``x_trigger``). ``x_required``
 counts only for core's injections. Core's fire only for a session whose agent carries
-``core``, except one marked ``x_without_core: true``: it says what happened to something
-the agent was given (a cut result, a refused document, a folded history, a hook's change),
-which no agent may lose silently. A core injection's event is its own name unless it
-says otherwise: the code that fires it is the event.
+``core``: an injection belongs to its plugin, so an agent without ``core`` gets none of
+core's. A core injection's event is its own name unless it says otherwise: the code that
+fires it is the event.
 """
 
 from __future__ import annotations
@@ -53,7 +52,6 @@ class Injection:
     variables: tuple[str, ...] = ()
     active: bool = True
     required: str = ""
-    without_core: bool = False
     params: dict[str, str] = field(default_factory=dict)
     path: str = ""
 
@@ -92,7 +90,6 @@ def read_file(path: Path, *, plugin: str = "core") -> Injection:
         .lower()
         not in _OFF,
         required=str(_get(meta, "required") or "").strip(),
-        without_core=str(_get(meta, "without_core") or "").strip().lower() == "true",
         params={
             key.removeprefix("x_").removeprefix("param_"): str(value)
             for key, value in meta.items()
