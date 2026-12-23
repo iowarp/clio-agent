@@ -19,7 +19,7 @@ from uuid import uuid4
 
 from clio_agent.gact.science_log.entries import ENTRY_TYPES, EntryRejected, type_signatures
 from clio_agent.gact.science_log.finish_state import undecided_after_conclusion
-from clio_agent.gact.science_log.unsettled import said
+from clio_agent.gact.science_log.unsettled import open_conflicts, said, said_conflicts
 
 #: Every tool name the ``science-log`` plugin may claim.
 SCIENCE_LOG_TOOLS: tuple[str, ...] = (
@@ -109,10 +109,14 @@ async def log_entry(type: str, fields: dict[str, Any], links: Any = None) -> dic
     summary = _summary(entry)
     if entry["type"] == "conclusion":
         effective = await asyncio.to_thread(log.effective, entry["study"])
-        rows = undecided_after_conclusion(effective, entry["branch"])
+        rows = undecided_after_conclusion(effective, entry["branch"], app=app)
         if rows:
             summary["unsettled"] = rows
             summary["not_closed"] = said(rows)
+        conflicts = open_conflicts(effective, concluding_branch=entry["branch"], app=app)
+        if conflicts:
+            summary["open_conflicts"] = conflicts
+            summary["open_conflicts_note"] = said_conflicts(conflicts)
     return summary
 
 
@@ -143,10 +147,16 @@ async def set_status(entry_id: str, status: str, reason: str) -> dict[str, Any]:
         entry = await asyncio.to_thread(
             log.set_status, session_id, entry_id, status, reason, invocation, decision=decision
         )
-        return {
+        summary = {
             **_summary(entry),
             **({"answered_by": decision["answered_by"]} if decision else {}),
         }
+        effective = await asyncio.to_thread(log.effective, entry["study"])
+        rows = undecided_after_conclusion(effective, session_id, app=app)
+        if rows:
+            summary["unsettled"] = rows
+            summary["not_closed"] = said(rows)
+        return summary
     except EntryRejected as refused:
         return refused.to_dict()
 
@@ -354,8 +364,8 @@ def build_log_entry_tool() -> Any:
             "publish_dashboard_report returned; build it with the create-dashboard skill) to "
             "the study; its charts and tables can read study://<study>/measurements, "
             "/entries, /checks or /records/<name>, which stay current as entries arrive. Returns the "
-            "entry id; a conclusion also returns the entries of its branch still shown as "
-            "undecided (not_closed); a refusal names its reason."
+            "entry id; a conclusion also returns the entries of the study (including helper "
+            "branches) still open, planned or running (not_closed); a refusal names its reason."
         ),
         args={
             "type": {"type": "string", "enum": list(ENTRY_TYPES)},
@@ -404,13 +414,13 @@ def build_link_tool() -> Any:
 def build_set_status_tool() -> Any:
     return _native(
         set_status,
-        "id,status,reason",
+        "id,status,reason,not_closed",
         name="set_status",
         title="Set entry status",
         desc="Record a status change of an entry (for a question: answered or superseded; "
-        "for a hypothesis: supported, refuted or superseded; for a dropped experiment: "
-        "abandoned or superseded), with the reason. For a conflict, use resolved with "
-        "the evidence that reconciled it, or open while the disagreement stands. An "
+        "for a hypothesis: supported, refuted or superseded; for a dropped, unrun or "
+        "superseded experiment: abandoned or superseded), with the reason. For a conflict, use "
+        "resolved with the evidence that reconciled it, or open while the disagreement stands. An "
         "incorrect observation can be superseded by a corrected reading of the same run; "
         "a later run does not supersede an earlier failure. Experiment running, awaiting_verdict "
         "and done states come automatically from run records and verdicts. The entry "

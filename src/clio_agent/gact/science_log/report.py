@@ -602,14 +602,55 @@ def compile_study_report(
     else:
         body = f"{body}\n\n{checks_section}" if body else checks_section
 
-    # Append ``## Not checked`` from standing conclusion's ``unvalidated`` lines if absent.
+    # Append ``## Not checked`` from standing conclusion's ``unvalidated`` lines and any
+    # pre-conclusion methods still left planned/running at report time.
     conclusion = standing_conclusion(effective_entries)
     unvalidated = (
         list((conclusion.get("fields") or {}).get("unvalidated") or []) if conclusion else []
     )
-    if unvalidated and not _NOT_CHECKED_HEADING_RE.search(body):
-        bullets = "\n".join(f"- {line}" for line in unvalidated)
-        body = f"{body.rstrip()}\n\n## Not checked\n\n{bullets}"
+    unclosed_methods: list[tuple[str, str]] = []
+    if conclusion is not None:
+        from clio_agent.gact.science_log.finish_state import (  # noqa: PLC0415
+            undecided_after_conclusion,
+        )
+
+        open_rows = undecided_after_conclusion(
+            effective_entries, str(conclusion.get("branch") or ""), app=app
+        )
+        for row in open_rows:
+            if row.get("type") != "experiment":
+                continue
+            name = row.get("name") or "Method"
+            meta = [row.get("status") or "planned"]
+            if row.get("detail"):
+                meta.append(row["detail"])
+            if row.get("from_branch"):
+                meta.append(f"from {row['from_branch']}")
+            desc = f": {row['label']}" if row.get("label") else ""
+            unclosed_methods.append(
+                (name, f"Unclosed method at report time: {name} ({'; '.join(meta)}){desc}")
+            )
+    not_checked_match = _NOT_CHECKED_HEADING_RE.search(body)
+    if not_checked_match is None:
+        extra_lines = [*unvalidated, *(line for _, line in unclosed_methods)]
+        if extra_lines:
+            bullets = "\n".join(f"- {line}" for line in extra_lines)
+            body = f"{body.rstrip()}\n\n## Not checked\n\n{bullets}"
+    elif unclosed_methods:
+        section_start = not_checked_match.start()
+        next_heading = re.search(r"(?m)^##\s+", body[not_checked_match.end() :])
+        section_end = (
+            not_checked_match.end() + next_heading.start()
+            if next_heading is not None
+            else len(body)
+        )
+        section_text = body[section_start:section_end]
+        missing_lines = [line for name, line in unclosed_methods if name not in section_text]
+        if missing_lines:
+            addition = "\n".join(f"- {line}" for line in missing_lines)
+            prefix = body[:section_end].rstrip()
+            suffix = body[section_end:].lstrip()
+            body = f"{prefix}\n{addition}\n\n{suffix}" if suffix else f"{prefix}\n{addition}"
 
     # Collapse excessive blank lines while preserving clean LF endings.
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
@@ -877,18 +918,21 @@ def build_report_prompt(study: str) -> str:
         f"Write a standalone Markdown report for study `{study}` for a reader who has not seen "
         "the science log.\n\n"
         f'First inspect the study using `query_log` — pass `filter={{"study": "{study}", '
-        '"type": ["question", "hypothesis", "reframe", "conclusion", "conflict", "check"]}}` '
-        'for the core structure and `filter={"study": "'
+        '"type": ["question", "hypothesis", "experiment", "reframe", "conclusion", "conflict", '
+        '"check"]}}` for the core structure and `filter={"study": "'
         f'{study}", "type": "observation", "limit": 25}}` (or `ids=[...]` for specific cited '
         "runs) so large studies stay compact — without modifying the log or any workspace files. "
         "Then call `write_study_report(markdown=...)` once with the complete report.\n\n"
         "Requirements:\n"
         "1. Start with `# <Study question / title>` and a clear lead paragraph stating what was "
         "asked and the answer (or current state if there is no standing conclusion yet).\n"
-        "2. Add `## What was tried` summarizing the ideas explored, runs performed, and any "
-        "revisions, branches, or question changes. Use plain words (`Idea 1`, `Run 3`, `Target`, "
-        "`Evidence`, `Answer`, `Question changed`, `Stopped here`) — NEVER write raw `e_...` "
-        "entry IDs in visible prose.\n"
+        "2. Add `## What was tried` summarizing the ideas explored, methods and runs performed, "
+        "and any revisions, helper branches, or question changes. Distinguish completed standing "
+        "methods and runs from superseded, abandoned, withdrawn, or unrun (`planned`) entries — "
+        "never present superseded, abandoned, or unrun planned work as current findings. Use "
+        "plain words (`Idea 1`, `Method 1`, `Run 3`, `Target`, `Evidence`, `Answer`, "
+        "`Question changed`, `Stopped here`) — NEVER write raw `e_...` entry IDs in visible "
+        "prose.\n"
         "3. Every sentence that states a result MUST include a Markdown citation link to the "
         f"entry behind it in the form `[short human label](science-entry://{study}/<entry_id>)` "
         f"(for example `[Run 3](science-entry://{study}/e_...)` or "
@@ -896,7 +940,8 @@ def build_report_prompt(study: str) -> str:
         f"4. Place `{CHECKS_PLACEHOLDER}` on its own line where `## Checks` belongs. Do NOT "
         "write a checks table yourself — the server fills `## Checks` directly from "
         f"`study://{study}/checks`.\n"
-        "5. Add `## Not checked` covering anything left unvalidated or open gaps.\n"
+        "5. Add `## Not checked` covering anything left unvalidated, open gaps, or any method "
+        "still open or unrun.\n"
         "6. Call `write_study_report` with the finished Markdown."
     )
 
