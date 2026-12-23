@@ -60,7 +60,7 @@ def test_delegated_progress_preserves_child_history_across_tool_only_steps(arc: 
     )
     history.record_snapshot(parent, observation_id="parent-accepted")
     history.record_snapshot(task, observation_id="accepted")
-    writer = Conversations(Mock(), history, CoreRecovery(history), Mock(), Mock(), Mock(), Mock())
+    writer = Conversations(Mock(), history, Mock(spec=CoreRecovery), Mock(), Mock(), Mock(), Mock())
     empty = content_reference("child", {"text": "", "thinking": []}).model_copy(
         update={"scope": "standard", "content_id": ""}
     )

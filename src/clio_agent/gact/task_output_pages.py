@@ -11,18 +11,23 @@ from clio_agent.arc.live import is_events_scope
 from clio_agent.arc.task_types import AssignmentDetails, CoreReference, TaskSnapshot
 from clio_agent.gact.task_history import TaskHistory, _encoded, owns_output_reference
 
+
+def _empty_thought_digest(text: str, incomplete: bool) -> str:
+    payload: dict[str, Any] = {"text": text, "thinking": []}
+    if incomplete:
+        payload["thinking_incomplete"] = True
+    return hashlib.sha256(_encoded(payload)).hexdigest()
+
+
 # Prior to fixing tool-only progress chunks, step_done omitted empty thought
 # segments (has_thought=False) while still indexing a CoreReference with
 # content_id="" and the exact digest of that empty thought dict. Match only
 # cryptographically proven empty/whitespace-only thought digests for that exact
 # historical shape; all other references still require strict Core verification.
 _EMPTY_THOUGHT_DIGESTS = frozenset(
-    hashlib.sha256(_encoded(payload)).hexdigest()
+    _empty_thought_digest(text, incomplete)
     for text in ("", " ", "\n", "\r\n", "\n\n")
-    for payload in (
-        {"text": text, "thinking": []},
-        {"text": text, "thinking": [], "thinking_incomplete": True},
-    )
+    for incomplete in (False, True)
 )
 
 
