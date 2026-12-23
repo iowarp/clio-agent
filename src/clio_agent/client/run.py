@@ -326,9 +326,11 @@ class RunEngine:
         trusted, approved, refused = self._announce(session.metadata)
         error: ErrorInfo | None = None
         text = said = ""
+        submitted: dict[str, Any] | None = None
         if completed is not None:
             message = self.client.messages.get(self.session_id, completed.message_id)
             text, said = final_answer(message), message.text()
+            submitted = message.metadata.get("output")
             error = message.error_info or completed.error_info
         elif not flight.stopping:
             error = ErrorInfo(
@@ -360,6 +362,7 @@ class RunEngine:
             transcript_text=said,
             duration_s=duration_s,
             _records=self._records if flight.message_id else None,
+            _submitted=submitted,
         )
 
 

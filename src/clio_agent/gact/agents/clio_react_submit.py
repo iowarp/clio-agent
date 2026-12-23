@@ -22,11 +22,14 @@ class SubmittedOutputs(dict[str, Any]):
 def submit_tool(signature: Any) -> ClioNativeTool:
     """Build the finish boundary without adding orchestration to signature outputs."""
     from clio_agent.gact.agents.dspy_native_tool import ClioNativeTool
+    from clio_agent.gact.agents.typed_output import FIELD, TypedSubmitTool, requested
 
     fields = signature.output_fields
     if "assignment_disposition" in fields:
         raise ValueError("assignment_disposition is reserved for conversation orchestration")
     schemas = {name: _json_schema(field.annotation) for name, field in fields.items()}
+    if (output := requested(signature)) is not None:
+        schemas[FIELD] = output.argument()
     for name, field in fields.items():
         present, value = _declared_default(field)
         if present:
@@ -58,7 +61,8 @@ def submit_tool(signature: Any) -> ClioNativeTool:
     from clio_agent.tools.tool_settings import CALLERS_ATTR, CALLERS_DIRECT
 
     setattr(submit, CALLERS_ATTR, CALLERS_DIRECT)  # finishing is a step of the agent
-    return ClioNativeTool(
+    tool_class = ClioNativeTool if output is None else TypedSubmitTool
+    return tool_class(
         submit,
         name="submit",
         args=schemas,

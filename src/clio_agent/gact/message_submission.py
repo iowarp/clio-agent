@@ -17,6 +17,7 @@ from clio_agent.gact.a2ui_capabilities import (
     A2UICapabilitiesError,
     apply_client_metadata_guards,
 )
+from clio_agent.gact.agents import typed_output
 from clio_agent.gact.claude_code_auth_reprobe import reprobe_for_message
 from clio_agent.gact.context_reference_delivery import (
     context_reference_deliveries,
@@ -659,6 +660,7 @@ def accepted_message_metadata(
             "behavior": req.behavior.model_dump(exclude_none=True),
             "client_message_id": req.client_message_id,
             "effective_model": effective_model.model_dump(),
+            **typed_output.request_metadata(req),
         }
     )
     reference_deliveries = context_reference_deliveries(parts)
@@ -818,6 +820,7 @@ async def accept_message_async(
     from clio_agent.gact import summon
     from clio_agent.gact.off_loop import join_off_loop
 
+    typed_output.request_metadata(req)  # a schema that cannot be used: a typed 422
     summons = await summon.plan_for_request(app, sid, req)
     await ensure_host_agent(app, sid, req)
     await await_toolset_upgrade(app, sid)

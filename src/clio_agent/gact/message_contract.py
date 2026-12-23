@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # The desktop's Deep Research execution mode is a product-level overlay.  Keep
 # the marketplace artifact id at the message-contract boundary so every client
@@ -52,6 +52,17 @@ def continued_behavior(messages: Any) -> dict[str, Any]:
     return {}
 
 
+class OutputRequest(BaseModel):
+    """The typed result a message asks for (:mod:`clio_agent.gact.agents.typed_output`)."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    #: The JSON Schema (Draft 2020-12) the agent's output must match; ``schema`` on the wire.
+    json_schema: dict[str, Any] = Field(alias="schema")
+    #: How many times the agent may correct an output that does not match.
+    retries: int = Field(default=3, ge=0)
+
+
 class PostMessageRequest(BaseModel):
     """Typed user message submission with explicit delivery intent."""
 
@@ -63,6 +74,7 @@ class PostMessageRequest(BaseModel):
     idempotency_key: str = ""
     delivery: Literal["start", "steer", "auto"] = "auto"
     behavior: MessageBehavior = Field(default_factory=MessageBehavior)
+    output: Optional[OutputRequest] = None
 
     @model_validator(mode="before")
     @classmethod

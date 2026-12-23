@@ -98,7 +98,15 @@ from clio_agent.client.options import ClioOptions
 from clio_agent.client.provider import Provider, ProviderParseError
 from clio_agent.client.providers import *  # noqa: F403 - generated from the provider catalog
 from clio_agent.client.providers import __all__ as _provider_classes
-from clio_agent.client.results import Artifact, Change, RunResult, RunTask, TraceEvent, Usage
+from clio_agent.client.results import (
+    Artifact,
+    Change,
+    OutputUnavailable,
+    RunResult,
+    RunTask,
+    TraceEvent,
+    Usage,
+)
 from clio_agent.client.run import TaskSettled, TaskStarted
 from clio_agent.client.run_api import AgentNotAvailable, RunSession
 from clio_agent.client.secret import Secret, SecretUnavailable
@@ -238,6 +246,7 @@ __all__ = [
     "RunInFlight",
     "RunStream",
     "RunTask",
+    "OutputUnavailable",
     "Secret",
     "ServerClaimFailed",
     "SshUnavailable",
