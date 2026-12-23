@@ -212,13 +212,28 @@ def turn_note(state: TurnState) -> str | None:
     return injections.render(NOTE_SOURCE, {}, app=state.app, session_id=state.sid)
 
 
-def with_output_field(outputs: list[tuple[str, str, Any]]) -> list[tuple[str, str, Any]]:
-    """An agent's output fields, with ``output`` when the running turn requests one."""
+def _active_request() -> TypedOutput | None:
+    """The request of the turn running in this context, if it asked for a typed result."""
 
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
 
     request = _ACTIVE.get()
     if request is None or request.session_id != _ctx.active_session_id():
+        return None
+    return request
+
+
+def requested_now() -> bool:
+    """Whether the turn running in this context asked for a typed result."""
+
+    return _active_request() is not None
+
+
+def with_output_field(outputs: list[tuple[str, str, Any]]) -> list[tuple[str, str, Any]]:
+    """An agent's output fields, with ``output`` when the running turn requests one."""
+
+    request = _active_request()
+    if request is None:
         return outputs
     annotation = type("RequestedOutput", (_OutputField,), {"request": request})
     kept = [row for row in outputs if row[0] != FIELD]

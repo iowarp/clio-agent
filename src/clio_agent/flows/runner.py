@@ -2,7 +2,8 @@
 
 The agent module calls :func:`run_agent_flow` inside the turn's worker, with
 the agent's LM bound. The flow class comes from the plugin that ships it (by
-id, from the pinned resolution); ``react`` from ``core`` is the default and
+id, from the pinned resolution). ``react``, the default, is the runtime's own
+(:mod:`clio_agent.flows.react`), so an agent has its loop whatever its plugins are; it
 runs the agent's ClioReAct program through ``ctx.react``.
 """
 
@@ -11,6 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 from clio.flow import Flow, FlowOptionsInvalid
+from clio_agent.flows import REACT
+from clio_agent.flows.react import React
 from clio_agent.runtime.fresh_loop import run_in_new_loop
 
 
@@ -26,7 +29,21 @@ class FlowUnavailable(RuntimeError):
 
 
 def load_flow(resolution: Any, flow_id: str, options: dict[str, Any] | None = None) -> Flow:
-    """Instantiate flow ``flow_id`` from the resolved plugin that ships it."""
+    """Instantiate flow ``flow_id``: the runtime's ``react``, or a resolved plugin's."""
+
+    flow_class = React if flow_id == REACT else _plugin_flow(resolution, flow_id)
+    try:
+        checked = flow_class.checked_options(options)
+    except FlowOptionsInvalid as exc:
+        raise FlowUnavailable(flow_id, "flow_options_invalid", "; ".join(exc.problems)) from exc
+    flow = flow_class()
+    for key, value in checked.items():
+        setattr(flow, key, value)
+    return flow
+
+
+def _plugin_flow(resolution: Any, flow_id: str) -> type[Flow]:
+    """The class of ``flow_id`` from the resolved plugin that ships it."""
 
     from clio_agent.plugins.loader import load_attribute  # noqa: PLC0415
 
@@ -41,14 +58,7 @@ def load_flow(resolution: Any, flow_id: str, options: dict[str, Any] | None = No
         ) from exc
     if not (isinstance(flow_class, type) and issubclass(flow_class, Flow)):
         raise FlowUnavailable(flow_id, "flow_invalid", f"{row['attr']} is not a Flow")
-    try:
-        checked = flow_class.checked_options(options)
-    except FlowOptionsInvalid as exc:
-        raise FlowUnavailable(flow_id, "flow_options_invalid", "; ".join(exc.problems)) from exc
-    flow = flow_class()
-    for key, value in checked.items():
-        setattr(flow, key, value)
-    return flow
+    return flow_class
 
 
 def flow_selection(app: Any, session_id: str, agent_def: Any) -> dict[str, Any]:

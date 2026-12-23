@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from clio.agent import Agent, AgentDefinitionError, AgentSpec
+from clio.agent import Agent, AgentDefinitionError, AgentSpec, from_bare
 from clio_agent.plugins.claude_code import import_claude_plugin
 from clio_agent.plugins.library import is_library_manifest
 from clio_agent.plugins.loader import (
@@ -253,6 +253,8 @@ def load_agent_specs(root: Path, marketplace: str) -> tuple[list[AgentSpec], lis
             ):
                 try:
                     spec = value.spec()
+                    if getattr(value, "bare", False):  # written for CLIO 0.9.7
+                        spec = from_bare(spec)
                 except AgentDefinitionError as exc:
                     diagnostics.append(
                         Diagnostic(

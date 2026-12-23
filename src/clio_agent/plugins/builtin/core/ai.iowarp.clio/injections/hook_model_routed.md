@@ -7,5 +7,6 @@ x_active: true
 x_trigger: source hook: a BeforeModel hook overrode the model of a call
 x_variables: model
 x_required: the operator configured this hook; the person must see every change a hook makes to a model call, never a silent one
+x_without_core: true
 ---
 A BeforeModel hook routed this model call to {{model}}.

@@ -7,6 +7,7 @@ x_active: true
 x_trigger: at the start of a turn and after a compaction, once per live app whose reported context or tools changed; and with every message a view sends itself
 x_variables: server, tool, context, views, tools, shown, shown_count, state_keys
 x_required: the person is looking at the view; without this the agent cannot see what it shows
+x_without_core: true
 ---
 {%- if views %}
 The person has {{views | length}} {{server}} view tabs open ({% if shown_count %}{{shown_count}} visible on screen{% else %}none currently visible on screen{% endif %}):

@@ -683,11 +683,6 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                 "_clio_unlisted",
                 unlisted_tool_names(agent_def.metadata, getattr(self.program, "tools", {})),
             )
-            if agent_def.metadata.get("bare"):
-                # A bare agent's request carries no system prompt and lists no tools at
-                # all, not even ``submit``: a reply without tool calls is the answer.
-                object.__setattr__(self.program, "_clio_bare", True)
-                object.__setattr__(self.program, "_clio_unlisted", frozenset({"submit"}))
             with _build_phase("build.deferred"):
                 deferred_entry = _deferred_tools_entry(
                     self.program, resolution, self.config, live.person_servers
@@ -697,11 +692,12 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
             if strategy is not None:
                 self.program = _module_variants.wrap_strategy(self.program, agent_def.id, strategy)
             # Progressive disclosure (#919): react agents get skill metadata and
-            # load_skill; a tool-less agent gets the bodies.
+            # load_skill; one without that tool (no tools, or no core) gets the bodies.
+            loads = any(row["name"] == "load_skill" for row in resolution.tools)
             skills_context = (
-                skill_rt.prompt_block if self.kind == "react" else skill_rt.bodies_block
+                skill_rt.prompt_block if self.kind == "react" and loads else skill_rt.bodies_block
             )
-            memory_context = system_prompt_memory(agent_def)
+            memory_context = system_prompt_memory()
             with _build_phase("build.prompt"):
                 agent_prompt = final_agent_prompt(
                     agent_def,

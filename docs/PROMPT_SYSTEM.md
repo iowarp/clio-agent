@@ -61,6 +61,8 @@ The plan ({{path}}) has not been updated in {{steps}} steps. ...
 - `x_required`: why the reminder cannot be switched off (it carries data the agent
   needs). Read from core's shipped file only: a copy cannot clear it, and a plugin's
   `x_required` is ignored (`clio-agent plugin check` warns `injection_required_ignored`).
+- `x_without_core: true` (core only): fires for an agent that does not carry `core`
+  too. Core's other reminders fire only for an agent that carries it.
 - `x_trigger`: when it fires, in words, shown on the Reminders tab.
 - `x_variables`: the names the code supplies; the body may use only these and the
   session state (`plan`, `todos`, `session`, `context`).

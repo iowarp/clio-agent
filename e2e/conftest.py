@@ -143,8 +143,9 @@ class Model:
             return list(self.script.journal)
 
     def journal(self, last: int = 12) -> str:
-        """The latest requests, for an assertion message."""
-        return json.dumps(self.requests()[-last:], indent=1, default=str)[-6000:]
+        """The latest requests, without their messages, for an assertion message."""
+        rows = [{k: v for k, v in r.items() if k != "messages"} for r in self.requests()[-last:]]
+        return json.dumps(rows, indent=1, default=str)[-6000:]
 
     def close(self) -> None:
         self.server.shutdown()

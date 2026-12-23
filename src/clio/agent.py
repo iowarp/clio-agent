@@ -34,7 +34,7 @@ import re
 import sys
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from clio import definition
@@ -57,6 +57,8 @@ MEMORY_PLUGIN = "memory"
 GUIDE_PLUGIN = "guide"
 #: /capture and /optimize: sessions into the person's plugins; requires guide, removable.
 BUILDER_PLUGIN = "builder"
+#: The private package a marketplace's agent modules import under starts with this.
+MARKETPLACE_MODULES = "_clio_marketplace_"
 
 
 class AgentDefinitionError(ValueError):
@@ -96,10 +98,9 @@ class AgentSpec:
     requires: dict[str, Any] = field(default_factory=dict)
     prefers: dict[str, Any] = field(default_factory=dict)
     source: str = ""
-    bare: bool = False
 
     def body(self) -> dict[str, Any]:
-        body: dict[str, Any] = {
+        return {
             "id": self.id,
             "version": self.version,
             "name": self.name,
@@ -112,10 +113,6 @@ class AgentSpec:
             "prefers": self.prefers,
             "source": self.source,
         }
-        # Only a bare agent carries the key, so every existing spec keeps its checksum.
-        if self.bare:
-            body["bare"] = True
-        return body
 
     @property
     def checksum(self) -> str:
@@ -126,6 +123,15 @@ class AgentSpec:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "AgentSpec":
+        """Read a stored spec, checking its checksum.
+
+        One stored with ``bare: true``, as CLIO 0.9.7 wrote some, is read as the
+        agent that means the same now (:func:`from_bare`).
+
+        Raises:
+            AgentDefinitionError: The spec is not the one its checksum was taken from.
+        """
+
         spec = cls(
             id=str(data["id"]),
             version=str(data.get("version") or ""),
@@ -141,12 +147,23 @@ class AgentSpec:
             requires=dict(data.get("requires") or {}),
             prefers=dict(data.get("prefers") or {}),
             source=str(data.get("source") or ""),
-            bare=bool(data.get("bare", False)),
         )
+        bare = {"bare": True} if data.get("bare") else {}
         expected = str(data.get("checksum") or "")
-        if expected and expected != spec.checksum:
+        if expected and expected != _checksum({**spec.body(), **bare}):
             raise AgentDefinitionError(f"agent spec {spec.id!r} checksum mismatch")
-        return spec
+        return from_bare(spec) if bare else spec
+
+
+def from_bare(spec: AgentSpec) -> AgentSpec:
+    """The agent a ``bare = True`` definition means now: no plugins and no role.
+
+    ``bare`` stripped an agent's plugins and prompt when it ran. It is gone, since an
+    agent may carry no plugins; stored definitions and marketplaces that still use it
+    are read through here, so their model keeps seeing only the conversation.
+    """
+
+    return replace(spec, plugins=(), role="")
 
 
 def _flow_selection(value: Any) -> dict[str, Any]:
@@ -284,6 +301,10 @@ class _Running[Returned]:
 class Agent:
     """Base class of every agent: ``core``, ``memory``, ``guide`` and ``builder``.
 
+    A subclass may drop any of them with ``without``. Without ``core`` the agent has none
+    of CLIO's guidelines, tools or context additions; with no plugins at all its system
+    prompt is its role alone, and with ``role = ""`` too it has no system message.
+
     A subclass gets an ``id`` from its class name, and a ``role`` from its docstring's
     first sentence, unless it sets them. A shipped agent (:mod:`clio.marketplace.default`)
     carries ``__shipped__ = "<marketplace>/<id>"``, the reference it already has on a
@@ -302,11 +323,6 @@ class Agent:
     without: ClassVar[list[Any]] = []
     requires: ClassVar[Requires] = Requires()
     prefers: ClassVar[Prefers] = Prefers()
-    #: A bare agent's model sees only the conversation: no system prompt, no tools or
-    #: skills (not even ``submit``) and no per-turn context injections; every reply is
-    #: the answer. For experiments that need the model's input to be exactly the
-    #: person's text, such as attention attribution over the prompt.
-    bare: ClassVar[bool] = False
 
     #: Whether ``id`` came from the class name; a marketplace registers written ids only.
     __derived_id__: ClassVar[bool] = False
@@ -386,10 +402,13 @@ class Agent:
             raise AgentDefinitionError(
                 f"{name} lists {both[0]!r} in both plugins and without; keep it in one"
             )
-        if CORE_PLUGIN in dropped:
+        # A marketplace written before ``bare`` was removed is read by its loader.
+        if "bare" in cls.__dict__ and not cls.__module__.startswith(MARKETPLACE_MODULES):
+            carried = ", ".join(repr(str(plugin)) for plugin in Agent.plugins)
             raise AgentDefinitionError(
-                f"{name}.without names {CORE_PLUGIN!r}, which every agent carries in this "
-                "version. An agent without it arrives with a later CLIO."
+                f"{name} sets bare, which is gone. For a model that sees only the "
+                f'conversation, write without = [{carried}] and role = "", or subclass '
+                "clio.marketplace.default.Barebone"
             )
         if problem := definition.problem(cls):
             raise AgentDefinitionError(problem)
@@ -428,7 +447,6 @@ class Agent:
             requires=requires.to_dict(),
             prefers=prefers.to_dict(),
             source=_source_name(cls),
-            bare=bool(cls.bare),
         )
 
     @classmethod
@@ -454,11 +472,6 @@ class Agent:
                 f"{cls.__name__} is a shipped agent: the server has it as {reference!r}"
             )
         spec, base = cls.spec(), parent.spec()
-        if spec.bare != base.bare:
-            raise AgentDefinitionError(
-                f"{cls.__name__}.bare cannot differ from {parent.__name__}'s; subclass "
-                "clio.marketplace.default.Barebone for a bare agent"
-            )
         carried = {str(selection.ref) for selection in base.plugins}
         kept = {selection.ref.id for selection in spec.plugins}
         body: dict[str, Any] = {
@@ -497,6 +510,6 @@ def _source_name(cls: type) -> str:
     """
 
     module = cls.__module__
-    if module.startswith("_clio_marketplace_"):
+    if module.startswith(MARKETPLACE_MODULES):
         module = module.split(".", 1)[1] if "." in module else module
     return f"{module}.{cls.__qualname__}"

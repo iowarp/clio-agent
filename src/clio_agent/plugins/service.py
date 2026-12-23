@@ -533,13 +533,19 @@ class PluginService:
 
     # ------------------------------------------------------------- resolution
     def _effective_mode(
-        self, mode: str | None, *, root: AgentEntry, catalog: Catalog
+        self, mode: str | None, *, root: AgentEntry, catalog: Catalog, alone: bool
     ) -> str | None:
-        """Apply ``mode`` except on the temporary bootstrap fallback or an offline/minimal store."""
+        """Apply ``mode`` except on an agent defined with no plugins (``alone``), the
+        temporary bootstrap fallback or an offline/minimal store."""
         from clio_agent.plugins.modes import mode_layer  # noqa: PLC0415
 
         layer = mode_layer(mode)
         if layer is None or not layer.plugins:
+            return None
+        if alone:
+            logger.info(
+                "conversation mode layer skipped reason=agent_carries_no_plugins mode=%s", layer.id
+            )
             return None
         if root.spec.checksum == _BootstrapStandardAgent.spec().checksum:
             logger.info(
@@ -610,7 +616,12 @@ class PluginService:
 
         applied, dropped = drop_off(user_delta.then(delta), self.store.records())
         catalog = self.catalog(extra)
-        effective_mode = self._effective_mode(mode, root=root, catalog=catalog)
+        effective_mode = self._effective_mode(
+            mode,
+            root=root,
+            catalog=catalog,
+            alone=not entry.spec.plugins and not user_delta.add,
+        )
         resolution = resolve_agent(
             catalog,
             entry.spec,

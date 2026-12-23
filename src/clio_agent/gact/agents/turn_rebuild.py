@@ -83,7 +83,7 @@ def _adopt(loop: Any, module: Any, *, prompt: bool) -> list[str]:
     for name, value in vars(new).items():
         if name.startswith("_clio_") and name != "_clio_expert_id":
             object.__setattr__(loop.agent, name, value)
-    if prompt and not loop.bare:
+    if prompt:
         loop.inputs["system_prompt"] = module.system_prompt
         loop.system = _system(loop.agent.signature, loop.inputs, loop.agent.tools)
         note_system_prompt(loop.session, loop.scope, loop.system)

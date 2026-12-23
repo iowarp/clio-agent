@@ -8,6 +8,7 @@ agents, and prints a verdict.
 | --- | --- | --- |
 | [`triage.py`](triage.py) | one agent ([Flue](https://github.com/withastro/flue)'s triage example) | reproduces a bug, finds the root cause, fixes it with a test |
 | [`own_server.py`](own_server.py) | an agent on a server of its own | runs without the write fence, with its own settings, and leaves the server up for the next run |
+| [`barebone.py`](barebone.py) | a model with nothing added | answers a question with no tools and no CLIO instructions, in one model call |
 | [`chain.py`](chain.py) | a chain (LangChain's `a \| b \| c`) | survey, draft and edit agents write release notes from git history |
 | [`graph.py`](graph.py) | a graph (LangGraph's `StateGraph`) | routes a request to a bug, feature or question branch, reviews in parallel, revises until approved |
 

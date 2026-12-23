@@ -24,6 +24,7 @@ from typing import Any
 
 from clio.agent import CORE_PLUGIN, AgentSpec
 from clio.versions import PluginRef, VersionRangeError
+from clio_agent.flows import REACT
 from clio_agent.plugins.compose import PRODUCT_MARKETPLACES, ComposedPrompt, compose
 from clio_agent.plugins.kernel_bindings import resolution_rows as kernel_binding_rows
 from clio_agent.plugins.model_union import model_union
@@ -140,6 +141,10 @@ class Resolution:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Resolution":
+        """Read a pinned resolution, one of a ``bare`` agent as what it means now."""
+
+        if (data.get("agent") or {}).get("bare"):
+            data = _pinned_bare(data)
         return cls(**{key: data[key] for key in cls.__dataclass_fields__ if key in data})
 
     @property
@@ -153,6 +158,22 @@ class Resolution:
     @property
     def prompt_text(self) -> str:
         return str(self.prompt.get("text") or "")
+
+
+def _pinned_bare(data: Mapping[str, Any]) -> dict[str, Any]:
+    """A resolution pinned for a ``bare`` agent (CLIO 0.9.7), as one with no plugins.
+
+    Such an agent resolved to ``core`` and was stripped when it ran. Its conversations
+    keep the digest they pinned, and their model keeps seeing only the conversation.
+    """
+
+    agent = {key: value for key, value in data["agent"].items() if key != "bare"}
+    nothing: dict[str, Any] = {
+        key: type(value)()
+        for key, value in data.items()
+        if isinstance(value, (list, dict)) and key not in ("agent", "model", "delta", "diagnostics")
+    }
+    return {**data, **nothing, "agent": {**agent, "role": ""}, "workflow_state": None}
 
 
 class _Builder:
@@ -239,7 +260,12 @@ def _expand_remove(builder: _Builder, removals: set[str]) -> dict[str, dict[str,
 
     removed: dict[str, dict[str, str]] = {}
     if CORE_PLUGIN in removals:
-        builder.error("core_not_removable", "every agent carries the core plugin", CORE_PLUGIN)
+        builder.error(
+            "core_not_removable",
+            "core holds CLIO's guidelines, tasks and questions, so it cannot be taken out of "
+            "an agent; only an agent's own class leaves it out (without = ['core'])",
+            CORE_PLUGIN,
+        )
         removals = removals - {CORE_PLUGIN}
     for plugin_id in sorted(removals):
         entry = builder.entries.get(plugin_id)
@@ -423,6 +449,20 @@ def _check_entries(builder: _Builder, entries: list[Entry]) -> None:
             )
 
 
+def _react_row() -> dict[str, Any]:
+    """The flow of the runtime itself (:mod:`clio_agent.flows.react`): no plugin ships it."""
+
+    return {
+        "id": REACT,
+        "plugin": "",
+        "module": "",
+        "attr": "",
+        "root": "",
+        "description": "The agent's own loop: read, call tools, answer.",
+        "shape": "",
+    }
+
+
 def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
     tools: list[dict[str, Any]] = []
     tool_owner: dict[str, str] = {}
@@ -431,8 +471,8 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
     skill_owner: dict[str, str] = {}
     subagents: list[tuple[str, SubagentRecord]] = []
     sub_owner: dict[str, str] = {}
-    flows: list[dict[str, Any]] = []
-    flow_owner: dict[str, str] = {}
+    flows: list[dict[str, Any]] = [_react_row()]
+    flow_owner = {REACT: "CLIO itself"}
     catalogs: list[dict[str, Any]] = []
     commands: list[dict[str, Any]] = []
     workflow_state: tuple[str, dict[str, Any]] | None = None
@@ -582,7 +622,7 @@ def _finish(
                     agent["id"],
                 )
         # The allowlist narrows what the subagent's plugins add; core's tools (task
-        # controls, questions, skills) stay, since core is never removable (D11).
+        # controls, questions, skills) stay, since every subagent carries core (D11).
         allowed = set(tool_allowlist)
         tools = [row for row in tools if row["name"] in allowed or row.get("plugin") == "core"]
     flows = collected["flows"]
@@ -726,7 +766,6 @@ def resolve_agent(
         "spec_checksum": spec.checksum,
         "parent": identity.get("parent", ""),
         "kind": "agent",
-        **({"bare": True} if spec.bare else {}),  # only when set: other digests unchanged
     }
     return _finish(
         builder,

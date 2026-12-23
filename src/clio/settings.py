@@ -97,7 +97,6 @@ _DEFINITION = frozenset(
         "without",
         "requires",
         "prefers",
-        "bare",
     }
 )
 
