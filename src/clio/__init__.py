@@ -35,6 +35,7 @@ from clio.agent import Agent, AgentDefinitionError, AgentSpec
 from clio.hooks import HOOK_EVENTS, HookEvent, hook
 from clio.model import Prefers, Requires
 from clio.plugin import Pack, Plugin
+from clio.policy import All, Main, Sampling, ToolPolicy
 from clio.settings import Effort, Mode, SettingValue
 from clio.subagent import PromptFile, Subagent
 from clio.tools import host_call, native_tool, tool
@@ -47,12 +48,18 @@ from clio_agent.client import __all__ as _client_names
 if TYPE_CHECKING:
     from clio.flow import Flow as Flow
     from clio.running import AgentSession as AgentSession
+    from clio.running import SessionAttended as SessionAttended
 
 __all__ = [
     "HOOK_EVENTS",
     "Agent",
     "AgentDefinitionError",
     "AgentSession",
+    "All",
+    "Main",
+    "Sampling",
+    "SessionAttended",
+    "ToolPolicy",
     "AgentSpec",
     "Effort",
     "Flow",
@@ -84,8 +91,8 @@ def __getattr__(name: str) -> object:
         from clio.flow import Flow  # noqa: PLC0415
 
         return Flow
-    if name == "AgentSession":  # loaded with the first run
-        from clio.running import AgentSession  # noqa: PLC0415
+    if name in {"AgentSession", "SessionAttended"}:  # loaded with the first run
+        from clio import running  # noqa: PLC0415
 
-        return AgentSession
+        return getattr(running, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
