@@ -23,7 +23,7 @@ async def relay_elicitation(
     """Wait for the person's actual answer, retiring the Question when the peer leaves."""
     mode = str(params.get("mode") or "form")
     message = str(params.get("message") or "").strip()
-    eid = str(params.get("elicitationId") or "")
+    request_id = str(params["requestId"])
     tid = str(params.get("toolCallId") or "")
     invocation = uuid4().hex
     handle = f"task_{invocation}"
@@ -38,7 +38,7 @@ async def relay_elicitation(
                     "mode": mode,
                     "action": action,
                     "reason": reason,
-                    "elicitation_id": eid,
+                    "request_id": request_id,
                     "tool_call_id": tid,
                     "question_id": handle,
                 },
@@ -51,7 +51,7 @@ async def relay_elicitation(
     if unattended.is_unattended(app, sid):
         return done("decline", unattended.REASON_NO_PERSON)
     correlation = {
-        "request_id": eid or tid or invocation,
+        "request_id": request_id,
         "namespace": "acp",
         "tool_name": tid or "acp:elicitation",
         "invocation_id": invocation,
@@ -65,10 +65,9 @@ async def relay_elicitation(
         problem, trust = es.classify_url_trust(url, trusted_origins())
         if problem:
             return done("decline", problem)
-        metadata = es.build_url_metadata(url, **correlation, origin_trust=trust, meta=meta)
-        if eid:
-            metadata["elicitation"]["elicitation_id"] = eid
-        definition["metadata"] = metadata
+        definition["metadata"] = es.build_url_metadata(
+            url, **correlation, origin_trust=trust, meta=meta
+        )
     else:
         schema = as_mapping(params.get("requestedSchema"))
         form = es.translate_form_schema(schema, meta)

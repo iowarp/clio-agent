@@ -280,7 +280,7 @@ class _AcpSession:
     active_turn: _ActiveTurn | None = None
     turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     steer_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    questions: dict[str, asyncio.Event] = field(default_factory=dict)
+    questions: dict[int | str, asyncio.Event] = field(default_factory=dict)
 
     def retire_questions(self) -> None:
         for stopped in self.questions.values():
@@ -661,18 +661,23 @@ class AcpExternalAgent(ExternalAgent):
         def _on_notification(method: str, params: dict[str, Any]) -> None:
             if method == "session/update":
                 self._handle_session_update(session_id, params)
-            elif method == "elicitation/complete":
-                rec = self._sessions.get(session_id)
-                if rec and params.get("sessionId", rec.remote_session_id) == rec.remote_session_id:
-                    if stopped := rec.questions.get(str(params.get("elicitationId") or "")):
-                        stopped.set()
+            elif method == "notifications/cancelled":
+                key = params.get("requestId")
+                if isinstance(key, (int, str)):
+                    # The request handler itself may still be queued from the same read.
+                    asyncio.get_running_loop().call_soon(_cancel_question, key)
             elif method == "_session/hook":
                 rec = self._sessions.get(session_id)
                 if rec and params.get("sessionId") == rec.remote_session_id and rec.active_turn:
                     if callback := rec.active_turn.on_event:
                         callback({"type": "hook", "update": params})
 
-        async def _on_request(method: str, params: dict[str, Any]) -> Any:
+        def _cancel_question(key: int | str) -> None:
+            rec = self._sessions.get(session_id)
+            if rec and rec.client is client and (stopped := rec.questions.get(key)):
+                stopped.set()
+
+        async def _on_request(key: int | str, method: str, params: dict[str, Any]) -> Any:
             if method == "session/request_permission":
                 return await self._handle_permission_request(session_id, params)
             if method == "elicitation/create" and self.on_elicitation:
@@ -684,14 +689,15 @@ class AcpExternalAgent(ExternalAgent):
                     or params.get("sessionId", rec.remote_session_id) != rec.remote_session_id
                 ):
                     return {"action": "cancel"}
-                key = str(params.get("elicitationId") or uuid4().hex)
                 if key in rec.questions:
                     raise ExternalAgentError(
                         "Duplicate elicitation", reason="duplicate_elicitation"
                     )
                 stopped = rec.questions[key] = asyncio.Event()
                 try:
-                    return await self.on_elicitation(session_id, params, stopped)
+                    return await self.on_elicitation(
+                        session_id, {**params, "requestId": key}, stopped
+                    )
                 finally:
                     rec.questions.pop(key, None)
             raise ExternalAgentError(
