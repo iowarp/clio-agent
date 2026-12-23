@@ -28,6 +28,7 @@ from clio_agent.gact.session_export_document_media import (
     scrub_transcript_document_renders,
 )
 from clio_agent.gact.session_export_recorded_read import recorded_read_bytes
+from clio_agent.gact.session_export_tool_outputs import referenced_tool_outputs
 from clio_agent.gact.session_export_viewer import write_archive_review
 from clio_agent.platform_paths import path_is_within, win_extended_path
 from clio_agent.tools.servers.shell_spill_store import spill_directory
@@ -218,7 +219,12 @@ def _write_file(
     try_scrub_utf8: bool = False,
 ) -> dict[str, Any]:
     ext_source = Path(win_extended_path(source))
-    before = ext_source.stat()
+    try:
+        before = ext_source.stat()
+    except OSError as error:
+        if try_scrub_utf8:
+            return _unreadable(source, error, "tool_output_unreadable")
+        raise
     scrub_renders = (
         render_index is not None
         and render_index.has_passage_index
@@ -226,8 +232,13 @@ def _write_file(
     )
     scrub_urls = try_scrub_utf8 and expected_sha is None
     if before.st_size <= 32 * 1024 * 1024 and (scrub_renders or scrub_urls):
-        raw = ext_source.read_bytes()
-        after = ext_source.stat()
+        try:
+            raw = ext_source.read_bytes()
+            after = ext_source.stat()
+        except OSError as error:
+            if try_scrub_utf8:
+                return _unreadable(source, error, "tool_output_unreadable")
+            raise
         if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
             raise ValueError(f"file changed during export: {ext_source}")
         raw_sha = hashlib.sha256(raw).hexdigest()
@@ -256,6 +267,12 @@ def _write_file(
             entry["redacted"] = True
         return entry
 
+    if try_scrub_utf8 and expected_sha is None:
+        # Spool large outputs so a source read failure never leaves a partial ZIP entry.
+        result = _snapshot_workspace_file(archive, ext_source, name)
+        if result.get("reason") == "unreadable_file":
+            result["reason"] = "tool_output_unreadable"
+        return result
     digest = hashlib.sha256()
     size = 0
     with ext_source.open("rb") as stream, archive.open(name, "w", force_zip64=True) as target:
@@ -272,12 +289,15 @@ def _write_file(
     return {"archive_path": name, "bytes": size, "sha256": sha}
 
 
-def _is_link(path: Path) -> bool:
-    info = path.lstat()
+def _stat_is_link(info: os.stat_result) -> bool:
     return stat.S_ISLNK(info.st_mode) or bool(
         getattr(info, "st_file_attributes", 0)
         & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
     )
+
+
+def _is_link(path: Path) -> bool:
+    return _stat_is_link(path.lstat())
 
 
 def _display_path(path: Path) -> str:
@@ -452,6 +472,44 @@ def _snapshot_workspace_folder(
             (omissions if "reason" in result else manifest["files"]).append(result)
 
 
+def _probe_tool_output_folder(
+    folder: Path, sid: str
+) -> tuple[Literal["present", "absent", "omitted"], dict[str, Any] | None]:
+    """Verify ``folder`` and its immediate store ancestors without following links.
+
+    Returns ``("present", None)`` when ``folder`` is a real directory, ``("absent", None)``
+    when the optional directory was never created and no existing ancestor is a link or
+    non-directory, or ``("omitted", entry)`` when a link, non-directory, or access error
+    prevents safe enumeration.
+    """
+    ancestors = (folder.parent.parent, folder.parent, folder)
+    for idx, current in enumerate(ancestors):
+        try:
+            info = Path(win_extended_path(current)).lstat()
+        except FileNotFoundError:
+            return "absent", None
+        except OSError as error:
+            return "omitted", {
+                "session_id": sid,
+                **_unreadable(current, error, "tool_output_store_unreadable"),
+            }
+        if _stat_is_link(info):
+            return "omitted", {"session_id": sid, "reason": "tool_output_link_not_followed"}
+        if not stat.S_ISDIR(info.st_mode):
+            return "omitted", {
+                "session_id": sid,
+                "path": _display_path(current),
+                "reason": "tool_output_not_regular_file",
+            }
+        if idx == len(ancestors) - 1:
+            return "present", None
+    return "absent", None
+
+
+def _spill_entries(folder: Path) -> list[Path]:
+    return sorted(Path(win_extended_path(folder)).iterdir(), key=lambda item: item.name)
+
+
 def include_tool_outputs(
     archive: zipfile.ZipFile,
     app: FastAPI,
@@ -464,10 +522,19 @@ def include_tool_outputs(
 
     Recorded paths are evidence, never authority for filesystem reads. Enumerate
     only the server-resolved session directory; exclude links and other sessions.
+    An absent optional directory is omitted only when the session's authoritative
+    records reference tool outputs that should live in that store.
     """
     manifest["tool_output_files"] = []
-    for row in [transcript, *transcript.get("children", [])]:
+    rows = [transcript, *transcript.get("children", [])]
+    references = referenced_tool_outputs(rows)
+    for row in rows:
         sid = row["session"]["id"]
+        refs = references[sid]
+        manifest["omissions"].extend(
+            {"session_id": sid, "path": raw, "reason": "tool_output_outside_session_store"}
+            for raw in refs.unowned_references
+        )
         workspace = app.state.workspaces.get(row["session"]["workspace_id"])
         if workspace is None:
             manifest["omissions"].append(
@@ -478,42 +545,124 @@ def include_tool_outputs(
         # An invalid session ID must never fall back to the shared output root.
         if folder.name != sid:
             raise ValueError("invalid session identity for tool output export")
-        if not folder.exists():
+        folder_state, probe_omission = _probe_tool_output_folder(folder, sid)
+        if folder_state == "omitted":
+            assert probe_omission is not None
+            manifest["omissions"].append(probe_omission)
+            continue
+        if folder_state == "absent":
+            if refs.needs_store:
+                omission: dict[str, Any] = {
+                    "session_id": sid,
+                    "reason": "tool_output_store_unavailable",
+                }
+                if refs.owned_relative_paths:
+                    omission["paths"] = [
+                        _display_path(folder / rel) for rel in refs.owned_relative_paths.values()
+                    ]
+                manifest["omissions"].append(omission)
+            continue
+
+        try:
+            entries = _spill_entries(folder)
+        except OSError as error:
             manifest["omissions"].append(
-                {"session_id": sid, "reason": "tool_output_store_unavailable"}
+                {"session_id": sid, **_unreadable(folder, error, "tool_output_store_unreadable")}
             )
             continue
-        if any(_is_link(parent) for parent in (folder, folder.parent, folder.parent.parent)):
-            manifest["omissions"].append(
-                {"session_id": sid, "reason": "tool_output_link_not_followed"}
-            )
-            continue
-        for source in sorted(folder.iterdir()):
-            if _is_link(source) or not stat.S_ISREG(source.stat().st_mode):
+
+        accounted_relpaths: set[str] = set()
+        omitted_dir_prefixes: set[str] = set()
+
+        for raw_source in entries:
+            name = raw_source.relative_to(Path(win_extended_path(folder))).as_posix()
+            source = folder / name
+            norm_name = os.path.normcase(name)
+            try:
+                info = Path(win_extended_path(source)).lstat()
+            except OSError as error:
+                accounted_relpaths.add(norm_name)
                 manifest["omissions"].append(
-                    {"path": str(source), "reason": "tool_output_not_regular_file"}
+                    {"session_id": sid, **_unreadable(source, error, "tool_output_unreadable")}
+                )
+                continue
+            if _stat_is_link(info):
+                accounted_relpaths.add(norm_name)
+                omitted_dir_prefixes.add(norm_name + os.sep)
+                manifest["omissions"].append(
+                    {
+                        "session_id": sid,
+                        "path": _display_path(source),
+                        "reason": "tool_output_link_not_followed",
+                    }
+                )
+                continue
+            if stat.S_ISDIR(info.st_mode) and name == "search":
+                # search.records saves its payloads one level below the session store.
+                try:
+                    entries.extend(_spill_entries(source))
+                except OSError as error:
+                    omitted_dir_prefixes.add(norm_name + os.sep)
+                    manifest["omissions"].append(
+                        {"session_id": sid, **_unreadable(source, error, "tool_output_unreadable")}
+                    )
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                accounted_relpaths.add(norm_name)
+                if stat.S_ISDIR(info.st_mode):
+                    omitted_dir_prefixes.add(norm_name + os.sep)
+                manifest["omissions"].append(
+                    {
+                        "session_id": sid,
+                        "path": _display_path(source),
+                        "reason": "tool_output_not_regular_file",
+                    }
                 )
                 continue
             if render_index is not None:
                 omitted_info = render_index.omitted_for_spill_file(sid, source)
                 if omitted_info is not None:
-                    render_index.record_omitted_image(
-                        omitted_info, key=f"spill:{sid}/{source.name}"
-                    )
+                    accounted_relpaths.add(norm_name)
+                    render_index.record_omitted_image(omitted_info, key=f"spill:{sid}/{name}")
                     manifest["omissions"].append(omitted_info.omission_entry(session_id=sid))
                     continue
+            accounted_relpaths.add(norm_name)
             entry = _write_file(
                 archive,
                 source,
-                f"tool-output/{_segment(sid)}/{source.name}",
+                f"tool-output/{_segment(sid)}/{name}",
                 render_index=render_index,
                 try_scrub_utf8=True,
             )
-            entry["source_path"] = str(source)
+            if "reason" in entry:
+                manifest["omissions"].append({"session_id": sid, **entry})
+                continue
+            entry["source_path"] = _display_path(source)
             entry["session_id"] = sid
             entry["snapshot"] = "export_time"
             manifest["files"].append(entry)
             manifest["tool_output_files"].append(entry)
+
+        for norm_rel, rel in refs.owned_relative_paths.items():
+            if norm_rel in accounted_relpaths or any(
+                norm_rel.startswith(prefix) for prefix in omitted_dir_prefixes
+            ):
+                continue
+            manifest["omissions"].append(
+                {
+                    "session_id": sid,
+                    "path": _display_path(folder / rel),
+                    "reason": "tool_output_missing",
+                }
+            )
+        if refs.has_unspecified_store_reference and not accounted_relpaths:
+            manifest["omissions"].append(
+                {
+                    "session_id": sid,
+                    "path": _display_path(folder),
+                    "reason": "tool_output_missing",
+                }
+            )
 
 
 def build_archive(

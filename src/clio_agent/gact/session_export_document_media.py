@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from clio_agent.gact.view_pdf_tool import resolved_view_pdf_pages
+from clio_agent.gact.viewed_media import MANAGED_REFERENCE
 from clio_agent.platform_paths import path_is_within, win_extended_path
 from clio_agent.tools.servers.shell_spill_store import spill_directory
 
@@ -1267,8 +1268,8 @@ class DocumentRenderIndex:
         if snapshot_sha256:
             self._by_sha.setdefault(snapshot_sha256, info)
         if snapshot_ref:
-            if snapshot_ref.startswith("clio-tool-output:"):
-                rel = snapshot_ref.removeprefix("clio-tool-output:")
+            if snapshot_ref.startswith(MANAGED_REFERENCE):
+                rel = snapshot_ref.removeprefix(MANAGED_REFERENCE)
                 parts = rel.split("/", 1)
                 if len(parts) == 2:
                     self._by_spill_file[(parts[0], parts[1])] = info

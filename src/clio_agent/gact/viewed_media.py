@@ -18,8 +18,8 @@ from pathlib import Path
 
 from clio_agent.platform_paths import win_extended_path
 
-__all__ = ["ViewedMediaUnavailable", "read_snapshot", "snapshot"]
-_MANAGED_REFERENCE = "clio-tool-output:"
+__all__ = ["MANAGED_REFERENCE", "ViewedMediaUnavailable", "read_snapshot", "snapshot"]
+MANAGED_REFERENCE = "clio-tool-output:"
 
 
 class ViewedMediaUnavailable(ValueError):
@@ -66,17 +66,17 @@ def snapshot(data: bytes, suffix: str) -> tuple[str, str]:
         return path.relative_to(root).as_posix(), digest
     # Canonical state lives outside the authored workspace. Bind the reference
     # to this workspace's managed tool-output tree rather than an absolute path.
-    return _MANAGED_REFERENCE + path.relative_to(spill_directory(root)).as_posix(), digest
+    return MANAGED_REFERENCE + path.relative_to(spill_directory(root)).as_posix(), digest
 
 
 def read_snapshot(relative: str, sha256: str) -> bytes:
     """The snapshot's bytes, verified; :class:`ViewedMediaUnavailable` otherwise."""
     root = _workspace_root()
-    if relative.startswith(_MANAGED_REFERENCE):
+    if relative.startswith(MANAGED_REFERENCE):
         from clio_agent.tools.servers.shell_spill_store import spill_directory
 
         base = spill_directory(root).resolve()
-        requested = Path(relative.removeprefix(_MANAGED_REFERENCE))
+        requested = Path(relative.removeprefix(MANAGED_REFERENCE))
     else:
         base = root
         requested = Path(relative)

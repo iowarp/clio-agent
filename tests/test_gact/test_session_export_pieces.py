@@ -9,8 +9,14 @@ import io
 import json
 import re
 import zipfile
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
+from fastapi import FastAPI
+
+from clio_agent.gact.session_export_archive import include_tool_outputs
 from clio_agent.gact.session_export_pieces import (
     ARCHIVE_PIECES_FORMAT,
     BLOB_STRING_MIN_CHARS,
@@ -21,6 +27,57 @@ from clio_agent.gact.session_export_pieces import (
     viewer_loader_script,
 )
 from clio_agent.gact.session_export_viewer import write_archive_review
+from clio_agent.tools.servers.shell_spill_store import spill_directory
+
+
+def test_archive_distinguishes_inline_sessions_from_missing_child_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    app = FastAPI()
+    app.state.workspaces = {"ws": SimpleNamespace(root_path=str(tmp_path))}
+    store = spill_directory(tmp_path, session_id="sess_child")
+    payload = store / "search" / "results.json"
+    transcript = {
+        "session": {"id": "sess_root", "workspace_id": "ws"},
+        "children": [{"session": {"id": "sess_child", "workspace_id": "ws"}}],
+        "messages": [
+            _make_message(
+                "m",
+                "assistant",
+                "tool-output/sess_root/not-a-reference",
+                extra_parts=[
+                    {
+                        "type": "tool_result",
+                        "structured_content": {
+                            "payload_file": str(payload),
+                            "stdout": '{"status":"spilled","path":"tool-output/sess_root/fake"}',
+                        },
+                    }
+                ],
+            )
+        ],
+    }
+
+    def export() -> tuple[list[dict[str, Any]], dict[str, bytes]]:
+        manifest: dict[str, Any] = {"files": [], "omissions": []}
+        with zipfile.ZipFile(io.BytesIO(), "w") as archive:
+            include_tool_outputs(archive, app, transcript, manifest)
+            return manifest["omissions"], {key: archive.read(key) for key in archive.namelist()}
+
+    omissions, files = export()
+    assert not files
+    assert [(item["session_id"], item["reason"]) for item in omissions] == [
+        ("sess_child", "tool_output_store_unavailable")
+    ]
+    payload.parent.mkdir(parents=True)
+    omissions, files = export()
+    assert not files
+    assert [(item["session_id"], item["reason"]) for item in omissions] == [
+        ("sess_child", "tool_output_missing")
+    ]
+    payload.write_bytes(b'{"hits":[]}')
+    assert export() == ([], {"tool-output/sess_child/search/results.json": b'{"hits":[]}'})
 
 
 def _make_message(
