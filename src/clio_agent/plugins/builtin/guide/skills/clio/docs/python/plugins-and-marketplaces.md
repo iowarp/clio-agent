@@ -112,7 +112,7 @@ Inputs are a setting too. `configure` gives an instance or one run others, and t
 
 ## Trust
 
-In the app, a person reviews a plugin's code before CLIO runs it. Nobody is there during a script's run, so CLIO trusts the plugins the agent needs, because you named them in your code. It trusts those plugins and no others of their marketplace, and they stay trusted on that CLIO until their code changes. `result.trusted` lists what a run trusted, and so does the banner.
+In the app, a person reviews a plugin's code before CLIO runs it. Nobody is there during a script's run, so CLIO trusts the plugins the agent needs, because you named them in your code. It trusts those plugins and no others of their marketplace, and only until the run ends; the next run trusts them again. In the app they still wait for a person's review. `result.trusted` lists what a run trusted, and so does the banner.
 
 While it works, an agent can also add a plugin that CLIO has, which `result.approved` lists, or one that it wrote itself in that conversation, which neither list has. To prevent both, [say which tools it may call](docs/python/settings.md#keep-the-agent-from-running-programs).
 
