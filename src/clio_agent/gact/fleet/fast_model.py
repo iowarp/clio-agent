@@ -4,7 +4,8 @@ Titles, summaries, judges, the explore subagent, the search assistant, SPOTTER a
 memory pass are small calls. When the person has not given one of those roles its own
 model, it runs on the fast model, resolved in this order:
 
-1. ``fleet.fast`` (Settings, Models, Fast model): an explicit account and model;
+1. the session's own ``fleet.fast`` (:mod:`clio_agent.gact.session_settings`), then the
+   server's (Settings, Models, Fast model): an explicit account and model;
 2. else the caller's account's fast family (the provider's ``fast_model_family``,
    Haiku for Claude Code), its first available model in catalog order (newest first);
 3. else none, and the helper runs on the caller's model as before.
@@ -24,8 +25,16 @@ if TYPE_CHECKING:
 _LOG = logging.getLogger(__name__)
 
 
-def configured_fast() -> dict[str, str] | None:
-    """The person's ``fleet.fast`` choice, ``{provider_id, model_id}``, or ``None``."""
+def configured_fast(session_id: str = "", app: Any = None) -> dict[str, str] | None:
+    """The ``fleet.fast`` choice, ``{provider_id, model_id}``, or ``None``: the session's
+    (``session_id``, default the one in context), else the person's."""
+    from clio_agent.gact.session_settings import session_value  # noqa: PLC0415
+
+    own = session_value("fleet.fast", session_id=session_id, app=app)
+    return dict(own) if own is not None else _person_fast()
+
+
+def _person_fast() -> dict[str, str] | None:
     from clio_agent.gact.fleet_settings import fleet_settings  # noqa: PLC0415
 
     return fleet_settings().get("fast")
@@ -57,9 +66,11 @@ def account_fast_ref(entries: list[FleetEntry], account: str) -> str:
     return entry.ref if entry is not None else ""
 
 
-def fast_ref(entries: list[FleetEntry], caller_account: str) -> tuple[str, str]:
+def fast_ref(
+    entries: list[FleetEntry], caller_account: str, session_id: str = "", app: Any = None
+) -> tuple[str, str]:
     """``(account/model, why)`` of the fast model for a caller, or ``("", "")``."""
-    explicit = configured_fast()
+    explicit = configured_fast(session_id, app)
     if explicit:
         return f"{explicit['provider_id']}/{explicit['model_id']}", "the fast model"
     ref = account_fast_ref(entries, caller_account)
@@ -77,17 +88,31 @@ def caller_account(lm: Any) -> str:
     )
 
 
-def fast_identity(caller: Any = None, app: Any = None, account: str = "") -> dict[str, str] | None:
+def fast_identity(
+    caller: Any = None, app: Any = None, account: str = "", session_id: str = ""
+) -> dict[str, str] | None:
     """``{provider_id, model_id, source}`` of the fast model, or ``None`` when there is none.
 
     ``caller`` is the LM the work would otherwise run on, or ``account`` the account it
     runs on; with neither, the server's running model's account supplies the fast
-    family. ``source`` is ``fast`` for the person's choice and ``account_fast`` for the
+    family. ``session_id`` (default: the session in context) is whose own choice comes
+    first. ``source`` is ``fast`` for an explicit choice and ``account_fast`` for the
     account's family.
     """
-    explicit = configured_fast()
+    explicit = configured_fast(session_id, app)
     if explicit:
         return {**explicit, "source": "fast"}
+    return _account_fast(caller, app, account)
+
+
+def server_fast_identity(app: Any, account: str = "") -> dict[str, str] | None:
+    """:func:`fast_identity` for a session that chose none of its own."""
+    explicit = _person_fast()
+    return {**explicit, "source": "fast"} if explicit else _account_fast(None, app, account)
+
+
+def _account_fast(caller: Any, app: Any, account: str) -> dict[str, str] | None:
+    """The fast family's model on ``caller``'s account, else ``account``, else the active one."""
     if app is None:
         from clio_agent.gact.context import active_app  # noqa: PLC0415
 
@@ -112,7 +137,7 @@ def fast_identity(caller: Any = None, app: Any = None, account: str = "") -> dic
     return {"provider_id": entry.account, "model_id": entry.model, "source": "account_fast"}
 
 
-def fast_route(caller: Any, adapter: Any = None) -> tuple[Any, Any]:
+def fast_route(caller: Any, adapter: Any = None, session_id: str = "") -> tuple[Any, Any]:
     """The fast model's ``(lm, adapter)`` for helper work, else the caller's own.
 
     A fast model that cannot be reached is logged and the caller's model runs, so a
@@ -121,7 +146,7 @@ def fast_route(caller: Any, adapter: Any = None) -> tuple[Any, Any]:
     from clio_agent.gact.fleet_settings import ModelRouteUnavailable, model_route  # noqa: PLC0415
 
     try:
-        identity = fast_identity(caller)
+        identity = fast_identity(caller, session_id=session_id)
     except (ValueError, OSError) as exc:
         _LOG.warning("fast model not resolved; the caller's model runs: %s", exc)
         return caller, adapter

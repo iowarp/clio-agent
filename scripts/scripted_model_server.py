@@ -44,8 +44,8 @@ expand to the latest tool result and person message. ``delay_s`` holds the reply
 keeps a turn in flight for interrupt and restart journeys.
 
 Control routes: ``GET /__scripted/journal`` lists every request (path, matched rule, the
-last message and the offered tool names); ``POST /__scripted/script`` replaces the script;
-``POST /__scripted/reset`` clears the journal.
+model asked for, last message and the offered tool names); ``POST /__scripted/script``
+replaces the script; ``POST /__scripted/reset`` clears the journal.
 """
 
 from __future__ import annotations
@@ -298,6 +298,7 @@ class Handler(BaseHTTPRequestHandler):
             {
                 "at": time.time(),
                 "rule": label,
+                "model": str(body.get("model") or ""),
                 "step": convo.step,
                 "user": convo.user[:500],
                 "after_tool": convo.after_tool,

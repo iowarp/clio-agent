@@ -51,6 +51,7 @@ RESERVED_METADATA_KEYS = frozenset(
         LIMIT_REACHED_KEY,
         APPROVED_KEY,
         REFUSED_KEY,
+        "session_settings",  # checked at creation (session_settings.SESSION_SETTINGS_KEY)
         "mcp_app_view_grants",  # a person's allow of a view (mcp_app_view_grants)
     }
 )

@@ -13,6 +13,7 @@ from clio_agent.gact.agents.resolution import SessionAgentUnavailable
 from clio_agent.gact.off_loop import join_on
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes.search_assistant import register_search_assistant_routes
+from clio_agent.gact.routes.session_settings import register_session_settings_routes
 from clio_agent.gact.routes.session_usage import register_session_usage_route
 from clio_agent.gact.runtime import bringup_timing
 from clio_agent.gact.session_defaults import apply_default_effort
@@ -22,6 +23,7 @@ from clio_agent.gact.session_run_setup import (
     prepare_run,
     record_run_trust,
     refuse_reserved_metadata,
+    store_settings,
 )
 from clio_agent.gact.spotter_watcher import sync_watcher_for_mode
 from clio_agent.gact.types import CreateSessionRequest, ErrorEnvelope, ErrorInfo, Session
@@ -34,6 +36,7 @@ def register_session_creation_route(app: FastAPI) -> None:
     """Register creation only after the selected agent resolves."""
     register_search_assistant_routes(app)
     register_session_usage_route(app)
+    register_session_settings_routes(app)
 
     @app.post("/v1/sessions", response_model=Session)
     async def create_session(req: CreateSessionRequest, request: Request) -> Session | JSONResponse:
@@ -54,6 +57,7 @@ def register_session_creation_route(app: FastAPI) -> None:
         supplied = req.model_fields_set
         refuse_reserved_metadata(req.metadata)
         metadata = dict(req.metadata)
+        store_settings(req, metadata)
         apply_default_effort(metadata, defaults)  # provenance-stamped starting level
         requested = req.agent.id if req.agent is not None and req.agent.id else ""
         if "model" in supplied:

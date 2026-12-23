@@ -74,7 +74,9 @@ def register_search_assistant_routes(app: FastAPI) -> None:
 
             try:
                 fast = fast_identity(
-                    app=app, account=str((inherited or {}).get("provider_id") or "")
+                    app=app,
+                    account=str((inherited or {}).get("provider_id") or ""),
+                    session_id=parent.id if parent else "",
                 )
             except (ValueError, OSError):
                 fast = None

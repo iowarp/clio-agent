@@ -187,14 +187,16 @@ def save_fleet_settings(update: FleetUpdate, app: Any = None) -> dict[str, Any]:
         return fleet_settings(app)
 
 
-def judge_route(role: JudgeRole, caller: Any, adapter: Any = None) -> tuple[Any, Any]:
+def judge_route(
+    role: JudgeRole, caller: Any, adapter: Any = None, session_id: str = ""
+) -> tuple[Any, Any]:
     """Resolve a judge using its own provider credentials; an unset role runs on the fast
-    model (:mod:`clio_agent.gact.fleet.fast_model`), else the exact caller."""
+    model (:mod:`clio_agent.gact.fleet.fast_model`) of ``session_id``, else the exact caller."""
     raw = fleet_settings()["judges"][role]
     if raw is None:
         from clio_agent.gact.fleet.fast_model import fast_route  # noqa: PLC0415
 
-        return fast_route(caller, adapter)
+        return fast_route(caller, adapter, session_id)
     choice = JudgeModel.model_validate(raw)
     return model_route(choice.provider_id, choice.model_id)
 
@@ -209,8 +211,24 @@ class ModelRouteUnavailable(ValueError):
     error_type = "model_route_unavailable"
 
 
+def _running_address(provider_id: str) -> str:
+    """The address the server's own model reaches ``provider_id`` at, ``""`` for another
+    provider. An agent on that provider already runs there
+    (``agents/lm_resolution.py::_dynamic_agent_lm_config``)."""
+    from clio_agent.config import load_config_from_env  # noqa: PLC0415
+    from clio_agent.gact.context import active_app  # noqa: PLC0415
+    from clio_agent.providers.lm_spec import spec_from_config  # noqa: PLC0415
+
+    profiles = getattr(getattr(active_app(), "state", None), "provider_profiles", None)
+    running = getattr(profiles, "default", None) or spec_from_config(load_config_from_env())
+    same = running.provider_id == provider_id and not running.server_id
+    return str(running.api_base or "") if same else ""
+
+
 def model_route(provider_id: str, model_id: str) -> tuple[Any, Any]:
     """Construct one explicit identity through the canonical endpoint resolver.
+
+    A model on the provider the server's own model runs on uses the same address.
 
     A saved custom model server (``server-<slug>``) runs at its own address with its
     own key: the config keeps it as ``server_id`` and the spec/resolver carry it.
@@ -225,7 +243,9 @@ def model_route(provider_id: str, model_id: str) -> tuple[Any, Any]:
     if not provider_id.strip():
         raise ModelRouteUnavailable(f"model route names no provider (model {model_id!r})")
     try:
-        config = LMProviderConfig(provider_id=provider_id, model=model_id)
+        config = LMProviderConfig(
+            provider_id=provider_id, model=model_id, api_base=_running_address(provider_id)
+        )
     except UnknownLMProviderError as exc:
         raise ModelRouteUnavailable(str(exc)) from exc
     from clio_agent.providers.lm_spec import spec_from_config

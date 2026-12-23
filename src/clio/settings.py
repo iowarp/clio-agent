@@ -113,7 +113,8 @@ class SettingValue:
     """A setting's value and who gave it.
 
     ``source`` is ``"run"``, ``"instance"``, ``"class:<ClassName>"``, ``"server"``, or
-    ``"default"`` for what the script's side fills in, such as the current folder.
+    ``"default"`` for what the script's side fills in, such as the current folder. A
+    setting merged from several layers names each: ``"run, class:Triage"``.
     """
 
     value: Any
@@ -177,11 +178,29 @@ def resolve(agent: Any, run_settings: Mapping[str, Any] | None = None) -> dict[s
     layers += [(klass.__dict__, f"class:{klass.__name__}") for klass in cls.__mro__]
     out: dict[str, SettingValue] = {}
     for name in known_settings():
+        combine = _combining().get(name)
         for values, source in layers:
-            if name in values and not (values[name] is None and name in _NONE_IS_UNSET):
+            if name not in values or (values[name] is None and name in _NONE_IS_UNSET):
+                continue
+            if name not in out:
                 out[name] = SettingValue(values[name], source)
+            elif values[name] is not None:
+                nearer = out[name]
+                merged = combine(name, nearer.value, values[name]) if combine else nearer.value
+                out[name] = SettingValue(merged, f"{nearer.source}, {source}")
+            # ``None`` lifts what the layers behind it give.
+            if combine is None or values[name] is None:
                 break
     return out
+
+
+@cache
+def _combining() -> dict[str, Any]:
+    """The ``combine`` function of each setting that merges its layers."""
+
+    from clio.run_settings import defining  # noqa: PLC0415 - its modules import this one
+
+    return {name: join for module, join in defining("combine") for name in module.SETTINGS}
 
 
 __all__ = [

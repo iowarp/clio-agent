@@ -18,6 +18,9 @@ What it may define:
 ``check(name, value)``
     Validates one value before anything is connected. Not called for ``None``, which a
     script gives to lift a class's setting.
+``combine(name, nearer, farther)``
+    The value when two layers (a run and its class) give the setting: for a dict that
+    merges by key. Without it, the nearer one applies alone.
 ``session_fields(given)``
     Fields of the session's create request (``POST /v1/sessions``), and of its change
     request (``PATCH``) when an earlier session is continued.
@@ -38,7 +41,11 @@ What it may define:
     them. ``result.settings`` then shows it with the source ``server``.
 ``banner(settings)``
     ``[(label, text, source), ...]``: lines of the start-up banner. ``settings`` is
-    ``{name: SettingValue}`` for the given settings of this module.
+    ``{name: SettingValue}`` for the given settings of this module, and ``banner_values``.
+``banner_values(run)``
+    ``{name: value}``: what the server would use for settings nobody gave, for the banner,
+    which is printed before the session exists. ``banner`` gets them with the source
+    ``server``.
 ``show(name, value)``
     The value as ``result.settings`` and the session's record hold it. Hide secrets here.
 
@@ -71,8 +78,10 @@ HOOKS = frozenset(
     {
         "after_result",
         "banner",
+        "banner_values",
         "before_session",
         "check",
+        "combine",
         "message_fields",
         "on_close",
         "on_session",

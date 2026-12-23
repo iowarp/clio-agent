@@ -149,6 +149,7 @@ BRANCH_METADATA_KEYS = frozenset(
         "git_branch",
         "memory_snapshot",  # memory as of the fork point (MD16)
         "memory_off",
+        "session_settings",  # read from the tree's root; kept if the original is deleted
     }
 )
 

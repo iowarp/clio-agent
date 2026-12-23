@@ -7,7 +7,7 @@ through the same check ``run_flow`` uses (adding the plugin that provides it whe
 agent lacks it, and trusting an untrusted one only in an unattended run), and writes
 the server-owned metadata: ``agent_flow`` without ``input`` or ``depth`` (the
 agent's-own-flow branch of :func:`clio_agent.flows.runner.run_agent_flow`),
-``unattended`` and ``run_limits``.
+``unattended`` and ``run_limits``. :func:`store_settings` writes ``session_settings``.
 """
 
 from __future__ import annotations
@@ -62,6 +62,34 @@ def refuse_reserved_metadata(metadata: dict[str, Any] | None) -> None:
             )
         ).model_dump(exclude_none=True),
     )
+
+
+def store_settings(req: Any, metadata: dict[str, Any]) -> None:
+    """Check the request's ``settings`` and put them in the session's metadata (in place).
+
+    Raises:
+        HTTPException: 422 with the typed reason and the key at fault.
+    """
+
+    from clio_agent.gact.session_settings import (  # noqa: PLC0415
+        SESSION_SETTINGS_KEY,
+        SettingRefused,
+        requested_settings,
+    )
+
+    try:
+        settings = requested_settings(req.settings, unattended=req.unattended)
+    except SettingRefused as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=ErrorEnvelope(
+                error=ErrorInfo(
+                    error=exc.code, message=str(exc), details=exc.details, recoverable=True
+                )
+            ).model_dump(exclude_none=True),
+        ) from exc
+    if settings:
+        metadata[SESSION_SETTINGS_KEY] = settings
 
 
 def flow_refused_envelope(exc: FlowRefused) -> dict[str, Any]:
@@ -202,4 +230,5 @@ __all__ = [
     "prepare_run",
     "record_run_trust",
     "refuse_reserved_metadata",
+    "store_settings",
 ]

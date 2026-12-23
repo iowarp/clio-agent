@@ -88,7 +88,9 @@ def print_run(
         ("workspace", str(workspace.value), _FROM.get(workspace.source, workspace.source)),
     ]
     for module, lines in run_settings.defining("banner"):
-        owned = {name: run.settings[name] for name in module.SETTINGS if name in run.settings}
+        unset = module.banner_values(run) if hasattr(module, "banner_values") else {}
+        owned = {name: SettingValue(value, "server") for name, value in unset.items()}
+        owned |= {name: run.settings[name] for name in module.SETTINGS if name in run.settings}
         rows += lines(owned)
     text = [f"clio: {label:<10} {value:<38} {source}".rstrip() for label, value, source in rows]
     if run_settings.fields("session_fields", run.settings).get("unattended", True):

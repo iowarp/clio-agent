@@ -9,6 +9,8 @@ A script (the Python library, ``clio-agent -q``) creates its session with these:
 * ``unattended`` — nobody is watching (:mod:`clio_agent.gact.unattended`).
 * ``max_turns`` / ``max_budget_usd`` — limits over the session's whole tree
   (:mod:`clio_agent.gact.run_limits`).
+* ``settings`` — configuration keys for the session's whole tree
+  (:mod:`clio_agent.gact.session_settings`, which lists and checks them).
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ class RunRequestFields(BaseModel):
     unattended: bool = False
     max_turns: Optional[int] = Field(default=None, ge=1)
     max_budget_usd: Optional[float] = Field(default=None, gt=0)
+    settings: Optional[dict[str, Any]] = None
 
     def run_limits(self) -> dict[str, Any]:
         """The limits this request sets (empty when none)."""
