@@ -313,6 +313,8 @@ def _shell_argv(command: str, *, cwd: Path, prepared_environment: dict[str, str]
                 "-Command",
                 POWERSHELL_PREAMBLE
                 + "Set-Location -LiteralPath $env:CLIO_SHELL_CWD -ErrorAction Stop;"
+                + "if($PWD.ProviderPath -ne $env:CLIO_SHELL_CWD){"
+                + "throw 'PowerShell could not enter the requested working directory'};"
                 + "Remove-Item Env:CLIO_SHELL_CWD;"
                 + command,
             ]

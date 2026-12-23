@@ -8,8 +8,8 @@ its rules while CLIO runs and read what the model was asked.
 
 The journeys live outside ``tests/`` on purpose: the unit-suite conftest starts a private
 daemon, blocks the network and audits child processes, none of which fits a real server.
-Every server here gets its own home, runtime state, clio-core ports and workspace under
-pytest's temporary directory, and its whole process tree is ended at teardown.
+Every server here gets its own home, runtime state, clio-core ports and workspace,
+and its whole process tree is ended at teardown.
 """
 
 from __future__ import annotations
@@ -18,14 +18,17 @@ import contextlib
 import json
 import os
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -160,6 +163,7 @@ class Clio:
         root: Path,
         model: Model,
         *,
+        workspace: Path,
         python: str = sys.executable,
         extra_env: dict[str, str] | None = None,
     ) -> None:
@@ -169,7 +173,7 @@ class Clio:
         self.extra_env = dict(extra_env or {})
         self.home = root / "home"
         self.runtime = root / "runtime"
-        self.workspace = root / "workspace"
+        self.workspace = workspace
         for folder in (self.home, self.runtime, self.workspace):
             folder.mkdir(parents=True, exist_ok=True)
         self.port = _free_port()
@@ -446,9 +450,30 @@ def model() -> Iterator[Model]:
 
 
 @pytest.fixture(scope="session")
-def clio(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Clio]:
+def workspace_for() -> Iterator[Callable[[Path], Path]]:
+    """Keep server state private, but let fenced PowerShell traverse a workspace's parents."""
+    with ExitStack() as cleanup:
+
+        @cache
+        def make(root: Path) -> Path:
+            if os.name != "nt":
+                return root / "workspace"
+            # pytest's private ancestor rejects the sandbox account. Never widen its ACL.
+            folder = Path(tempfile.gettempdir()) / f"clio-e2e-{secrets.token_hex(12)}"
+            folder.mkdir()
+            cleanup.callback(shutil.rmtree, folder)
+            return folder
+
+        yield make
+
+
+@pytest.fixture(scope="session")
+def clio(
+    tmp_path_factory: pytest.TempPathFactory, model: Model, workspace_for: Callable[[Path], Path]
+) -> Iterator[Clio]:
     """One server for the journeys that neither restart it nor change its release."""
-    server = Clio(tmp_path_factory.mktemp("clio"), model)
+    root = tmp_path_factory.mktemp("clio")
+    server = Clio(root, model, workspace=workspace_for(root))
     try:
         server.start()
         yield server
@@ -457,7 +482,9 @@ def clio(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Cli
 
 
 @pytest.fixture
-def own_clio(tmp_path: Path) -> Iterator[Callable[..., Clio]]:
+def own_clio(
+    tmp_path: Path, workspace_for: Callable[[Path], Path]
+) -> Iterator[Callable[..., Clio]]:
     """Factory for a journey's own server and model (a restart or an older release)."""
     made: list[Clio] = []
 
@@ -467,7 +494,10 @@ def own_clio(tmp_path: Path) -> Iterator[Callable[..., Clio]]:
         python: str = sys.executable,
         extra_env: dict[str, str] | None = None,
     ) -> Clio:
-        server = Clio(tmp_path / name, Model(), python=python, extra_env=extra_env)
+        root = tmp_path / name
+        server = Clio(
+            root, Model(), workspace=workspace_for(root), python=python, extra_env=extra_env
+        )
         made.append(server)
         return server
 

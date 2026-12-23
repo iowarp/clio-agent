@@ -44,12 +44,15 @@ class Builder(Standard):
 
 
 @pytest.fixture(scope="module")
-def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Clio]:
+def server(
+    tmp_path_factory: pytest.TempPathFactory, workspace_for: Callable[[Path], Path]
+) -> Iterator[Clio]:
     """A server whose own environment holds variables a command may or may not see."""
 
     from conftest import Model
 
-    made = Clio(tmp_path_factory.mktemp("sandbox"), Model(), extra_env=SERVER_ENV)
+    root = tmp_path_factory.mktemp("sandbox")
+    made = Clio(root, Model(), workspace=workspace_for(root), extra_env=SERVER_ENV)
     try:
         made.start()
         yield made
@@ -232,7 +235,7 @@ def test_a_folder_granted_to_a_run_is_gone_when_it_ends(
 
 @pytest.mark.timeout(600)
 def test_the_sandbox_example_runs_and_is_what_the_website_shows(
-    server: Clio, tmp_path: Path
+    server: Clio, tmp_path: Path, workspace_for: Callable[[Path], Path]
 ) -> None:
     source = (REPO / "examples" / "sdk" / "sandbox.py").read_text(encoding="utf-8")
     docs = REPO / "site" / "src" / "content" / "docs" / "docs" / "python"
@@ -251,12 +254,14 @@ def test_the_sandbox_example_runs_and_is_what_the_website_shows(
             then="It printed: {{tool_result}}",
         )
     )
+    demo = workspace_for(tmp_path)
+    demo.mkdir(exist_ok=True)
     env = {
         **os.environ,
         "CLIO_PORT": str(server.port),
         "CLIO_GACT_BEARER_TOKEN": server.token,
         "CLIO_AGENT_HOME": str(server.home),
-        **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(tmp_path)),  # its demo folder
+        **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(demo)),
     }
     try:
         done = subprocess.run(  # noqa: S603 - fixed argv
