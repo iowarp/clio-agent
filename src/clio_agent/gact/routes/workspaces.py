@@ -118,15 +118,18 @@ def _grant_workspace_domain(app: FastAPI, workspace_id: str, host: str) -> dict[
             next_append_priority,
         )
         from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
+            POLICY_LOCK,
             _flush_permission_policies,
         )
 
         # A sticky runtime append must be its own strictly-lowest priority band, or it can
         # collide with a migrated legacy row's priority and wrongly trigger the most-restrictive
         # tie-break (P0.1 #1059 follow-up) -- see next_append_priority's docstring.
-        policy["priority"] = next_append_priority(policies)
-        policies.append(policy)
-        _flush_permission_policies(app)
+        with POLICY_LOCK:
+            policies = app.state.permission_policies
+            policy["priority"] = next_append_priority(policies)
+            policies.append(policy)
+            _flush_permission_policies(app)
     grants.emit_boundary_granted(
         app,
         kind=grants.KIND_DOMAIN,
@@ -167,24 +170,26 @@ def _grant_workspace_tool(
         decision = "allow"
     scope = str(body.get("scope") or SCOPE_WORKSPACE)
     scope_id = str(body.get("scope_id") or (workspace_id if scope == SCOPE_WORKSPACE else ""))
-    policies = getattr(app.state, "permission_policies", None)
-    priority = next_append_priority(policies) if isinstance(policies, list) else None
-    rec = GrantRecord(
-        kind=KIND_TOOL,
-        pattern=pattern,
-        decision=decision,
-        scope=scope,
-        scope_id=scope_id,
-        grantor=_GRANTOR_USER,
-        priority=priority,
+    from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
+        POLICY_LOCK,
+        _flush_permission_policies,
     )
-    if isinstance(policies, list):
-        policies.append(rec.to_policy_row())
-        from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
-            _flush_permission_policies,
-        )
 
-        _flush_permission_policies(app)
+    with POLICY_LOCK:
+        policies = getattr(app.state, "permission_policies", None)
+        priority = next_append_priority(policies) if isinstance(policies, list) else None
+        rec = GrantRecord(
+            kind=KIND_TOOL,
+            pattern=pattern,
+            decision=decision,
+            scope=scope,
+            scope_id=scope_id,
+            grantor=_GRANTOR_USER,
+            priority=priority,
+        )
+        if isinstance(policies, list):
+            policies.append(rec.to_policy_row())
+            _flush_permission_policies(app)
     return {"granted": True, "kind": KIND_TOOL, "pattern": pattern, "decision": decision}
 
 

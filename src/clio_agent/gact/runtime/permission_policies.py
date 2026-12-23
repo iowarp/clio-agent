@@ -35,6 +35,7 @@ import glob
 import json
 import logging
 import os
+import threading
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -67,6 +68,10 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
 logger = logging.getLogger(__name__)
+
+#: Held by every change of the rule list and its file: requests change it on the event
+#: loop and on worker threads, and a change made from a copy would drop another's row.
+POLICY_LOCK = threading.RLock()
 
 _PERMISSION_POLICY_SCOPES = {"session", "workspace"}
 _PERMISSION_POLICY_ACTIONS = set(POLICY_ACTIONS)
@@ -382,16 +387,17 @@ def _flush_permission_policies(app: "FastAPI") -> None:
         return
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # The shipped-default record survives every save, so a removed default stays removed.
-    seeded = getattr(app.state, "seeded_default_rules", None)
-    if seeded is None:
-        seeded = read_seeded(path) or {}
-    body: dict[str, Any] = {"policies": app.state.permission_policies}
-    if seeded:
-        body[SEEDED_KEY] = seeded
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(body, indent=2, sort_keys=True), encoding="utf-8")
-    tmp.replace(path)
+    with POLICY_LOCK:
+        # The shipped-default record survives every save, so a removed default stays removed.
+        seeded = getattr(app.state, "seeded_default_rules", None)
+        if seeded is None:
+            seeded = read_seeded(path) or {}
+        body: dict[str, Any] = {"policies": app.state.permission_policies}
+        if seeded:
+            body[SEEDED_KEY] = seeded
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(body, indent=2, sort_keys=True), encoding="utf-8")
+        tmp.replace(path)
 
 
 def _append_permission_policy_from_resolution(
@@ -528,9 +534,10 @@ def _appended(app: "FastAPI", policy: dict[str, Any]) -> dict[str, Any]:
     tie-break. See :func:`~clio_agent.gact.runtime.grant_resolver.next_append_priority`.
     """
 
-    policies = app.state.permission_policies
-    policy["priority"] = next_append_priority(policies)
-    policies.append(policy)
+    with POLICY_LOCK:
+        policies = app.state.permission_policies
+        policy["priority"] = next_append_priority(policies)
+        policies.append(policy)
     return policy
 
 
@@ -589,7 +596,8 @@ def inherit_child_session_policies(
         row[INHERITED_FROM_SESSION] = parent_session_id
         projected.append(row)
     if projected:
-        policies.extend(projected)
+        with POLICY_LOCK:
+            app.state.permission_policies.extend(projected)
         logger.info(
             "child session inherits parent narrowing policies "
             "reason=child_policy_inheritance parent=%s child=%s count=%d",

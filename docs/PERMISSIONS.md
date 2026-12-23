@@ -11,6 +11,8 @@ auto-resolve paths work.
 | `/v1/permissions` | GET | List pending + recent permission rows |
 | `/v1/permissions/{pid}` | POST | Resolve one (`{"action": "allow"}`, `"deny"`, `"allow_session"`, or `"allow_workspace"`) |
 | `/v1/policies` | GET/PUT | List or replace declarative allow/deny/ask policy rules |
+| `/v1/policies` | POST | Add one rule (the body is the rule); 201 `{"policy", "created"}`, 200 when it was there |
+| `/v1/policies/{id}` | DELETE | Remove one rule by the `id` the list serves |
 
 Each row carries `id`, `session_id`, `tool_call.{tool_name, input}`,
 `summary`, `created_at`, `status`, `action`, optional `resolved_at` +
@@ -43,6 +45,12 @@ Policy updates are atomic. `PUT /v1/policies` rejects malformed rows with a
 structured `422 invalid_request` and leaves the previous policy set unchanged;
 the backend never silently drops typoed scopes/actions or stores rules that it
 cannot enforce.
+
+`POST` and `DELETE` change one rule without racing another writer of the list. A rule's
+`id` is computed from what it says (scope, action, patterns, modes), not from its
+priority or who granted it, so it is the same after a restart and is never stored.
+Without a `priority` of its own, an added `deny` goes above every rule and an added
+`allow` or `ask` below every rule, so adding one never loosens what is in force.
 
 ## What triggers the gate
 
