@@ -164,7 +164,7 @@ def open_launched(
             http.headers["Authorization"] = f"Bearer {address.token}"
         _await_answer(address.url, address.token or options.resolved_token(), launcher.place)
         conn._check_version(http, connection)
-        connection.client_id = str(conn._register(http, pid=address.holder_pid)["client_id"])
+        conn.hold(connection, http, conn._register(http, pid=address.holder_pid))
         try:
             connection.lm = conn._await_ready(http)
         except httpx.RemoteProtocolError:  # a busy server closed the idle connection it was on

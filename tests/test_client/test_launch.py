@@ -162,4 +162,12 @@ def test_a_client_on_another_machine_is_counted_while_it_renews_its_lease(
     left = running.get("/v1/server/clients").json()
     assert [row["client_id"] for row in left["clients"]] == [here.client_id]
     assert running.post(renew).status_code == 404
+
+    # The client renews it by itself, for as long as it is open.
+    held = conn.Connection("http://127.0.0.1:9", started=False)
+    conn.hold(held, running, running.post("/v1/server/clients", json={"kind": "sdk"}).json())
+    time.sleep(2.5)
+    assert running.get("/v1/server/clients").json()["attached"] == 2
+    conn.close_connection(held, running)
+    assert running.get("/v1/server/clients").json()["attached"] == 1
     conn.close_connection(here, running)

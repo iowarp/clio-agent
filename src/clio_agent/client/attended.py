@@ -467,7 +467,7 @@ class Attendant:
     def _post(self, row: dict[str, Any], body: dict[str, Any]) -> None:
         path = f"/v1/sessions/{self._root}/interactions/{row['id']}/respond"
         try:
-            self._client._request("POST", path, json=body)
+            self._client._request("POST", path, json={**body, "answered_by": "script"})
         except ClioAPIError as exc:
             if exc.error != "interaction_resolved":  # else it was answered or cancelled
                 raise

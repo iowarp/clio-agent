@@ -167,6 +167,7 @@ def test_a_question_gets_the_functions_answer(clio: Clio, migrator: Migrator) ->
     assert refused.text.endswith("Then I will choose."), f"{refused.text}{clio.explain()}"
     assert [row["reason"] for row in refused.refused] == ["attended_answer_invalid"]
     rows = shared_client(migrator.on).sessions.questions(chat.id)
+    assert {row.answered_by for row in rows} == {"script"}, "no person answered these"
     first, latest = sorted(rows, key=lambda row: row.created_at)
     assert (first.status, first.selected_options) == ("answered", ["staging"])
     assert latest.selected_options == [] and "'Oracle'" in latest.answer

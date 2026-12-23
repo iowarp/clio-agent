@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from clio_agent.client.deploy import Local
     from clio_agent.client.inprocess import InProcessServer
     from clio_agent.client.launcher import Launcher
+    from clio_agent.client.lease import Lease
     from clio_agent.client.options import ClioOptions
 
 logger = logging.getLogger("clio_agent.client")
@@ -155,6 +156,7 @@ class Connection:
         started: This client started it. ``False``: it was already running, and any
             ``server_env`` given was not used.
         client_id: The registration with the server's attached-client count.
+        lease: Renews it, where the server cannot watch this process.
         port: The server's port; 0 when ``in_process``.
         in_process: The server runs inside this process.
         server_env: What a started server was given in its environment by this client.
@@ -173,6 +175,7 @@ class Connection:
     base_url: str
     started: bool
     client_id: str | None = None
+    lease: Lease | None = field(default=None, repr=False)
     port: int = 0
     in_process: bool = False
     server_env: Mapping[str, str] = field(default_factory=dict, repr=False)
@@ -581,6 +584,16 @@ def _await_ready(http: httpx.Client) -> dict[str, Any]:
         time.sleep(POLL_S)
 
 
+def hold(connection: Connection, http: httpx.Client, view: dict[str, Any]) -> None:
+    """Keep the registration ``view`` answers, renewing it when it is a lease."""
+
+    connection.client_id = str(view["client_id"])
+    if view.get("lease_s"):
+        from clio_agent.client.lease import Lease  # noqa: PLC0415
+
+        connection.lease = Lease(http, view, lambda: _register(http))
+
+
 def open_connection(
     options: ClioOptions,
     http: httpx.Client,
@@ -639,7 +652,7 @@ def _open(
             if connection.started:
                 raise
             raise _ServerStopping from None  # it answered a moment ago
-        connection.client_id = str(view["client_id"])
+        hold(connection, http, view)
         connection.script_started = bool(view.get("script_started"))
         connection.lm = _await_ready(http)
         _check_launched(view, on, connection)
@@ -678,6 +691,9 @@ def close_connection(connection: Connection, http: httpx.Client) -> dict[str, An
         _remove_home(connection)
         return outcome
     remaining: int | None = None
+    if connection.lease is not None:
+        connection.client_id = connection.lease.stop()
+        connection.lease = None
     if connection.client_id is not None:
         try:
             response = http.delete(f"/v1/server/clients/{connection.client_id}")

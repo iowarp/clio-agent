@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 
 class _WireModel(BaseModel):
@@ -525,13 +525,12 @@ class AgentInfo(_WireModel):
     Anything richer on the wire (e.g. ``capability_refs``, ``module``,
     ``signature``) is preserved via ``extra="allow"``.
 
-    Note the wire key is ``title``, not ``name`` — the CLI shows
-    :attr:`title` (falling back to :attr:`id`) as the agent's name.
+    The wire key of :attr:`title` is ``name``, as the app reads it too.
     """
 
     id: str
     source: str = "builtin"
-    title: str = ""
+    title: str = Field(default="", validation_alias=AliasChoices("name", "title"))
     description: str = ""
     parent_id: str = ""
     tier: int = 0
