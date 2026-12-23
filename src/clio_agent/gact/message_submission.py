@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import FastAPI, HTTPException
 
+from clio_agent.gact import run_trace
 from clio_agent.gact.a2ui_capabilities import (
     A2UI_CLIENT_CAPABILITIES_METADATA_KEY,
     A2UI_CLIENT_CAPABILITIES_WIRE_KEY,
@@ -661,6 +662,7 @@ def accepted_message_metadata(
             "client_message_id": req.client_message_id,
             "effective_model": effective_model.model_dump(),
             **typed_output.request_metadata(req),
+            **({run_trace.TRACEPARENT_KEY: req.traceparent} if req.traceparent else {}),
         }
     )
     reference_deliveries = context_reference_deliveries(parts)
@@ -673,6 +675,25 @@ def accepted_message_metadata(
     if busy:
         metadata["pending_steer"] = True
     return metadata
+
+
+def open_assignment(owner: Any, sid: str, text: str, identity: str) -> Any:
+    """The assignment an accepted input belongs to: the open one, or one made for it.
+
+    Called with the task history held (``owner.history.serialized()``), before the input
+    itself is recorded, so whoever accepted it can name its run (:mod:`run_clock`).
+    """
+
+    assignment = owner.history.latest_assignment(sid)
+    if assignment is not None and assignment.terminal_at is None:
+        return assignment
+    return owner._new_assignment(
+        sid,
+        text,
+        owner.caller(sid).human_id,
+        predecessor=assignment,
+        invocation_id=identity,
+    )
 
 
 def accept_message(
@@ -765,15 +786,7 @@ def accept_message(
             from clio_agent.gact.composer_runtime import resume_session_composer_autostart
 
             resume_session_composer_autostart(app, sid)
-        assignment = owner.history.latest_assignment(sid)
-        if assignment is None or assignment.terminal_at is not None:
-            assignment = owner._new_assignment(
-                sid,
-                text,
-                owner.caller(sid).human_id,
-                predecessor=assignment,
-                invocation_id=identity,
-            )
+        assignment = open_assignment(owner, sid, text, identity)
         metadata = accepted_message_metadata(req, session, selected, parts, busy=busy)
         metadata.update(server_metadata or {})
         message = _start_background_user_turn(
@@ -845,6 +858,7 @@ __all__ = [
     "PreparedReferences",
     "accept_message",
     "accept_message_async",
+    "open_assignment",
     "prepare_references",
     "prepare_references_sync",
 ]

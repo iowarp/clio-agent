@@ -620,6 +620,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 _trace_close()
             except Exception:  # pragma: no cover - defensive shutdown cleanup  # noqa: BLE001,S110 - defensive shutdown cleanup
                 pass
+        from clio_agent.telemetry.exporter import stop_telemetry  # noqa: PLC0415
+
+        await asyncio.to_thread(stop_telemetry)  # a run just before the end is exported too
         provenance_wiring.close_artifact_backend(app)
         # #900: explicit clean-shutdown teardown (promoted from atexit best-effort) — close
         # the agent's MCP stdio executors + pooled SDK CLI transports now, with typed logging,

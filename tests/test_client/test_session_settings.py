@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures("host_agent_executor")
 
 BLOCK: dict[str, Any] = {
     "tools.permissions": {"shell_bash": "deny"},
-    "tools.callers": {"*": "code", "h5_read": None},
+    "tools.callers": {"*": "code", "web_fetch": None},
     "fleet.fast": {"provider_id": "ollama", "model_id": "small"},
     "fleet.subagents": {"explore": "main"},
     "sampling": {"temperature": 0.2, "seed": 7},
@@ -99,6 +99,11 @@ def test_a_block_is_kept_on_the_root_and_read_by_its_children(app: Any, client: 
             {"tools.permissions": {"shell_bash": "ask"}},
             "session_setting_needs_person",
             "shell_bash",
+        ),
+        (
+            {"tools.permissions": {"run_pyton": "deny"}},
+            "session_setting_tool_unknown",
+            "'run_pyton' .did you mean run_python",
         ),
     ],
 )

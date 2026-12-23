@@ -298,12 +298,13 @@ class RunEngine:
         session = self.client.sessions.get(self.session_id)
         trusted, approved, refused = self._announce(session.metadata)
         error: ErrorInfo | None = None
-        text = said = ""
+        text = said = trace_id = ""
         submitted: dict[str, Any] | None = None
         if completed is not None:
             message = self.client.messages.get(self.session_id, completed.message_id)
             text, said = final_answer(message), message.text()
             submitted = message.metadata.get("output")
+            trace_id = str(message.metadata.get("otel_trace_id") or "")
             error = message.error_info or completed.error_info
         elif not flight.stopping:
             error = ErrorInfo(
@@ -339,6 +340,7 @@ class RunEngine:
             message_id=completed.message_id if completed is not None else "",
             transcript_text=said,
             duration_s=duration_s,
+            trace_id=trace_id,
             _records=self._records if flight.message_id else None,
             _submitted=submitted,
         )

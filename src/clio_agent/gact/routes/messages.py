@@ -441,9 +441,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
 
         ack, status_code = await accept_message_async(app, deps, sid, req)
         if ack.state == "started" and not ack.idempotent_replay and ack.task_handle:
-            clock = await join_off_loop(run_clock.begin, app, sid, ack.task_handle, req.timeout_s)
-            if clock is not None:
-                run_clock.arm(app, sid, clock)
+            await run_clock.start(app, sid, ack.task_handle, req.timeout_s)
         if status_code == 202:
             text = req.extract_text()
             immediate = await join_off_loop(title_from_first_message, app, sid, text)

@@ -13,7 +13,6 @@ itself. See README.md beside this file.
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import subprocess
 import sys
@@ -155,10 +154,9 @@ def main() -> int:
     print(f"Repository: {repo}\nChanges since: {args.since}\n")
 
     model = args.model or MODEL
-    os.chdir(repo)  # a client's runs work in the folder the script is in
     task = f"Release notes for the changes in this repository since tag {args.since}."
     # A server started here gets the model's key, if the script gave it one.
-    with clio.connect(server_env=model.server_env()) as client:
+    with clio.connect(workspace=repo, server_env=model.server_env()) as client:
         for event in client.stream_workflow(CHAIN, task, model=model, max_turns=40):
             if isinstance(event, TaskSettled):
                 print(f"  done     {event.label} ({event.status})")

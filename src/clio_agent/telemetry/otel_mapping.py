@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from clio_agent.gact.provenance.tiers import ProjectedMetadataEvent
+from clio_agent.traceparent import TraceParent
 
 # Standard OTel histogram buckets in seconds for turn/LLM/tool duration
 DURATION_BUCKETS_S: tuple[float, ...] = (0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0)
@@ -49,6 +50,12 @@ def derive_span_id(correlation_key: str) -> str:
     raw = f"clio.span:{correlation_key}".encode()
     digest = hashlib.blake2b(raw, digest_size=8).hexdigest()
     return digest if digest != "0" * 16 else ("1" + "0" * 15)
+
+
+def turn_span_id(session_id: str, turn_id: str) -> str:
+    """The span of a turn, known before the turn ends so the spans inside it can name it."""
+
+    return derive_span_id(f"turn:{session_id}:{turn_id}")
 
 
 def _iso_to_unix_nano(ts: str) -> int:
@@ -98,6 +105,8 @@ class OtelBatchAccumulator:
         self._spans: list[dict[str, Any]] = []
         self._logs: list[dict[str, Any]] = []
         self._started_ns: dict[str, int] = {}
+        #: Turns whose run carried the caller's ``traceparent``, and the span they go under.
+        self._joined: dict[str, TraceParent] = {}
         self._token_counts: dict[tuple[tuple[str, str], ...], int] = defaultdict(int)
         self._cost_sums: dict[tuple[tuple[str, str], ...], float] = defaultdict(float)
         self._capability_counts: dict[tuple[tuple[str, str], ...], int] = defaultdict(int)
@@ -105,6 +114,13 @@ class OtelBatchAccumulator:
         self._turn_durations: dict[tuple[tuple[str, str], ...], list[float]] = defaultdict(list)
         self._runtime_health: dict[tuple[str, str], int] = {}
         self._spool_bytes: dict[str, int] = {}
+
+    def join_trace(self, turn_id: str, parent: TraceParent) -> None:
+        """Put the spans of ``turn_id`` in ``parent``'s trace, the turn's own under its span."""
+
+        self._joined[turn_id] = parent
+        if len(self._joined) > 2048:
+            self._joined.pop(next(iter(self._joined)))
 
     def record_metadata_event(
         self,
@@ -139,9 +155,17 @@ class OtelBatchAccumulator:
             start_ns = max(0, end_ns - int((duration_ms or 0.0) * 1_000_000))
         duration_s = max(0.0, (duration_ms or 0.0) / 1000.0)
 
-        trace_id = derive_trace_id(event.session_id, event.turn_id or event.trace_id)
+        joined = self._joined.get(event.turn_id)
+        trace_id = (
+            joined.trace_id
+            if joined is not None
+            else derive_trace_id(event.session_id, event.turn_id or event.trace_id)
+        )
         span_id = derive_span_id(event.span_id or event.event_id)
-        parent_span_id = derive_span_id(event.parent_span_id) if event.parent_span_id else ""
+        # An event's own parent is one that is not exported (a step, a call's start), so
+        # what a turn did goes under the turn's span.
+        turn_span = turn_span_id(event.session_id, event.turn_id) if event.turn_id else ""
+        parent_span_id = turn_span
 
         is_error = bool(event.error_code) or etype.endswith(".failed") or event.status == "failed"
         span_status = (
@@ -155,6 +179,8 @@ class OtelBatchAccumulator:
                 if etype == "turn.cancelled" or event.status == "cancelled"
                 else ("failed" if is_error else "ok")
             )
+            span_id = turn_span or span_id
+            parent_span_id = joined.span_id if joined is not None else ""
             turn_key = (("clio.turn.status", turn_status), ("clio.rollout.ring", rollout_ring))
             self._turn_durations[turn_key].append(duration_s)
             if include_traces:

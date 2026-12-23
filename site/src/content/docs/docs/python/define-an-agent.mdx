@@ -62,7 +62,14 @@ class Reader(Science):
 
 Every plugin of CLIO's marketplace is a name in `clio.marketplace.default`, so your editor completes it and a wrong name fails as an import. A string works too, for a plugin from another marketplace: `"my-market/notes@^2"`. `hdf5 >= "2.1"` asks for a version.
 
-Some plugins need others: `builder` needs `guide`, and `document-runtime` needs `shell`. When you drop a plugin, drop the ones that need it too.
+Some plugins need others: `builder` needs `guide`, and `document-runtime` needs `shell`. Dropping a plugin also drops the ones that need it, and the banner says which:
+
+```text
+clio: agent      script/reader  (core agent - guide)
+clio: left out   builder (it requires guide)
+```
+
+An agent has one plugin of a name. Adding `other-market/shell` to an agent that carries CLIO's `shell` is refused, and the error names both.
 
 A plain `Agent` carries four plugins:
 

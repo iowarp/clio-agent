@@ -66,7 +66,7 @@ Some settings belong to the server and not to one run. CLIO reads them when it s
 
 - `sandbox=False` on an agent or a run turns off the write fence, which keeps the agent's commands inside the workspace. Use it when the work has to write elsewhere, and only with a request you trust. `sandbox=True` insists on the fence, and the run stops with an error on a machine that cannot enforce it.
 - `Local(settings={...})` sets any key of CLIO's `config.yaml` for that server. Your own `config.yaml` is not changed.
-- `Local(telemetry=Telemetry("https://otel.example.org", headers={"x-team": "infra"}))` sends the server's OpenTelemetry spans and metrics to your collector. Prompts and answers are never sent. It is off unless you ask for it.
+- `Local(telemetry=Telemetry("https://otel.example.org", headers={"x-team": "infra"}))` sends the server's OpenTelemetry spans and metrics to your collector. Prompts and answers are never sent. It is off unless you ask for it. `result.trace_id` is the run's trace at the collector. If your script runs the agent inside an OpenTelemetry span, the run's spans go under yours, its subagents' too. Without OpenTelemetry in your script, give the parent yourself: `run(..., traceparent="00-...")`.
 
 CLIO starts one server for each different set of launch settings, on a free port beside the CLIO you have open. Agents with the same set share a server.
 

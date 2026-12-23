@@ -36,8 +36,10 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
-from collections.abc import Mapping
+import weakref
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -439,6 +441,39 @@ def _start_in_process(
 # --------------------------------------------------------------------------- #
 
 
+def read(http: httpx.Client, path: str, *, timeout: float | None = None) -> httpx.Response:
+    """``GET path``, asked once more when the server closed the idle connection it was on.
+
+    A server busy with its own start can close a kept connection just as a request goes out
+    on it. Nothing was answered, and a read can be repeated; the retry gets a new connection.
+    """
+
+    given = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
+    try:
+        return http.get(path, timeout=given)
+    except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError) as exc:
+        logger.debug("reading %s again reason=idle_connection_closed error=%s", path, exc)
+        return http.get(path, timeout=given)
+
+
+@contextlib.contextmanager
+def setting_up(place: Callable[[], str]) -> Iterator[None]:
+    """Name the server and what to do when the connection to it breaks during set-up.
+
+    Raises:
+        ServerUnavailable: In place of the transport's own error.
+    """
+
+    try:
+        yield
+    except httpx.TransportError as exc:
+        raise ServerUnavailable(
+            f"The connection to the CLIO server {place()} broke while it was being set up "
+            f"({exc or type(exc).__name__}). Run the script again; if it goes on, read that "
+            "server's log."
+        ) from exc
+
+
 def _check_version(http: httpx.Client, connection: Connection) -> None:
     """Fail unless the server's CLIO version is this package's.
 
@@ -450,7 +485,7 @@ def _check_version(http: httpx.Client, connection: Connection) -> None:
     from clio_agent import __version__  # noqa: PLC0415
 
     # /v1/health carries no version once the server is up; capabilities always does.
-    response = http.get("/v1/capabilities")
+    response = read(http, "/v1/capabilities")
     if not response.is_success:
         raise error_from_response(response)
     try:
@@ -564,7 +599,7 @@ def _await_ready(http: httpx.Client) -> dict[str, Any]:
     while True:
         # A fresh home's first read re-probes the provider's sign-in: allow it time.
         response = _until_started(
-            http, lambda: http.get("/v1/providers/lm", timeout=PROVIDER_READ_TIMEOUT_S)
+            http, lambda: read(http, "/v1/providers/lm", timeout=PROVIDER_READ_TIMEOUT_S)
         )
         if not response.is_success:
             raise error_from_response(response)
@@ -606,7 +641,8 @@ def open_connection(
     if server is not None and on is not None:
         return _start_in_process(server, on, options, http, server_env)
     try:
-        return _open(options, http, on, server_env)
+        with setting_up(lambda: f"at {options.base_url}"):
+            return _open(options, http, on, server_env)
     except _ServerStopping:
         if not options.is_local or not options.launch:
             raise ServerUnavailable(
@@ -617,7 +653,8 @@ def open_connection(
 
     await_server_exit(options.port)  # it writes out what it holds; then start a new one
     try:
-        return _open(options, http, on, server_env)
+        with setting_up(lambda: f"at {options.base_url}"):
+            return _open(options, http, on, server_env)
     except _ServerStopping:
         raise ServerUnavailable(
             f"The CLIO server at {options.base_url} is still stopping. Run this again."
@@ -852,9 +889,22 @@ def connection_facts(client: ClioClient) -> ConnectionFacts:
     )
 
 
-def print_connection(client: ClioClient) -> None:
-    """The banner's first line, on stderr."""
+_print_lock = threading.Lock()
+#: The open clients whose server's line was printed.
+_printed: weakref.WeakSet[ClioClient] = weakref.WeakSet()
 
+
+def print_connection(client: ClioClient) -> None:
+    """The banner's first line, on stderr: how this script holds ``client``'s server.
+
+    Once per server, whoever connected first, for as long as the script holds it.
+    """
+
+    with _print_lock:
+        url = client.options.base_url
+        if any(not known.closed and known.options.base_url == url for known in _printed):
+            return
+        _printed.add(client)
     print(f"clio: {connection_facts(client)}.", file=sys.stderr, flush=True)
 
 
@@ -920,4 +970,6 @@ __all__ = [
     "print_connection",
     "print_refused",
     "print_trusted",
+    "read",
+    "setting_up",
 ]

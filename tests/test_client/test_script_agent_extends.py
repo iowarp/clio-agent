@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
+from clio import Agent
 from clio_agent.gact.app import build_app
 from tests._plugin_fixtures import custom_marketplace
 from tests.test_client.conftest import StreamingASGITransport, StubAgent, _fresh_arc
@@ -91,7 +92,8 @@ def test_a_subclass_runs_as_the_installed_parent_plus_its_changes(http: httpx.Cl
     )
     assert accepted.status_code == 200, accepted.text
     row = listed(http, "script/triage")
-    assert row == accepted.json()
+    left_out = [{"id": "document-runtime", "reason": "cascade", "because": "shell"}]
+    assert {**row, "left_out": left_out} == accepted.json()
     assert (row["kind"], row["extends"]) == ("script", "clio/standard@^1")
     assert (row["id"], row["name"], row["description"]) == ("triage", "Triage", "Triages bugs.")
 
@@ -144,4 +146,36 @@ def test_a_refused_record_leaves_the_earlier_definition(http: httpx.Client) -> N
         assert error(refused) == (422, "agent_resolution_failed")
         assert refused.json()["error"]["details"]["errors"][0]["code"] == code
 
-    assert listed(http, "script/triage") == kept.json()
+    assert listed(http, "script/triage").items() <= kept.json().items()
+
+
+def test_a_dropped_plugin_stays_out_with_what_requires_it(http: httpx.Client) -> None:
+    """One rule for an agent of the script's own and for one below a shipped agent."""
+
+    class Own(Agent):
+        """An agent of the script's own."""
+
+        without = ["guide"]
+
+    for body in (Own.wire(), signed(id="own", extends="clio/standard", remove=["guide"])):
+        accepted = put(http, body)
+        assert accepted.json()["left_out"] == [
+            {"id": "builder", "reason": "cascade", "because": "guide"}
+        ]
+        resolved = session_agent(http, "script/own")
+        assert not {"guide", "builder"} & {plugin["id"] for plugin in resolved["plugins"]}
+        assert {"builder": "guide"}.items() <= {
+            row["id"]: row["because"] for row in resolved["removed"]
+        }.items()
+
+
+def test_two_plugins_of_one_name_are_refused(http: httpx.Client) -> None:
+    carried = next(
+        row for row in session_agent(http, "clio/standard")["plugins"] if row["id"] == "shell"
+    )
+    other = "ndp-market/shell"
+    refused = put(http, signed(extends="clio/standard", add=[other]))
+    assert error(refused) == (422, "agent_resolution_failed")
+    (problem,) = refused.json()["error"]["details"]["errors"]
+    assert problem["code"] == "plugin_name_taken"
+    assert other in problem["message"] and f"{carried['marketplace']}/shell" in problem["message"]

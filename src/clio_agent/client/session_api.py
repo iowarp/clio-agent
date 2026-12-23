@@ -54,15 +54,28 @@ class SessionRecordsAPI:
             self._client._request("POST", f"/v1/sessions/{session_id}/rewind", json=body).json()
         )
 
-    def retry(self, session_id: str, message_id: str, *, notes: str = "") -> dict[str, Any]:
+    def retry(
+        self,
+        session_id: str,
+        message_id: str,
+        *,
+        notes: str = "",
+        timeout_s: float | None = None,
+        traceparent: str = "",
+    ) -> dict[str, Any]:
         """POST /v1/sessions/{sid}/messages/{mid}/retry — run the turn of a message again.
 
         Returns the attempt; ``metadata.queued_user_message_id`` is the new turn, and
-        ``metadata.execution_blocked_reason`` says why none was started.
+        ``metadata.execution_blocked_reason`` says why none was started. ``timeout_s`` and
+        ``traceparent`` are a message's (:meth:`MessagesAPI.post`).
         """
 
         path = f"/v1/sessions/{session_id}/messages/{message_id}/retry"
-        body = {"execute": True, "notes": notes}
+        body: dict[str, Any] = {"execute": True, "notes": notes}
+        if timeout_s is not None:
+            body["timeout_s"] = timeout_s
+        if traceparent:
+            body["traceparent"] = traceparent
         return dict(self._client._request("POST", path, json=body).json())
 
     def compact(self, session_id: str, *, focus: str = "") -> dict[str, Any]:

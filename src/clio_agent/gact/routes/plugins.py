@@ -463,13 +463,16 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.put("/v1/agents/script")
     async def save_script_agent(request: Request) -> dict[str, Any]:
-        """Store the agent a script defined (its ``Agent.spec()``) as ``script/<id>``."""
+        """Store the agent a script defined (its ``Agent.spec()``) as ``script/<id>``.
+
+        The answer is the agent's row, with ``left_out``: the plugins that go because they
+        require one the class drops."""
 
         from clio_agent.plugins.script_agents import save_script_agent  # noqa: PLC0415
 
         body = await json_body(request, route="PUT /v1/agents/script")
-        entry = await _call(save_script_agent, plugin_service(app), body)
-        return entry.to_dict()
+        entry, left_out = await _call(save_script_agent, plugin_service(app), body)
+        return {**entry.to_dict(), "left_out": left_out}
 
     @app.delete("/v1/agents/script/{agent_id}")
     async def delete_script_agent(agent_id: str) -> dict[str, Any]:

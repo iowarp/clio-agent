@@ -105,6 +105,35 @@ def test_a_server_of_another_version_is_refused(monkeypatch: pytest.MonkeyPatch)
     assert seen == ["/v1/capabilities"]  # nothing was registered with it
 
 
+def test_a_connection_the_server_closed_is_made_again_or_named(
+    transport: StreamingASGITransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A busy server closes an idle connection just as a request goes out on it."""
+
+    monkeypatch.setattr(conn, "_answers", lambda *_a: True)
+    left = {"closes": 1}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/providers/lm" and left["closes"]:
+            left["closes"] -= 1
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return transport.handle_request(request)
+
+    for target in (Local(port=9), Remote("http://127.0.0.1:9")):
+        for closes, connects in ((1, True), (100, False)):
+            left["closes"] = closes
+            client = ClioClient(ClioOptions(banner=False), on=target)
+            client._http = httpx.Client(
+                base_url="http://127.0.0.1:9", transport=httpx.MockTransport(handle)
+            )
+            if connects:
+                assert client.open().connection is not None
+            else:
+                with pytest.raises(ServerUnavailable, match="broke while it was being set up"):
+                    client.open()
+            client.close()
+
+
 def test_a_server_that_refuses_the_token_is_not_reported_as_absent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

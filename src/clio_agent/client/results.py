@@ -513,6 +513,9 @@ class RunResult:
     transcript_text: str = ""
     #: How long the run took, from the call to its end.
     duration_s: float = 0.0
+    #: The trace the server exported the run in, at the telemetry collector: the caller's own
+    #: when the run was given one. Empty when the server exports none.
+    trace_id: str = ""
     #: Every setting the run had, with its value and where it came from.
     settings: dict[str, Any] = field(default_factory=dict)
     _records: RunRecords | None = field(default=None, repr=False, compare=False)

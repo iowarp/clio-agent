@@ -57,7 +57,7 @@ CORRECTION_SOURCE = "typed_output_correction"
 #: ``delivery`` also says "steer" of a new request that arrived as the last turn closed.
 STEER_KEY = "steer_requested"
 #: Inputs that continue the latest request's work rather than start their own.
-_CONTINUES = (CORRECTION_KEY, STEER_KEY, "stop_loop_redrive", "stop_defer_redrive", "resumes_turn")
+CONTINUES = (CORRECTION_KEY, STEER_KEY, "stop_loop_redrive", "stop_defer_redrive", "resumes_turn")
 #: Turns that wait for a person's choice: they ended without an answer on purpose.
 _WAITING = frozenset({"draft_alternatives_yield", "variant_pick_yield"})
 _MISSING: Any = object()
@@ -168,7 +168,7 @@ def _request_for(app: Any, session_id: str, metadata: Mapping[str, Any]) -> Type
 
     if own := metadata.get(REQUEST_KEY):
         return TypedOutput(own["schema"], int(own["retries"]), session_id=session_id)
-    if not any(metadata.get(key) for key in _CONTINUES):
+    if not any(metadata.get(key) for key in CONTINUES):
         return None
     corrections: int | None = None
     for message in reversed(list(app.state.messages.get(session_id, []) or ())):
