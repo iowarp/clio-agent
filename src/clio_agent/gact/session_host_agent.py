@@ -181,9 +181,17 @@ async def ensure_session_host(app: "FastAPI", sid: str) -> None:
     """
 
     state = getattr(app, "state", None)
-    if getattr(state, "agent", None) is not None or getattr(state, "sessions", None) is None:
+    if getattr(state, "sessions", None) is None:
         return
-    from clio_agent.gact import tool_host  # noqa: PLC0415
+    from clio_agent.gact import plugin_pages, tool_host  # noqa: PLC0415
+
+    if tool_host.fleet_host(app) is not None:
+        return
+    # Plugin pages never call an LM; build the model-less tool host immediately
+    # instead of waiting up to 30 s on startup provider catalog discovery.
+    if plugin_pages.page_context(app, sid) is not None:
+        await tool_host.ensure_tool_host(app)
+        return
     from clio_agent.gact.types import PostMessageRequest  # noqa: PLC0415
 
     await ensure_host_agent(app, sid, PostMessageRequest(text=""))

@@ -14,13 +14,16 @@ is what the connector selected on and what locates sharp retrieval.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-import numpy as np
 from clio_schemas.attention import UNIFORM_MEAN, AttentionReduction
 
 from clio_agent.gact.attention.contract import AttentionStep, AttentionSummary
 from clio_agent.gact.attention.profiles import reduce_steps
 from clio_agent.gact.attention.ranges import GAP_LABEL, DeclaredRange
+
+if TYPE_CHECKING:
+    import numpy as np
 
 
 @dataclass(frozen=True)
@@ -78,6 +81,8 @@ def mass_from_steps(
     steps: list[AttentionStep], total: int, *, reduction: AttentionReduction | None = None
 ) -> Mass:
     """Average the selected steps' retained mean mass per prompt token."""
+    import numpy as np
+
     reduced = reduction or reduce_steps(steps, total, UNIFORM_MEAN)
     peak = np.zeros(total, dtype=np.float64)
     for step in steps:
@@ -108,6 +113,8 @@ def mass_from_summary(summary: AttentionSummary) -> Mass | None:
 
 def section_shares(sections: list[Section], mass: Mass) -> list[float]:
     """Mass per section (a fraction of one step's attention, averaged over steps)."""
+    import numpy as np
+
     csum = np.concatenate([[0.0], np.cumsum(mass.mean)])
     return [float(csum[s.hi] - csum[s.lo]) for s in sections]
 

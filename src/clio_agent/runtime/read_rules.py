@@ -372,6 +372,16 @@ def runtime_read_roots() -> tuple[Path, ...]:
 
     keep = [Path(sys.prefix), Path(sys.base_prefix), Path(__file__).resolve().parents[1]]
     try:
+        from clio_agent.tools.prebuilt_plugin_envs import (  # noqa: PLC0415
+            runtime_prebuilt_plugin_envs_dir,
+        )
+
+        prebuilt_envs = runtime_prebuilt_plugin_envs_dir()
+        if prebuilt_envs is not None:
+            keep.append(prebuilt_envs)
+    except OSError:
+        pass
+    try:
         from clio_agent.gact.storage.cluster_resource_graph import (  # noqa: PLC0415
             resolve_storage_root,
         )

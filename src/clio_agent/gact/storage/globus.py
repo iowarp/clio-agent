@@ -11,7 +11,6 @@ from typing import Any, Literal
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import UUID
 
-import globus_sdk
 from clio_schemas.connected_resources import SourceCapabilities
 
 from clio_agent.gact.storage.adapters import LocalSource
@@ -26,6 +25,8 @@ from clio_agent.gact.storage.transfers import materialize, remove_owned_tree
 
 def _wire_payload(value: Any) -> Any:
     """Persist the SDK payload's wire values, excluding its public MISSING sentinel."""
+    import globus_sdk  # noqa: PLC0415 - lazy so boot never extracts site-extras
+
     if isinstance(value, dict):
         return {
             key: _wire_payload(item)
@@ -145,9 +146,14 @@ class GlobusSource:
         )
         self.collection_id = collection_id
         self.root = root
-        self.client = client or globus_sdk.TransferClient(
-            authorizer=globus_sdk.AccessTokenAuthorizer(token)
-        )
+        if client is not None:
+            self.client = client
+        else:
+            import globus_sdk  # noqa: PLC0415 - lazy so boot never extracts site-extras
+
+            self.client = globus_sdk.TransferClient(
+                authorizer=globus_sdk.AccessTokenAuthorizer(token)
+            )
 
     def _names(self, remote: str) -> list[str]:
         """Names directly inside one provider folder, used to resolve listed aliases."""
@@ -168,6 +174,8 @@ class GlobusSource:
         cancelled: Callable[[], bool] | None = None,
     ) -> list[FileEntry]:
         """List a selected folder; only an explicit search traverses its descendants."""
+        import globus_sdk  # noqa: PLC0415 - lazy so boot never extracts site-extras
+
         folder = folder.strip("/")
         if ".." in PurePosixPath(folder).parts or "\\" in folder:
             raise ValueError("Select a folder within this Globus source")
@@ -277,6 +285,8 @@ class GlobusSource:
             )
         owner = store.root / self.record.source.id
         stage = owner / ("native-" + operation.id)
+        import globus_sdk  # noqa: PLC0415 - lazy so boot never extracts site-extras
+
         relative = stage.resolve().relative_to(local_root.resolve()).as_posix()
         destination = str(remote_root / relative)
         try:
@@ -380,6 +390,8 @@ class GlobusSource:
             raise ValueError(
                 "Resolved Globus source/destination custody changed; inspect the original job"
             )
+        import globus_sdk  # noqa: PLC0415 - lazy so boot never extracts site-extras
+
         try:
             if operation.cancel_requested:
                 self.request_cancel_existing(operation)

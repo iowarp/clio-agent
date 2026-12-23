@@ -29,31 +29,31 @@ logger = logging.getLogger(__name__)
 DISCONNECT_POLL_S = 0.25
 
 
+_TABLE_ENGINE_LOCK = threading.Lock()
+_TABLE_ENGINE_LOADED: set[bool] = set()
+
+
 def import_table_engine_once(*, export: bool = False) -> None:
     """Import the table-query (and, if ``export``, table-export) engine
-    (numpy/pyarrow) on the CURRENT thread, at route-registration time -- not
-    the first time a request reaches a worker thread (#1551 review item 6).
+    (numpy/pyarrow) once under a process lock on first table request (#1551).
 
-    numpy/pyarrow themselves are pre-imported even earlier than this, at the
-    very top of ``build_app`` (the app factory), specifically so this call
-    and every other importer in the process always find them already fully
-    initialized -- see that pre-import's own comment for the root-caused
-    race (``_construct_agent_async``'s executor thread importing ``dspy``,
-    which transitively imports numpy) this once worked around with a
-    retry-and-purge of ``sys.modules`` instead of fixing. That retry is
-    deleted: purging and re-importing numpy mid-process does not give a
-    clean module -- numpy's C extension does not support being initialized
-    twice in one process, so a purge-and-retry can leave two incompatible
-    numpy objects alive in different already-imported modules, which is
-    worse than the original failure and silent about it. A failure here now
-    surfaces as a typed startup error, not a swallowed warning.
+    Keeping this lazy until the first table-query or table-export request
+    avoids unpacking ``site-extras.tar`` during route mounting at startup
+    while still serializing the first C-extension import across concurrent
+    worker threads.
     """
-
+    if export in _TABLE_ENGINE_LOADED:
+        return
     import importlib  # noqa: PLC0415
 
-    importlib.import_module("clio_agent.gact.artifacts.table_query")
-    if export:
-        importlib.import_module("clio_agent.gact.artifacts.table_export")
+    with _TABLE_ENGINE_LOCK:
+        if export in _TABLE_ENGINE_LOADED:
+            return
+        importlib.import_module("clio_agent.gact.artifacts.table_query")
+        _TABLE_ENGINE_LOADED.add(False)
+        if export:
+            importlib.import_module("clio_agent.gact.artifacts.table_export")
+            _TABLE_ENGINE_LOADED.add(True)
 
 
 def owned_error(

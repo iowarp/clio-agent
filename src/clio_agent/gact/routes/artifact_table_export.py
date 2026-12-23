@@ -153,15 +153,12 @@ def _resolve_export(
 def register_artifact_table_export_routes(app: FastAPI) -> None:
     """Register the CSV/JSON/Parquet export endpoint for data-backed views."""
 
-    # Eager, on the MAIN thread, at route-registration time (app startup) --
-    # see `table_route_shared.import_table_engine_once` (#1551 review item 6).
-    import_table_engine_once(export=True)
-
     @app.post("/v1/artifacts/{artifact_id}/table-export")
     async def artifact_table_export(
         artifact_id: str, body: TableExportRequest, request: Request
     ) -> StreamingResponse:
         """Stream a CSV/Parquet artifact's current view or full dataset for download."""
+        await asyncio.to_thread(import_table_engine_once, export=True)
 
         from clio_agent.gact.artifacts.table_export import (  # noqa: PLC0415
             EXPORT_MEDIA_TYPES,

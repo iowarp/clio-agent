@@ -29,11 +29,12 @@ Parsing is strict: a document off-contract raises
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
-
-import numpy as np
+from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.attention.reasons import AttentionUnavailable
+
+if TYPE_CHECKING:
+    import numpy as np
 
 SUMMARY_ACTIVITY = "decode_attention"
 HEALTH_KEYS = (

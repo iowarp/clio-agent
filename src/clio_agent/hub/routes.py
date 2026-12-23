@@ -16,10 +16,15 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Request
 
 from clio_agent import conf, paths
-from clio_agent.hub.ingest import ingest_otlp_logs, ingest_otlp_metrics, ingest_otlp_traces
-from clio_agent.hub.store import get_hub_store
 from clio_agent.policy.loader import active_managed_policy, resolve_hub_enrollment_token
 from clio_agent.runtime.report_redaction import Redactor
+
+
+def get_hub_store() -> Any:
+    """Load the Hub store on first Hub request so route mounting never imports pyarrow."""
+    from clio_agent.hub.store import get_hub_store as _get_hub_store  # noqa: PLC0415
+
+    return _get_hub_store()
 
 
 def _is_hub_enabled() -> bool:
@@ -118,6 +123,8 @@ def register_hub_routes(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         _require_hub()
         _require_hub_ingest_auth(request)
+        from clio_agent.hub.ingest import ingest_otlp_traces  # noqa: PLC0415
+
         return ingest_otlp_traces(get_hub_store(), payload)
 
     @app.post("/v1/otel/v1/metrics")
@@ -127,6 +134,8 @@ def register_hub_routes(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         _require_hub()
         _require_hub_ingest_auth(request)
+        from clio_agent.hub.ingest import ingest_otlp_metrics  # noqa: PLC0415
+
         return ingest_otlp_metrics(get_hub_store(), payload)
 
     @app.post("/v1/otel/v1/logs")
@@ -136,6 +145,8 @@ def register_hub_routes(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         _require_hub()
         _require_hub_ingest_auth(request)
+        from clio_agent.hub.ingest import ingest_otlp_logs  # noqa: PLC0415
+
         return ingest_otlp_logs(get_hub_store(), payload)
 
     @app.get("/v1/org/telemetry/summary")

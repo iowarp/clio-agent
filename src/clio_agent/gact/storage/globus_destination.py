@@ -6,7 +6,6 @@ import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import UUID
 
-import globus_sdk
 from pydantic import Field, field_validator
 
 from clio_agent.gact.storage.models import StorageModel
@@ -71,6 +70,8 @@ def receiving_destination(store: SourceStore) -> tuple[GlobusDestination | None,
     if from_graph is not None:
         return from_graph, "resource_graph"
     # SDK discovery is on the Agent machine, never the browser/Desktop machine.
+    import globus_sdk  # noqa: PLC0415 - lazy so boot never extracts site-extras
+
     personal = globus_sdk.LocalGlobusConnectPersonal()
     identifier = personal.endpoint_id
     if not identifier:

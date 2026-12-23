@@ -135,7 +135,12 @@ def prestart(app: Any, record: Any) -> str | None:
     loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
     if seconds <= 0 or not isinstance(loop, asyncio.AbstractEventLoop) or not _has_page(record):
         return None
-    from clio_agent.gact import plugin_page_fleet, session_warmup  # noqa: PLC0415
+    from clio_agent.gact import (  # noqa: PLC0415
+        plugin_page_fleet,
+        server_boot,
+        session_warmup,
+        tool_host,
+    )
     from clio_agent.gact.plugin_pages import plugin_pages  # noqa: PLC0415
 
     page = str(record.host["navigation"]["id"])
@@ -148,9 +153,21 @@ def prestart(app: Any, record: Any) -> str | None:
             server,
         )
         return None
-    opening = plugin_pages(app).context(str(record.id), page, create=True)
-    context = asyncio.run_coroutine_threadsafe(opening, loop).result(timeout=120)
-    # A context made now has started its servers; one that existed has not.
+
+    async def _prepare_context_and_host() -> str:
+        await server_boot.await_task_runtime_ready(app)
+        ctx = await plugin_pages(app).context(
+            str(record.id), page, create=True, warmup_trigger="page_prestart"
+        )
+        # Ensure the model-less tool host exists so prestart spawns the page's MCP
+        # server immediately in the background instead of deferring behind LM discovery.
+        await tool_host.ensure_tool_host(app)
+        return ctx
+
+    context = asyncio.run_coroutine_threadsafe(_prepare_context_and_host(), loop).result(
+        timeout=120
+    )
+    # A context made now already started with page_prestart; one that existed starts now.
     session_warmup.start_session_warmup(app, context, trigger="page_prestart")
     session_warmup.hold_session_fleet(app, context, seconds=seconds)
     logger.info("plugin page prestarted plugin=%s page=%s context=%s", record.id, page, context)
@@ -168,8 +185,9 @@ def _has_page(record: Any) -> bool:
     return isinstance(host, Mapping) and bool(host.get("navigation"))
 
 
-def _pending(app: Any) -> list[Any]:
+def _pending(app: Any, *, prebuilt_only: bool = False) -> list[Any]:
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.tools.prebuilt_plugin_envs import has_prebuilt_or_cached_env  # noqa: PLC0415
 
     store = plugin_service(app).store
     pending = []
@@ -185,9 +203,52 @@ def _pending(app: Any) -> list[Any]:
                 continue
             if not store.trusted(record):
                 continue
+            if prebuilt_only:
+                try:
+                    specs = _plugin_specs(app, record)
+                except Exception:  # noqa: BLE001 - fall back to normal deferred schedule
+                    continue
+                if not specs or not all(
+                    has_prebuilt_or_cached_env(spec) for spec in specs.values()
+                ):
+                    continue
             _STARTED.add(key)
             pending.append(record)
     return pending
+
+
+def schedule_prebuilt_at_boot(app: Any) -> threading.Thread | None:
+    """Adopt & prestart trusted page plugins whose env is already prebuilt or cached.
+
+    Runs immediately after local marketplace adoption at boot (no ``uv sync`` CPU or
+    network work, so it never competes with first chat), leaving any unbuilt page plugin
+    behind :func:`schedule_once` / ``first_chat_gate``.
+    """
+
+    try:
+        if not enabled():
+            return None
+    except (ClioError, OSError, RuntimeError, ValueError) as exc:
+        logger.warning("plugin prebuilt boot schedule skipped error=%r", exc)
+        return None
+
+    def run() -> None:
+        try:
+            records = _pending(app, prebuilt_only=True)
+        except (ClioError, OSError, RuntimeError, ValueError) as exc:
+            logger.warning("plugin prebuilt boot not started error=%r", exc)
+            return
+        for record in records:
+            if not _built(prebuild(app, record)):
+                continue
+            try:
+                prestart(app, record)
+            except (ClioError, OSError, RuntimeError, ValueError) as exc:
+                logger.warning("plugin page prestart failed plugin=%s error=%r", record.id, exc)
+
+    thread = threading.Thread(target=run, name="clio-plugin-prebuild-boot", daemon=True)
+    thread.start()
+    return thread
 
 
 def schedule_once(app: Any) -> threading.Thread | None:

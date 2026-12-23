@@ -69,6 +69,10 @@ def _read(path: Path) -> dict[str, Any] | None:
 
 def _extract_archive_snapshots(archive: Path, markets: set[str], dest_root: Path) -> None:
     """Extract snapshot trees for ``markets`` from ``bundle.zip`` into ``dest_root``."""
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    payloads: list[tuple[Path, bytes]] = []
+    parents: set[Path] = set()
     with zipfile.ZipFile(archive, "r") as zf:
         for info in zf.infolist():
             if info.is_dir():
@@ -79,9 +83,36 @@ def _extract_archive_snapshots(archive: Path, markets: set[str], dest_root: Path
             if ".." in parts:
                 continue
             target = dest_root.joinpath(*parts)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(info, "r") as src, target.open("wb") as dst:
-                shutil.copyfileobj(src, dst)
+            parents.add(target.parent)
+            payloads.append((target, zf.read(info)))
+    for parent in sorted(parents):
+        parent.mkdir(parents=True, exist_ok=True)
+    if not payloads:
+        return
+    with ThreadPoolExecutor(max_workers=min(8, len(payloads))) as pool:
+        for _ in pool.map(lambda pair: pair[0].write_bytes(pair[1]), payloads):
+            pass
+
+
+def has_matching_prebuilt(
+    *, market: str, url: str, commit: str, prebuilt: Path | None = None
+) -> bool:
+    """Whether the runtime ships a prebuilt marketplace store matching ``(market, url, commit)``."""
+
+    from clio_agent.plugins.store import READER_VERSION, STATE_VERSION  # noqa: PLC0415
+
+    folder = prebuilt or runtime_prebuilt_dir()
+    if folder is None:
+        return False
+    shipped = _read(folder)
+    if shipped is None or shipped.get("version") != STATE_VERSION:
+        return False
+    head = (shipped.get("marketplaces") or {}).get(market) or {}
+    return (
+        head.get("url") == url
+        and head.get("commit") == commit
+        and head.get("reader") == READER_VERSION
+    )
 
 
 def adopt_prebuilt(

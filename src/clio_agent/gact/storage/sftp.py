@@ -12,23 +12,28 @@ import stat
 import subprocess
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Any, BinaryIO, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
-import paramiko
 from clio_schemas.connected_resources import SourceCapabilities
-from fsspec.implementations.sftp import SFTPFileSystem
 
 from clio_agent.gact.infrastructure.models import SshRoute
 from clio_agent.gact.storage.models import FileEntry, SftpCredentials
 from clio_agent.gact.storage.names import check_remote_relative, listed_child, resolve_remote
 
+if TYPE_CHECKING:
+    import paramiko
 
-class _VerifiedSFTP(SFTPFileSystem):
+
+def _open_verified_sftp(client: paramiko.SSHClient) -> Any:
     """Reuse an already verified client instead of fsspec's automatic key acceptance."""
+    from fsspec.implementations.sftp import SFTPFileSystem  # noqa: PLC0415
 
-    def _connect(self) -> None:
-        self.client = self.ssh_kwargs.pop("verified_client")
-        self.ftp = self.client.open_sftp()
+    class _VerifiedSFTP(SFTPFileSystem):
+        def _connect(self) -> None:
+            self.client = self.ssh_kwargs.pop("verified_client")
+            self.ftp = self.client.open_sftp()
+
+    return _VerifiedSFTP("verified-source", verified_client=client, skip_instance_cache=True)
 
 
 def connect_profile(profile: str) -> paramiko.SSHClient:
@@ -71,6 +76,8 @@ def connect_route(
         settings.setdefault(option, []).append(value)
     host = settings.get("hostname", [destination])[0]
     port = int(settings.get("port", ["22"])[0])
+    import paramiko  # noqa: PLC0415 - lazy so boot never extracts site-extras
+
     client = paramiko.SSHClient()
     client.load_system_host_keys()
     known = Path.home() / ".ssh" / "known_hosts"
@@ -145,6 +152,8 @@ def connect_route(
 
 def _private_key(credentials: SftpCredentials) -> paramiko.PKey:
     """Let Paramiko decode a supplied key in memory; never write it to a temporary file."""
+    import paramiko  # noqa: PLC0415 - lazy so boot never extracts site-extras
+
     assert credentials.private_key is not None
     phrase = credentials.passphrase.get_secret_value() if credentials.passphrase else None
     for kind in (paramiko.Ed25519Key, paramiko.RSAKey, paramiko.ECDSAKey):
@@ -180,10 +189,10 @@ class SftpSource:
         return source
 
     def _initialize(self, client: paramiko.SSHClient, root: str, *, writable: bool) -> None:
+        import paramiko  # noqa: PLC0415 - lazy so boot never extracts site-extras
+
         try:
-            self.fs = _VerifiedSFTP(
-                "verified-source", verified_client=client, skip_instance_cache=True
-            )
+            self.fs = _open_verified_sftp(client)
             self.root = self.fs.ftp.normalize(root)
             if not stat.S_ISDIR(self.fs.ftp.stat(self.root).st_mode):
                 raise ValueError("Select an existing SFTP directory")
