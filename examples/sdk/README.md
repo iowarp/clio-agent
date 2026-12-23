@@ -1,31 +1,46 @@
-# CLIO from one Python script: an agent, a chain, a graph
+# CLIO from Python: the examples
 
-Each script here is one file that defines its CLIO agents and runs them, on a demo it
-builds itself, so it runs anywhere. Each then checks the result on its own, outside the
-agents, and prints a verdict.
+Each script here is one file that defines its agents and runs them. Most build a small demo
+to work on, check the result themselves, outside the agent, and end with a verdict. Their exit
+code is 0 only when that went well. The
+[website](https://clio.iowarp.ai/docs/python/) explains the features they show.
 
-| Script | Pattern | What it does |
-| --- | --- | --- |
-| [`triage.py`](triage.py) | one agent ([Flue](https://github.com/withastro/flue)'s triage example) | reproduces a bug, finds the root cause, fixes it with a test |
-| [`own_server.py`](own_server.py) | an agent on a server of its own | runs without the write fence, with its own settings, and leaves the server up for the next run |
-| [`barebone.py`](barebone.py) | a model with nothing added | answers a question with no tools and no CLIO instructions, in one model call |
-| [`own_content.py`](own_content.py) | one agent with its own instructions, [skill](lab_report/SKILL.md), [MCP server](stats_server/main.py) and subagent | writes up an instrument run the way the lab's skill says |
-| [`own_tools.py`](own_tools.py) | one agent with tools and hooks that run in the script | the agent calls a function of the script, and the script's hook refuses one of the agent's commands |
-| [`typed_result.py`](typed_result.py) | one agent with a typed result | returns a Python object checked against a type, and shows what a result that cannot be met looks like |
-| [`settings.py`](settings.py) | one agent with its own tool and model settings | a reviewer that cannot run or change anything, and an analyst that works only by writing scripts; prints who chose each setting |
-| [`sandbox.py`](sandbox.py) | one agent with its own sandbox | lets a build write one extra folder, see chosen variables and reach listed hosts, and shows a refused host |
-| [`outside_world.py`](outside_world.py) | one agent with data and a key | reads an attached folder and calls [a server](gauge_registry/) with a key saved by `clio-agent setup` |
-| [`attended.py`](attended.py) | one agent the script answers | answers the agent's questions and permission requests from two functions in the script |
-| [`remote_ssh.py`](remote_ssh.py) | an agent on another machine | starts CLIO on a host over SSH, runs there, and stops it |
-| [`manage_server.py`](manage_server.py) | no agent: the server itself | installs a marketplace, lists what the server can run, adds a schedule and a permission rule |
-| [`chain.py`](chain.py) | a chain (LangChain's `a \| b \| c`) | survey, draft and edit agents write release notes from git history |
-| [`graph.py`](graph.py) | a graph (LangGraph's `StateGraph`) | routes a request to a bug, feature or question branch, reviews in parallel, revises until approved |
+## The scripts
+
+Run each from the root of a checkout, as [below](#run-them). The commands here leave out
+`uv run`.
+
+| Script | What it shows | Run it | What it needs besides a model | Cost it printed |
+| --- | --- | --- | --- | --- |
+| [`quickstart.py`](quickstart.py) | the README's first script: a tool of the script's own and a typed result | `python examples/sdk/quickstart.py` | nothing | not printed |
+| [`triage.py`](triage.py) | one agent that reproduces a bug, finds the root cause and fixes it with a test | `python examples/sdk/triage.py` | git | $0.22 |
+| [`barebone.py`](barebone.py) | a model with nothing added: no tools, no CLIO instructions, one model call | `python examples/sdk/barebone.py` | nothing | not printed |
+| [`own_content.py`](own_content.py) | an agent with its own instructions, [skill](lab_report/SKILL.md), [MCP server](stats_server/main.py) and subagent writes up an instrument run | `python examples/sdk/own_content.py` | uv, and network for the MCP server's packages | not printed |
+| [`own_tools.py`](own_tools.py) | the agent calls functions of the script, and the script's hooks refuse a command and send the agent back to work | `python examples/sdk/own_tools.py` | nothing | not printed |
+| [`typed_result.py`](typed_result.py) | a result as a Pydantic object, then a list from the same conversation | `python examples/sdk/typed_result.py` | nothing | not printed |
+| [`settings.py`](settings.py) | a reviewer that cannot run or change anything, or with `--code-mode` an analyst that works only by writing scripts; prints who chose each setting | `python examples/sdk/settings.py` | nothing | not printed |
+| [`sandbox.py`](sandbox.py) | a build that may write one extra folder, see chosen variables and reach listed hosts; `--offline` allows no host | `python examples/sdk/sandbox.py` | a system with a [write fence](https://clio.iowarp.ai/docs/python/sandbox-and-network/), to enforce the limits | not printed |
+| [`outside_world.py`](outside_world.py) | an attached data folder, and a key saved once for [a server](gauge_registry/) the agent calls | `clio-agent setup examples/sdk/outside_world.py`, then `python examples/sdk/outside_world.py` | uv, and network for the server's packages; any text as the demo's key | not printed |
+| [`attended.py`](attended.py) | two functions of the script answer the agent's questions and permission requests | `python examples/sdk/attended.py` | nothing | not printed |
+| [`own_server.py`](own_server.py) | an agent on a server of its own, without the write fence, that stays up for the next run | `python examples/sdk/own_server.py` | nothing | not printed |
+| [`remote_ssh.py`](remote_ssh.py) | starts CLIO on another machine over SSH, runs an agent there on a folder of that machine, and stops it | `python examples/sdk/remote_ssh.py HOST FOLDER` | `ssh HOST` that works without a prompt; `ANTHROPIC_API_KEY` here, unless you give `--model` | not printed |
+| [`manage_server.py`](manage_server.py) | no agent: installs a marketplace, lists what the server can run, adds a schedule and a permission rule; `--undo` removes them | `python examples/sdk/manage_server.py MARKETPLACE --workspace FOLDER` | a marketplace's folder; no model | none: it runs no agent |
+| [`chain.py`](chain.py) | a chain: survey, draft and edit agents write release notes from git history | `python examples/sdk/chain.py` | git | $0.42 |
+| [`graph.py`](graph.py) | a graph: routes a request to a bug, feature or question branch, reviews in parallel, revises until approved | `python examples/sdk/graph.py` | git | $0.13 for a question, $0.23 for a bug |
+
+- **The model.** `remote_ssh.py` uses Claude Sonnet with a key. The others that run an agent
+  use the Claude Code CLI signed in on this machine: `barebone.py` runs Haiku, the rest Sonnet.
+- **The costs** are what the script printed in one of our runs, on the Claude Code CLI with
+  Sonnet. Yours will differ, and a graph that keeps revising costs more: one run of `graph.py`
+  reached $1.37. Any script can print its own with `result.usage.cost_usd`.
+- **Chains and graphs.** Orchestrating agents from a script is not part of the script SDK yet.
+  `chain.py` uses CLIO's workflow API as it stands today, and `graph.py` is plain Python around
+  separate runs.
 
 ## Run them
 
-You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and git. The `clio`
-module used here is on the `develop` branch; until the next release, run it from a
-checkout:
+You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and git. The `clio` module used
+here is on the `develop` branch; until the next release, run it from a checkout:
 
 ```bash
 git clone --branch develop --recurse-submodules https://github.com/iowarp/clio-agent.git
@@ -35,24 +50,13 @@ git clone --branch develop --recurse-submodules https://github.com/iowarp/clio-a
 cd clio-agent && uv sync --extra claude-code
 ```
 
-Run one. Each script's model is `ClaudeCode("claude-sonnet-5-5")`: the Claude Code CLI
-signed in on this machine, so no API key is needed.
-
 ```bash
 uv run python examples/sdk/triage.py
 ```
 
-```bash
-uv run python examples/sdk/chain.py
-```
-
-```bash
-uv run python examples/sdk/graph.py
-```
-
-Any other provider in CLIO works the same way. Change the model in a script, for example to
-`Anthropic("claude-sonnet-5-5")`, which reads `ANTHROPIC_API_KEY` from the environment, or
-pick one on the command line (all three take `--model`):
+Any other provider works the same way. Every script that runs an agent, except
+`quickstart.py`, takes `--model`; in `quickstart.py`, change the `model` line. A provider that
+takes a key reads it from its usual variable:
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -62,80 +66,15 @@ export ANTHROPIC_API_KEY=sk-ant-...
 uv run python examples/sdk/triage.py --model anthropic/claude-sonnet-5-5
 ```
 
-To triage your own repository, give it the repository, the report and its test command:
+To triage your own repository, give it the repository, the report and its test command. The
+agent edits the working tree and leaves the changes uncommitted:
 
 ```bash
 uv run python examples/sdk/triage.py --repo ~/src/myapp --issue "Export drops the last row" --tests "pytest -q"
 ```
 
-The script edits that repository's working tree and leaves the changes uncommitted.
-
-## triage.py: one agent
-
-```python
-class Triage(Standard):
-    """A bug triager that reproduces a report, finds its root cause and fixes it with a test."""
-
-    model = ClaudeCode("claude-sonnet-5-5")
-    conversation = "coding"
-    max_turns = 60
-
-result = Triage.run(request, workspace=repo, model=args.model)
-```
-
-### What you will see
-
-The banner, the agent's report, then the script's own check:
-
-```text
-clio: started a CLIO server on port 17800 (this script owns it) in 6.2 s.
-clio: agent      script/triage  (standard)
-clio: model      claude_code/claude-sonnet-5-5          class:Triage
-clio: workspace  /tmp/clio-triage-x1y2                  run
-clio: limits     60 turns                               class:Triage
-clio: nobody is asked: permissions are granted (deny rules apply), questions get "not available".
-
-== Agent report (completed)
-...
-modified: durations.py (+1 -1)
-
-== Independent check: python -m unittest -v
-...
-parse_duration('1h30m') = 5400 (expected 5400)
-
-VERDICT: fixed and verified (cost $...)
-```
-
-The agent gets the report and the test command, and nothing about how to go about it. The
-exit code is 0 only when the agent finished and the independent check passed.
-
-### What happens underneath
-
-- **The agent** is the `Triage` class: CLIO's `Standard` agent under a new name and role.
-  `plugins = [...]` adds to what `Standard` carries and `without = [...]` drops from it,
-  with plugins imported from `clio.marketplace.default`. The class is sent to CLIO as data
-  and runs there as `script/triage`. Change it and run again: the new definition replaces
-  the old one.
-- **The server.** If CLIO is already running (the desktop app), the script attaches to
-  it, and the runs are sessions in that CLIO. Otherwise it starts a CLIO server, and that
-  server stops when the script ends. `Triage(on=...)` chooses another
-  (`clio.deploy`: `Local`, `Remote`).
-- **The settings** (`model`, `conversation`, `max_turns`, ...) are attributes of the class,
-  arguments of an instance, or arguments of one run; the nearest wins. The banner and
-  `result.settings` say who gave each. The model chosen in the app stays the app's.
-- **Nobody is asked anything.** Permissions are granted for the run, and a question the
-  agent asks is answered "the user is not available". Your own deny rules still apply.
-
-### Compared with Flue
-
-| Flue | CLIO (`triage.py`) |
-| --- | --- |
-| `export function Triage()` | `class Triage(Standard)` |
-| `useModel('anthropic/claude-sonnet-4-6')` | `model = Anthropic("claude-sonnet-5-5")` |
-| `useSandbox(local())` | the workspace folder, under CLIO's OS write fence |
-| `useSkill(...)`, `useTool(...)` | what `Standard` carries, plus `plugins = [...]` |
-| the function's returned prompt | the docstring (the role) and the prompt given to `run` |
-| run with the `flue` CLI | `python triage.py` |
+With `--model claude_code/claude-haiku-5-5`, the triage task twice stalled for over ten minutes
+waiting on the model, while Sonnet finished in about 30 seconds. Use Sonnet for that one.
 
 ## chain.py: a chain
 
@@ -292,9 +231,3 @@ the edges.
 | Loops | impossible: a `Workflow` with a cycle is refused | revise and review again until approved |
 | Parallel work | steps that do not wait on each other | two reviewers, joined |
 | Who runs it | the CLIO server, as one durable job | this script, node by node |
-
-## Known issue
-
-With `--model claude_code/claude-haiku-5-5`, the triage task twice stalled
-for over ten minutes waiting on the model, while Sonnet finished in about 30 seconds.
-Use Sonnet for this demo.
