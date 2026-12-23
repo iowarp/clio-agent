@@ -143,6 +143,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/python/setup-and-secrets.md`: **Set-up, secrets and CI**. Give a Python agent its keys without writing them down, set a machine up once with clio-agent setup, and run where nobody is there, such as in CI.
 - `docs/python/manage-a-server.md`: **Manage a server**. Install plugins, list models, schedule work, set rules and reach every other part of a CLIO server from a script.
 - `docs/python/errors.md`: **Errors**. Every error a Python script can get from CLIO, what it means and what to do, before a run, during one and when reading its result.
+- `docs/python/coming-from.md`: **Coming from LangChain, Flue or pi**. The same small agent written with CLIO, LangChain, Flue and pi, and what differs between them.
 - `docs/python/reference.md`: **Reference**. Every public name of the Python module clio, with its arguments, grouped as the pages of this category are.
 
 ## Build plugins
@@ -177,7 +178,6 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 ## Other pages
 
 - `docs/examples/copper-co2.md`: **Why copper turns CO₂ into fuel**. A recorded conversation, still running. A Cu(100) surface with CO₂ and its first intermediates, relaxed with Quantum ESPRESSO on Ares and shown live in CLIO, on the way to a reaction barrier.
-- `docs/python/coming-from.md`: **Coming from LangChain, Flue or pi**. The same small agent written with CLIO, LangChain, Flue and pi, and what differs between them.
 - `docs/widgets/action-card.md`: **Action card**. A short pitch with up to six labeled actions.
 - `docs/widgets/approval.md`: **Approval**. A gated decision with one to four actions.
 - `docs/widgets/artifact.md`: **Artifact**. A reference card for one registered artifact.

@@ -14,6 +14,11 @@ Run each from the root of a checkout, as [below](#run-them). The commands here l
 | --- | --- | --- | --- | --- |
 | [`quickstart.py`](quickstart.py) | the README's first script: a tool of the script's own and a typed result | `python examples/sdk/quickstart.py` | nothing | not printed |
 | [`triage.py`](triage.py) | one agent that reproduces a bug, finds the root cause and fixes it with a test | `python examples/sdk/triage.py` | git | $0.22 |
+| [`own_marketplace.py`](own_marketplace.py) | plugins: CLIO's by import, and yours from [a marketplace of your own](our_plugins/) | `python examples/sdk/own_marketplace.py` | uv, for the plugin's MCP server | not printed |
+| [`compare_models.py`](compare_models.py) | the same question to several models at once, with each one's time and usage | `python examples/sdk/compare_models.py` | nothing | printed per model |
+| [`conversation.py`](conversation.py) | a conversation: follow it as it works, steer it, take a step back, try again | `python examples/sdk/conversation.py` | nothing | not printed |
+| [`survey_data.py`](survey_data.py) | data that is not in the agent's folder, and the compute sites this CLIO reaches | `python examples/sdk/survey_data.py` | nothing for the demo folder | not printed |
+| [`nightly_job.py`](nightly_job.py) | an agent run from a scheduler, with an exit code that says who has to act | `python examples/sdk/nightly_job.py ~/src/app` | a project folder | not printed |
 | [`barebone.py`](barebone.py) | a model with nothing added: no tools, no CLIO instructions, one model call | `python examples/sdk/barebone.py` | nothing | not printed |
 | [`own_content.py`](own_content.py) | an agent with its own instructions, [skill](lab_report/SKILL.md), [MCP server](stats_server/main.py) and subagent writes up an instrument run | `python examples/sdk/own_content.py` | uv, and network for the MCP server's packages | not printed |
 | [`own_tools.py`](own_tools.py) | the agent calls functions of the script, and the script's hooks refuse a command and send the agent back to work | `python examples/sdk/own_tools.py` | nothing | not printed |

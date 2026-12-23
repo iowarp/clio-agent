@@ -181,6 +181,7 @@ export const sidebar = [
 			{ label: 'Set-up, secrets and CI', slug: 'docs/python/setup-and-secrets' },
 			{ label: 'Manage a server', slug: 'docs/python/manage-a-server' },
 			{ label: 'Errors', slug: 'docs/python/errors' },
+			{ label: 'Coming from LangChain, Flue or pi', slug: 'docs/python/coming-from' },
 			{ label: 'Reference', slug: 'docs/python/reference' },
 		],
 	},

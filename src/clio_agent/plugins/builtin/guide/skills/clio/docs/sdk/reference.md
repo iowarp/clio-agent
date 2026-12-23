@@ -26,17 +26,18 @@ Base class for agents. Set the class attributes; see [Agent reference](docs/sdk/
 
 | Attribute | Type | Default |
 |---|---|---|
-| `id` | `str` | Required |
+| `id` | `str` | The class name in kebab case |
 | `version` | `str` | `"0.0.0"` |
 | `name` | `str` | The `id` |
-| `role` | `str` | `""` |
+| `role` | `str` | The first sentence of the docstring |
 | `description` | `str` | The docstring |
 | `flow` | `str`, a `Flow` class, or `Flow(id, **options)` | `"react"` |
-| `plugins` | `list[str]` of plugin references | `["core", "memory"]` |
+| `plugins` | plugin references or plugin objects, added to what the parent class carries | `Agent` carries `core`, `memory`, `guide` and `builder` |
+| `without` | plugin references or plugin objects, dropped from what the parent class carries | `[]` |
 | `requires` | `Requires` | `Requires()` |
 | `prefers` | `Prefers` | `Prefers()` |
 
-`Agent.spec() -> AgentSpec` flattens the class chain into a frozen description. It raises `AgentDefinitionError` when the id is empty, `core` is missing, a reference does not parse, or one class lists a plugin twice.
+`Agent.spec() -> AgentSpec` flattens the class chain into a frozen description. It raises `AgentDefinitionError` when no id can be made from the class name, a reference does not parse, or one class lists a plugin twice. `core` may be dropped with `without`.
 
 ### `AgentSpec`
 
