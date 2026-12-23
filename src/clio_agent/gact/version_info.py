@@ -86,6 +86,7 @@ def build_version_info(*, include_marketplace: bool = True) -> VersionInfo:
     from clio_agent.gact.infrastructure.controller_source import (  # noqa: PLC0415
         controller_branch,
         controller_commit,
+        controller_repository,
     )
 
     marketplace = None
@@ -96,9 +97,11 @@ def build_version_info(*, include_marketplace: bool = True) -> VersionInfo:
         logger.warning("version_info_marketplace_build_failed", exc_info=True)
     source_commit = None
     source_branch = None
+    source_repository = None
     try:
         source_commit = controller_commit()
         source_branch = controller_branch()
+        source_repository = controller_repository() if source_commit else None
     except Exception:  # noqa: BLE001 - version probe must never break capabilities
         logger.warning("version_info_source_read_failed", exc_info=True)
     return VersionInfo(
@@ -109,4 +112,5 @@ def build_version_info(*, include_marketplace: bool = True) -> VersionInfo:
         marketplace=marketplace,
         source_commit=source_commit,
         source_branch=source_branch,
+        source_repository=source_repository,
     )
