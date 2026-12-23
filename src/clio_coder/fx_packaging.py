@@ -253,15 +253,19 @@ def install_verified_fx_binary(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Install the pinned fx binary into the local cache or a WSL2 distro."""
+    """Install the pinned fx binary or provision CLIO's pinned WSL2 distro."""
     parser = argparse.ArgumentParser(prog=INSTALL_HINT, description=main.__doc__)
     parser.add_argument("--cache-root", type=Path, default=None)
     parser.add_argument("--if-missing", action="store_true")
     parser.add_argument("--wsl", nargs="?", const="", metavar="DISTRO")
+    parser.add_argument("--wsl-import", type=Path, default=None, metavar="INSTALL_DIR")
+    parser.add_argument("--distro", default="clio-coder", metavar="NAME")
+    parser.add_argument("--rootfs-archive", type=Path, default=None, metavar="TAR_GZ")
     args = parser.parse_args(argv)
     if (
         args.if_missing
         and args.wsl is None
+        and args.wsl_import is None
         and (asset := FX_RELEASE_MANIFEST.get(detect_platform_key() or "")) is not None
         and verify_file_sha256(
             cached := _cached_binary(asset, args.cache_root), asset.binary_sha256
@@ -270,10 +274,19 @@ def main(argv: list[str] | None = None) -> int:
         print(cached)
         return 0
     try:
-        if args.wsl is not None:
+        if args.wsl_import is not None:
+            from clio_coder.wsl import provision_wsl_distro  # noqa: PLC0415
+
+            probe = provision_wsl_distro(
+                args.wsl_import,
+                distro=args.distro,
+                rootfs_archive=args.rootfs_archive,
+            )
+            installed: str | Path = f"{probe.distro}:{probe.binary} ({probe.git_version})"
+        elif args.wsl is not None:
             from clio_coder.wsl import provision_wsl_fx  # noqa: PLC0415
 
-            installed: str | Path = provision_wsl_fx(args.wsl)
+            installed = provision_wsl_fx(args.wsl)
         else:
             installed = install_verified_fx_binary(args.cache_root)
     except CoderError as exc:

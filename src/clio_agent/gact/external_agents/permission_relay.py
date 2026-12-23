@@ -261,7 +261,27 @@ async def relay_permission(
         return dict(_CANCELLED)
 
     if decision != "allow":
-        return select_permission_outcome(params, action="deny")
+        decline_msg = f"Permission declined for {title!r} ({tool_name})."
+        bus = getattr(getattr(app, "state", None), "bus", None)
+        if bus is not None:
+            from clio_agent.gact.events import Event  # noqa: PLC0415
+
+            bus.publish(
+                Event(
+                    type="external_agent.permission_declined",
+                    session_id=session_id,
+                    payload={
+                        "tool_call_id": str(tc.get("toolCallId") or ""),
+                        "tool_name": tool_name,
+                        "title": title,
+                        "reason": "permission_denied",
+                        "message": decline_msg,
+                    },
+                )
+            )
+        out = select_permission_outcome(params, action="deny")
+        out["_clio_declined"] = {"reason": "permission_denied", "message": decline_msg}
+        return out
 
     # An external ACP peer cannot apply hook-modified arguments or substitute a
     # host-synthesized tool result; decline the unmodified call and surface the reason in-session.
@@ -300,6 +320,11 @@ async def relay_permission(
                     },
                 )
             )
-        return select_permission_outcome(params, action="deny")
+        out = select_permission_outcome(params, action="deny")
+        out["_clio_declined"] = {
+            "reason": "hook_intercept_unsupported_for_peer",
+            "message": notice,
+        }
+        return out
 
     return select_permission_outcome(params, action="allow")

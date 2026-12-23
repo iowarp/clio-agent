@@ -31,6 +31,12 @@ from clio_coder.types import (
 _SAFE_SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _GIT_VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 _MIN_RELATIVE_WORKTREE_GIT = (2, 48)
+MIN_RELATIVE_WORKTREE_GIT = _MIN_RELATIVE_WORKTREE_GIT
+
+
+def min_relative_worktree_git_label() -> str:
+    """Return the human-readable minimum Git version required for relative WSL2 worktrees."""
+    return f"{MIN_RELATIVE_WORKTREE_GIT[0]}.{MIN_RELATIVE_WORKTREE_GIT[1]}"
 
 
 def parse_git_version(raw: str) -> tuple[int, int, int] | None:
@@ -39,6 +45,22 @@ def parse_git_version(raw: str) -> tuple[int, int, int] | None:
     if match is None:
         return None
     return (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
+
+
+def git_version_meets_minimum(
+    raw: str, minimum: tuple[int, int] = MIN_RELATIVE_WORKTREE_GIT
+) -> bool:
+    """Return True iff ``raw`` parses as a Git version >= ``minimum``."""
+    parsed = parse_git_version(raw)
+    return parsed is not None and parsed[:2] >= minimum
+
+
+def format_git_version_found(raw: str) -> str:
+    """Return a concise ``X.Y.Z`` label (or ``none``) for hover and error messages."""
+    parsed = parse_git_version(raw)
+    if parsed is None:
+        return "none"
+    return f"{parsed[0]}.{parsed[1]}.{parsed[2]}"
 
 
 def host_git_version(cwd: Path | str | None = None) -> str:
@@ -232,7 +254,8 @@ def create_worktree(
             reason="invalid_branch_name",
             stderr=_decode(err_chk),
         )
-    if not _isolated_branch_namespace(branch):
+    namespace = _isolated_branch_namespace(branch)
+    if not namespace:
         raise CoderError(
             (
                 f"Worktree branch {branch!r} must use an isolated per-worktree namespace "
@@ -241,6 +264,7 @@ def create_worktree(
             reason="invalid_worktree_branch_namespace",
             branch=branch,
         )
+    _assert_exclusive_branch_namespace(repo_root, namespace, branch)
     ref = base_ref or "HEAD"
     rc_base, out_base, err_base = _run_git(
         repo_root, ["rev-parse", "--verify", f"{ref}^{{commit}}"]
@@ -398,6 +422,166 @@ def _isolated_branch_namespace(branch: str) -> str:
     return ""
 
 
+def _branch_in_namespace(branch: str, namespace: str) -> bool:
+    cleaned = branch.strip()
+    return cleaned == namespace or cleaned.startswith(f"{namespace}/")
+
+
+def _resolve_repo_commondir(repo_root: Path) -> Path | None:
+    rc, out, _err = _run_git(repo_root, ["rev-parse", "--git-common-dir"])
+    if rc != 0:
+        return None
+    raw = _decode(out)
+    if not raw:
+        return None
+    common = Path(raw)
+    return (repo_root / common).resolve() if not common.is_absolute() else common.resolve()
+
+
+def _packed_refs_in_namespace(
+    commondir: Path, namespace: str, *, exclude_branch: str = ""
+) -> list[str]:
+    packed = commondir / "packed-refs"
+    if not packed.is_file():
+        return []
+    target_prefix = f"refs/heads/{namespace}/"
+    exact_ns = f"refs/heads/{namespace}"
+    own_ref = f"refs/heads/{exclude_branch}" if exclude_branch else ""
+    matches: list[str] = []
+    try:
+        for raw_line in packed.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith(("#", "^")):
+                continue
+            parts = line.split()
+            if len(parts) < 2:
+                continue
+            refname = parts[1]
+            if own_ref and refname == own_ref:
+                continue
+            if refname == exact_ns or refname.startswith(target_prefix):
+                matches.append(refname)
+    except OSError:
+        return []
+    return matches
+
+
+def _dir_has_non_owned_entries(parent_dir: Path, *, allowed_leaf: str = "") -> list[str]:
+    """Return any entries in ``parent_dir`` other than ``allowed_leaf`` (and its ``.lock``)."""
+    if not parent_dir.exists():
+        return []
+    if not parent_dir.is_dir():
+        return [parent_dir.name]
+    allowed = {allowed_leaf, f"{allowed_leaf}.lock"} if allowed_leaf else set()
+    extras: list[str] = []
+    for child in parent_dir.iterdir():
+        if child.name in allowed and not child.is_dir():
+            continue
+        extras.append(child.name)
+    return sorted(extras)
+
+
+def _assert_exclusive_branch_namespace(repo_root: Path, namespace: str, branch: str) -> None:
+    """Refuse worktree creation if any ref, log, or worktree already occupies ``namespace``."""
+    rc, out, _err = _run_git(
+        repo_root,
+        ["for-each-ref", "--format=%(refname)", f"refs/heads/{namespace}"],
+    )
+    existing_refs = (
+        [line.strip() for line in _decode(out).splitlines() if line.strip()] if rc == 0 else []
+    )
+    if existing_refs:
+        raise CoderError(
+            (
+                f"Worktree branch namespace {namespace!r} already contains refs "
+                f"({', '.join(existing_refs[:3])}); each worktree must exclusively own its "
+                "branch ref and log parent."
+            ),
+            reason="worktree_branch_namespace_in_use",
+            namespace=namespace,
+            branch=branch,
+            existing_refs=existing_refs,
+        )
+    for wt in _list_worktrees(repo_root):
+        if wt.branch and _branch_in_namespace(wt.branch, namespace):
+            raise CoderError(
+                (
+                    f"Worktree branch namespace {namespace!r} is already checked out by "
+                    f"worktree {wt.path} on branch {wt.branch!r}."
+                ),
+                reason="worktree_branch_namespace_in_use",
+                namespace=namespace,
+                branch=branch,
+                existing_worktree=str(wt.path),
+                existing_branch=wt.branch,
+            )
+    commondir = _resolve_repo_commondir(repo_root)
+    if commondir is not None:
+        packed_conflicts = _packed_refs_in_namespace(commondir, namespace)
+        if packed_conflicts:
+            raise CoderError(
+                (
+                    f"Worktree branch namespace {namespace!r} already contains packed refs "
+                    f"({', '.join(packed_conflicts[:3])})."
+                ),
+                reason="worktree_branch_namespace_in_use",
+                namespace=namespace,
+                branch=branch,
+                existing_refs=packed_conflicts,
+            )
+        ref_ns = commondir / "refs" / "heads" / Path(*namespace.split("/"))
+        ref_extras = _dir_has_non_owned_entries(ref_ns)
+        if ref_extras:
+            raise CoderError(
+                (
+                    f"Worktree ref parent {ref_ns} already contains entries "
+                    f"({', '.join(ref_extras[:3])})."
+                ),
+                reason="worktree_branch_namespace_in_use",
+                namespace=namespace,
+                branch=branch,
+                existing_entries=ref_extras,
+            )
+        log_ns = commondir / "logs" / "refs" / "heads" / Path(*namespace.split("/"))
+        log_extras = _dir_has_non_owned_entries(log_ns)
+        if log_extras:
+            raise CoderError(
+                (
+                    f"Worktree reflog parent {log_ns} already contains entries "
+                    f"({', '.join(log_extras[:3])})."
+                ),
+                reason="worktree_branch_namespace_in_use",
+                namespace=namespace,
+                branch=branch,
+                existing_entries=log_extras,
+            )
+
+
+def _sibling_worktree_branches_in_namespace(
+    commondir: Path, own_gitdir: Path, namespace: str
+) -> list[str]:
+    """Check main checkout HEAD and all other linked worktree HEADs for shared ``namespace``."""
+    shared: list[str] = []
+    main_branch = _worktree_branch_from_gitdir(commondir)
+    if main_branch and _branch_in_namespace(main_branch, namespace):
+        shared.append(main_branch)
+    worktrees_dir = commondir / "worktrees"
+    if worktrees_dir.is_dir():
+        own_resolved = own_gitdir.resolve()
+        for entry in worktrees_dir.iterdir():
+            if not entry.is_dir():
+                continue
+            try:
+                if entry.resolve() == own_resolved:
+                    continue
+            except OSError:
+                continue
+            other_branch = _worktree_branch_from_gitdir(entry)
+            if other_branch and _branch_in_namespace(other_branch, namespace):
+                shared.append(other_branch)
+    return shared
+
+
 def _worktree_branch_from_gitdir(gitdir: Path) -> str:
     head_file = gitdir / "HEAD"
     if not head_file.is_file():
@@ -416,11 +600,12 @@ def worktree_git_write_roots(worktree_path: Path | str) -> list[Path]:
     Grants write access ONLY to:
     - the linked worktree's own admin dir (``.git/worktrees/<name>``)
     - the content-addressed ``objects`` store
-    - this worktree's own isolated branch ref/log namespace
+    - this worktree's own exclusively owned branch ref/log namespace
       (``refs/heads/clio/<slug>`` and ``logs/refs/heads/clio/<slug>``)
 
-    Never grants shared ``refs/heads``, ``logs``, or the main checkout, so the worker
-    cannot modify ``main``, ``develop``, or any other branch before explicit landing.
+    Refuses (fail closed via ``CoderError``) if any sibling ref, packed-ref, reflog,
+    or other worktree shares that parent namespace, so the worker can never write
+    to ``main``, ``develop``, or another session's branch before explicit landing.
     """
     wt = Path(worktree_path).expanduser()
     dot_git = wt / ".git"
@@ -458,12 +643,35 @@ def worktree_git_write_roots(worktree_path: Path | str) -> list[Path]:
                 branch = _worktree_branch_from_gitdir(gitdir)
                 namespace = _isolated_branch_namespace(branch)
                 if namespace:
+                    leaf = branch.rsplit("/", 1)[-1]
                     ref_ns = commondir / "refs" / "heads" / Path(*namespace.split("/"))
+                    log_ns = commondir / "logs" / "refs" / "heads" / Path(*namespace.split("/"))
+                    sibling_branches = _sibling_worktree_branches_in_namespace(
+                        commondir, gitdir, namespace
+                    )
+                    packed_siblings = _packed_refs_in_namespace(
+                        commondir, namespace, exclude_branch=branch
+                    )
+                    ref_extras = _dir_has_non_owned_entries(ref_ns, allowed_leaf=leaf)
+                    log_extras = _dir_has_non_owned_entries(log_ns, allowed_leaf=leaf)
+                    if sibling_branches or packed_siblings or ref_extras or log_extras:
+                        raise CoderError(
+                            (
+                                f"Refusing Git ref/log write grant for worktree branch {branch!r}: "
+                                f"namespace {namespace!r} is not exclusively owned by this session."
+                            ),
+                            reason="worktree_branch_namespace_shared",
+                            namespace=namespace,
+                            branch=branch,
+                            sibling_branches=sibling_branches,
+                            packed_siblings=packed_siblings,
+                            ref_extras=ref_extras,
+                            log_extras=log_extras,
+                        )
                     if ref_ns.is_dir():
                         roots.append(ref_ns)
                     logs_root = commondir / "logs" / "refs" / "heads"
                     if logs_root.is_dir():
-                        log_ns = logs_root / Path(*namespace.split("/"))
                         log_ns.mkdir(parents=True, exist_ok=True)
                         roots.append(log_ns)
     return roots

@@ -427,8 +427,8 @@ class AcpExternalAgent(ExternalAgent):
     ) -> ExternalAgentLaunchPlan:
         launcher = self._get_launcher()
         if launcher is not None:
-            return coerce_launch_plan(
-                launcher.prepare_launch(
+            try:
+                raw_plan = launcher.prepare_launch(
                     session_id=session_id,
                     cwd=cwd,
                     instance_home=instance_home,
@@ -442,7 +442,23 @@ class AcpExternalAgent(ExternalAgent):
                     extra_env=self.declaration.env,
                     metadata=metadata,
                 )
-            )
+            except ExternalAgentError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                err_details: dict[str, Any] = {}
+                raw_details = getattr(exc, "details", None)
+                if isinstance(raw_details, Mapping):
+                    err_details.update(dict(raw_details))
+                fix = str(getattr(exc, "fix", "") or "").strip()
+                if fix and "fix" not in err_details:
+                    err_details["fix"] = fix
+                raise ExternalAgentError(
+                    str(exc),
+                    reason=str(getattr(exc, "reason", "launcher_prepare_failed")),
+                    agent_id=self.declaration.id,
+                    **err_details,
+                ) from exc
+            return coerce_launch_plan(raw_plan)
         argv = (self.declaration.command, *self.declaration.args)
         env = {**os.environ, **self.declaration.env}
         if proxy_token:
@@ -894,6 +910,21 @@ class AcpExternalAgent(ExternalAgent):
             except ExternalAgentError as exc:
                 unmapped_err = str(exc)
 
+        def _record_declined(reason_code: str, notice_text: str) -> None:
+            if not call_id:
+                return
+            entry: dict[str, Any] = dict(
+                turn.tool_calls.get(call_id) or merged_tc or {"toolCallId": call_id}
+            )
+            entry["toolCallId"] = call_id
+            entry["status"] = "denied"
+            entry["error"] = notice_text
+            entry["declined_reason"] = reason_code
+            entry["presentation"] = present_external_tool_call(entry)
+            if call_id not in turn.tool_calls:
+                turn.tool_order.append(call_id)
+            turn.tool_calls[call_id] = entry
+
         if unmapped_err:
             logger.warning(
                 "acp_permission_declined_unmapped_guest_path session=%s call_id=%s error=%s",
@@ -901,21 +932,39 @@ class AcpExternalAgent(ExternalAgent):
                 call_id,
                 unmapped_err,
             )
+            notice = (
+                "Declined external tool call because a guest path could not be translated "
+                f"to a host path: {unmapped_err}"
+            )
+            _record_declined("unmapped_guest_path", notice)
             if turn.on_event is not None:
+                kind_name = str(merged_tc.get("kind") or "other").strip().lower() or "other"
                 turn.on_event(
                     {
                         "type": "permission_declined",
                         "turn_id": turn.turn_id,
                         "tool_call_id": call_id,
+                        "tool_name": f"external_{kind_name}",
+                        "title": str(merged_tc.get("title") or kind_name),
                         "reason": "unmapped_guest_path",
-                        "message": f"Declined external tool call because a guest path could not be translated to a host path: {unmapped_err}",
+                        "message": notice,
                     }
                 )
             return select_permission_outcome(params, action="deny")
 
         if merged_tc:
             mapped["toolCall"] = merged_tc
-        return await turn.on_permission(session_id, mapped)
+        raw_outcome = await turn.on_permission(session_id, mapped)
+        if isinstance(raw_outcome, Mapping):
+            outcome_out = dict(raw_outcome)
+            declined = outcome_out.pop("_clio_declined", None)
+            if isinstance(declined, Mapping):
+                _record_declined(
+                    str(declined.get("reason") or "permission_declined"),
+                    str(declined.get("message") or "Permission declined"),
+                )
+            return outcome_out
+        return raw_outcome
 
     async def run_turn(
         self,
@@ -1030,6 +1079,12 @@ class AcpExternalAgent(ExternalAgent):
                     "tool_name": tc.get("title") or tc.get("kind") or "tool",
                     "status": tc.get("status") or "completed",
                     "presentation": tc.get("presentation"),
+                    **({"error": str(tc["error"])} if tc.get("error") else {}),
+                    **(
+                        {"declined_reason": str(tc["declined_reason"])}
+                        if tc.get("declined_reason")
+                        else {}
+                    ),
                 }
             )
         if reply:

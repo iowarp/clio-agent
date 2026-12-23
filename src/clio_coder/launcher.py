@@ -24,16 +24,19 @@ from clio_coder.fx_packaging import (
 )
 from clio_coder.types import CoderError, LandStrategy
 from clio_coder.wsl import (
+    HOST_GIT_UNSUPPORTED,
     build_wsl_confined_argv,
-    configured_wsl_distro,
     probe_wsl_fx,
     remove_wsl_session_home,
+    select_wsl_distro,
     windows_to_wsl_path,
     wsl_executable,
     wsl_git_version,
     wsl_session_home_paths,
     wsl_to_windows_path,
 )
+
+_HOST_GIT_FIX = "Upgrade Git for Windows to 2.48 or newer (e.g. winget upgrade Git.Git)."
 
 
 class FxCoderLauncher:
@@ -65,6 +68,26 @@ class FxCoderLauncher:
                     "route": "local",
                     "details": {"route": "local", "binary": str(override)},
                 }
+            host_git = git_ops.host_git_version()
+            min_label = git_ops.min_relative_worktree_git_label()
+            if not git_ops.git_version_meets_minimum(host_git):
+                found_label = git_ops.format_git_version_found(host_git)
+                return {
+                    "available": False,
+                    "reason": HOST_GIT_UNSUPPORTED,
+                    "message": (
+                        f"Needs Git {min_label} or newer on Windows (found {found_label})"
+                        if found_label != "none"
+                        else f"Needs Git {min_label} or newer on Windows"
+                    ),
+                    "fix": _HOST_GIT_FIX,
+                    "route": "unavailable",
+                    "details": {
+                        "side": "host",
+                        "host_git": host_git,
+                        "min_version": min_label,
+                    },
+                }
             probe = probe_wsl_fx(self._explicit_distro)
             if probe.available:
                 return {
@@ -78,6 +101,8 @@ class FxCoderLauncher:
                         "distro": probe.distro,
                         "binary": probe.binary,
                         "version": probe.version,
+                        "host_git": host_git,
+                        "wsl_git": probe.git_version,
                         "fence": probe.fence,
                     },
                 }
@@ -89,6 +114,8 @@ class FxCoderLauncher:
                 "route": "unavailable",
                 "details": {
                     "distro": probe.distro,
+                    "host_git": host_git,
+                    "wsl_git": probe.git_version,
                     "detail": probe.detail,
                 },
             }
@@ -127,7 +154,7 @@ class FxCoderLauncher:
             not effective_route and self._local_fx_override() is not None
         ):
             return host_path
-        resolved_distro = distro.strip() or configured_wsl_distro(self._explicit_distro)
+        resolved_distro = distro.strip() or select_wsl_distro(self._explicit_distro)
         return windows_to_wsl_path(host_path, resolved_distro)
 
     def map_path_from_agent(
@@ -144,7 +171,7 @@ class FxCoderLauncher:
             not effective_route and self._local_fx_override() is not None
         ):
             return agent_path
-        resolved_distro = distro.strip() or configured_wsl_distro(self._explicit_distro)
+        resolved_distro = distro.strip() or select_wsl_distro(self._explicit_distro)
         return wsl_to_windows_path(agent_path, resolved_distro)
 
     def cleanup_session(
@@ -155,15 +182,32 @@ class FxCoderLauncher:
         route: str = "",
         distro: str = "",
     ) -> None:
+        errors: list[str] = []
         if instance_home:
             home = Path(instance_home) / "fx-home"
             if home.exists():
-                shutil.rmtree(home, ignore_errors=True)
-        remove_fx_home(session_id)
+                try:
+                    shutil.rmtree(home)
+                except OSError as exc:
+                    errors.append(f"local fx-home {home}: {exc}")
+        try:
+            remove_fx_home(session_id)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"default fx-home: {exc}")
         if self._is_windows():
-            resolved_distro = distro.strip() or configured_wsl_distro(self._explicit_distro)
+            resolved_distro = distro.strip() or select_wsl_distro(self._explicit_distro)
             if resolved_distro and (route.strip().lower() == "wsl2" or distro.strip()):
-                remove_wsl_session_home(resolved_distro, session_id)
+                try:
+                    remove_wsl_session_home(resolved_distro, session_id)
+                except CoderError as exc:
+                    errors.append(str(exc))
+        if errors:
+            raise CoderError(
+                f"Session home cleanup failed for {session_id}: {'; '.join(errors)}",
+                reason="session_cleanup_failed",
+                session_id=session_id,
+                cleanup_errors=errors,
+            )
 
     def prepare_launch(
         self,
@@ -285,31 +329,45 @@ class FxCoderLauncher:
         extra_env: Mapping[str, str] | None,
         distro: str = "",
     ) -> dict[str, Any]:
+        host_git = git_ops.host_git_version(cwd or None)
+        min_label = git_ops.min_relative_worktree_git_label()
+        if not git_ops.git_version_meets_minimum(host_git):
+            found_label = git_ops.format_git_version_found(host_git)
+            raise CoderError(
+                f"Needs Git {min_label} or newer on Windows (found {found_label})",
+                reason=HOST_GIT_UNSUPPORTED,
+                fix=_HOST_GIT_FIX,
+                side="host",
+                host_git=host_git,
+                min_version=min_label,
+            )
         probe = probe_wsl_fx(distro or self._explicit_distro)
         if not probe.available:
             raise CoderError(
                 probe.detail or probe.message or "WSL2 is not ready for clio-coder",
                 reason=probe.reason or "wsl_unavailable",
                 fix=probe.fix,
+                distro=probe.distro,
+                wsl_git=probe.git_version,
             )
         wsl = wsl_executable()
         assert wsl is not None
 
         unc_home, posix_home = wsl_session_home_paths(probe.distro, session_id)
         existed_before = unc_home.exists()
-        _fx_home, raw_env = prepare_fx_home(
-            session_id,
-            proxy_url=proxy_url,
-            proxy_token=proxy_token,
-            proxy_token_env=proxy_token_env,
-            model_id=model_id,
-            protocol=protocol,
-            model_metadata=model_metadata,
-            home_override=unc_home,
-            env_home_path=posix_home,
-        )
 
         try:
+            _fx_home, raw_env = prepare_fx_home(
+                session_id,
+                proxy_url=proxy_url,
+                proxy_token=proxy_token,
+                proxy_token_env=proxy_token_env,
+                model_id=model_id,
+                protocol=protocol,
+                model_metadata=model_metadata,
+                home_override=unc_home,
+                env_home_path=posix_home,
+            )
             agent_cwd = windows_to_wsl_path(cwd, probe.distro) if cwd else ""
             write_roots: list[str] = []
             if agent_cwd:
@@ -426,7 +484,7 @@ class FxCoderLauncher:
             except Exception:  # noqa: BLE001
                 resolved_base_branch = ""
         relativize = self._is_windows() and self._local_fx_override() is None
-        wsl_git = wsl_git_version(self._explicit_distro) if relativize else ""
+        wsl_git = wsl_git_version(select_wsl_distro(self._explicit_distro)) if relativize else ""
         info = git_ops.create_worktree(
             repo_path,
             worktree_root,

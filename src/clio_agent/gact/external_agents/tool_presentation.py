@@ -63,16 +63,20 @@ def present_external_tool_call(tool_call: Mapping[str, Any]) -> dict[str, Any]:
     target = _first_location(tool_call)
     status = str(tool_call.get("status") or "pending").strip().lower()
     outcome = (
-        "failed"
-        if status in ("failed", "error")
+        "denied"
+        if status == "denied"
         else (
-            "cancelled"
-            if status == "cancelled"
-            else ("running" if status in ("pending", "in_progress") else "completed")
+            "failed"
+            if status in ("failed", "error")
+            else (
+                "cancelled"
+                if status == "cancelled"
+                else ("running" if status in ("pending", "in_progress") else "completed")
+            )
         )
     )
     summary = title or (f"{verb} {target}".strip() if target else verb)
-    result_text = _extract_content_text(tool_call)
+    result_text = _extract_content_text(tool_call) or str(tool_call.get("error") or "").strip()
     return {
         "schema_version": 1,
         "action": verb,

@@ -11,7 +11,7 @@ import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import quote, urlsplit
 
 from clio_schemas.vault import Bearer
@@ -22,9 +22,9 @@ from clio_agent.providers.catalog import as_cloud_api_key_env, get_provider
 from clio_agent.providers.codex import constants as codex
 from clio_agent.providers.copilot import vault_wire as copilot_vault_wire
 from clio_agent.providers.custom_transports import CLAUDE_CODE_PROVIDER, COPILOT_PROVIDER
+from clio_agent.providers.wire_endpoints import WireProtocol
 from clio_agent.vault import get_vault
 
-WireProtocol = Literal["openai-chat-completions", "openai-responses", "anthropic-messages"]
 BodyAdapter = Callable[[dict[str, Any]], dict[str, Any]]
 
 _CODEX_DEFAULT_INSTRUCTIONS = "You are a helpful assistant."
@@ -219,12 +219,19 @@ def list_provider_models(provider_id: str, *, default_model_id: str = "") -> lis
             mid = str(row.get("id") or "").strip()
             if not mid:
                 continue
+            try:
+                proto = copilot_vault_wire._choose_protocol(mid, row)
+            except copilot_vault_wire.VaultWireError as exc:
+                if exc.reason == "model_protocol_unsupported":
+                    proto = ""
+                else:
+                    raise _refuse(provider_id, exc.reason, str(exc)) from exc
             out.append(
                 {
                     "id": mid,
                     "object": "model",
                     "owned_by": COPILOT_PROVIDER,
-                    "wire_protocol": copilot_vault_wire._choose_protocol(mid, row),
+                    "wire_protocol": proto,
                     "supported_endpoints": list(row.get("supported_endpoints") or []),
                 }
             )

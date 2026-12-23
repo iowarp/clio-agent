@@ -14,16 +14,18 @@ import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 
 from clio_agent.providers.copilot import auth as copilot_auth
 from clio_agent.providers.copilot.errors import CopilotAuthRequiredError
+from clio_agent.providers.wire_endpoints import (
+    WireProtocol,
+    supported_protocols_from_endpoints,
+)
 
 logger = logging.getLogger(__name__)
-
-WireProtocol = Literal["openai-chat-completions", "openai-responses", "anthropic-messages"]
 
 _USER_ENDPOINT = "https://api.github.com/copilot_internal/user"
 _DEFAULT_API_BASE = "https://api.individual.githubcopilot.com"
@@ -222,29 +224,31 @@ def _ensure_cached(token: str, *, force_refresh: bool = False) -> _CacheEntry:
 
 
 def _choose_protocol(model_id: str, row: Mapping[str, Any] | None) -> WireProtocol:
-    endpoints: list[str] = []
-    if isinstance(row, Mapping):
-        raw_eps = row.get("supported_endpoints")
-        if isinstance(raw_eps, list):
-            endpoints = [str(e).strip() for e in raw_eps if isinstance(e, str)]
+    raw_eps = row.get("supported_endpoints") if isinstance(row, Mapping) else None
+    protocols, has_explicit = supported_protocols_from_endpoints(raw_eps)
     lower_id = model_id.strip().lower()
-    if endpoints:
-        if "/v1/messages" in endpoints and "claude" in lower_id:
+    if has_explicit:
+        if not protocols:
+            raise VaultWireError(
+                (
+                    f"Copilot model {model_id!r} advertises only unsupported endpoints "
+                    f"{raw_eps!r}; cannot route via chat, responses, or messages."
+                ),
+                reason="model_protocol_unsupported",
+            )
+        if "anthropic-messages" in protocols and "claude" in lower_id:
             return "anthropic-messages"
-        if "/responses" in endpoints and "/chat/completions" not in endpoints:
+        if "openai-responses" in protocols and "openai-chat-completions" not in protocols:
             return "openai-responses"
-        if "/responses" in endpoints and any(
+        if "openai-responses" in protocols and any(
             prefix in lower_id for prefix in ("gpt-5", "gpt-6", "codex", "o3", "o4")
         ):
             return "openai-responses"
-        if "/chat/completions" in endpoints:
+        if "openai-chat-completions" in protocols:
             return "openai-chat-completions"
-        if "/v1/messages" in endpoints:
+        if "anthropic-messages" in protocols:
             return "anthropic-messages"
-        if "/responses" in endpoints:
-            return "openai-responses"
-    if "claude" in lower_id:
-        return "openai-chat-completions"
+        return "openai-responses"
     return "openai-chat-completions"
 
 

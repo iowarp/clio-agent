@@ -37,6 +37,10 @@ from clio_agent.providers.http_wire import (
     list_provider_models,
     wire_route,
 )
+from clio_agent.providers.wire_endpoints import (
+    advertised_endpoint_for_protocol,
+    supported_protocols_from_endpoints,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -56,20 +60,11 @@ _UPSTREAM_TIMEOUT = httpx.Timeout(120.0, connect=15.0)
 _PASSED_HEADERS = ("retry-after", "x-request-id", "request-id")
 
 
-_PROTOCOL_CANDIDATE_ENDPOINTS: dict[WireProtocol, tuple[str, ...]] = {
-    "openai-chat-completions": ("/chat/completions", "/v1/chat/completions"),
-    "openai-responses": ("/responses", "/v1/responses"),
-    "anthropic-messages": ("/v1/messages", "/messages"),
-}
-
-
 def _row_supports_protocol(row: dict[str, Any], protocol: WireProtocol) -> bool:
     """Return True if a ``/v1/models`` row is explicitly compatible with ``protocol``."""
-    raw_eps = row.get("supported_endpoints")
-    if isinstance(raw_eps, list) and raw_eps:
-        endpoints = {str(ep).strip() for ep in raw_eps if isinstance(ep, str)}
-        candidates = _PROTOCOL_CANDIDATE_ENDPOINTS.get(protocol, ())
-        return any(candidate in endpoints for candidate in candidates)
+    protocols, has_explicit = supported_protocols_from_endpoints(row.get("supported_endpoints"))
+    if has_explicit:
+        return protocol in protocols
     row_proto = str(row.get("wire_protocol") or "").strip()
     if row_proto:
         return row_proto == protocol
@@ -78,18 +73,15 @@ def _row_supports_protocol(row: dict[str, Any], protocol: WireProtocol) -> bool:
 
 def _route_supports_protocol(route: WireRoute, protocol: WireProtocol) -> bool:
     """Return True if ``route`` can validly serve an incoming request for ``protocol``."""
-    if route.protocol == protocol:
-        return True
     raw_eps = (
         route.model_metadata.get("supported_endpoints")
         if isinstance(route.model_metadata, dict)
         else None
     )
-    if isinstance(raw_eps, list) and raw_eps:
-        endpoints = {str(ep).strip() for ep in raw_eps if isinstance(ep, str)}
-        candidates = _PROTOCOL_CANDIDATE_ENDPOINTS.get(protocol, ())
-        return any(candidate in endpoints for candidate in candidates)
-    return False
+    protocols, has_explicit = supported_protocols_from_endpoints(raw_eps)
+    if has_explicit:
+        return protocol in protocols
+    return route.protocol == protocol
 
 
 def _build_upstream_url(route: WireRoute, protocol: WireProtocol, request_path: str) -> str:
@@ -100,13 +92,7 @@ def _build_upstream_url(route: WireRoute, protocol: WireProtocol, request_path: 
         if isinstance(route.model_metadata, dict)
         else None
     )
-    chosen_endpoint = ""
-    if isinstance(raw_eps, list) and raw_eps:
-        endpoints = {str(ep).strip() for ep in raw_eps if isinstance(ep, str)}
-        for candidate in _PROTOCOL_CANDIDATE_ENDPOINTS.get(protocol, ()):
-            if candidate in endpoints:
-                chosen_endpoint = candidate
-                break
+    chosen_endpoint = advertised_endpoint_for_protocol(raw_eps, protocol)
     if not chosen_endpoint:
         if protocol == "anthropic-messages" and not base.endswith("/v1"):
             chosen_endpoint = request_path
@@ -300,6 +286,16 @@ class ExternalModelProxy(LoopbackService):
                 status_code=status,
             )
         compatible = [row for row in rows if _row_supports_protocol(row, grant.wire_protocol)]
+        if rows and not compatible:
+            msg = (
+                f"No {grant.provider_id} models support wire protocol {grant.wire_protocol!r} "
+                f"(selected model: {grant.model_id!r})."
+            )
+            self._record_failure(grant, "model_protocol_unsupported", 400, msg)
+            return JSONResponse(
+                proxy_wire.error_body(grant.wire_protocol, "model_protocol_unsupported", msg),
+                status_code=400,
+            )
         return JSONResponse({"object": "list", "data": compatible})
 
     async def _handle_forward(self, request: Request) -> Response:

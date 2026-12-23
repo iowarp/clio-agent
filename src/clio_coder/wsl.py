@@ -15,34 +15,85 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import platform as std_platform
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path, PureWindowsPath
 
+from clio_coder import git_ops
 from clio_coder.fx_packaging import (
     FX_RELEASE_MANIFEST,
     FX_RELEASE_VERSION,
     UNAVAILABLE_FOR_PLATFORM,
     install_verified_fx_binary,
+    verify_file_sha256,
 )
 from clio_coder.types import CoderError
+
+DEFAULT_WSL_DISTRO = "clio-coder"
+WSL_ROOTFS_VERSION = "26.04.1"
 
 WSL_UNAVAILABLE = "wsl_unavailable"
 WSL_DISTRO_MISSING = "wsl_distro_missing"
 WSL_PROBE_FAILED = "wsl_probe_failed"
 WSL_NOT_MIRRORED = "wsl_networking_not_mirrored"
+WSL_GIT_UNSUPPORTED = "wsl_git_version_unsupported"
+HOST_GIT_UNSUPPORTED = "host_git_version_unsupported"
 WSL_CONFINEMENT_UNAVAILABLE = "wsl_confinement_unavailable"
 FX_MISSING = "fx_missing_in_wsl"
 FX_CHECKSUM = "packaged_checksum_mismatch"
 WSL_STATE_UNAVAILABLE = "wsl_state_home_unavailable"
+WSL_CLEANUP_FAILED = "wsl_session_home_cleanup_failed"
 CONFINEMENT_ERROR_SENTINEL = "CLIO_CONFINEMENT_ERROR:"
 CONFINEMENT_ERROR_EXIT_CODE = 125
+
+
+@dataclass(frozen=True)
+class WslRootfsAsset:
+    """Pinned Linux rootfs tarball for CLIO's dedicated WSL2 distro (ships Git >= 2.48)."""
+
+    platform_key: str
+    url: str
+    sha256: str
+    distro_label: str
+
+
+# Official Canonical Ubuntu 26.04.1 LTS ubuntu-base rootfs tarballs (glibc, apt Git >= 2.48).
+WSL_ROOTFS_MANIFEST: dict[str, WslRootfsAsset] = {
+    "linux-x86_64": WslRootfsAsset(
+        platform_key="linux-x86_64",
+        url=(
+            "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/"
+            "ubuntu-base-26.04.1-base-amd64.tar.gz"
+        ),
+        sha256="a496a960472ce474a59590b8987d3a1135d3cbef1991f3b1abe8cacfea8bf85a",
+        distro_label=f"Ubuntu {WSL_ROOTFS_VERSION} LTS (amd64)",
+    ),
+    "linux-arm64": WslRootfsAsset(
+        platform_key="linux-arm64",
+        url=(
+            "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/"
+            "ubuntu-base-26.04.1-base-arm64.tar.gz"
+        ),
+        sha256="5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd",
+        distro_label=f"Ubuntu {WSL_ROOTFS_VERSION} LTS (arm64)",
+    ),
+}
+
+_ROOTFS_BOOTSTRAP_SCRIPT = """set -e
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends git python3 ca-certificates
+rm -rf /var/lib/apt/lists/*
+git --version | head -n 1
+"""
 
 _MIRRORED_FIX = r"Add networkingMode=mirrored under [wsl2] in %UserProfile%\.wslconfig, then run wsl --shutdown."
 _CONFINEMENT_FIX = (
@@ -225,7 +276,12 @@ class WslFxProbe:
 
     @property
     def available(self) -> bool:
-        return not self.reason and bool(self.binary) and self.fence in ("landlock", "bwrap")
+        return (
+            not self.reason
+            and bool(self.binary)
+            and self.fence in ("landlock", "bwrap")
+            and git_ops.git_version_meets_minimum(self.git_version)
+        )
 
     @property
     def route(self) -> str:
@@ -238,6 +294,20 @@ def configured_wsl_distro(explicit: str = "") -> str:
         or os.environ.get("CLIO_CODER_WSL_DISTRO", "").strip()
         or os.environ.get("CLIO_ACP_WSL_DISTRO", "").strip()
     )
+
+
+def select_wsl_distro(explicit: str = "", *, wsl: str | None = None) -> str:
+    """Resolve the target WSL2 distro, preferring CLIO's pinned ``clio-coder`` distro when present."""
+    configured = configured_wsl_distro(explicit)
+    if configured:
+        return configured
+    exe = wsl or wsl_executable()
+    if exe is None:
+        return ""
+    versions = _wsl_distro_versions(exe)
+    if versions.get(DEFAULT_WSL_DISTRO.lower()) == 2:
+        return DEFAULT_WSL_DISTRO
+    return ""
 
 
 def wsl_executable() -> str | None:
@@ -253,12 +323,27 @@ def provision_command(distro: str) -> str:
     return f'"{sys.executable}" -m clio_coder.fx_packaging --wsl{suffix}'
 
 
-def _run(argv: list[str], data: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+def provision_distro_command(distro: str = DEFAULT_WSL_DISTRO) -> str:
+    return f'"{sys.executable}" -m clio_coder.fx_packaging --wsl-import <DIR> --distro {distro}'
+
+
+def _detect_host_linux_platform_key() -> str:
+    arch = std_platform.machine().strip().lower()
+    if arch in ("amd64", "x86_64", "x64"):
+        return "linux-x86_64"
+    if arch in ("arm64", "aarch64"):
+        return "linux-arm64"
+    return ""
+
+
+def _run(
+    argv: list[str], data: bytes | None = None, *, timeout_s: float = _PROBE_TIMEOUT_S
+) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         argv,
         input=data,
         capture_output=True,
-        timeout=_PROBE_TIMEOUT_S,
+        timeout=timeout_s,
         env={**os.environ, "WSL_UTF8": "1"},
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         check=False,
@@ -284,7 +369,7 @@ def wsl_git_version(distro: str = "") -> str:
     wsl = wsl_executable()
     if wsl is None:
         return ""
-    target = configured_wsl_distro(distro)
+    target = select_wsl_distro(distro, wsl=wsl)
     try:
         proc = _run([wsl, *(["-d", target] if target else []), "-e", "git", "--version"])
     except (OSError, subprocess.TimeoutExpired):
@@ -360,11 +445,11 @@ def _missing(
 
 
 def probe_wsl_fx(distro: str = "") -> WslFxProbe:
-    """Strictly verify WSL2, mirrored networking, and the pinned Linux ``fx`` binary."""
-    target = configured_wsl_distro(distro)
+    """Strictly verify WSL2, mirrored networking, Git >= 2.48, pinned ``fx``, and confinement."""
     wsl = wsl_executable()
     if wsl is None:
         return _missing(WSL_UNAVAILABLE, "Needs WSL", "wsl.exe was not found.", "wsl --install")
+    target = select_wsl_distro(distro, wsl=wsl)
     try:
         proc = _run(build_wsl_probe_argv(wsl, target))
     except OSError as exc:
@@ -455,6 +540,24 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
             key=key,
         )
 
+    guest_git = fields.get("git_version", "").strip()
+    min_label = git_ops.min_relative_worktree_git_label()
+    if not git_ops.git_version_meets_minimum(guest_git):
+        found_label = git_ops.format_git_version_found(guest_git)
+        return _missing(
+            WSL_GIT_UNSUPPORTED,
+            f"Needs Git {min_label} or newer in {name} (found {found_label})",
+            (
+                f"WSL2 distro {name!r} has Git {guest_git or 'missing'}, but clio-coder requires "
+                f"Git >= {min_label} for relative linked worktrees without upgrading repository "
+                f"format. Import CLIO's pinned Ubuntu {WSL_ROOTFS_VERSION} LTS WSL2 distro or "
+                f"upgrade Git in {name!r}."
+            ),
+            provision_distro_command(),
+            distro=name,
+            key=key,
+        )
+
     asset = FX_RELEASE_MANIFEST.get(key)
     if not binary:
         return _missing(
@@ -531,6 +634,143 @@ def provision_wsl_fx(distro: str = "") -> str:
             distro=probe.distro,
         )
     return _text(proc.stdout).splitlines()[-1]
+
+
+def _download_verified_rootfs(
+    asset: WslRootfsAsset,
+    dest: Path,
+    *,
+    timeout_s: float = 300.0,
+) -> Path:
+    req = urllib.request.Request(asset.url, headers={"User-Agent": "clio-coder/1"})
+    part = dest.with_suffix(".part")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp, part.open("wb") as out:  # noqa: S310
+            shutil.copyfileobj(resp, out, length=1024 * 1024)
+        if not verify_file_sha256(part, asset.sha256):
+            raise CoderError(
+                f"Downloaded rootfs SHA-256 mismatch for {asset.distro_label}",
+                reason="wsl_rootfs_checksum_mismatch",
+                url=asset.url,
+                expected=asset.sha256,
+            )
+        os.replace(part, dest)
+        return dest
+    except Exception:
+        part.unlink(missing_ok=True)
+        raise
+
+
+def provision_wsl_distro(
+    install_dir: Path | str,
+    *,
+    distro: str = DEFAULT_WSL_DISTRO,
+    platform_key: str | None = None,
+    rootfs_archive: Path | str | None = None,
+    timeout_s: float = 300.0,
+) -> WslFxProbe:
+    """Import CLIO's pinned Ubuntu 26.04.1 LTS WSL2 distro into ``install_dir`` with Git >= 2.48 and pinned ``fx``."""
+    wsl = wsl_executable()
+    if wsl is None:
+        raise CoderError("wsl.exe was not found", reason=WSL_UNAVAILABLE, fix="wsl --install")
+    target_distro = distro.strip() or DEFAULT_WSL_DISTRO
+    key = (platform_key or _detect_host_linux_platform_key()).strip()
+    asset = WSL_ROOTFS_MANIFEST.get(key)
+    if asset is None:
+        raise CoderError(
+            f"No pinned WSL2 rootfs asset for architecture {key or std_platform.machine()!r}",
+            reason=UNAVAILABLE_FOR_PLATFORM,
+            platform_key=key,
+        )
+    versions = _wsl_distro_versions(wsl)
+    if target_distro.lower() in versions:
+        raise CoderError(
+            f"WSL distro {target_distro!r} is already registered; unregister it first or choose a new --distro name.",
+            reason="wsl_distro_already_exists",
+            distro=target_distro,
+        )
+    dest_dir = Path(install_dir).expanduser().resolve()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    downloaded_temp: Path | None = None
+    imported = False
+    try:
+        if rootfs_archive is not None:
+            archive_path = Path(rootfs_archive).expanduser().resolve()
+            if not archive_path.is_file():
+                raise CoderError(
+                    f"Rootfs archive not found: {archive_path}",
+                    reason="wsl_rootfs_missing",
+                    path=str(archive_path),
+                )
+            if not verify_file_sha256(archive_path, asset.sha256):
+                raise CoderError(
+                    f"Rootfs archive SHA-256 mismatch for {asset.distro_label}",
+                    reason="wsl_rootfs_checksum_mismatch",
+                    path=str(archive_path),
+                    expected=asset.sha256,
+                )
+        else:
+            downloaded_temp = dest_dir / f".{target_distro}-rootfs.tar.gz"
+            archive_path = _download_verified_rootfs(asset, downloaded_temp, timeout_s=timeout_s)
+
+        imp = _run(
+            [wsl, "--import", target_distro, str(dest_dir), str(archive_path), "--version", "2"],
+            timeout_s=timeout_s,
+        )
+        if imp.returncode != 0:
+            err = _text(imp.stderr or imp.stdout) or f"exit {imp.returncode}"
+            raise CoderError(
+                f"wsl --import failed for {target_distro!r}: {err}",
+                reason="wsl_import_failed",
+                distro=target_distro,
+                install_dir=str(dest_dir),
+            )
+        imported = True
+
+        boot = _run(
+            [wsl, "-d", target_distro, "-u", "root", "-e", "sh", "-c", _ROOTFS_BOOTSTRAP_SCRIPT],
+            timeout_s=timeout_s,
+        )
+        if boot.returncode != 0:
+            err = _text(boot.stderr or boot.stdout) or f"exit {boot.returncode}"
+            raise CoderError(
+                f"Bootstrapping git/python3 inside {target_distro!r} failed: {err}",
+                reason="wsl_bootstrap_failed",
+                distro=target_distro,
+            )
+        guest_git = wsl_git_version(target_distro)
+        if not git_ops.git_version_meets_minimum(guest_git):
+            min_label = git_ops.min_relative_worktree_git_label()
+            raise CoderError(
+                (
+                    f"Provisioned WSL2 distro {target_distro!r} installed Git "
+                    f"{guest_git or 'missing'}, below required {min_label}."
+                ),
+                reason=WSL_GIT_UNSUPPORTED,
+                distro=target_distro,
+                wsl_git=guest_git,
+                min_version=min_label,
+            )
+        provision_wsl_fx(target_distro)
+        probe = probe_wsl_fx(target_distro)
+        if not probe.available:
+            raise CoderError(
+                probe.detail
+                or probe.message
+                or f"Provisioned distro {target_distro!r} failed readiness probe",
+                reason=probe.reason or WSL_PROBE_FAILED,
+                fix=probe.fix,
+                distro=target_distro,
+            )
+        return probe
+    except Exception:
+        if imported:
+            _run([wsl, "--unregister", target_distro], timeout_s=60.0)
+        raise
+    finally:
+        if downloaded_temp is not None:
+            downloaded_temp.unlink(missing_ok=True)
 
 
 def _decode_file_uri_path(uri: str) -> tuple[str, bool]:
@@ -657,16 +897,41 @@ def wsl_session_home_paths(distro: str, session_id: str) -> tuple[Path, str]:
 
 
 def remove_wsl_session_home(distro: str, session_id: str) -> bool:
-    """Delete a session's per-session ``FX_HOME`` inside the given WSL2 distro."""
+    """Delete a session's per-session ``FX_HOME`` inside the given WSL2 distro, surfacing errors."""
     if not distro or not session_id:
         return False
     try:
-        unc, _posix = wsl_session_home_paths(distro, session_id)
-    except CoderError:
-        return False
+        unc, posix = wsl_session_home_paths(distro, session_id)
+    except CoderError as exc:
+        raise CoderError(
+            f"Failed to resolve WSL2 session home for cleanup in {distro!r}: {exc}",
+            reason=WSL_CLEANUP_FAILED,
+            distro=distro,
+            session_id=session_id,
+            cause=exc.reason,
+        ) from exc
     if not unc.exists():
         return False
-    shutil.rmtree(unc, ignore_errors=True)
+    try:
+        shutil.rmtree(unc)
+    except OSError as exc:
+        raise CoderError(
+            f"Failed to remove WSL2 session home {unc} ({posix}): {exc}",
+            reason=WSL_CLEANUP_FAILED,
+            distro=distro,
+            session_id=session_id,
+            path=str(unc),
+            posix_path=posix,
+        ) from exc
+    if unc.exists():
+        raise CoderError(
+            f"WSL2 session home {unc} still exists after removal.",
+            reason=WSL_CLEANUP_FAILED,
+            distro=distro,
+            session_id=session_id,
+            path=str(unc),
+            posix_path=posix,
+        )
     return True
 
 

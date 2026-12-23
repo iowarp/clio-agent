@@ -282,9 +282,17 @@ class ExternalAgentManager:
                 base_ref=(base_ref or None),
             )
         except Exception as exc:  # noqa: BLE001
+            err_details: dict[str, Any] = {}
+            raw_details = getattr(exc, "details", None)
+            if isinstance(raw_details, Mapping):
+                err_details.update(dict(raw_details))
+            fix = str(getattr(exc, "fix", "") or "").strip()
+            if fix and "fix" not in err_details:
+                err_details["fix"] = fix
             raise ExternalAgentError(
                 str(exc),
                 reason=str(getattr(exc, "reason", "worktree_create_failed")),
+                **err_details,
             ) from exc
         wt: dict[str, Any] = dict(wt_raw) if isinstance(wt_raw, dict) else {}
         wt_path = str(wt.get("worktree_path") or "").strip()
@@ -779,6 +787,8 @@ class ExternalAgentManager:
                             "turn_id": turn_id,
                             "agent_id": agent_id,
                             "tool_call_id": evt.get("tool_call_id") or "",
+                            "tool_name": evt.get("tool_name") or "",
+                            "title": evt.get("title") or "",
                             "reason": evt.get("reason") or "permission_declined",
                             "message": evt.get("message") or "",
                         },
@@ -845,16 +855,52 @@ class ExternalAgentManager:
                 )
             elif ptype == "tool":
                 pres = as_mapping(raw_part.get("presentation"))
+                call_id = str(raw_part.get("tool_call_id") or f"{assistant_msg.id}:tool:{idx}")
+                tool_name = str(raw_part.get("tool_name") or "tool")
+                status_raw = str(raw_part.get("status") or "completed").strip().lower()
+                err_text = str(raw_part.get("error") or "").strip()
+                declined_reason = str(raw_part.get("declined_reason") or "").strip()
+                call_meta: dict[str, Any] = {"presentation": dict(pres)} if pres else {}
+                if declined_reason:
+                    call_meta["declined_reason"] = declined_reason
                 parts.append(
                     Part(
-                        id=str(raw_part.get("tool_call_id") or f"{assistant_msg.id}:tool:{idx}"),
+                        id=call_id,
+                        call_id=call_id,
                         type="tool_call",
-                        tool_name=str(raw_part.get("tool_name") or "tool"),
-                        status=str(raw_part.get("status") or "completed"),
+                        tool_name=tool_name,
+                        status=status_raw,
                         agent_id=agent_id,
-                        metadata={"presentation": dict(pres)} if pres else {},
+                        metadata=call_meta,
                     )
                 )
+                if status_raw in (
+                    "completed",
+                    "succeeded",
+                    "failed",
+                    "error",
+                    "cancelled",
+                    "denied",
+                ):
+                    is_err = status_raw in ("failed", "error", "cancelled", "denied")
+                    result_meta: dict[str, Any] = {}
+                    if status_raw in ("denied", "cancelled"):
+                        result_meta["execution_outcome"] = status_raw
+                    if declined_reason:
+                        result_meta["declined_reason"] = declined_reason
+                    result_text = err_text if is_err else str(pres.get("result_text") or "")
+                    parts.append(
+                        Part(
+                            id=f"{call_id}:result",
+                            call_id=call_id,
+                            type="tool_result",
+                            tool_name=tool_name,
+                            is_error=is_err,
+                            text=result_text or (status_raw.title() if is_err else ""),
+                            agent_id=agent_id,
+                            metadata=result_meta,
+                        )
+                    )
         if not parts and outcome.error:
             parts.append(
                 Part(
@@ -1000,7 +1046,15 @@ class ExternalAgentManager:
         agent = self._agents.get(str(binding["id"]))
         if agent is None:
             return {"cancelled": False, "reason": "agent_not_started"}
-        return await agent.cancel(session_id)
+        result = await agent.cancel(session_id)
+        if result.get("cancelled"):
+            extra_meta = agent.session_metadata(session_id)
+            if extra_meta:
+                refreshed_binding = dict(self.session_binding(session_id) or binding)
+                merged_binding = {**refreshed_binding, **extra_meta}
+                if merged_binding != refreshed_binding:
+                    self._persist_binding(session_id, binding=merged_binding)
+        return result
 
     async def get_agent_settings(
         self, agent_id: str, *, session_id: str = ""
