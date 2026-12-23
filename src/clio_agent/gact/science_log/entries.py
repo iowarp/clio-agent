@@ -336,8 +336,11 @@ def type_signatures() -> str:
 
 #: Relations ``link`` may add later between any two visible entries.
 LATER_RELATIONS = frozenset(
-    {"supports", "refutes", "relates_to", "cites", "derived_from", "answers", "merges"}
+    {"supports", "refutes", "relates_to", "cites", "derived_from", "answers", "merges", "ran"}
 )
+#: The later relation from an experiment to a recorded call that runs it
+#: (``call:<session>/<call_id>``); an experiment's status follows only the runs linked so.
+RAN_RELATION = "ran"
 
 
 class EntryRejected(ValueError):
@@ -438,6 +441,7 @@ __all__ = [
     "LINKS",
     "META_TYPES",
     "OUTCOMES",
+    "RAN_RELATION",
     "SET_ASIDE",
     "STATUSES",
     "EntryRejected",

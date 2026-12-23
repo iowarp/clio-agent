@@ -79,7 +79,7 @@ def _turn_one_rules() -> list[dict[str, Any]]:
             {"tool_count": 0},
             calls=_call(
                 "search_tools",
-                {"query": "select:plan_update,run_python,log_entry,set_status"},
+                {"query": "select:plan_update,run_python,log_entry,link,set_status"},
             ),
         ),
         _rule(
@@ -153,6 +153,17 @@ def _turn_one_rules() -> list[dict[str, Any]]:
         _rule(
             {"tool_count": 7},
             calls=_call(
+                "link",
+                {
+                    "from_id": "{{tool_json:log_entry:3.id}}",
+                    "relation": "ran",
+                    "to_id": "{{call_ref:run_python:0}}",
+                },
+            ),
+        ),
+        _rule(
+            {"tool_count": 8},
+            calls=_call(
                 "log_entry",
                 {
                     "type": "observation",
@@ -178,12 +189,12 @@ def _turn_one_rules() -> list[dict[str, Any]]:
         ),
         # Refused: plan cannot close while the objective check has no passing run.
         _rule(
-            {"tool_count": 8},
+            {"tool_count": 9},
             calls=_call("plan_update", {"status": "done"}),
         ),
         # Refused: standing conclusion cannot land while the objective check has no passing run.
         _rule(
-            {"tool_count": 9},
+            {"tool_count": 10},
             calls=_call(
                 "log_entry",
                 {
@@ -204,7 +215,7 @@ def _turn_one_rules() -> list[dict[str, Any]]:
             ),
         ),
         _rule(
-            {"tool_count": 10, "after_tool": "log_entry"},
+            {"tool_count": 11, "after_tool": "log_entry"},
             text=(
                 "Baseline failed check {{tool_json:log_entry:2.id}}; "
                 "conclusion refused ({{tool_json:log_entry:5.reason}})."
@@ -216,11 +227,22 @@ def _turn_one_rules() -> list[dict[str, Any]]:
 def _turn_two_rules() -> list[dict[str, Any]]:
     return [
         _rule(
-            {"tool_count": 10},
+            {"tool_count": 11},
             calls=_call("run_python", {"code": "{'ok': True, 'error': 0.02}"}),
         ),
         _rule(
-            {"tool_count": 11},
+            {"tool_count": 12},
+            calls=_call(
+                "link",
+                {
+                    "from_id": "{{tool_json:log_entry:3.id}}",
+                    "relation": "ran",
+                    "to_id": "{{call_ref:run_python:-1}}",
+                },
+            ),
+        ),
+        _rule(
+            {"tool_count": 13},
             calls=_call(
                 "log_entry",
                 {
@@ -246,7 +268,7 @@ def _turn_two_rules() -> list[dict[str, Any]]:
             ),
         ),
         _rule(
-            {"tool_count": 12},
+            {"tool_count": 14},
             calls=_call(
                 "set_status",
                 {
@@ -257,7 +279,7 @@ def _turn_two_rules() -> list[dict[str, Any]]:
             ),
         ),
         _rule(
-            {"tool_count": 13},
+            {"tool_count": 15},
             calls=_call(
                 "set_status",
                 {
@@ -268,7 +290,7 @@ def _turn_two_rules() -> list[dict[str, Any]]:
             ),
         ),
         _rule(
-            {"tool_count": 14},
+            {"tool_count": 16},
             calls=_call(
                 "log_entry",
                 {
@@ -292,11 +314,11 @@ def _turn_two_rules() -> list[dict[str, Any]]:
             ),
         ),
         _rule(
-            {"tool_count": 15},
+            {"tool_count": 17},
             calls=_call("plan_update", {"status": "done"}),
         ),
         _rule(
-            {"tool_count": 16, "after_tool": "plan_update"},
+            {"tool_count": 18, "after_tool": "plan_update"},
             text="Conclusion {{tool_json:log_entry:7.id}} recorded and plan closed.",
         ),
     ]
