@@ -74,7 +74,20 @@ def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLaunche
             plugin_id=declaration.plugin_id,
         )
     try:
-        mod = importlib.import_module(declaration.launcher_module)
+        module = declaration.launcher_module
+        if module.endswith(".py"):
+            from clio_agent.plugins.loader import import_plugin_module
+
+            parts = module.removesuffix(".py").split("/")
+            if not declaration.plugin_root or not all(part.isidentifier() for part in parts):
+                raise ValueError("Expected a plugin-relative Python launcher")
+            root = Path(declaration.plugin_root)
+            namespace = (root / "ai.iowarp.clio").resolve()
+            if not (namespace / module).resolve(strict=True).is_relative_to(namespace):
+                raise ValueError("Launcher is outside the plugin")
+            mod = import_plugin_module(root, module)
+        else:
+            mod = importlib.import_module(module)
         obj = getattr(mod, declaration.launcher_attr or "launcher")
         if isinstance(obj, type):
             launcher = obj()

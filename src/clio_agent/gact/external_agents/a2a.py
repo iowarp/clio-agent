@@ -98,8 +98,12 @@ class A2aExternalAgent(ExternalAgent):
             )
         last_error = ""
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S, follow_redirects=True) as client:
-            for suffix in _CARD_PATHS:
-                url = urljoin(base + "/", suffix.lstrip("/"))
+            urls = (
+                [base]
+                if base.endswith(".json")
+                else [urljoin(base + "/", path.lstrip("/")) for path in _CARD_PATHS]
+            )
+            for url in urls:
                 try:
                     resp = await client.get(url, headers=self._base_headers())
                 except httpx.HTTPError as exc:
@@ -245,7 +249,9 @@ class A2aExternalAgent(ExternalAgent):
 
         card = await self._discover_agent_card()
         endpoint = str(card.get("url") or self.declaration.url).strip()
-        context_id = resume_remote_id or f"ctx_{session_id}"
+        context_id = str(
+            as_mapping(metadata).get("a2a_context_id") or resume_remote_id or f"ctx_{session_id}"
+        )
         supports_ext = self._card_supports_settings(card)
         supports_streaming = bool(as_mapping(card.get("capabilities")).get("streaming"))
 
@@ -412,6 +418,7 @@ class A2aExternalAgent(ExternalAgent):
         rec = self._require_session(session_id)
         async with rec.turn_lock:
             msg_payload: dict[str, Any] = {
+                "kind": "message",
                 "messageId": turn_id,
                 "contextId": rec.context_id,
                 "role": "user",
@@ -450,6 +457,8 @@ class A2aExternalAgent(ExternalAgent):
             if task_id:
                 rec.active_task_id = task_id
             result_ctx = str(result.get("contextId") or "")
+            if result_ctx:
+                rec.context_id = result_ctx
             ext_meta = as_mapping(
                 as_mapping(result.get("metadata")).get(A2A_SETTINGS_EXTENSION_URI)
             )
@@ -563,6 +572,8 @@ class A2aExternalAgent(ExternalAgent):
                     if tid:
                         rec.active_task_id = tid
                     result_ctx = str(result.get("contextId") or "")
+                    if result_ctx:
+                        rec.context_id = result_ctx
                     ext_meta = as_mapping(
                         as_mapping(result.get("metadata")).get(A2A_SETTINGS_EXTENSION_URI)
                     )

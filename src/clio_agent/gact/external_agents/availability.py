@@ -15,7 +15,9 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
+from clio_agent import conf
 from clio_agent.gact.external_agents.acp import load_launcher
 from clio_agent.gact.external_agents.types import (
     ExternalAgentAvailability,
@@ -49,7 +51,7 @@ def declaration_from_plugin(
 ) -> ExternalAgentDeclaration | None:
     """Build an :class:`ExternalAgentDeclaration` from a plugin record, if declared."""
     raw = record.external_agent
-    if not raw or not isinstance(raw, Mapping):
+    if not trusted or not record.valid or not raw or not isinstance(raw, Mapping):
         return None
     protocol = str(raw.get("protocol") or "").strip().lower()
     if protocol not in ("acp", "a2a"):
@@ -60,9 +62,33 @@ def declaration_from_plugin(
     subagent = dict(subagent_raw) if isinstance(subagent_raw, Mapping) else None
     client_caps_raw = raw.get("client_capabilities")
     client_capabilities = dict(client_caps_raw) if isinstance(client_caps_raw, Mapping) else {}
+    agent_id = str(raw.get("id") or record.id).strip()
+    url = str(raw.get("url") or "").strip()
+    headers = {str(k): str(v) for k, v in (raw.get("headers") or {}).items()}
+    if protocol == "a2a":
+        # A workspace must not redirect a peer or receive its configured headers.
+        peers = conf.resolve(
+            "peers", env="CLIO_PEERS", default={}, cast=conf.as_mapping, user_only=True
+        )
+        if agent_id in peers:
+            binding = peers[agent_id]
+            card = binding.get("card") if isinstance(binding, Mapping) else None
+            url = card.strip() if isinstance(card, str) else ""
+            headers = {}
+        try:
+            parsed = urlsplit(url)
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username is not None
+            ):
+                url = ""
+        except ValueError:
+            url = ""
     return ExternalAgentDeclaration(
-        id=str(raw.get("id") or record.id).strip(),
+        id=agent_id,
         plugin_id=record.id,
+        plugin_root=record.root,
         marketplace=record.marketplace,
         protocol=protocol,  # type: ignore[arg-type]
         title=str(raw.get("title") or record.host.get("title") or record.id).strip(),
@@ -71,8 +97,8 @@ def declaration_from_plugin(
         command=str(raw.get("command") or "").strip(),
         args=tuple(str(a) for a in raw.get("args") or ()),
         env={str(k): str(v) for k, v in (raw.get("env") or {}).items()},
-        url=str(raw.get("url") or "").strip(),
-        headers={str(k): str(v) for k, v in (raw.get("headers") or {}).items()},
+        url=url,
+        headers=headers,
         profile=str(raw.get("profile") or "generic").strip(),
         model_proxy=bool(raw.get("model_proxy", False)),
         mcp_bridge=bool(raw.get("mcp_bridge", False)),
@@ -103,18 +129,18 @@ def check_plugin_availability_sync(
             message=f"Only available on {supported}",
             route="unavailable",
         )
+    if record.external_agent and not trusted:
+        return ExternalAgentAvailability(
+            available=False,
+            reason="plugin_not_trusted",
+            message="Trust this plugin to enable it",
+            route="unavailable",
+        )
     decl = declaration_from_plugin(record, trusted=trusted)
     if decl is None:
         return ExternalAgentAvailability(available=True, route="local")
     if decl.protocol == "acp":
         if decl.launcher_module:
-            if not trusted:
-                return ExternalAgentAvailability(
-                    available=False,
-                    reason="plugin_not_trusted",
-                    message="Trust this plugin to enable it",
-                    route="unavailable",
-                )
             try:
                 launcher = load_launcher(decl)
             except ExternalAgentError as exc:
