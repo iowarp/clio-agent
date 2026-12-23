@@ -31,6 +31,7 @@ from clio_agent.gact.science_log.entries import (
     LATER_RELATIONS,
     LINKS,
     META_TYPES,
+    RAN_RELATION,
     STATUSES,
     EntryRejected,
     normalize_links,
@@ -144,6 +145,7 @@ class ScienceLog:
         by_id = {entry["id"]: entry for entry in entries if entry.get("id")}
         status: dict[str, dict[str, Any]] = {}
         later: dict[str, list[dict[str, str]]] = {}
+        runs: dict[str, list[dict[str, Any]]] = {}
         for entry in entries:
             if entry["type"] == "status":
                 target_id = entry["fields"]["entry"]
@@ -157,6 +159,12 @@ class ScienceLog:
                 status[target_id] = entry
             elif entry["type"] == "link":
                 fields = entry["fields"]
+                if fields["relation"] == RAN_RELATION:
+                    # A run is a recorded call, not an entry: it stays out of ``links``.
+                    runs.setdefault(fields["from"], []).append(
+                        {"call": fields["to"], "by": entry["id"], **(fields.get("run") or {})}
+                    )
+                    continue
                 later.setdefault(fields["from"], []).append(
                     {"relation": fields["relation"], "to": fields["to"], "by": entry["id"]}
                 )
@@ -180,6 +188,7 @@ class ScienceLog:
                         else {}
                     ),
                     **({"status_by": decided} if decided else {}),
+                    **({"runs": runs[entry["id"]]} if entry["id"] in runs else {}),
                     "links": [*entry["links"], *later.get(entry["id"], [])],
                 }
             )
@@ -590,12 +599,27 @@ class ScienceLog:
     def link(
         self, session_id: str, source: str, relation: str, target: str, invocation: str
     ) -> dict[str, Any]:
-        """Add a relation between two visible entries later (a ``link`` entry)."""
+        """Add a relation between two visible entries later (a ``link`` entry).
+
+        ``ran`` ties an experiment to a recorded call that runs it: the target is the
+        call's ``call:`` reference, resolved in the writer's transcript or a delegate's.
+        """
 
         if relation not in LATER_RELATIONS:
             raise EntryRejected(
                 "link_relation_invalid",
                 f"relation must be one of {', '.join(sorted(LATER_RELATIONS))}",
+            )
+        if relation == RAN_RELATION:
+            from clio_agent.gact.science_log.lineage import run_claim  # noqa: PLC0415
+
+            call, run = run_claim(self.app, session_id, target)
+            return self._meta(
+                session_id,
+                "link",
+                {"from": source, "relation": relation, "to": call, "run": run},
+                (source,),
+                invocation,
             )
         return self._meta(
             session_id,
@@ -674,6 +698,16 @@ class ScienceLog:
                     raise EntryRejected(
                         "entry_unknown", f"{target!r} is not an entry of this study"
                     )
+            if (
+                kind == "link"
+                and fields["relation"] == RAN_RELATION
+                and visible[fields["from"]]["type"] != "experiment"
+            ):
+                raise EntryRejected(
+                    "run_link_needs_experiment",
+                    f"{fields['from']!r} is a {visible[fields['from']]['type']}: a run is "
+                    "linked to the experiment it runs",
+                )
             if kind == "status":
                 changed = visible[fields["entry"]]
                 allowed = STATUSES[changed["type"]]
@@ -682,8 +716,8 @@ class ScienceLog:
                         f"a {changed['type']} is one of {', '.join(sorted(allowed))}"
                         if changed["type"] != "experiment"
                         else (
-                            "an experiment's running, awaiting_verdict and done states come "
-                            "from its runs and verdict; set_status only records "
+                            "an experiment's running, unknown, awaiting_verdict and done states "
+                            "come from its runs and verdict; set_status only records "
                             f"{', '.join(sorted(allowed))}"
                         )
                     )

@@ -54,6 +54,11 @@ from clio_agent.gact.events import Event, EventBus
 from clio_agent.gact.field_stream import FieldStream  # noqa: F401 - re-export
 from clio_agent.gact.reasoning_extract import thinking_part_metadata
 from clio_agent.gact.reasoning_timing import ReasoningClock
+from clio_agent.gact.restated_answer import (
+    normalized,
+    report_restated_answer_dropped,
+    still_restating,
+)
 from clio_agent.gact.runtime.globals import (
     _iso_from_epoch,
     _new_message_id,
@@ -63,6 +68,7 @@ from clio_agent.gact.tap_step_verdicts import resolve_tap_step_verdict
 from clio_agent.gact.transcript_call_index import ToolCallIndex
 from clio_agent.gact.transcript_drops import report_dropped_empty_part
 from clio_agent.gact.types import Message, Part
+from clio_agent.lm import call_timing
 from clio_agent.runtime.stream_audit import stream_audit
 
 #: The seal sink (#1337): ``(message_id, part_dump, part_index, source)`` for a part that
@@ -166,7 +172,7 @@ class TurnTranscript:
         sink: Optional[PartSink] = None,
     ) -> None:
         self.session_id = session_id
-        self._reasoning_clock = ReasoningClock()
+        self._reasoning_clock = ReasoningClock(session_id)
         self.turn_id = turn_id
         self.message_id: str = ""
         # The reply starts when its turn opens: the assistant message's created_at is
@@ -196,6 +202,10 @@ class TurnTranscript:
         # chunk, so a whitespace-only part is never seen live (gact-tui#368).
         self._open_announced: bool = False
         self._once_keys: set[str] = set()
+        # repeat key -> (its row, consecutive occurrences): see ``repeat_part``.
+        self._repeats: dict[str, tuple[Part, int]] = {}
+        # repeat key -> its row's past-tense form, while the row is open.
+        self._repeat_settles: dict[str, Callable[[int, str], Optional[Part]]] = {}
         # (agent_id, field) -> closed non-empty final texts, for the identity
         # checks that replace finalize's content comparisons (design §3.1).
         self._closed_text: dict[tuple[str, str], list[str]] = {}
@@ -229,6 +239,10 @@ class TurnTranscript:
         # consults. NOT seeded by :meth:`adopt_carried_state` (the legacy set
         # was per-invocation, so carried parts were never in it).
         self._closed_live_part_ids: set[str] = set()
+        # A stop-hook re-drive's previous answer (normalized): a text part that
+        # equals it is dropped, see ``gact.restated_answer``.
+        self._restatement_of: str = ""
+        self.restatement_dropped: bool = False
         self._frozen = False
 
     # -- identity ------------------------------------------------------------
@@ -340,6 +354,7 @@ class TurnTranscript:
                 self._audit_late_op("append_part", part_id=part.id, part_type=part.type)
                 return None
             self._close_open_text_locked()
+            self._reasoning_clock.mark()
             # The atomic append IS the runtime boundary (legacy: the
             # cross-module boundary hook reset ``streamed_assistant_part_id``).
             self._current_stream_part_id = None
@@ -426,6 +441,126 @@ class TurnTranscript:
             self._once_keys.add(key)
             return self.append_part(part, **kw)
 
+    def repeat_part(
+        self,
+        key: str,
+        build: Callable[[int], Part],
+        settle: Callable[[int, str], Optional[Part]] | None = None,
+    ) -> Optional[Part]:
+        """Show a repeated event as one row that counts its repeats.
+
+        ``build(n)`` makes the row for the ``n``-th occurrence of ``key`` in one episode;
+        a repeat replaces the row in place (``message.part.updated``, same id and
+        position). A call retried after the same failure is then one row saying how
+        many tries failed, not one row per try.
+
+        Without ``settle``, the episode lasts while the row is the turn's latest: once
+        anything else follows it, the next occurrence starts a new row at 1. With
+        ``settle``, the episode has explicit ends, so a try that streams something
+        (its thinking) before failing the same way still counts on the same row. The
+        row says what is still happening ("trying again") until :meth:`settle_repeat`
+        rewrites it in the past tense: ``settle(n, outcome)`` is the row after ``n``
+        repeats once the episode is over. ``None`` keeps the row as it is: that row is
+        already final (the call's tries are spent), so the next occurrence starts a
+        new row. A row still open when the turn ends is settled ``"closed"``, so no
+        finished reply keeps a present-tense row.
+        """
+
+        with self._lock:
+            if self._frozen:
+                self._audit_late_op("repeat_part", key=key)
+                return None
+            previous = self._repeats.get(key)
+            if (
+                previous is not None
+                and previous[0].id not in self._sealed
+                and any(p is previous[0] for p in self._parts)
+                and (key in self._repeat_settles or self._parts[-1] is previous[0])
+            ):
+                existing, count = previous
+                part = build(count + 1)
+                self._replace_locked(existing, part)
+                self._track_repeat_locked(key, part, count + 1, settle)
+                return part
+            if previous is not None:
+                self._settle_repeat_locked(key, "closed")
+            appended = self.append_part(build(1))
+            if appended is not None:
+                self._track_repeat_locked(key, appended, 1, settle)
+            return appended
+
+    def _track_repeat_locked(
+        self,
+        key: str,
+        part: Part,
+        count: int,
+        settle: Callable[[int, str], Optional[Part]] | None,
+    ) -> None:
+        """Keep ``part`` as ``key``'s open row, unless its ``settle`` says it is final."""
+
+        settle = settle if settle is not None else self._repeat_settles.get(key)
+        if settle is not None and settle(count, "closed") is None:
+            self._repeats.pop(key, None)
+            self._repeat_settles.pop(key, None)
+            return
+        self._repeats[key] = (part, count)
+        if settle is not None:
+            self._repeat_settles[key] = settle
+
+    def settle_repeat(self, key: str, outcome: str) -> Optional[Part]:
+        """Rewrite ``key``'s open repeated row in the past tense, wherever it now is.
+
+        ``outcome`` is what ended the episode (``"answered"``: a later try succeeded).
+        The next occurrence of ``key`` starts a new row. Returns the rewritten row, or
+        ``None`` when ``key`` has no open row to settle.
+        """
+
+        with self._lock:
+            if self._frozen:
+                self._audit_late_op("settle_repeat", key=key)
+                return None
+            return self._settle_repeat_locked(key, outcome)
+
+    def settle_open_repeats(self) -> None:
+        """Settle every repeated row still open as ``"closed"``: the turn is ending."""
+
+        with self._lock:
+            if self._frozen:
+                return
+            for key in list(self._repeat_settles):
+                self._settle_repeat_locked(key, "closed")
+
+    def _settle_repeat_locked(self, key: str, outcome: str) -> Optional[Part]:
+        previous = self._repeats.pop(key, None)
+        settle = self._repeat_settles.pop(key, None)
+        if previous is None or settle is None:
+            return None
+        existing, count = previous
+        if existing.id in self._sealed or not any(p is existing for p in self._parts):
+            return None
+        part = settle(count, outcome)
+        if part is None:
+            return None
+        self._replace_locked(existing, part)
+        return part
+
+    def _replace_locked(self, existing: Part, part: Part) -> None:
+        """Put ``part`` in ``existing``'s place (same id and position) and publish it."""
+
+        part.id = existing.id
+        part.sequence = existing.sequence
+        index = next(i for i, p in enumerate(self._parts) if p is existing)
+        self._parts[index] = part
+        self._publisher.publish(
+            "message.part.updated",
+            {
+                "turn_id": self.turn_id,
+                "message_id": self.ensure_message(),
+                "stream_source": str(part.metadata.get("stream_source") or "live"),
+                "part": part.to_wire(),
+            },
+        )
+
     def has_part_key(self, key: str) -> bool:
         """True when :meth:`append_part_once` already consumed ``key`` this turn."""
 
@@ -488,24 +623,19 @@ class TurnTranscript:
                 self._open_announced = False
                 self._current_stream_part_id = part.id
             self._buffers[part.id].append(chunk)
+            self._reasoning_clock.mark()
             self._streamed.setdefault((agent_id, field), []).append(chunk)
             self._raw_stream.append(chunk)
             if not self._open_announced:
                 if not chunk.strip():
                     return
+                if part.type == "text" and still_restating(
+                    "".join(self._buffers[part.id]), self._restatement_of
+                ):
+                    return  # held: it may yet equal the previous answer
                 # First real content: join the ledger (reload sees it), announce, send all held.
-                self._parts.append(part)
-                self._open_announced = True
+                self._announce_open_locked(part)
                 chunk = "".join(self._buffers[part.id])
-                self._publisher.publish(
-                    "message.part.added",
-                    {
-                        "turn_id": self.turn_id,
-                        "message_id": self.message_id,
-                        "stream_source": "live",
-                        "part": part.to_wire(),
-                    },
-                )
             self._publisher.publish(
                 "message.part.delta",
                 {
@@ -517,6 +647,30 @@ class TurnTranscript:
                     "delta": {"text_append": chunk},
                 },
             )
+
+    def hold_restatement(self, previous_answer: str) -> None:
+        """Drop a text part of this turn that equals ``previous_answer`` (normalized)."""
+
+        with self._lock:
+            self._restatement_of = str(previous_answer or "")
+
+    def restates_previous_answer(self, text: str) -> bool:
+        """Whether ``text`` equals the held previous answer of a re-drive turn."""
+
+        return bool(self._restatement_of) and normalized(text) == self._restatement_of
+
+    def _announce_open_locked(self, part: Part) -> None:
+        self._parts.append(part)
+        self._open_announced = True
+        self._publisher.publish(
+            "message.part.added",
+            {
+                "turn_id": self.turn_id,
+                "message_id": self.message_id,
+                "stream_source": "live",
+                "part": part.to_wire(),
+            },
+        )
 
     def close_open_text(self) -> None:
         """Close the open streamed part.
@@ -732,12 +886,17 @@ class TurnTranscript:
     def finalize(self) -> list[Part]:
         """Close open text, stamp 1-based sequence, freeze, return parts VERBATIM.
 
-        No text rewriting. No dedup. No re-publish. Idempotent: a second call
-        returns the same frozen ledger.
+        No text rewriting. No dedup. No re-publish, except a repeated row still open
+        (:meth:`repeat_part`), which is settled in the past tense first. Idempotent: a
+        second call returns the same frozen ledger.
         """
 
         with self._lock:
             if not self._frozen:
+                # A repeated row still saying what is under way ("trying again") is
+                # over now: put it in the past tense before the parts are persisted.
+                for key in list(self._repeat_settles):
+                    self._settle_repeat_locked(key, "closed")
                 # #1337: the finalize close goes straight to the minter's remainder
                 # (synchronous, on the finalize executor), not through the seal queue.
                 self._seal_closed = True
@@ -789,6 +948,7 @@ class TurnTranscript:
         part = self._open_part
         if part is None:
             return
+        announced = self._open_announced
         self._open_part = None
         self._open_agent = ""
         open_field = self._open_field
@@ -808,6 +968,31 @@ class TurnTranscript:
                 session_id=self.session_id, turn_id=self.turn_id, part=part, chars=len(buffered)
             )
             return
+        if not announced and part.type == "text":
+            if self.restates_previous_answer(buffered):
+                # Held all along and equal to the previous answer: never seen, never kept.
+                self.restatement_dropped = True
+                report_restated_answer_dropped(
+                    session_id=self.session_id,
+                    turn_id=self.turn_id,
+                    part=part,
+                    chars=len(buffered),
+                    path="live",
+                )
+                return
+            # Held as a possible restatement but ended short of it: it lands whole.
+            self._announce_open_locked(part)
+            self._publisher.publish(
+                "message.part.delta",
+                {
+                    "turn_id": self.turn_id,
+                    "message_id": self.message_id,
+                    "part_id": part.id,
+                    "stream_source": "live",
+                    "signature_field_name": open_field,
+                    "delta": {"text_append": buffered},
+                },
+            )
         # Keep alias views of this part current; text is verbatim (#881).
         part.text = buffered
         self._closed_text.setdefault((part.agent_id, open_field), []).append(buffered)
@@ -946,3 +1131,4 @@ class TurnTranscriptRegistry:
 
         with self._lock:
             self._by_session.pop(sid, None)
+        call_timing.forget(sid)

@@ -867,7 +867,8 @@ KEY_NOTES: dict[str, str] = {
     ),
     "limits.lm_stall_wait_s": (
         "Seconds a Claude Code or GitHub Copilot reply may go silent before it counts as a stall "
-        "(each later wait doubles, up to 5 min); the person sees the stall and can stop the turn. "
+        "(each later wait doubles, up to 5 min). A wait is recorded, not shown: the model may be "
+        "thinking. "
         "A Copilot runtime that does not answer a ping then fails typed, and a Copilot model "
         "silent past limits.lm_stream_silence_s fails as a retryable timeout."
     ),

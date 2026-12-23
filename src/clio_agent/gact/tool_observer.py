@@ -10,7 +10,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Optional, cast
 
@@ -338,6 +338,47 @@ def _append_live_assistant_part(app: "FastAPI", sid: str, part: Part) -> None:
             },
         )
     )
+
+
+def _repeat_live_assistant_part(
+    app: "FastAPI",
+    sid: str,
+    key: str,
+    build: Callable[[int], Part],
+    settle: Callable[[int, str], Part | None] | None = None,
+) -> None:
+    """Publish a repeated runtime event as one counting row (``TurnTranscript.repeat_part``).
+
+    Without an open transcript each occurrence is its own row, as before.
+    """
+
+    first = build(1)
+    if view_call_transcript.hold(app, sid, first):
+        return
+    transcript = _session_turn_transcript(app, sid)
+    if transcript is None:
+        _append_live_assistant_part(app, sid, first)
+        return
+
+    def repeat() -> None:
+        transcript.repeat_part(key, build, settle)
+        _mirror_transcript_state(app, sid, transcript)
+
+    in_live_chunk_order(repeat)
+
+
+def _settle_live_assistant_repeat(app: "FastAPI", sid: str, key: str, outcome: str) -> None:
+    """Put ``key``'s open repeated row in the past tense (``TurnTranscript.settle_repeat``)."""
+
+    transcript = _session_turn_transcript(app, sid)
+    if transcript is None:
+        return
+
+    def settle() -> None:
+        if transcript.settle_repeat(key, outcome) is not None:
+            _mirror_transcript_state(app, sid, transcript)
+
+    in_live_chunk_order(settle)
 
 
 def _append_live_assistant_part_once(

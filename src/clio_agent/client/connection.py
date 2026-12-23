@@ -67,6 +67,8 @@ READY_TIMEOUT_S = 300.0
 PROVIDER_READ_TIMEOUT_S = 180.0
 #: Seconds a server that takes the connection may be too busy to answer health.
 BUSY_ANSWER_S = 30.0
+#: Retry a missed connection when the script cannot start a replacement.
+HEALTH_RETRY_S = 5.0
 #: Seconds between reads of a server that is still starting.
 POLL_S = 0.25
 #: Seconds an isolated home's files may stay in use after its server has exited.
@@ -197,7 +199,7 @@ class Connection:
 # --------------------------------------------------------------------------- #
 
 
-def _answers(base_url: str, token: str | None) -> bool:
+def _answers(base_url: str, token: str | None, within: float = 0.0) -> bool:
     """Whether a server answers at ``base_url``.
 
     Raises:
@@ -206,15 +208,20 @@ def _answers(base_url: str, token: str | None) -> bool:
 
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     give_up_at = time.monotonic() + BUSY_ANSWER_S
+    deadline = time.monotonic() + within
     while True:
         try:
             response = httpx.get(base_url + "/v1/health", headers=headers, timeout=2.0)
-            break
+            if response.status_code in (200, 503, 401, 403) or time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
         except httpx.ReadTimeout:  # something took the connection: a busy server, not none
             if time.monotonic() > give_up_at:
                 return False
         except httpx.HTTPError:
-            return False
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.5)
     if response.status_code in (401, 403):
         given = "refused this script's token" if token else "needs a token, and none was given"
         raise ServerUnavailable(
@@ -332,7 +339,8 @@ def _attach_or_start(
 ) -> Connection:
     base_url = options.base_url
     connection = Connection(base_url, started=False, port=options.port)
-    if _answers(base_url, options.resolved_token()):
+    within = 0.0 if options.is_local and options.launch else HEALTH_RETRY_S
+    if _answers(base_url, options.resolved_token(), within):
         if on is not None:
             _check_home(on, options.port)
             connection.launched_with = _known_settings(on, options.port)

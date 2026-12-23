@@ -336,6 +336,11 @@ def read_operation_doc(app: FastAPI | None, operation_id: str) -> Mapping[str, A
     return None
 
 
+def operation_job_id(doc: Mapping[str, Any]) -> str:
+    """The scheduler or backend job id a relay operation document records, or ``""``."""
+    return str(_extract_native_id(doc.get("handle")) or "").strip()
+
+
 def is_operation_terminal(app: FastAPI | None, operation_id: str) -> bool:
     """Return True when ``operation_id`` has reached a terminal state in relay's store."""
     doc = read_operation_doc(app, operation_id)

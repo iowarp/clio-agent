@@ -5,7 +5,7 @@ each carrying a verdict a recorded call returned. Everything here is read from e
 already in the log:
 
 * :func:`derive` adds to each check its outcomes grouped by the hypothesis their run
-  belongs to, the summary ``state`` and the reader's facts (how many runs, whether it
+  belongs to, the summary ``state`` and the reader's facts (how many results, whether it
   was written after a run it cites, whether its criterion changed after a result,
   whether it is an item of the approved plan), and to each conclusion the checks in
   its scope and what stands behind each target it claims.
@@ -160,7 +160,7 @@ def check_facts(study: Study, check: dict[str, Any]) -> dict[str, Any]:
     replaced = [study.by_id.get(target) for target in _targets(check, "supersedes")]
     return {
         "state": state,
-        "runs": len(standing),
+        "results": len(standing),
         "passes": counts["pass"],
         "failures": counts["fail"],
         "inconclusive": counts["inconclusive"],

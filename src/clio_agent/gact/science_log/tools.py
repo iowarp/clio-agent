@@ -18,6 +18,7 @@ from typing import Any
 from uuid import uuid4
 
 from clio_agent.gact.science_log.entries import ENTRY_TYPES, EntryRejected, type_signatures
+from clio_agent.gact.science_log.experiment_status import run_count
 from clio_agent.gact.science_log.finish_state import undecided_after_conclusion
 from clio_agent.gact.science_log.unsettled import open_conflicts, said, said_conflicts
 
@@ -268,7 +269,8 @@ def study_summary(log: Any, study: str) -> dict[str, Any]:
             entry["type"] == "conclusion" and entry["status"] == "recorded" for entry in entries
         ),
         "ideas": count("hypothesis"),
-        "runs": count("observation"),
+        "runs": run_count(entries),
+        "results": count("observation"),
         "checks": count("check"),
         "last_written": str(everything[-1].get("created_at") or "") if everything else "",
     }
@@ -391,7 +393,11 @@ def build_link_tool() -> Any:
         name="link",
         title="Link entries",
         desc="Add a relation between two entries of the study, such as evidence that "
-        "supports another branch's hypothesis.",
+        "supports another branch's hypothesis. ran links an experiment to a run of it: to_id "
+        "is the call: reference its tool result carries, linked as the run starts so the "
+        "experiment shows running while it runs. Only runs linked this way count toward "
+        "its status; calls an observation cites, such as input reads or setup, are evidence, "
+        "not runs.",
         args={
             "from_id": {"type": "string"},
             "relation": {
@@ -404,6 +410,7 @@ def build_link_tool() -> Any:
                     "derived_from",
                     "answers",
                     "merges",
+                    "ran",
                 ],
             },
             "to_id": {"type": "string"},
@@ -419,11 +426,13 @@ def build_set_status_tool() -> Any:
         title="Set entry status",
         desc="Record a status change of an entry (for a question: answered or superseded; "
         "for a hypothesis: supported, refuted or superseded; for a dropped, unrun or "
-        "superseded experiment: abandoned or superseded), with the reason. For a conflict, use "
+        "superseded experiment: abandoned or superseded; deferred for one the person wants "
+        "kept for later), with the reason. For a conflict, use "
         "resolved with the evidence that reconciled it, or open while the disagreement stands. An "
         "incorrect observation can be superseded by a corrected reading of the same run; "
-        "a later run does not supersede an earlier failure. Experiment running, awaiting_verdict "
-        "and done states come automatically from run records and verdicts. The entry "
+        "a later run does not supersede an earlier failure. Experiment running, unknown, "
+        "awaiting_verdict and done states come automatically from the runs linked to it and "
+        "verdicts. The entry "
         "itself is never edited. Waiving a check (status waived) asks the person first and "
         "records who answered; so does withdrawing a check that already has an outcome. A "
         "no returns not_approved and the check stays open.",
@@ -448,7 +457,7 @@ def build_query_log_tool() -> Any:
             "experiments, observations, conclusions, conflicts, and checks), branch, status, "
             "ids, links_to (with relation), text and limit. Observations' measurements also "
             "come back as rows. A check comes back with what the log derives for it (derived: "
-            "its state, its runs, its outcomes grouped by idea, and whether it was written "
+            "its state, its results, its outcomes grouped by idea, and whether it was written "
             "after a run or changed after a result), a conclusion with the checks in its "
             "scope, and stops lists the writes the log refused and the person's decisions. "
             "Table views can also read study://<study>/checks alongside /measurements, "
@@ -469,8 +478,9 @@ def build_list_studies_tool() -> Any:
         title="List studies",
         desc=(
             "List the studies of this workspace: each one's id, its root question, whether "
-            "it is concluded, how many ideas, runs and checks it holds and when it was last "
-            "written. Read one with query_log and filter.study."
+            "it is concluded, how many ideas, runs (calls linked to an experiment as ran), "
+            "results (observations) and checks it holds and when it was last written. Read "
+            "one with query_log and filter.study."
         ),
         args={},
         read_only=True,

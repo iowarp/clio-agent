@@ -6,7 +6,9 @@ from the agent's prose:
 * **Concluded, with entries undecided.** The branch has a standing Conclusion while a
   question or a hypothesis written before it still carries its first status. A reader of
   the Science log sees a finished study whose question is open. One ``set_status`` per
-  entry settles it, so the turn is held until none is left.
+  entry settles it (a method the person wants kept for later is ``deferred``). Held once
+  per unchanged state: an entry already named at that status is not named again, so a
+  turn the agent has answered, or a method left planned on purpose, ends on the next stop.
 * **Empirical science turn with no study opened.** A root ``science`` conversation on a
   science agent (or one that inspected ``list_studies`` / ``query_log``) made empirical
   calls in fewer than ``finish_check``'s 10-call window and ended with no study open in
@@ -43,6 +45,8 @@ STANDING = frozenset({"recorded"})
 NAMED_TOOLS = 8
 STOP_WATERMARK_KEY = "science_log_stop_watermark"
 UNCONCLUDED_ORIGIN_KEY = "science_log_unconcluded_origin"
+#: The ``id:status`` pairs of undecided entries the stop has already named.
+UNSETTLED_SAID_KEY = "science_log_unsettled_said"
 
 
 def _link_targets(entry: Mapping[str, Any], relation: str) -> list[str]:
@@ -673,7 +677,16 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
     effective = log.effective(study)
     rows = undecided_after_conclusion(effective, session_id, app=app)
     if rows:
-        return {"decision": "deny", "reason": said(rows), "state": "undecided_after_conclusion"}
+        named = {f"{row['id']}:{row['status']}" for row in rows}
+        raw_said = meta.get(UNSETTLED_SAID_KEY) if isinstance(meta, Mapping) else None
+        said_before = {str(k) for k in raw_said} if isinstance(raw_said, list) else set()
+        if not named <= said_before:
+            _record_session_meta(app, session_id, {UNSETTLED_SAID_KEY: sorted(said_before | named)})
+            return {
+                "decision": "deny",
+                "reason": said(rows),
+                "state": "undecided_after_conclusion",
+            }
     is_delegated = bool(
         session is not None and str(getattr(session, "parent_session_id", "") or "")
     )

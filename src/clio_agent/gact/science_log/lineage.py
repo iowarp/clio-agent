@@ -138,6 +138,49 @@ def _subtree_sessions(app: Any, session_id: str) -> set[str]:
     return sessions
 
 
+def locate_call(
+    app: Any, author: str, reference: str, allowed: set[str] | None = None
+) -> tuple[str, str, dict[str, Any]]:
+    """``(session, call_id, recorded call)`` for a call the author or its delegates made."""
+
+    allowed = allowed if allowed is not None else _subtree_sessions(app, author)
+    named, call_id = parse_reference(reference, author)
+    if not call_id:
+        raise EntryRejected("lineage_call_unknown", f"{reference!r} names no call")
+    for holder in (named, *sorted(allowed - {named})):
+        if holder in allowed and (found := find_call(app, holder, call_id)) is not None:
+            return holder, call_id, found
+    other = find_call(app, named, call_id) if named not in allowed else None
+    raise EntryRejected(
+        "lineage_call_outside_branch" if other is not None else "lineage_call_unknown",
+        f"{reference!r} is "
+        + (
+            "a call of another branch: cite calls you or your delegates made"
+            if other is not None
+            else "not a recorded call"
+        ),
+    )
+
+
+def run_claim(app: Any, author: str, reference: str) -> tuple[str, dict[str, Any]]:
+    """The call a ``ran`` link names, and what is known of it as a run when linked.
+
+    A run may be linked while it is still going: ``handle`` is then the task that runs
+    it, which the experiment's status follows from then on. ``settled`` says whether
+    its result was in when it was linked.
+    """
+
+    named, call_id, found = locate_call(app, author, reference)
+    running = str(found.get("running_handle") or "")
+    settled = not running and "result_sha256" in found
+    return call_reference(named, call_id), {
+        "tool": str(found.get("tool") or ""),
+        "started_at": str(found.get("started_at") or ""),
+        "handle": "" if running == call_id else running,
+        "settled": settled,
+    }
+
+
 def _transform(app: Any, call_id: str) -> Any:
     try:
         from clio_agent.gact.artifacts.registry import get_registry  # noqa: PLC0415
@@ -429,25 +472,7 @@ def observation_sources(app: Any, author: str, fields: dict[str, Any]) -> dict[s
     model = getattr(session, "model", None) or {}
     calls: dict[str, dict[str, Any]] = {}
     for reference in fields["from_calls"]:
-        named, call_id = parse_reference(reference, author)
-        if not call_id:
-            raise EntryRejected("lineage_call_unknown", f"{reference!r} names no call")
-        found = None
-        for holder in (named, *sorted(allowed - {named})):
-            if holder in allowed and (found := find_call(app, holder, call_id)) is not None:
-                named = holder
-                break
-        if found is None:
-            other = find_call(app, named, call_id) if named not in allowed else None
-            raise EntryRejected(
-                "lineage_call_outside_branch" if other is not None else "lineage_call_unknown",
-                f"{reference!r} is "
-                + (
-                    "a call of another branch: cite calls you or your delegates made"
-                    if other is not None
-                    else "not a recorded call"
-                ),
-            )
+        named, call_id, found = locate_call(app, author, reference, allowed)
         ref = call_reference(named, call_id)
         if found.get("running_handle") or "result_sha256" not in found:
             raise EntryRejected(

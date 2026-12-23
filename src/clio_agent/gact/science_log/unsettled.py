@@ -1,12 +1,12 @@
 """What a study still shows as open or undecided when a conclusion is written.
 
 A conclusion says the study reached an answer, yet the question it answers, the
-hypotheses it weighed, and any methods (experiments) still marked ``planned`` or
-``running`` keep those open statuses until ``set_status`` records how they ended (or a
-standing observation records a run). A reader of the Science log would otherwise see a
-concluded study holding stale planned work or an open question. The log does not decide
-those outcomes; it reports, in the app's own words and with helper-branch attribution,
-which entries still wait to be closed.
+hypotheses it weighed, and any methods (experiments) still marked ``planned``,
+``running`` or ``unknown`` keep those open statuses until ``set_status`` records how
+they ended or that the person deferred them (or a ``ran`` link names its run). A reader of the Science log would
+otherwise see a concluded study holding stale planned work or an open question. The log
+does not decide those outcomes; it reports, in the app's own words and with helper-branch
+attribution, which entries still wait to be closed.
 """
 
 from __future__ import annotations
@@ -22,11 +22,11 @@ from clio_agent.gact.science_log.entries import SET_ASIDE
 #: and gated at conclusion write time by
 #: :func:`clio_agent.gact.science_log.checks.gate_conclusion`), and experiments in
 #: ``awaiting_verdict`` (which automatically transition to ``done`` once their tested
-#: hypothesis is settled) are intentionally excluded.
+#: hypothesis is settled or a conclusion cites their results) are intentionally excluded.
 UNSETTLED: dict[str, frozenset[str]] = {
     "question": frozenset({"open"}),
     "hypothesis": frozenset({"open"}),
-    "experiment": frozenset({"planned", "running"}),
+    "experiment": frozenset({"planned", "running", "unknown"}),
 }
 LABEL_CHARS = 60
 
@@ -111,6 +111,8 @@ def _experiment_detail(
     status = str(entry.get("status") or "")
     if status == "running":
         return "run still in progress"
+    if status == "unknown":
+        return "run state unknown; CLIO cannot tell whether it is still running"
     exp_id = str(entry.get("id") or "")
     aside: list[tuple[str, str]] = []
     for candidate in all_entries:
@@ -121,15 +123,15 @@ def _experiment_detail(
             continue
         if exp_id in _link_targets(candidate, "experiment"):
             obs_id = str(candidate.get("id") or "")
-            aside.append((labels.get(obs_id, obs_id or "Run"), obs_status))
+            aside.append((labels.get(obs_id, obs_id or "Result"), obs_status))
     if aside:
         names = ", ".join(name for name, _ in aside)
         verbs = sorted({st for _, st in aside})
         verb = verbs[0] if len(verbs) == 1 else "/".join(verbs)
-        noun = "linked run" if len(aside) == 1 else "linked runs"
+        noun = "result" if len(aside) == 1 else "results"
         copula = "was" if len(aside) == 1 else "were"
-        return f"{noun} {names} {copula} {verb}, leaving no standing run"
-    return "no standing run recorded"
+        return f"{noun} {names} {copula} {verb}; no run is linked to it"
+    return "no run linked to it"
 
 
 def unsettled(
@@ -241,8 +243,9 @@ def said(rows: list[dict[str, str]]) -> str:
         actions.append("an idea (hypothesis) as supported, refuted or superseded")
     if "experiment" in types_present:
         actions.append(
-            "a planned or running method (experiment) as superseded or abandoned "
-            "(or record a standing observation if its run still belongs in the study)"
+            "a planned or running method (experiment) as superseded or abandoned, or "
+            "deferred if the person wants it kept for later (or link its run to it as ran "
+            "if that run still belongs in the study)"
         )
     guidance = (
         f"set_status records how each ended ({'; '.join(actions)}), with the reason."

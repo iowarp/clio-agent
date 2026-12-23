@@ -214,6 +214,25 @@ def _format_criterion(fields: dict[str, Any]) -> str:
     return " — ".join(parts)
 
 
+def _science_log_counts(entries: list[dict[str, Any]], stops: int) -> str:
+    """The Science log header's counts, each with its singular or plural noun."""
+    from clio_agent.gact.science_log.experiment_status import run_count  # noqa: PLC0415
+
+    def kind(name: str) -> int:
+        return sum(1 for e in entries if e.get("type") == name)
+
+    counts = [
+        (kind("hypothesis"), "idea", "ideas"),
+        (run_count(entries), "run", "runs"),
+        (kind("observation"), "result", "results"),
+        (kind("check"), "check", "checks"),
+        (kind("conclusion"), "conclusion", "conclusions"),
+    ]
+    if stops:
+        counts.append((stops, "stop", "stops"))
+    return ", ".join(f"{n} {one if n == 1 else many}" for n, one, many in counts)
+
+
 def _science_log_section(science_log: dict[str, Any] | None) -> str:
     """Render the Science log archive section (CQ20) using SL1 plain-language vocabulary."""
 
@@ -261,7 +280,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
     )
 
     ideas = [e for e in entries if e.get("type") == "hypothesis"]
-    runs = [e for e in entries if e.get("type") == "observation"]
+    results = [e for e in entries if e.get("type") == "observation"]
     checks = [e for e in entries if e.get("type") == "check"]
     conclusions = [e for e in entries if e.get("type") == "conclusion"]
     reframes = [e for e in entries if e.get("type") == "reframe"]
@@ -270,8 +289,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
         '<section id="science-log" class="export-section">',
         "<h2>Science log</h2>",
         f"<h3>{escape(study_title)}</h3>",
-        f'<p class="meta">{len(ideas)} ideas, {len(runs)} runs, {len(checks)} checks, '
-        f"{len(conclusions)} conclusions" + (f", {len(stops)} stops" if stops else "") + "</p>",
+        f'<p class="meta">{_science_log_counts(entries, len(stops))}</p>',
     ]
 
     if conclusions:
@@ -364,7 +382,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
                     standing_targets[str(item["check"])] = item
         rows_html: list[str] = [
             '<table class="science-table"><thead><tr>'
-            "<th>Check</th><th>Kind</th><th>Runs</th><th>Result</th><th>Basis</th>"
+            "<th>Check</th><th>Kind</th><th>Results</th><th>Result</th><th>Basis</th>"
             "</tr></thead><tbody>"
         ]
         for check in checks:
@@ -376,7 +394,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
             )
             statement = _clean(fields.get("statement"))
             kind_text = check_kind_label(check, current_targets=current_targets)
-            runs_count = int(derived.get("runs") or 0)
+            results_count = int(derived.get("results") or 0)
             result_text = _clean(
                 check_result_label(
                     entries,
@@ -390,7 +408,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
                 "<tr>"
                 f"<td>{escape(statement)}</td>"
                 f"<td>{escape(kind_text)}</td>"
-                f"<td>{runs_count}</td>"
+                f"<td>{results_count}</td>"
                 f"<td>{escape(result_text)}</td>"
                 f"<td>{escape(basis_text)}</td>"
                 "</tr>"
@@ -429,11 +447,11 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
             )
         blocks.append("</ul>")
 
-    if runs:
-        blocks.append("<h4>Runs</h4><ul>")
-        for run in runs:
-            rlabel = labels.get(str(run.get("id") or ""), "Run")
-            fields = run.get("fields") or {}
+    if results:
+        blocks.append("<h4>Results</h4><ul>")
+        for result_entry in results:
+            rlabel = labels.get(str(result_entry.get("id") or ""), "Result")
+            fields = result_entry.get("fields") or {}
             result = _clean(fields.get("result"))
             outcome = fields.get("outcome")
             verdict = (
@@ -441,17 +459,17 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
             )
             check_names = [
                 labels.get(str(lk.get("to") or ""), "")
-                for lk in run.get("links") or ()
+                for lk in result_entry.get("links") or ()
                 if lk.get("relation") == "check" and str(lk.get("to") or "") in by_id
             ]
             check_names = [c for c in check_names if c]
             tag = f" [{verdict}]" if verdict else ""
             for_check = f" ({', '.join(check_names)})" if check_names else ""
-            run_status = str(run.get("status") or "")
-            run_reason = _clean(run.get("status_reason"), as_status_reason=True)
+            result_status = str(result_entry.get("status") or "")
+            result_reason = _clean(result_entry.get("status_reason"), as_status_reason=True)
             status_meta = (
-                f" — {run_status}" + (f": {run_reason}" if run_reason else "")
-                if run_status and run_status != "recorded"
+                f" — {result_status}" + (f": {result_reason}" if result_reason else "")
+                if result_status and result_status != "recorded"
                 else ""
             )
             blocks.append(
@@ -706,17 +724,13 @@ def _bounded_science_log_summary(science_log: dict[str, Any]) -> str:
         if title_entry is not None
         else "Study"
     )
-    ideas = sum(1 for e in entries if e.get("type") == "hypothesis")
-    runs = sum(1 for e in entries if e.get("type") == "observation")
-    checks = sum(1 for e in entries if e.get("type") == "check")
     conclusions = [e for e in entries if e.get("type") == "conclusion"]
 
     blocks: list[str] = [
         '<section id="science-log" class="export-section">',
         "<h2>Science log</h2>",
         f"<h3>{escape(study_title)}</h3>",
-        f'<p class="meta">{ideas} ideas, {runs} runs, {checks} checks, '
-        f"{len(conclusions)} conclusions" + (f", {len(stops)} stops" if stops else "") + "</p>",
+        f'<p class="meta">{_science_log_counts(entries, len(stops))}</p>',
     ]
     if conclusions:
         blocks.append("<h3>Answer</h3>")

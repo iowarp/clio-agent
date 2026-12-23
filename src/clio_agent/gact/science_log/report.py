@@ -207,7 +207,7 @@ def human_entry_labels(entries: list[dict[str, Any]]) -> dict[str, str]:
         elif etype == "experiment":
             labels[eid] = f"Method {n}"
         elif etype == "observation":
-            labels[eid] = f"Run {n}"
+            labels[eid] = f"Result {n}"
         elif etype == "evidence":
             labels[eid] = f"Evidence {n}"
         elif etype == "check":
@@ -413,9 +413,13 @@ def check_result_label(
         info = dict(check["derived"])
     else:
         info = _checks.check_facts(_checks.Study(entries), check)
-    runs_count = int(info.get("runs") or 0)
-    if runs_count == 0 and str(info.get("state") or "unresolved") in {"unresolved", "pending", ""}:
-        return "No run"
+    results_count = int(info.get("results") or 0)
+    if results_count == 0 and str(info.get("state") or "unresolved") in {
+        "unresolved",
+        "pending",
+        "",
+    }:
+        return "No result"
 
     resolved = _resolved_check_outcome(
         entries,
@@ -424,7 +428,7 @@ def check_result_label(
         standing_targets=standing_targets or {},
     )
     if resolved == "pending":
-        return "No run"
+        return "No result"
     if resolved == "inconclusive":
         return "Inconclusive"
     if resolved == "mixed":
@@ -476,7 +480,7 @@ def build_checks_markdown(
         "",
         "*Filled in from the log. The agent did not write this table.*",
         "",
-        "| Check | Kind | Runs | Result |",
+        "| Check | Kind | Results | Result |",
         "| --- | --- | ---: | --- |",
     ]
     seen_ids: set[str] = set()
@@ -488,7 +492,7 @@ def build_checks_markdown(
         seen_ids.add(cid)
         derived = {
             "state": row.get("state") or "unresolved",
-            "runs": row.get("runs") or 0,
+            "results": row.get("results") or 0,
             "passes": row.get("passes") or 0,
             "failures": row.get("failures") or 0,
             "inconclusive": row.get("inconclusive") or 0,
@@ -497,7 +501,7 @@ def build_checks_markdown(
             str((check.get("fields") or {}).get("statement") or row.get("statement") or cid)
         )
         kind_text = _escape_cell(check_kind_label(check, current_targets=current_targets))
-        runs_count = int(row.get("runs") or 0)
+        results_count = int(row.get("results") or 0)
         result_text = _escape_cell(
             check_result_label(
                 entries,
@@ -506,7 +510,7 @@ def build_checks_markdown(
                 standing_targets=standing_targets,
             )
         )
-        lines.append(f"| {statement} | {kind_text} | {runs_count} | {result_text} |")
+        lines.append(f"| {statement} | {kind_text} | {results_count} | {result_text} |")
 
     for cid, check in checks_by_id.items():
         if cid in seen_ids:
@@ -518,7 +522,7 @@ def build_checks_markdown(
         )
         statement = _escape_cell(str((check.get("fields") or {}).get("statement") or cid))
         kind_text = _escape_cell(check_kind_label(check, current_targets=current_targets))
-        runs_count = int(derived.get("runs") or 0)
+        results_count = int(derived.get("results") or 0)
         result_text = _escape_cell(
             check_result_label(
                 entries,
@@ -527,7 +531,7 @@ def build_checks_markdown(
                 standing_targets=standing_targets,
             )
         )
-        lines.append(f"| {statement} | {kind_text} | {runs_count} | {result_text} |")
+        lines.append(f"| {statement} | {kind_text} | {results_count} | {result_text} |")
 
     return "\n".join(lines)
 
@@ -928,14 +932,15 @@ def build_report_prompt(study: str) -> str:
         "asked and the answer (or current state if there is no standing conclusion yet).\n"
         "2. Add `## What was tried` summarizing the ideas explored, methods and runs performed, "
         "and any revisions, helper branches, or question changes. Distinguish completed standing "
-        "methods and runs from superseded, abandoned, withdrawn, or unrun (`planned`) entries — "
+        "methods and runs from superseded, abandoned, withdrawn, or unrun (`planned`, "
+        "`deferred`) entries — "
         "never present superseded, abandoned, or unrun planned work as current findings. Use "
-        "plain words (`Idea 1`, `Method 1`, `Run 3`, `Target`, `Evidence`, `Answer`, "
+        "plain words (`Idea 1`, `Method 1`, `Result 3`, `Target`, `Evidence`, `Answer`, "
         "`Question changed`, `Stopped here`) — NEVER write raw `e_...` entry IDs in visible "
         "prose.\n"
         "3. Every sentence that states a result MUST include a Markdown citation link to the "
         f"entry behind it in the form `[short human label](science-entry://{study}/<entry_id>)` "
-        f"(for example `[Run 3](science-entry://{study}/e_...)` or "
+        f"(for example `[Result 3](science-entry://{study}/e_...)` or "
         f"`[Idea 1](science-entry://{study}/e_...)`).\n"
         f"4. Place `{CHECKS_PLACEHOLDER}` on its own line where `## Checks` belongs. Do NOT "
         "write a checks table yourself — the server fills `## Checks` directly from "

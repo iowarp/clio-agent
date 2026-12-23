@@ -8,6 +8,11 @@ The first piece is keyed by the GACT session that owns the call, because the tap
 callback run in different frames of the same call. Two calls in flight at once in one
 session share that key, so time to first token is then the earlier call's; the duration
 is always exact, since it comes from the call's own start.
+
+The latest call's start is also kept per session (:func:`call_started`), so the
+transcript can time a thinking passage from when the model began working on it: a model
+that thinks in silence and then sends its reasoning in one burst thought for the whole
+silence, not for the burst.
 """
 
 from __future__ import annotations
@@ -17,10 +22,11 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-__all__ = ["CallClock", "finish", "first_piece", "start"]
+__all__ = ["CallClock", "call_started", "finish", "first_piece", "forget", "start"]
 
 _LOCK = threading.Lock()
 _FIRST_PIECE: dict[str, float] = {}
+_CALL_START: dict[str, float] = {}
 
 
 class CallClock:
@@ -46,7 +52,24 @@ def start() -> CallClock:
     clock = CallClock(_session_id())
     with _LOCK:
         _FIRST_PIECE.pop(clock.session_id, None)
+        if clock.session_id:
+            _CALL_START[clock.session_id] = clock.monotonic
     return clock
+
+
+def call_started(session_id: str) -> float | None:
+    """The ``time.monotonic()`` start of the session's latest LM call, if one was seen.
+
+    Kept after the call finishes: its streamed pieces can reach the transcript later.
+    """
+    with _LOCK:
+        return _CALL_START.get(session_id)
+
+
+def forget(session_id: str) -> None:
+    """Drop the session's latest call start (its turn has ended)."""
+    with _LOCK:
+        _CALL_START.pop(session_id, None)
 
 
 def first_piece() -> None:

@@ -59,7 +59,7 @@ DEFAULT_STATUS: dict[str, str] = {
 STATUSES: dict[str, frozenset[str]] = {
     "question": frozenset({"open", "answered", "superseded"}),
     "hypothesis": frozenset({"open", "supported", "refuted", "superseded"}),
-    "experiment": frozenset({"abandoned", "superseded"}),
+    "experiment": frozenset({"abandoned", "superseded", "deferred"}),
     "observation": frozenset({"recorded", "superseded", "withdrawn"}),
     "evidence": frozenset({"recorded", "superseded", "withdrawn"}),
     "reframe": frozenset({"recorded", "superseded", "withdrawn"}),
@@ -99,7 +99,14 @@ class HypothesisFields(_Fields):
 
 class ExperimentFields(_Fields):
     method: str = Field(min_length=1)
-    sample_size: int | None = Field(default=None, ge=0)
+    sample_size: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "The number of independent runs, such as repeats, settings or specimens; one run "
+            "over one specimen is 1, however many slices, rows or files it reads."
+        ),
+    )
 
 
 class Measurement(_Fields):
@@ -329,8 +336,11 @@ def type_signatures() -> str:
 
 #: Relations ``link`` may add later between any two visible entries.
 LATER_RELATIONS = frozenset(
-    {"supports", "refutes", "relates_to", "cites", "derived_from", "answers", "merges"}
+    {"supports", "refutes", "relates_to", "cites", "derived_from", "answers", "merges", "ran"}
 )
+#: The later relation from an experiment to a recorded call that runs it
+#: (``call:<session>/<call_id>``); an experiment's status follows only the runs linked so.
+RAN_RELATION = "ran"
 
 
 class EntryRejected(ValueError):
@@ -431,6 +441,7 @@ __all__ = [
     "LINKS",
     "META_TYPES",
     "OUTCOMES",
+    "RAN_RELATION",
     "SET_ASIDE",
     "STATUSES",
     "EntryRejected",
