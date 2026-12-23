@@ -25,7 +25,9 @@ from clio_agent.user_config_document import (
 )
 
 SettingValue = StrictBool | StrictInt | StrictFloat | StrictStr
-Source = Literal["managed", "workspace", "user", "environment", "managed_default", "default"]
+Source = Literal[
+    "managed", "launch", "workspace", "user", "environment", "managed_default", "default"
+]
 
 
 class RuntimeSettingsError(ValueError):
@@ -477,6 +479,8 @@ def _snapshot(document: dict[str, Any]) -> RuntimeSettings:
 
         if source == "managed" or is_key_locked(definition.key):
             reason: str | None = lock_reason(definition.key) or "Locked by organizational policy."
+        elif source == "launch":
+            reason = "Set by the program that started this server."
         elif source == "workspace":
             reason = "Set by the connected service's workspace configuration."
         else:

@@ -4,6 +4,10 @@ A single, dependency-free resolver so configuration is *sharable* (committable
 to a YAML file) instead of scattered across hardcoded constants and bare
 ``os.environ`` reads. Every knob resolves with one precedence:
 
+0. **launch settings** — the values whoever started this server gave it, in the file
+   ``CLIO_LAUNCH_SETTINGS`` names (:mod:`clio_agent.launch_settings`). They may set any
+   key, :data:`WORKSPACE_PROTECTED_KEYS` included, for this process only. An operator's
+   managed lock still wins over them, as over everything below.
 1. **config FILE** — workspace ``<cwd>/.clio/config.yaml`` deep-merged OVER
    user ``<config>/clio-agent/config.yaml`` (mirrors the ``mcp.yaml`` discovery
    in :mod:`clio_agent.tools.mcp_config`; honours ``XDG_CONFIG_HOME``). A
@@ -47,7 +51,7 @@ reads on purpose, so a config file cannot silently redirect them):
 - *Bootstrap tier* — read before this store (or its file discovery) exists, so a
   ``resolve`` call here would recurse or read a not-yet-loaded layer:
   ``CLIO_USER_DIR`` (``clio_agent.paths``; :meth:`ConfigStore._load` imports
-  ``paths``), ``CLIO_ENV_FILE`` / ``CLIO_ENV_FILE_LOADED`` (the dotenv loader in
+  ``paths``), ``CLIO_LAUNCH_SETTINGS`` (a layer of this store), ``CLIO_ENV_FILE`` / ``CLIO_ENV_FILE_LOADED`` (the dotenv loader in
   ``clio_agent.env_file``), and ``XDG_CONFIG_HOME`` (drives the file discovery).
 - *Secret tier* — never committed to a shared config file; env-only by policy:
   ``CLIO_LM_API_KEY``, ``CLIO_ARGONNE_TOKEN``, ``ALCF_INFERENCE_TOKEN``,
@@ -76,6 +80,8 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 import yaml
+
+from clio_agent import launch_settings
 
 T = TypeVar("T")
 
@@ -450,7 +456,8 @@ class ConfigStore:
                 key,
                 workspace_path.parent.parent.parent,
             )
-        return _deep_merge(user, workspace)
+        launch = launch_settings.nested(launch_settings.read(self._env_map()))
+        return _deep_merge(_deep_merge(user, workspace), launch)
 
     def _layer_paths(self) -> tuple[Path | None, Path]:
         """The (user, workspace) config file paths; user is ``None`` with no resolvable home."""
@@ -476,6 +483,8 @@ class ConfigStore:
         found: list[str] = []
         if _lookup(self.data, key) is not _UNSET:
             # Only now re-read the layers one by one, to name the file(s) holding it.
+            if self._launch_value(key) is not _UNSET:
+                found.append(f"the launch settings this server was started with ({key})")
             for path in self._layer_paths():
                 if path is not None and _lookup(_read_yaml_mapping(path), key) is not _UNSET:
                     found.append(str(path))
@@ -485,7 +494,8 @@ class ConfigStore:
 
     @property
     def data(self) -> dict[str, Any]:
-        """The merged file config (workspace over user), loaded once and cached."""
+        """The merged file config (launch settings over workspace over user), loaded once
+        and cached."""
         with self._lock:
             if self._data is None:
                 self._data = self._load()
@@ -528,12 +538,30 @@ class ConfigStore:
         """Return the dotted-path value from the file layer, or ``_UNSET``."""
         return _lookup(self.data, key)
 
+    def launch_settings(self) -> dict[str, Any]:
+        """What this server was started with, by dotted key ({} when nothing was given)."""
+        return launch_settings.read(self._env_map())
+
+    def launch_settings_locked(self) -> list[str]:
+        """The launch settings a managed lock overrides."""
+        given = self.launch_settings()
+        return launch_settings.overridden(given, _policy_maps()[0]) if given else []
+
+    def _launch_value(self, key: str) -> Any:
+        if not (self._env_map().get(launch_settings.LAUNCH_SETTINGS_ENV) or "").strip():
+            return _UNSET
+        return _lookup(launch_settings.nested(self.launch_settings()), key)
+
     def user_value(self, key: str) -> Any:
         """Return ``key`` from the per-user ``config.yaml`` alone, or ``_UNSET``.
 
         For machine-wide keys that a workspace must not override (one server per
-        machine listens on one port, whatever directory a command runs from).
+        machine listens on one port, whatever directory a command runs from). A launch
+        setting comes from whoever started this server, so it still wins.
         """
+        launched = self._launch_value(key)
+        if launched is not _UNSET:
+            return launched
         user, _workspace = self._layer_paths()
         if user is None:
             return _UNSET
@@ -541,21 +569,26 @@ class ConfigStore:
 
     def source(
         self, key: str, *, env: str
-    ) -> Literal["managed", "workspace", "user", "environment", "managed_default", "default"]:
-        """Name the winning layer across the 6-layer policy precedence ladder.
+    ) -> Literal[
+        "managed", "launch", "workspace", "user", "environment", "managed_default", "default"
+    ]:
+        """Name the winning layer across the 7-layer policy precedence ladder.
 
         Precedence (highest to lowest):
         1. ``managed`` (OS MDM / system file / Hub enrollment locked keys)
-        2. ``workspace`` (``.clio-agent/shared/config.yaml`` minus protected keys)
-        3. ``user`` (``config.yaml``)
-        4. ``environment`` (``CLIO_*``)
-        5. ``managed_default`` (org-recommended defaults from active policy)
-        6. ``default`` (committed / in-code default)
+        2. ``launch`` (what whoever started this server gave it)
+        3. ``workspace`` (``.clio-agent/shared/config.yaml`` minus protected keys)
+        4. ``user`` (``config.yaml``)
+        5. ``environment`` (``CLIO_*``)
+        6. ``managed_default`` (org-recommended defaults from active policy)
+        7. ``default`` (committed / in-code default)
         """
         locked, m_defaults = _policy_maps()
 
         if key in locked:
             return "managed"
+        if self._launch_value(key) is not _UNSET:
+            return "launch"
         if self.file_value(key) is not _UNSET:
             user, workspace = self._layer_paths()
             legacy = workspace.parent.parent.parent / ".clio" / "config.yaml"
@@ -579,7 +612,7 @@ class ConfigStore:
         cast: Callable[[Any], T] | None = None,
         user_only: bool = False,
     ) -> T:
-        """Resolve ``key`` across managed_locked → file → env → managed_default → default."""
+        """Resolve ``key`` across managed_locked → launch → file → env → managed_default → default."""
         locked, m_defaults = _policy_maps()
         if key in locked:
             locked_value = locked[key]
@@ -612,7 +645,7 @@ def resolve(
     cast: Callable[[Any], T] | None = None,
     user_only: bool = False,
 ) -> T:
-    """Resolve a config value via the process-wide store (file → env → default)."""
+    """Resolve a config value via the process-wide store (launch → file → env → default)."""
     return _STORE.resolve(key, env=env, default=default, cast=cast, user_only=user_only)
 
 
