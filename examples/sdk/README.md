@@ -13,6 +13,7 @@ agents, and prints a verdict.
 | [`typed_result.py`](typed_result.py) | one agent with a typed result | returns a Python object checked against a type, and shows what a result that cannot be met looks like |
 | [`settings.py`](settings.py) | one agent with its own tool and model settings | a reviewer that cannot run or change anything, and an analyst that works only by writing scripts; prints who chose each setting |
 | [`sandbox.py`](sandbox.py) | one agent with its own sandbox | lets a build write one extra folder, see chosen variables and reach listed hosts, and shows a refused host |
+| [`outside_world.py`](outside_world.py) | one agent with data and a key | reads an attached folder and calls [a server](gauge_registry/) with a key saved by `clio-agent setup` |
 | [`attended.py`](attended.py) | one agent the script answers | answers the agent's questions and permission requests from two functions in the script |
 | [`remote_ssh.py`](remote_ssh.py) | an agent on another machine | starts CLIO on a host over SSH, runs there, and stops it |
 | [`manage_server.py`](manage_server.py) | no agent: the server itself | installs a marketplace, lists what the server can run, adds a schedule and a permission rule |

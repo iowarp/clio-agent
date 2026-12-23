@@ -104,7 +104,7 @@ docs = McpServer.http("docs", "https://mcp.example.org/mcp",
 
 - **Where it runs.** CLIO starts a `stdio` server on the machine CLIO runs on, in the folder the agent works in. It can write only where the agent can. `PluginRoot` is the folder that holds what `files` shipped, and `PluginData` is a folder where the server can keep something between runs.
 - **When it does not start,** the run fails before the model is asked anything, and `result.error` names the server and why. `optional=True` lets the run go on without it.
-- **Secrets** go in `env` and `headers`, as `Secret.env("NAME")` or `Secret(value)`. A header's secret is its whole value, with `Bearer` in front if the server wants that. A secret is never written into the agent. For now it reaches only a CLIO server that the script itself started. On one that was already running, such as the app's, the run is refused with `SecretNotDelivered`; give the agent a server of its own with `Reporter(on=Local(isolated=True))`.
+- **Secrets** go in `env` and `headers`, as `Secret.env("NAME")` or `Secret(value)`. A header's secret is its whole value, with `Bearer` in front if the server wants that. A secret is never written into the agent. It goes with each session, to any CLIO server, which holds it in memory for that conversation alone. See [Secrets, set-up and data](docs/python/secrets-and-data.md).
 
 Paths in `files`, `Skill.dir` and `Marketplace.path` start at the folder of your script.
 

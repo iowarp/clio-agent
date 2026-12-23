@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import yaml
 
+from clio_agent import run_secrets
 from clio_agent.connectors.materialize import connector_spec, fill_declaration
 from clio_agent.errors import MCP_YAML_DECLARATION_UNREADABLE
 from clio_agent.plugins.server_limits import with_limits
@@ -416,7 +417,14 @@ def spec_from_declaration(
     source: str = "",
     env: Mapping[str, str] | None = None,
 ) -> MCPServerSpec:
-    """Normalize one ``mcp_servers`` value (string command/url, or mapping)."""
+    """Normalize one ``mcp_servers`` value (string command/url, or mapping).
+
+    A server of a script's conversation starts with the variables and secrets that
+    conversation was given (``run_secrets.RUN_KEY`` in the declaration names them).
+    """
+    run = str(value.get(run_secrets.RUN_KEY) or "") if isinstance(value, Mapping) else ""
+    if run and env is None:
+        env = run_secrets.environment(run)
     if isinstance(value, Mapping) and value.get("connector"):  # needs left unfilled (CV-D2)
         value = fill_declaration(value)
     if isinstance(value, str):
@@ -433,7 +441,7 @@ def spec_from_declaration(
             ),
         )
     if isinstance(value, Mapping) and value.get("connector"):  # its secrets (CN8)
-        spec = connector_spec(spec, str(value["connector"]))
+        spec = connector_spec(spec, str(value["connector"]), run)
     elif spec.env or spec.headers:  # ``${secret.<key>}`` references
         spec = fill_secrets(name, spec)
     spec = with_limits(spec, value)

@@ -28,6 +28,10 @@ def handle_local_command(arguments: Sequence[str]) -> bool:
         from clio_agent.ui.auth_cli import run_auth_cli
 
         raise SystemExit(run_auth_cli(arguments[1:]))
+    if arguments[0] == "setup":
+        from clio_agent.ui.setup_cli import run_setup_cli
+
+        raise SystemExit(run_setup_cli(arguments[1:]))
     if arguments[0] == "plugin":
         from clio_agent.plugins.cli import run_plugin_cli
 

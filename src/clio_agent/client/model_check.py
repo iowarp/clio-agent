@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
@@ -31,7 +31,7 @@ from clio_agent.client.connection import (
 )
 from clio_agent.client.errors import ClioConnectionError, error_from_response
 from clio_agent.client.provider import Provider
-from clio_agent.client.secret import reveal
+from clio_agent.client.secret import Secret, reveal
 
 if TYPE_CHECKING:
     from clio_agent.client.client import ClioClient
@@ -54,11 +54,14 @@ class ModelUse:
         provider_id: CLIO's provider id, such as ``anthropic``.
         model_id: The provider's model id.
         source: ``"script"``, or ``"server"`` for the server's own default.
+        key: The key the run brings; ``None`` when it uses the server's.
     """
 
     provider_id: str
     model_id: str
     source: Literal["script", "server"]
+    #: The key the script brings for it, to be sent with the session.
+    key: Secret | None = field(default=None, repr=False, compare=False)
 
     @property
     def ref(self) -> str:
@@ -67,7 +70,23 @@ class ModelUse:
         return f"{self.provider_id}/{self.model_id}"
 
 
-def check_model(client: ClioClient, model: Provider | None, *, agent_name: str) -> ModelUse:
+class NotSignedIn(ModelNotReachable):
+    """The server has no key for the model's provider, or no confirmed sign-in to it.
+
+    Attributes:
+        provider: The model.
+        lacks: What is missing, in a few words.
+        needs_key: It takes a key, and not a sign-in.
+    """
+
+    def __init__(self, text: str, *, provider: Provider, lacks: str, needs_key: bool) -> None:
+        super().__init__(text)
+        self.provider, self.lacks, self.needs_key = provider, lacks, needs_key
+
+
+def check_model(
+    client: ClioClient, model: Provider | None, *, agent_name: str, sends_key: bool = False
+) -> ModelUse:
     """The model a run of ``agent_name`` will use, confirmed before it starts.
 
     Args:
@@ -75,17 +94,21 @@ def check_model(client: ClioClient, model: Provider | None, *, agent_name: str) 
         model: The model the script names, or ``None`` for the server's own: its default
             for new sessions, then its active model.
         agent_name: What to call the agent in an error.
+        sends_key: The run sends the model's key with its session. A key the script names
+            is then never refused, and comes before one saved in CLIO; without one, the
+            provider's variable in the script's environment stands in where the server has
+            none.
 
     Raises:
         MissingModel: The script names no model and the server has none.
-        ModelNotReachable: The server is not signed in to the model's provider, has no
-            key for it, or cannot be given the key or endpoint the script names.
+        NotSignedIn: The server is not signed in to the model's provider, or has no key.
+        ModelNotReachable: It cannot be given the key or endpoint the script names.
     """
 
     if model is None:
         return _server_model(client, agent_name)
-    _check_reachable(client, model, agent_name)
-    return ModelUse(model.id, model.model, "script")
+    key = _check_reachable(client, model, agent_name, sends_key)
+    return ModelUse(model.id, model.model, "script", Secret(key) if key else None)
 
 
 def _place(client: ClioClient) -> str:
@@ -153,13 +176,20 @@ def _send(client: ClioClient, method: str, path: str, **request: Any) -> dict[st
     return dict(response.json())
 
 
-def _check_reachable(client: ClioClient, model: Provider, agent_name: str) -> None:
+def _check_reachable(
+    client: ClioClient, model: Provider, agent_name: str, sends_key: bool
+) -> str | None:
+    """Raise when ``model`` cannot be reached; the key the session has to bring, if any."""
+
     connection = client.connection
     owned = connection is None or connection.started
     subject = f"{agent_name} runs on {model.id}/{model.model}, and {_place(client)} cannot"
 
-    key = reveal(model.api_key)
-    if key and not _has(connection, model.key_env, key):
+    given = model.api_key
+    # One the script cannot read now: the saved key stands in, when there is one.
+    unread = isinstance(given, Secret) and sends_key and not given.available
+    key = None if unread else reveal(given)
+    if key and not sends_key and not _has(connection, model.key_env, key):
         raise ModelNotReachable(
             f"{subject} be given the key this script names: "
             + (
@@ -184,12 +214,29 @@ def _check_reachable(client: ClioClient, model: Provider, agent_name: str) -> No
                 "on a server this script starts: Local(isolated=True)."
             )
         )
+    if key and sends_key:
+        return key
     if row.get("is_authenticated"):
+        if unread:
+            logger.warning(
+                "%s cannot be read; the key of %s saved in CLIO is used "
+                "reason=saved_key_used_script_key_unavailable",
+                given,
+                model.id,
+            )
         _warn_if_saved_key_wins(model, key, row)
-        return
+        return None
     if (row.get("metadata") or {}).get("requires_api_key"):
-        raise ModelNotReachable(f"{subject} reach it: no API key. {_key_fix(model, owned)}")
+        if sends_key and not unread and (own := os.environ.get(model.key_env, "")):
+            return own
+        raise NotSignedIn(
+            f"{subject} reach it: no API key. {_key_fix(model, owned or sends_key)}",
+            provider=model,
+            lacks=f"no API key ({model.api_key!r} is not there)" if unread else "no API key",
+            needs_key=True,
+        )
     _check_sign_in(client, model, subject)
+    return None
 
 
 def _has(connection: Connection | None, name: str, value: str) -> bool:
@@ -254,10 +301,13 @@ def _check_sign_in(client: ClioClient, model: Provider, subject: str) -> None:
     failure = str(row.get("failed_reason") or "") if row else "the server gave no answer"
     if not failure:
         return
-    raise ModelNotReachable(
+    raise NotSignedIn(
         f"{subject} reach it: its sign-in is not confirmed ({failure.rstrip('.')}). Sign in to "
-        f"{model.id} in CLIO's provider settings, on the machine the server runs on."
+        f"{model.id} in CLIO's provider settings, on the machine the server runs on.",
+        provider=model,
+        lacks=f"its sign-in is not confirmed ({failure.rstrip('.')})",
+        needs_key=False,
     )
 
 
-__all__ = ["MissingModel", "ModelNotReachable", "ModelUse", "check_model"]
+__all__ = ["MissingModel", "ModelNotReachable", "ModelUse", "NotSignedIn", "check_model"]

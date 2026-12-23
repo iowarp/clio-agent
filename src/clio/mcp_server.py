@@ -17,6 +17,7 @@ is a folder where it may keep something between runs. The agent sees each tool a
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -247,10 +248,14 @@ def secret_variable(agent_id: str, server: str, key: str, secret: Secret) -> str
     return "".join(char if char.isalnum() else "_" for char in text).upper()
 
 
+#: How a ``Secret`` prints.
+_SHOWN_SECRET = re.compile(r"Secret(\.(env|vault|file))?\(")
+
+
 def _hides_secret(value: object) -> bool:
     """Whether a text was made by formatting a ``Secret``, which gives its name, not it."""
 
-    return isinstance(value, str) and ("Secret.env(" in value or "Secret(***)" in value)
+    return isinstance(value, str) and _SHOWN_SECRET.search(value) is not None
 
 
 def _values(name: str, where: str, given: Mapping[str, Any] | None) -> Mapping[str, str | Secret]:

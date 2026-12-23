@@ -169,6 +169,7 @@ export const sidebar = [
 			{ label: 'Bring your own content', slug: 'docs/python/bring-your-own' },
 			{ label: 'Settings', slug: 'docs/python/settings' },
 			{ label: 'Sandbox and network', slug: 'docs/python/sandbox-and-network' },
+			{ label: 'Secrets, set-up and data', slug: 'docs/python/secrets-and-data' },
 			{ label: 'Results', slug: 'docs/python/results' },
 			{ label: 'Answer the agent', slug: 'docs/python/answer-the-agent' },
 			{ label: 'Where CLIO runs', slug: 'docs/python/where-clio-runs' },

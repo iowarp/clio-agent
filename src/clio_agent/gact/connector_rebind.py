@@ -31,6 +31,7 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Any
 
+from clio_agent.run_secrets import RUN_KEY
 from clio_agent.runtime import trace
 from clio_agent.tools.fleet_key import fleet_root
 
@@ -97,7 +98,10 @@ def fleet_declaration(executor: Any, declaration: Mapping[str, Any]) -> dict[str
 
     values = getattr(executor, "_clio_connector_values", None) or {}
     overlay = values.get(str(declaration.get("connector") or "")) if declaration else None
-    return fill_declaration(declaration, overlay, from_entry=True)
+    filled = fill_declaration(declaration, overlay, from_entry=True)
+    # A script's conversation keeps its own secrets when the person changes theirs.
+    run = getattr(executor, "_clio_run_secrets", "")
+    return {**filled, RUN_KEY: run} if run and filled else filled
 
 
 def _same_connection(a: Any, b: Any) -> bool:

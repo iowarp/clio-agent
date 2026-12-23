@@ -231,6 +231,7 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
                 state.app,
                 state.turn_agent_id,
                 mode=session_conversation_mode(state.app, state.sid),
+                session_id=state.sid,
             )
             if state.turn_agent_id
             else session_resolution(state.app, state.sid)

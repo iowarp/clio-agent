@@ -43,14 +43,17 @@ def forget(connector_id: str) -> None:
     save(connector_id, dict.fromkeys(values(connector_id)))
 
 
-def fill(connector_id: str, mapping: Mapping[str, Any]) -> dict[str, str]:
+def fill(
+    connector_id: str, mapping: Mapping[str, Any], *, over: Mapping[str, str] | None = None
+) -> dict[str, str]:
     """``mapping`` (headers or env) with each ``${need.<key>}`` replaced by its secret.
 
     A missing secret becomes empty: the connector's state says what it needs, and a
-    call waits for it (CN5) rather than a server starting with a placeholder.
+    call waits for it (CN5) rather than a server starting with a placeholder. ``over``
+    are a conversation's own secrets: each comes before the saved one of its key.
     """
 
-    stored = values(connector_id)
+    stored = {**values(connector_id), **(over or {})}
     return {
         str(key): PLACEHOLDER.sub(lambda match: stored.get(match.group(1), ""), str(value))
         for key, value in mapping.items()

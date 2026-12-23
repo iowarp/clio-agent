@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 from weakref import WeakKeyDictionary
 
 from clio._paths import beside_caller
-from clio.marketplace.objects import MarketplacePlugin
+from clio.marketplace.objects import MarketplacePlugin, PluginInput
 from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.client.connection import ServerSetupError
 from clio_agent.client.errors import ClioAPIError
@@ -38,6 +38,7 @@ from clio_agent.client.errors import ClioAPIError
 if TYPE_CHECKING:
     from clio.agent import Agent
     from clio_agent.client.client import ClioClient
+    from clio_agent.plugins.records import PluginRecord
 
 #: Installing one may clone a repository.
 _INSTALL_TIMEOUT_S = 900.0
@@ -109,7 +110,9 @@ class Marketplace:
         market.source, market.ref, market.commit = str(root), "", ""
         market.name, market._shown, market._folder = contents.name, shown, root
         market._plugins = {
-            record.id: _plugin(market, record.id, record.description, record.kind)
+            record.id: _plugin(
+                market, record.id, record.description, record.kind, _inputs_of(record)
+            )
             for record in contents.plugins
         }
         return market
@@ -181,6 +184,12 @@ class SourcePlugin(MarketplacePlugin):
     """A plugin of a :class:`Marketplace` a script names."""
 
     source: Marketplace = field(kw_only=True, repr=False, compare=False)
+    #: Whether ``inputs`` is what it takes. A git marketplace is read when it is installed:
+    #: the server checks the names then.
+    inputs_known: bool = field(default=False, kw_only=True, repr=False, compare=False)
+
+    def _inputs(self) -> tuple[PluginInput, ...] | None:
+        return self.inputs if self.inputs_known else None
 
     @property
     def ref(self) -> str:
@@ -190,7 +199,11 @@ class SourcePlugin(MarketplacePlugin):
 
 
 def _plugin(
-    market: Marketplace, plugin_id: str, description: str = "", kind: Any = "plugin"
+    market: Marketplace,
+    plugin_id: str,
+    description: str = "",
+    kind: Any = "plugin",
+    inputs: tuple[PluginInput, ...] | None = None,
 ) -> SourcePlugin:
     return SourcePlugin(
         plugin_id,
@@ -198,8 +211,32 @@ def _plugin(
         title=plugin_id,
         description=description,
         kind=kind,
+        inputs=inputs or (),
+        inputs_known=inputs is not None,
         source=market,
     )
+
+
+def _inputs_of(record: PluginRecord) -> tuple[PluginInput, ...] | None:
+    """What a plugin on disk takes: its connector's needs, or the variables its servers read;
+    ``None`` when only the server knows the connector."""
+
+    from clio_agent.connectors import entries  # noqa: PLC0415 - lazy
+    from clio_agent.plugins.settings_report import plugin_settings  # noqa: PLC0415 - lazy
+
+    if not record.follows:
+        return tuple(
+            PluginInput(row["name"], "variable", row["default"] is None)
+            for row in plugin_settings(record.mcp_servers)
+        )
+    # The files alone: the connectors a server derives from clio-kit are its own to list.
+    catalog = entries.Catalog()
+    for folder in entries.catalog_dirs():
+        entries.load_folder(folder, catalog)
+    connector = catalog.entries.get(record.follows)
+    if connector is None:
+        return None
+    return tuple(PluginInput(n.key, n.kind, n.required) for n in connector.needs)
 
 
 class _AgentRef:

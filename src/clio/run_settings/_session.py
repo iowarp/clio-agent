@@ -86,4 +86,6 @@ def check_reachable(run: Run, model: Provider, setting: str) -> None:
         ModelNotReachable: As for the agent's own model.
     """
 
+    if run.model.key is not None and run.model.provider_id == model.id:
+        return  # on the key this run brings
     check_model(run.client, model, agent_name=f"{run.agent.__name__}'s {setting}")

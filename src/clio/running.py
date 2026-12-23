@@ -22,10 +22,10 @@ import threading
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from clio import run_settings, workspaces
+from clio import run_inputs, run_settings, setup_check, workspaces
 from clio.banner import print_run
 from clio.run_settings import Run
-from clio.script_plugin import server_env
+from clio.script_plugin import secrets_with_session, server_env
 from clio.settings import SettingValue, check_settings, known_settings, resolve
 from clio_agent.client.aio import AsyncRunSession, AsyncRunStream, _finish
 from clio_agent.client.connection import SettingRefused, print_connection
@@ -220,8 +220,12 @@ class AgentSession(RunSession):
         message: dict[str, Any] = {"fields": run_settings.fields("message_fields", chosen)}
         if settings.get("model") is not None:
             use = check_model(
-                self.client, chosen["model"].value, agent_name=self._setup.agent.__name__
+                self.client,
+                chosen["model"].value,
+                agent_name=self._setup.agent.__name__,
+                sends_key=True,
             )
+            run_inputs.give(self.client, self.id, run_inputs.key_of(use))
             message["model"] = use.ref
             self._setup.model = use
             self._setup.settings["model"] = chosen["model"]
@@ -347,22 +351,16 @@ def _open(
 ) -> AgentSession:
     """The session of a run or conversation: every step up to the first message."""
 
+    setup_check.stop_when_collecting(agent, settings)
     cls, state = type(agent), _state(agent)
-    chosen = {
-        name: SettingValue(_check(name, row.value), row.source)
-        for name, row in resolve(agent, settings).items()
-    }
+    chosen = _checked(agent, settings)
     if session_id is not None:
         _refuse_fixed(session_id, [name for name in settings if settings[name] is not None])
     if title and "title" not in chosen:
         chosen["title"] = SettingValue(_check("title", title), "default")
 
     named = chosen["model"].value if "model" in chosen else None
-    client = _connect(
-        cls.__name__,
-        chosen,
-        server_env={**(named.server_env() if named is not None else {}), **server_env(cls)},
-    )
+    client = _connect_for(cls, chosen)
     banner = chosen["banner"].value if "banner" in chosen else True
     printing = banner and state.first()
     if printing:
@@ -371,8 +369,8 @@ def _open(
     if session_id is not None:
         setup, opened, agent_ref = _continued(client, cls, session_id, chosen, named)
     else:
-        agent_ref = client._agent_ref(cls) or ""
-        model = check_model(client, named, agent_name=cls.__name__)
+        agent_ref = _send(client, cls)
+        model = setup_check.require(client, cls, chosen)
         with state.lock:  # one scratch folder, however many threads run at once
             workspace_id, folder = workspaces.place(chosen.get("workspace"), client, state.scratch)
         chosen["workspace"] = folder
@@ -388,16 +386,55 @@ def _open(
     fields = run_settings.fields("session_fields", setup.settings)
     run_settings.merge(fields, {"metadata": {SETTINGS_RECORD: _record(setup)}}, "the script SDK")
     ref = setup.model.ref if named is not None else None
+    configured = setup.settings["configure"].value if "configure" in setup.settings else None
+    inputs = run_inputs.wire(cls, configured, setup.model)  # secrets: never in the record
     if opened is None:
+        fields |= {"inputs": inputs} if inputs else {}
         opened = client._create_session(
             agent_ref, workspace_id=setup.workspace_id, model=ref, fields=fields
         )
     else:
+        run_inputs.give(client, opened.id, inputs)
         opened = client.sessions.update(opened.id, model=ref, fields=fields)
     result = AgentSession(setup, opened, announces=banner, open_sessions=state.sessions)._begin()
     if session_id is not None:
         _say_what_stays(result, chosen)
     return result
+
+
+def _checked(agent: Agent | type[Agent], settings: dict[str, Any]) -> dict[str, SettingValue]:
+    """Every setting somebody gave, checked."""
+
+    return {
+        name: SettingValue(_check(name, row.value), row.source)
+        for name, row in resolve(agent, settings).items()
+    }
+
+
+def connected(
+    agent: Agent | type[Agent], settings: dict[str, Any]
+) -> tuple[ClioClient, type[Agent], dict[str, SettingValue]]:
+    """The server a run of ``agent`` would use, which has the agent, and the run's settings:
+    every step before the check of what is missing (:mod:`clio.setup_check`)."""
+
+    cls = agent if isinstance(agent, type) else type(agent)
+    chosen = _checked(agent, settings)
+    client = _connect_for(cls, chosen)
+    _send(client, cls)
+    return client, cls, chosen
+
+
+def _connect_for(cls: type[Agent], chosen: Mapping[str, SettingValue]) -> ClioClient:
+    named = chosen["model"].value if "model" in chosen else None
+    env = {**(named.server_env() if named is not None else {}), **server_env(cls)}
+    return _connect(cls.__name__, chosen, server_env=env)
+
+
+def _send(client: ClioClient, cls: type[Agent]) -> str:
+    """Send the agent; its reference on the server. Its secrets go with each session."""
+
+    with secrets_with_session():
+        return client._agent_ref(cls) or ""
 
 
 def _connect(
@@ -444,10 +481,10 @@ def _continued(
     existing = client._to_continue(
         session_id, answered=answering is not None and answering.value is not None
     )
-    if named is not None or not (existing.model.provider_id and existing.model.model_id):
-        model = check_model(client, named, agent_name=cls.__name__)
-    else:
-        model = ModelUse(existing.model.provider_id, existing.model.model_id, "server")
+    own = None
+    if named is None and existing.model.provider_id and existing.model.model_id:
+        own = ModelUse(existing.model.provider_id, existing.model.model_id, "server")
+    model = setup_check.require(client, cls, chosen, own)
     folder = client.workspaces.get(existing.workspace_id).root_path
     kept = run_settings.fixed()
     settings = {name: row for name, row in chosen.items() if name not in kept}

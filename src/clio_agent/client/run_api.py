@@ -603,7 +603,12 @@ class RunAPI:
             max_budget_usd=max_budget_usd,
         )
         workspace_id, root = self._workspace(chosen.workspace_path())
-        agent_ref = self._agent_ref(chosen.agent)
+        from clio.run_inputs import wire  # noqa: PLC0415 - imports nothing heavy
+        from clio.script_plugin import secrets_with_session  # noqa: PLC0415 - with the class
+
+        with secrets_with_session():
+            agent_ref = self._agent_ref(chosen.agent)
+        inputs = wire(chosen.agent) if isinstance(chosen.agent, type) else {}
         own = dict(metadata or {})
         if memory is False:
             own[MEMORY_OFF] = True
@@ -618,6 +623,7 @@ class RunAPI:
             max_turns=chosen.max_turns,
             max_budget_usd=chosen.max_budget_usd,
             metadata=own,
+            fields={"inputs": inputs} if inputs else None,
         )
         return self._opened(created, root, effort, context)
 

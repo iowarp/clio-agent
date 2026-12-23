@@ -11,6 +11,8 @@ A script (the Python library, ``clio-agent -q``) creates its session with these:
   (:mod:`clio_agent.gact.run_limits`).
 * ``settings`` — configuration keys for the session's whole tree
   (:mod:`clio_agent.gact.session_settings`, which lists and checks them).
+* ``inputs`` — plugin inputs, variables and model keys for the session's whole tree,
+  secrets among them (:mod:`clio_agent.gact.session_inputs`).
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field
+
+from clio_agent.gact.session_inputs import SessionInputs
 
 
 class FlowRequest(BaseModel):
@@ -35,6 +39,7 @@ class RunRequestFields(BaseModel):
     max_turns: Optional[int] = Field(default=None, ge=1)
     max_budget_usd: Optional[float] = Field(default=None, gt=0)
     settings: Optional[dict[str, Any]] = None
+    inputs: Optional[SessionInputs] = Field(default=None, exclude=True, repr=False)
 
     def run_limits(self) -> dict[str, Any]:
         """The limits this request sets (empty when none)."""

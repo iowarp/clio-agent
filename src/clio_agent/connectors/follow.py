@@ -19,7 +19,9 @@ server, id ``connector-<id>``.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from clio_agent.connectors import state
@@ -56,10 +58,32 @@ def built_carrier(entry: Any) -> Any:
 
 
 def enabled_ids() -> set[str]:
-    """The connectors the person has turned on (and that still exist)."""
+    """The connectors that are on (and still exist): the person's, and in a script's
+    conversation the ones it brings the inputs of (:func:`carrying`)."""
 
     entries = state.all_entries()
-    return {cid for cid, choice in state.choices().items() if choice.enabled and cid in entries}
+    on = {cid for cid, choice in state.choices().items() if choice.enabled and cid in entries}
+    return on | {cid for cid in _CARRIED.get() if cid in entries}
+
+
+#: The connectors that count as on in this context (:func:`carrying`).
+_CARRIED: ContextVar[frozenset[str]] = ContextVar("clio_carried_connectors", default=frozenset())
+
+
+@contextmanager
+def carrying(connector_ids: Iterable[str]) -> Iterator[None]:
+    """Count ``connector_ids`` as on for what this block resolves.
+
+    A script's conversation brings the inputs of its plugins' connectors
+    (:mod:`clio_agent.gact.session_inputs`), so each is on there and nowhere else: the
+    person's own switch does not move. Entered around a conversation's own resolution.
+    """
+
+    token = _CARRIED.set(frozenset(connector_ids))
+    try:
+        yield
+    finally:
+        _CARRIED.reset(token)
 
 
 def following(records: Iterable[Any]) -> dict[str, list[str]]:

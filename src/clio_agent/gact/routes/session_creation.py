@@ -8,18 +8,22 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from clio_agent.gact import session_warmup
+from clio_agent.connectors.follow import carrying
+from clio_agent.gact import session_inputs, session_warmup
 from clio_agent.gact.agents.resolution import SessionAgentUnavailable
 from clio_agent.gact.off_loop import join_on
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes.search_assistant import register_search_assistant_routes
+from clio_agent.gact.routes.session_inputs import register_session_inputs_route
 from clio_agent.gact.routes.session_settings import register_session_settings_routes
 from clio_agent.gact.routes.session_usage import register_session_usage_route
 from clio_agent.gact.runtime import bringup_timing
 from clio_agent.gact.session_defaults import apply_default_effort
 from clio_agent.gact.session_run_setup import (
     FlowRefused,
+    accept_inputs,
     flow_refused_envelope,
+    inputs_refused_envelope,
     prepare_run,
     record_run_trust,
     refuse_reserved_metadata,
@@ -39,6 +43,7 @@ def register_session_creation_route(app: FastAPI) -> None:
     register_search_assistant_routes(app)
     register_session_usage_route(app)
     register_session_settings_routes(app)
+    register_session_inputs_route(app)
 
     @app.post("/v1/sessions", response_model=Session)
     async def create_session(req: CreateSessionRequest, request: Request) -> Session | JSONResponse:
@@ -78,10 +83,13 @@ def register_session_creation_route(app: FastAPI) -> None:
         def prepare_and_create() -> StoredSession:
             # One off-loop job on the creation executor: each hop through the shared
             # pool waited behind every queued read, which multiplied a flood's delay.
-            prepared = prepare_run(
-                app, req, metadata, requested, conversation_mode=conversation_mode
-            )
+            inputs = accept_inputs(app, req, metadata)
+            with carrying(inputs.connectors):  # on for this conversation alone
+                prepared = prepare_run(
+                    app, req, metadata, requested, conversation_mode=conversation_mode
+                )
             resolution = prepared.resolution
+            session_inputs.refuse_not_carried(inputs, resolution)
             sess = app.state.sessions.create(
                 workspace_id=wid,
                 title=req.title,
@@ -99,6 +107,7 @@ def register_session_creation_route(app: FastAPI) -> None:
                 if req.unattended
                 else (req.approval_mode if "approval_mode" in supplied else defaults.approval_mode),
             )
+            session_inputs.hold(sess.id, inputs)
             timer = bringup_timing.timer_for_session(app, sess.id)
             timer.start_phase("session.create")
             # Session creation inherits territory and emits no fabricated grant (#979.2).
@@ -115,6 +124,8 @@ def register_session_creation_route(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail=flow_refused_envelope(exc)) from exc
         except SettingRefused as exc:
             raise HTTPException(status_code=422, detail=setting_refused_envelope(exc)) from exc
+        except session_inputs.InputsRefused as exc:
+            raise HTTPException(status_code=422, detail=inputs_refused_envelope(exc)) from exc
         # Start the session's servers now, not on its first message.
         session_warmup.start_session_warmup(app, sess.id, trigger="session_created")
         return project_for_request(

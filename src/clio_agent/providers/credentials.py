@@ -94,6 +94,17 @@ def resolve_argonne_token() -> str:
         return ""
 
 
+def _conversation_key(provider: str) -> str:
+    """The key a script gave the conversation in context for ``provider``, else ``""``.
+
+    It comes before a saved one: it is the account the script says its run uses.
+    """
+
+    from clio_agent.gact.session_inputs import model_key  # noqa: PLC0415
+
+    return model_key(provider)
+
+
 def resolve(provider: str, credential_ref: str = "") -> str:
     """Resolve the ``api_key`` for ``provider`` under ``credential_ref``.
 
@@ -108,6 +119,8 @@ def resolve(provider: str, credential_ref: str = "") -> str:
         The resolved API key / bearer token, or ``""`` when none is available.
     """
     account = _account_of(credential_ref)
+    if not account and (own := _conversation_key(provider)):
+        return own
     from clio_agent.providers.catalog import get_provider  # noqa: PLC0415
 
     preset = get_provider(provider)
@@ -168,13 +181,15 @@ def boot_credential_stays_current(spec: LMSpec) -> bool:
 
     Returns ``False`` on site vaults (leases may rotate or be recalled), for
     rotating providers (``argonne``, ``codex``, ``copilot``, ``github``), or
-    whenever a credential is stored in the active Vault.
+    whenever a credential is stored in the active Vault or the conversation brings its own.
     """
     if _is_site_vault():
         return False
     if spec.provider in _ROTATING_PROVIDERS:
         return False
     provider_id = getattr(spec, "server_id", "") or spec.provider_id or spec.provider
+    if _conversation_key(provider_id):
+        return False
     return not bool(get_vault().list(provider=provider_id))
 
 

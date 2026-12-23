@@ -299,6 +299,7 @@ class Handler(BaseHTTPRequestHandler):
                 "at": time.time(),
                 "rule": label,
                 "model": str(body.get("model") or ""),
+                "authorization": self.headers.get("Authorization") or "",
                 "step": convo.step,
                 "user": convo.user[:500],
                 "after_tool": convo.after_tool,

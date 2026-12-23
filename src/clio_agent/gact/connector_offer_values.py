@@ -197,9 +197,9 @@ def unattended_refusal(
     the offered ones do not give. It is recorded on the run's root.
     """
 
-    from clio_agent.connectors import state  # noqa: PLC0415
+    from clio_agent.gact.connector_values import session_choice  # noqa: PLC0415
 
-    if not state.choice(found.id).enabled:
+    if not session_choice(app, session_id, found).enabled:
         todo = [f"add {found.name} in a conversation (Extensions, or accept an offer for it)"]
         absent: list[Any] = []
     else:

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import builtins
-from typing import Any
+import json
+from collections.abc import Mapping
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -21,6 +23,8 @@ class ComputeSites(Row):
     server_ready: bool = False
     #: Each site's ``id``, ``name`` and state.
     sites: list[dict[str, Any]] = Field(default_factory=list)
+    #: Where relay's command and its settings are, on the server's machine.
+    relay: dict[str, str] = Field(default_factory=dict)
 
 
 class Job(Row):
@@ -57,6 +61,56 @@ class Compute(Namespace):
         """The sites relay is set up for."""
 
         return ComputeSites.model_validate(self._get("/v1/compute/sites"))
+
+    def add_site(
+        self,
+        site_id: str,
+        *,
+        adapter: str | None = None,
+        config: Mapping[str, Any] | None = None,
+        name: str | None = None,
+        policy: Literal["open", "guarded"] | None = None,
+        spend: Literal["always", "never"] | float | None = None,
+    ) -> ComputeSites:
+        """Add a site, with the relay that the server's plugin pins; the sites after it.
+
+        It is kept for the person, for every later conversation. This runs relay's own
+        command, so it works only for a server on this machine and needs uv. The first
+        call downloads relay.
+
+        Args:
+            site_id: The name jobs and agents call it by.
+            adapter: How relay reaches it: ``ssh``, ``globus``, ``tapis``, ``iri``,
+                ``sky``, ``worker`` or ``local``. Default: relay's own.
+            config: The adapter's settings, such as ``{"host": "polaris"}``.
+            name: What people see.
+            policy: ``guarded`` asks before more than reading. A script's run cannot be
+                asked, so it is refused there.
+            spend: When to ask before a job: ``always``, ``never``, or above so many
+                node-hours.
+
+        Raises:
+            CannotChange: The server is on another machine, relay is not installed, or it
+                refused the site; the message says why.
+        """
+
+        from clio_agent.client.relay_command import run_relay  # noqa: PLC0415 - rarely used
+
+        given_options = {
+            "adapter": adapter,
+            "config": json.dumps(dict(config)) if config else None,
+            "name": name,
+            "policy": policy,
+            "spend": None if spend is None else str(spend),
+        }
+        options = [
+            text
+            for key, value in given_options.items()
+            if value is not None
+            for text in (f"--{key}", value)
+        ]
+        run_relay(self._client, self.sites(), ["site", "add", site_id, *options])
+        return self.sites()
 
     def jobs(self, *, site: str | None = None, live: bool = False) -> JobList:
         """The jobs CLIO knows of.

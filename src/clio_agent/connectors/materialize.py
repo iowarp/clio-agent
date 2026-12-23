@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from clio_agent import run_secrets
 from clio_agent.connectors.entries import PLACEHOLDER, Entry
 
 CONNECTOR_KEY = "connector"
@@ -131,8 +132,13 @@ def fill_declaration(
     return _fill(entry, template, values)
 
 
-def fill_secrets(declared: Mapping[str, Any]) -> dict[str, Any]:
-    """A saved connector connection with its secrets filled into headers and env."""
+def fill_secrets(
+    declared: Mapping[str, Any], over: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    """A saved connector connection with its secrets filled into headers and env.
+
+    ``over`` are one conversation's own secrets, which come before the saved ones.
+    """
 
     from clio_agent.connectors import secrets  # noqa: PLC0415
 
@@ -143,16 +149,22 @@ def fill_secrets(declared: Mapping[str, Any]) -> dict[str, Any]:
         if isinstance(mapping, Mapping) and any(
             PLACEHOLDER.search(str(value)) for value in mapping.values()
         ):
-            filled[place] = secrets.fill(connector_id, mapping)
+            filled[place] = secrets.fill(connector_id, mapping, over=over)
     return filled
 
 
-def connector_spec(spec: Any, connector_id: str) -> Any:
-    """A parsed spec of a connector's connection, its secrets filled after ${VAR} expansion."""
+def connector_spec(spec: Any, connector_id: str, run: str = "") -> Any:
+    """A parsed spec of a connector's connection, its secrets filled after ${VAR} expansion.
+
+    ``run`` names the secrets of the conversation it is for (:mod:`clio_agent.run_secrets`).
+    """
 
     import dataclasses  # noqa: PLC0415
 
-    filled = fill_secrets({CONNECTOR_KEY: connector_id, "env": spec.env, "headers": spec.headers})
+    filled = fill_secrets(
+        {CONNECTOR_KEY: connector_id, "env": spec.env, "headers": spec.headers},
+        run_secrets.connector(run, connector_id),
+    )
     return dataclasses.replace(
         spec, env=filled["env"], headers=filled["headers"], connector=connector_id
     )
