@@ -534,10 +534,14 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         wid = "ws_default"
         if blob.get("workspace") and app.state.workspaces.get(blob["workspace"].get("id", "")):
             wid = blob["workspace"]["id"]
+        from clio_agent.gact.offer_detached import PENDING_OFFERS_KEY  # noqa: PLC0415
+
+        imported_meta = dict(sess_data.get("metadata") or {})
+        imported_meta.pop(PENDING_OFFERS_KEY, None)
         new_sess = app.state.sessions.create(
             workspace_id=wid,
             title=title,
-            metadata=sess_data.get("metadata") or {},
+            metadata=imported_meta,
         )
         msg_rows: list[Message] = []
         for m in blob.get("messages", []):

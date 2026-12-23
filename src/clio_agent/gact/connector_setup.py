@@ -350,6 +350,14 @@ class SetupResponseError(ValueError):
         self.status, self.code, self.details = status, code, details
 
 
+def _responding(app: Any) -> set[str]:
+    in_flight = getattr(app.state, "connector_setup_responding", None)
+    if in_flight is None:
+        in_flight = set()
+        app.state.connector_setup_responding = in_flight
+    return in_flight
+
+
 async def respond(
     app: Any,
     scope: set[str],
@@ -365,83 +373,96 @@ async def respond(
     """
 
     from clio_agent.gact import connectors_service as service  # noqa: PLC0415
+    from clio_agent.gact import offer_detached  # noqa: PLC0415
 
-    row = _rows(app).get(interaction_id.removeprefix(PREFIX))
+    for owner in sorted(scope):
+        await asyncio.to_thread(offer_detached.restore_pending_safely, app, owner)
+    row_id = interaction_id.removeprefix(PREFIX)
+    row = _rows(app).get(row_id)
     if row is None or row["session_id"] not in scope:
         raise SetupResponseError(404, "not_found", f"interaction not found: {interaction_id}")
-    if row["status"] != "pending":
+    in_flight = _responding(app)
+    if row["status"] != "pending" or row_id in in_flight:
         raise SetupResponseError(409, "interaction_resolved", "interaction is already resolved")
-    if row.get("intent") in ("enable", "add_plugin") and action == "submit":
-        from clio_agent.gact.agents.turn_rebuild import apply_mode  # noqa: PLC0415
+    in_flight.add(row_id)
+    try:
+        if row.get("intent") in ("enable", "add_plugin") and action == "submit":
+            from clio_agent.gact.agents.turn_rebuild import apply_mode  # noqa: PLC0415
 
-        try:  # how the plugin joins the running turn (now, compact or note)
-            row["apply"] = apply_mode(metadata)
-        except ValueError as exc:
-            raise SetupResponseError(422, "validation_error", str(exc)) from None
-    if row.get("intent") == "agent_needs":
-        from clio_agent.gact import agent_needs  # noqa: PLC0415
+            try:  # how the plugin joins the running turn (now, compact or note)
+                row["apply"] = apply_mode(metadata)
+            except ValueError as exc:
+                raise SetupResponseError(422, "validation_error", str(exc)) from None
+        if row.get("intent") == "agent_needs":
+            from clio_agent.gact import agent_needs  # noqa: PLC0415
 
-        await agent_needs.answer(app, row, action, values, metadata or {})
-    elif row.get("intent") in ("enable", "values"):  # "values": connector_needs_offer
-        from clio_agent.gact.connector_offer import answer  # noqa: PLC0415
+            await agent_needs.answer(app, row, action, values, metadata or {})
+        elif row.get("intent") in ("enable", "values"):  # "values": connector_needs_offer
+            from clio_agent.gact.connector_offer import answer  # noqa: PLC0415
 
-        await answer(app, row, action, values, metadata or {})
-    elif row.get("intent") == "add_plugin":
-        from clio_agent.gact import plugin_offer  # noqa: PLC0415
+            await answer(app, row, action, values, metadata or {})
+        elif row.get("intent") == "add_plugin":
+            from clio_agent.gact import plugin_offer  # noqa: PLC0415
 
-        await plugin_offer.answer(app, row, action)
-    elif action == "decline":
-        row.update(status="declined", updated_at=_now())
-    elif action == "submit":
-        from clio_agent.gact.connector_outside import ask_in_conversation  # noqa: PLC0415
-        from clio_agent.gact.connector_values import (  # noqa: PLC0415
-            default_keys,
-            session_choice,
-            session_fleet,
-            set_session_values,
-        )
+            await plugin_offer.answer(app, row, action)
+        elif action == "decline":
+            row.update(status="declined", updated_at=_now())
+        elif action == "submit":
+            from clio_agent.gact.connector_outside import ask_in_conversation  # noqa: PLC0415
+            from clio_agent.gact.connector_values import (  # noqa: PLC0415
+                default_keys,
+                session_choice,
+                session_fleet,
+                set_session_values,
+            )
 
-        sid = str(row["session_id"])
-        found = service.entry(row["connector_id"])
-        absent = await asyncio.to_thread(service.missing, found, session_choice(app, sid, found))
-        # The server first starts from this answer: where it runs is asked first, once.
-        await asyncio.to_thread(ask_in_conversation, app, sid, found.id, "turn_on")
-        if values:
-            try:
-                plain, _secret = service.check_values(found, values, by_agent=False)
-                defaults = default_keys(metadata, plain)
-                updated = await set_session_values(
-                    app, sid, found.id, values, by_agent=False, save_as_default=list(defaults)
-                )
-            except service.ConnectorError as exc:
-                raise SetupResponseError(exc.status, exc.code, str(exc)) from None
-            if updated.get("moved"):  # values of its own: another fleet serves it now
-                row["moved_fleet"] = await asyncio.to_thread(session_fleet, app, sid)
+            sid = str(row["session_id"])
+            found = service.entry(row["connector_id"])
             absent = await asyncio.to_thread(
                 service.missing, found, session_choice(app, sid, found)
             )
-        elif not absent:
-            # Signed in through the sign-in flow: the waiting call's fleet reconnects to it
-            # (a connection that failed for want of a sign-in is not reused).
-            await service.apply(app, found)
-        if absent:
-            raise SetupResponseError(
-                422,
-                "connector_setup_incomplete",
-                f"{found.name} still needs: {', '.join(need.label for need in absent)}",
-                missing=[need.key for need in absent],
+            # The server first starts from this answer: where it runs is asked first, once.
+            await asyncio.to_thread(ask_in_conversation, app, sid, found.id, "turn_on")
+            if values:
+                try:
+                    plain, _secret = service.check_values(found, values, by_agent=False)
+                    defaults = default_keys(metadata, plain)
+                    updated = await set_session_values(
+                        app, sid, found.id, values, by_agent=False, save_as_default=list(defaults)
+                    )
+                except service.ConnectorError as exc:
+                    raise SetupResponseError(exc.status, exc.code, str(exc)) from None
+                if updated.get("moved"):  # values of its own: another fleet serves it now
+                    row["moved_fleet"] = await asyncio.to_thread(session_fleet, app, sid)
+                absent = await asyncio.to_thread(
+                    service.missing, found, session_choice(app, sid, found)
+                )
+            elif not absent:
+                # Signed in through the sign-in flow: the waiting call's fleet reconnects to it
+                # (a connection that failed for want of a sign-in is not reused).
+                await service.apply(app, found)
+            if absent:
+                raise SetupResponseError(
+                    422,
+                    "connector_setup_incomplete",
+                    f"{found.name} still needs: {', '.join(need.label for need in absent)}",
+                    missing=[need.key for need in absent],
+                )
+            row.update(status="submitted", updated_at=_now())
+        else:
+            raise SetupResponseError(422, "validation_error", "action must be submit or decline")
+        if row.get("detached") and row["status"] != "pending":
+            await asyncio.to_thread(
+                offer_detached.clear_pending, app, str(row["session_id"]), str(row["id"])
             )
-        row.update(status="submitted", updated_at=_now())
-    else:
-        raise SetupResponseError(422, "validation_error", "action must be submit or decline")
-    _publish(app, "connector.setup.resolved", row)
-    event = _events(app).get(row["id"])
-    if event is not None:
-        event.set()
-    if row.get("detached"):  # nobody waits: the agent hears of it through its mail
-        from clio_agent.gact.offer_detached import tell_agent  # noqa: PLC0415
-
-        await asyncio.to_thread(tell_agent, app, row)
-    return next(
-        item for item in projected(app, {row["session_id"]}) if item.id == PREFIX + row["id"]
-    )
+        _publish(app, "connector.setup.resolved", row)
+        event = _events(app).get(row["id"])
+        if event is not None:
+            event.set()
+        if row.get("detached"):  # nobody waits: the agent hears of it through its mail
+            await asyncio.to_thread(offer_detached.tell_agent, app, row)
+        return next(
+            item for item in projected(app, {row["session_id"]}) if item.id == PREFIX + row["id"]
+        )
+    finally:
+        in_flight.discard(row_id)

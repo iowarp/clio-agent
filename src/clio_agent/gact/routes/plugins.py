@@ -594,9 +594,11 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         # The new agent may bring plugin servers: prepare them before its next turn.
         session_warmup.start_session_warmup(app, sid, trigger="agent_changed")
         # An open plugin tab watches its server as mounted now (a re-add is a new process).
+        from clio_agent.gact import offer_detached  # noqa: PLC0415
         from clio_agent.gact.plugin_tabs import session_agent_changed  # noqa: PLC0415
 
         session_agent_changed(app, sid)
+        await _call(offer_detached.restore_pending_safely, app, sid, publish_pruned=True)
         sess = app.state.sessions.get(sid)
         current_mode = session_conversation_mode(app, sid)
         if sess is not None and current_mode != prior_mode:
