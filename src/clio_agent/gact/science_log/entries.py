@@ -99,7 +99,14 @@ class HypothesisFields(_Fields):
 
 class ExperimentFields(_Fields):
     method: str = Field(min_length=1)
-    sample_size: int | None = Field(default=None, ge=0)
+    sample_size: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "The number of independent runs, such as repeats, settings or specimens; one run "
+            "over one specimen is 1, however many slices, rows or files it reads."
+        ),
+    )
 
 
 class Measurement(_Fields):
