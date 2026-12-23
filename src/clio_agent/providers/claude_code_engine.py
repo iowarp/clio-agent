@@ -340,6 +340,7 @@ class AsyncClaudeCodeEngine:
                 output_chars=len(turn.reply),
             )
         closing = turn.finish(send.call_id)  # records this call's cost share
+        stall.answered()
         if not send.kept:
             _forget_costs([session_id])  # a one-shot conversation is never continued
         elif turn.protocol_error:

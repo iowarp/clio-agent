@@ -44,7 +44,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import aclosing
 from typing import Any
 
@@ -94,12 +94,16 @@ from clio_agent.providers.phase_bounds import ProviderPhaseTimeout
 from clio_agent.providers.stateful_common import stateful_reset_payload
 from clio_agent.providers.stream_stall import (
     StreamSilence,
+    call_tries,
     duration,
+    model_name,
+    retry_notice_text,
+    retry_settled_text,
+    settle_stall_notices,
     stall_first_wait_s,
     stall_notice,
     stall_waiting,
     stream_silence_limit_s,
-    tries,
 )
 from clio_agent.runtime.lm_activity import note_lm_output_for
 
@@ -308,6 +312,8 @@ class AsyncCopilotEngine:
                 usage=turn.usage,
             )
         closing = turn.finish()
+        # This try answered: a stall row about the call's earlier tries says so now.
+        settle_stall_notices("copilot", _stall_keys_of(self.model))
         # A one-shot session is replaced by the next one-shot call: nothing to record.
         if send.kept:
             record_sent(entry, send, handle, request, system)
@@ -327,17 +333,28 @@ def _record_silence(silence: StreamSilence, model: str, effort: str | None) -> N
     )
 
 
+#: The provider's name in its notices (``gact.stream_failures.provider_label`` spells it so).
+_PROVIDER = "GitHub Copilot"
+
+
+def _stall_keys_of(model: str) -> Callable[[str], bool]:
+    """Whether a stall notice's ``repeat_key`` is about a call to ``model``."""
+    return lambda key: key.startswith("copilot:") and key.endswith(f":{model}")
+
+
 def _show_silence_failed(exc: CopilotStreamSilent, model: str, effort: str | None) -> None:
-    """Tell the person a silent model call was ended as a retryable failure."""
-    thinking = f" at reasoning effort {effort}" if effort else ""
+    """Tell the person a silent model call was ended, and whether it is tried again."""
+    name, limit, silent = model_name(model), call_tries(), duration(exc.silent_s)
+    ended = f"{name} sent nothing for {silent}"
     stall_notice(
         "copilot",
-        lambda n: (
-            f"GitHub Copilot ({model}{thinking}) sent no output for "
-            f"{duration(exc.silent_s)}{tries(n)}, though its runtime still answered. "
-            "The call was ended and can be retried."
-        ),
+        lambda n: retry_notice_text(f"{name} has sent nothing for {silent}", ended, n, limit),
         repeat_key=f"copilot:silent:{model}",
+        settled_text=lambda n, outcome: retry_settled_text(ended, n, limit, outcome),
+        stall="silent",
+        max_tries=limit,
+        model_label=name,
+        provider_label=_PROVIDER,
         silent_s=round(exc.silent_s, 1),
         limit_s=exc.limit_s,
         model=model,
@@ -348,15 +365,17 @@ def _show_silence_failed(exc: CopilotStreamSilent, model: str, effort: str | Non
 
 def _show_runtime_lost(exc: CopilotRuntimeUnresponsive, model: str, effort: str | None) -> None:
     """Tell the person the runtime stopped answering during a silent stretch."""
-    thinking = f" at reasoning effort {effort}" if effort else ""
+    limit, silent = call_tries(), duration(exc.silent_s)
+    lost = f"{_PROVIDER} stopped responding after {silent}"
     stall_notice(
         "copilot",
-        lambda n: (
-            f"GitHub Copilot ({model}{thinking}) sent nothing for {duration(exc.silent_s)}"
-            f"{tries(n)}{',' if n > 1 else ''} and its runtime stopped answering. "
-            "The call was ended and can be retried."
-        ),
+        lambda n: retry_notice_text(lost, lost, n, limit),
         repeat_key=f"copilot:runtime_lost:{model}",
+        settled_text=lambda n, outcome: retry_settled_text(lost, n, limit, outcome),
+        stall="runtime_lost",
+        max_tries=limit,
+        model_label=model_name(model),
+        provider_label=_PROVIDER,
         silent_s=round(exc.silent_s, 1),
         ping_failed=exc.reason,
         model=model,
@@ -367,15 +386,17 @@ def _show_runtime_lost(exc: CopilotRuntimeUnresponsive, model: str, effort: str 
 
 def _show_phase_failed(exc: ProviderPhaseTimeout, model: str, effort: str | None) -> None:
     """Tell the person a silent Copilot setup/send phase was ended."""
-    thinking = f" at reasoning effort {effort}" if effort else ""
+    limit, silent = call_tries(), duration(exc.silent_s)
+    ended = f"{_PROVIDER} didn't respond for {silent}"
     stall_notice(
         "copilot",
-        lambda n: (
-            f"GitHub Copilot ({model}{thinking}) stopped responding after "
-            f"{duration(exc.silent_s)}{tries(n)}{',' if n > 1 else ''} during {exc.phase}. "
-            "The call was ended so you can retry."
-        ),
+        lambda n: retry_notice_text(f"{_PROVIDER} hasn't responded for {silent}", ended, n, limit),
         repeat_key=f"copilot:phase:{exc.phase}:{model}",
+        settled_text=lambda n, outcome: retry_settled_text(ended, n, limit, outcome),
+        stall="phase",
+        max_tries=limit,
+        model_label=model_name(model),
+        provider_label=_PROVIDER,
         phase=exc.phase,
         silent_s=round(exc.silent_s, 1),
         limit_s=exc.limit_s,

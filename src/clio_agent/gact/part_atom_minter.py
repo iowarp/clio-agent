@@ -520,6 +520,7 @@ def failed_finalize_identity(app: Any, session_id: str) -> tuple[str, list[Any]]
     if transcript is None or not transcript.message_id:
         return "", []
     transcript.close_open_text()
+    transcript.settle_open_repeats()
     parts = transcript.snapshot()
     for index, part in enumerate(parts, start=1):
         part.sequence = index  # idempotent re-stamp, mirrors TurnTranscript.finalize()
