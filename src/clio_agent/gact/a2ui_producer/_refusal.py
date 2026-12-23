@@ -146,9 +146,12 @@ _DEFAULT_HINTS: dict[str, str] = {
     ),
     "a2ui_url_unresolved": (
         "reference an existing file inside this session's workspace by its path "
-        "(download a web file there first with your shell or fetch tool) or an "
-        "artifact://<artifact-id> a tool result returned; an https: URL is shown "
-        "to viewers only as a link, never loaded"
+        "(download a web file there first with your shell or fetch tool), a file "
+        "written inside this session's publishable view-output folder "
+        "(CLIO_PUBLISH_DIR, when the workspace is read-only such as Plan mode), "
+        "or an artifact://<artifact-id> a tool result returned; private session "
+        "scratch files outside the publish folder are never exported, and an "
+        "https: URL is shown to viewers only as a link, never loaded"
     ),
     "a2ui_url_export_failed": (
         "the file could not be read to register it as an artifact; check that it "

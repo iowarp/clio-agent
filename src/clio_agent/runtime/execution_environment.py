@@ -371,14 +371,18 @@ def _without_command_line_tools_stubs(environment: dict[str, str]) -> dict[str, 
 
 
 def _session_temp(session_id: str | None) -> dict[str, str]:
-    """The temp-dir variables for the session's scratch folder, empty off-session."""
+    """The temp-dir and publish-dir variables for the session's scratch folder, empty off-session."""
     from clio_agent.runtime import session_scratch  # noqa: PLC0415
 
     sid = session_scratch.active_session() if session_id is None else session_id
     folder = session_scratch.session_scratch_dir(sid) if sid else None
     if folder is None:
         return {}
-    return {key: str(folder) for key in ("TMPDIR", "TEMP", "TMP")}
+    env = {key: str(folder) for key in ("TMPDIR", "TEMP", "TMP")}
+    publish = session_scratch.session_publish_dir(sid)
+    if publish is not None:
+        env["CLIO_PUBLISH_DIR"] = str(publish)
+    return env
 
 
 def posix_command(command: str, environment: dict[str, str]) -> str:

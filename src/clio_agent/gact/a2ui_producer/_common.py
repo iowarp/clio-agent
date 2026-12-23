@@ -291,6 +291,10 @@ def resolve_components(
         _session_workspace_id,
         _workspace_root,
     )
+    from clio_agent.runtime.session_scratch import (  # noqa: PLC0415
+        resolve_session_publish_file,
+        session_publish_dir,
+    )
 
     workspace_id = _session_workspace_id(app, session_id)
     root = _workspace_root(app, workspace_id)
@@ -300,14 +304,19 @@ def resolve_components(
             detail="this session's workspace root is unresolvable; cannot read components_path",
         )
     candidate = Path(components_path).expanduser()
-    if not candidate.is_absolute():
-        candidate = root / candidate
-    if not _contained(candidate, root):
+    ws_candidate = candidate if candidate.is_absolute() else root / candidate
+    resolved: Path | None = None
+    if _contained(ws_candidate, root):
+        resolved = ws_candidate.resolve(strict=False)
+    elif candidate.is_absolute():
+        resolved = resolve_session_publish_file(session_id, candidate)
+    if resolved is None:
+        publish_root = session_publish_dir(session_id, create=False)
+        publish_note = f" or its publishable output folder ({publish_root})" if publish_root else ""
         return refusal(
             "a2ui_components_path_unresolved",
-            detail=f"{components_path!r} is outside this session's workspace ({root})",
+            detail=f"{components_path!r} is outside this session's workspace ({root}){publish_note}",
         )
-    resolved = candidate.resolve(strict=False)
     if not resolved.is_file():
         return refusal(
             "a2ui_components_path_unresolved",
