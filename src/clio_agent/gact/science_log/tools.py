@@ -18,6 +18,7 @@ from typing import Any
 from uuid import uuid4
 
 from clio_agent.gact.science_log.entries import ENTRY_TYPES, EntryRejected, type_signatures
+from clio_agent.gact.science_log.experiment_status import run_count
 from clio_agent.gact.science_log.finish_state import undecided_after_conclusion
 from clio_agent.gact.science_log.unsettled import open_conflicts, said, said_conflicts
 
@@ -268,7 +269,8 @@ def study_summary(log: Any, study: str) -> dict[str, Any]:
             entry["type"] == "conclusion" and entry["status"] == "recorded" for entry in entries
         ),
         "ideas": count("hypothesis"),
-        "runs": count("observation"),
+        "runs": run_count(entries),
+        "results": count("observation"),
         "checks": count("check"),
         "last_written": str(everything[-1].get("created_at") or "") if everything else "",
     }
@@ -454,7 +456,7 @@ def build_query_log_tool() -> Any:
             "experiments, observations, conclusions, conflicts, and checks), branch, status, "
             "ids, links_to (with relation), text and limit. Observations' measurements also "
             "come back as rows. A check comes back with what the log derives for it (derived: "
-            "its state, its runs, its outcomes grouped by idea, and whether it was written "
+            "its state, its results, its outcomes grouped by idea, and whether it was written "
             "after a run or changed after a result), a conclusion with the checks in its "
             "scope, and stops lists the writes the log refused and the person's decisions. "
             "Table views can also read study://<study>/checks alongside /measurements, "
@@ -475,8 +477,9 @@ def build_list_studies_tool() -> Any:
         title="List studies",
         desc=(
             "List the studies of this workspace: each one's id, its root question, whether "
-            "it is concluded, how many ideas, runs and checks it holds and when it was last "
-            "written. Read one with query_log and filter.study."
+            "it is concluded, how many ideas, runs (calls linked to an experiment as ran), "
+            "results (observations) and checks it holds and when it was last written. Read "
+            "one with query_log and filter.study."
         ),
         args={},
         read_only=True,
