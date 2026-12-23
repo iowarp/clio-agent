@@ -98,6 +98,26 @@ def session_to_v3(session: Any) -> dict[str, Any]:
     )
     # Explicitly project public navigation state; keep unrelated metadata private.
     public_metadata: dict[str, Any] = {}
+    peer = metadata.get("external_agent")
+    if isinstance(peer, Mapping) and peer.get("id"):
+        public_peer = {
+            key: peer[key]
+            for key in (
+                "id",
+                "protocol",
+                "plugin_ref",
+                "worktree_path",
+                "branch",
+                "base_branch",
+                "repo_root",
+            )
+            if isinstance(peer.get(key), str)
+        }
+        public_peer["checkpoints"] = peer.get("checkpoints") is True
+        pending = peer.get("pending_rewind")
+        if isinstance(pending, Mapping) and isinstance(pending.get("message_id"), str):
+            public_peer["pending_rewind"] = {"message_id": pending["message_id"]}
+        public_metadata["external_agent"] = public_peer
     if "composer_queue_paused" in metadata or status == "cancelled":
         public_metadata["composer_queue_paused"] = bool(metadata.get("composer_queue_paused", True))
     if MARKS_KEY in metadata:

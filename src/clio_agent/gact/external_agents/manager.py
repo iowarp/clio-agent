@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import subprocess
 from collections.abc import AsyncIterator, Collection, Mapping
@@ -289,6 +290,10 @@ class ExternalAgentManager:
         agent_inst = self.get_agent(decl.id)
         launcher = agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
         create_wt = getattr(launcher, "create_worktree", None)
+        if launcher is not None and create_wt is None:
+            from clio_agent.gact.external_agents.worktree import create_worktree
+
+            create_wt = create_worktree
         if not callable(create_wt):
             raise ExternalAgentError(
                 f"External agent {decl.id!r} declares workspace_mode='worktree' but its launcher has no create_worktree",
@@ -373,22 +378,7 @@ class ExternalAgentManager:
                     worktree_path,
                     msg,
                 )
-            prune_proc = subprocess.run(
-                ["git", "-C", repo_root, "worktree", "prune"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            if prune_proc.returncode != 0:
-                msg = f"worktree prune failed (rc={prune_proc.returncode}): {(prune_proc.stderr or '').strip()}"
-                errors.append(msg)
-                logger.warning(
-                    "external_agent_worktree_prune_failed agent=%s path=%s %s",
-                    decl.id,
-                    worktree_path,
-                    msg,
-                )
+                return errors
             if branch_name:
                 br_proc = subprocess.run(
                     ["git", "-C", repo_root, "branch", "-D", branch_name],
@@ -830,8 +820,8 @@ class ExternalAgentManager:
             )
             self._publish_settings(sid, settings)
 
-    async def _prepare_delegation(
-        self, segment: ConversationSegment, binding: dict[str, Any], model_text: str
+    async def _prepare_assignment(
+        self, segment: ConversationSegment, binding: dict[str, Any], model_text: str, peer_task: Any
     ) -> str:
         """Let a trusted launcher adapt an assignment, never expand the caller's authority."""
         sid = segment.session_id
@@ -839,14 +829,21 @@ class ExternalAgentManager:
         launcher = agent._get_launcher() if isinstance(agent, AcpExternalAgent) else None
         prepare = getattr(launcher, "prepare_task", None)
         render = getattr(launcher, "task_brief", None)
+        assignment = model_text
+        if segment.trigger.kind == "delegation":
+            history = self._app.state.task_history
+            source = await history.io.run(history.read_content, segment.trigger.content)
+            assignment = source["assignment"]
+            if not model_text.startswith(assignment):
+                raise ExternalAgentError("Delegated input changed", reason="assignment_changed")
+        suffix = model_text[len(assignment) :]
+        if peer_task is not None:
+            if not isinstance(peer_task, Mapping):
+                raise ExternalAgentError("Expected a structured task", reason="invalid_brief")
+            assignment = json.dumps(peer_task, ensure_ascii=False, sort_keys=True, allow_nan=False)
         if not callable(prepare) or not callable(render):
             await self.ensure_session(sid)
-            return model_text
-        history = self._app.state.task_history
-        source = await history.io.run(history.read_content, segment.trigger.content)
-        assignment = source["assignment"]
-        if not model_text.startswith(assignment):
-            raise ExternalAgentError("Delegated input changed", reason="assignment_changed")
+            return assignment + suffix
         try:
             brief = await run_off_loop(prepare, binding, assignment)
             if not isinstance(brief, dict):
@@ -862,7 +859,8 @@ class ExternalAgentManager:
                 mode = requested
             if not binding.get("worktree_path"):
                 binding.update(
-                    branch=brief.get("branch", ""), base_branch=brief.get("base_ref", "")
+                    branch=brief.get("branch", binding.get("branch", "")),
+                    base_branch=brief.get("base_ref", binding.get("base_branch", "")),
                 )
             binding["brief"] = brief
             self._app.state.sessions.update(
@@ -876,7 +874,7 @@ class ExternalAgentManager:
             prompt = await run_off_loop(render, binding, brief)
             if not isinstance(prompt, str) or not prompt.strip():
                 raise ExternalAgentError("Invalid launcher prompt", reason="invalid_brief")
-            return prompt + model_text[len(assignment) :]
+            return prompt + suffix
         except ExternalAgentError:
             raise
         except Exception as exc:
@@ -893,8 +891,10 @@ class ExternalAgentManager:
         binding = self.session_binding(sid) or {}
         agent_id = str(binding.get("id") or "")
         try:
-            if segment.trigger.kind == "delegation":
-                model_text = await self._prepare_delegation(segment, binding, model_text)
+            delegated = segment.trigger.kind == "delegation"
+            peer_task = (binding if delegated else user_message.metadata).get("peer_task")
+            if delegated or peer_task is not None:
+                model_text = await self._prepare_assignment(segment, binding, model_text, peer_task)
             else:
                 await self.ensure_session(sid, agent_id=agent_id)
             agent = self.get_agent(agent_id)
@@ -1157,45 +1157,7 @@ class ExternalAgentManager:
                 recoverable=bool(outcome.error.get("recoverable", True)),
             )
 
-        # Persist completed assistant message off the event loop after the user turn.
-        await run_off_loop(_append_session_message, self._app, sid, assistant_msg)
-
-        completed_payload: dict[str, Any] = {
-            "turn_id": assistant_msg.turn_id,
-            "message_id": assistant_msg.id,
-            "stop_reason": outcome.stop_reason,
-            "message": assistant_msg.to_wire(),
-        }
-        if assistant_msg.error_info is not None:
-            completed_payload["error_info"] = assistant_msg.error_info.model_dump(exclude_none=True)
-        self._app.state.bus.publish(
-            Event(type="message.completed", session_id=sid, payload=completed_payload)
-        )
-
-        next_status = (
-            "idle"
-            if outcome.status in ("completed", "waiting")
-            else ("cancelled" if outcome.status == "cancelled" else "error")
-        )
-        updated = self._app.state.sessions.update(
-            sid,
-            status=next_status,
-            message_count=len(self._app.state.messages.get(sid, [])),
-        )
-        if updated is not None:
-            self._app.state.bus.publish(
-                Event(
-                    type="session.status_changed",
-                    session_id=sid,
-                    payload={
-                        "session_id": sid,
-                        "status": updated.status,
-                        "updated_at": updated.updated_at,
-                    },
-                )
-            )
-
-        is_subagent = getattr(getattr(segment, "assignment", None), "kind", "") == "Subagent"
+        updated = self._app.state.sessions.get(sid)
         outputs: dict[str, Any] = {
             "answer": outcome.reply_text
             or (outcome.error or {}).get("message")
@@ -1213,7 +1175,7 @@ class ExternalAgentManager:
                 else {}
             ),
         }
-        if is_subagent and updated is not None:
+        if updated is not None:
             from clio_agent.gact.search_assistant import session_href
 
             title = updated.title or agent_id
@@ -1246,6 +1208,43 @@ class ExternalAgentManager:
                         "Invalid launcher report", reason="invalid_task_report"
                     )
                 outputs.update(evidence)
+                if isinstance(evidence.get("code"), Mapping):
+                    assistant_msg.metadata["external_agent"]["report"] = evidence["code"]
+
+        await run_off_loop(_append_session_message, self._app, sid, assistant_msg)
+        completed_payload: dict[str, Any] = {
+            "turn_id": assistant_msg.turn_id,
+            "message_id": assistant_msg.id,
+            "stop_reason": outcome.stop_reason,
+            "message": assistant_msg.to_wire(),
+        }
+        if assistant_msg.error_info is not None:
+            completed_payload["error_info"] = assistant_msg.error_info.model_dump(exclude_none=True)
+        self._app.state.bus.publish(
+            Event(type="message.completed", session_id=sid, payload=completed_payload)
+        )
+        next_status = (
+            "idle"
+            if outcome.status in ("completed", "waiting")
+            else ("cancelled" if outcome.status == "cancelled" else "error")
+        )
+        updated = self._app.state.sessions.update(
+            sid,
+            status=next_status,
+            message_count=len(self._app.state.messages.get(sid, [])),
+        )
+        if updated is not None:
+            self._app.state.bus.publish(
+                Event(
+                    type="session.status_changed",
+                    session_id=sid,
+                    payload={
+                        "session_id": sid,
+                        "status": updated.status,
+                        "updated_at": updated.updated_at,
+                    },
+                )
+            )
         if outcome.status == "waiting":
             return ConversationOutcome(
                 outputs=outputs,
@@ -1345,6 +1344,9 @@ class ExternalAgentManager:
         if binding is None:
             return {"cancelled": False, "reason": "session_not_external"}
         agent = self._agents.get(str(binding["id"]))
+        if binding.get("protocol") == "a2a" and binding.get("a2a_active_task_id"):
+            await self.ensure_session(session_id)
+            agent = self.get_agent(str(binding["id"]))
         if agent is None:
             return {"cancelled": False, "reason": "agent_not_started"}
         result = await agent.cancel(session_id)

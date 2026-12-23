@@ -88,6 +88,8 @@ class A2aExternalAgent(ExternalAgent):
         return headers
 
     async def _discover_agent_card(self, *, refresh: bool = False) -> dict[str, Any]:
+        if self.declaration.binding_error:
+            raise ExternalAgentError(self.declaration.binding_error, reason="a2a_auth_unavailable")
         if self._cached_card is not None and not refresh:
             return dict(self._cached_card)
         base = self.declaration.url.strip().rstrip("/")
@@ -97,7 +99,7 @@ class A2aExternalAgent(ExternalAgent):
                 reason="a2a_url_missing",
             )
         last_error = ""
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S) as client:
             urls = (
                 [base]
                 if base.endswith(".json")
@@ -112,7 +114,7 @@ class A2aExternalAgent(ExternalAgent):
                 if resp.status_code == 404:
                     last_error = f"HTTP 404 at {url}"
                     continue
-                if resp.status_code >= 400:
+                if not resp.is_success:
                     last_error = f"HTTP {resp.status_code} at {url}"
                     continue
                 try:
@@ -122,8 +124,29 @@ class A2aExternalAgent(ExternalAgent):
                     continue
                 if isinstance(raw, Mapping):
                     card = parse_agent_card_summary(raw)
-                    if not card["url"]:
-                        card["url"] = base
+                    try:
+                        endpoint = httpx.URL(card["url"])
+                        origin = httpx.URL(base)
+                    except httpx.InvalidURL as exc:
+                        raise ExternalAgentError(
+                            "Invalid A2A endpoint", reason="a2a_invalid_endpoint"
+                        ) from exc
+                    if (
+                        endpoint.copy_with(path="/") != origin.copy_with(path="/")
+                        or endpoint.userinfo
+                        or endpoint.query
+                        or endpoint.fragment
+                    ):
+                        raise ExternalAgentError(
+                            "A2A endpoint must match the bound origin",
+                            reason="a2a_invalid_endpoint",
+                        )
+                    missing = set(self.declaration.skills) - {s["id"] for s in card["skills"]}
+                    if missing:
+                        raise ExternalAgentError(
+                            f"Missing required skills: {', '.join(sorted(missing))}",
+                            reason="a2a_skills_missing",
+                        )
                     self._cached_card = card
                     return dict(card)
         raise ExternalAgentError(
@@ -158,7 +181,7 @@ class A2aExternalAgent(ExternalAgent):
             "params": params,
         }
         try:
-            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 resp = await client.post(
                     url,
                     json=payload,
@@ -170,7 +193,7 @@ class A2aExternalAgent(ExternalAgent):
                 reason="a2a_unreachable",
                 method=method,
             ) from exc
-        if resp.status_code >= 400:
+        if not resp.is_success:
             raise ExternalAgentError(
                 f"A2A endpoint answered HTTP {resp.status_code} for {method}",
                 reason="a2a_http_error",
@@ -185,8 +208,8 @@ class A2aExternalAgent(ExternalAgent):
                 reason="a2a_invalid_json",
                 method=method,
             ) from exc
-        if not isinstance(data, Mapping):
-            return data
+        if not isinstance(data, Mapping) or data.get("id") != payload["id"]:
+            raise ExternalAgentError("Mismatched A2A response", reason="a2a_invalid_response")
         if data.get("error") is not None:
             err = as_mapping(data.get("error"))
             raise ExternalAgentError(
@@ -202,7 +225,7 @@ class A2aExternalAgent(ExternalAgent):
             return ExternalAgentAvailability(
                 available=False,
                 reason="a2a_url_missing",
-                message="Needs an A2A endpoint URL",
+                message=f"Configure peers.{self.declaration.id}.card in the user config",
                 route="unavailable",
             )
         try:
@@ -211,7 +234,7 @@ class A2aExternalAgent(ExternalAgent):
             return ExternalAgentAvailability(
                 available=False,
                 reason=exc.reason,
-                message=f"A2A agent unreachable ({exc.reason})",
+                message=str(exc),
                 route="unavailable",
             )
         return ExternalAgentAvailability(
@@ -313,6 +336,7 @@ class A2aExternalAgent(ExternalAgent):
             return {}
         return {
             "a2a_context_id": rec.context_id,
+            "remote_session_id": rec.context_id,
             "a2a_active_task_id": rec.active_task_id,
         }
 
@@ -348,7 +372,7 @@ class A2aExternalAgent(ExternalAgent):
                         text = str(as_mapping(part).get("text") or "")
                         if text:
                             chunks.append(text)
-        return "".join(chunks)
+        return "\n".join(chunks)
 
     def _apply_settings_update(
         self,
@@ -442,20 +466,38 @@ class A2aExternalAgent(ExternalAgent):
                         timeout=_STREAM_TIMEOUT_S,
                     )
                 )
+                deadline = asyncio.get_running_loop().time() + _STREAM_TIMEOUT_S
+                while as_mapping(result.get("status")).get("state") in ("submitted", "working"):
+                    self._retain_task(rec, result)
+                    active_id = rec.active_task_id
+                    if asyncio.get_running_loop().time() >= deadline:
+                        raise ExternalAgentError(
+                            "Timed out waiting for the remote task", reason="a2a_task_timeout"
+                        )
+                    await asyncio.sleep(1)
+                    if not rec.active_task_id:
+                        return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
+                    result = as_mapping(
+                        await self._rpc(
+                            rec.endpoint_url,
+                            "tasks/get",
+                            {"id": active_id},
+                            opt_in_settings=rec.supports_settings_ext,
+                        )
+                    )
+                    if not rec.active_task_id:
+                        return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
+                if "status" in result:
+                    self._retain_task(rec, result)
             except asyncio.CancelledError:
                 await self.cancel(session_id)
-                rec.active_task_id = ""
                 return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
             except ExternalAgentError as exc:
-                rec.active_task_id = ""
                 return ExternalAgentTurnOutcome(
                     status="failed",
                     stop_reason=exc.reason,
                     error=exc.to_error_dict(),
                 )
-            task_id = str(result.get("id") or "")
-            if task_id:
-                rec.active_task_id = task_id
             result_ctx = str(result.get("contextId") or "")
             if result_ctx:
                 rec.context_id = result_ctx
@@ -502,6 +544,23 @@ class A2aExternalAgent(ExternalAgent):
                 raw=dict(result),
             )
 
+    @staticmethod
+    def _retain_task(rec: _A2aSession, result: Mapping[str, Any]) -> None:
+        """Only the initial reply can assign a new remote task and context."""
+        task = result.get("taskId") or result.get("id")
+        context = result.get("contextId")
+        if (
+            not isinstance(task, str)
+            or not task
+            or not isinstance(context, str)
+            or not context
+            or (rec.active_task_id and (rec.active_task_id, rec.context_id) != (task, context))
+        ):
+            raise ExternalAgentError(
+                "Missing or changed A2A task identity", reason="a2a_invalid_task"
+            )
+        rec.active_task_id, rec.context_id = task, context
+
     async def _run_streaming_turn(
         self,
         rec: _A2aSession,
@@ -526,10 +585,10 @@ class A2aExternalAgent(ExternalAgent):
         last_raw: dict[str, Any] = {}
         try:
             async with (
-                httpx.AsyncClient(timeout=_STREAM_TIMEOUT_S, follow_redirects=True) as client,
+                httpx.AsyncClient(timeout=_STREAM_TIMEOUT_S) as client,
                 client.stream("POST", rec.endpoint_url, json=payload, headers=headers) as resp,
             ):
-                if resp.status_code >= 400:
+                if not resp.is_success:
                     raise ExternalAgentError(
                         f"A2A stream returned HTTP {resp.status_code}",
                         reason="a2a_http_error",
@@ -568,9 +627,8 @@ class A2aExternalAgent(ExternalAgent):
                         continue
                     saw_result = True
                     last_raw = dict(result)
-                    tid = str(result.get("taskId") or result.get("id") or "")
-                    if tid:
-                        rec.active_task_id = tid
+                    if "taskId" in result or "status" in result:
+                        self._retain_task(rec, result)
                     result_ctx = str(result.get("contextId") or "")
                     if result_ctx:
                         rec.context_id = result_ctx
@@ -598,10 +656,8 @@ class A2aExternalAgent(ExternalAgent):
                         final_state = str(status_obj["state"])
         except asyncio.CancelledError:
             await self.cancel(rec.session_id)
-            rec.active_task_id = ""
             return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
         except (httpx.HTTPError, ExternalAgentError) as exc:
-            rec.active_task_id = ""
             err_dict = (
                 exc.to_error_dict()
                 if isinstance(exc, ExternalAgentError)
@@ -616,7 +672,6 @@ class A2aExternalAgent(ExternalAgent):
 
         reply = "".join(chunks)
         if not saw_result:
-            rec.active_task_id = ""
             return ExternalAgentTurnOutcome(
                 status="failed",
                 stop_reason="a2a_empty_stream",
@@ -660,12 +715,20 @@ class A2aExternalAgent(ExternalAgent):
             return {"cancelled": False, "reason": "no_active_task"}
         task_id = rec.active_task_id
         try:
-            await self._rpc(
-                rec.endpoint_url,
-                "tasks/cancel",
-                {"id": task_id},
-                opt_in_settings=rec.supports_settings_ext,
+            result = as_mapping(
+                await self._rpc(
+                    rec.endpoint_url,
+                    "tasks/cancel",
+                    {"id": task_id},
+                    opt_in_settings=rec.supports_settings_ext,
+                )
             )
+            if (
+                result.get("id") != task_id
+                or result.get("contextId") != rec.context_id
+                or as_mapping(result.get("status")).get("state") != "canceled"
+            ):
+                return {"cancelled": False, "reason": "a2a_cancellation_unconfirmed"}
             rec.active_task_id = ""
             return {"cancelled": True, "task_id": task_id}
         except ExternalAgentError as exc:

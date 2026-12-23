@@ -375,9 +375,11 @@ class TurnTranscript:
             return self.append_part(part, stream_source=stream_source)
         return self._upsert_part(
             part,
-            lambda row: row.type == "expert_handoff"
-            and str(row.handle_id or "") == handle_id
-            and str(row.stage or "") == str(part.stage or ""),
+            lambda row: (
+                row.type == "expert_handoff"
+                and str(row.handle_id or "") == handle_id
+                and str(row.stage or "") == str(part.stage or "")
+            ),
             stream_source,
         )
 

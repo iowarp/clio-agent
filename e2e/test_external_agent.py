@@ -22,6 +22,7 @@ class Weather:
 
     def __init__(self) -> None:
         self.url = ""
+        self.token = uuid4().hex
         self.cards = 0
         self.messages: list[dict[str, Any]] = []
         self.tasks: dict[str, str] = {}
@@ -29,6 +30,17 @@ class Weather:
         self.forecast = f"Rain at station {uuid4().hex}"
 
     def rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if method == "tasks/get":
+            task = params["id"]
+            return {
+                "kind": "task",
+                "id": task,
+                "contextId": self.tasks.pop(task),
+                "status": {"state": "completed"},
+                "artifacts": [
+                    {"artifactId": "forecast", "parts": [{"kind": "text", "text": self.forecast}]}
+                ],
+            }
         if method == "tasks/cancel":
             task = params["id"]
             context = self.tasks.pop(task)
@@ -48,15 +60,11 @@ class Weather:
             context = self.tasks[task]
             if message["contextId"] != context or "Oslo" not in message["parts"][0]["text"]:
                 raise ValueError("Continuation lost the peer context or the requested location")
-            del self.tasks[task]
             return {
                 "kind": "task",
                 "id": task,
                 "contextId": context,
-                "status": {"state": "completed"},
-                "artifacts": [
-                    {"artifactId": "forecast", "parts": [{"kind": "text", "text": self.forecast}]}
-                ],
+                "status": {"state": "working"},
             }
         task, context = uuid4().hex, uuid4().hex
         self.tasks[task] = context
@@ -90,7 +98,10 @@ def weather() -> Iterator[Weather]:
             self.wfile.write(data)
 
         def do_GET(self) -> None:
-            if self.path != "/.well-known/agent-card.json" or self.headers.get("Authorization"):
+            if (
+                self.path != "/.well-known/agent-card.json"
+                or self.headers.get("Authorization") != f"Bearer {peer.token}"
+            ):
                 self.send_error(404)
                 return
             peer.cards += 1
@@ -116,7 +127,7 @@ def weather() -> Iterator[Weather]:
             )
 
         def do_POST(self) -> None:
-            if self.path != "/rpc" or self.headers.get("Authorization"):
+            if self.path != "/rpc" or self.headers.get("Authorization") != f"Bearer {peer.token}":
                 self.send_error(404)
                 return
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -172,17 +183,19 @@ def _install_weather(clio: Clio, root: Path) -> None:
 # Two real server starts exercise durable continuation, not just an in-memory adapter.
 @pytest.mark.timeout(900)
 def test_weather_task(own_clio: Callable[..., Clio], tmp_path: Path, weather: Weather) -> None:
-    clio = own_clio()
+    clio = own_clio(extra_env={"CLIO_PEER_WEATHER": weather.token})
     config = clio.home / "config" / "config.yaml"
     config.parent.mkdir(exist_ok=True)
     config.write_text(
-        f"peers:\n  weather:\n    card: {weather.url}/.well-known/agent-card.json\n",
+        f"peers:\n  weather:\n    card: {weather.url}/.well-known/agent-card.json\n"
+        "    auth:\n      bearer_env: CLIO_PEER_WEATHER\n",
         encoding="utf-8",
     )
     clio.start()
     _install_weather(clio, tmp_path / "weather")
     assert not weather.cards
     agents = clio.get("/v1/external-agents")["agents"]
+    assert weather.token not in json.dumps(agents)
     station = next(row for row in agents if row["id"] == "weather")
     assert station["available"] and station["agent_card"]["skills"][0]["id"] == "forecast"
     assert weather.cards
@@ -215,11 +228,13 @@ def test_weather_task(own_clio: Callable[..., Clio], tmp_path: Path, weather: We
             (task,) = tasks
             child = task["child_session_id"]
             wait_for(
-                lambda: any(
-                    m.role == "assistant" and "Which city?" in m.text()
-                    for m in client.messages.list(child)
-                )
-                and client.sessions.get(child).status == "idle",
+                lambda: (
+                    any(
+                        m.role == "assistant" and "Which city?" in m.text()
+                        for m in client.messages.list(child)
+                    )
+                    and client.sessions.get(child).status == "idle"
+                ),
                 60,
                 "the peer's question",
             )
@@ -230,6 +245,9 @@ def test_weather_task(own_clio: Callable[..., Clio], tmp_path: Path, weather: We
 
     parent, child, handle = delegate()
     task_id, context_id = next(iter(weather.tasks.items()))
+    refusal = clio.post(f"/v1/sessions/{child}/external-agent/steer", {"text": "Change city"})
+    assert not refusal["accepted"] and refusal["reason"] == "a2a_steer_unsupported"
+    assert len(weather.messages) == 1
     clio.stop()
     clio.start()
     with clio.client() as client:
