@@ -1,7 +1,9 @@
 """A visible service notice in the live assistant message, from the model-call path.
 
-Model retries and stalls are shown to the person as they happen, so a long wait is
-never silent and they can stop the turn. A notice is never sent to the model.
+Model retries and calls ended by a stall are shown to the person as they happen. A
+silence the call keeps waiting through is not a problem and posts no notice
+(:func:`clio_agent.providers.stream_stall.stall_waiting`). A notice is never sent to the
+model.
 """
 
 from __future__ import annotations

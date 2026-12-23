@@ -343,9 +343,9 @@ limits.lm_request_queue_s: 120.0
 
 # CLIO_LM_STALL_WAIT_S  (float)  <- src/clio_agent/providers/stream_stall.py
 # Seconds a Claude Code or GitHub Copilot reply may go silent before it
-# counts as a stall (each later wait doubles, up to 5 min); the person sees
-# the stall and can stop the turn. A Copilot runtime that does not answer a
-# ping then fails typed, and a Copilot model silent past
+# counts as a stall (each later wait doubles, up to 5 min). A wait is
+# recorded, not shown: the model may be thinking. A Copilot runtime that
+# does not answer a ping then fails typed, and a Copilot model silent past
 # limits.lm_stream_silence_s fails as a retryable timeout.
 limits.lm_stall_wait_s: 30.0
 

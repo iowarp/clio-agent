@@ -23,9 +23,10 @@ request across the same way the Claude Code engine does:
   calls, then usage.
 * **Errors.** Transport failures raise ``dspy.lm15`` types, so DSPy owns retries. A
   silent stream is not one: the model may think for minutes (178 s at effort ``max``
-  live), so the transport waits in growing steps while the runtime answers a ping and
-  the person sees each stall (:mod:`clio_agent.providers.stream_stall`); only a runtime
-  that stops answering is a timeout. A request over the model's prompt budget raises
+  live), so the transport waits in growing steps while the runtime answers a ping,
+  recording each step without showing it (:mod:`clio_agent.providers.stream_stall`).
+  A runtime that stops answering, or a model silent past ``limits.lm_stream_silence_s``,
+  is a timeout the person is shown. A request over the model's prompt budget raises
   ``ContextLengthError``
   with the runtime's words, so the agent loop compacts and retries. So does a call on
   which the runtime cut its own history to fit (:mod:`.native_turn`): the conversation
@@ -69,6 +70,7 @@ from clio_agent.providers.copilot.errors import (
     CopilotContextLimitError,
     CopilotError,
     CopilotHistoryTruncatedError,
+    CopilotRuntimeUnresponsive,
     CopilotStreamSilent,
     sdk_transport_errors,
 )
@@ -95,6 +97,7 @@ from clio_agent.providers.stream_stall import (
     duration,
     stall_first_wait_s,
     stall_notice,
+    stall_waiting,
     stream_silence_limit_s,
 )
 from clio_agent.runtime.lm_activity import note_lm_output_for
@@ -201,7 +204,7 @@ class AsyncCopilotEngine:
                     ) as events:
                         async for event in events:
                             if isinstance(event, StreamSilence):
-                                _show_silence(event, self.model, self.reasoning_effort)
+                                _record_silence(event, self.model, self.reasoning_effort)
                                 continue
                             received = True
                             if event_type(event) in MODEL_OUTPUT_EVENTS:
@@ -273,6 +276,10 @@ class AsyncCopilotEngine:
             _reset(entry, send)
             _show_phase_failed(exc, self.model, self.reasoning_effort)
             raise LMTimeoutError(f"{exc} (model={self.model})") from exc
+        except CopilotRuntimeUnresponsive as exc:
+            _reset(entry, send)
+            _show_runtime_lost(exc, self.model, self.reasoning_effort)
+            raise LMTimeoutError(f"{exc} (model={self.model})") from exc
         except TimeoutError as exc:
             _reset(entry, send)
             raise LMTimeoutError(f"{exc} (model={self.model})") from exc
@@ -307,14 +314,10 @@ class AsyncCopilotEngine:
             yield out
 
 
-def _show_silence(silence: StreamSilence, model: str, effort: str | None) -> None:
-    """Tell the person the model is still working through a silent stretch."""
-    thinking = f" at reasoning effort {effort}" if effort else ""
-    stall_notice(
+def _record_silence(silence: StreamSilence, model: str, effort: str | None) -> None:
+    """Record a silent stretch the runtime answered through: the model is still working."""
+    stall_waiting(
         "copilot",
-        f"GitHub Copilot ({model}{thinking}) has sent nothing for "
-        f"{duration(silence.silent_s)}. Its runtime is answering, so the model is still "
-        f"working; next check in {duration(silence.next_wait_s)}. Stop the turn to cancel.",
         silent_s=round(silence.silent_s, 1),
         next_wait_s=silence.next_wait_s,
         model=model,
@@ -332,6 +335,21 @@ def _show_silence_failed(exc: CopilotStreamSilent, model: str, effort: str | Non
         f"though its runtime still answered. The call was ended and can be retried.",
         silent_s=round(exc.silent_s, 1),
         limit_s=exc.limit_s,
+        model=model,
+        reasoning_effort=effort or "",
+        action="fail",
+    )
+
+
+def _show_runtime_lost(exc: CopilotRuntimeUnresponsive, model: str, effort: str | None) -> None:
+    """Tell the person the runtime stopped answering during a silent stretch."""
+    thinking = f" at reasoning effort {effort}" if effort else ""
+    stall_notice(
+        "copilot",
+        f"GitHub Copilot ({model}{thinking}) sent nothing for {duration(exc.silent_s)} and "
+        "its runtime stopped answering. The call was ended and can be retried.",
+        silent_s=round(exc.silent_s, 1),
+        ping_failed=exc.reason,
         model=model,
         reasoning_effort=effort or "",
         action="fail",
