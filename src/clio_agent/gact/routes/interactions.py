@@ -675,6 +675,7 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
                         # named schema fields inside answer metadata.
                         metadata=dict(request.metadata),
                         responder_human=app.state.human_principal,
+                        by_script=request.answered_by == "script",
                         action="accept" if action == "answer" else "decline",
                     ),
                 )

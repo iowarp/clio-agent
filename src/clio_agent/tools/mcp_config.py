@@ -386,7 +386,7 @@ def _spec_from_mapping(
     except MCPConfigError as exc:
         errors.append(str(exc))
 
-    timeout_ms = optional_int(entry, "timeout", errors, unit=" (milliseconds)")
+    timeout_ms = optional_int(entry, "timeout", errors, minimum=0, unit=" (milliseconds)")
     probe_timeout_retries = optional_int(entry, "probe_timeout_retries", errors, minimum=0)
 
     return MCPServerSpec(

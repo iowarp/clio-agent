@@ -71,7 +71,7 @@ from clio_agent.tools.mcp_runtime import wire_value
 # NOTE (#714): every turn helper above is imported from its true *leaf* owner,
 # not from ``clio_agent.gact.app``. The turn loop originally lived in ``app.py``
 # and resolved these through the ``app`` re-export shims; only the agent-builder
-# seams + ``_enrich_cancellation_error_info`` (the "danger set" that tests
+# seams (the "danger set" that tests
 # monkeypatch on ``clio_agent.gact.app``) are still read back through ``app`` at call time — via a function-local import at
 # their single call site — to preserve that monkeypatch contract with zero test
 # edits (``stage_intent_user_message`` keeps that contract for the user-message
@@ -602,16 +602,16 @@ def _stop_wins(state: Any) -> None:
     """A stop asked for this turn is its outcome, over an error that lands after it.
 
     The person's Stop sets the turn's cancel event; a provider error the model call
-    raises afterwards (or a flow outcome, or a timeout) would otherwise settle the run
-    ``failed``. The error stays in the log and in the cancellation's details.
+    raises afterwards (or a flow outcome) would otherwise settle the run ``failed``. The
+    error stays in the log and in the cancellation's details. A turn that timed out was
+    stopped by nobody, even while a worker that could not be ended keeps its token set.
     """
     from clio_agent.gact.runtime.turn_cancellation_info import (  # noqa: PLC0415
         stopped_error_info,
     )
 
-    event = getattr(state, "turn_cancel_event", None)
-    requested = bool(event is not None and event.is_set()) or (
-        state.sid in state.app.state.cancel_flags
+    requested = (
+        state.app.state.turn_runner.stopped(state.sid) or state.sid in state.app.state.cancel_flags
     )
     info = stopped_error_info(state.sid, state.error_info, stop_requested=requested, app=state.app)
     if info is None:

@@ -11,7 +11,6 @@ Shared route dependencies travel on :class:`GactDeps`.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -31,6 +30,7 @@ from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes._body import NonObjectBodyError, json_body
 from clio_agent.gact.routes.session_a2ui_preservation import preserve_a2ui, split_preserved_a2ui
 from clio_agent.gact.routes.session_creation import register_session_creation_route
+from clio_agent.gact.routes.session_import import register_session_import_route
 from clio_agent.gact.routes.session_list import register_session_list_route
 from clio_agent.gact.routes.side_sessions import register_side_session_routes
 from clio_agent.gact.types import (
@@ -40,7 +40,6 @@ from clio_agent.gact.types import (
     Session,
     UpdateSessionRequest,
 )
-from clio_agent.gact.usage import reported_cost_total
 
 if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps
@@ -521,57 +520,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
     # Session export, dashboard reports, fork, move, and turn-retry routes are
     # mounted lazily by ``lazy_routes.DeferredRoutes.mount_all()``.
 
-    @app.post("/v1/sessions/import", response_model=Session)
-    async def import_session(blob: dict[str, Any]) -> Session:
-        """Restore a session from an export blob. Creates a fresh
-        session in ws_default (or the workspace named in the blob
-        if it exists locally) and re-plays the messages as already-
-        settled rows. Returns the new Session row.
-        """
-
-        sess_data = blob.get("session", {})
-        title = sess_data.get("title") or "imported"
-        wid = "ws_default"
-        if blob.get("workspace") and app.state.workspaces.get(blob["workspace"].get("id", "")):
-            wid = blob["workspace"]["id"]
-        new_sess = app.state.sessions.create(
-            workspace_id=wid,
-            title=title,
-            metadata=sess_data.get("metadata") or {},
-        )
-        msg_rows: list[Message] = []
-        for m in blob.get("messages", []):
-            try:
-                msg = Message(**{**m, "session_id": new_sess.id})
-                msg_rows.append(msg)
-            except Exception:  # noqa: BLE001 - malformed message row skipped during rewind copy
-                continue
-        await run_off_loop(deps.replace_session_messages, app, new_sess.id, msg_rows)
-        context_files: dict[str, dict[str, Any]] = {}
-        for row in blob.get("context_files", []):
-            if not isinstance(row, Mapping):
-                continue
-            path = str(row.get("path") or "").strip()
-            if not path:
-                continue
-            context_files[path] = dict(row)
-        if context_files:
-            app.state.context_files[new_sess.id] = context_files
-        in_total = sum(
-            int((m.get("tokens") or {}).get("input", 0) or 0) for m in blob.get("messages", [])
-        )
-        out_total = sum(
-            int((m.get("tokens") or {}).get("output", 0) or 0) for m in blob.get("messages", [])
-        )
-        app.state.sessions.update(
-            new_sess.id,
-            message_count=len(msg_rows),
-            add_tokens_input=in_total,
-            add_tokens_output=out_total,
-            add_cost_usd=reported_cost_total(blob.get("messages", [])),
-        )
-        refreshed = app.state.sessions.get(new_sess.id)
-        return Session(**refreshed.to_wire())
+    register_session_import_route(app, deps)
 
     # Turn-retry routes are mounted lazily by ``lazy_routes.DeferredRoutes``.
 

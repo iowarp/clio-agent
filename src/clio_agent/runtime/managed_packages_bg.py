@@ -9,7 +9,9 @@ right after install or on first server launch.
 The worker runs as a detached child process running
 ``python -m clio_agent.runtime.document_install --background-worker``, so:
 - It owns its own ``CLIO_ALLOWED_ROOTS`` without widening the running server's policy.
-- It survives server restarts instead of leaving an interrupted cache.
+- It runs beside the server and never holds a request up. A server that stops ends the
+  worker it started (:mod:`clio_agent.runtime.own_downloads`), and its next start begins
+  the preparation again; one the installer started runs to its end.
 - ``package_preparation.current()`` tracks its exact PID and live per-component progress
   for ``/v1/health``, document tools, and PDF renditions.
 """
@@ -30,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent import paths
-from clio_agent.runtime import package_preparation, trace
+from clio_agent.runtime import own_downloads, package_preparation, trace
 from clio_agent.runtime.document_install_receipt import reuse_install_receipt
 
 # Release-plan capability line (scripts/release_install_plan.py) telling installers that
@@ -122,7 +124,7 @@ def spawn_background_preparation(
     if provider_support.strip():
         command.extend(["--provider-support", provider_support.strip()])
     with log_path.open("ab") as log_file:
-        process = subprocess.Popen(  # noqa: S603 - pinned interpreter invoking clio_agent module
+        process = own_downloads.start(  # the pinned interpreter running a clio_agent module
             command,
             stdin=subprocess.DEVNULL,
             stdout=log_file,

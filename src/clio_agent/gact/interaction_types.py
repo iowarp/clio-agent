@@ -74,8 +74,9 @@ class UserQuestion(BaseModel):
     # implicit default, preserved byte-for-byte); "agent" only when the
     # session's agent's answer won the atomic transition and passed the
     # server's own ``requestedSchema`` validation (the semantic firewall);
-    # "unattended" when a script run answered it because nobody was watching.
-    answered_by: Optional[Literal["human", "agent", "unattended"]] = None
+    # "unattended" when a script run answered it because nobody was watching; "script"
+    # when a script's own function did (the respond request says so).
+    answered_by: Optional[Literal["human", "agent", "unattended", "script"]] = None
 
     @model_validator(mode="after")
     def fill_interaction_session_ids(self) -> "UserQuestion":
@@ -148,7 +149,7 @@ class PendingInteraction(BaseModel):
         ]
     ] = None
     fallback_detail: str = ""
-    answered_by: Optional[Literal["human", "agent", "unattended"]] = None
+    answered_by: Optional[Literal["human", "agent", "unattended", "script"]] = None
     source: PendingInteractionSource
     created_at: str
     #: Monotonic-per-row marker of the version this projection saw. A poll is a
@@ -165,6 +166,9 @@ class RespondInteractionRequest(BaseModel):
     """Kind-neutral response routed by the server-side interaction identity."""
 
     action: str = ""
+    #: Who decided a question's answer: a person, or a script's own function. The route
+    #: sees only the owner's token either way, so the client says which.
+    answered_by: Literal["human", "script"] = "human"
     answer: str = ""
     selected_options: list[str] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)

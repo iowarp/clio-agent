@@ -44,7 +44,6 @@ import inspect
 import itertools
 import logging
 import threading
-import traceback
 import uuid
 import weakref
 from collections.abc import Iterable, Iterator
@@ -96,6 +95,8 @@ from clio_agent.lm.engines.text_tools import CALLABLE_TOOL_DEFS, CALLABLE_TOOLS,
 from clio_agent.lm.request_builder import sendable_lm_kwargs
 from clio_agent.lm.request_config import config_from_lm_kwargs
 from clio_agent.runtime.fresh_loop import run_in_new_loop
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["ClioReAct"]
 
@@ -677,10 +678,7 @@ class _Loop:
         return outcome
 
     def _run_tool(self, call: ToolCallPart, tool: dspy.Tool) -> _CallOutcome:
-        from clio_agent.gact.agents.dspy_native_tool import ToolArgumentError  # noqa: PLC0415
         from clio_agent.gact.runtime.globals import _TurnCancelled  # noqa: PLC0415
-        from clio_agent.gact.session_plan import PlanError  # noqa: PLC0415
-        from clio_agent.tools.file_policy import FilePolicyError  # noqa: PLC0415
         from clio_agent.tools.mcp_errors import typed_mcp_protocol_error  # noqa: PLC0415
         from clio_agent.tools.result_errors import (  # noqa: PLC0415
             declared_failure,
@@ -703,12 +701,9 @@ class _Loop:
                 if refusal is not None
                 else (err if isinstance(err, _TurnCancelled) else None)
             )
-            if isinstance(err, (FilePolicyError, ToolArgumentError, PlanError)):
-                # An expected, typed refusal: the model needs the reason, not our stack.
-                detail = f"{type(err).__name__}: {err}"
-            else:
-                detail = _fmt_exc(err)
-            return _CallOutcome(f"Execution error in {call.name}: {detail}", True, escalate)
+            # The model reads the reason; where it was raised is for the log.
+            logger.info("tool call failed tool=%s reason=tool_raised", call.name, exc_info=err)
+            return _CallOutcome(f"Execution error in {call.name}: {_reason(err)}", True, escalate)
 
     def _submitted(
         self, calls: list[ToolCallPart], outcomes: list[_CallOutcome]
@@ -857,13 +852,14 @@ def _turn_cancelled() -> BaseException:
     )
 
 
-def _fmt_exc(err: BaseException, *, limit: int = 5) -> str:
-    return (
-        "\n"
-        + "".join(
-            traceback.format_exception(type(err), err, err.__traceback__, limit=limit)
-        ).strip()
-    )
+def _reason(err: BaseException) -> str:
+    """What a failed call's error says: its name and message, each error of a group."""
+    if isinstance(err, BaseExceptionGroup):
+        return "; ".join(_reason(inner) for inner in err.exceptions)
+    message = str(err).strip()
+    if not message and err.__cause__ is not None:
+        return f"{type(err).__name__}: {_reason(err.__cause__)}"
+    return f"{type(err).__name__}: {message}" if message else type(err).__name__
 
 
 def _json_text(value: Any) -> str:

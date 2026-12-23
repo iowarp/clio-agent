@@ -138,15 +138,6 @@ LAZY_APP_REEXPORTS: dict[str, tuple[str, str]] = {
     ),
     "resolve_session_agent": ("clio_agent.gact.agents.resolution", "resolve_session_agent"),
     "session_resolution": ("clio_agent.gact.agents.resolution", "session_resolution"),
-    # gact/cancellation_attempts.py
-    "_cancellation_attempt_summary": (
-        "clio_agent.gact.cancellation_attempts",
-        "_cancellation_attempt_summary",
-    ),
-    "_enrich_cancellation_error_info": (
-        "clio_agent.gact.cancellation_attempts",
-        "_enrich_cancellation_error_info",
-    ),
     # gact/delegation.py
     "_coerce_expert_handoff_rows": (
         "clio_agent.gact.delegation",

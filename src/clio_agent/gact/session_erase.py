@@ -88,6 +88,8 @@ def erase_session_stores(
         ("semantic_trace", lambda: _erase_trace(app, session_id)),
         ("plan_file", lambda: _erase_plan_files(app, session_id, session, workspace_id)),
         ("mcp_app_frames", lambda: _erase_mcp_app_frames(app, session_id)),
+        # Its schedules would go on firing into a conversation that is not there.
+        ("schedules", lambda: app.state.schedules.delete_for_session(session_id)),
     ]
     report: dict[str, Any] = {}
     for store, erase in erasers:
