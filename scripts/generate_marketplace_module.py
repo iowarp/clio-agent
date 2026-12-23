@@ -52,7 +52,7 @@ Example:
 """
 
 from clio.agent import Agent
-from clio.marketplace.objects import MarketplacePlugin, PluginInput
+{peer_import}from clio.marketplace.objects import MarketplacePlugin, PluginInput
 {model_import}'''
 
 
@@ -159,6 +159,56 @@ def _subagents(root: Path) -> Iterator[str]:
             yield name
 
 
+def _peer(root: Path, plugin: str) -> dict[str, Any] | None:
+    """Generate the peer class from literal declarations, never importing plugin code."""
+
+    found = []
+    for path, tree in _modules(root, "peers"):
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef) or node.name.startswith("_"):
+                continue
+            if len(node.bases) != 1 or not isinstance(node.bases[0], ast.Name):
+                raise SystemExit(f"{path}:{node.lineno}: expected a concrete peer declaration")
+            base = node.bases[0].id
+            if base not in {"AcpExternalAgent", "A2aExternalAgent"}:
+                raise SystemExit(f"{path}:{node.lineno}: unsupported peer base {base}")
+            imports = {base}
+            lines = [f"\nclass {node.name}({base}):", f"    plugins = [{_python_name(plugin)}]"]
+            alias = ""
+            for field in node.body:
+                if isinstance(field, ast.Expr) and isinstance(field.value, ast.Constant):
+                    continue
+                if not (
+                    isinstance(field, ast.Assign)
+                    and len(field.targets) == 1
+                    and isinstance(field.targets[0], ast.Name)
+                ):
+                    raise SystemExit(f"{path}:{field.lineno}: expected a literal peer field")
+                name = field.targets[0].id
+                if name in {"task_type", "report_type"}:
+                    if not isinstance(field.value, ast.Name):
+                        raise SystemExit(f"{path}:{field.lineno}: use a public SDK type")
+                    value = field.value.id
+                    imports.add(value)
+                else:
+                    literal = ast.literal_eval(field.value)
+                    if name == "subagent":
+                        alias = literal
+                    value = repr(literal)
+                lines.append(f"    {name} = {value}")
+            found.append(
+                {
+                    "name": node.name,
+                    "source": "\n".join(lines) + "\n",
+                    "imports": imports,
+                    "alias": alias,
+                }
+            )
+    if len(found) > 1:
+        raise SystemExit(f"{root}: expected only one peer")
+    return found[0] if found else None
+
+
 def _python_name(plugin_id: str) -> str:
     name = re.sub(r"[-.]", "_", plugin_id)
     if not name.isidentifier() or keyword.iskeyword(name):
@@ -195,6 +245,10 @@ def _plugin_folder(root: Path, connectors: dict[str, Any]) -> tuple[str, dict[st
     extension = (manifest.get("extensions") or {}).get(EXTENSION) or {}
     plugin_id = str(manifest["name"])
     follows = str(extension.get("follows") or "")
+    peer = _peer(root, plugin_id)
+    subagents = set(_subagents(root))
+    if peer and peer["alias"]:
+        subagents.add(peer["alias"])
     if follows and follows not in connectors:
         raise SystemExit(f"plugin {plugin_id!r} follows unknown connector {follows!r}")
     return plugin_id, {
@@ -202,7 +256,8 @@ def _plugin_folder(root: Path, connectors: dict[str, Any]) -> tuple[str, dict[st
         "description": str(manifest.get("description") or ""),
         "kind": str(extension.get("kind") or "plugin"),
         "tool_names": sorted({*_declared_tools(root), *_server_tools(root)}),
-        "subagent_names": sorted(set(_subagents(root))),
+        "subagent_names": sorted(subagents),
+        "peer": peer,
         "inputs": connectors[follows].needs if follows else (),
     }
 
@@ -330,6 +385,9 @@ def render(marketplace_root: Path) -> str:
         _plugin(plugin_id, source, facts) for plugin_id, (source, facts) in sorted(plugins.items())
     )
     agents = "".join(_agent(klass, marketplace, classes) for klass in classes)
+    peers = [facts["peer"] for _, facts in plugins.values() if facts.get("peer")]
+    peer_names = sorted({name for peer in peers for name in peer["imports"]})
+    agents += "".join(peer["source"] for peer in peers)
     if unknown := sorted(set(ALIASES.values()) - set(plugins)):
         raise SystemExit(f"ALIASES names plugins the marketplace does not have: {unknown}")
     constants += "".join(
@@ -338,6 +396,7 @@ def render(marketplace_root: Path) -> str:
     )
     names = [
         *(_class_name(klass) for klass in classes),
+        *(peer["name"] for peer in peers),
         *map(_python_name, plugins),
         *ALIASES,
     ]
@@ -349,6 +408,7 @@ def render(marketplace_root: Path) -> str:
     header = HEADER.format(
         commit=_commit(marketplace_root),
         marketplace=marketplace,
+        peer_import=f"from clio.external import {', '.join(peer_names)}\n" if peer_names else "",
         model_import=(f"from clio.model import {', '.join(used)}\n" if used else "")
         + (f"from clio.settings import {', '.join(named)}\n" if named else ""),
     )

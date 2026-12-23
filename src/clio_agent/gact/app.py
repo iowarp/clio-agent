@@ -1204,15 +1204,6 @@ def build_app(
             context["session.agent"] = f"(unavailable: {exc.reason})"
             return context
         agent, targets = resolution.agent, list(_resolution.spawn_targets(resolution))
-        ext_mgr = getattr(app.state, "external_agents", None)
-        if ext_mgr is not None:
-            seen_ids = {t["id"] for t in targets}
-            for ext_target in ext_mgr.delegable_external_subagents(
-                allowed_plugins=resolution.plugin_ids
-            ):
-                if ext_target["id"] not in seen_ids:
-                    targets.append(ext_target)
-                    seen_ids.add(ext_target["id"])
         context["session.agent"] = str(agent.get("ref") or agent.get("id") or "")
         context["agents.available_flat"] = (
             "\n".join(f"- {t['id']}: {t['description']}" for t in targets)

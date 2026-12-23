@@ -32,6 +32,7 @@ from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from clio.external import ExternalAgent
 from clio.flow import Flow
 from clio_agent.flows.budget import FlowBudget
 from clio_agent.flows.call_metadata import FlowCall, child_model
@@ -50,6 +51,7 @@ from clio_agent.flows.outcomes import (
 )
 from clio_agent.flows.stop import raise_if_stopped, stop_requested, stopped_ending
 from clio_agent.flows.values import CallResult, FlowWorkspace, _as_prediction, _plain, render_input
+from clio_agent.plugins.resolve import peer_targets
 
 _FLOWS_PACKAGE = str(Path(__file__).resolve().parent)
 
@@ -183,12 +185,21 @@ class FlowContext:
             if not reference["id"]:
                 raise FlowTargetUnknown("a flow target needs an id")
             return "flow", reference["id"], reference
-        name = str(target or "").strip()
+        peer_class = isinstance(target, type) and issubclass(target, ExternalAgent)
+        name = target.subagent if peer_class else str(target or "").strip()
         if not name:
             raise FlowTargetUnknown("ctx.call needs a target")
-        if name == "self":
+        if name == "self" and not peer_class:
             return "agent", "self", None
         resolution = self.resolution
+        if resolution is not None:
+            peer = next((row for row in peer_targets(resolution) if row["id"] == name), None)
+            if peer and (not peer_class or peer["peer_id"] == target.id):
+                return "subagent", name, peer
+        if peer_class:
+            raise FlowTargetUnknown(
+                f"peer {target.id!r} is not a subagent of this agent's plugins", target=name
+            )
         if resolution is not None:
             if any(row["id"] == name for row in resolution.subagents):
                 return "subagent", name, None
@@ -254,6 +265,14 @@ class FlowContext:
 
         kind, name, spec = self._resolve_target(target)
         payload = self.task if input is None and kind != "tool" else input
+        if kind == "subagent" and spec is not None:
+            if isinstance(target, type) and issubclass(target, ExternalAgent):
+                text, data = target.task_input(payload)
+                payload = data if data is not None else text
+            elif not isinstance(payload, str) and not (
+                isinstance(payload, dict) and isinstance(payload.get("task"), str)
+            ):
+                raise CallRefused("A peer task needs text or a structured task", target=name)
         if kind in {"agent", "subagent", "flow"}:
             self._admit_model_call(kind, name)
         invocation = self._invocation(kind, name, payload, site=f"key={key}" if key else "")
@@ -272,6 +291,8 @@ class FlowContext:
         )
         if kind == "flow":
             call.target = spec
+        elif kind == "subagent" and spec is not None:
+            call.peer_id = spec["peer_id"]
         return call
 
     def follow_up(
@@ -658,9 +679,16 @@ class FlowContext:
                     follow_up=True,
                 )
             handle = await self._accept(call)
-            return await self._wait(
+            result = await self._wait(
                 handle, call.invocation, kind=call.kind, name=call.name, turn=1, follow_up=False
             )
+            if (
+                call.peer_id
+                and isinstance(call.target, type)
+                and issubclass(call.target, ExternalAgent)
+            ):
+                result.load_report(call.target)
+            return result
 
     async def _accept(self, call: FlowCall) -> str:
         from clio_agent.flows.dispatch import accept_call  # noqa: PLC0415

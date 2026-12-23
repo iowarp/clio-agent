@@ -32,7 +32,13 @@ from clio_agent.gact.workflow_state.schema import (
     WorkflowStateSchema,
 )
 from clio_agent.plugins.modes import ConversationMode, normalize_conversation_mode
-from clio_agent.plugins.resolve import Delta, Resolution, ResolutionError, delegable_subagents
+from clio_agent.plugins.resolve import (
+    Delta,
+    Resolution,
+    ResolutionError,
+    delegable_subagents,
+    peer_targets,
+)
 from clio_agent.plugins.service import DEFAULT_AGENT, PluginService
 
 if TYPE_CHECKING:
@@ -571,7 +577,7 @@ def spawn_targets(resolution: Resolution) -> list[dict[str, str]]:
 
     return [
         {"id": row["id"], "plugin": row["plugin"], "description": row["description"]}
-        for row in delegable_subagents(resolution)
+        for row in [*delegable_subagents(resolution), *peer_targets(resolution)]
     ]
 
 

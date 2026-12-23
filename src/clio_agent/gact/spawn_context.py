@@ -112,7 +112,11 @@ def resolve_child_agent(
         session_resolution,
     )
     from clio_agent.gact.run_trust import trust_child  # noqa: PLC0415
-    from clio_agent.plugins.resolve import ResolutionError, delegable_subagents  # noqa: PLC0415
+    from clio_agent.plugins.resolve import (  # noqa: PLC0415
+        ResolutionError,
+        delegable_subagents,
+        peer_targets,
+    )
 
     if agent_id.startswith(FORK_TARGET):
         # A fork runs its source's exact resolution, delta, role and flow.
@@ -148,63 +152,31 @@ def resolve_child_agent(
             AGENT_RESOLUTION_KEY: child.digest,
             SUBAGENT_KEY: agent_id,
         }
-    ext_mgr = getattr(app.state, "external_agents", None)
-    if ext_mgr is not None:
-        ext_decl = ext_mgr.find_subagent_declaration(agent_id)
-        if ext_decl is not None:
-            if ext_decl.plugin_id not in set(parent.plugin_ids):
-                raise ValueError(
-                    f"{agent_id!r} is an external subagent of the {ext_decl.plugin_id} plugin, "
-                    "which is not in this conversation. Add that plugin to the conversation first "
-                    "(offer_plugin), then start the subagent again."
-                )
-            avail = ext_mgr.check_availability_sync(ext_decl.id)
-            if not avail.available:
-                detail = avail.message or avail.reason or "unavailable on this host"
-                raise ValueError(
-                    f"External subagent {agent_id!r} ({ext_decl.title}) is unavailable: {detail}"
-                )
-            from clio_agent.gact.external_agents.manager import (  # noqa: PLC0415
-                EXTERNAL_AGENT_METADATA_KEY,
-            )
+    peer = next((row for row in peer_targets(parent) if row["id"] == agent_id), None)
+    if peer is not None:
+        from clio_agent.gact.external_agents.binding import peer_binding  # noqa: PLC0415
 
-            parent_session = app.state.sessions.get(parent_id)
-            if parent_session is None:
-                raise ValueError("Parent session is unavailable")
-            parent_cwd = ""
-            if parent_session.workspace_id:
-                ws = app.state.workspaces.get(parent_session.workspace_id)
-                if ws is not None and ws.root_path:
-                    parent_cwd = str(ws.root_path)
-            if not parent_cwd:
-                parent_cwd = str(parent_session.metadata.get("cwd") or "")
-            if ext_decl.workspace_mode == "worktree" and not parent_cwd:
-                raise ValueError(
-                    f"External subagent {agent_id!r} requires a workspace directory for worktree isolation, "
-                    "but the parent session has no workspace bound."
-                )
-            ext_binding: dict[str, Any] = {
-                "id": ext_decl.id,
-                "plugin_id": ext_decl.plugin_id,
-                "protocol": ext_decl.protocol,
-                "title": ext_decl.title,
-                "subagent": agent_id,
-            }
-            if parent_cwd:
-                ext_binding["cwd"] = parent_cwd
-            return parent, {
-                AGENT_REF_KEY: parent_session.metadata.get(AGENT_REF_KEY) or parent.agent["ref"],
-                AGENT_DELTA_KEY: parent_session.metadata.get(
-                    AGENT_DELTA_KEY, {"add": [], "remove": []}
-                ),
-                **(
-                    {SUBAGENT_KEY: parent_session.metadata[SUBAGENT_KEY]}
-                    if parent_session.metadata.get(SUBAGENT_KEY)
-                    else {}
-                ),
-                AGENT_RESOLUTION_KEY: parent.digest,
-                EXTERNAL_AGENT_METADATA_KEY: ext_binding,
-            }
+        parent_session = app.state.sessions.get(parent_id)
+        if parent_session is None:
+            raise ValueError("Parent session is unavailable")
+        metadata = parent_session.metadata
+        binding = peer_binding(
+            app,
+            parent,
+            peer["peer_id"],
+            parent_session.workspace_id,
+            alias=agent_id,
+            cwd=str(metadata.get("cwd") or ""),
+        )
+        return parent, {
+            **{
+                key: metadata[key]
+                for key in (AGENT_REF_KEY, AGENT_DELTA_KEY, SUBAGENT_KEY)
+                if key in metadata
+            },
+            AGENT_RESOLUTION_KEY: parent.digest,
+            "external_agent": binding,
+        }
     trust_child(app, parent_id, agent_id)
     try:
         child = resolve_for_session(app, agent_id, session_id=parent_id)
@@ -271,6 +243,13 @@ def prepare_child_session(
     launch = _launch_context(parent)
     digest = argument_digest(launch)
     child, pin = resolve_child_agent(app, parent_id, agent_id)
+    if target_scope and "peer_id" in target_scope:
+        binding = pin.get("external_agent")
+        if not binding or binding["id"] != target_scope["peer_id"]:
+            raise ValueError(f"Peer binding for {agent_id!r} changed before acceptance")
+        if "peer_task" in target_scope:
+            binding["peer_task"] = target_scope["peer_task"]
+        target_scope = {k: v for k, v in target_scope.items() if k not in {"peer_id", "peer_task"}}
     if plugins and (plugins.get("add") or plugins.get("remove")):
         child, pin = with_plugins(app, child, pin, plugins)
     source = (

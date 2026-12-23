@@ -441,6 +441,7 @@ class CreateSessionRequest(RunRequestFields):
     title: str = ""
     model: Optional[ModelRef] = None
     agent: Optional[AgentRef] = None
+    external_agent_id: str = ""
     mode: Literal["plan", "edit", "architect"] = "edit"  # P1.1 #1063: no ``chat`` (422 rejects it)
     conversation_mode: Literal["science", "coding"] = "science"
     edit_mode: Literal["diff", "whole", "patch"] = "diff"

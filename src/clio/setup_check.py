@@ -165,6 +165,10 @@ def look(
     if model is not None:
         return model, missing
     named: Provider | None = value("model")
+    from clio.external import ExternalAgent  # noqa: PLC0415
+
+    if named is None and issubclass(cls, ExternalAgent) and not cls.model_proxy:
+        return ModelUse("", "", "server"), missing
     try:
         return check_model(client, named, agent_name=cls.__name__, sends_key=True), missing
     except NotSignedIn as exc:

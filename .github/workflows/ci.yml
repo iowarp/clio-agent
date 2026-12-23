@@ -178,6 +178,11 @@ jobs:
       # tests may not download it, so prepare it here the same way.
       - name: Install the pinned ripgrep the file search tools run
         run: dirname "$(uv run python -m clio_agent.runtime.ripgrep)" >> "$GITHUB_PATH"
+      - name: Check the pinned marketplace's trusted peer declarations and install
+        run: >-
+          uv run python -B -m pytest -q
+          external/clio-agent-marketplace/tests/agent/test_coding_peers.py
+          external/clio-agent-marketplace/tests/agent/test_install.py
       - run: >-
           uv run python -B scripts/run_tests.py tests/ -m "not integration"
           -W error::DeprecationWarning -n logical --dist worksteal --durations=20 -rs

@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING
 from clio import data
 from clio.agent import Agent, AgentDefinitionError, AgentSpec
 from clio.data import DataSource, DataSourceUnavailable
+from clio.external import A2aExternalAgent, AcpExternalAgent, CodeReport, CodeTask, ExternalAgent
 from clio.hooks import HOOK_EVENTS, HookEvent, On, hook
 from clio.marketplace import Marketplace, MarketplaceNotInstalled
 from clio.mcp_server import McpServer, PluginData, PluginRoot, Transport
@@ -60,11 +61,16 @@ if TYPE_CHECKING:
     from clio.running import SessionAttended as SessionAttended
 
 __all__ = [
+    "A2aExternalAgent",
+    "AcpExternalAgent",
     "Approval",
     "Callers",
+    "CodeReport",
+    "CodeTask",
     "Conversation",
     "Derive",
     "Effects",
+    "ExternalAgent",
     "On",
     "Transport",
     "HOOK_EVENTS",

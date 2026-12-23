@@ -4,7 +4,7 @@ Reads ``plugin.json`` against Agent Plugins 1.0.0 plus the ``ai.iowarp.clio``
 extension, then the folder conventions::
 
     plugin.json, skills/, mcp.json
-    ai.iowarp.clio/plugin.py, tools/, hooks/, subagents/, commands/, flows/, prompt/, a2ui/
+    ai.iowarp.clio/plugin.py, tools/, hooks/, subagents/, peers/, commands/, flows/, prompt/, a2ui/
 
 A subagent may also be data, ``subagents/<id>.json`` (:mod:`.subagent_files`), which needs
 no import. Python in ``ai.iowarp.clio/`` is imported only when the plugin is trusted. An
@@ -31,6 +31,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any, Literal
 
+from clio.external import ExternalAgent
 from clio.hooks import HOOK_EVENTS, HookSpec
 from clio.plugin import declaration_of
 from clio.subagent import Subagent
@@ -70,7 +71,7 @@ from clio_agent.plugins.skill_rules import skill_identity, skill_problem
 from clio_agent.plugins.subagent_files import read_subagents
 from clio_agent.plugins.workflows import read_workflows
 
-_PYTHON_DIRS = ("tools", "hooks", "subagents", "flows")
+_PYTHON_DIRS = ("tools", "hooks", "subagents", "flows", "peers")
 #: Files whose change needs the trust step again (design: executable parts).
 _EXECUTABLE_GLOBS = ("mcp.json", ".mcp.json", "hooks/hooks.json", f"{NAMESPACE}/**/*.py")
 #: Files that only describe or instruct: a change to them applies without the trust
@@ -487,6 +488,7 @@ class _PythonParts:
         self.tools: list[ToolRecord] = []
         self.hooks: list[HookRecord] = []
         self.subagents: list[SubagentRecord] = []
+        self.peers: list[dict[str, Any]] = []
         self.flows: list[FlowRecord] = []
         self.diagnostics: list[Diagnostic] = []
 
@@ -909,6 +911,18 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                     if record is not None:
                         parts.subagents.append(record)
                 elif (
+                    folder == "peers"
+                    and isinstance(value, type)
+                    and issubclass(value, ExternalAgent)
+                    and value.__module__ == module.__name__
+                ):
+                    try:
+                        parts.peers.append(value.declaration())
+                    except (TypeError, ValueError) as exc:
+                        parts.diagnostics.append(
+                            Diagnostic("error", "peer_invalid", f"{relative}:{attr}: {exc}", plugin)
+                        )
+                elif (
                     flow is not None
                     and isinstance(value, type)
                     and issubclass(value, flow)
@@ -1165,6 +1179,15 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
     if trusted:
         parts = _python_parts(root, plugin, texts)
         diagnostics += parts.diagnostics
+        if _python_files(clio_dir, "peers") and len(parts.peers) != 1:
+            diagnostics.append(
+                Diagnostic(
+                    "error",
+                    "peer_invalid",
+                    f"peers/ must define one external agent, found {len(parts.peers)}",
+                    plugin,
+                )
+            )
     elif has_python:
         diagnostics.append(
             Diagnostic(
@@ -1270,7 +1293,7 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
         follows=str(ext.get("follows") or ""),
         host=host,
         platforms=tuple(str(p) for p in ext.get("platforms") or ()),
-        external_agent=dict(ext.get("external_agent") or {}),
+        external_agent=parts.peers[0] if len(parts.peers) == 1 else {},
     )
     if kind == "pack":
         content = [
@@ -1281,6 +1304,7 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
                 ("tools", record.tools),
                 ("hooks", record.hooks),
                 ("subagents", record.subagents),
+                ("peers", record.external_agent),
                 ("flows", record.flows),
             )
             if present

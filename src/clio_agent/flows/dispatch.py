@@ -84,11 +84,22 @@ async def accept_call(ctx: FlowContext, call: FlowCall) -> str:
                 select_assignment_evidence, app.state.task_history, caller, call.evidence
             )
             launch_context = {"input_task_refs": [pin.model_dump(mode="json") for pin in pins]}
+        scope: dict[str, Any] | None = None
+        if call.peer_id:
+            scope = {"peer_id": call.peer_id}
+            if isinstance(call.input, dict):
+                scope["peer_task"] = call.input
+                assignment = call.input["task"]
+            else:
+                assignment = call.input
+        else:
+            assignment = render_input(call.input)
         accepted = await app.state.conversations.spawn(
             caller,
-            render_input(call.input),
+            assignment,
             agent_id,
             call.invocation,
+            target_scope=scope,
             launch_context=launch_context,
             session_metadata=session_metadata,
             parent_handle=ctx.root_handle,

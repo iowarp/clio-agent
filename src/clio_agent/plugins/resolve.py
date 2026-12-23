@@ -612,6 +612,15 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     "description": skill.description,
                 }
             )
+        if peer := record.external_agent.get("subagent"):
+            alias = peer["id"]
+            if alias in sub_owner:
+                builder.error(
+                    "subagent_collision",
+                    f"subagent {alias!r} is defined by both {sub_owner[alias]} and {record.id}",
+                    record.id,
+                )
+            sub_owner[alias] = record.id
         for sub in record.subagents:
             if sub.id in sub_owner:
                 builder.error(
@@ -733,6 +742,17 @@ def _finish(
                 "executable_digest": entry.record.executable_digest,
                 "text_digest": entry.record.text_digest,
                 "follows": entry.record.follows,
+                **(
+                    {
+                        "peer": {
+                            "id": peer["id"],
+                            "protocol": peer["protocol"],
+                            "subagent": peer.get("subagent", {}),
+                        }
+                    }
+                    if (peer := entry.record.external_agent)
+                    else {}
+                ),
             }
             for entry in entries
         ],
@@ -858,6 +878,16 @@ def resolve_agent(
         delta=delta,
         flow_id=str(spec.flow.get("id") or "react"),
     )
+
+
+def peer_targets(resolution: Resolution) -> list[dict[str, str]]:
+    """The peer aliases in this exact plugin selection, not every installed peer."""
+
+    return [
+        {**alias, "plugin": plugin["id"], "peer_id": plugin["peer"]["id"]}
+        for plugin in resolution.plugins
+        if (alias := plugin.get("peer", {}).get("subagent"))
+    ]
 
 
 def delegable_subagents(resolution: Resolution) -> list[dict[str, Any]]:

@@ -1,7 +1,7 @@
 """CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
-``0424aeacb7a768fb2c86f114e5a263b14bce1069``
+``5e2ab40cd6fc30d6f2de8b5b41a33dd9e59a1abd``
 of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO's
 built-in plugins. CI fails when it is stale.
 
@@ -13,6 +13,7 @@ Example:
 """
 
 from clio.agent import Agent
+from clio.external import AcpExternalAgent, CodeReport, CodeTask
 from clio.marketplace.objects import MarketplacePlugin, PluginInput
 from clio.settings import Conversation
 
@@ -248,6 +249,26 @@ clio_search = MarketplacePlugin(
         "clio_search",
         "clio_search_read",
     ),
+)
+coding = MarketplacePlugin(
+    id="coding",
+    marketplace="clio",
+    title="Coding Agent (clio-coder)",
+    description=(
+        "Work in an isolated Git checkout with the installed clio-coder from the Code "
+        "view or delegate to coder using CLIO's sign-in and model catalog."
+    ),
+    subagent_names=("coder",),
+)
+coding_claude = MarketplacePlugin(
+    id="coding-claude",
+    marketplace="clio",
+    title="Claude Code (ACP)",
+    description=(
+        "Use Claude Code as an optional ACP peer with your installed Claude CLI, native "
+        "sign-in and permission prompts."
+    ),
+    subagent_names=("claude-code",),
 )
 computational_chemistry = MarketplacePlugin(
     id="computational-chemistry",
@@ -1731,10 +1752,40 @@ class Factorio(Science):
     plugins = ["manufacturing", "as-built", "ndp", "abaqus", "morphorm", "slurm", "factorio"]
 
 
+class ClioCoder(AcpExternalAgent):
+    plugins = [coding]
+    id = "clio-coder"
+    title = "CLIO Coder"
+    description = "Implement repository changes in an isolated Git worktree and report the changed files and verification commands."
+    command = "clio-coder"
+    args = ("acp",)
+    launcher = {"module": "clio_coder.launcher", "attr": "CoderLauncher"}
+    profile = "clio-coder"
+    model_proxy = True
+    mcp_bridge = True
+    workspace_mode = "worktree"
+    surfaces = ("code",)
+    subagent = "coder"
+    task_type = CodeTask
+    report_type = CodeReport
+
+
+class ClaudeCodeAgent(AcpExternalAgent):
+    plugins = [coding_claude]
+    id = "claude-code"
+    title = "Claude Code (ACP)"
+    description = "Delegate repository changes to the locally installed Claude Code CLI in an isolated Git worktree using its own sign-in and approval prompts."
+    launcher = {"module": "launchers/claude.py", "attr": "ClaudeLauncher"}
+    workspace_mode = "worktree"
+    subagent = "claude-code"
+
+
 __all__ = [
     "Alembic",
     "ApplCore",
     "Barebone",
+    "ClaudeCodeAgent",
+    "ClioCoder",
     "ClioData",
     "ClioSearch",
     "DeepResearcher",
@@ -1761,6 +1812,8 @@ __all__ = [
     "clio_data",
     "clio_relay",
     "clio_search",
+    "coding",
+    "coding_claude",
     "computational_chemistry",
     "connected_data",
     "copernicus",

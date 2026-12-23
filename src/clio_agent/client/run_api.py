@@ -45,7 +45,8 @@ from clio_agent.client.uploads import FileArg, message_parts
 from clio_agent.traceparent import parse_traceparent
 
 if TYPE_CHECKING:
-    from clio import Agent, Workflow
+    from clio import Workflow
+    from clio.agent import Agent
     from clio_agent.client.client import ClioClient
     from clio_agent.client.options import ClioOptions
     from clio_agent.client.script_host import ScriptHost

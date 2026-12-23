@@ -155,7 +155,9 @@ def _parameter(parameter: inspect.Parameter) -> str:
     text = f"{stars}{parameter.name}"
     # Annotations are text twice over where the module postpones them.
     kind = (
-        str(parameter.annotation).strip("'\"")
+        inspect.formatannotation(parameter.annotation)
+        if isinstance(parameter.annotation, type) and parameter.annotation is not parameter.empty
+        else str(parameter.annotation).strip("'\"")
         if parameter.annotation is not parameter.empty
         else ""
     )

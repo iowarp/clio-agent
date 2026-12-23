@@ -68,7 +68,7 @@ class ModelUse:
     def ref(self) -> str:
         """``provider/model``, as a session names it."""
 
-        return f"{self.provider_id}/{self.model_id}"
+        return f"{self.provider_id}/{self.model_id}" if self.provider_id else ""
 
 
 class NotSignedIn(ModelNotReachable):

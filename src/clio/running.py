@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio import run_inputs, run_settings, setup_check, workspaces
 from clio.banner import print_run
+from clio.external import ExternalAgent
 from clio.run_settings import Run, _session
 from clio.script_plugin import secrets_with_session, server_env
 from clio.settings import SettingValue, check_settings, known_settings, resolve
@@ -98,7 +99,8 @@ def stream(
 ) -> RunStream:
     """:func:`run`, as an iterator of the run's typed events that ends with the result."""
 
-    opened = _open(agent, settings, title=prompt)
+    title = agent.task_input(prompt)[0] if isinstance(agent, ExternalAgent) else prompt
+    opened = _open(agent, settings, title=title)
     events = opened.stream(prompt, files=files, images=images)
     complete = events.on_result
 
@@ -265,6 +267,12 @@ class AgentSession(RunSession):
 
         chosen = self._for_run(settings)
         message: dict[str, Any] = {"fields": run_settings.fields("message_fields", chosen)}
+        if issubclass(self._setup.agent, ExternalAgent):
+            prompt, task = self._setup.agent.task_input(prompt)
+            if task is not None:
+                message["metadata"] = {"peer_task": task}
+            # Peer reports are observed data, not a request to generate a typed answer.
+            message["fields"].pop("output", None)
         if settings.get("model") is not None:
             use = check_model(
                 self.client,
@@ -451,6 +459,11 @@ def _open(
     setup_check.stop_when_collecting(agent, settings)
     cls, state = type(agent), _state(agent)
     chosen = _checked(agent, settings)
+    if issubclass(cls, ExternalAgent) and cls.report_type is not None:
+        if "output_schema" in chosen and chosen["output_schema"].value is not cls.report_type:
+            raise ValueError(f"{cls.__name__} returns its own {cls.report_type.__name__} report")
+        chosen["output_schema"] = SettingValue(cls.report_type, "default")
+        chosen["output_retries"] = SettingValue(0, "default")
     if session_id is not None:
         _refuse_fixed(session_id, [name for name in settings if settings[name] is not None])
     if title and "title" not in chosen:
@@ -487,9 +500,12 @@ def _open(
     inputs = run_inputs.wire(cls, configured, setup.model)  # secrets: never in the record
     if opened is None:
         fields |= {"inputs": inputs} if inputs else {}
+        if issubclass(cls, ExternalAgent):
+            fields["external_agent_id"] = cls.id
         opened = client._create_session(
             agent_ref, workspace_id=setup.workspace_id, model=ref, fields=fields
         )
+        _check_peer(cls, opened)
     else:
         run_inputs.give(client, opened.id, inputs)
         fields.pop("settings", None)  # an existing session has a route of its own for them
@@ -499,6 +515,15 @@ def _open(
     if session_id is not None:
         _say_what_stays(result, chosen)
     return result
+
+
+def _check_peer(cls: type[Agent], session: Session) -> None:
+    """Do not send the prompt if an old server ignored the requested peer or it changed."""
+
+    if issubclass(cls, ExternalAgent):
+        peer = session.metadata.get("external_agent") or {}
+        if peer.get("id") != cls.id or peer.get("protocol") != cls.protocol:
+            raise ClioSDKError(f"Session {session.id} is not bound to {cls.id!r}")
 
 
 def _checked(agent: Agent | type[Agent], settings: dict[str, Any]) -> dict[str, SettingValue]:
@@ -580,6 +605,7 @@ def _continued(
     existing = client._to_continue(
         session_id, answered=answering is not None and answering.value is not None
     )
+    _check_peer(cls, existing)
     own = None
     if named is None and existing.model.provider_id and existing.model.model_id:
         own = ModelUse(existing.model.provider_id, existing.model.model_id, "server")

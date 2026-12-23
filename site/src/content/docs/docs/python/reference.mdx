@@ -131,6 +131,62 @@ What an agent is made of, as data: `Triage.spec()`. Its `plugins` lists each plu
 
 Also: `id`, `version`, `name`, `role`, `description`, `flow`, `plugins`, `layers`, `requires`, `prefers`, `source`.
 
+## External agents
+
+A peer uses the ordinary agent run and session methods. Its trusted plugin supplies the transport. `from clio.marketplace.default import ClioCoder` selects the coding peer. Explained in [Define an agent](/docs/python/define-an-agent/).
+
+### `ExternalAgent`
+
+```py
+ExternalAgent(**settings)
+```
+
+A plugin-owned peer, runnable with the same settings and sessions as an Agent.
+
+### `AcpExternalAgent`
+
+```py
+AcpExternalAgent(**settings)
+```
+
+A trusted local ACP command or launcher.
+
+### `A2aExternalAgent`
+
+```py
+A2aExternalAgent(**settings)
+```
+
+A remote A2A peer whose address and credentials the server operator binds by id.
+
+### `CodeTask`
+
+```py
+CodeTask(
+    *,
+    task: typing.Annotated[str, MinLen(min_length=1)],
+    title: str = "",
+    repo_path: str = "",
+    branch_name: str = "",
+    base_ref: str | None = None,
+    create_worktree: typing.Literal[True] = True,
+    approval_mode: typing.Literal["ask", "auto-edits", "bypass"] | None = None,
+    instructions: str = "",
+    files: list[str] = ...,
+    context: list[str] = ...,
+    constraints: list[str] = ...,
+    acceptance: list[str] = ...,
+)
+```
+
+An isolated coding assignment. Paths and permissions stay under the caller's authority.
+
+### `CodeReport`
+
+The launcher's observed report, not a model's reconstruction of the reply.
+
+Attributes: `status`, `session_id`, `link`, `reply`, `title`, `message`, `approval_mode`, `requests`, `repo_root`, `worktree_path`, `branch`, `base_branch`, `base_commit`, `head_commit`, `files`, `files_total`, `additions`, `deletions`, `diff`, `diff_truncated`, `changes_unavailable`, `commits`, `commands`, `acceptance`.
+
 ## Plugins and marketplaces
 
 Explained in [Plugins and marketplaces](/docs/python/plugins-and-marketplaces/).

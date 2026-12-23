@@ -42,6 +42,13 @@ SECTIONS: tuple[Section, ...] = (
         tuple("Agent Requires Prefers AgentSpec".split()),
     ),
     Section(
+        "External agents",
+        "/docs/python/define-an-agent/",
+        "A peer uses the ordinary agent run and session methods. Its trusted plugin supplies "
+        "the transport. `from clio.marketplace.default import ClioCoder` selects the coding peer.",
+        ("ExternalAgent", "AcpExternalAgent", "A2aExternalAgent", "CodeTask", "CodeReport"),
+    ),
+    Section(
         "Plugins and marketplaces",
         "/docs/python/plugins-and-marketplaces/",
         names=("Marketplace", "Url", "PluginRef"),
@@ -547,7 +554,7 @@ NOT_CALLED = frozenset(
         "AgentSession RunSession RunStream RunHandle AsyncRunSession AsyncRunStream "
         "AsyncRunHandle RunResult ErrorInfo Artifact Change RunTask Usage TraceEvent "
         "AskedQuestion AskedPermission AskedInput UserQuestionOption HookEvent AgentSpec "
-        "Missing Question SettingValue DataSource McpServer Skill AsyncClioClient"
+        "Missing Question SettingValue DataSource McpServer Skill AsyncClioClient CodeReport"
     ).split()
 )
 

@@ -117,6 +117,7 @@ class FlowCall:
         self.report_outcome = bool(report_outcome)
         self.follow_up_handle = follow_up_handle.strip()
         self.target = target
+        self.peer_id = ""
         self.kind = kind
         self.name = name
         self.input = payload

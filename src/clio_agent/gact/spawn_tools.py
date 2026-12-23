@@ -234,6 +234,10 @@ def build_spawn_runtime_tools(
     # Internal subagents (started by their plugin's server code) are never offered.
     rows = getattr(resolution, "subagents", None) or []
     subagents = [row for row in rows if not row.get("internal")]
+    if resolution is not None:
+        from clio_agent.plugins.resolve import peer_targets  # noqa: PLC0415
+
+        subagents.extend(peer_targets(resolution))
     copy = (
         "Omit to delegate to a copy of yourself: your plugins, tools and model, starting "
         "with only the task."

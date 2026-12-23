@@ -305,6 +305,9 @@ class RunEngine:
             message = self.client.messages.get(self.session_id, completed.message_id)
             text, said = final_answer(message), message.text()
             submitted = message.metadata.get("output")
+            if peer := message.metadata.get("external_agent"):
+                if isinstance(peer, dict) and "report" in peer:
+                    submitted = {"value": peer["report"], "corrections": 0}
             trace_id = str(message.metadata.get("otel_trace_id") or "")
             error = message.error_info or completed.error_info
         elif not flight.stopping:

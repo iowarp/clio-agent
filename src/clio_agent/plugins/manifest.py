@@ -57,31 +57,8 @@ _EXTENSION_FIELDS = (
     "navigation",
     "setup",
     "platforms",
-    "external_agent",
 )
-#: Supported host platform names for ``ai.iowarp.clio.platforms``.
 SUPPORTED_PLATFORMS = ("linux", "darwin", "windows")
-_EXTERNAL_AGENT_FIELDS = frozenset(
-    {
-        "id",
-        "protocol",
-        "title",
-        "description",
-        "command",
-        "args",
-        "env",
-        "url",
-        "headers",
-        "profile",
-        "model_proxy",
-        "mcp_bridge",
-        "workspace_mode",
-        "surfaces",
-        "client_capabilities",
-        "launcher",
-        "subagent",
-    }
-)
 #: Providers a plugin may ask account grants from (HS4); CLIO's own sign-in covers each.
 ACCOUNT_PROVIDERS = ("github", "google_drive", "globus", "ndp")
 _TAB_FIELDS = {"id", "title", "titles", "icon", "server", "resource"}
@@ -441,80 +418,6 @@ def host_semantics(
     return out
 
 
-def _check_platforms_and_external_agent(ext: Mapping[str, Any], plugin: str) -> None:
-    """Validate optional ``platforms`` and ``external_agent`` declarations."""
-
-    if "platforms" in ext:
-        platforms = ext["platforms"]
-        if not isinstance(platforms, list) or not all(
-            isinstance(p, str) and p in SUPPORTED_PLATFORMS for p in platforms
-        ):
-            raise ManifestError(
-                f"{plugin}: {NAMESPACE}.platforms must list only {', '.join(SUPPORTED_PLATFORMS)}"
-            )
-    raw = ext.get("external_agent")
-    if raw is None:
-        return
-    where = f"{plugin}: {NAMESPACE}.external_agent"
-    if not isinstance(raw, dict):
-        raise ManifestError(f"{where} must be an object")
-    extra = sorted(set(raw) - _EXTERNAL_AGENT_FIELDS)
-    if extra:
-        raise ManifestError(f"{where} has unknown field(s): {', '.join(extra)}")
-    protocol = raw.get("protocol")
-    if protocol not in ("acp", "a2a"):
-        raise ManifestError(f"{where}.protocol must be 'acp' or 'a2a'")
-    if "id" in raw and (not isinstance(raw["id"], str) or not valid_plugin_id(raw["id"])):
-        raise ManifestError(f"{where}.id must be a valid plugin id")
-    for text_key in ("title", "description", "profile", "workspace_mode"):
-        if text_key in raw and not isinstance(raw[text_key], str):
-            raise ManifestError(f"{where}.{text_key} must be a string")
-    for bool_key in ("model_proxy", "mcp_bridge"):
-        if bool_key in raw and not isinstance(raw[bool_key], bool):
-            raise ManifestError(f"{where}.{bool_key} must be a boolean")
-    if "surfaces" in raw and (
-        not isinstance(raw["surfaces"], list)
-        or not all(isinstance(s, str) and bool(s.strip()) for s in raw["surfaces"])
-    ):
-        raise ManifestError(f"{where}.surfaces must be a list of non-empty strings")
-    if "client_capabilities" in raw and not isinstance(raw["client_capabilities"], dict):
-        raise ManifestError(f"{where}.client_capabilities must be an object")
-    if protocol == "acp":
-        has_cmd = isinstance(raw.get("command"), str) and bool(raw["command"].strip())
-        launcher = raw.get("launcher")
-        has_launcher = (
-            isinstance(launcher, dict)
-            and isinstance(launcher.get("module"), str)
-            and bool(launcher["module"].strip())
-        )
-        if not has_cmd and not has_launcher:
-            raise ManifestError(f"{where}: ACP agents must declare 'command' or 'launcher.module'")
-        if "args" in raw and (
-            not isinstance(raw["args"], list) or not all(isinstance(a, str) for a in raw["args"])
-        ):
-            raise ManifestError(f"{where}.args must be a list of strings")
-        if "env" in raw and (
-            not isinstance(raw["env"], dict)
-            or not all(isinstance(k, str) and isinstance(v, str) for k, v in raw["env"].items())
-        ):
-            raise ManifestError(f"{where}.env must map string keys to string values")
-    elif protocol == "a2a":
-        url = raw.get("url")
-        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
-            raise ManifestError(f"{where}.url must be an http:// or https:// URL")
-        if "headers" in raw and (
-            not isinstance(raw["headers"], dict)
-            or not all(isinstance(k, str) and isinstance(v, str) for k, v in raw["headers"].items())
-        ):
-            raise ManifestError(f"{where}.headers must map string keys to string values")
-    if "subagent" in raw:
-        sub = raw["subagent"]
-        if not isinstance(sub, dict) or not isinstance(sub.get("id"), str) or not sub["id"].strip():
-            raise ManifestError(f"{where}.subagent must be an object with a non-empty 'id'")
-        if "description" in sub and not isinstance(sub["description"], str):
-            raise ManifestError(f"{where}.subagent.description must be a string")
-
-
 def clio_extension(manifest: Mapping[str, Any], plugin: str) -> dict[str, Any]:
     """Validate and return the ``ai.iowarp.clio`` extension object."""
 
@@ -567,7 +470,11 @@ def clio_extension(manifest: Mapping[str, Any], plugin: str) -> dict[str, Any]:
             raise ManifestError(f"{plugin}: {NAMESPACE}.{key} must be an object")
     _check_disclosure(ext, plugin)
     _check_host_semantics(ext, plugin)
-    _check_platforms_and_external_agent(ext, plugin)
+    platforms = ext.get("platforms", [])
+    if not isinstance(platforms, list) or any(p not in SUPPORTED_PLATFORMS for p in platforms):
+        raise ManifestError(
+            f"{plugin}: {NAMESPACE}.platforms must list only {', '.join(SUPPORTED_PLATFORMS)}"
+        )
     if kind == "pack" and not ext.get("members"):
         raise ManifestError(f"{plugin}: a pack must list its members")
     return ext

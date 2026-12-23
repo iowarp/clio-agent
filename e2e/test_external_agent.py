@@ -139,26 +139,28 @@ def weather() -> Iterator[Weather]:
 
 
 def _install_weather(clio: Clio, root: Path) -> None:
-    """Install the port's manifest representation with a separate operator binding."""
+    """Discover the Python declaration only after trust, with a separate operator binding."""
     namespace = root / "ai.iowarp.clio"
-    namespace.mkdir(parents=True)
+    (namespace / "peers").mkdir(parents=True)
     (namespace / "plugin.py").write_text(
-        'from clio_agent.sdk.plugin import Plugin\nplugin = Plugin("weather")\n', encoding="utf-8"
+        'from clio import Plugin\nplugin = Plugin("weather")\n', encoding="utf-8"
     )
-    agent = {
-        "id": "weather",
-        "title": "Weather",
-        "protocol": "a2a",
-        "url": "http://127.0.0.1:1",
-        "subagent": {"id": "weather", "description": "Weather forecast"},
-    }
+    (namespace / "peers" / "weather.py").write_text(
+        "from clio import A2aExternalAgent\n"
+        "class Weather(A2aExternalAgent):\n"
+        "    id = 'weather'\n"
+        "    title = 'Weather'\n"
+        "    subagent = 'weather'\n"
+        "    required_skills = ('forecast',)\n"
+        "    description = 'Weather forecast'\n",
+        encoding="utf-8",
+    )
     (root / "plugin.json").write_text(
         json.dumps(
             {
                 "name": "weather",
                 "version": "1.0.0",
                 "description": "Weather forecast",
-                "extensions": {"ai.iowarp.clio": {"external_agent": agent}},
             }
         ),
         encoding="utf-8",
