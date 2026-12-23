@@ -17,12 +17,23 @@ launcher asked for would be a silent downgrade.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 #: Names the file.
 LAUNCH_SETTINGS_ENV = "CLIO_LAUNCH_SETTINGS"
+#: What whoever started a server tells that one server about itself. A command its agents
+#: run does not get it: a CLIO started there would take over settings that are not its own.
+SERVER_OWN_ENV = frozenset(
+    {
+        LAUNCH_SETTINGS_ENV,
+        "CLIO_STOP_WITH_LAST_CLIENT",
+        "CLIO_LINGER_S",
+        "CLIO_SERVE_MANAGED",
+    }
+)
 #: Typed reason: a managed lock holds a launch setting at another value.
 LAUNCH_SETTING_LOCKED = "launch_setting_locked"
 
@@ -60,14 +71,16 @@ def nested(settings: Mapping[str, Any]) -> dict[str, Any]:
     return document
 
 
-def read(env: Mapping[str, str]) -> dict[str, Any]:
-    """The launch settings of a process with the environment ``env``, by dotted key.
+def read(env: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """The launch settings of a process with the environment ``env`` (default: this one's),
+    by dotted key.
 
     Raises:
         LaunchSettingsUnreadable: A file is named and cannot be used.
     """
 
-    path = (env.get(LAUNCH_SETTINGS_ENV) or "").strip()
+    source = env if env is not None else os.environ
+    path = (source.get(LAUNCH_SETTINGS_ENV) or "").strip()
     if not path:
         return {}
     try:
@@ -117,6 +130,7 @@ def overridden(settings: Mapping[str, Any], locked: Mapping[str, Any]) -> list[s
 __all__ = [
     "LAUNCH_SETTINGS_ENV",
     "LAUNCH_SETTING_LOCKED",
+    "SERVER_OWN_ENV",
     "LaunchSettingsUnreadable",
     "nested",
     "overridden",

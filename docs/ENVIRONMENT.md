@@ -495,6 +495,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_INSTALL_DOWNLOADS` | unmigrated | `src/clio_agent/runtime/document_stack/office.py` |
 | `CLIO_INSTALL_KIT_READY` | unmigrated | `src/clio_agent/runtime/install_tool_servers.py` |
 | `CLIO_KIT_CACHE_DIR` | unmigrated | `src/clio_agent/connectors/kit_readiness.py`, `src/clio_agent/runtime/disk_gc.py`, `src/clio_agent/runtime/fleet_runtime_paths.py`, `src/clio_agent/runtime/sandbox_roots.py`, `src/clio_agent/tools/desktop_mcp_runtime.py`, `src/clio_agent/tools/mcp_environment.py`, `src/clio_agent/tools/mcp_environment_relocation.py` |
+| `CLIO_LAUNCH_SETTINGS` | unmigrated | `src/clio_agent/launch_settings.py` |
 | `CLIO_LINGER_S` | unmigrated | `src/clio_agent/gact/attached_clients.py` |
 | `CLIO_LM_API_KEY` | secret | `src/clio_agent/config.py`, `src/clio_agent/gact/routes/providers.py`, `src/clio_agent/providers/model_discovery/overlay.py`, `src/clio_agent/runtime/status.py` |
 | `CLIO_LOG` | unmigrated | `src/clio_agent/client/server_log.py`, `src/clio_agent/runtime/log_sources.py` |
