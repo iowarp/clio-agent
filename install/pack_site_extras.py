@@ -129,7 +129,6 @@ EXTRA_PACKAGES: frozenset[str] = frozenset(
 # whose PyPI distribution name differs from the import name.
 EXTRA_DIST_ALIASES: frozenset[str] = frozenset(
     {
-        "pillow",
         "python_docx",
         "python_pptx",
         "google_api_python_client",
@@ -141,7 +140,6 @@ EXTRA_DIST_ALIASES: frozenset[str] = frozenset(
         "pynacl",
         "pdfminer_six",
         "odfpy",
-        "dspy_ai",
         "pymupdf",
         "fonttools",
     }
