@@ -308,10 +308,15 @@ class ExternalAgentManager:
         repo_root: str,
         worktree_path: str,
         branch_name: str | None = None,
-    ) -> None:
-        """Remove a newly provisioned worktree when session startup fails."""
+    ) -> list[str]:
+        """Remove a newly provisioned worktree when session startup fails.
+
+        Returns a list of error strings for any leftover worktree/branch state so
+        callers can surface rollback failures alongside the startup error.
+        """
         if not worktree_path:
-            return
+            return []
+        errors: list[str] = []
         try:
             agent_inst = self.get_agent(decl.id)
             launcher = (
@@ -320,7 +325,7 @@ class ExternalAgentManager:
             remove_wt = getattr(launcher, "remove_worktree", None)
             if callable(remove_wt):
                 remove_wt(repo_root, worktree_path, branch_name=branch_name)
-                return
+                return []
             wt_proc = subprocess.run(
                 ["git", "-C", repo_root, "worktree", "remove", "--force", worktree_path],
                 capture_output=True,
@@ -329,12 +334,29 @@ class ExternalAgentManager:
                 check=False,
             )
             if wt_proc.returncode != 0:
+                msg = f"worktree remove failed (rc={wt_proc.returncode}): {(wt_proc.stderr or '').strip()}"
+                errors.append(msg)
                 logger.warning(
-                    "external_agent_worktree_rollback_failed agent=%s path=%s rc=%s stderr=%s",
+                    "external_agent_worktree_rollback_failed agent=%s path=%s %s",
                     decl.id,
                     worktree_path,
-                    wt_proc.returncode,
-                    (wt_proc.stderr or "").strip(),
+                    msg,
+                )
+            prune_proc = subprocess.run(
+                ["git", "-C", repo_root, "worktree", "prune"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if prune_proc.returncode != 0:
+                msg = f"worktree prune failed (rc={prune_proc.returncode}): {(prune_proc.stderr or '').strip()}"
+                errors.append(msg)
+                logger.warning(
+                    "external_agent_worktree_prune_failed agent=%s path=%s %s",
+                    decl.id,
+                    worktree_path,
+                    msg,
                 )
             if branch_name:
                 br_proc = subprocess.run(
@@ -345,20 +367,23 @@ class ExternalAgentManager:
                     check=False,
                 )
                 if br_proc.returncode != 0:
+                    msg = f"branch delete {branch_name!r} failed (rc={br_proc.returncode}): {(br_proc.stderr or '').strip()}"
+                    errors.append(msg)
                     logger.warning(
-                        "external_agent_branch_rollback_failed agent=%s branch=%s rc=%s stderr=%s",
+                        "external_agent_branch_rollback_failed agent=%s branch=%s %s",
                         decl.id,
                         branch_name,
-                        br_proc.returncode,
-                        (br_proc.stderr or "").strip(),
+                        msg,
                     )
         except Exception as exc:  # noqa: BLE001
+            errors.append(str(exc))
             logger.warning(
                 "external_agent_worktree_rollback_error agent=%s path=%s error=%s",
                 decl.id,
                 worktree_path,
                 exc,
             )
+        return errors
 
     def _persist_binding(
         self,
@@ -517,19 +542,19 @@ class ExternalAgentManager:
                 )
             )
             created_worktree: dict[str, Any] | None = None
-            if decl.workspace_mode == "worktree" and not binding.get("worktree_path"):
-                created_worktree = self.provision_worktree(
-                    decl,
-                    source_cwd=source_cwd,
-                    base_ref=(str(binding.get("base_branch") or "").strip() or None),
-                )
-                binding = {**binding, **created_worktree}
-                self._persist_binding(session_id, binding=binding)
-            cwd = str(binding.get("cwd") or source_cwd)
             instance_home = self._instance_home(resolved_id, session_id)
             proxy_rotated = False
             mcp_rotated = False
             try:
+                if decl.workspace_mode == "worktree" and not binding.get("worktree_path"):
+                    created_worktree = self.provision_worktree(
+                        decl,
+                        source_cwd=source_cwd,
+                        base_ref=(str(binding.get("base_branch") or "").strip() or None),
+                    )
+                    binding = {**binding, **created_worktree}
+                    self._persist_binding(session_id, binding=binding)
+                cwd = str(binding.get("cwd") or source_cwd)
                 (
                     proxy_url,
                     proxy_token,
@@ -562,7 +587,7 @@ class ExternalAgentManager:
                     metadata=binding,
                     on_settings=_on_settings,
                 )
-            except Exception:
+            except Exception as exc:
                 if proxy_rotated and not agent.has_live_session(session_id):
                     lease = self._proxy_leases.pop(session_id, None)
                     if lease is not None:
@@ -573,14 +598,38 @@ class ExternalAgentManager:
                     if self._mcp_bridge is not None:
                         with contextlib.suppress(Exception):
                             self._mcp_bridge.release(session_id)
+                rollback_errors: list[str] = []
                 if created_worktree is not None:
-                    self.rollback_worktree(
+                    rollback_errors = self.rollback_worktree(
                         decl,
                         repo_root=str(created_worktree.get("repo_root") or source_cwd),
                         worktree_path=str(created_worktree.get("worktree_path") or ""),
                         branch_name=str(created_worktree.get("branch") or "") or None,
                     )
                     self._persist_binding(session_id, binding=pre_binding)
+                if rollback_errors:
+                    leftover_wt = (
+                        str(created_worktree.get("worktree_path") or "") if created_worktree else ""
+                    )
+                    leftover_br = (
+                        str(created_worktree.get("branch") or "") if created_worktree else ""
+                    )
+                    if isinstance(exc, ExternalAgentError):
+                        exc.details.update(
+                            {
+                                "rollback_errors": rollback_errors,
+                                "leftover_worktree": leftover_wt,
+                                "leftover_branch": leftover_br,
+                            }
+                        )
+                        raise
+                    raise ExternalAgentError(
+                        f"{exc} (rollback left worktree {leftover_wt!r} / branch {leftover_br!r}: {'; '.join(rollback_errors)})",
+                        reason="external_agent_start_rollback_incomplete",
+                        rollback_errors=rollback_errors,
+                        leftover_worktree=leftover_wt,
+                        leftover_branch=leftover_br,
+                    ) from exc
                 raise
             extra_meta = agent.session_metadata(session_id)
             remote_id = agent.remote_session_id(session_id) or resume_id

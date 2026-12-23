@@ -56,12 +56,51 @@ _UPSTREAM_TIMEOUT = httpx.Timeout(120.0, connect=15.0)
 _PASSED_HEADERS = ("retry-after", "x-request-id", "request-id")
 
 
+_PROTOCOL_ENDPOINT: dict[WireProtocol, str] = {
+    "openai-chat-completions": "/chat/completions",
+    "openai-responses": "/responses",
+    "anthropic-messages": "/v1/messages",
+}
+
+
+def _row_supports_protocol(row: dict[str, Any], protocol: WireProtocol) -> bool:
+    """Return True if a ``/v1/models`` row is compatible with ``protocol``."""
+    raw_eps = row.get("supported_endpoints")
+    if isinstance(raw_eps, list) and raw_eps:
+        endpoints = {str(ep).strip() for ep in raw_eps if isinstance(ep, str)}
+        wanted = _PROTOCOL_ENDPOINT.get(protocol, "")
+        if wanted:
+            return wanted in endpoints
+    row_proto = str(row.get("wire_protocol") or "").strip()
+    if row_proto:
+        return row_proto == protocol
+    return True
+
+
+def _route_supports_protocol(route: WireRoute, protocol: WireProtocol) -> bool:
+    """Return True if ``route`` can validly serve an incoming request for ``protocol``."""
+    if route.protocol == protocol:
+        return True
+    raw_eps = (
+        route.model_metadata.get("supported_endpoints")
+        if isinstance(route.model_metadata, dict)
+        else None
+    )
+    if isinstance(raw_eps, list) and raw_eps:
+        endpoints = {str(ep).strip() for ep in raw_eps if isinstance(ep, str)}
+        wanted = _PROTOCOL_ENDPOINT.get(protocol, "")
+        if wanted and wanted in endpoints:
+            return True
+    return False
+
+
 @dataclass(frozen=True)
 class _SessionGrant:
     session_id: str
     token: str
     provider_id: str
     model_id: str
+    wire_protocol: WireProtocol
     expires_at: float
 
 
@@ -99,6 +138,7 @@ class ExternalModelProxy(LoopbackService):
         *,
         provider_id: str,
         model_id: str,
+        wire_protocol: WireProtocol = "openai-chat-completions",
         ttl_s: float = _DEFAULT_TOKEN_TTL_S,
     ) -> str:
         token = secrets.token_urlsafe(32)
@@ -107,6 +147,7 @@ class ExternalModelProxy(LoopbackService):
             token=token,
             provider_id=provider_id,
             model_id=model_id,
+            wire_protocol=wire_protocol,
             expires_at=time.monotonic() + max(30.0, ttl_s),
         )
         with self._grants_lock:
@@ -120,6 +161,7 @@ class ExternalModelProxy(LoopbackService):
         *,
         provider_id: str | None = None,
         model_id: str | None = None,
+        wire_protocol: WireProtocol | None = None,
     ) -> bool:
         """Return True iff ``token`` is still the active, unexpired grant for ``session_id``."""
         if not token:
@@ -137,6 +179,8 @@ class ExternalModelProxy(LoopbackService):
             if provider_id is not None and grant.provider_id != provider_id:
                 return False
             if model_id is not None and grant.model_id != model_id:
+                return False
+            if wire_protocol is not None and grant.wire_protocol != wire_protocol:
                 return False
             return True
 
@@ -230,7 +274,8 @@ class ExternalModelProxy(LoopbackService):
                 proxy_wire.error_body("openai-chat-completions", exc.reason, str(exc)),
                 status_code=status,
             )
-        return JSONResponse({"object": "list", "data": rows})
+        compatible = [row for row in rows if _row_supports_protocol(row, grant.wire_protocol)]
+        return JSONResponse({"object": "list", "data": compatible})
 
     async def _handle_forward(self, request: Request) -> Response:
         protocol = _PATH_PROTOCOL[request.url.path]
@@ -257,6 +302,24 @@ class ExternalModelProxy(LoopbackService):
             reason = exc.reason if isinstance(exc, WireRouteError) else "codex_auth_failed"
             self._record_failure(grant, reason, 401, str(exc))
             return JSONResponse(proxy_wire.error_body(protocol, reason, str(exc)), status_code=401)
+
+        if not _route_supports_protocol(route, protocol):
+            msg = (
+                f"Model {requested_model!r} requires wire protocol {route.protocol!r}, "
+                f"which is incompatible with {protocol!r}. Select this model in CLIO's "
+                "session model picker so the external agent worker rebinds its protocol."
+            )
+            self._record_failure(
+                grant,
+                "protocol_mismatch",
+                400,
+                msg,
+                requested_protocol=protocol,
+                required_protocol=route.protocol,
+            )
+            return JSONResponse(
+                proxy_wire.error_body(protocol, "protocol_mismatch", msg), status_code=400
+            )
 
         target_url = f"{route.api_base.rstrip('/')}{request.url.path.removeprefix('/v1')}"
         fwd_headers = {

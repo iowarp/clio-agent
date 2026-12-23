@@ -400,16 +400,17 @@ class A2aExternalAgent(ExternalAgent):
     ) -> ExternalAgentTurnOutcome:
         del on_permission
         rec = self._require_session(session_id)
-        message_params = {
-            "message": {
+        async with rec.turn_lock:
+            msg_payload: dict[str, Any] = {
                 "messageId": turn_id,
                 "contextId": rec.context_id,
                 "role": "user",
                 "parts": [{"kind": "text", "text": prompt}],
             }
-        }
-        async with rec.turn_lock:
-            rec.active_task_id = ""
+            if rec.active_task_id:
+                # Continue a paused input-required / auth-required A2A task in-place.
+                msg_payload["taskId"] = rec.active_task_id
+            message_params = {"message": msg_payload}
             if rec.supports_streaming:
                 return await self._run_streaming_turn(
                     rec, message_params, turn_id=turn_id, on_event=on_event, on_settings=on_settings

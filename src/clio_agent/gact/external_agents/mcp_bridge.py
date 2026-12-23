@@ -99,18 +99,16 @@ def _bound_session_executor(app: Any, session_id: str) -> Iterator[Any]:
         _gact_app_context,
         _tool_session_context,
     )
-    from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
     from clio_agent.tools.write_scope import tool_write_root_context  # noqa: PLC0415
 
+    # _tool_workspace_root(session_id) already resolves external_agent.worktree_path/cwd
+    # so _tool_session_context leases and binds the exact worktree fleet.
     effective_cwd = _session_effective_cwd(app, session_id)
     tok = gact_context.set_session_id(session_id)
     try:
-        with _gact_app_context(app), _tool_session_context(session_id):
+        with _gact_app_context(app), _tool_session_context(session_id, residency=True):
             if effective_cwd:
-                with (
-                    tool_workspace_context(effective_cwd),
-                    tool_write_root_context(effective_cwd),
-                ):
+                with tool_write_root_context(effective_cwd):
                     yield _bound_executor(app, session_id)
             else:
                 yield _bound_executor(app, session_id)
@@ -153,12 +151,26 @@ def _allowed_session_tools(app: Any, session_id: str) -> dict[str, Any]:
 def _map_uri(raw_uri: str, mapper: Any) -> str:
     if not raw_uri or not raw_uri.startswith("file://"):
         return raw_uri
-    rest = raw_uri[len("file://") :]
-    mapped = str(mapper(rest))
-    if mapped == rest:
+    # URI-aware mappers (such as clio-coder's WSL mapper) handle file:// directly,
+    # including percent-decoding, leading /D:/ drive normalization, and re-encoding.
+    direct = str(mapper(raw_uri))
+    if direct != raw_uri:
+        return direct
+    from urllib.parse import quote, unquote, urlparse  # noqa: PLC0415
+
+    parsed = urlparse(raw_uri)
+    decoded = unquote(parsed.path or "")
+    if not decoded:
+        return raw_uri
+    # Strip the leading slash before a Windows drive letter (/D:/foo -> D:/foo).
+    if len(decoded) >= 3 and decoded[0] == "/" and decoded[1].isalpha() and decoded[2] == ":":
+        decoded = decoded[1:]
+    mapped = str(mapper(decoded))
+    if mapped == decoded:
         return raw_uri
     norm = mapped.replace("\\", "/")
-    return f"file:///{norm}" if not norm.startswith("/") else f"file://{norm}"
+    encoded = quote(norm, safe="/:")
+    return f"file:///{encoded}" if not encoded.startswith("/") else f"file://{encoded}"
 
 
 def _map_payload_paths(value: Any, mapper: Any) -> Any:
@@ -410,7 +422,10 @@ class ExternalMcpBridge(LoopbackService):
                 "tool_name": name,
                 "error": str(exc),
             }
-        mapped_result = _map_payload_paths(result, to_agent)
+        from clio_agent.gact.mcp_apps import call_tool_result_to_wire  # noqa: PLC0415
+
+        wire_result = result if isinstance(result, Mapping) else call_tool_result_to_wire(result)
+        mapped_result = _map_payload_paths(wire_result, to_agent)
         return {"available": True, "tool_name": name, "result": mapped_result}
 
     @property

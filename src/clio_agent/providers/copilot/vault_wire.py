@@ -83,6 +83,36 @@ def _fingerprint(token: str) -> str:
 
 
 def _vault_token() -> str:
+    """Read the GitHub Copilot token strictly from CLIO's token vault (never ``gh``)."""
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from clio_schemas.vault import Bearer, CredentialExpired, VaultError  # noqa: PLC0415
+
+    try:
+        cred = copilot_auth.get_vault_copilot_credential()
+    except CredentialExpired as exc:
+        raise VaultWireError(
+            "GitHub Copilot vault credential expired; sign in again in CLIO",
+            reason="copilot_token_expired",
+        ) from exc
+    except VaultError as exc:
+        raise VaultWireError(str(exc), reason="vault_credential_unavailable") from exc
+    if cred is not None and isinstance(cred.secret, Bearer):
+        token = cred.secret.token.strip()
+        if token:
+            if cred.expires_at is not None and cred.expires_at <= datetime.now(UTC):
+                raise VaultWireError(
+                    "GitHub Copilot vault credential expired; sign in again in CLIO",
+                    reason="copilot_token_expired",
+                )
+            return token
+
+    if not copilot_auth.has_token_source():
+        raise VaultWireError(
+            "GitHub Copilot is not signed in via CLIO's token vault; sign in under Settings > Providers",
+            reason="copilot_auth_required",
+        )
+
     try:
         token, _expires_in = copilot_auth.github_credential()
     except CopilotAuthRequiredError as exc:

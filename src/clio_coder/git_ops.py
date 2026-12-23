@@ -198,6 +198,7 @@ def create_worktree(
     branch_name: str | None = None,
     base_ref: str | None = None,
     slug: str | None = None,
+    relativize_for_wsl: bool = False,
 ) -> WorktreeInfo:
     repo_root = resolve_repo_root(repo_path)
     branch = branch_name or new_thread_branch()
@@ -227,32 +228,71 @@ def create_worktree(
         raise CoderError("Worktree path escapes worktree root", reason="invalid_worktree_path")
     if wt_path.exists():
         raise CoderError(f"Worktree path already exists: {wt_path}", reason="worktree_path_exists")
+    if relativize_for_wsl:
+        try:
+            os.path.relpath(repo_root, wt_path)
+        except ValueError as exc:
+            raise CoderError(
+                (
+                    f"WSL2 worktree root ({wt_path}) and repository ({repo_root}) must be on the "
+                    "same drive so both Windows and Linux Git can resolve the linked worktree."
+                ),
+                reason="wsl_cross_drive_worktree",
+                repo_root=str(repo_root),
+                worktree_path=str(wt_path),
+            ) from exc
     _git_checked(
         repo_root,
         ["worktree", "add", "-b", branch, str(wt_path), base_commit],
         "worktree_create_failed",
         f"Failed to create git worktree at {wt_path}",
     )
-    _relativize_worktree_gitdir(wt_path)
+    if relativize_for_wsl:
+        try:
+            _relativize_worktree_gitdir(wt_path)
+        except Exception as exc:  # noqa: BLE001
+            try:
+                remove_worktree(
+                    repo_root, wt_path, force=True, delete_branch=True, branch_name=branch
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            if isinstance(exc, CoderError):
+                raise
+            raise CoderError(
+                f"Failed to prepare WSL-compatible worktree links at {wt_path}: {exc}",
+                reason="worktree_relativize_failed",
+                worktree_path=str(wt_path),
+            ) from exc
     return WorktreeInfo(repo_root, wt_path, branch, base_commit)
 
 
 def _relativize_worktree_gitdir(wt_path: Path) -> None:
-    """Rewrite linked-worktree ``.git`` / ``gitdir`` pointers with relative POSIX paths.
+    """Rewrite linked-worktree ``.git`` / ``gitdir`` pointers with relative POSIX paths (WSL only).
 
     Windows ``git worktree add`` writes an absolute ``D:/...`` path into ``.git``,
     which Linux Git inside WSL2 cannot open. Relative forward-slash paths resolve
-    identically from both Windows Git and WSL2 Linux Git on the same drive.
+    identically from both Windows Git and WSL2 Linux Git on the same drive without
+    mutating the repository's ``extensions.relativeWorktrees`` format.
     """
     dot_git = wt_path / ".git"
     if not dot_git.is_file():
-        return
+        raise CoderError(
+            f"Linked worktree {wt_path} is missing its .git pointer file",
+            reason="worktree_relativize_failed",
+        )
     raw = dot_git.read_text(encoding="utf-8", errors="replace").strip()
     if not raw.startswith("gitdir:"):
-        return
+        raise CoderError(
+            f"Unexpected .git pointer format in {wt_path}",
+            reason="worktree_relativize_failed",
+        )
     target_raw = raw[len("gitdir:") :].strip()
     if not target_raw:
-        return
+        raise CoderError(
+            f"Empty gitdir pointer in {wt_path}",
+            reason="worktree_relativize_failed",
+        )
     gitdir = Path(target_raw)
     if not gitdir.is_absolute():
         gitdir = (wt_path / gitdir).resolve()
@@ -260,23 +300,53 @@ def _relativize_worktree_gitdir(wt_path: Path) -> None:
         gitdir = gitdir.resolve()
     back_pointer = gitdir / "gitdir"
     if not gitdir.is_dir() or not back_pointer.is_file():
-        return
+        raise CoderError(
+            f"Worktree gitdir metadata missing at {gitdir}",
+            reason="worktree_relativize_failed",
+        )
     try:
         rel_to_gitdir = os.path.relpath(gitdir, wt_path).replace("\\", "/")
         rel_to_dot_git = os.path.relpath(dot_git, gitdir).replace("\\", "/")
-    except ValueError:
-        # Cross-drive worktree on Windows: keep Git's original pointers.
-        return
+    except ValueError as exc:
+        raise CoderError(
+            f"Worktree {wt_path} and gitdir {gitdir} are on different drives",
+            reason="wsl_cross_drive_worktree",
+        ) from exc
     dot_git.write_text(f"gitdir: {rel_to_gitdir}\n", encoding="utf-8")
     back_pointer.write_text(f"{rel_to_dot_git}\n", encoding="utf-8")
 
 
-def worktree_git_write_roots(worktree_path: Path | str) -> list[Path]:
-    """Return the minimal Git metadata dirs needed to commit inside a linked worktree.
+def _isolated_branch_namespace(branch: str) -> str:
+    """Return the per-worktree ref parent directory for ``clio/<slug>/work`` branches, else ``""``."""
+    parts = [p for p in branch.strip().split("/") if p]
+    if len(parts) >= 3 and parts[0] == "clio":
+        return "/".join(parts[:-1])
+    return ""
 
-    Never returns the main checkout's working tree — only the linked worktree's
-    admin dir (``.git/worktrees/<name>``) plus the shared ``objects``, ``refs/heads``,
-    and ``logs`` subdirectories of the common ``.git`` directory.
+
+def _worktree_branch_from_gitdir(gitdir: Path) -> str:
+    head_file = gitdir / "HEAD"
+    if not head_file.is_file():
+        return ""
+    try:
+        raw = head_file.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+    prefix = "ref: refs/heads/"
+    return raw[len(prefix) :].strip() if raw.startswith(prefix) else ""
+
+
+def worktree_git_write_roots(worktree_path: Path | str) -> list[Path]:
+    """Return the minimal Git metadata dirs needed to commit ONLY on this worktree's branch.
+
+    Grants write access ONLY to:
+    - the linked worktree's own admin dir (``.git/worktrees/<name>``)
+    - the content-addressed ``objects`` store
+    - this worktree's own isolated branch ref/log namespace
+      (``refs/heads/clio/<slug>`` and ``logs/refs/heads/clio/<slug>``)
+
+    Never grants shared ``refs/heads``, ``logs``, or the main checkout, so the worker
+    cannot modify ``main``, ``develop``, or any other branch before explicit landing.
     """
     wt = Path(worktree_path).expanduser()
     dot_git = wt / ".git"
@@ -308,10 +378,20 @@ def worktree_git_write_roots(worktree_path: Path | str) -> list[Path]:
         if common_raw:
             commondir = (gitdir / common_raw).resolve()
             if commondir.is_dir():
-                for sub in ("objects", "refs/heads", "logs"):
-                    candidate = commondir / sub
-                    if candidate.exists():
-                        roots.append(candidate)
+                objects_dir = commondir / "objects"
+                if objects_dir.is_dir():
+                    roots.append(objects_dir)
+                branch = _worktree_branch_from_gitdir(gitdir)
+                namespace = _isolated_branch_namespace(branch)
+                if namespace:
+                    ref_ns = commondir / "refs" / "heads" / Path(*namespace.split("/"))
+                    if ref_ns.is_dir():
+                        roots.append(ref_ns)
+                    logs_root = commondir / "logs" / "refs" / "heads"
+                    if logs_root.is_dir():
+                        log_ns = logs_root / Path(*namespace.split("/"))
+                        log_ns.mkdir(parents=True, exist_ok=True)
+                        roots.append(log_ns)
     return roots
 
 
@@ -338,13 +418,34 @@ def remove_worktree(
             "worktree_remove_failed",
             f"Failed to remove worktree {target}",
         )
-    _run_git(repo_root, ["worktree", "prune"])
+    _git_checked(
+        repo_root,
+        ["worktree", "prune"],
+        "worktree_prune_failed",
+        f"Failed to prune worktree metadata for {target}",
+    )
     if delete_branch:
         br = branch_name or (matched.branch if matched is not None else "")
         if br:
             _git_checked(
                 repo_root, ["branch", "-D", br], "branch_delete_failed", f"Failed to delete {br}"
             )
+            namespace = _isolated_branch_namespace(br)
+            if namespace:
+                rc_cd, out_cd, _ = _run_git(repo_root, ["rev-parse", "--git-common-dir"])
+                if rc_cd == 0 and _decode(out_cd):
+                    commondir = (repo_root / _decode(out_cd)).resolve()
+                    parts = Path(*namespace.split("/"))
+                    for base in (
+                        commondir / "refs" / "heads",
+                        commondir / "logs" / "refs" / "heads",
+                    ):
+                        ns_dir = base / parts
+                        if ns_dir.is_dir():
+                            try:
+                                ns_dir.rmdir()
+                            except OSError:
+                                pass
 
 
 def _parse_porcelain_z(raw: bytes) -> list[tuple[str, str]]:

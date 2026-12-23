@@ -59,10 +59,18 @@ _LANDLOCK_PROBE_PY = (
     "libc = ctypes.CDLL(None, use_errno=True); "
     "libc.syscall.restype = ctypes.c_long; "
     "abi = libc.syscall(ctypes.c_long(444), None, ctypes.c_size_t(0), ctypes.c_uint(1)); "
+    "assert abi >= 1; "
     "attr = ctypes.c_uint64(1 << 1); "
-    "fd = libc.syscall(ctypes.c_long(444), ctypes.byref(attr), ctypes.c_size_t(8), ctypes.c_uint(0)) if abi >= 1 else -1; "
-    "os.close(fd) if fd >= 0 else None; "
-    "raise SystemExit(0 if fd >= 0 else 1)"
+    "rs = libc.syscall(ctypes.c_long(444), ctypes.byref(attr), ctypes.c_size_t(8), ctypes.c_uint(0)); "
+    "assert rs >= 0; "
+    "fd = os.open('/tmp', os.O_PATH | os.O_CLOEXEC); "
+    "pb = type('PB', (ctypes.Structure,), {'_pack_': 1, '_fields_': [('a', ctypes.c_uint64), ('p', ctypes.c_int32)]})(1 << 1, fd); "
+    "rc_add = libc.syscall(ctypes.c_long(445), ctypes.c_int(rs), ctypes.c_uint(1), ctypes.byref(pb), ctypes.c_uint(0)); "
+    "os.close(fd); "
+    "rc_nnp = libc.prctl(ctypes.c_int(38), ctypes.c_ulong(1), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0)); "
+    "rc_res = libc.syscall(ctypes.c_long(446), ctypes.c_int(rs), ctypes.c_uint(0)) if (rc_add == 0 and rc_nnp == 0) else -1; "
+    "os.close(rs); "
+    "raise SystemExit(0 if rc_res == 0 else 1)"
 )
 _PROBE = f"""
 printf 'distro=%s\\n' "$WSL_DISTRO_NAME"
@@ -141,10 +149,12 @@ def main():
     if rs_fd < 0:
         _fail(f"landlock_create_ruleset errno={ctypes.get_errno()}")
 
-    def allow_path(path, access):
+    def allow_path(path, access, required=False):
         try:
             fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
-        except OSError:
+        except OSError as exc:
+            if required:
+                _fail(f"cannot open required write root {path!r}: {exc}")
             return
         try:
             pb = _PathBeneathAttr(allowed_access=access, parent_fd=fd)
@@ -154,14 +164,17 @@ def main():
         finally:
             os.close(fd)
 
+    if not roots:
+        _fail("no writable roots supplied")
     for root in roots:
-        if os.path.exists(root):
-            allow_path(root, handled)
+        if not os.path.exists(root):
+            _fail(f"required write root does not exist: {root!r}")
+        allow_path(root, handled, required=True)
     if os.path.isdir("/dev/shm"):
-        allow_path("/dev/shm", handled)
+        allow_path("/dev/shm", handled, required=False)
     for dev in _DEV_NODES:
         if os.path.exists(dev):
-            allow_path(dev, _FS_WRITE_FILE)
+            allow_path(dev, _FS_WRITE_FILE, required=False)
 
     if int(libc.prctl(ctypes.c_int(_PR_SET_NO_NEW_PRIVS), ctypes.c_ulong(1), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0))) != 0:
         _fail(f"prctl(NO_NEW_PRIVS) errno={ctypes.get_errno()}")
@@ -480,12 +493,50 @@ def provision_wsl_fx(distro: str = "") -> str:
     return _text(proc.stdout).splitlines()[-1]
 
 
+def _decode_file_uri_path(uri: str) -> tuple[str, bool]:
+    """Decode a ``file://`` URI to its raw local/UNC path, returning ``(path, is_file_uri)``."""
+    if not uri.lower().startswith("file://"):
+        return uri, False
+    from urllib.parse import unquote, urlparse  # noqa: PLC0415
+
+    parsed = urlparse(uri)
+    decoded = unquote(parsed.path or "")
+    if parsed.netloc and parsed.netloc.lower() != "localhost":
+        return f"//{parsed.netloc}{decoded}", True
+    # Windows file:///D:/foo -> D:/foo (must NOT remain /D:/foo which looks POSIX).
+    if len(decoded) >= 3 and decoded[0] == "/" and decoded[2] == ":" and decoded[1].isalpha():
+        return decoded[1:], True
+    return decoded, True
+
+
+def _encode_file_uri(path: str) -> str:
+    """Encode a POSIX or Windows path back into a valid ``file://`` URI."""
+    from urllib.parse import quote  # noqa: PLC0415
+
+    if share := _WSL_SHARE_RE.match(path):
+        distro_name = quote(share.group(1), safe="")
+        rest = (share.group(2) or "").replace("\\", "/").lstrip("/")
+        encoded_rest = quote(rest, safe="/")
+        return (
+            f"file://wsl.localhost/{distro_name}/{encoded_rest}"
+            if encoded_rest
+            else f"file://wsl.localhost/{distro_name}"
+        )
+    if _WINDOWS_DRIVE_RE.match(path):
+        posix_win = path.replace("\\", "/")
+        drive = posix_win[:2]
+        rest = posix_win[2:]
+        return f"file:///{drive}{quote(rest, safe='/')}"
+    return f"file://{quote(path, safe='/')}"
+
+
 def windows_to_wsl_path(raw_path: str, distro: str = "") -> str:
-    """Map a Windows path (``D:\\a\\b`` or ``\\\\wsl.localhost\\<distro>\\...``) to WSL POSIX."""
+    """Map a Windows path or ``file://`` URI to WSL POSIX (preserving ``file://`` URIs)."""
     text = raw_path.strip()
     if not text:
         return ""
-    if share := _WSL_SHARE_RE.match(text):
+    body, is_uri = _decode_file_uri_path(text)
+    if share := _WSL_SHARE_RE.match(body):
         if distro and share.group(1).lower() != distro.lower():
             raise CoderError(
                 f"{raw_path!r} belongs to WSL distro {share.group(1)!r}, not {distro!r}",
@@ -493,16 +544,17 @@ def windows_to_wsl_path(raw_path: str, distro: str = "") -> str:
                 path=raw_path,
                 distro=distro,
             )
-        return "/" + (share.group(2) or "").replace("\\", "/").strip("/")
-    if text.startswith("/"):
-        return text
-    if text.startswith(("\\\\", "//")):
+        mapped = "/" + (share.group(2) or "").replace("\\", "/").strip("/")
+        return _encode_file_uri(mapped) if is_uri else mapped
+    if body.startswith("/"):
+        return _encode_file_uri(body) if is_uri else body
+    if body.startswith(("\\\\", "//")):
         raise CoderError(
             f"Unsupported UNC path for WSL2 transport: {raw_path!r}",
             reason="invalid_wsl_path",
             path=raw_path,
         )
-    match = _WINDOWS_DRIVE_RE.match(text)
+    match = _WINDOWS_DRIVE_RE.match(body)
     if not match:
         raise CoderError(
             f"Cannot map path to WSL2: {raw_path!r}",
@@ -511,23 +563,27 @@ def windows_to_wsl_path(raw_path: str, distro: str = "") -> str:
         )
     rest = (match.group(2) or "").replace("\\", "/").lstrip("/")
     drive = match.group(1).lower()
-    return f"/mnt/{drive}/{rest}" if rest else f"/mnt/{drive}"
+    mapped = f"/mnt/{drive}/{rest}" if rest else f"/mnt/{drive}"
+    return _encode_file_uri(mapped) if is_uri else mapped
 
 
 def wsl_to_windows_path(raw_path: str, distro: str = "") -> str:
-    """Map a WSL POSIX path back to its Windows path for CLIO UI / diffs / permissions."""
+    """Map a WSL POSIX path or ``file://`` URI back to its Windows path/URI."""
     text = raw_path.strip()
     if not text:
         return ""
-    if _WINDOWS_DRIVE_RE.match(text) or _WSL_SHARE_RE.match(text):
-        return text
-    if mnt := _WSL_MNT_RE.match(text):
+    body, is_uri = _decode_file_uri_path(text)
+    if _WINDOWS_DRIVE_RE.match(body) or _WSL_SHARE_RE.match(body):
+        return _encode_file_uri(body) if is_uri else body
+    if mnt := _WSL_MNT_RE.match(body):
         drive = mnt.group(1).upper()
         rest = (mnt.group(2) or "").replace("/", "\\").lstrip("\\")
-        return f"{drive}:\\{rest}" if rest else f"{drive}:\\"
-    if text.startswith("/") and distro:
-        rel = text.lstrip("/").replace("/", "\\")
-        return f"\\\\wsl.localhost\\{distro}\\{rel}" if rel else f"\\\\wsl.localhost\\{distro}"
+        mapped = f"{drive}:\\{rest}" if rest else f"{drive}:\\"
+        return _encode_file_uri(mapped) if is_uri else mapped
+    if body.startswith("/") and distro:
+        rel = body.lstrip("/").replace("/", "\\")
+        mapped = f"\\\\wsl.localhost\\{distro}\\{rel}" if rel else f"\\\\wsl.localhost\\{distro}"
+        return _encode_file_uri(mapped) if is_uri else mapped
     return text
 
 

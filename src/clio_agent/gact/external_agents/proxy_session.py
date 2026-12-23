@@ -115,7 +115,12 @@ async def ensure_proxy_lease(
             model_id=mod,
         ) from exc
     proxy = await _ensure_app_proxy(app)
-    token = proxy.issue_token(session_id, provider_id=prov, model_id=mod)
+    token = proxy.issue_token(
+        session_id,
+        provider_id=prov,
+        model_id=mod,
+        wire_protocol=route.protocol,
+    )
     return (
         ProxyLease(
             session_id=session_id,

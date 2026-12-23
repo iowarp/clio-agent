@@ -40,6 +40,8 @@ class JsonRpcClient:
         label: str = "external-agent",
         confined_spawn: sandbox.ConfinedSpawn | None = None,
         confined: bool = False,
+        confinement_status: str = "none",
+        confinement_mechanism: str = "",
     ) -> None:
         self.process = process
         self._on_notification = on_notification
@@ -47,6 +49,8 @@ class JsonRpcClient:
         self._label = label
         self._confined_spawn = confined_spawn
         self.confined = confined
+        self.confinement_status = confinement_status
+        self.confinement_mechanism = confinement_mechanism
         self._next_id = 1
         self._pending: dict[int, asyncio.Future[Any]] = {}
         self._write_lock = asyncio.Lock()
@@ -121,6 +125,8 @@ class JsonRpcClient:
             spawn_args = list(plan.args)
             merged_env.update(plan.env_overlay)
             extra_popen.update(plan.popen_kwargs)
+            confinement_status = "active"
+            active_mechanism = str(r.mechanism or "")
         else:
             mechanism = confinement_mechanism.strip()
             if not mechanism:
@@ -130,12 +136,14 @@ class JsonRpcClient:
                 )
             trace.event(
                 "SANDBOX",
-                "external_agent=%s engine=%s rung=%s active=True reason=launcher_confined",
+                "external_agent=%s engine=%s rung=%s status=selected_by_launcher",
                 label,
                 Path(spawn_cmd).name,
                 mechanism,
             )
             is_confined = True
+            confinement_status = "selected_by_launcher"
+            active_mechanism = mechanism
         kwargs: dict[str, Any] = {
             "stdin": asyncio.subprocess.PIPE,
             "stdout": asyncio.subprocess.PIPE,
@@ -172,6 +180,8 @@ class JsonRpcClient:
             label=label,
             confined_spawn=confined_spawn,
             confined=is_confined,
+            confinement_status=confinement_status,
+            confinement_mechanism=active_mechanism,
         )
 
     @property
@@ -198,15 +208,26 @@ class JsonRpcClient:
                     stderr=self.stderr_tail(),
                 ) from exc
 
+    def _exit_error_reason(self, stderr: str) -> str:
+        lower = stderr.lower()
+        if self.confinement_status == "selected_by_launcher" and any(
+            marker in lower for marker in ("landlock", "bwrap", "fence failed", "no_new_privs")
+        ):
+            return "confinement_setup_failed"
+        return "process_exited"
+
     async def request(
         self, method: str, params: dict[str, Any] | None = None, *, timeout: float | None = 60.0
     ) -> Any:
         if self._closed or self.process.returncode is not None:
+            stderr = self.stderr_tail()
             raise ExternalAgentError(
                 f"{self._label} exited before {method}",
-                reason="process_exited",
+                reason=self._exit_error_reason(stderr),
                 returncode=self.process.returncode,
-                stderr=self.stderr_tail(),
+                stderr=stderr,
+                confinement_status=self.confinement_status,
+                confinement_mechanism=self.confinement_mechanism,
             )
         req_id = self._next_id
         self._next_id += 1
@@ -300,12 +321,15 @@ class JsonRpcClient:
             if rc is None:
                 with contextlib.suppress(asyncio.TimeoutError, ProcessLookupError):
                     rc = await asyncio.wait_for(self.process.wait(), timeout=1.0)
+            stderr = self.stderr_tail()
             self._fail_all(
                 ExternalAgentError(
                     f"{self._label} closed stdout (exit={rc})",
-                    reason="process_exited",
+                    reason=self._exit_error_reason(stderr),
                     returncode=rc,
-                    stderr=self.stderr_tail(),
+                    stderr=stderr,
+                    confinement_status=self.confinement_status,
+                    confinement_mechanism=self.confinement_mechanism,
                 )
             )
 

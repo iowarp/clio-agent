@@ -22,10 +22,13 @@ import asyncio
 import logging
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 from clio_agent.gact import context as _ctx
 from clio_agent.gact import permission_gate
 from clio_agent.gact.external_agents.types import as_mapping
+from clio_agent.gact.hooks.intercept import take_pre_tool_intercept
+from clio_agent.tools import tool_path_contract
 from clio_agent.tools.execution import tool_workspace_context
 from clio_agent.tools.write_scope import tool_write_root_context
 
@@ -37,22 +40,67 @@ _FILE_EDIT_KINDS = frozenset({"edit", "delete", "move"})
 _ALLOW_ONCE_ACTIONS = frozenset({"allow"})
 _ALLOW_PERSISTENT_ACTIONS = frozenset({"allow_session", "allow_workspace"})
 _ALLOW_ACTIONS = _ALLOW_ONCE_ACTIONS | _ALLOW_PERSISTENT_ACTIONS
+_PATH_INPUT_KEYS = (
+    "path",
+    "file_path",
+    "filepath",
+    "target",
+    "destination",
+    "source",
+    "cwd",
+    "directory",
+)
+_PATH_LIST_KEYS = ("files", "paths", "access_paths")
 
 
-def _extract_primary_path(tool_call: Mapping[str, Any]) -> str:
+def _normalize_local_path(raw: str) -> str:
+    text = raw.strip()
+    if not text:
+        return ""
+    if text.lower().startswith("file://"):
+        parsed = urlparse(text)
+        decoded = unquote(parsed.path or "")
+        if len(decoded) >= 3 and decoded[0] == "/" and decoded[2] == ":" and decoded[1].isalpha():
+            decoded = decoded[1:]
+        if parsed.netloc and parsed.netloc.lower() != "localhost":
+            return f"//{parsed.netloc}{decoded}"
+        return decoded
+    if "://" in text:
+        return ""
+    return text
+
+
+def _extract_local_paths(tool_call: Mapping[str, Any]) -> list[str]:
+    seen: list[str] = []
+
+    def _add(candidate: Any) -> None:
+        if not isinstance(candidate, str):
+            return
+        norm = _normalize_local_path(candidate)
+        if norm and norm not in seen:
+            seen.append(norm)
+
     locations = tool_call.get("locations")
     if isinstance(locations, list):
         for item in locations:
-            if isinstance(item, Mapping) and isinstance(item.get("path"), str) and item["path"]:
-                return item["path"]
-            if isinstance(item, str) and item:
-                return item
+            if isinstance(item, Mapping):
+                _add(item.get("path"))
+                _add(item.get("uri"))
+            else:
+                _add(item)
     raw_in = as_mapping(tool_call.get("rawInput"))
-    for key in ("path", "file_path", "filepath", "target", "destination"):
+    for key in _PATH_INPUT_KEYS:
+        _add(raw_in.get(key))
+    for key in _PATH_LIST_KEYS:
         val = raw_in.get(key)
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-    return ""
+        if isinstance(val, list):
+            for entry in val:
+                if isinstance(entry, Mapping):
+                    _add(entry.get("path"))
+                    _add(entry.get("uri"))
+                else:
+                    _add(entry)
+    return seen
 
 
 def _session_effective_cwd(app: Any, session: Any) -> str:
@@ -124,7 +172,7 @@ async def relay_permission(
     kind = str(tc.get("kind") or "other").strip().lower() or "other"
     title = str(tc.get("title") or kind or "tool action").strip()
     tool_name = f"external_{kind}"
-    primary_path = _extract_primary_path(tc)
+    local_paths = _extract_local_paths(tc)
     effective_cwd = _session_effective_cwd(app, session)
 
     args: dict[str, Any] = {
@@ -134,8 +182,24 @@ async def relay_permission(
         "locations": tc.get("locations") or [],
         "raw_input": tc.get("rawInput"),
     }
-    if primary_path:
-        args["path"] = primary_path
+    declared_access = (
+        tool_path_contract.ACCESS_READ
+        if kind in _READ_ONLY_KINDS
+        else tool_path_contract.ACCESS_WRITE
+    )
+    declared_paths_meta: dict[str, dict[str, str]] = {}
+    for idx, local_path in enumerate(local_paths):
+        arg_key = "path" if idx == 0 else f"access_path_{idx}"
+        args[arg_key] = local_path
+        declared_paths_meta[arg_key] = {
+            "machine": tool_path_contract.MACHINE_LOCAL,
+            "access": declared_access,
+        }
+    synthetic_tool: dict[str, Any] = (
+        {"_meta": {tool_path_contract.PATHS_META_KEY: declared_paths_meta}}
+        if declared_paths_meta
+        else {}
+    )
 
     # Only explicitly read-only ACP kinds get readOnlyHint=True; unknown/other
     # kinds stay non-read so they never bypass hooks, policies, or approval prompts.
@@ -167,28 +231,47 @@ async def relay_permission(
             "tags": [],
         }
 
-    def _evaluate() -> str:
+    def _evaluate() -> tuple[Any, Any]:
         app_tok = _ctx.set_app(app)
         sess_tok = _ctx.set_session_id(session_id)
         tool_tok = _ctx.set_tool_session_id(session_id)
+        prev_call = tool_path_contract._CALL.get()
         try:
+            tool_path_contract.bind_call(tool_name, synthetic_tool)
             gate = permission_gate._make_permission_gate(app)
             with (
                 tool_workspace_context(effective_cwd),
                 tool_write_root_context(effective_cwd),
             ):
                 decision = gate(tool_name, args, context)
-            return str(decision or "deny")
+            intercept = take_pre_tool_intercept()
+            return decision, intercept
         finally:
+            tool_path_contract._CALL.set(prev_call)
             _ctx.reset(tool_tok)
             _ctx.reset(sess_tok)
             _ctx.reset(app_tok)
 
     try:
-        action = await asyncio.to_thread(_evaluate)
+        decision, intercept = await asyncio.to_thread(_evaluate)
     except asyncio.CancelledError:
         return dict(_CANCELLED)
     except Exception as exc:  # noqa: BLE001
         logger.warning("external_agent_permission_failed session=%s error=%s", session_id, exc)
         return dict(_CANCELLED)
-    return select_permission_outcome(params, action=action)
+
+    if decision != "allow":
+        return select_permission_outcome(params, action="deny")
+
+    # An external ACP peer cannot apply hook-modified arguments or substitute a
+    # host-synthesized tool result; decline the unmodified call instead of running it.
+    if intercept is not None and getattr(intercept, "kind", "") in ("modify", "synthesize"):
+        logger.warning(
+            "external_agent_permission_hook_intercept_declined session=%s tool=%s kind=%s",
+            session_id,
+            tool_name,
+            getattr(intercept, "kind", ""),
+        )
+        return select_permission_outcome(params, action="deny")
+
+    return select_permission_outcome(params, action="allow")

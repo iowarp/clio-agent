@@ -253,12 +253,23 @@ class AcpExternalAgent(ExternalAgent):
     def _map_uri_from_agent(self, raw_uri: str, *, route: str = "local", distro: str = "") -> str:
         if route == "local" or not raw_uri or not raw_uri.startswith("file://"):
             return raw_uri
-        rest = raw_uri[len("file://") :]
-        mapped = self._map_path_from_agent(rest, route=route, distro=distro)
-        if mapped == rest:
+        # Pass the full file:// URI directly first: URI-aware launchers (like clio-coder's
+        # WSL mapper) decode percent-encoding, normalize drive letters, and re-encode cleanly.
+        direct = self._map_path_from_agent(raw_uri, route=route, distro=distro)
+        if direct != raw_uri:
+            return direct
+        from urllib.parse import quote, unquote, urlparse  # noqa: PLC0415
+
+        parsed = urlparse(raw_uri)
+        decoded_path = unquote(parsed.path or "")
+        if not decoded_path:
+            return raw_uri
+        mapped = self._map_path_from_agent(decoded_path, route=route, distro=distro)
+        if mapped == decoded_path:
             return raw_uri
         norm = mapped.replace("\\", "/")
-        return f"file:///{norm}" if not norm.startswith("/") else f"file://{norm}"
+        encoded = quote(norm, safe="/:")
+        return f"file:///{encoded}" if not encoded.startswith("/") else f"file://{encoded}"
 
     def _map_tool_locations(
         self, locations: Any, *, route: str = "local", distro: str = ""
@@ -562,6 +573,26 @@ class AcpExternalAgent(ExternalAgent):
             )
         except Exception:
             await client.aclose()
+            if not resume_remote_id:
+                launcher = self._get_launcher()
+                if launcher is not None:
+                    cleanup_distro = str(
+                        plan.metadata.get("wsl_distro") or plan.metadata.get("distro") or ""
+                    ).strip()
+
+                    def _cleanup_failed_start() -> None:
+                        try:
+                            launcher.cleanup_session(
+                                session_id,
+                                instance_home=instance_home,
+                                route=plan.route,
+                                distro=cleanup_distro,
+                            )
+                        except TypeError:
+                            launcher.cleanup_session(session_id, instance_home=instance_home)
+
+                    with contextlib.suppress(Exception):
+                        await asyncio.to_thread(_cleanup_failed_start)
             raise
 
         record = _AcpSession(
@@ -995,5 +1026,11 @@ class AcpExternalAgent(ExternalAgent):
             await asyncio.to_thread(_cleanup)
 
     async def aclose(self) -> None:
+        """Stop all live ACP workers on routine service shutdown without deleting homes.
+
+        Preserving ``fx-home`` keeps persisted ``remote_session_id`` values resumable via
+        ``session/load`` after a restart. Explicit session deletion calls
+        :meth:`close_session` with ``cleanup_home=True``.
+        """
         for sid in list(self._sessions):
-            await self.close_session(sid)
+            await self.stop_worker(sid)

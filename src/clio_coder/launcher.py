@@ -360,6 +360,7 @@ class FxCoderLauncher:
             "metadata": {
                 "distro": probe.distro,
                 "wsl_distro": probe.distro,
+                "confinement_status": "selected_by_launcher",
                 "confinement_mechanism": f"wsl_{probe.fence}",
                 "session_meta": {"_meta": {"fx": {"hooks": {"captureContent": False}}}},
             },
@@ -410,6 +411,7 @@ class FxCoderLauncher:
             branch_name=branch_name,
             base_ref=base_ref,
             slug=slug,
+            relativize_for_wsl=(self._is_windows() and self._local_fx_override() is None),
         )
         return {
             "repo_root": str(info.repo_root),

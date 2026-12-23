@@ -124,12 +124,17 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                     unavailable=avail.to_unavailable_dict(),
                 )
             workspace_id = str(body.get("workspace_id") or "").strip()
-            if not workspace_id:
-                workspaces = app.state.workspaces.list()
-                if workspaces:
-                    workspace_id = workspaces[0].id
-            title = str(body.get("title") or decl.title).strip()
             cwd = str(body.get("cwd") or body.get("repo_path") or "").strip()
+            if not workspace_id and not cwd:
+                workspaces = app.state.workspaces.list()
+                if len(workspaces) == 1:
+                    workspace_id = workspaces[0].id
+                elif len(workspaces) > 1:
+                    raise ExternalAgentError(
+                        "Multiple workspaces exist; specify workspace_id explicitly",
+                        reason="workspace_required",
+                    )
+            title = str(body.get("title") or decl.title).strip()
             if not cwd and workspace_id:
                 ws = app.state.workspaces.get(workspace_id)
                 if ws is not None:
@@ -190,13 +195,37 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 except Exception:  # noqa: BLE001
                     pass
                 app.state.sessions.delete(created_session_id)
+            rollback_errors: list[str] = []
             if created_worktree is not None:
-                mgr.rollback_worktree(
+                rollback_errors = mgr.rollback_worktree(
                     decl,
                     repo_root=str(created_worktree.get("repo_root") or ""),
                     worktree_path=str(created_worktree.get("worktree_path") or ""),
                     branch_name=str(created_worktree.get("branch") or "") or None,
                 )
+            if rollback_errors:
+                leftover_wt = (
+                    str(created_worktree.get("worktree_path") or "") if created_worktree else ""
+                )
+                leftover_br = str(created_worktree.get("branch") or "") if created_worktree else ""
+                if isinstance(exc, ExternalAgentError):
+                    exc.details.update(
+                        {
+                            "rollback_errors": rollback_errors,
+                            "leftover_worktree": leftover_wt,
+                            "leftover_branch": leftover_br,
+                        }
+                    )
+                    raise _http_error(exc) from exc
+                raise _http_error(
+                    ExternalAgentError(
+                        f"{exc} (rollback left worktree {leftover_wt!r} / branch {leftover_br!r}: {'; '.join(rollback_errors)})",
+                        reason="external_agent_start_rollback_incomplete",
+                        rollback_errors=rollback_errors,
+                        leftover_worktree=leftover_wt,
+                        leftover_branch=leftover_br,
+                    )
+                ) from exc
             if isinstance(exc, ExternalAgentError):
                 raise _http_error(exc) from exc
             raise
