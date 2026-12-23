@@ -602,8 +602,16 @@ def fenced_config_args(options: list[str]) -> list[str]:
         return []
 
 
-def _quote_command(argv: list[str]) -> str:
-    if os.name == "nt":
+def _quote_command(argv: list[str], *, program: str = "") -> str:
+    """Format a ``ProxyCommand`` for ``program`` (Win32 argv vs POSIX ``/bin/sh``).
+
+    Win32-OpenSSH parses ``ProxyCommand`` with Windows command-line rules, whereas POSIX builds
+    on Windows (such as Git for Windows' MSYS2 ``ssh.exe``) invoke ``/bin/sh -c``, which strips
+    unquoted backslashes from Windows paths produced by ``subprocess.list2cmdline``.
+    """
+    if os.name == "nt" and not (
+        program and os.path.isfile(program) and not _speaks_fd_state(program)
+    ):
         return subprocess.list2cmdline(argv)
     return shlex.join(argv)
 
@@ -663,7 +671,7 @@ def ssh_argv(real_ssh: str, shim_dir: str, args: list[str]) -> list[str]:
         "-o",
         "ProxyJump=none",
         "-o",
-        f"ProxyCommand={_quote_command(inner)}",
+        f"ProxyCommand={_quote_command(inner, program=real_ssh)}",
         *kept,
         *(["--"] if "--" in args else []),
         *rest,
