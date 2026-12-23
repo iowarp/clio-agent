@@ -22,7 +22,7 @@ import threading
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from clio import run_inputs, run_settings, setup_check, workspaces
+from clio import presentation, run_inputs, run_settings, setup_check, workspaces
 from clio.banner import print_run
 from clio.run_settings import Run, _session
 from clio.script_plugin import secrets_with_session, server_env
@@ -487,6 +487,7 @@ def _open(
     inputs = run_inputs.wire(cls, configured, setup.model)  # secrets: never in the record
     if opened is None:
         fields |= {"inputs": inputs} if inputs else {}
+        fields |= presentation.session_fields(cls)
         opened = client._create_session(
             agent_ref, workspace_id=setup.workspace_id, model=ref, fields=fields
         )

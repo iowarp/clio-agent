@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from clio import Conversation, Effort, Mode
+from clio import Effort, Mode
 from clio_agent.client import ClioClient, ClioOptions
 from clio_agent.client.aio import AsyncClioClient
 from clio_agent.client.control import Context
@@ -201,7 +201,7 @@ def test_rewind_retry_fork_and_export(client: ClioClient, turns: Turns, tmp_path
 def test_what_a_session_is_created_with(client: ClioClient, turns: Turns) -> None:
     session = client.session(
         mode=Mode.plan,
-        conversation=Conversation.coding,
+        conversation="coding",
         title="settings",
         metadata={"ticket": "T-1"},
         memory=False,

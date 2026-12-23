@@ -22,7 +22,6 @@ from clio import (
     AskedQuestion,
     Attended,
     ClaudeCode,
-    Conversation,
     Deny,
     Provider,
 )
@@ -35,7 +34,6 @@ class Migrator(Standard):
     """A database engineer who writes schema migrations."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = Conversation.coding
     max_turns = 40
 
 

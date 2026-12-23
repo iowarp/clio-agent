@@ -46,13 +46,6 @@ class Mode(StrEnum):
     plan = "plan"
 
 
-class Conversation(StrEnum):
-    """Which kind of conversation a session is."""
-
-    science = "science"
-    coding = "coding"
-
-
 class Approval(StrEnum):
     """What an attended run asks its script about."""
 

@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from clio import ClaudeCode, Conversation, Network, Provider, Sandbox
+from clio import ClaudeCode, Network, Provider, Sandbox
 from clio.marketplace.default import Standard
 
 CACHE = "~/.cache/clio-sandbox-demo"
@@ -25,7 +25,6 @@ class Builder(Standard):
     """Builds the project and reports what the build printed."""
 
     model = ClaudeCode("claude-sonnet-5-5")
-    conversation = Conversation.coding
     sandbox = Sandbox(
         write=[CACHE],  # besides the workspace
         env=["CI", "CARGO_*"],  # besides PATH, HOME and the other basic ones

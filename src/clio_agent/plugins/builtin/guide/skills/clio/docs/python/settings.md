@@ -60,7 +60,6 @@ Give it on the class, on an instance (`Reviewer(effort=Effort.low)`), or for one
 | `tool_policy`, `mode` | Which tools it may call | below |
 | `sandbox` | What its commands may write, see and reach | [Sandbox and network](docs/python/sandbox-and-network.md) |
 | `memory`, `context` | What it remembers, and when a long conversation is shortened | below |
-| `conversation` | `Conversation.science` or `Conversation.coding` | [Define an agent](docs/python/define-an-agent.md#science-or-coding) |
 | `output_schema`, `output_retries` | The type of its result | [Results](docs/python/results.md#a-typed-result) |
 | `configure` | Inputs of its plugins | [Plugins and marketplaces](docs/python/plugins-and-marketplaces.md#give-a-plugin-its-inputs) |
 | `data` | Data it must have | [Data and compute](docs/python/data-and-compute.md) |

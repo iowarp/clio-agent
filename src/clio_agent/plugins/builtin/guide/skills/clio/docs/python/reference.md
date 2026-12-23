@@ -54,7 +54,6 @@ Settings that say how it runs. A class, an instance or a run can give them:
 | `approval` | What an attended run asks about (Approval) |
 | `configure` | Inputs of the agent's plugins, by calling each: [ase(orca=...)] |
 | `context` | When the conversation is compacted (Context) |
-| `conversation` | Science or coding (Conversation) |
 | `data` | Data the workspace must have (data.folder(...), data.s3(...), ...) |
 | `effort` | How hard the model thinks (Effort) |
 | `fast_model` | The model of CLIO's helper work |
@@ -532,12 +531,6 @@ When a conversation is compacted, which puts a summary in place of its older mes
 A setting's value and who gave it: `run`, `instance`, `class:<name>`, `session`, `server`, or `default` for what the script's side fills in.
 
 Attributes: `value`, `source`.
-
-### `Conversation`
-
-Which kind of conversation a session is.
-
-One of `Conversation.science`, `Conversation.coding`, or its name as text.
 
 ### `AsyncRunSession`
 

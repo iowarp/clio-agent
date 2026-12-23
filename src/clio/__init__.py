@@ -42,7 +42,7 @@ from clio.plugin import Pack, Plugin
 from clio.policy import All, Main, Sampling, ToolPolicy
 from clio.sandbox import Host, Network, Sandbox
 from clio.script_plugin import SecretNotDelivered
-from clio.settings import Approval, Conversation, Effort, Mode, SettingValue
+from clio.settings import Approval, Effort, Mode, SettingValue
 from clio.setup_check import Missing, MissingSetting, Question, SetupRequired, check, setup
 from clio.skill import Skill
 from clio.subagent import Derive, Effects, PromptFile, Subagent
@@ -62,7 +62,6 @@ if TYPE_CHECKING:
 __all__ = [
     "Approval",
     "Callers",
-    "Conversation",
     "Derive",
     "Effects",
     "On",

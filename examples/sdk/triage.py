@@ -16,7 +16,7 @@ import tempfile
 import textwrap
 from pathlib import Path
 
-from clio import ClaudeCode, Conversation, Provider
+from clio import ClaudeCode, Provider
 from clio.marketplace.default import Standard
 
 
@@ -24,7 +24,6 @@ class Triage(Standard):
     """A bug triager that reproduces a report, finds its root cause and fixes it with a test."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = Conversation.coding
     max_turns = 60
 
 
