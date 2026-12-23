@@ -454,6 +454,7 @@ def test_the_log_read_carries_every_entry_type(study: Study) -> None:
     ids = _frame(study)
     target = _check(study, ids["question"], kind="target")["id"]
     call = study.call("measure", {"reading": {"seconds": 12.1}, "ok": True})
+    assert study.tool("link", ids["experiment"], "ran", f"call:{study.sid}/{call}")["accepted"]
     run = study.entry(
         "observation",
         {
@@ -1427,6 +1428,7 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     assert rejected_done["reason"] == "status_invalid"
 
     run = study.call("run_python", {"status": "completed", "value": {"ok": True, "drag": 9.4}})
+    assert study.tool("link", exp, "ran", f"call:{study.sid}/{run}")["accepted"]
     obs = study.entry(
         "observation",
         {
@@ -2009,9 +2011,9 @@ def test_session_export_includes_science_log_section_in_sl1_words(study: Study) 
 def test_experiment_status_comes_only_from_runs_linked_to_it(
     study: Study, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An experiment's runs are the calls linked to it with ``ran`` or cited by its
-    observations. Their tasks and relay operations make it running, awaiting_verdict and
-    done; any other call, whatever its tool, leaves it planned."""
+    """An experiment's runs are the calls its ``ran`` links name. Their tasks and relay
+    operations make it running, awaiting_verdict and done; any other call, whatever its
+    tool, and any call an observation only cites, leaves it planned."""
     from clio_agent.arc.task_types import TaskKind, TaskOwner, TaskSnapshot, TaskStatus
     from clio_agent.gact.routes import _compute_operations
     from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META
@@ -2083,9 +2085,14 @@ def test_experiment_status_comes_only_from_runs_linked_to_it(
     # Calls nobody linked to the experiment, finished or still running, are not its runs.
     study.call("fs_write_file", {"status": "written"})
     study.call("bash", {"entries": ["pilot.py"]}, args={"command": "ls"})
-    study.call("run_python", {"status": "completed", "value": {"slices": 934}})
+    startup = study.call("run_python", {"status": "completed", "value": {"slices": 934}})
     loose = study.call("shell_bash", {"handle": "task_loose"}, args={"command": "sleep 600"})
     task("task_loose", loose, "shell_bash", "running")
+    # An observation cites what it read; citing a startup read does not make it a run.
+    cited = study.entry(
+        "observation", {"from_calls": [startup], "result": "934 slices load"}, {"experiment": exp4}
+    )
+    assert cited["accepted"], cited
     assert {study.entries()[e]["status"] for e in (exp, exp2, exp3, exp4)} == {"planned"}
 
     # Only an experiment has runs, and only a recorded call can be one.

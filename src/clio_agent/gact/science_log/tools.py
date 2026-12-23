@@ -393,9 +393,9 @@ def build_link_tool() -> Any:
         desc="Add a relation between two entries of the study, such as evidence that "
         "supports another branch's hypothesis. ran links an experiment to a run of it: to_id "
         "is the call: reference its tool result carries, linked as the run starts so the "
-        "experiment shows running while it runs. Only runs linked to an experiment, or cited "
-        "by its observations, count toward its status; inspection and setup calls stay off "
-        "it.",
+        "experiment shows running while it runs. Only runs linked this way count toward "
+        "its status; calls an observation cites, such as input reads or setup, are evidence, "
+        "not runs.",
         args={
             "from_id": {"type": "string"},
             "relation": {

@@ -18,9 +18,9 @@ An experiment's status comes from facts, never from a stored running/done flag:
   the same hypothesis has taken over after its observations were written).
 * ``planned`` holds while the experiment has no run.
 
-The experiment's runs are only the calls linked to it: a ``ran`` link from the
-experiment to a ``call:`` reference, or a call a standing observation of the experiment
-cites in ``from_calls``/``lineage``. No other call counts, whatever its tool, and no
+The experiment's runs are only the calls its ``ran`` links name. An observation cites
+the calls its evidence came from, which may be startup reads or inspections, so citing
+a call does not make it a run. No other call counts, whatever its tool, and no
 unclaimed call is attached to an experiment by position or time. A relay operation that
 ended before the scheduler got any job of it (relay's ``not_submitted``/``declined``) is
 not a run.
@@ -113,14 +113,14 @@ _FINAL_RELAY_STATES: frozenset[str] = TERMINAL_RELAY_STATES | frozenset({"comple
 
 @dataclass
 class _Claim:
-    """A call an experiment claims as one of its runs."""
+    """A call an experiment's ``ran`` link names as one of its runs."""
 
     session: str
     call_id: str
-    #: The tool and task handle the ``ran`` link recorded (empty for a cited call).
+    #: The tool and task handle the ``ran`` link recorded.
     tool: str = ""
     handle: str = ""
-    #: The call's result was in when it was linked or cited.
+    #: The call's result was in when it was linked.
     settled: bool = False
 
 
@@ -426,21 +426,9 @@ def apply_experiment_statuses(
         if str(entry.get("status") or "") in SET_ASIDE:
             continue
         if etype == "observation":
-            branch = str(entry.get("branch") or "")
-            fields = entry.get("fields") or {}
-            refs = [str(ref or "") for ref in fields.get("from_calls") or ()]
-            refs += [
-                str(row.get("reference") or row.get("call") or "")
-                for row in fields.get("lineage") or ()
-                if isinstance(row, Mapping)
-            ]
             for exp_id in _link_targets(entry, "experiment"):
-                if exp_id not in obs_by_exp:
-                    continue
-                obs_by_exp[exp_id].append(entry)
-                for ref in refs:
-                    # A cited call's result was read, so it was in.
-                    _claim(claims[exp_id], ref, branch, settled=True)
+                if exp_id in obs_by_exp:
+                    obs_by_exp[exp_id].append(entry)
         elif etype == "reframe":
             cited_in_reframe.update(_link_targets(entry, "triggered_by"))
 
