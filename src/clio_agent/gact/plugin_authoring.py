@@ -175,9 +175,15 @@ async def permit_untrusted_flow(
     found = await asyncio.to_thread(untrusted_flow, store, flow_id)
     if found is None:
         return None
-    from clio_agent.gact.unattended import is_unattended, record_trusted  # noqa: PLC0415
+    from clio_agent.gact import run_trust  # noqa: PLC0415
+    from clio_agent.gact.unattended import (  # noqa: PLC0415
+        is_unattended,
+        record_trusted,
+        run_root,
+    )
 
-    # An unattended run (a script) has nobody to ask: its plugins are trusted, recorded.
+    # An unattended run (a script) has nobody to ask: its plugins are trusted until it
+    # ends, recorded.
     unattended = await asyncio.to_thread(is_unattended, app, session_id)
     who = "Clio" if found["authored_by_clio"] else f"the {found['marketplace']} marketplace"
     decision = (
@@ -204,17 +210,20 @@ async def permit_untrusted_flow(
     here = found["authored_by_clio"] and found["authored_in_session"] == session_id
     bypass = getattr(session, "approval_mode", "") == "bypass"
     if unattended:
-        reason = "unattended_run"
+        reason, run = run_trust.REASON, run_root(app, session_id).id
     else:
-        reason = "authored_bypass" if here and bypass else "allowed_to_run"
+        reason, run = "authored_bypass" if here and bypass else "allowed_to_run", ""
     try:
-        await asyncio.to_thread(authored_trust.trust_plugin, store, found, reason=reason)
+        await asyncio.to_thread(authored_trust.trust_plugin, store, found, reason=reason, run=run)
         installed_changed(app)
         added = await asyncio.to_thread(add_to_conversation, app, session_id, [found["ref"]])
     except (StoreError, SessionAgentUnavailable) as exc:
         return {"accepted": False, "reason": "flow_not_added", "error": str(exc)}
     if unattended:
-        await asyncio.to_thread(record_trusted, app, session_id, found["plugin"])
+        await asyncio.to_thread(
+            record_trusted, app, session_id, found["plugin"], marketplace=found["marketplace"]
+        )
+        run_trust.end_with_run(app, run)
     return {"trusted": True, "plugin": found["plugin"], "added": added}
 
 

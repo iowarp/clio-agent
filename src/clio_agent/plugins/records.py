@@ -259,8 +259,9 @@ class PluginRecord:
         # A script's tools and hooks run in the script: the server runs nothing of them.
         tools = [tool for tool in self.tools if tool.kind != "script"]
         hooks = [hook for hook in self.hooks if hook.kind != "script"]
+        # A kernel binding is Python too, although it is read as text and runs in the kernel.
         python = self.format == "agent-plugins" and bool(
-            tools or self.subagents or self.python_pending
+            tools or self.subagents or self.kernel_bindings or self.python_pending
         )
         return bool(self.mcp_servers or hooks or self.flows or python)
 

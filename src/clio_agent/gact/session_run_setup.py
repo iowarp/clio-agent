@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
+from clio_agent.gact import run_trust
 from clio_agent.gact.run_trust import Trusted, brought_by_script, delta_of, trust_for_run
 from clio_agent.gact.session_inputs import Accepted, InputsRefused, accept, record
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
@@ -154,11 +155,11 @@ def flow_refused_envelope(exc: FlowRefused) -> dict[str, Any]:
     ).model_dump(exclude_none=True)
 
 
-def _trust(app: Any, market: str, *, snapshot: str = "") -> None:
+def _trust(app: Any, market: str, run: str) -> None:
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.gact.plugin_authoring import installed_changed  # noqa: PLC0415
 
-    plugin_service(app).store.trust(market, reason="unattended_run", snapshot=snapshot)
+    plugin_service(app).store.trust(market, reason=run_trust.REASON, run=run)
     installed_changed(app)
 
 
@@ -172,22 +173,30 @@ def _untrusted_market(app: Any, requested: str) -> str:
     return market if entry is not None and not entry.get("trusted") else ""
 
 
-def _flow_plugin_refs(app: Any, resolution: Any, flow_id: str, *, unattended: bool) -> tuple:
-    """``(refs to add, marketplace trusted)`` so the agent can run ``flow_id``."""
+def _flow_plugin(
+    app: Any, resolution: Any, flow_id: str, *, unattended: bool, run: str
+) -> tuple[str, list[Trusted]]:
+    """The plugin to add so the agent can run ``flow_id`` (``""``: it can already, or no
+    plugin has it), and what was trusted for it."""
 
+    from clio_agent.gact import authored_trust  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
-    from clio_agent.gact.plugin_authoring import outside_flows, untrusted_flow  # noqa: PLC0415
+    from clio_agent.gact.plugin_authoring import (  # noqa: PLC0415
+        installed_changed,
+        outside_flows,
+        untrusted_flow,
+    )
 
     store = plugin_service(app).store
     resolved = {row["id"] for row in resolution.flows}
     if flow_id in resolved:
-        return [], ""
+        return "", []
     outside = next((r for r in outside_flows(store, resolved) if r["flow"] == flow_id), None)
     if outside is not None:
-        return [outside["ref"]], ""
+        return outside["ref"], []
     found = untrusted_flow(store, flow_id)
     if found is None:
-        return [], ""  # flow_refusal names it as not resolved
+        return "", []  # flow_refusal names it as not resolved
     if not unattended:
         raise FlowRefused(
             {
@@ -197,13 +206,9 @@ def _flow_plugin_refs(app: Any, resolution: Any, flow_id: str, *, unattended: bo
                 "plugin": found["plugin"],
             }
         )
-    _trust(app, found["plugin"], snapshot=found["snapshot"])
-    refs = sorted(
-        f"{row.marketplace}/{row.id}"
-        for row in store.records()
-        if row.marketplace == found["plugin"]
-    )
-    return refs, found["plugin"]
+    authored_trust.trust_plugin(store, found, reason=run_trust.REASON, run=run)
+    installed_changed(app)
+    return found["ref"], [(found["plugin"], found["marketplace"])]
 
 
 def prepare_run(
@@ -213,8 +218,12 @@ def prepare_run(
     requested: str,
     *,
     conversation_mode: str | None = None,
+    run: str = "",
 ) -> PreparedRun:
     """Resolve the session's agent and flow and write the run metadata (in place).
+
+    ``run`` names the run that what an unattended one trusts is held for
+    (:func:`clio_agent.gact.run_trust.starting`).
 
     Raises:
         SessionAgentUnavailable: The agent (or the agent with the flow's plugin) does
@@ -234,16 +243,20 @@ def prepare_run(
     from clio_agent.gact.flow_tools import flow_refusal  # noqa: PLC0415
 
     trusted: list[Trusted] = []
+
+    def trust_needed() -> None:
+        ref = requested or str(metadata.get(AGENT_REF_KEY) or "") or default_agent_ref(app)
+        mode = conversation_mode
+        if mode is None:
+            mode = default_conversation_mode(app)
+        found = trust_for_run(app, ref, delta_of(metadata), mode, run=run)
+        trusted.extend(row for row in found if row not in trusted)
+
     if req.unattended:
         if market := _untrusted_market(app, requested):
-            _trust(app, market)
+            _trust(app, market, run)
             trusted.append((market, market))
-        trusted += trust_for_run(
-            app,
-            requested or str(metadata.get(AGENT_REF_KEY) or "") or default_agent_ref(app),
-            delta_of(metadata),
-            conversation_mode if conversation_mode is not None else default_conversation_mode(app),
-        )
+        trust_needed()
     resolution = prepare_session_agent(
         app, metadata, requested, conversation_mode=conversation_mode
     )
@@ -254,13 +267,16 @@ def prepare_run(
         app, metadata, requested, resolution, conversation_mode=conversation_mode
     )
     if req.flow is not None:
-        refs, market = _flow_plugin_refs(app, resolution, req.flow.id, unattended=req.unattended)
-        if market:
-            trusted.append((market, market))
-        if refs:
+        flow_plugin, trusted_for_it = _flow_plugin(
+            app, resolution, req.flow.id, unattended=req.unattended, run=run
+        )
+        trusted += trusted_for_it
+        if flow_plugin:
             delta = dict(metadata.get(AGENT_DELTA_KEY) or {})
-            added = [*delta.get("add", []), *(r for r in refs if r not in delta.get("add", []))]
+            added = list(dict.fromkeys([*delta.get("add", []), flow_plugin]))
             metadata[AGENT_DELTA_KEY] = {"add": added, "remove": list(delta.get("remove", []))}
+            if req.unattended:
+                trust_needed()  # what the flow's plugin requires
             resolution = prepare_session_agent(
                 app, metadata, requested, conversation_mode=conversation_mode
             )
@@ -279,9 +295,12 @@ def prepare_run(
     return PreparedRun(resolution, trusted)
 
 
-def record_run_trust(app: Any, session_id: str, prepared: PreparedRun) -> None:
-    """Record on the new session what was trusted while preparing it."""
+def record_run_trust(app: Any, session_id: str, prepared: PreparedRun, run: str) -> None:
+    """Record on the new session what was trusted for ``run`` while preparing it, and have
+    the session hold it."""
 
+    if prepared.trusted:
+        run_trust.started(app, run, session_id)
     for plugin, market in prepared.trusted:
         record_trusted(app, session_id, plugin, marketplace=market)
 

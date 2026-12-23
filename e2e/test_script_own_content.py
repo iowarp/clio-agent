@@ -15,12 +15,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import MODEL_ID, REPO, Clio, part_text, tool_parts
+from conftest import MODEL_ID, REPO, Clio, part_text, tool_parts, tool_turn, wait_for
 
-from clio import LMStudio
+from clio import LMStudio, Subagent
 from clio.deploy import Remote, shared_client
+from clio.marketplace import Marketplace
 from clio.marketplace.default import Standard
 from clio.mcp_server import McpServer
+from clio_agent.plugins.manifest import PLUGIN_SCHEMA
 
 EXAMPLES = REPO / "examples" / "sdk"
 sys.path.insert(0, str(EXAMPLES))
@@ -134,6 +136,59 @@ def test_a_server_that_does_not_start_fails_the_run_before_the_model_is_asked(
     assert prompts == [], clio.explain()
 
     assert Without.run("Say hello.", **settings).text.endswith("Hello."), clio.explain()
+
+
+@pytest.mark.timeout(600)
+def test_a_plugin_nobody_trusted_is_used_by_the_run_and_untrusted_after_it(
+    clio: Clio, target: Remote, tmp_path: Path
+) -> None:
+    ours = tmp_path / "our-plugins"
+    folder = ours / "plugins" / "checking"
+    (folder / "ai.iowarp.clio" / "subagents").mkdir(parents=True)
+    (folder / "plugin.json").write_text(
+        json.dumps({"$schema": PLUGIN_SCHEMA, "name": "checking", "version": "1.0.0"}),
+        encoding="utf-8",
+    )
+    checker = Subagent("checker", prompt="Check the numbers.", description="Checks numbers.")
+    (folder / "ai.iowarp.clio" / "subagents" / "checker.json").write_text(
+        json.dumps(checker.describe()), encoding="utf-8"
+    )
+
+    class Lab(Standard):
+        """An agent with a plugin of the script's own marketplace."""
+
+        plugins = [Marketplace.path(ours).plugin("checking")]
+
+    def trusted() -> bool:
+        rows = clio.get("/v1/plugins")["plugins"]
+        return next(row["trusted"] for row in rows if row["id"] == "checking")
+
+    clio.model.play(
+        [
+            {"when": {"user": "say hello"}, "reply": {"text": "Hello."}},
+            *tool_turn(
+                "check run42",
+                "spawn_agent_task",
+                {"agent": "checker", "task": "Add them up."},
+                say="Asking the checker.",
+                then="It is being checked.",
+            ),
+        ],
+        default={"text": "They add up."},
+    )
+    with Lab(on=target, model=LMStudio(MODEL_ID), workspace=clio.workspace) as lab:
+        with lab.session() as chat:
+            first = chat.run("Please say hello.")
+            assert first.status == "completed", f"{first.error}{clio.explain()}"
+            assert first.trusted == ["checking"]
+            wait_for(lambda: not trusted(), 60, "the first run's trust to end")
+
+            # The same conversation needs the plugin again: a subagent of it is started.
+            second = chat.run("Please check run42.")
+            assert second.status == "completed", f"{second.error}{clio.explain()}"
+    path = f"/v1/sessions?parent_session_id={second.session_id}&include_all_workspaces=true"
+    assert [row["agent"]["id"] for row in clio.get(path)["sessions"]] == ["checker"], clio.explain()
+    wait_for(lambda: not trusted(), 60, "the second run's trust to end")
 
 
 def test_the_website_shows_the_example() -> None:

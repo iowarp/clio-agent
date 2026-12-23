@@ -333,7 +333,8 @@ they were resumed. No agent called a live model.
 - A permission answered by a script's function is recorded as granted by the user.
 - After a blocked write in an unattended run a "folder access" card is left pending; it
   does not block the run.
-- A plugin trusted by an unattended run stays trusted (plan section 18, item 4).
+- A plugin trusted by an unattended run stays trusted (plan section 18, item 4). Fixed
+  later: see "The plan's list of defects".
 - A message that arrives while the previous turn is closing does not start the server's
   run clock; the client's own timeout applies.
 - Artifact names are file basenames, so two files of one name in different folders share
@@ -477,6 +478,48 @@ hook asked for. Exit 0 in 23 s. Live, plain request. A hook's refusal is not lis
   again.
 - **Not verified live, as the plan allows:** a real HPC login node, sign-ins that need a
   browser, `remote_ssh.py` on a real model, macOS and Windows.
+
+## The plan's list of defects (section 18)
+
+Each of the 13 was checked in the code after the last phase, by an agent running as
+`claude-opus-5-6`. The rule: fix what this work touched, list the rest. No live model was
+called; "exercised" means run with the scripted model or a contract test. Fixed or gone:
+2, 3, 4, 5, 7, 8, 9, 12 and 13. In 6, one field is applied and two are described as the
+records they are. Open: 1, a release step, and 10 and 11, which nothing here touched.
+
+| # | What it was | Now | How it is known |
+| --- | --- | --- | --- |
+| 1 | The marketplace branch cannot be merged before the release number exists | **Owed at release.** The branch still says `min_clio_version` 0.9.7, and `plugins/service.py::DEFAULT_MARKETPLACE_COMMIT` still names the commit before the change | Read |
+| 2 | Commands the model writes see provider keys | **Fixed** in phase 7 by `runtime/command_environment.py::command_environ`, for the shell and `run_code`, in every session. Known keys only: a credential under another name is seen unless the run gives `env=` | Exercised: `e2e/test_script_sandbox.py` starts the server with `OPENAI_API_KEY` set and prints it from both |
+| 3 | An unattended run can wait for ever on the network | **Fixed** in phase 7. `gact/run_network.py::without_asking` answers before `runtime/grants.py::_prompt_egress` opens a question, in a deny-mode workspace, for a private address and for an "ask" rule. `run_network.py::browser_decision` never tells the browser to ask, so `browser/host_gate.py::_ask` is not reached | Exercised: `tests/test_client/test_sandbox_settings.py`, whose case now covers the browser's decision too. No page was opened |
+| 4 | An unattended run leaves a folder grant and a trusted plugin behind | **Fixed.** The folder in phase 7 (`gact/run_folders.py`). The plugin **by this task**: the store holds a run's trust until no turn of its session tree is running (`plugins/run_holds.py`, `gact/run_trust.py`, `gact/run_end.py`), then puts back what was there; the conversation's next run takes it again | Exercised: `tests/test_client/test_run_trust.py`; `e2e/test_script_own_content.py`, where a second run starts a subagent of the plugin; `e2e/test_script_sandbox.py` for the folder |
+| 5 | Client defects | **Fixed.** `messages.post` has no `agent_id`; `sessions.create` sends `mode` and `edit_mode` only when given; `result.artifacts` reads every page (`client/session_api.py::SessionRecordsAPI.artifacts`). `client/options.py` still named `list_models` twice, once in an error message: fixed **by this task**, it names `client.models.list()` | Read; the artifact pages in `tests/test_client/test_run_inputs_results.py` |
+| 6 | Fields that do nothing | **A session's effort is applied** since phase 1 (`gact/turn_reasoning.py`). A message's `confirmation_policy` and `execution_mode: "plan"` still **change nothing about the turn**, on purpose: the app sends both with every message as a record of its composer, and sets the session's own mode and approval beside it. Applying them would let a message's default `ask` override the session. **By this task** the contract says so (`gact/message_contract.py::MessageBehavior`) | Exercised: a message with both fields set ran a command in an unattended `edit` session |
+| 7 | `max_turns` starts again with the server | **Fixed** in phase 6: `gact/run_limits.py::_count_step` keeps the count with the root session | Exercised: `e2e/test_run_limits.py`, across a restart |
+| 8 | A flow of an untrusted plugin is trusted under the plugin's name, not its marketplace's | **Real, fixed by this task** (`gact/session_run_setup.py::_flow_plugin`): that plugin alone is trusted and added. The same mix-up in what `run_flow` records of a run is fixed too (`gact/plugin_authoring.py::permit_untrusted_flow`) | Exercised: before the fix, creating the session answered 500 `internal_error`; `tests/test_client/test_run_trust.py` |
+| 9 | A plugin whose only Python is a kernel binding loads untrusted | **Real, fixed by this task**: a binding counts as an executable part (`plugins/records.py::PluginRecord.has_executable_parts`) | Exercised: before the fix an attended session with such a plugin was created without the trust step; `tests/test_client/test_run_trust.py` |
+| 10 | `gact/relay_carrier.py` calls a relay tool named `vault` | **Real, not fixed; nothing here touched it.** The pinned relay (2.0.8) has neither the tool nor the `clio-relay vault` command the code falls back to, so credentials cannot be delegated to a remote site through relay. It needs a relay release that has it, or the code to go | The pinned wheel was downloaded, matched the lock file's hash and has no file that mentions a vault; its command answers "No such command 'vault'" |
+| 11 | `models.allowed_providers` and `models.require_approved_providers` are not enforced | **Real, not fixed; nothing here touched it.** An organization that sets them is told in Settings and `/v1/policy/effective` that they are locked, and any provider still runs | Exercised: with a managed policy allowing only `copilot`, a run on `lm_studio` completed. Only `policy/factory.py`, `gact/routes/policy.py` and `conf.py` name the keys |
+| 12 | A client can write the server's own session metadata | **Fixed by this task**: the four keys are in `gact/unattended.py::RESERVED_METADATA_KEYS`. Creating or changing a session with one is refused (`metadata_reserved`), and an import drops it and says so. The app writes none of them | Exercised: `tests/test_client/test_session_settings.py`; the app's source was searched |
+| 13 | Two tests that predate the test policy | **Removed** in phase 1 | Neither the file nor the 503 case is in `tests/` |
+
+**Found on the way, and fixed.** Trusting one plugin of a marketplace also trusted the
+marketplace's `agents/`, whose Python is imported (`plugins/store.py::PluginStore._prepare_apply`).
+An unattended run that needed one plugin therefore accepted a changed agent nobody had
+reviewed.
+
+**What changed outside the SDK.**
+
+- A plugin that only a script's run trusted is untrusted in the app afterwards. One that a
+  run of an earlier build trusted stays trusted: the store cannot tell it from a person's.
+- An installed plugin that has only kernel bindings, in a marketplace nobody trusted, now
+  needs the trust step.
+
+**What stays.** While a run is on, its plugin is trusted for the whole server, as the
+folders it was granted are. A session that is created and never sent a message keeps its
+trust until the server stops, and the store shows it until the next server starts. A plugin
+the agent writes and adds to its own conversation stays trusted, as in a conversation that
+runs in bypass; so does what a script brings itself, which is in no plugin list.
 
 ## Notes from the lead for the work after this
 

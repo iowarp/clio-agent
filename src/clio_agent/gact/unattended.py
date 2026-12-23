@@ -9,7 +9,8 @@ library sends) and every session spawned beneath it never wait on a person:
   request asked for, and a folder outside the workspace is granted until it ends. A person's
   explicit deny rules still apply. (A child whose role narrows it, such as a read-only
   reviewer, has its asks denied, typed ``unattended_no_person``, never left waiting.)
-* **Plugins** an agent or flow needs are trusted and added, and each trust is recorded
+* **Plugins** an agent or flow needs are trusted until the run ends
+  (:mod:`clio_agent.gact.run_trust`) and added, and each trust is recorded
   on the run's root session (``unattended_trusted``) so the script can report it.
 * **An offer that needs a person** (a connector that is not on, or still needs a value, in
   ``offer_plugin``) returns at once with the typed refusal ``unattended_no_person``, no
@@ -60,6 +61,11 @@ RESERVED_METADATA_KEYS = frozenset(
         RUN_TRACE_KEY,
         APPROVED_KEY,
         REFUSED_KEY,
+        # What the server decided about models and memory; a person's word for the first.
+        "fleet_spending_consent",  # the accounts they allowed (fleet.guard.CONSENT_KEY)
+        "model_choice",  # why a subagent runs on its model (fleet.selection.MODEL_CHOICE_KEY)
+        "model_role",  # the helper job whose model the session runs on (turn_forward)
+        "memory_curator",  # the background memory pass (memory.policy.SESSION_CURATOR)
         "session_inputs",  # which inputs it was given, by name (session_inputs.KEY)
         "session_settings",  # checked at creation (session_settings.SESSION_SETTINGS_KEY)
         "mcp_app_view_grants",  # a person's allow of a view (mcp_app_view_grants)
@@ -286,6 +292,15 @@ def _settings(app: Any, plugin: str, marketplace: str, root: str = "") -> list[d
     ]
 
 
+def _digest(app: Any, plugin: str, marketplace: str) -> str:
+    """The executable parts of ``plugin`` that the run trusted (``""``: a marketplace's)."""
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+
+    entry = plugin_service(app).store.marketplaces().get(marketplace) or {}
+    return str((entry.get("trusted_digests") or {}).get(plugin) or "")
+
+
 def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str = "") -> None:
     """Record on the run's root that ``plugin`` was trusted for it (and log it)."""
 
@@ -301,6 +316,7 @@ def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str =
             "marketplace": marketplace or plugin,
             "session_id": session_id,
             "trusted_at": datetime.now(timezone.utc).isoformat(),
+            "digest": _digest(app, plugin, marketplace),
             "settings": _settings(app, plugin, marketplace or plugin, root.id),
         }
     )

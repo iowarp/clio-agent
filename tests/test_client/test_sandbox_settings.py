@@ -13,6 +13,7 @@ from clio import Agent
 from clio.sandbox import Host, Network, Sandbox
 from clio_agent import paths
 from clio_agent.client import ClioClient, ClioOptions, InvalidRequestError, ModelUse
+from clio_agent.gact.browser import host_gate
 from clio_agent.gact.runtime.grants import install_egress_gate
 from clio_agent.gact.session_settings import session_value
 from clio_agent.policy import loader
@@ -209,11 +210,16 @@ def test_a_run_reaches_the_hosts_it_lists_and_never_waits_for_a_person(
     assert gate(plain, "evil.test") == "allow"
     assert gate(plain, "intranet.test", network="private") == no
     assert gate(listed, "data.example.org", network="private") == "allow"
+    # A page of the browser is decided the same way: there is no question to wait on.
+    assert host_gate.decision_for(app, plain["id"], "evil.test") == "allow"
+    assert host_gate.decision_for(app, plain["id"], "localhost") == "deny"
+    assert host_gate.decision_for(app, listed["id"], "evil.test") == "deny"
 
     # A workspace that asks about unknown hosts: the list answers, else it is a refusal.
     app.state.workspaces.get(workspace).config["network_deny_mode"] = True
     assert gate(listed, "pypi.org") == "allow"
     assert gate(plain, "pypi.org") == no
+    assert host_gate.decision_for(app, plain["id"], "pypi.org") == "deny"
 
     # The list never lifts a person's rule.
     _rule(app, "pypi.org", "deny", workspace)

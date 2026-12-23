@@ -2,9 +2,12 @@
 
 Nobody is there to take the trust step (:mod:`clio_agent.gact.unattended`), so a plugin of
 the run's agent that has not passed it is trusted for the run: that plugin alone, not the
-rest of its marketplace. What a script's agent brings itself
+rest of its marketplace. The trust ends with the run (:mod:`clio_agent.gact.run_end`): the
+store has it while a turn of the run's session tree is running, and the run's next turn takes
+it again (:func:`open_turn`). What a script's agent brings itself
 (:mod:`clio_agent.plugins.script_content`) is trusted the same way, and every run that uses
-it says so, because the person running the script wrote it and may change it between runs.
+it says so, because the person running the script wrote it and may change it between runs;
+that trust is in the script's own plugin and stays.
 
 An update a person has not reviewed stays held. The exception is what the script names
 together with its marketplace (``Marketplace(...).plugin("spectra")``, or the agent
@@ -13,24 +16,134 @@ together with its marketplace (``Marketplace(...).plugin("spectra")``, or the ag
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import logging
+import uuid
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from clio.versions import PluginRef
-from clio_agent.plugins import script_content
+from clio_agent.gact.run_end import is_running, when_ended
+from clio_agent.plugins import run_holds, script_content
 from clio_agent.plugins.loader import tree_digests
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE
 from clio_agent.plugins.store import AGENTS_DIGEST
 
-_REASON = "unattended_run"
+logger = logging.getLogger(__name__)
+
+REASON = "unattended_run"
 
 #: A plugin and the marketplace it comes from.
 Trusted = tuple[str, str]
 
 
-def trust_for_run(app: Any, ref: str, delta: Any, mode: str | None) -> list[Trusted]:
-    """Trust every plugin that ``ref`` with ``delta`` needs and is not trusted.
+@contextmanager
+def starting(app: Any) -> Iterator[str]:
+    """The name of a run whose session does not exist yet, to trust plugins for.
+
+    :func:`started` gives the trust to the session. When none is made it is taken back.
+    """
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+
+    run = f"starting-{uuid.uuid4().hex}"
+    try:
+        yield run
+    except BaseException:
+        run_holds.release(plugin_service(app).store, run)
+        raise
+
+
+def started(app: Any, run: str, session_id: str) -> None:
+    """``session_id`` is the root session of the run :func:`starting` named ``run``."""
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+
+    run_holds.rename(plugin_service(app).store, run, session_id)
+
+
+def open_turn(app: Any, session_id: str) -> None:
+    """A turn of ``session_id`` starts: its run holds what it trusted until it ends."""
+
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.gact.unattended import TRUSTED_KEY, UNATTENDED_KEY, run_root  # noqa: PLC0415
+    from clio_agent.plugins.store import StoreError  # noqa: PLC0415
+
+    root = run_root(app, session_id)
+    metadata = (root.metadata or {}) if root is not None else {}
+    if not metadata.get(UNATTENDED_KEY):
+        return
+    rows = [
+        row for row in metadata.get(TRUSTED_KEY) or [] if row["marketplace"] != SCRIPT_MARKETPLACE
+    ]
+    if not rows:
+        return
+    store = plugin_service(app).store
+    for row in rows:
+        plugin, market = str(row["plugin"]), str(row["marketplace"])
+        try:
+            _take_again(store, root.id, plugin, market, str(row.get("digest") or ""))
+        except StoreError as exc:  # uninstalled since: the agent runs as it was pinned
+            logger.warning(
+                "run trust not renewed reason=%s run=%s plugin=%s marketplace=%s: %s",
+                *(exc.code, root.id, plugin, market, exc),
+            )
+    end_with_run(app, root.id)
+
+
+def _take_again(store: Any, run: str, plugin: str, market: str, digest: str) -> None:
+    """Trust ``plugin`` for ``run`` again, unless it is trusted. A row that names the
+    marketplace itself is its agents, and all of it when it is not trusted at all."""
+
+    if plugin != market:
+        if run_holds.join(store, run, [(market, plugin)]):
+            return
+        records = [*store.installed_records(), *store.pending()]
+        found = [
+            record for record in records if (record.marketplace, record.id) == (market, plugin)
+        ]
+        # The run may have trusted an update that waits now that the run before is over.
+        waits = any(record.executable_digest == digest for record in found[1:])
+        if found and (waits or not store.trusted(found[0])):
+            store.trust(market, reason=REASON, plugins=frozenset({plugin}), run=run)
+        return
+    entry = store.marketplaces().get(market) or {}
+    if not entry.get("trusted"):
+        store.trust(market, reason=REASON, run=run)
+        return
+    held = [(market, part) for part in entry.get("trusted_digests") or {}]
+    run_holds.join(store, run, held)
+    if _held_agents(store, f"{market}/"):
+        store.trust(market, reason=REASON, plugins=frozenset({AGENTS_DIGEST}), run=run)
+
+
+def end_with_run(app: Any, run: str) -> None:
+    """Take back what ``run`` trusted once it has ended."""
+
+    when_ended(app, run, "clio-run-trust", _end)
+
+
+def _end(app: Any, run: str) -> None:
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+
+    goes_on = False
+
+    def unless() -> bool:
+        nonlocal goes_on
+        goes_on = is_running(app, run)
+        return goes_on
+
+    back = run_holds.release(plugin_service(app).store, run, unless=unless)
+    if goes_on:  # its next turn has started, or CLIO is looking whether one is due
+        end_with_run(app, run)
+    if back:
+        logger.info("run trust ended reason=run_ended run=%s plugins=%s", run, ",".join(back))
+
+
+def trust_for_run(app: Any, ref: str, delta: Any, mode: str | None, *, run: str) -> list[Trusted]:
+    """Trust, until ``run`` ends, every plugin that ``ref`` with ``delta`` needs and is not
+    trusted, or is trusted only because another run is using it.
 
     An agent that does not resolve for another reason is left to the caller's own
     resolution, which reports why.
@@ -44,26 +157,33 @@ def trust_for_run(app: Any, ref: str, delta: Any, mode: str | None) -> list[Trus
     service = plugin_service(app)
     trusted: list[Trusted] = []
     if market := _held_agents(service.store, ref):
-        service.store.trust(market, reason=_REASON, plugins=frozenset({AGENTS_DIGEST}))
+        service.store.trust(market, reason=REASON, plugins=frozenset({AGENTS_DIGEST}), run=run)
         trusted.append((market, market))
     try:
+        markets = _marketplaces(service, ref)
+        joined = run_holds.join(service.store, run, [(name, AGENTS_DIGEST) for name in markets])
+        trusted += [(name, name) for name, _part in joined if (name, name) not in trusted]
         for plugin, market in _held_and_named(service, ref):
-            service.store.trust(market, reason=_REASON, plugins=frozenset({plugin}))
+            service.store.trust(market, reason=REASON, plugins=frozenset({plugin}), run=run)
             trusted.append((plugin, market))
         while True:
             # Trusting a plugin loads its Python, which may name further plugins.
+            resolution, untrusted = service.with_untrusted(ref, delta=delta, mode=mode)
+            used = [(str(row["marketplace"]), str(row["id"])) for row in resolution.plugins]
+            joined = run_holds.join(service.store, run, used)
+            trusted += [(plugin, market) for market, plugin in joined]
             needed = [
                 (record.id, record.marketplace)
-                for record in service.untrusted_plugins(ref, delta=delta, mode=mode)
+                for record in untrusted
                 if (record.id, record.marketplace) not in trusted
             ]
-            if not needed:
+            if not needed and not joined:
                 break
             for plugin, market in needed:
                 if market == SCRIPT_MARKETPLACE:
-                    script_content.trust(service.store, plugin, reason=_REASON)
+                    script_content.trust(service.store, plugin, reason=REASON)
                 else:
-                    service.store.trust(market, reason=_REASON, plugins=frozenset({plugin}))
+                    service.store.trust(market, reason=REASON, plugins=frozenset({plugin}), run=run)
                 trusted.append((plugin, market))
     except (AgentNotFound, ResolutionError):
         pass  # the session's own resolution raises it, typed
@@ -93,6 +213,17 @@ def _held_agents(store: Any, ref: str) -> str:
     return market if folder.is_dir() and tree_digests(folder)[0] != known else ""
 
 
+def _marketplaces(service: Any, ref: str) -> set[str]:
+    """The marketplaces of the agent ``ref`` and of every agent it is a variation of."""
+
+    entry = service.lookup(ref)
+    found = {entry.marketplace}
+    while entry.variation is not None:
+        entry = service.lookup(entry.variation.extends)
+        found.add(entry.marketplace)
+    return found
+
+
 def _held_and_named(service: Any, ref: str) -> list[Trusted]:
     """The updates held for trust of the plugins a script's agent names by marketplace."""
 
@@ -113,13 +244,19 @@ def trust_child(app: Any, parent_id: str, agent_id: str) -> None:
     """Trust what ``agent_id`` needs before an unattended run's session starts it as a
     child (a workflow step that runs an agent of the script), and record it."""
 
-    from clio_agent.gact.unattended import is_unattended, record_trusted  # noqa: PLC0415
+    from clio_agent.gact.unattended import (  # noqa: PLC0415
+        is_unattended,
+        record_trusted,
+        run_root,
+    )
     from clio_agent.plugins.resolve import Delta  # noqa: PLC0415
 
     if not agent_id.startswith(f"{SCRIPT_MARKETPLACE}/") or not is_unattended(app, parent_id):
         return
-    for plugin, market in trust_for_run(app, agent_id, Delta(), None):
+    run = run_root(app, parent_id).id
+    for plugin, market in trust_for_run(app, agent_id, Delta(), None, run=run):
         record_trusted(app, parent_id, plugin, marketplace=market)
+    end_with_run(app, run)
 
 
 def delta_of(metadata: Mapping[str, Any]) -> Any:
@@ -132,4 +269,15 @@ def delta_of(metadata: Mapping[str, Any]) -> Any:
     return Delta(tuple(raw.get("add") or ()), tuple(raw.get("remove") or ()))
 
 
-__all__ = ["Trusted", "brought_by_script", "delta_of", "trust_child", "trust_for_run"]
+__all__ = [
+    "REASON",
+    "Trusted",
+    "brought_by_script",
+    "delta_of",
+    "end_with_run",
+    "open_turn",
+    "started",
+    "starting",
+    "trust_child",
+    "trust_for_run",
+]
