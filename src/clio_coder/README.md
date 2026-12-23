@@ -42,6 +42,12 @@ console script. Missing scripts and unexpected ACP identities stop startup.
 Only `clio-coder` starts the engine, negotiates asking mode, appends thread
 instructions, and translates non-content hook events and steering receipts.
 
+The connected worker must be able to reach CLIO's scoped model proxy and MCP
+bridge. A sandbox with its own isolated loopback or a kernel rule blocking
+CLIO's listening ports reports `peer_services_isolated` before creating a
+worktree. Installing the native engine alone does not enable that connection.
+CLIO does not relax the sandbox or switch to a different provider.
+
 The connected agent writes Git objects in the linked worktree's private store.
 The launcher promotes verified objects for review without moving the base
 branch. A completed reply's `external_agent.checkpoint` metadata records which

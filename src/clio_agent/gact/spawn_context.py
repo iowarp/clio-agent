@@ -158,7 +158,9 @@ def resolve_child_agent(
                 )
             avail = ext_mgr.check_availability_sync(ext_decl.id)
             if not avail.available:
-                detail = avail.message or avail.reason or "unavailable on this host"
+                detail = avail.message or "unavailable on this host"
+                if avail.reason:
+                    detail = f"{detail} ({avail.reason})"
                 raise ValueError(
                     f"External subagent {agent_id!r} ({ext_decl.title}) is unavailable: {detail}"
                 )

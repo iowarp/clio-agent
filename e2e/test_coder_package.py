@@ -100,6 +100,17 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
             assert not Path(code["worktree_path"]).samefile(root)
             return code
 
+        availability = clio.get("/v1/external-agents/clio-coder/availability")["availability"]
+        if availability["reason"] == "peer_services_isolated":
+            assert not availability["available"]
+            with pytest.raises(httpx.HTTPStatusError) as refused:
+                clio.post("/v1/external-agents/clio-coder/sessions", {"workspace_id": "ws_default"})
+            response = refused.value.response
+            assert response.status_code == 503
+            assert response.json()["error"]["error"] == availability["reason"]
+            assert not (root / ".git" / "worktrees").exists()
+            assert not clio.model.requests()
+            pytest.skip(f"BLOCKED: {availability['message']}")
         try:
             created = clio.post(
                 "/v1/external-agents/clio-coder/sessions",

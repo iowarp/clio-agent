@@ -64,6 +64,33 @@ def _current_platform_name() -> str:
     return "linux"
 
 
+def service_refusal(declaration: ExternalAgentDeclaration) -> ExternalAgentAvailability | None:
+    """Check declared host services against the active fence before provisioning a peer."""
+    if not (declaration.model_proxy or declaration.mcp_bridge):
+        return None
+    from clio_agent.runtime import sandbox
+
+    state = sandbox.current_state()
+    if state is None or not state.active:
+        return None
+    isolated = as_mapping(state.details.get("codex_net")).get("isolated") is True
+    if not isolated and state.details.get("clio_port_fence") != "kernel":
+        return None
+    services = []
+    if declaration.model_proxy:
+        services.append("model proxy")
+    if declaration.mcp_bridge:
+        services.append("MCP bridge")
+    return ExternalAgentAvailability(
+        available=False,
+        reason="peer_services_isolated",
+        message=f"The active sandbox prevents this agent from reaching CLIO's {' and '.join(services)}.",
+        fix="Use a supported host where the confined worker can reach these services.",
+        route="unavailable",
+        details={"mechanism": state.mechanism, "services": services},
+    )
+
+
 def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLauncher | None:
     """Dynamically load a trusted plugin's declared launcher without core imports."""
     if not declaration.launcher_module:
@@ -318,6 +345,8 @@ class AcpExternalAgent(ExternalAgent):
                 message=f"Only available on {supported}",
                 route="unavailable",
             )
+        if refusal := service_refusal(self.declaration):
+            return refusal
         if self.declaration.launcher_module:
             if not self.declaration.trusted:
                 return ExternalAgentAvailability(
