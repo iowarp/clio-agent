@@ -278,6 +278,9 @@ jobs:
         run: |
           uv run clio-agent sandbox setup --json --yes
           echo "CLIO_E2E_SSH=1" >> "$GITHUB_ENV"
+          # Keep the journeys' separate stores on the work drive. The system drive
+          # can run out of space before the older release checks its file tier.
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v4
         if: runner.os == 'Linux'
         with:

@@ -294,21 +294,27 @@ def _windows_shell_backend() -> str:
     return normalized if normalized in {"powershell", "bash", "cmd"} else "powershell"
 
 
-def _shell_argv(command: str, *, prepared_environment: dict[str, str] | None = None) -> list[str]:
-    """Return a platform-appropriate shell invocation from the shared backend resolver."""
+def _shell_argv(command: str, *, cwd: Path, prepared_environment: dict[str, str]) -> list[str]:
+    """Prepare the shell invocation and any bindings its preamble needs."""
 
     resolved = resolve_shell_backend()
     if os.name == "nt":
         if resolved.kind == "bash":
             return [resolved.executable, "-lc", _translate_windows_paths_for_bash(command)]
         if resolved.kind == "powershell":
+            # A fenced PowerShell can start its own location at the system drive root
+            # despite CreateProcess's cwd. Pass the validated path as data, never script.
+            prepared_environment["CLIO_SHELL_CWD"] = str(cwd)
             return [
                 resolved.executable,
                 "-NoLogo",
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                POWERSHELL_PREAMBLE + command,
+                POWERSHELL_PREAMBLE
+                + "Set-Location -LiteralPath $env:CLIO_SHELL_CWD -ErrorAction Stop;"
+                + "Remove-Item Env:CLIO_SHELL_CWD;"
+                + command,
             ]
         return [resolved.executable, "/d", "/s", "/c", command]
     if prepared_environment:
@@ -645,7 +651,7 @@ async def execute_shell(
 
         # Off the app loop, which every other call's timers and exit callbacks share.
         prepared = await asyncio.to_thread(shell_environment, _spill_root(safe_cwd))
-        argv = _shell_argv(command, prepared_environment=prepared)
+        argv = _shell_argv(command, cwd=safe_cwd, prepared_environment=prepared)
     except FilePolicyError as exc:
         _log_shell_phase(call_id, "environment", phase_started, outcome="denied")
         return exc.to_result()
