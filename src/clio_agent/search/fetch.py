@@ -152,7 +152,11 @@ async def web_fetch(url: str, max_chars: int = MAX_CHARS) -> dict[str, Any]:
         )
     limit = max(1000, min(int(max_chars), MAX_CHARS))
     settings = load_search_settings()
-    response, body, problem = await _download(url, settings.request_timeout_s)
+    try:
+        response, body, problem = await _download(url, settings.request_timeout_s)
+    except http.HostNotAllowed as exc:  # no hosted reader either: it would fetch it for the run
+        refused = note("egress_not_allowed", detail=str(exc)).as_dict()
+        return ToolFailure({"ok": False, "url": url, "error": refused})
     notes: list[SearchNote] = []
     status = response.status_code if response is not None else 0
     final_url = str(response.url) if response is not None else url

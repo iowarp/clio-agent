@@ -990,6 +990,42 @@ binds `tcp://*` (all interfaces) and ignores `CLIO_BIND_ADDR`
 It needs an upstream clio-core fix to use the same bind address; until then, a host
 firewall is the only control for that port.
 
+### One run's folders, variables and hosts
+
+A session may narrow or widen its own sandbox with three session settings
+(`gact/session_settings.py`), sent when it is created and kept for its whole tree. The
+Python SDK writes them as `Sandbox(write=, env=, network=)`.
+
+- **`sandbox.write`** (`gact/run_sandbox.py`): folders that join the conversation's
+  permitted folders for its shell commands, `run_code` scripts and file tools. They do not
+  reach the workspace's shared MCP servers. A folder holding CLIO's own settings, one a
+  Block read rule protects and one a person's `fs_root` rule denies are refused, and a
+  managed lock on `tools.file_policy.allowed_roots` refuses them all.
+- **`sandbox.env`** (`runtime/command_environment.py`): the variables commands and scripts
+  see besides the basic ones. In every session, listed or not, a command sees none of
+  CLIO's own credentials, and by default none of the model providers' key variables. A
+  person who wants a command to use `OPENAI_API_KEY` from the server's environment has to
+  give it another way, since only a session created with `sandbox.env` can name it.
+- **`sandbox.network`** (`gact/run_network.py`): the only hosts the session reaches. It is
+  decided before the workspace's rules and never lifts one. A shared server's connection
+  counts for every conversation with a call running on it, so the strictest list wins.
+
+The tools that connect from the server ask the same gate before connecting: web search and
+fetch, the literature tools, the browser's pages and MCP servers given by address. So a
+person's host rules and deny mode hold for them in every session. A tool whose hosts CLIO
+cannot know beforehand (connected data, remote CLIO) is refused to a session with a list.
+
+**An unattended run never waits.** Where the gate would ask a person, the connection is
+refused at once. That refusal, and every host outside a list, has the reason
+`egress_not_allowed`.
+
+**A folder granted to an unattended run ends with it** (`gact/run_folders.py`): it is held
+in the server's process, never written to the workspace, and revoked once no turn of the
+run's session tree is running (`boundary.revoked`).
+
+`GET /v1/system/sandbox` reports `network: {enforced, mechanism}`: whether a program can go
+around these rules on this machine (`proxy`, `proxy-external`, `env-cooperative`, `none`).
+
 ### Grants on the record (#979)
 
 A grant is a **user/model decision** (never a clio heuristic), recorded as a

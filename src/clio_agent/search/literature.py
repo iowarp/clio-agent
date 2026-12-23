@@ -93,6 +93,8 @@ async def _approved(settings: SearchSettings) -> None:
 
 
 def _failure_code(kind: str) -> str:
+    if kind == http.NOT_ALLOWED:
+        return "egress_not_allowed"
     return (
         "literature_source_budget_used"
         if kind == http.ALLOWANCE_USED
@@ -156,6 +158,8 @@ def _missing(source: str, exc: SourceError) -> str:
             f"{name} refused this search as invalid ({exc.detail}); the other sources "
             f"answered. Simpler keywords may let {name} answer."
         )
+    if exc.kind == http.NOT_ALLOWED:
+        return f"{name} was not asked: this conversation may not reach its host."
     if exc.kind == http.KEY_REJECTED:
         return f"{name} rejected the saved key; fix it in Settings → Web search."
     return (

@@ -30,6 +30,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from clio_agent.gact.approval_wait_timing import track_approval_wait as _track_wait
@@ -394,17 +395,7 @@ def apply_root_grant(
             existing.append(pattern)
         ws.config[GRANTED_ROOTS_CONFIG_KEY] = existing
         app.state.workspaces.update(workspace_id, metadata_patch=None)  # flush + bump updated_at
-    # Restart the resident fleet AFTER the territory flush (risk #6: the rebuilt child must read
-    # the persisted, widened roots), then fold the real outcome into the reason (no over-claim).
-    base_reason = _grant_reason_for_fence()
-    if base_reason == REASON_GRANT_LIVE:
-        # Active per-spawn fence: a resident workspace-shared child would keep its
-        # compile-time territory, so restart it (drain-aware) and fold the real outcome.
-        restart_outcome = _request_fleet_restart(app, workspace_root, widened=widened)
-        reason = _fold_restart_into_reason(base_reason, restart_outcome)
-    else:  # Advisory floor: no fence enforces, so no resident child to restart.
-        reason = base_reason
-    reason = reason if resolved.exists() else REASON_GRANT_ROOT_MISSING
+    reason = applied_reason(app, workspace_root, resolved, widened=widened)
     if emit:
         emit_boundary_granted(
             app,
@@ -422,6 +413,35 @@ def apply_root_grant(
         "reason": reason,
         "restart_deferred": reason == REASON_GRANT_DEFERRED_BUSY,
     }
+
+
+def applied_reason(
+    app: "FastAPI", workspace_root: str, folder: Path, *, widened: bool = True
+) -> str:
+    """Bring a registered grant to the workspace's servers; the typed reason it applies with.
+
+    Call it after the territory is registered (risk #6: the rebuilt child must read the
+    widened roots). The reason is what really happened, never an over-claim.
+    """
+    reason = _grant_reason_for_fence()
+    if reason == REASON_GRANT_LIVE:
+        # Active per-spawn fence: a resident workspace-shared child would keep its
+        # compile-time territory, so restart it (drain-aware) and fold the real outcome.
+        restart_outcome = _request_fleet_restart(app, workspace_root, widened=widened)
+        reason = _fold_restart_into_reason(reason, restart_outcome)
+    # On the advisory floor no fence enforces, so there is no resident child to restart.
+    return reason if folder.exists() else REASON_GRANT_ROOT_MISSING
+
+
+def workspace_keeps(app: "FastAPI", workspace_root: str, folder: Path) -> bool:
+    """Whether a workspace on ``workspace_root`` has ``folder`` as a lasting grant."""
+    key = Path(workspace_root).expanduser().resolve()
+    return any(
+        str(folder) in (row.config.get(GRANTED_ROOTS_CONFIG_KEY) or [])
+        and Path(row.root_path).expanduser().resolve() == key
+        for row in app.state.workspaces.list()
+        if row.root_path
+    )
 
 
 def replay_persisted_root_grants(app: "FastAPI") -> None:
@@ -483,7 +503,12 @@ def _egress_gate_decision(app: "FastAPI", rec: "EgressRecord") -> str:
     only through the Linux fence's relay tunnel or a Windows MXC child's own channel) always
     needs consent, whether or not the
     workspace is in deny mode: see :func:`_policy_egress_decision`.
+
+    A RUN'S OWN LIST comes before all of it (:mod:`clio_agent.gact.run_network`): a host the
+    run does not list is refused at once.
     """
+    if refused := _refused_by_run(app, rec):
+        return refused
     if rec.method in WRITE_METHODS:
         try:
             write_decision = _write_gate_decision(app, rec)
@@ -520,6 +545,34 @@ def _egress_gate_decision(app: "FastAPI", rec: "EgressRecord") -> str:
     # Deny mode decides only what a host NO rule covers: ask in deny mode, else ALLOW + RECORD
     # (B4). A rule the person set ("Ask every time", "Deny") holds in every mode.
     return _policy_egress_decision(app, rec, workspace_id, unmatched="ask" if deny else "allow")
+
+
+def _refused_by_run(app: "FastAPI", rec: "EgressRecord") -> str:
+    """The denial of a host the run behind ``rec`` does not list, else ``""``."""
+    from clio_agent.gact import run_network  # noqa: PLC0415
+
+    host = (rec.host or "").strip().lower()
+    try:
+        says = run_network.verdict(app, rec)
+        if not says.refused:
+            return ""
+        session = app.state.sessions.get(says.session_id)
+        workspace_id = str(getattr(session, "workspace_id", "") or "")
+    except Exception as exc:  # noqa: BLE001 — whose run it is cannot be told: fail closed, typed
+        logger.warning(
+            "egress run list unresolved reason=%s host=%s error=%r — failing closed",
+            REASON_EGRESS_DECISION_ERROR,
+            rec.host,
+            exc,
+        )
+        return _record_egress_denied(app, "", host, reason=REASON_EGRESS_DECISION_ERROR)
+    return _record_egress_denied(
+        app,
+        workspace_id,
+        host,
+        reason=run_network.EGRESS_NOT_ALLOWED,
+        session_id=says.session_id,
+    )
 
 
 def _policy_egress_decision(
@@ -633,6 +686,12 @@ def _prompt_egress(
     attributed, attribution = ask_session(app, workspace_id, rec.child_id, rec.group)
     key = egress_group.prompt_key(workspace_id, host, rec, attributed)
     deny = partial(_record_egress_denied, app, workspace_id, host, session_id=attributed)
+    from clio_agent.gact import run_network  # noqa: PLC0415
+
+    # A host the run lists, or a run nobody watches: no question to ask.
+    settled = run_network.without_asking(app, rec, asked_of=attributed, rule=rule)
+    if settled:
+        return "allow" if settled == "allow" else deny(reason=run_network.EGRESS_NOT_ALLOWED)
     if egress_holds.denied_this_turn(app, workspace_id, host, write):
         return deny(reason=REASON_EGRESS_DENIED_THIS_TURN)
     if egress_holds.allowed_still(app, workspace_id, host, port, write, attributed):

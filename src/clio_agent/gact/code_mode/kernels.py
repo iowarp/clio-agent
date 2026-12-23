@@ -104,14 +104,13 @@ def _environment(
     if not python:
         python = sys.executable
         trace.event("CODE", "%s python=%s", KERNEL_SERVER_PYTHON, python)
-    from clio_agent.arc.clio_core_indexer import environ_for_model  # noqa: PLC0415
+    from clio_agent.gact.run_sandbox import environment_list  # noqa: PLC0415
+    from clio_agent.runtime.command_environment import command_environ  # noqa: PLC0415
 
-    # CLIO's own clio-core client binding does not steer the model's programs.
-    env = {**environ_for_model(), **prepared, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
-    for internal in ("CLIO_AUTH_TOKEN", "CLIO_GACT_BEARER_TOKEN"):
-        env.pop(internal, None)
-    # Host credentials (CLIO's own secrets, and cloud keys a source may use) stay host-side.
-    env = {k: v for k, v in env.items() if not k.startswith(("CLIO_SECRET_", "AWS_"))}
+    # Host credentials (CLIO's own, a model provider's key, and cloud keys a source may
+    # use) stay host-side; a run may list the variables its scripts need.
+    visible = command_environ(environment_list(), script=True)
+    env = {**visible, **prepared, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
     env["CLIO_AGENT_WORKSPACE_STATE_DIR"] = str(workspace_state_dir(workspace))
     return python, env
 

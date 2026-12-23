@@ -4,6 +4,7 @@ what the Python settings send and show."""
 from __future__ import annotations
 
 import json
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,9 @@ BLOCK: dict[str, Any] = {
     "fleet.subagents": {"explore": "main"},
     "sampling": {"temperature": 0.2, "seed": 7},
     "limits.turn_timeout_s": 1800,
+    "sandbox.write": [str(Path(tempfile.gettempdir()).resolve())],
+    "sandbox.env": ["CI"],
+    "sandbox.network": {"allow": ["pypi.org"]},
 }
 
 

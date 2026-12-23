@@ -86,7 +86,54 @@ _questions: dict[tuple[str, str], "asyncio.Future[bool]"] = {}
 
 def decision_for(app: Any, session_id: str, host: str) -> str:
     """``allow``, ``deny``, ``ask`` (a rule says ask every time) or ``""`` (no rule: ask)
-    for ``host`` in this session."""
+    for ``host`` in this session. A run's own list of hosts narrows what the rules say, and
+    a run nobody watches is never told to ask
+    (:func:`clio_agent.gact.run_network.browser_decision`)."""
+    from clio_agent.gact.run_network import browser_decision  # noqa: PLC0415
+
+    ruled = _ruled(app, session_id, host)
+    return ruled if app is None else browser_decision(app, session_id, host.strip(), ruled)
+
+
+def denied(app: Any, session_id: str, host: str, *, page: str = "") -> BrowserError:
+    """The error for a host :func:`decision_for` denies: a person's rule, or the run's."""
+    from clio_agent.gact.run_network import EGRESS_NOT_ALLOWED  # noqa: PLC0415
+
+    where = {"host": host, **({"page": page} if page else {})}
+    if _ruled(app, session_id, host) == "deny" or decision_for(app, session_id, host) != "deny":
+        return BrowserError(
+            "browser_host_denied", f"the person did not allow the agent to use {host}", **where
+        )
+    return BrowserError(
+        EGRESS_NOT_ALLOWED, f"{host}: {net_refusals.phrase(EGRESS_NOT_ALLOWED)}", **where
+    )
+
+
+def _refuse_open_browser(service: "BrowserService", record: "PageRecord") -> None:
+    """Refuse a run with a network list a browser started without one.
+
+    A page's own requests are held to the list by the proxy its browser was started with,
+    and conversations share a browser.
+
+    Raises:
+        BrowserError: ``egress_not_allowed``.
+    """
+    from clio_agent.gact.run_network import EGRESS_NOT_ALLOWED, allowed_hosts  # noqa: PLC0415
+
+    profile = service.profiles.get(record.profile)
+    if profile is None or profile.egress_channel:
+        return
+    if allowed_hosts(service.app, record.session_id) is not None:
+        raise BrowserError(
+            EGRESS_NOT_ALLOWED,
+            "this run may reach only the hosts it lists, and the browser was already running "
+            "for another conversation without that limit",
+            page=record.id,
+        )
+
+
+def _ruled(app: Any, session_id: str, host: str) -> str:
+    """What the configured hosts and the person's rules say of ``host``."""
     host = host.strip().lower()
     if any(fnmatch.fnmatchcase(host, pattern) for pattern in settings.granted_hosts()):
         return "allow"
@@ -407,6 +454,7 @@ async def admit_call(
             record.session_id,
             record.inflight.context.run(active_caller),
         )
+    _refuse_open_browser(service, record)
     parts = urlsplit(record.url())
     if parts.scheme.lower() not in _WEB_SCHEMES:
         return
@@ -425,12 +473,7 @@ async def admit_call(
         return
     if decision != "deny" and await _ask_for_call(service, record, host, record.url()):
         return
-    raise BrowserError(
-        "browser_host_denied",
-        f"the person did not allow the agent to use {host}; the page is on it",
-        host=host,
-        page=record.id,
-    )
+    raise denied(service.app, record.session_id, host, page=record.id)
 
 
 async def _ask_for_call(

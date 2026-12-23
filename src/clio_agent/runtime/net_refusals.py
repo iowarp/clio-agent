@@ -56,7 +56,17 @@ _PHRASES = {
     CHILD_HOST_NOT_ALLOWED: "this process may reach only the hosts it was started for",
     PRIVATE_ADDRESS: "it is a private, loopback or link-local address nobody approved",
     TARGET_IS_CLIO: "the address is CLIO's own service",
+    "egress_not_allowed": (
+        "this run may not reach this host: it is not one the run lists, or only a person "
+        "could allow it and nobody is there to ask"
+    ),
 }
+
+
+def phrase(reason: str) -> str:
+    """``reason`` as the agent reads it."""
+
+    return _PHRASES.get(reason, f"CLIO could not decide ({reason})")
 
 
 class EgressDenial(str):
@@ -426,7 +436,7 @@ def _lines(found: list[EgressRefusal]) -> str:
         counted[key] = counted.get(key, 0) + 1
     lines = []
     for (host, port, reason, rule), count in counted.items():
-        why = _PHRASES.get(reason, f"CLIO could not decide ({reason})")
+        why = phrase(reason)
         decided = f"rule: {rule}; " if rule else ""
         times = f", {count} connections" if count > 1 else ""
         lines.append(f"- {host}:{port}: {why} ({decided}reason: {reason}{times})")
@@ -501,6 +511,7 @@ __all__ = [
     "notice_text",
     "outlast",
     "own_channel",
+    "phrase",
     "record",
     "refusals",
     "refused",

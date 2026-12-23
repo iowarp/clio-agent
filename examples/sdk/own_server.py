@@ -38,7 +38,7 @@ def main() -> int:
     result = Installer(on=server, model=args.model).run(args.prompt, timeout=900)
 
     print(result.text)
-    print(f"sandbox: {result.settings['sandbox'].value}")
+    print(f"sandbox: {result.settings['sandbox'].value['state']}")
     return 0 if result.status == "completed" else 1
 
 

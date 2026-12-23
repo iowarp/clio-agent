@@ -24,7 +24,6 @@ from fastmcp import Context, FastMCP
 from pydantic import Field
 
 from clio_agent import conf
-from clio_agent.arc.clio_core_indexer import environ_for_model
 from clio_agent.paths import workspace_state_dir
 from clio_agent.runtime import trace
 from clio_agent.tools.builtin_annotations import (
@@ -674,12 +673,12 @@ async def execute_shell(
         run_argv = [confined.command, *confined.args]
         if os.name == "nt" and (launch_error := windows_launch_error(run_argv, command)):
             return launch_error
-        run_env = {**environ_for_model(), **prepared, "PYTHONUTF8": "1", **confined.env_overlay}
-        # The model's shell is not the authenticated human control channel.
-        for internal_credential in ("CLIO_AUTH_TOKEN", "CLIO_GACT_BEARER_TOKEN"):
-            run_env.pop(internal_credential, None)
-        # Secrets meant for plugin servers (``${CLIO_SECRET_*}``) never reach the shell.
-        run_env = {k: v for k, v in run_env.items() if not k.startswith("CLIO_SECRET_")}
+        from clio_agent.gact.run_sandbox import environment_list
+        from clio_agent.runtime.command_environment import command_environ
+
+        # No credential of CLIO's or a model provider's; a run may list what it needs.
+        visible = command_environ(environment_list())
+        run_env = {**visible, **prepared, "PYTHONUTF8": "1", **confined.env_overlay}
         # Prepared scratch (the session's own folder) is already writable territory.
         run_env.update({key: prepared[key] for key in ("TEMP", "TMP", "TMPDIR") if key in prepared})
         # Skills run in isolated uv environments and cannot import this resolver.

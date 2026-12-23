@@ -315,10 +315,14 @@ def effective_write_roots(
                 else FileAccessPolicy.from_env()
             )
         roots = list(policy.allowed_roots)
-    if profile == PROFILE_FLEET and scratch is not None:
+    if profile == PROFILE_FLEET:
         # The fleet is shared by every session of the workspace: one session's own scratch
-        # folder (TD56), which the advisory policy carries for that session, stays out.
-        roots = [root for root in roots if root != scratch]
+        # folder (TD56) and its run's own folders (``sandbox.write``), which the advisory
+        # policy carries for that session, stay out unless the workspace has them too.
+        from clio_agent.gact.run_sandbox import write_folders  # noqa: PLC0415
+
+        own = {scratch, *write_folders()} - set(granted_write_roots(workspace_root))
+        roots = [root for root in roots if root not in own]
 
     def _add(path: Path) -> None:
         resolved = path.expanduser()

@@ -19,7 +19,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from clio_agent import conf
@@ -44,13 +44,11 @@ UNREACHABLE = frozenset(
 _LOCAL_SUFFIXES = (".local", ".lan", ".localhost")
 
 
-def denied(inflight: "Inflight") -> BrowserError:
-    """A navigation of the call led to a host the person refused."""
-    return BrowserError(
-        "browser_host_denied",
-        f"the person did not allow loading {inflight.denied_host}",
-        host=inflight.denied_host,
-    )
+def denied(app: Any, session_id: str, inflight: "Inflight") -> BrowserError:
+    """A navigation of the call led to a host the person, or the run's list, refuses."""
+    from clio_agent.gact.browser import host_gate  # noqa: PLC0415 - it imports this package
+
+    return host_gate.denied(app, session_id, inflight.denied_host)
 
 
 def private_address(host: str) -> bool:
@@ -113,7 +111,7 @@ async def classify(
     """A typed reason for a Playwright error raised during an agent call."""
     text = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
     if inflight.denied_host:
-        return denied(inflight)
+        return denied(service.app, record.session_id, inflight)
     if "strict mode violation" in text:
         return BrowserError("browser_target_ambiguous", text)
     error = _error_name(text, record)

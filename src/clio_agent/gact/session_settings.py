@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from clio_agent import conf
+from clio_agent.gact import run_network, run_sandbox
 from clio_agent.tools.tool_settings import (
     CALLERS,
     CALLERS_CODE,
@@ -274,6 +275,17 @@ ELIGIBLE: dict[str, Setting] = {
             lambda value: tuple(f"lm.{name}" for name in value),
         ),
         Setting("limits.turn_timeout_s", _check_seconds, _server_turn_timeout),
+        Setting(
+            run_sandbox.WRITE_KEY,
+            run_sandbox.check_write,
+            lambda _app, _account: [],
+            # An operator who fixed which folders the file tools may use fixed these too.
+            lock_keys=lambda _value: ("tools.file_policy.allowed_roots",),
+        ),
+        # ``None``: every variable but the credentials (runtime/command_environment.py).
+        Setting(run_sandbox.ENV_KEY, run_sandbox.check_env, lambda _app, _account: None),
+        # ``None``: the workspace's own network rules.
+        Setting(run_network.NETWORK_KEY, run_network.check_network, lambda _app, _account: None),
     )
 }
 

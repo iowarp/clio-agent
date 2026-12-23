@@ -7,8 +7,9 @@ a profile's browser runs deny-mode egress, Chromium is launched with a per-child
 chokepoint and the same egress records. The channel is attributed to that workspace; a
 profile later shared by a session of another workspace keeps it (BR24). Each launch and
 each agent call records the conversation driving the browser, so its asks reach that
-conversation (:func:`drives`). Outside deny mode
-subresources load as in any browser.
+conversation (:func:`drives`). A run with a network list of its own
+(:mod:`clio_agent.gact.run_network`) starts its browser the same way. Otherwise subresources
+load as in any browser.
 """
 
 from __future__ import annotations
@@ -31,18 +32,20 @@ def _workspace(app: Any, session_id: str) -> tuple[str, str]:
 
 
 def proxy_for(app: Any, session_id: str) -> tuple[dict[str, str] | None, str]:
-    """``(proxy, channel_id)`` for a launch: a chokepoint channel in deny mode, else none.
+    """``(proxy, channel_id)`` for a launch: a chokepoint channel in deny mode or for a run
+    with a network list, else none.
 
     Raises:
-        BrowserError: ``browser_egress_unavailable`` when deny mode is on but no channel
-            could be opened (the browser never runs unproxied in deny mode).
+        BrowserError: ``browser_egress_unavailable`` when a channel is needed and none could
+            be opened (the browser never runs unproxied then).
     """
     if app is None:
         return None, ""
+    from clio_agent.gact.run_network import allowed_hosts  # noqa: PLC0415
     from clio_agent.gact.runtime.grants import workspace_deny_mode  # noqa: PLC0415
 
     workspace_id, root = _workspace(app, session_id)
-    if not workspace_deny_mode(app, workspace_id):
+    if not workspace_deny_mode(app, workspace_id) and allowed_hosts(app, session_id) is None:
         return None, ""
     from clio_agent.gact.browser.settings import BrowserError  # noqa: PLC0415
     from clio_agent.runtime import net_chokepoint  # noqa: PLC0415
@@ -54,7 +57,8 @@ def proxy_for(app: Any, session_id: str) -> tuple[dict[str, str] | None, str]:
     if not port:
         raise BrowserError(
             "browser_egress_unavailable",
-            "this workspace runs deny-mode egress and CLIO could not open a proxy channel",
+            "this conversation may reach only some hosts and CLIO could not open the proxy "
+            "that holds the browser to them",
         )
     trace.event("BROWSER", "browser egress through chokepoint channel=%s port=%s", channel, port)
     from clio_agent.tools.caller_scope import active_caller  # noqa: PLC0415

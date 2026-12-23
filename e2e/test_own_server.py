@@ -24,7 +24,7 @@ import psutil
 import pytest
 from conftest import MODEL_ID, REPO, Clio, _free_port, tool_turn, wait_for
 
-from clio import LMStudio, SettingValue
+from clio import LMStudio
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import Standard
 from clio_agent import conf
@@ -117,14 +117,16 @@ def test_only_a_server_the_script_starts_runs_without_the_fence(
     result = fenced.run("Please write the file.")
     assert result.status == "completed", f"{result.error}{script.explain()}"
     assert not (outside / "fenced.txt").exists()
-    assert result.settings["sandbox"] == SettingValue(f"on ({row['mechanism']})", "server")
+    fenced = result.settings["sandbox"]
+    assert (fenced.value["state"], fenced.source) == (f"on ({row['mechanism']})", "server")
 
     free = Builder(sandbox=False, workspace=script.workspace)
     _play_write(script, outside / "free.txt")
     result = free.run("Please write the file.")
     assert result.status == "completed", f"{result.error}{script.explain()}"
     assert (outside / "free.txt").read_text(encoding="utf-8").strip() == "outside"
-    assert result.settings["sandbox"] == SettingValue("off", "instance")
+    unfenced = result.settings["sandbox"]
+    assert (unfenced.value["state"], unfenced.source) == ("off", "instance")
     assert result.settings["on"].value != shared_client().options.base_url  # two servers
     banner = capfd.readouterr().err
     assert re.search(r"sandbox +off +instance", banner), banner

@@ -186,7 +186,13 @@ def native_gate(tool: Any, name: str, args: Mapping[str, Any]) -> Iterator[str]:
         acts_outside,
         callable_title,
     )
+    from clio_agent.gact.run_network import refused_tool  # noqa: PLC0415
 
+    # A built-in that connects from the server: its host is decided before the call.
+    if message := refused_tool(app, sid, name, args):
+        _refused(name, args, message, "deny")
+        yield message
+        return
     context = {"kind": "native", "summary": callable_title(tool) or f"Use {name}"}
     refused: str | None
     if acts_outside(tool):
