@@ -24,7 +24,42 @@ pytestmark = [
 ]
 
 
-# The installed server boots Core and starts two confined coding workers.
+def _edit_rules(request: str, receipt: str) -> list[dict[str, Any]]:
+    """Have the engine create and commit the same path on two different branches."""
+    write = {"name": "write_file", "arguments": {"path": "receipt.txt", "content": receipt + "\n"}}
+    commit = {
+        "name": "shell",
+        "arguments": {
+            "action": "run",
+            "command": "git add receipt.txt && git -c user.name=CI -c user.email=ci@example.org "
+            "commit -m 'Record receipt'",
+        },
+    }
+    return [
+        {"when": {"user": request, "step": 0}, "reply": {"calls": [write]}},
+        {"when": {"user": request, "after_tool": "write_file"}, "reply": {"calls": [commit]}},
+        {"when": {"user": request, "after_tool": "shell"}, "reply": {"text": receipt}},
+    ]
+
+
+def _review(clio: Clio, sid: str, code: dict[str, Any], receipt: str) -> None:
+    """Compare the report, the review endpoint and the actual checkout before landing."""
+    review = clio.get(f"/v1/sessions/{sid}/external-agent/diff")
+    actual = Path(code["worktree_path"]) / "receipt.txt"
+    assert actual.is_file() and actual.read_bytes() == (receipt + "\n").encode(), (
+        code,
+        clio.model.journal(),
+    )
+    assert not (clio.workspace / "receipt.txt").exists()
+    assert code["files_total"] == 1 and code["additions"] == 1 and code["deletions"] == 0, code
+    assert [row["path"] for row in code["files"]] == ["receipt.txt"]
+    assert code["diff"] == review["patch"] and f"+{receipt}\n" in code["diff"]
+    assert [row["path"] for row in review["files"]] == ["receipt.txt"]
+    assert not review["dirty"] and code["head_commit"] == review["head_commit"], code
+    assert code["commits"][0]["sha"] == code["head_commit"]
+
+
+# The installed server boots Core, runs two confined workers, and reloads after restart.
 @pytest.mark.timeout(600)
 def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
     clio = own_clio()
@@ -47,15 +82,22 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
     )
     clio.start()
     clio.post("/v1/providers/servers", {"preset_id": "lm_studio", "address": clio.model.base_url})
-    direct, delegated = uuid4().hex, uuid4().hex
+    direct, delegated, extra = uuid4().hex, uuid4().hex, uuid4().hex
     clio.model.play(
         [
-            {"when": {"user": "direct receipt"}, "reply": {"text": direct}},
-            {"when": {"user": "child receipt"}, "reply": {"text": delegated}},
+            *_edit_rules("direct receipt", direct),
+            *_edit_rules("child receipt", delegated),
+            *tool_turn(
+                "second file",
+                "write_file",
+                {"path": "extra.txt", "content": extra},
+                say="Adding a file.",
+                then=extra,
+            ),
             *tool_turn(
                 "delegate this",
                 "spawn_agent_task",
-                {"agent": "coder", "task": "Return a child receipt."},
+                {"agent": "coder", "task": "Write and commit a child receipt."},
                 say="Sending the assignment.",
                 then="Assignment sent.",
             ),
@@ -63,14 +105,21 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
     )
     with clio.client() as client:
 
-        def report(sid: str, receipt: str) -> dict[str, Any]:
+        def answered(sid: str, count: int = 1) -> list[Any]:
+            for question in client.permissions.list(session_id=sid, status="pending").permissions:
+                assert question.tool_call.tool_name in {"external_edit", "external_execute"}, (
+                    question
+                )
+                client.permissions.respond(question.id, "allow")
+            replies = [
+                m for m in client.messages.list(sid) if m.role == "assistant" and m.stop_reason
+            ]
+            return replies if len(replies) >= count else []
+
+        def report(sid: str, receipt: str) -> tuple[Any, dict[str, Any]]:
             try:
                 messages = wait_for(
-                    lambda: [
-                        m
-                        for m in client.messages.list(sid)
-                        if m.role == "assistant" and m.stop_reason
-                    ],
+                    lambda: answered(sid),
                     90,
                     "the coding worker's response",
                 )
@@ -98,7 +147,7 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
             assert not code["changes_unavailable"], code
             assert Path(code["repo_root"]).samefile(root)
             assert not Path(code["worktree_path"]).samefile(root)
-            return code
+            return answer, code
 
         availability = clio.get("/v1/external-agents/clio-coder/availability")["availability"]
         if availability["reason"] == "peer_services_isolated":
@@ -125,8 +174,9 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
             Path(sysconfig.get_path("scripts")) / "clio-coder"
         )
         sid = created["session"]["id"]
-        client.messages.post(sid, "Return a direct receipt.")
-        first = report(sid, direct)
+        client.messages.post(sid, "Write and commit a direct receipt.")
+        checkpoint, first = report(sid, direct)
+        _review(clio, sid, first, direct)
 
         parent = client.sessions.create(model=f"lm_studio/{MODEL_ID}", approval_mode="bypass").id
         response = httpx.patch(
@@ -141,6 +191,8 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
             lambda: clio.get(f"/v1/sessions/{parent}/agent-tasks")["tasks"], 90, "a coding task"
         )
         handle = task["task_id"]
+        child = task["child_session_id"]
+        _, second = report(child, delegated)
         wait_for(
             lambda: clio.get(f"/v1/agent-tasks/{handle}")["status"] in {"completed", "failed"},
             90,
@@ -148,6 +200,34 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
         )
         result = clio.get(f"/v1/sessions/{parent}/tasks/{handle}/result")["result"]
         assert delegated in json.dumps(result), f"{result}{clio.explain()}"
-        second = report(task["child_session_id"], delegated)
         assert second["link"] in json.dumps(result)
         assert second["branch"] != first["branch"]
+        _review(clio, child, second, delegated)
+        assert json.dumps(second["diff"]) in json.dumps(result), result
+
+        assert checkpoint.metadata["external_agent"]["checkpoint"]["ready"], checkpoint.metadata
+        clio.stop()
+        clio.start()
+        client.messages.post(sid, "Add a second file.")
+        later = wait_for(lambda: answered(sid, 2), 90, "edit after restart")[0]
+        extra_path = Path(first["worktree_path"]) / "extra.txt"
+        assert extra_path.read_text() == extra, later
+        wait_for(lambda: client.sessions.get(sid).status == "idle", 30, "the resumed turn")
+        restored = clio.post(
+            f"/v1/sessions/{sid}/rewind",
+            {"message_id": checkpoint.id, "mode": "paired"},
+            timeout=90,
+        )
+        assert restored["mode"] == "paired" and not extra_path.exists()
+        assert later.id not in {m.id for m in client.messages.list(sid)}
+        _review(clio, sid, first, direct)
+
+        landed = clio.post(f"/v1/sessions/{sid}/external-agent/land", {"strategy": "ff_only"})
+        assert landed["landed"] and landed["base_after"] == first["head_commit"], landed
+        source = root / "receipt.txt"
+        assert source.read_text() == direct + "\n"
+        conflict = clio.post(f"/v1/sessions/{child}/external-agent/land", {"strategy": "auto"})
+        assert not conflict["landed"] and conflict["conflicts"] == ["receipt.txt"], conflict
+        assert (
+            conflict["base_after"] == first["head_commit"] and source.read_text() == direct + "\n"
+        )
