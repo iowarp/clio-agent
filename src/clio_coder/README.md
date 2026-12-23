@@ -50,7 +50,14 @@ CLIO does not relax the sandbox or switch to a different provider.
 
 The connected agent writes Git objects in the linked worktree's private store.
 The launcher promotes verified objects for review without moving the base
-branch. A completed reply's `external_agent.checkpoint` metadata records which
+branch. `GET /v1/sessions/{sid}/external-agent/diff` compares the checkout
+with its starting commit, including committed changes and untracked files.
+An added file stays `A` after commit even when `dirty` is false. To land a
+clean branch, POST `{"strategy":"ff_only"}` to
+`/v1/sessions/{sid}/external-agent/land`. With `auto`, a conflicting merge
+returns `landed: false` and the conflicting paths without changing the base.
+
+A completed reply's `external_agent.checkpoint` metadata records which
 rewind modes are available. `paired` restores files and a fork of native
 history; `files` keeps the conversation; `summary` starts a new engine session
 with excerpts of the kept conversation and leaves files alone. Before swapping,
