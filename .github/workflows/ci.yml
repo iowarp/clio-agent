@@ -111,6 +111,8 @@ jobs:
         run: uv run python scripts/gen_env_reference.py --check
       - name: The importable default marketplace matches the pinned checkout
         run: uv run python scripts/generate_marketplace_module.py --check
+      - name: The Python SDK's reference lists every public name, and its pages show code that runs
+        run: uv run python scripts/gen_sdk_reference.py --check
       - name: The pinned clio-schemas package exports its schemas intact
         run: |
           uv run python -m clio_schemas.export --out "$RUNNER_TEMP/clio-schemas-export"
