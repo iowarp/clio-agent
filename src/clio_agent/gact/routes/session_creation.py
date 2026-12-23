@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from clio_agent.connectors.follow import carrying
 from clio_agent.gact import run_trust, session_inputs, session_warmup
 from clio_agent.gact.agents.resolution import SessionAgentUnavailable
+from clio_agent.gact.model_policy import require_model_ref
 from clio_agent.gact.off_loop import join_on
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes.search_assistant import register_search_assistant_routes
@@ -62,6 +63,9 @@ def register_session_creation_route(app: FastAPI) -> None:
             )
         defaults = app.state.session_defaults.get()
         supplied = req.model_fields_set
+        # A default off the list is not refused here: the person may still pick another
+        # model for this session, and its first message says so when they do not.
+        require_model_ref(req.model, at="session_model")
         refuse_reserved_metadata(req.metadata)
         metadata = dict(req.metadata)
         store_settings(app, req, metadata)

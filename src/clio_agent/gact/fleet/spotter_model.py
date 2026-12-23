@@ -23,6 +23,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Union, cast
 
 from clio_agent.gact.fleet.selection import ModelSelectionRefused
+from clio_agent.gact.model_policy import usable_choice
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -51,7 +52,11 @@ def default_spotter_ref(app: "FastAPI | None" = None, session: "Session | None" 
     from clio_agent.gact.fleet_settings import fleet_settings  # noqa: PLC0415
 
     try:
-        choice = fleet_settings()["spotter"]
+        choice = usable_choice(
+            fleet_settings()["spotter"],
+            role="the SPOTTER watcher",
+            session_id=session.id if session is not None else "",
+        )
     except ValueError as exc:
         # A malformed judge setting is reported where it is edited; it does not
         # stop a watcher from arming on the watched session's model.

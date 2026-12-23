@@ -63,6 +63,7 @@ Nothing ran and nothing was spent. All of these are a `ServerSetupError`, except
 | `SecretUnavailable` | A `Secret` was read, and what it names is not there. For a secret the agent needs, you get `SetupRequired` instead | Set the variable, save the secret, or write the file |
 | `MissingModel` | Neither the script nor CLIO names a model. `ProviderNotConfigured` is another name of it | [Name one](/docs/python/models-and-keys/#name-a-model) |
 | `ModelNotReachable` | CLIO cannot use the model: the key or address the script names does not fit, or the server has no model of that name for the provider | The message says why. For a name, check its spelling against `client.models.of(provider)` |
+| `ProviderNotAllowed` | Your organization's policy does not allow the model's provider; `allowed` lists those it does. It is a `ModelNotReachable` too | Name a model of an allowed provider, or ask whoever manages the machine CLIO runs on. See [Allowed model providers](/docs/configuration/#allowed-model-providers) |
 | `AgentNotAvailable` | CLIO cannot run the agent: a plugin that does not exist, two plugins with one name, a tool that two plugins bring | The message lists each problem |
 | `MarketplaceNotInstalled` | A marketplace could not be installed, or lacks the plugin you named | Check its address, `ref` and the plugin's name. A folder must be on CLIO's machine |
 | `DataSourceUnavailable` | A data source could not be attached or read | The message says which and why |
@@ -92,13 +93,14 @@ A request that CLIO refuses raises a `ClioAPIError`. A run can get one as it sta
 
 `ClioConnectionError` is raised when the server does not answer at all, or the connection broke for good. The run may still be going there.
 
-Codes for settings, in an `InvalidRequestError` or a `ConflictError`:
+Codes for settings, in an `InvalidRequestError` or a `ConflictError` where the table names no other:
 
 | Code | What to do |
 |---|---|
 | `session_setting_invalid` | The message says which value CLIO cannot use |
 | `session_setting_tool_unknown` | `tool_policy` names a tool the agent does not have. Use one of the names in the message, or add the plugin |
 | `session_setting_locked` | Your organization fixed this setting. Leave it out |
+| `provider_not_allowed` | Your organization does not allow the provider of a model you gave, for example as `fast_model`. This one is a `PermissionDeniedError`. `error.details["allowed_providers"]` lists the allowed ones |
 | `session_setting_turn_running` | The setting is read when a turn starts. Change it after the run |
 
 ## A conversation in use
@@ -125,6 +127,7 @@ Codes for settings, in an `InvalidRequestError` or a `ConflictError`:
 | `output_missing` | The agent finished and no typed result came back | Run again |
 | `required_mcp_server_failed` | An MCP server of the agent did not start; `details["servers"]` says why | Fix it, raise `start_timeout`, or make it `optional` |
 | `provider_error` | The model's provider refused or failed. `details["reason"]` names the known cases, such as `provider_auth_required` or `claude_code_plan_limit` | Sign in again, wait for the limit to pass, or use another model |
+| `provider_not_allowed` | The organization's policy changed, and does not allow the model's provider any more. A turn that already runs is finished; the next one is refused | Use a model of a provider in `details["allowed_providers"]` |
 | `provider_timeout` | Nothing happened for as long as `turn_timeout` allows | Try again, or raise it |
 | `context_window_exceeded` | The conversation does not fit the model any more | Start a new one, or `chat.compact()` earlier |
 | `agent_unavailable` | A plugin of the agent can no longer be used | `details["errors"]` lists each problem |

@@ -45,10 +45,27 @@ from clio_agent.auth.types import (
     StoredCredentialBundle,
 )
 from clio_agent.gact.events import Event
+from clio_agent.policy.model_providers import provider_refusal, require_provider
 from clio_agent.vault import Vault, get_vault
 from clio_agent.vault.store import SecretVaultLockedError
 
 logger = logging.getLogger(__name__)
+
+
+def _refuse_provider(adapter: AuthProviderAdapter) -> None:
+    """Refuse to sign in to a model provider the policy does not allow.
+
+    A sign-in that serves several providers (one Globus account for every ALCF endpoint) is
+    refused only when it serves no allowed one. Checking and signing out stay possible.
+
+    Raises:
+        ProviderNotAllowed: None of the providers it serves is allowed.
+    """
+    if adapter.spec.domain != "model":
+        return
+    served = adapter.spec.dependent_targets or (adapter.spec.provider_id,)
+    if all(provider_refusal(target) is not None for target in served):
+        require_provider(served[0], at="sign_in")
 
 
 class AuthEngine:
@@ -310,6 +327,7 @@ class AuthEngine:
         """Start an interactive sign-in flow and push ``signing_in`` over SSE."""
         key = AuthSubjectKey.parse(subject_id)
         adapter = self.adapter_for(key)
+        _refuse_provider(adapter)
         self.ensure_subject(key)
 
         if self.store.posture().locked:
@@ -411,6 +429,7 @@ class AuthEngine:
         """
         key = AuthSubjectKey.parse(subject_id)
         adapter = self.adapter_for(key)
+        _refuse_provider(adapter)
         self.ensure_subject(key)
 
         if self.store.posture().locked:

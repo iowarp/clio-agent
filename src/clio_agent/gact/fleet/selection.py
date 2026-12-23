@@ -10,7 +10,8 @@ Resolution order when a child session starts (design:
 3. the target's preferences: the subagent or agent, then its plugins;
 4. the caller's model, which is what children got before selection existed.
 
-Every candidate is checked against the target's effective
+Every candidate is checked against the providers the policy allows
+(:mod:`clio_agent.policy.model_providers`), the target's effective
 :class:`~clio.model.Requires` and the fleet's ``available`` flag. An
 explicit model that fails is a typed refusal returned to the caller so its
 model can choose another; a failing setting or preference moves down the order and
@@ -28,8 +29,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 from clio.model import Requires
-from clio_agent.gact.fleet.entries import FleetEntry
+from clio_agent.gact.fleet.entries import FleetEntry, account_provider
 from clio_agent.gact.session_settings import MAIN_MODEL
+from clio_agent.policy.model_providers import PROVIDER_NOT_ALLOWED, provider_refusal
 
 ChoiceSource = Literal["explicit", "prefers", "inherited", "person", "script"]
 
@@ -148,6 +150,18 @@ def unmet_requirements(
     return unmet, unverified
 
 
+def _refuse_provider(account: str) -> None:
+    """Refuse ``account`` when the policy does not allow its provider.
+
+    Raises:
+        ModelSelectionRefused: ``provider_not_allowed``, with the allowed providers.
+    """
+
+    refusal = provider_refusal(account) if account_provider(account) is not None else None
+    if refusal is not None:
+        raise ModelSelectionRefused(refusal.code, str(refusal), **refusal.details())
+
+
 def check_candidate(
     entries: list[FleetEntry],
     candidate: Candidate,
@@ -159,11 +173,17 @@ def check_candidate(
     """The entry ``candidate`` names, if it can run a target with ``requires``.
 
     Raises:
-        ModelSelectionRefused: ``model_unknown``, ``model_unavailable`` or
-            ``model_requirement_unmet``, each naming what to do instead.
+        ModelSelectionRefused: ``provider_not_allowed``, ``model_unknown``,
+            ``model_unavailable`` or ``model_requirement_unmet``, each naming what to do instead.
     """
 
-    entry = resolve_reference(entries, candidate.ref, caller_account=caller_account)
+    try:
+        entry = resolve_reference(entries, candidate.ref, caller_account=caller_account)
+    except ModelSelectionRefused:
+        # An account off the list may serve nothing the fleet shows: its models are not read.
+        _refuse_provider(_split(candidate.ref)[0])
+        raise
+    _refuse_provider(entry.account)
     if not entry.available:
         raise ModelSelectionRefused(
             "model_unavailable",
@@ -309,7 +329,7 @@ def choose_model(
             caller_account=caller_account,
         )
     except ModelSelectionRefused as refusal:
-        if refusal.code != "model_requirement_unmet":
+        if refusal.code not in {"model_requirement_unmet", PROVIDER_NOT_ALLOWED}:
             # The caller's own model is not in the fleet's view (a model the
             # catalog has not listed): it keeps running there, and that is recorded.
             reasons.append(f"inherited model not checked: {refusal}")

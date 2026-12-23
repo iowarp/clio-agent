@@ -22,6 +22,8 @@ import importlib.util
 import logging
 from typing import TYPE_CHECKING, cast
 
+from clio_agent.policy.model_providers import PROVIDER_NOT_ALLOWED, provider_refusal
+
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
@@ -227,6 +229,11 @@ async def select_first_ready_provider_if_unconfigured(app: "FastAPI") -> tuple[s
         logger.info("auto_default_lm_skipped reason=%s", skip)
         return None
     for provider_id in _AUTO_DEFAULT_ORDER:
+        if provider_refusal(provider_id) is not None:
+            logger.info(
+                "auto_default_lm_skipped provider=%s reason=%s", provider_id, PROVIDER_NOT_ALLOWED
+            )
+            continue
         model = _ready_model_for(app, provider_id)
         if not model:
             continue

@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from clio_agent.policy.model_providers import provider_refusal
 from clio_agent.providers.catalog import Provider, iter_providers
 from clio_agent.providers.handshake.base import describe_exception
 from clio_agent.providers.model_discovery.claude_code import (
@@ -231,7 +232,9 @@ async def refresh_all(
     """
     all_presets = list(presets) if presets is not None else list(iter_providers())
     if presets is None and only_configured:
-        all_presets = [p for p in all_presets if is_provider_configured(p)]
+        all_presets = [
+            p for p in all_presets if provider_refusal(p.id) is None and is_provider_configured(p)
+        ]
 
     explicit_presets = presets is not None
 
@@ -257,6 +260,10 @@ async def refresh_all(
         return await discover_http(preset, api_key=resolve_cloud_api_key(preset.id))
 
     async def _one(preset: Provider) -> ProviderDiscoveryResult:
+        if (refusal := provider_refusal(preset.id)) is not None:  # never contacted
+            return ProviderDiscoveryResult(
+                provider=preset.id, discovered=[], source="error", failed_reason=str(refusal)
+            )
         try:
             return await asyncio.wait_for(
                 _discover(preset), timeout=REFRESH_PER_PROVIDER_DEADLINE_S

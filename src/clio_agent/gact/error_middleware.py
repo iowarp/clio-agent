@@ -281,8 +281,11 @@ def install_typed_error_handlers(app: FastAPI) -> None:
         VaultError,
     )
 
+    from clio_agent.gact.model_policy import install_refusal_handler
     from clio_agent.gact.task_history import RecordingUnconfirmed
     from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError
+
+    install_refusal_handler(app)
 
     @app.exception_handler(SecretVaultLockedError)
     async def _vault_locked(_request: object, _exc: SecretVaultLockedError) -> JSONResponse:

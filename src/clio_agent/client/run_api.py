@@ -33,6 +33,7 @@ from clio_agent.client.errors import (
     NothingRunning,
     RetryRefused,
 )
+from clio_agent.client.model_check import ProviderNotAllowed
 from clio_agent.client.provider import Provider
 from clio_agent.client.results import RunRecords, RunResult, RunTask
 from clio_agent.client.run import BUSY_STATUSES, RunEngine
@@ -248,6 +249,11 @@ class RunSession:
         try:
             posted = self.client.messages.post(self.id, parts=parts, idempotency_key=key, **message)
         except ClioAPIError as exc:
+            if exc.error == ProviderNotAllowed.code:
+                subject = "The CLIO server refused this conversation's model"
+                raise ProviderNotAllowed.from_refusal(
+                    subject, exc.details, exc.info.message
+                ) from exc
             asked = (exc.details or {}).get("model") if exc.error == "not_implemented" else None
             if not isinstance(asked, dict) or not asked.get("model_id"):
                 raise

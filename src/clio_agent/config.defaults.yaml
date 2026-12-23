@@ -2404,6 +2404,12 @@ spotter.watcher_agent: "clio/spotter-ai"
 # CLIO_HUB_ENABLED  (bool)  <- src/clio_agent/hub/routes.py
 hub.enabled: false
 
+# CLIO_MODELS_ALLOWED_PROVIDERS  (list)  <- src/clio_agent/policy/model_providers.py
+# models.allowed_providers:  # default unset; resolved in code
+
+# CLIO_MODELS_REQUIRE_APPROVED_PROVIDERS  (bool)  <- src/clio_agent/policy/model_providers.py
+models.require_approved_providers: false
+
 # CLIO_SECRETS_ALLOW_ENV_CREDENTIAL_SEEDING  (bool)  <- src/clio_agent/policy/loader.py
 secrets.allow_env_credential_seeding: true
 

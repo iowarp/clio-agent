@@ -37,6 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from clio_agent import run_secrets
 from clio_agent.connectors import overlay, state
+from clio_agent.policy.model_providers import require_provider
 from clio_agent.runtime import trace
 
 logger = logging.getLogger(__name__)
@@ -114,6 +115,7 @@ def accept(app: Any, given: SessionInputs | None) -> Accepted:
     Raises:
         InputsRefused: A plugin, an input or a provider is unknown, or a value cannot be
             one.
+        ProviderNotAllowed: It gives a key of a provider the policy does not allow.
     """
 
     if given is None:
@@ -142,6 +144,7 @@ def accept(app: Any, given: SessionInputs | None) -> Accepted:
     for provider_id in given.model_keys:
         if get_provider(provider_id) is None:
             raise InputsRefused(UNKNOWN, f"no provider is called {provider_id!r}", key=provider_id)
+        require_provider(provider_id, at="session_inputs")
     accepted = Accepted(
         connectors=frozenset(connectors),
         plugins=frozenset(key for key, inputs in given.plugins.items() if inputs),

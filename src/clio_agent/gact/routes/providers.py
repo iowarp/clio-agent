@@ -55,6 +55,7 @@ from clio_agent.gact.claude_code_auth_reprobe import (
 from clio_agent.gact.events import Event
 from clio_agent.gact.lm_provider_types import preset_api_key_env
 from clio_agent.gact.local_server_store import with_saved_address
+from clio_agent.gact.model_policy import configured_model, server_model_refusal
 from clio_agent.gact.model_selection import surrogate_selection_error
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.providers import response_settings
@@ -86,6 +87,11 @@ from clio_agent.gact.types import (
     LMProviderInfo,
     LMProviderPreset,
     LMProviderRequest,
+)
+from clio_agent.policy.model_providers import (
+    ProviderNotAllowed,
+    provider_refusal,
+    require_provider,
 )
 from clio_agent.providers.model_discovery import resolve_cloud_api_key
 from clio_agent.providers.support_restore import missing_support_status
@@ -524,6 +530,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             "api_base": with_saved_address(preset).api_base,
             "env_keys": (["CLIO_LM_API_KEY"] if preset.requires_api_key else []),
             "description": preset.description,
+            **({"refused": refusal.to_wire()} if (refusal := provider_refusal(preset.id)) else {}),
             **({"credential_location": cred_loc} if cred_loc is not None else {}),
             "metadata": {
                 "provider_kind": preset.provider,
@@ -643,6 +650,11 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             if not cfg.get("transport") and spec_transport:
                 cfg["transport"] = spec_transport
         status = _lm_provider_status()
+        refusal = server_model_refusal(app)
+        if refusal is not None:  # say so instead of "ready": every turn on it is refused
+            status = {**status, "state": "error", "error": str(refusal), "message": str(refusal)}
+            for key, value in configured_model(app).items():
+                cfg["model" if key == "model_id" else key] = value
         state = str(status.get("state") or "idle")
         if state not in {"idle", "configuring", "ready", "error"}:
             state = "idle"
@@ -660,7 +672,8 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             # with "no model provider".
             state = "configuring"
         return LMProviderInfo(
-            configured=app.state.agent is not None and state != "configuring",
+            configured=app.state.agent is not None and state != "configuring" and not refusal,
+            refused=refusal.to_wire() if refusal is not None else None,
             provider_id=str(pending.get("provider_id") or cfg.get("provider_id", "")),
             provider=str(pending.get("provider") or cfg.get("provider", "")),
             api_base=str(pending.get("api_base") or cfg.get("api_base", "")),
@@ -882,7 +895,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                     ClioAgent, verbose=False, arc=arc, provider_config=cfg
                 )
             agent.rebind_lms(cfg)  # both paths need this cfg bound; done once, unconditionally
-        except HTTPException:
+        except (HTTPException, ProviderNotAllowed):
             # Argonne auth path raises a structured 401 above; keep its
             # error code intact instead of flattening to a generic 400. No
             # process-global state was mutated, so there is nothing to restore.
@@ -1087,6 +1100,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         req = normalize_lm_provider_request(req, _LM_PRESETS, _default_model_for)
         if refused := surrogate_selection_error(app, req.provider_id or req.provider, req.model):
             raise HTTPException(status_code=422, detail=refused.model_dump(exclude_none=True))
+        require_provider(req.provider_id or req.provider, at="server_model")
         response_settings.validate_request(req)
         running_task = getattr(app.state, "lm_config_task", None)
         if running_task is not None and not running_task.done():

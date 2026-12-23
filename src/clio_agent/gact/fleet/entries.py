@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from clio_agent.policy.model_providers import provider_refusal
 from clio_agent.providers.catalog import get_provider
 from clio_agent.providers.catalog_types import Provider
 
@@ -145,7 +146,10 @@ def _entry(account: FleetAccount, model: dict[str, Any]) -> FleetEntry:
     reasoning: dict[str, Any] = raw_reasoning if isinstance(raw_reasoning, dict) else {}
     price, price_source = _price(model)
     availability = str(model.get("availability") or "")
-    if account.health != "ready":
+    refused = provider_refusal(account.id)
+    if refused is not None:
+        reason = refused.code
+    elif account.health != "ready":
         reason = f"account_{account.health or 'unknown'}"
     elif availability != "available":
         reason = f"model_{availability or 'unknown'}"
