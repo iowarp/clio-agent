@@ -261,6 +261,16 @@ def result_declared_paths(result: Any) -> dict[str, str]:
     return out
 
 
+def declared_output_files(tool_name: str, args: Mapping[str, Any], result: Any) -> list[Path]:
+    """The files a call's output arguments and its result declare, as resolved paths."""
+
+    declared = [
+        *grounded_output_paths(args, tool_name).values(),
+        *result_declared_paths(result).values(),
+    ]
+    return [Path(path).expanduser().resolve(strict=False) for path in declared]
+
+
 def pack_declared_paths(
     workflow_state: Mapping[str, Any],
     path_specs: Any,

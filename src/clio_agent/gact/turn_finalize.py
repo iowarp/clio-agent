@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.agents import typed_output
+from clio_agent.gact.artifacts.call_changes import record_turn_end_changes
 from clio_agent.gact.artifacts.cas_gc import finalize_cas_budget_check
 from clio_agent.gact.artifacts.grounding import ground_answer_artifacts
 from clio_agent.gact.artifacts.minting import clear_turn_artifacts
@@ -235,6 +236,7 @@ def finalize_turn(
         state.app, state.sid, state.turn_id, state.transcript, agent_id=responder_agent_id
     )
 
+    record_turn_end_changes(state.app, state.sid, state.turn_id, state.trace_id)
     finalize_cas_budget_check(state.app, state.sess, state.sid)
 
     state.error_info = _enrich_cancellation_error_info(state.app, state.sid, state.error_info)

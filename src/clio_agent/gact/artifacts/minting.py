@@ -168,6 +168,7 @@ def mint_artifact_outcome(
     lease_clean: bool = False,
     not_ingested_size: int | None = None,
     ingested: Any = None,
+    attach: bool = True,
 ) -> Optional[MintOutcome]:
     """Mint one artifact version: atomic decide-and-append, then emit + index.
 
@@ -184,7 +185,8 @@ def mint_artifact_outcome(
     [7]: ``promote_proposal`` must NOT report ``created=True`` or consume a per-turn
     cap slot when the mint deduped under a concurrent race. ``mint_artifact`` is the
     back-compat projection returning just the version. ``plan`` kind is RESERVED —
-    minting it raises ``ValueError`` (typed, not silently downgraded).
+    minting it raises ``ValueError`` (typed, not silently downgraded). ``attach=False``
+    records a produced version without putting it on the turn's answer.
     """
     if kind in RESERVED_KINDS:
         raise ValueError(
@@ -325,7 +327,7 @@ def mint_artifact_outcome(
     # describe inputs or externally changed workspace state: their durable home is
     # the artifact registry and Evidence, not a resource-link attachment appended
     # to the response.
-    if producing:
+    if producing and attach:
         _record_turn_artifact(
             app, sid, workspace_id=workspace_id, name=name, version=version, turn_id=turn_id
         )

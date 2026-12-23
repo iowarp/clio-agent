@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 from clio_agent.gact import approval_wait_timing as _wait_timing
 from clio_agent.gact import context as _ctx
 from clio_agent.gact import view_call_transcript
+from clio_agent.gact.artifacts.change_tracking import begin_call
 from clio_agent.gact.artifacts.ingest_edges import join_call_to_serving_child
 from clio_agent.gact.artifacts.observer_bridge import report_observer_call
 from clio_agent.gact.artifacts.observer_provenance import tool_provenance_metadata
@@ -479,6 +480,7 @@ def _make_tool_observer(app: "FastAPI"):
             # B5 #979.7 (deferred B4 WRITER): join call_id → confined FLEET child (no-op on the
             # floor / built-in namespaces → the egress mint abstains). See ingest_edges.
             join_call_to_serving_child(app, sid, name, call_id)
+            begin_call(app, sid, name, args, call_id)  # its files as they are before it
             _emit_live_tool_route_context(app, sid, name)
             # Shared by the semantic event + the dedicated bus event below (safe:
             # _build_semantic_event copies rather than mutating it).
