@@ -405,6 +405,43 @@ published packages and none was run against a model.
 - clio-agent pins gact-tui at a commit on gact-tui's `sdk-work`; move the pin when that
   branch is merged.
 
+## The examples, live
+
+Every script in `examples/sdk/` was run on `claude_code` from an empty CLIO home, after
+the last merge. Each request is plain: it names no tool and no steps.
+
+| Example | Result |
+| --- | --- |
+| `quickstart.py` | Exit 0 in 21 s, copied alone into an empty folder; the typed result came back |
+| `triage.py` | Exit 0 in 54 s; fixed and verified ($0.22) |
+| `typed_result.py` | Exit 0 in 40 s; ten further runs: 10 of 10 right, 0 corrections |
+| `barebone.py` | Exit 0 in 28 s |
+| `own_content.py` | Exit 0 in 45 s; the skill and the script's MCP server were used unprompted |
+| `own_tools.py` | Exit 0 in 21 s; the script's functions were called |
+| `own_marketplace.py` | Exit 0 in 23 s; the corrected reading |
+| `settings.py`, and `--code-mode` | Exit 0 in 29 s and 21 s, after the example was changed to deny the code tool too |
+| `sandbox.py` | Exit 0 in 58 s |
+| `attended.py` | Exit 0 in 49 s; the refusal reached the agent with the script's reason |
+| `outside_world.py` | Stops before its session with nothing set up; exit 0 in 31 s after `clio-agent setup` |
+| `survey_data.py`, and `--bucket s3://noaa-gsod-pds/1929` | Exit 0 in 23 s and 39 s |
+| `compare_models.py` | Exit 0 in 16 s |
+| `conversation.py` | Exit 0 in 28 s; the first note was back after the rewind |
+| `nightly_job.py` | Exit 0 in 24 s |
+| `own_server.py`, twice | Exit 0 in 11 s, then 3 s on the lingering server |
+| `chain.py` | Hung until a server defect was fixed (below); then exit 0 in 140 s, its own check passed ($0.42) |
+| `graph.py` (bug) | Exit 1 in 101 s: the bug was fixed and the script's own checks pass, and the two reviewer agents did not approve within 3 rounds ($1.53). The agents' judgement, as the examples index describes |
+| `graph.py --demo question`, `--demo feature` | Exit 0 in 28 s and 118 s |
+| `remote_ssh.py`, `manage_server.py` | Not run on a real model: `e2e/test_remote_ssh.py` and `e2e/test_manage_server.py` run them with the scripted model |
+
+**The defect `chain.py` found.** The lane that restores work a shutdown left open starts
+behind the first chat (`gact/task_runtime.py`, `gact/obligations.py`). A workflow run does
+not open that gate, so the lane ran 99 seconds after start, found the pending work of the
+workflow's first step, took it for work a restart had interrupted, and held it
+(`restart_hold`); the workflow waited for good. The lane now holds only work accepted
+before the server started. `e2e/test_restart.py` passes; `tests/test_gact`,
+`tests/test_client` and `tests/test_serve` after the fix: 656 passed, 8 skipped. No
+scripted journey reaches it, because a scripted run ends long before the lane starts.
+
 ## Notes from the lead for the work after this
 
 - **`core` is one plugin and should be several.** An agent without `core` that still has
