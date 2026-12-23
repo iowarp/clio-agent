@@ -142,9 +142,17 @@ def write_codex_layer(
     )
     path = home / f"{layer}.config.toml"
     with _LAYER_HOLDS_LOCK:
-        # ``encoding="utf-8"`` writes NO BOM (unlike ``utf-8-sig``); a BOM breaks codex's parse.
-        path.write_text(body, encoding="utf-8")
-        _LAYER_HOLDS[path] = _LAYER_HOLDS.get(path, 0) + 1
+        held = _LAYER_HOLDS.get(path, 0)
+        # The name is made from the content, so a layer another spawn of this process holds
+        # is this one already. It is not written again: a spawn starting at that moment
+        # would read a file cut short, and fail on a profile with no permissions.
+        if not (held and path.is_file()):
+            # In full or not at all, for the same reason. ``encoding="utf-8"`` writes NO BOM
+            # (unlike ``utf-8-sig``); a BOM breaks codex's parse.
+            partial = home / f".{layer}.{threading.get_ident()}.partial"
+            partial.write_text(body, encoding="utf-8")
+            os.replace(partial, path)
+        _LAYER_HOLDS[path] = held + 1
     _prune_layers(home)
     return layer
 

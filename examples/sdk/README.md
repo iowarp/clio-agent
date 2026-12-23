@@ -171,7 +171,8 @@ def by_kind(state, rt):
 
 The developer nodes share one CLIO session (`Developer.session(...)`), so a fix
 or revision continues the conversation in which the bug was reproduced. The reviewers
-start fresh each round and end with a JSON verdict, which `after_review` reads.
+start fresh each round and return a typed verdict (`output_schema=Verdict`), which
+`after_review` reads. The classifier returns its decision the same way.
 
 Two live runs on the same graph took different paths:
 

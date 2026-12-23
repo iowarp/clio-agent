@@ -21,8 +21,6 @@ the agents. See README.md beside this file.
 from __future__ import annotations
 
 import argparse
-import json
-import re
 import subprocess
 import sys
 import tempfile
@@ -30,7 +28,9 @@ import textwrap
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import BaseModel
 
 from clio import Agent, AgentSession, ClaudeCode, Provider, RunResult
 from clio.marketplace.default import shell, workspace
@@ -72,10 +72,17 @@ YARDSTICK = (
     "Judge only against the request and the docstrings of the code it touches. Behavior "
     "neither of them settles is a note for your answer, not an issue. "
 )
-VERDICT_LINE = (
-    'End your answer with one line of JSON: {"approved": true or false, "issues": '
-    '["each problem, with the input, the expected and the actual result"]}.'
-)
+
+
+# What a node that decides returns: typed data, not text the script would have to parse.
+class Kind(BaseModel):
+    kind: Literal["bug", "feature", "question"]
+    reason: str  # one sentence
+
+
+class Verdict(BaseModel):
+    approved: bool
+    issues: list[str] = []  # each problem, with the input, the expected and the actual result
 
 
 # The graph's state: what every node reads and updates.
@@ -114,14 +121,14 @@ def classify(state: State, rt: Runtime) -> None:
         Classifier.run(
             f"Classify this request:\n\n{state.request}\n\n"
             "A bug: existing code misbehaves. A feature: new behavior is wanted. A question: "
-            'the person wants an explanation, no change. Answer with one line of JSON: {"kind": '
-            '"bug" or "feature" or "question", "reason": "one sentence"}.',
+            "the person wants an explanation, no change.",
+            output_schema=Kind,
             **rt.settings,
         ),
     )
-    found = last_json(result.text, "kind")
-    state.kind = str(found.get("kind", "")) if found else ""
-    print(f"           kind: {state.kind or 'unclear'} ({(found or {}).get('reason', '')})")
+    found: Kind = result.output
+    state.kind = found.kind
+    print(f"           kind: {found.kind} ({found.reason})")
 
 
 def reproduce(state: State, rt: Runtime) -> None:
@@ -185,7 +192,7 @@ def review(state: State, rt: Runtime) -> None:
             (
                 f"The request was:\n\n{state.request}\n\nCheck that the code now does exactly "
                 "that, including edge cases. Do not edit the code or its tests: write your own "
-                "checks in .review/ and run them. " + YARDSTICK + VERDICT_LINE
+                "checks in .review/ and run them. " + YARDSTICK
             ),
         ),
         "code": (
@@ -193,24 +200,23 @@ def review(state: State, rt: Runtime) -> None:
             (
                 f"The request was:\n\n{state.request}\n\nReview the change (`git diff` and new "
                 "files, ignoring .review/): it changes only what the request needs, a test "
-                "covers it, and `python -m unittest -v` passes. Do not edit anything. "
-                + YARDSTICK
-                + VERDICT_LINE
+                "covers it, and `python -m unittest -v` passes. Do not edit anything. " + YARDSTICK
             ),
         ),
     }
     with ThreadPoolExecutor(max_workers=len(asks)) as pool:
         running = {
-            name: pool.submit(agent.run, prompt, **rt.settings)
+            name: pool.submit(agent.run, prompt, output_schema=Verdict, **rt.settings)
             for name, (agent, prompt) in asks.items()
         }
         results = {name: spend(state, future.result()) for name, future in running.items()}
     state.approved, state.issues = True, []
     for name, result in results.items():
-        approved, issues = verdict(result.text)
-        state.approved = state.approved and approved
-        state.issues += [f"[{name}] {issue}" for issue in issues]
-        print(f"           {name} review: {'approved' if approved else f'{len(issues)} issue(s)'}")
+        found: Verdict = result.output
+        state.approved = state.approved and found.approved
+        state.issues += [f"[{name}] {issue}" for issue in found.issues]
+        outcome = "approved" if found.approved else f"{len(found.issues)} issue(s)"
+        print(f"           {name} review: {outcome}")
     for issue in state.issues:
         print(f"             - {issue[:160]}")
 
@@ -269,26 +275,6 @@ def run_graph(state: State, rt: Runtime, start: str = "classify") -> State:
         node = edge(state, rt) if callable(edge) else edge
     state.path.append(END)
     return state
-
-
-def last_json(text: str, key: str) -> dict | None:
-    """The last one-line JSON object in ``text`` that has ``key``."""
-
-    for match in reversed(re.findall(r"\{[^{}]*\"" + key + r"\"[^{}]*\}", text)):
-        try:
-            return json.loads(match)
-        except json.JSONDecodeError:
-            continue
-    return None
-
-
-def verdict(text: str) -> tuple[bool, list[str]]:
-    """A reviewer's closing JSON line; a review without one is not an approval."""
-
-    found = last_json(text, "approved")
-    if found is None:
-        return False, ["The review ended without a verdict line; review again and end with one."]
-    return found.get("approved") is True, [str(issue) for issue in found.get("issues") or []]
 
 
 def spend(state: State, result: RunResult) -> RunResult:

@@ -6,7 +6,6 @@ steps and nodes run and pass their own checks, not that a model would do the wor
 
 from __future__ import annotations
 
-import json
 import os
 import runpy
 import shutil
@@ -88,18 +87,24 @@ def test_the_chain_example_writes_release_notes(clio: Clio, tmp_path: Path) -> N
     assert "VERDICT: release notes written to the house style" in printed
 
 
+def _submits(answer: str, output: dict[str, Any]) -> dict[str, Any]:
+    """A scripted reply that hands back a typed result."""
+
+    return {"calls": [{"name": "submit", "arguments": {"answer": answer, "output": output}}]}
+
+
 @pytest.mark.timeout(600)
 def test_the_graph_example_fixes_its_bug(clio: Clio, tmp_path: Path) -> None:
     clio.model.play(
         [
             {
                 "when": {"user": "Classify this request"},
-                "reply": {"text": json.dumps({"kind": "bug", "reason": "wrong counts"})},
+                "reply": _submits("A bug.", {"kind": "bug", "reason": "wrong counts"}),
             },
             {"when": {"user": "Reproduce it"}, "reply": {"text": "It splits on nothing."}},
             {
                 "when": {"user": "The request was"},
-                "reply": {"text": json.dumps({"approved": True, "issues": []})},
+                "reply": _submits("Approved.", {"approved": True, "issues": []}),
             },
             *tool_turn(
                 "Fix the root cause",
