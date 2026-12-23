@@ -266,11 +266,11 @@ def _python_model_pins(plugin_dir: Path) -> list[ValidationIssue]:
         ):
             read = dict_pins(call.args[0])
             return read if read is not None else [call.args[0]]
-        pins: list[ast.expr] = []
+        kw_pins: list[ast.expr] = []
         for kw in call.keywords:
             if kw.arg == "prefers" and isinstance(kw.value, ast.Dict):
-                pins.extend(dict_pins(kw.value) or [])
-        return pins
+                kw_pins.extend(dict_pins(kw.value) or [])
+        return kw_pins
 
     for py_path in sorted(clio_dir.rglob("*.py")):
         if "__pycache__" in py_path.parts or not py_path.is_file():
