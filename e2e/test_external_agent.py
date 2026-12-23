@@ -205,9 +205,8 @@ def _install_weather(clio: Clio, root: Path) -> None:
     assert "weather" in trusted["plugins"], trusted["diagnostics"]
 
 
-# Two real server starts exercise durable continuation, not just an in-memory adapter.
-@pytest.mark.timeout(900)
-def test_weather_task(own_clio: Callable[..., Clio], tmp_path: Path, weather: Weather) -> None:
+@pytest.fixture
+def weather_server(own_clio: Callable[..., Clio], tmp_path: Path, weather: Weather) -> Clio:
     clio = own_clio(extra_env={"CLIO_PEER_WEATHER": weather.token})
     config = clio.home / "config" / "config.yaml"
     config.parent.mkdir(exist_ok=True)
@@ -224,6 +223,13 @@ def test_weather_task(own_clio: Callable[..., Clio], tmp_path: Path, weather: We
     station = next(row for row in agents if row["id"] == "weather")
     assert station["available"] and station["agent_card"]["skills"][0]["id"] == "forecast"
     assert weather.cards
+    return clio
+
+
+# Two real server starts exercise durable continuation, not just an in-memory adapter.
+@pytest.mark.timeout(900)
+def test_weather_task(weather_server: Clio, weather: Weather) -> None:
+    clio = weather_server
     clio.model.play(
         tool_turn(
             "rain forecast",
@@ -297,6 +303,12 @@ def test_weather_task(own_clio: Callable[..., Clio], tmp_path: Path, weather: We
     )
     assert not weather.tasks and len(weather.messages) == 3
 
+
+# Exercise SDK streaming and a trusted flow on a real server without model inference.
+@pytest.mark.timeout(420)
+def test_weather_sdk(weather_server: Clio, weather: Weather) -> None:
+    clio = weather_server
+
     class Forecast(A2aExternalAgent):
         id = "weather"
         subagent = "weather"
@@ -314,7 +326,7 @@ def test_weather_task(own_clio: Callable[..., Clio], tmp_path: Path, weather: We
             result = chat.stream("Oslo forecast", timeout=60).finish()
             assert result.completed and weather.forecast in result.text, result.error
             assert chat.session.metadata["external_agent"]["id"] == "weather"
-            assert len(weather.messages) == 4
+            assert len(weather.messages) == 1
         with Desk(
             on=target, workspace=clio.workspace, model=LMStudio(MODEL_ID), banner=False
         ) as desk:
@@ -322,6 +334,6 @@ def test_weather_task(own_clio: Callable[..., Clio], tmp_path: Path, weather: We
             assert result.completed and weather.forecast in result.text, result.error
             (child_task,) = clio.get(f"/v1/sessions/{result.session_id}/agent-tasks")["tasks"]
             assert child_task["task_id"] in result.text
-            assert len(weather.messages) == 5 and len(clio.model.requests()) == before
+            assert len(weather.messages) == 2 and len(clio.model.requests()) == before
     finally:
         shared_client(target).close()
