@@ -40,6 +40,7 @@ from clio_agent.gact.external_agents.types import (
     as_mapping,
 )
 from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.parts import Part
 from clio_agent.gact.session_store import _append_session_message
 from clio_agent.gact.types import ErrorInfo, Message
@@ -689,7 +690,7 @@ class ExternalAgentManager:
     ) -> ConversationOutcome:
         """Execute one conversation segment on the session's bound external agent."""
         sid = segment.session_id
-        turn_id = segment.turn_id
+        turn_id = str(user_message.turn_id or user_message.id or segment.turn_id)
         binding = self.session_binding(sid) or {}
         agent_id = str(binding.get("id") or "")
         assistant_msg_id = f"msg_{uuid4().hex[:12]}"
@@ -707,17 +708,13 @@ class ExternalAgentManager:
             parts=[],
             metadata={"external_agent": {"id": agent_id, "protocol": binding.get("protocol", "")}},
         )
-        _append_session_message(self._app, sid, assistant_msg)
-        self._app.state.bus.publish(
-            Event(type="message.created", session_id=sid, payload=assistant_msg.to_wire())
-        )
 
         try:
             await self.ensure_session(sid, agent_id=agent_id)
             agent = self.get_agent(agent_id)
         except ExternalAgentError as exc:
             err = exc.to_error_dict()
-            return self._finish_turn(
+            return await self._finish_turn(
                 segment=segment,
                 assistant_msg=assistant_msg,
                 outcome=ExternalAgentTurnOutcome(
@@ -729,11 +726,24 @@ class ExternalAgentManager:
                 cwd=str(binding.get("cwd") or ""),
             )
 
+        await run_off_loop(self._commit_segment_input, segment, model_text)
+        assistant_announced = False
+
+        def _announce_assistant() -> None:
+            nonlocal assistant_announced
+            if assistant_announced:
+                return
+            assistant_announced = True
+            self._app.state.bus.publish(
+                Event(type="message.created", session_id=sid, payload=assistant_msg.to_wire())
+            )
+
         def _on_event(evt: dict[str, Any]) -> None:
             etype = evt.get("type")
             if etype == "text_delta":
                 delta = str(evt.get("text") or "")
                 if delta:
+                    _announce_assistant()
                     self._app.state.bus.publish(
                         Event(
                             type="message.part_delta",
@@ -750,6 +760,7 @@ class ExternalAgentManager:
             elif etype == "thought_delta":
                 delta = str(evt.get("text") or "")
                 if delta:
+                    _announce_assistant()
                     self._app.state.bus.publish(
                         Event(
                             type="message.part_delta",
@@ -813,7 +824,7 @@ class ExternalAgentManager:
             if merged_binding != refreshed_binding:
                 self._persist_binding(sid, binding=merged_binding)
                 refreshed_binding = merged_binding
-        return self._finish_turn(
+        return await self._finish_turn(
             segment=segment,
             assistant_msg=assistant_msg,
             outcome=outcome,
@@ -821,7 +832,48 @@ class ExternalAgentManager:
             cwd=str(refreshed_binding.get("cwd") or ""),
         )
 
-    def _finish_turn(
+    def _commit_segment_input(self, segment: Any, model_text: str) -> None:
+        """Commit the segment's trigger mail item through Core's recipient-input boundary."""
+        from clio_agent.arc.task_types import ContextBoundary  # noqa: PLC0415
+        from clio_agent.gact.session_mail import StagedInput  # noqa: PLC0415
+        from clio_agent.gact.session_store import project_accepted_mail_messages  # noqa: PLC0415
+
+        owner = getattr(getattr(self._app, "state", None), "conversations", None)
+        if owner is None:
+            return
+        sid = str(getattr(segment, "session_id", "") or "")
+        trigger = getattr(segment, "trigger", None)
+        trigger_id = str(getattr(trigger, "id", "") or "")
+        assignment = str(getattr(getattr(segment, "assignment", None), "handle", "") or "")
+        if not sid or not trigger_id or not assignment:
+            return
+        caller = owner.caller(sid)
+        staged = owner.mail.stage(caller, collected=(trigger_id,))
+        trigger_items = tuple(item for item in staged.items if item.id == trigger_id)
+        if not trigger_items:
+            return
+        staged_trigger = StagedInput(trigger_items, (), (trigger_id,))
+        project_accepted_mail_messages(self._app, owner.history, sid, staged_trigger.items)
+        rendered_refs = tuple(
+            owner.history.write_content(sid, {"text": model_text, "source": "external_agent"})
+            for _ in staged_trigger.items
+        )
+        boundary = ContextBoundary(
+            session_id=sid,
+            scope="external_agent",
+            logical_time=0,
+        )
+        owner.mail.commit(
+            caller,
+            staged_trigger,
+            assignment_id=assignment,
+            iteration_id=f"{segment.turn_id}:external:0",
+            boundary=boundary,
+            turn_id=str(getattr(segment, "turn_id", "") or ""),
+            rendered_content=rendered_refs,
+        )
+
+    async def _finish_turn(
         self,
         *,
         segment: Any,
@@ -831,7 +883,6 @@ class ExternalAgentManager:
         cwd: str,
     ) -> ConversationOutcome:
         sid = segment.session_id
-        turn_id = segment.turn_id
         parts: list[Part] = []
         for idx, raw_part in enumerate(outcome.parts):
             ptype = str(raw_part.get("type") or "text")
@@ -921,15 +972,14 @@ class ExternalAgentManager:
                 recoverable=bool(outcome.error.get("recoverable", True)),
             )
 
-        # Persist updated assistant message cleanly via session_store replacement.
-        from clio_agent.gact.session_store import _replace_session_messages  # noqa: PLC0415
-
-        current_msgs = list(self._app.state.messages.get(sid, []))
-        replaced = [assistant_msg if m.id == assistant_msg.id else m for m in current_msgs]
-        _replace_session_messages(self._app, sid, replaced)
+        # Persist completed assistant message off the event loop after the user turn.
+        await run_off_loop(_append_session_message, self._app, sid, assistant_msg)
+        self._app.state.bus.publish(
+            Event(type="message.created", session_id=sid, payload=assistant_msg.to_wire())
+        )
 
         completed_payload: dict[str, Any] = {
-            "turn_id": turn_id,
+            "turn_id": assistant_msg.turn_id,
             "message_id": assistant_msg.id,
             "stop_reason": outcome.stop_reason,
             "message": assistant_msg.to_wire(),
@@ -945,7 +995,11 @@ class ExternalAgentManager:
             if outcome.status in ("completed", "waiting")
             else ("cancelled" if outcome.status == "cancelled" else "error")
         )
-        updated = self._app.state.sessions.update(sid, status=next_status)
+        updated = self._app.state.sessions.update(
+            sid,
+            status=next_status,
+            message_count=len(self._app.state.messages.get(sid, [])),
+        )
         if updated is not None:
             self._app.state.bus.publish(
                 Event(
@@ -983,19 +1037,19 @@ class ExternalAgentManager:
         if outcome.status == "failed":
             return ConversationOutcome(
                 outputs=outputs,
-                disposition="complete" if is_subagent else "yield",
+                disposition="complete",
                 error=outcome.error
                 or {"error": "external_agent_failed", "message": "External agent turn failed"},
             )
         if outcome.status == "cancelled":
             return ConversationOutcome(
                 outputs=outputs,
-                disposition="complete" if is_subagent else "yield",
+                disposition="complete",
                 error={"error": "cancelled", "message": "External agent turn was cancelled"},
             )
         return ConversationOutcome(
             outputs=outputs,
-            disposition="complete" if is_subagent else "yield",
+            disposition="complete",
         )
 
     async def list_settings(self, session_id: str) -> ExternalAgentSettingsState:

@@ -416,8 +416,20 @@ def _relativize_worktree_gitdir(wt_path: Path) -> None:
             f"Worktree {wt_path} and gitdir {gitdir} are on different drives",
             reason="wsl_cross_drive_worktree",
         ) from exc
-    dot_git.write_text(f"gitdir: {rel_to_gitdir}\n", encoding="utf-8")
-    back_pointer.write_text(f"{rel_to_dot_git}\n", encoding="utf-8")
+    _write_text_preserving_attrs(dot_git, f"gitdir: {rel_to_gitdir}\n")
+    _write_text_preserving_attrs(back_pointer, f"{rel_to_dot_git}\n")
+
+
+def _write_text_preserving_attrs(path: Path, text: str) -> None:
+    """Overwrite ``path`` even when Windows sets ``FILE_ATTRIBUTE_HIDDEN`` (e.g. linked ``.git``)."""
+    data = text.encode("utf-8")
+    if path.exists():
+        with path.open("r+b") as fh:
+            fh.seek(0)
+            fh.write(data)
+            fh.truncate()
+        return
+    path.write_bytes(data)
 
 
 def _isolated_branch_namespace(branch: str) -> str:
