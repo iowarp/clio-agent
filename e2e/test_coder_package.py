@@ -77,10 +77,17 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
             except pytest.fail.Exception:
                 print(clio.model.journal())
                 lines = clio.log_path().read_text(encoding="utf-8", errors="replace").splitlines()
-                print("\n".join(line for line in lines if " HTTP/1.1" not in line)[-12000:])
+                print(
+                    "\n".join(
+                        line
+                        for line in lines
+                        if " HTTP/1.1" not in line and "session_warmup" not in line
+                    )[-20000:]
+                )
                 print("Session:", client.sessions.get(sid).status)
                 print("Messages:", client.messages.list(sid))
-                print("Tasks:", clio.get(f"/v1/sessions/{sid}/tasks"))
+                print("Pending:", client.permissions.list(session_id=sid, status="pending"))
+                print("Tasks:", clio.get(f"/v1/sessions/{sid}/tasks/query"))
                 raise
             answer = messages[0]
             assert receipt in answer.text(), f"{answer}{clio.explain()}"

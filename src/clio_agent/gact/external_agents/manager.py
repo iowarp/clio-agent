@@ -937,6 +937,7 @@ class ExternalAgentManager:
         with peer_transcript(self._app, sid, turn_id) as ledger:
             self._active_segments[sid] = segment
             try:
+                logger.info("peer_dispatch session=%s agent=%s turn=%s", sid, agent_id, turn_id)
                 outcome = await agent.run_turn(
                     sid,
                     model_text,
@@ -944,6 +945,14 @@ class ExternalAgentManager:
                     on_event=partial(record_update, self._app, ledger, agent_id),
                     on_settings=partial(self._publish_settings, sid),
                     on_permission=partial(relay_permission, self._app),
+                )
+                logger.info(
+                    "peer_return session=%s agent=%s turn=%s status=%s stop=%s",
+                    sid,
+                    agent_id,
+                    turn_id,
+                    outcome.status,
+                    outcome.stop_reason,
                 )
                 binding = dict(self.session_binding(sid) or binding)
                 merged = {**binding, **agent.session_metadata(sid)}

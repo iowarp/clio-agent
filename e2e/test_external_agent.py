@@ -253,9 +253,32 @@ def test_weather_task(own_clio: Callable[..., Clio], tmp_path: Path, weather: We
     clio.stop()
     clio.start()
     with clio.client() as client:
+        binding = client.sessions.get(child).metadata["external_agent"]
+        assert binding["a2a_context_id"] == context_id
+        assert binding["a2a_active_task_id"] == task_id
         client.messages.post(child, "Oslo")
-        wait_for(
-            lambda: clio.get(f"/v1/agent-tasks/{handle}")["status"] == "completed", 60, "forecast"
+        try:
+            wait_for(
+                lambda: clio.get(f"/v1/agent-tasks/{handle}")["status"]
+                in {"completed", "failed", "cancelled"},
+                60,
+                "forecast",
+            )
+        except pytest.fail.Exception:
+            print("Session:", client.sessions.get(child).status)
+            print("Messages:", client.messages.list(child))
+            print("Task:", clio.get(f"/v1/agent-tasks/{handle}"))
+            lines = clio.log_path().read_text(encoding="utf-8", errors="replace").splitlines()
+            print(
+                "\n".join(
+                    line
+                    for line in lines
+                    if " HTTP/1.1" not in line and "session_warmup" not in line
+                )[-20000:]
+            )
+            raise
+        assert clio.get(f"/v1/agent-tasks/{handle}")["status"] == "completed", client.messages.list(
+            child
         )
         assert any(weather.forecast in m.text() for m in client.messages.list(child))
     assert len(weather.messages) == 2
