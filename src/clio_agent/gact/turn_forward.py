@@ -93,6 +93,8 @@ async def _run_turn_setup_off_loop(state: "TurnState", function: Callable[[], An
             deadline = loop.time() + teardown_timeout_s()
             while thread.is_alive() and loop.time() < deadline:
                 await asyncio.sleep(0.005)
+            if result.done():
+                result.exception()  # a stop has no other reader of how the setup ended
 
     return await await_turn_work(state, wait_setup(), phase="setup")
 

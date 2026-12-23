@@ -368,7 +368,12 @@ async def start(app: Any) -> None:
 
         message, model_text = await history.io.run(prepare)
         app.state.cancel_flags.discard(segment.session_id)
-        updated = await history.io.run(session_store.update, segment.session_id, status="running")
+        stopped = app.state.turn_runner.stop_requested(segment.session_id)
+        updated = (  # a turn stopped before it began only settles: it never reads as running
+            None
+            if stopped
+            else await history.io.run(session_store.update, segment.session_id, status="running")
+        )
         if updated is not None:
             app.state.bus.publish(
                 Event(
@@ -381,6 +386,7 @@ async def start(app: Any) -> None:
                     },
                 )
             )
+        segment.began.set()
         outcome = await _run_turn_in_background(app, segment.session_id, model_text, message)
         return (
             outcome

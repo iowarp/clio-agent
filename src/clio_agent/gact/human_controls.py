@@ -147,8 +147,8 @@ async def intervene(
                 await app.state.turn_runner.stop(sid, reservation=reservation)
 
         app.state.conversations.retain_control(identity, asyncio.create_task(stop()))
-        busy = app.state.turn_runner.busy(sid)
-        still_stopping = busy and app.state.turn_runner.cancellation(sid) is reservation
+        with app.state.turn_runner.holding(sid, reservation) as still_stopping:
+            busy = app.state.turn_runner.working(sid)  # a check for pending input is not work
         effect = {
             "handle": handle,
             "turn_stop_requested": stopping,

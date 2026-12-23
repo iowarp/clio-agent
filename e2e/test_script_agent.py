@@ -2,7 +2,8 @@
 
 The script's agent is a shipped one without a plugin. It gets a file from outside the
 workspace, does its work on a real server, and the script reads back the answer, the files
-and who chose each setting. The second case runs out of time; the third runs
+and who chose each setting. The second case runs out of time and then stops a run before
+the model is asked; the third runs
 ``examples/sdk/triage.py`` itself, whose code the website's first Python page shows.
 """
 
@@ -126,6 +127,31 @@ def test_a_run_that_runs_out_of_time_is_cancelled(clio: Clio, triage: Triage) ->
         60,
         "the cancelled session to settle",
     )
+
+    # A stop that lands while the turn is still being prepared ends the same way, and the
+    # message it stopped is over: the next one is answered, and it alone.
+    with triage.session() as chat:
+        stream = chat.stream("Do the long refactor again.")
+        items = []
+        for item in stream:
+            items.append(item)
+            if len(items) == 1:
+                stream.cancel()
+        stopped = items[-1]
+        assert stopped.status == "cancelled", f"{stopped.error}{clio.explain()}"
+        assert stopped.duration_s < 45
+        (completed,) = [e for e in items[:-1] if e.type == "message.completed"]
+        assert completed.payload["stop_reason"] == "cancelled", clio.explain()
+        assert stopped.message_id == completed.message_id
+
+        after = chat.run("What is left to do?")
+        assert after.status == "completed", f"{after.error}{clio.explain()}"
+        answers = [m for m in client.messages.list(chat.id) if m.role == "assistant"]
+        assert [m.stop_reason for m in answers] == ["end_turn", "cancelled"], clio.explain()
+        assert len({m.turn_id for m in answers}) == 2, "the stopped message was answered"
+
+        chat.rewind(to=stopped.message_id)
+        assert client.messages.list(chat.id)[0].id == stopped.message_id
 
 
 @pytest.mark.timeout(600)

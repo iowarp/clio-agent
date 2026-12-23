@@ -55,7 +55,11 @@ from clio_agent.gact.turn_cancellation import settle_asyncio_cancellation
 from clio_agent.gact.turn_forward import _run_turn_setup_off_loop, forward_turn
 from clio_agent.gact.turn_prologue_guard import run_finalize_or_settle_prologue_gap
 from clio_agent.gact.turn_start_offloop import prepare_turn_off_loop
-from clio_agent.gact.turn_state import DeferredTranscriptJob, new_turn_state
+from clio_agent.gact.turn_state import (
+    DeferredTranscriptJob,
+    TurnCancelledDuringPrologue,
+    new_turn_state,
+)
 from clio_agent.gact.turn_stream import bind_live_emitter, settle_turn_transcript
 from clio_agent.gact.turn_usage import roll_up_usage
 from clio_agent.gact.turn_watchdog import make_turn_cancel_event
@@ -418,7 +422,7 @@ async def _run_turn_in_background(
         state.error_info = exc.error_info
         state.answer_text = ""
         state.tools_called = []
-    except asyncio.CancelledError:
+    except (asyncio.CancelledError, TurnCancelledDuringPrologue):
         settle_asyncio_cancellation(state)
     except _TurnTimedOut as exc:
         partial_answer = state.transcript.raw_streamed_text()

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -48,6 +49,8 @@ class ConversationSegment:
     text: str
     context_epoch: str = ""
     context_epoch_after: str | None = None
+    #: Set once the turn itself began: from there on it settles its own outcome.
+    began: threading.Event = field(default_factory=threading.Event, compare=False)
 
 
 @dataclass(frozen=True)

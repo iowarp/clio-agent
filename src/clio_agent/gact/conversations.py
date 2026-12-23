@@ -46,6 +46,7 @@ from clio_agent.gact.session_input import (
     describe_wake_trigger,
     harness_wake_text,
     input_delivery,
+    settle_held_inputs,
 )
 from clio_agent.gact.session_mail import WRITTEN_INPUT_KINDS, SessionMail, StagedInput
 from clio_agent.gact.sessions import SessionStore
@@ -302,25 +303,8 @@ class Conversations:
                 if self.sessions.get(sid) is None:
                     return None  # deleted: what it left (mail, an obligation) wakes nothing
                 caller = self.caller(sid)
-                # Trusted retry withdrawal precedes releasing the stopped trigger.
-                staged = self.mail.stage(caller)
-                if staged.items:
-                    for item in self.history.pending_mail(sid):
-                        if (
-                            item.delivery == "held"
-                            and item.held_reason == "stopped_before_input_commit"
-                        ):
-                            source = (
-                                self.history.task_snapshot(item.admission.assignment_id)
-                                if item.admission is not None
-                                else None
-                            )
-                            if source is not None and source.cancellation_requested_at is not None:
-                                continue
-                            self.history.update_mail(
-                                input_delivery(item, held=False),
-                                expected_revision=item.revision,
-                            )
+                # Staging applies a retry's withdrawal, so it precedes what was held.
+                settle_held_inputs(self.history, sid, self.mail.stage(caller).items)
                 staged = self.mail.stage(caller)
                 latest = self.history.latest_assignment(sid)
                 trigger = admission_trigger(sid, staged.items, latest, self.history.read_content)
