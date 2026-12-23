@@ -39,6 +39,8 @@ PROVIDER_SETTLE_S = 60.0
 READY_TIMEOUT_S = 300.0
 #: Seconds one provider read may take (it can probe the provider's sign-in).
 PROVIDER_READ_TIMEOUT_S = 180.0
+#: Seconds to keep probing health before calling a server that may not be started absent.
+HEALTH_RETRY_S = 5.0
 
 
 class ServerSetupError(ClioSDKError):
@@ -68,13 +70,25 @@ class Connection:
     port: int = 0
 
 
-def _answers(base_url: str, token: str | None) -> bool:
+def _answers(base_url: str, token: str | None, within: float = 0.0) -> bool:
+    """Whether a server answers health, probing until it does or ``within`` seconds pass.
+
+    One missed probe is not proof that no server runs: a busy server (a Windows host
+    under load, a server still binding its port) can miss one 2 s read.
+    """
+
     headers = {"Authorization": f"Bearer {token}"} if token else {}
-    try:
-        response = httpx.get(base_url + "/v1/health", headers=headers, timeout=2.0)
-    except httpx.HTTPError:
-        return False
-    return response.status_code in (200, 503)
+    deadline = time.monotonic() + within
+    while True:
+        try:
+            response = httpx.get(base_url + "/v1/health", headers=headers, timeout=2.0)
+            if response.status_code in (200, 503):
+                return True
+        except httpx.HTTPError:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.5)
 
 
 def _start(options: ClioOptions) -> bool:
@@ -153,7 +167,11 @@ def open_connection(options: ClioOptions, http: httpx.Client) -> Connection:
 
     base_url = options.base_url
     started = False
-    if not _answers(base_url, options.resolved_token()):
+    token = options.resolved_token()
+    # Starting a server is the remedy where it is allowed; otherwise give a server that
+    # missed one probe a few seconds before calling it absent.
+    may_start = options.is_local and options.launch
+    if not _answers(base_url, token, 0.0 if may_start else HEALTH_RETRY_S):
         if not options.is_local:
             raise ServerUnavailable(
                 f"No CLIO server answers at {base_url}. A client starts servers only on "

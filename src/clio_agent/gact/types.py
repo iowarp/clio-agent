@@ -112,6 +112,8 @@ class VersionInfo(BaseModel):
     marketplace: Optional[MarketplaceVersion] = None
     source_commit: Optional[str] = None
     source_branch: Optional[str] = None
+    # GitHub ``owner/repo`` already holding ``source_commit``; None when unknown or unpushed.
+    source_repository: Optional[str] = None
 
 
 class Capabilities(BaseModel):

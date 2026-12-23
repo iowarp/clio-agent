@@ -272,16 +272,20 @@ echo "[build-gact-runtime] installing the default marketplace"
 # `source` names the commit this runtime was built from and whether it is a
 # release tag: a CLIO built from any other commit deploys that commit to remote
 # hosts instead of the PyPI release with the same version number
-# (gact/infrastructure/controller_source.py).
+# (gact/infrastructure/controller_source.py). `repository` is set only by a
+# GitHub Actions build, whose commit is already on GitHub, so the app compares
+# the runtime with its branch there and never asks about a commit GitHub lacks.
 SOURCE_COMMIT="$(git -C "$CHECKOUT" rev-parse HEAD 2>/dev/null || true)"
 SOURCE_RELEASE=false
 case "$(git -C "$CHECKOUT" describe --exact-match --tags HEAD 2>/dev/null || true)" in v*) SOURCE_RELEASE=true ;; esac
+SOURCE_REPOSITORY=""
+[ "${GITHUB_ACTIONS:-}" = true ] && SOURCE_REPOSITORY="${GITHUB_REPOSITORY:-}"
 cat >"$OUT/runtime.json" <<EOF
 {
   "schema": 1,
   "exec": ["${PYBIN_REL}", "-I", "-B", "-m", "clio_agent.gact", "--no-agent"],
   "env": {"PYTHONDONTWRITEBYTECODE": "1"},
-  "source": {"commit": "${SOURCE_COMMIT}", "release": ${SOURCE_RELEASE}}
+  "source": {"commit": "${SOURCE_COMMIT}", "release": ${SOURCE_RELEASE}, "repository": "${SOURCE_REPOSITORY}"}
 }
 EOF
 echo "[build-gact-runtime] manifest: $(cat "$OUT/runtime.json" | tr -d '\n' | tr -s ' ')"
