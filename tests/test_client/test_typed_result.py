@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -118,6 +119,43 @@ def test_a_script_gets_its_own_type_back(triage: Agent, stub_agent: StubAgent) -
         _ = prose.output
 
 
+def test_coding_result_reads_launcher_evidence_not_the_peers_claim() -> None:
+    from clio import CodeReport, CodeTask
+    from clio.marketplace.default import ClioCoder
+    from clio_agent.flows.outcomes import CallFailed
+    from clio_agent.flows.values import CallResult
+    from clio_coder.task_report import prepare_task, task_report
+
+    task = CodeTask(task="Fix parsing", files=["a.py"], acceptance=["pytest -q"])
+    text, payload = ClioCoder.task_input(task)
+    assert text == task.task and payload is not None
+    brief = prepare_task({}, json.dumps(payload))
+    assert brief["files"] == task.files
+    evidence = task_report(
+        {"brief": brief},
+        [{"kind": "execute", "rawOutput": {"command": "pytest -q", "exit_code": 1}}],
+        {
+            "session_id": "child",
+            "link": "[child](child)",
+            "status": "completed",
+            "approval_mode": "ask",
+            "title": text,
+            "requests": [text],
+            "message": "",
+            "reply": "All checks passed.",
+        },
+    )
+    wire = {"external_agent_id": "clio-coder", "child_session_id": "child", **evidence}
+    result = CallResult(wire, handle="task_1")
+    result.load_report(ClioCoder)
+    assert isinstance(result.report, CodeReport)
+    assert result.report.commands[0].exit_code == 1 and result.report.acceptance == task.acceptance
+    assert result.report.changes_unavailable and result.to_dict() == wire
+    with pytest.raises(CallFailed) as refused:
+        CallResult({**wire, "code": None}, handle="task_1").load_report(ClioCoder)
+    assert refused.value.handle == "task_1"
+
+
 def test_an_output_never_valid_fails_the_run_after_its_retries(
     triage: Agent, stub_agent: StubAgent
 ) -> None:
@@ -135,8 +173,9 @@ def test_an_output_never_valid_fails_the_run_after_its_retries(
     assert raised.value.error is result.error
 
 
+@pytest.mark.usefixtures("block_stop_once")
 def test_the_turns_that_continue_a_request_answer_in_its_type(
-    block_stop_once: None, triage: Agent, stub_agent: StubAgent
+    triage: Agent, stub_agent: StubAgent
 ) -> None:
     _answers(stub_agent, BAD, GOOD, GOOD)
     with triage.session() as chat:

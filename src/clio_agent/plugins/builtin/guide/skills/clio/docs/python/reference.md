@@ -74,12 +74,12 @@ Settings that say how it runs. A class, an instance or a run can give them:
 
 Methods, on the class and on an instance:
 
-- `run(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Do `prompt` in a new conversation, wait, and return the `RunResult`.
-- `stream(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: The same, as an iterator of events that ends with the result (`RunStream`).
+- `run(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Do `prompt` in a new conversation, wait, and return the `RunResult`.
+- `stream(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: The same, as an iterator of events that ends with the result (`RunStream`).
 - `session(*, id: str | None = None, **settings)`: One conversation for several runs (`AgentSession`); `id` continues an earlier one.
 - `close()`: Let go of the agent's conversations, stopping a run that is going, and remove its scratch folder.
-- `arun(prompt: str, **kwargs)`: `run`, awaited. Cancelling the task cancels the run.
-- `astream(prompt: str, **kwargs)`: `stream`, for `async for`.
+- `arun(prompt: str | CodeTask, **kwargs)`: `run`, awaited. Cancelling the task cancels the run.
+- `astream(prompt: str | CodeTask, **kwargs)`: `stream`, for `async for`.
 - `asession(**kwargs)`: `session`: `async with await Triage().asession() as chat`.
 - `spec()`: What the agent is made of (`AgentSpec`). On the class only.
 
@@ -132,6 +132,62 @@ What an agent is made of, as data: `Triage.spec()`. Its `plugins` lists each plu
 | `dropped` | What a class dropped with `without`. |
 
 Also: `id`, `version`, `name`, `role`, `description`, `flow`, `plugins`, `layers`, `requires`, `prefers`, `source`.
+
+## External agents
+
+A peer uses the ordinary agent run and session methods. Its trusted plugin supplies the transport. `from clio.marketplace.default import ClioCoder` selects the coding peer. Explained in [Define an agent](docs/python/define-an-agent.md).
+
+### `ExternalAgent`
+
+```py
+ExternalAgent(**settings)
+```
+
+A plugin-owned peer, runnable with the same settings and sessions as an Agent.
+
+### `AcpExternalAgent`
+
+```py
+AcpExternalAgent(**settings)
+```
+
+A trusted local ACP command or launcher.
+
+### `A2aExternalAgent`
+
+```py
+A2aExternalAgent(**settings)
+```
+
+A remote A2A peer whose address and credentials the server operator binds by id.
+
+### `CodeTask`
+
+```py
+CodeTask(
+    *,
+    task: typing.Annotated[str, MinLen(min_length=1)],
+    title: str = "",
+    repo_path: str = "",
+    branch_name: str = "",
+    base_ref: str | None = None,
+    create_worktree: typing.Literal[True] = True,
+    approval_mode: typing.Literal["ask", "auto-edits", "bypass"] | None = None,
+    instructions: str = "",
+    files: list[str] = ...,
+    context: list[str] = ...,
+    constraints: list[str] = ...,
+    acceptance: list[str] = ...,
+)
+```
+
+An isolated coding assignment. Paths and permissions stay under the caller's authority.
+
+### `CodeReport`
+
+The launcher's observed report, not a model's reconstruction of the reply.
+
+Attributes: `status`, `session_id`, `link`, `reply`, `title`, `message`, `approval_mode`, `requests`, `repo_root`, `worktree_path`, `branch`, `base_branch`, `base_commit`, `head_commit`, `files`, `files_total`, `additions`, `deletions`, `diff`, `diff_truncated`, `changes_unavailable`, `commits`, `commands`, `acceptance`.
 
 ## Plugins and marketplaces
 
@@ -472,9 +528,9 @@ Explained in [Run](docs/python/run.md).
 
 One conversation of an agent, from `Triage.session(...)`. Use it in a `with` block: leaving the block stops a run that is still going.
 
-- `run(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Run `prompt` in this session and return its result.
-- `stream(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: `run`, as an iterator of the run's typed events that ends with the result.
-- `start(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Start `prompt` and return at once; `result()` on what it returns waits.
+- `run(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Run `prompt` in this session and return its result.
+- `stream(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: `run`, as an iterator of the run's typed events that ends with the result.
+- `start(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Start `prompt` and return at once; `result()` on what it returns waits.
 - `steer(text: str)`: Add `text` to the turn that is running; the agent reads it at its next step.
 - `cancel(*, keep_children: bool = False)`: Stop what this session is running, whoever started it; idle, it does nothing.
 - `change(**settings)`: Change settings of this session, for the rest of the conversation.

@@ -71,12 +71,12 @@ Settings that say how it runs. A class, an instance or a run can give them:
 
 Methods, on the class and on an instance:
 
-- `run(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Do `prompt` in a new conversation, wait, and return the `RunResult`.
-- `stream(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: The same, as an iterator of events that ends with the result (`RunStream`).
+- `run(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Do `prompt` in a new conversation, wait, and return the `RunResult`.
+- `stream(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: The same, as an iterator of events that ends with the result (`RunStream`).
 - `session(*, id: str | None = None, **settings)`: One conversation for several runs (`AgentSession`); `id` continues an earlier one.
 - `close()`: Let go of the agent's conversations, stopping a run that is going, and remove its scratch folder.
-- `arun(prompt: str, **kwargs)`: `run`, awaited. Cancelling the task cancels the run.
-- `astream(prompt: str, **kwargs)`: `stream`, for `async for`.
+- `arun(prompt: str | CodeTask, **kwargs)`: `run`, awaited. Cancelling the task cancels the run.
+- `astream(prompt: str | CodeTask, **kwargs)`: `stream`, for `async for`.
 - `asession(**kwargs)`: `session`: `async with await Triage().asession() as chat`.
 - `spec()`: What the agent is made of (`AgentSpec`). On the class only.
 
@@ -525,9 +525,9 @@ Explained in [Run](/docs/python/run/).
 
 One conversation of an agent, from `Triage.session(...)`. Use it in a `with` block: leaving the block stops a run that is still going.
 
-- `run(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Run `prompt` in this session and return its result.
-- `stream(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: `run`, as an iterator of the run's typed events that ends with the result.
-- `start(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Start `prompt` and return at once; `result()` on what it returns waits.
+- `run(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Run `prompt` in this session and return its result.
+- `stream(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: `run`, as an iterator of the run's typed events that ends with the result.
+- `start(prompt: str | CodeTask, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Start `prompt` and return at once; `result()` on what it returns waits.
 - `steer(text: str)`: Add `text` to the turn that is running; the agent reads it at its next step.
 - `cancel(*, keep_children: bool = False)`: Stop what this session is running, whoever started it; idle, it does nothing.
 - `change(**settings)`: Change settings of this session, for the rest of the conversation.

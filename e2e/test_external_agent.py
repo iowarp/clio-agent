@@ -12,7 +12,10 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from conftest import Clio, tool_turn, wait_for
+from conftest import MODEL_ID, Clio, tool_turn, wait_for
+
+from clio import A2aExternalAgent, Agent, LMStudio
+from clio.deploy import Remote, shared_client
 
 pytestmark = pytest.mark.e2e
 
@@ -55,6 +58,14 @@ class Weather:
             raise ValueError(method)
         message = params["message"]
         self.messages.append(message)
+        if message["parts"][0]["text"] == "Oslo forecast":
+            return {
+                "kind": "message",
+                "role": "agent",
+                "messageId": uuid4().hex,
+                "contextId": message["contextId"],
+                "parts": [{"kind": "text", "text": self.forecast}],
+            }
         if "taskId" in message:
             task = message["taskId"]
             context = self.tasks[task]
@@ -156,19 +167,30 @@ def _install_weather(clio: Clio, root: Path) -> None:
     (namespace / "plugin.py").write_text(
         'from clio import Plugin\nplugin = Plugin("weather")\n', encoding="utf-8"
     )
-    (namespace / "peers" / "weather.py").write_text(
+    declaration = (
         "from clio import A2aExternalAgent\n"
         "class Weather(A2aExternalAgent):\n"
         "    id = 'weather'\n"
         "    title = 'Weather'\n"
         "    subagent = 'weather'\n"
         "    required_skills = ('forecast',)\n"
-        "    description = 'Weather forecast'\n",
+        "    description = 'Weather forecast'\n"
+    )
+    (namespace / "peers" / "weather.py").write_text(declaration, encoding="utf-8")
+    (namespace / "flows").mkdir()
+    (namespace / "flows" / "forecast.py").write_text(
+        declaration + "from clio import Flow\n"
+        "class ForecastFlow(Flow):\n"
+        "    id = 'forecast-flow'\n"
+        "    async def forward(self, task, ctx):\n"
+        "        result = await ctx.call(Weather, 'Oslo forecast')\n"
+        "        return {'answer': result.handle + ': ' + result.reply}\n",
         encoding="utf-8",
     )
     (root / "plugin.json").write_text(
         json.dumps(
             {
+                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
                 "name": "weather",
                 "version": "1.0.0",
                 "description": "Weather forecast",
@@ -273,3 +295,32 @@ def test_weather_task(own_clio: Callable[..., Clio], tmp_path: Path, weather: We
         lambda: clio.get(f"/v1/agent-tasks/{handle}")["status"] == "cancelled", 30, "cancellation"
     )
     assert not weather.tasks and len(weather.messages) == 3
+
+    class Forecast(A2aExternalAgent):
+        id = "weather"
+        subagent = "weather"
+        required_skills = ("forecast",)
+
+    class Desk(Agent):
+        plugins = ["weather"]
+        flow = "forecast-flow"
+
+    target = Remote(clio.url, token=clio.token)
+    clio.model.play([])
+    before = len(clio.model.requests())
+    try:
+        with Forecast(on=target, workspace=clio.workspace, banner=False).session() as chat:
+            result = chat.stream("Oslo forecast", timeout=60).finish()
+            assert result.completed and weather.forecast in result.text, result.error
+            assert chat.session.metadata["external_agent"]["id"] == "weather"
+            assert len(weather.messages) == 4
+        with Desk(
+            on=target, workspace=clio.workspace, model=LMStudio(MODEL_ID), banner=False
+        ) as desk:
+            result = desk.run("Give the city forecast", timeout=90)
+            assert result.completed and weather.forecast in result.text, result.error
+            (child_task,) = clio.get(f"/v1/sessions/{result.session_id}/agent-tasks")["tasks"]
+            assert child_task["task_id"] in result.text
+            assert len(weather.messages) == 5 and len(clio.model.requests()) == before
+    finally:
+        shared_client(target).close()

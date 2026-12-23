@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio import presentation, run_inputs, run_settings, setup_check, workspaces
 from clio.banner import print_run
-from clio.external import ExternalAgent
+from clio.external import CodeTask, ExternalAgent
 from clio.run_settings import Run, _session
 from clio.script_plugin import secrets_with_session, server_env
 from clio.settings import SettingValue, check_settings, known_settings, resolve
@@ -61,7 +61,7 @@ _PER_RUN = frozenset({"model", "timeout"})
 
 def run(
     agent: Agent,
-    prompt: str,
+    prompt: str | CodeTask,
     *,
     files: Sequence[FileArg] | None = None,
     images: Sequence[FileArg] | None = None,
@@ -91,7 +91,7 @@ def run(
 
 def stream(
     agent: Agent,
-    prompt: str,
+    prompt: str | CodeTask,
     *,
     files: Sequence[FileArg] | None = None,
     images: Sequence[FileArg] | None = None,
@@ -99,7 +99,12 @@ def stream(
 ) -> RunStream:
     """:func:`run`, as an iterator of the run's typed events that ends with the result."""
 
-    title = agent.task_input(prompt)[0] if isinstance(agent, ExternalAgent) else prompt
+    if isinstance(agent, ExternalAgent):
+        title = agent.task_input(prompt)[0]
+    elif isinstance(prompt, str):
+        title = prompt
+    else:
+        raise TypeError("Structured tasks need an external agent")
     opened = _open(agent, settings, title=title)
     events = opened.stream(prompt, files=files, images=images)
     complete = events.on_result
@@ -141,7 +146,7 @@ def close(agent: Agent) -> None:
     state.scratch.close()
 
 
-async def arun(agent: Agent, prompt: str, **kwargs: Any) -> RunResult:
+async def arun(agent: Agent, prompt: str | CodeTask, **kwargs: Any) -> RunResult:
     """:func:`run` for async code. Cancelling it cancels the run."""
 
     return await _finish(
@@ -149,7 +154,7 @@ async def arun(agent: Agent, prompt: str, **kwargs: Any) -> RunResult:
     )
 
 
-def astream(agent: Agent, prompt: str, **kwargs: Any) -> AsyncRunStream:
+def astream(agent: Agent, prompt: str | CodeTask, **kwargs: Any) -> AsyncRunStream:
     """:func:`stream` for async code: ``async for event in Triage.astream("...")``."""
 
     return AsyncRunStream(from_this_loop(functools.partial(stream, agent, prompt, **kwargs)))
@@ -241,7 +246,7 @@ class AgentSession(RunSession):
 
     def run(
         self,
-        prompt: str,
+        prompt: str | CodeTask,
         *,
         files: Sequence[FileArg] | None = None,
         images: Sequence[FileArg] | None = None,
@@ -257,7 +262,7 @@ class AgentSession(RunSession):
 
     def stream(
         self,
-        prompt: str,
+        prompt: str | CodeTask,
         *,
         files: Sequence[FileArg] | None = None,
         images: Sequence[FileArg] | None = None,
@@ -273,6 +278,8 @@ class AgentSession(RunSession):
                 message["metadata"] = {"peer_task": task}
             # Peer reports are observed data, not a request to generate a typed answer.
             message["fields"].pop("output", None)
+        elif not isinstance(prompt, str):
+            raise TypeError("Structured tasks need an external agent")
         if settings.get("model") is not None:
             use = check_model(
                 self.client,
@@ -289,7 +296,7 @@ class AgentSession(RunSession):
 
     def start(
         self,
-        prompt: str,
+        prompt: str | CodeTask,
         *,
         files: Sequence[FileArg] | None = None,
         images: Sequence[FileArg] | None = None,
@@ -311,6 +318,7 @@ class AgentSession(RunSession):
         """A new session that continues from here on its own, with the same settings."""
 
         branch = self.client.sessions.fork(self.id, title=title)
+        _check_peer(self._setup.agent, branch)
         settings = dict(self._setup.settings)
         settings["title"] = SettingValue(branch.title, "run" if title else "server")
         setup = dataclasses.replace(self._setup, settings=settings, session=None, state={})
@@ -353,7 +361,9 @@ class AgentSession(RunSession):
             for key, value in settings.items()
             if value is not None or key != "model"
         }
-        return {**self._setup.settings, **own}
+        chosen = {**self._setup.settings, **own}
+        _peer_output(self._setup.agent, chosen)
+        return chosen
 
     def _completing(self, chosen: dict[str, SettingValue], events: RunStream) -> RunStream:
         def complete(result: RunResult) -> None:
@@ -459,11 +469,7 @@ def _open(
     setup_check.stop_when_collecting(agent, settings)
     cls, state = type(agent), _state(agent)
     chosen = _checked(agent, settings)
-    if issubclass(cls, ExternalAgent) and cls.report_type is not None:
-        if "output_schema" in chosen and chosen["output_schema"].value is not cls.report_type:
-            raise ValueError(f"{cls.__name__} returns its own {cls.report_type.__name__} report")
-        chosen["output_schema"] = SettingValue(cls.report_type, "default")
-        chosen["output_retries"] = SettingValue(0, "default")
+    _peer_output(cls, chosen)
     if session_id is not None:
         _refuse_fixed(session_id, [name for name in settings if settings[name] is not None])
     if title and "title" not in chosen:
@@ -516,6 +522,20 @@ def _open(
     if session_id is not None:
         _say_what_stays(result, chosen)
     return result
+
+
+def _peer_output(cls: type[Agent], chosen: dict[str, SettingValue]) -> None:
+    """Only the launcher can supply a peer's report, including on subsequent turns."""
+
+    if not issubclass(cls, ExternalAgent):
+        return
+    if "output_schema" in chosen and chosen["output_schema"].value is not cls.report_type:
+        raise ValueError(f"{cls.__name__} cannot change the peer's report type")
+    if "output_retries" in chosen and chosen["output_retries"].value not in (None, 0):
+        raise ValueError("Peer reports cannot be regenerated by a model")
+    if cls.report_type is not None:
+        chosen["output_schema"] = SettingValue(cls.report_type, "default")
+        chosen["output_retries"] = SettingValue(0, "default")
 
 
 def _check_peer(cls: type[Agent], session: Session) -> None:

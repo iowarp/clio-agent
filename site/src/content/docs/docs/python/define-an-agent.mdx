@@ -44,6 +44,73 @@ What an agent brings besides plugins (instructions, skills, tools, MCP servers, 
 
 A class may also set how it runs, such as `model`, `max_turns` or `conversation`. Those are settings: an instance or a single run can give another value. What an agent *is* takes a new class, so `Explainer(plugins=[...])` is a `TypeError` that says to subclass.
 
+## Run a peer directly or delegate to it
+
+`ClioCoder` runs the installed coding peer directly. It uses the usual `run`, `arun`,
+`stream` and session methods, without asking another agent to plan the work. Use a trusted
+Git repository: script runs are unattended by default. The peer works in a separate checkout.
+
+```py
+from clio import CodeReport, CodeTask
+from clio.marketplace.default import ClioCoder
+
+task = CodeTask(task="Fix the duration parser", files=["durations.py"], acceptance=["pytest -q"])
+result = ClioCoder.run(task, workspace="path/to/repository")
+if result.completed:
+    report: CodeReport = result.output
+    print(report.link, report.files, report.commands)
+```
+
+`acceptance` lists requested checks. `commands` records observed commands; a missing exit
+code is not a pass. `changes_unavailable` explains missing Git evidence. A missing or
+invalid report fails the typed result rather than asking a model to reconstruct it.
+
+To give an ordinary agent the choice to delegate, add the plugin as in
+[`coding_peer.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/coding_peer.py):
+
+```python
+class Maintainer(Standard):
+    """A general agent that can also delegate a task to coder."""
+
+    plugins = [coding]
+```
+
+Import `Standard` and `coding` from `clio.marketplace.default`. In a flow carried by that
+agent, `result = await ctx.call(ClioCoder, task)` returns a `CallResult` with `result.handle`
+and a typed `result.report`. `await ctx.start(ClioCoder, task)` returns the accepted handle
+without waiting. Both select the same `coder` subagent as `spawn_agent_task`. Neither adds a
+plugin to the caller. `ClaudeCodeAgent` is a separate, optional peer from `coding_claude`,
+not a model provider or a target of the Code tab.
+
+### Declare a peer
+
+Put one concrete `AcpExternalAgent` or `A2aExternalAgent` in a trusted plugin's
+`ai.iowarp.clio/peers/` directory, not in `plugin.json`. For example, in the `weather`
+plugin's `peers/weather.py`:
+
+```py
+from clio import A2aExternalAgent
+
+class Weather(A2aExternalAgent):
+    id = "weather"
+    subagent = "weather"
+    description = "Get a city forecast."
+    required_skills = ("forecast",)
+```
+
+The class can run directly. Set `plugins` explicitly if the plugin id differs from the
+peer id. For a local ACP peer, declare `command` and `args` or a trusted `launcher` with
+`module` and `attr`. For A2A, only the server operator supplies the card and optional
+authentication in the **user** configuration. Keep the token in the named environment variable:
+
+```yaml
+peers:
+  weather:
+    card: https://weather.example.org/.well-known/agent-card.json
+    auth:
+      bearer_env: CLIO_PEER_WEATHER
+```
+
 ## Add and drop plugins
 
 A subclass carries everything its parent does. `plugins` adds to that, and `without` drops from it:

@@ -21,7 +21,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, Literal, Self, TypedDict, Unpack
 
 from clio_agent.client.api.schedules import schedule
 from clio_agent.client.connection import ModelNotReachable, ServerSetupError
@@ -144,7 +144,7 @@ class RunSession:
         #: Answers the calls to the agent class's own tools and hooks, when it has any.
         self._script_host: ScriptHost | None = None
 
-    def __enter__(self) -> RunSession:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc: Any) -> None:

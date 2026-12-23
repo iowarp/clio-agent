@@ -13,6 +13,7 @@ Run each from the root of a checkout, as [below](#run-them). The commands here l
 | Script | What it shows | Run it | What it needs besides a model | Cost it printed |
 | --- | --- | --- | --- | --- |
 | [`quickstart.py`](quickstart.py) | the README's first script: a tool of the script's own and a typed result | `python examples/sdk/quickstart.py` | nothing | not printed |
+| [`coding_peer.py`](coding_peer.py) | run an isolated coding task directly and read the peer's command and Git evidence | `python examples/sdk/coding_peer.py ~/src/app "Fix the duration parser"` | a trusted Git repository, the coding plugin and an available CLIO Coder engine | not printed |
 | [`triage.py`](triage.py) | one agent that reproduces a bug, finds the root cause and fixes it with a test | `python examples/sdk/triage.py` | git | $0.22 |
 | [`own_marketplace.py`](own_marketplace.py) | plugins: CLIO's by import, and yours from [a marketplace of your own](our_plugins/) | `python examples/sdk/own_marketplace.py` | uv, for the plugin's MCP server | not printed |
 | [`compare_models.py`](compare_models.py) | the same question to several models at once, with each one's time and usage | `python examples/sdk/compare_models.py` | nothing | printed per model |
@@ -33,7 +34,8 @@ Run each from the root of a checkout, as [below](#run-them). The commands here l
 | [`chain.py`](chain.py) | a chain: survey, draft and edit agents write release notes from git history | `python examples/sdk/chain.py` | git | $0.42 |
 | [`graph.py`](graph.py) | a graph: routes a request to a bug, feature or question branch, reviews in parallel, revises until approved | `python examples/sdk/graph.py` | git | $0.13 for a question, $0.23 for a bug |
 
-- **The model.** `remote_ssh.py` uses Claude Sonnet with a key. The others that run an agent
+- **The model.** `coding_peer.py` uses the server's model unless given `--model`.
+  `remote_ssh.py` uses Claude Sonnet with a key. The others that run an agent
   use the Claude Code CLI signed in on this machine: `barebone.py` runs Haiku, the rest Sonnet.
 - **The costs** are what the script printed in one of our runs, on the Claude Code CLI with
   Sonnet. Yours will differ, and a graph that keeps revising costs more: one run of `graph.py`
