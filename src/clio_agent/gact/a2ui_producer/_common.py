@@ -63,6 +63,24 @@ def active_app_and_session() -> "tuple[Any, str] | dict[str, Any]":
     return app, session_id
 
 
+def conversation_open_probe(app: Any, sid: str) -> Any:
+    """Callable reporting whether a CLIO window currently follows this session's events."""
+    bus = getattr(app.state, "bus", None)
+    count = getattr(bus, "subscriber_count", None)
+    if count is None:
+        return None
+    return lambda: count(sid) > 0
+
+
+def last_connected_ago_probe(app: Any, sid: str) -> Any:
+    """Callable reporting seconds since the last SSE subscriber detached, or None."""
+    bus = getattr(app.state, "bus", None)
+    disconnected_ago = getattr(bus, "last_subscriber_disconnected_ago", None)
+    if disconnected_ago is None:
+        return None
+    return lambda: disconnected_ago(sid)
+
+
 def existing_surface(app: Any, session_id: str, surface_id: str) -> Any:
     """Return the surface record (live or deleted) for ``surface_id``, or ``None``."""
 
