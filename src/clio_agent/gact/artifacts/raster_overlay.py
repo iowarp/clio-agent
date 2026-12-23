@@ -69,7 +69,7 @@ def _overlay_plane(dataset: Any, variable: str, base: RasterGrid, select: Any) -
         np.ma.filled(raw, 0).astype("int64"), mask=np.ma.getmaskarray(raw), dtype="int64"
     )
     located = _coordinate_bounds(data, plane)
-    return plane if located is None else located[0]
+    return plane if located is None else np.ma.asanyarray(located[0])
 
 
 def load_raster_overlay(
