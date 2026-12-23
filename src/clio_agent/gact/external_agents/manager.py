@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import subprocess
 from collections.abc import AsyncIterator, Collection, Mapping
@@ -837,15 +836,20 @@ class ExternalAgentManager:
             if not model_text.startswith(assignment):
                 raise ExternalAgentError("Delegated input changed", reason="assignment_changed")
         suffix = model_text[len(assignment) :]
-        if peer_task is not None:
-            if not isinstance(peer_task, Mapping):
-                raise ExternalAgentError("Expected a structured task", reason="invalid_brief")
-            assignment = json.dumps(peer_task, ensure_ascii=False, sort_keys=True, allow_nan=False)
+        if peer_task is not None and not isinstance(peer_task, Mapping):
+            raise ExternalAgentError("Expected a structured task", reason="invalid_brief")
         if not callable(prepare) or not callable(render):
+            if peer_task is not None:
+                raise ExternalAgentError(
+                    "This peer does not accept structured tasks",
+                    reason="structured_task_unsupported",
+                )
             await self.ensure_session(sid)
-            return assignment + suffix
+            return model_text
         try:
-            brief = await run_off_loop(prepare, binding, assignment)
+            brief = await run_off_loop(
+                prepare, binding, peer_task if peer_task is not None else assignment
+            )
             if not isinstance(brief, dict):
                 raise ExternalAgentError("Invalid launcher brief", reason="invalid_brief")
             session = self._app.state.sessions.get(sid)
