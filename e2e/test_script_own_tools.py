@@ -78,8 +78,9 @@ def test_the_agent_calls_the_script_and_the_script_checks_the_agent(
 
     @hook("tool_result", tools="shell_bash")
     def hide_the_key(event: HookEvent) -> dict[str, Any] | None:
-        text = str(event.result)
-        return hook.replace(text.replace("sk-1234", "[key]")) if "sk-1234" in text else None
+        # Return the redacted line, not the shell task envelope around it.
+        line = re.search(r"the key is sk-\d+", str(event.result))
+        return hook.replace(line[0].replace("sk-1234", "[key]")) if line else None
 
     @hook("stop")
     async def look_twice(_event: HookEvent) -> dict[str, Any] | None:
@@ -122,10 +123,14 @@ def test_the_agent_calls_the_script_and_the_script_checks_the_agent(
         assert '"plan"' in part_text(read[0]) and "team" in part_text(read[0])
         refused, shown = results(clio, target, result.session_id, "shell_bash")
         assert "Force pushes are not allowed in this job." in part_text(refused)
-        # The transcript list can cut the shell's task envelope before its stdout.
-        (body,) = clio.get(f"/v1/sessions/{result.session_id}/tools?ids={shown.call_id}")["tools"]
-        output = str(body["output"])
-        assert "the key is [key]" in output and "sk-1234" not in output, clio.explain()
+        assert "the key is [key]" in part_text(shown), clio.explain()
+        received = [
+            row["tool_result"]
+            for row in clio.model.requests()
+            if ask in row["user"].lower() and row["after_tool"] == "shell_bash"
+        ]
+        assert received and "the key is [key]" in received[-1], clio.explain()
+        assert "sk-1234" not in received[-1], clio.explain()
         (failed,) = results(clio, target, result.session_id, "open_ticket")
         assert "ConnectionError: the tracker refused 'Export'" in part_text(failed)
 
