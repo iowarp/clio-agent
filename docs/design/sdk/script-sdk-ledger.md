@@ -395,11 +395,11 @@ published packages and none was run against a model.
 
 ### Release steps still owed
 
-- The pages say "Needs CLIO newer than 0.9.7.8", and the README says to use a checkout of
-  `develop` until the release. Both are true only once `sdk-work` is merged: replace the
-  version text in the pages, `docs/versions` and the header in
-  `scripts/gen_sdk_reference.py` when the release number is known, then regenerate the
-  reference and the docs export.
+- The pages say "Needs CLIO newer than 0.9.7.8". When the release number is known, replace
+  that text in the pages, `docs/versions` and the header in
+  `scripts/gen_sdk_reference.py`, then regenerate the reference and the docs export. The
+  README and the examples index carry no note about an unreleased version, on the lead's
+  word: they are read at release.
 - The marketplace's `min_clio_version` and clio-agent's `DEFAULT_MARKETPLACE_COMMIT`, as
   recorded under the second wave.
 - clio-agent pins gact-tui at a commit on gact-tui's `sdk-work`; move the pin when that

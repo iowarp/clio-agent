@@ -44,11 +44,11 @@ Run each from the root of a checkout, as [below](#run-them). The commands here l
 
 ## Run them
 
-You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and git. The `clio` module used
-here is on the `develop` branch; until the next release, run it from a checkout:
+You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and git. The scripts are in
+this repository, so run them from a checkout of it:
 
 ```bash
-git clone --branch develop --recurse-submodules https://github.com/iowarp/clio-agent.git
+git clone --recurse-submodules https://github.com/iowarp/clio-agent.git
 ```
 
 ```bash

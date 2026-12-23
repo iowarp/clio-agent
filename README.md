@@ -51,9 +51,6 @@ You need Python 3.12 or later. The package is `clio-agent` and the module is `cl
 package named `clio` is unrelated. The `claude-code` extra is for the model used below, the
 Claude Code CLI signed in on your machine. Leave it out for another provider.
 
-This needs a release later than 0.9.7. Until it is out, run from
-[a checkout of `develop`](examples/sdk/README.md#run-them).
-
 ```python
 from clio import ClaudeCode, tool
 from clio.marketplace.default import Standard
