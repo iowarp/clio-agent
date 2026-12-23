@@ -198,6 +198,10 @@ async def web_search(query: WebQuery) -> dict[str, Any]:
             index += 1
             continue
         except SourceError as exc:
+            if exc.kind == http.NOT_ALLOWED:
+                notes.append(note("egress_not_allowed", source, exc.detail))
+                index += 1
+                continue
             if exc.kind == http.REFUSED:
                 notes.append(_refused(source, exc, sources[index + 1 :]))
                 index += 1
@@ -222,6 +226,9 @@ async def web_search(query: WebQuery) -> dict[str, Any]:
         # Nothing failed: the person declined every source. Searching again won't help.
         detail = "the person declined every web source; one can be allowed in Settings → Web search"
         raise SearchFailure("search_not_approved", detail, notes)
+    if all(n.code in {"search_not_approved", "egress_not_allowed"} for n in notes):
+        detail = "none of the web sources' hosts is one this conversation may reach"
+        raise SearchFailure("egress_not_allowed", detail, notes)
     raise SearchFailure("search_all_sources_unavailable", "", notes)
 
 

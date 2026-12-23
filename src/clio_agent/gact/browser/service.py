@@ -512,7 +512,7 @@ class BrowserService:
                 await host_gate.admit_call(self, record, navigates=inflight.navigates)
                 result = await work(record)
                 if inflight.denied_host:  # a click or form led to a host the person refused
-                    raise failures.denied(inflight)
+                    raise failures.denied(self.app, record.session_id, inflight)
                 if inflight.navigated:
                     await record.page.wait_for_load_state("load")
                 await self._settle_downloads(record)

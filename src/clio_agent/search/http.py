@@ -28,6 +28,7 @@ ALLOWANCE_USED = "allowance_used"  # free allowance used up until it resets
 KEY_REJECTED = "key_rejected"  # the person's key was refused
 FAILED = "failed"  # network, server error or an answer CLIO cannot read
 REFUSED = "refused"  # the source refused this one request as invalid; it is not down
+NOT_ALLOWED = "not_allowed"  # the calling run may not reach the source's host
 
 #: Statuses that refuse one request, not the source: the next source may take it.
 REQUEST_REFUSED_STATUSES = frozenset({400, 413, 414, 422})
@@ -39,6 +40,7 @@ DEFAULT_COOLDOWN_S = {
     KEY_REJECTED: 0.0,
     FAILED: 30.0,
     REFUSED: 0.0,
+    NOT_ALLOWED: 0.0,
 }
 #: A Retry-After longer than this means the allowance is used up, not a burst limit.
 ALLOWANCE_THRESHOLD_S = 900.0
@@ -62,6 +64,25 @@ class SourceError(Exception):
         if self.retry_after_s is not None and self.retry_after_s > 0:
             return self.retry_after_s
         return DEFAULT_COOLDOWN_S[self.kind]
+
+
+class HostNotAllowed(Exception):
+    """The conversation that asked may not reach this host; the text says why."""
+
+
+async def _allowed_host(request: httpx.Request) -> None:
+    """Ask the network rules about a request before it is sent, and about each redirect.
+
+    Raises:
+        HostNotAllowed: The rules refuse its host to the calling conversation.
+    """
+
+    from clio_agent.gact.run_network import current_refusal  # noqa: PLC0415 - search is a leaf
+
+    port = request.url.port or (80 if request.url.scheme == "http" else 443)
+    # Off the loop: the rules may ask a person first.
+    if refused := await asyncio.to_thread(current_refusal, request.url.host, port):
+        raise HostNotAllowed(refused)
 
 
 def retry_after_seconds(value: str | None) -> float | None:
@@ -132,6 +153,7 @@ def client() -> httpx.AsyncClient:
                 headers={"User-Agent": USER_AGENT},
                 follow_redirects=True,
                 timeout=httpx.Timeout(20.0, connect=10.0),
+                event_hooks={"request": [_allowed_host]},
             )
             _CLIENTS[loop_id] = current
         return current
@@ -150,6 +172,8 @@ async def request(
 
     try:
         response = await client().request(method, url, timeout=timeout, **kwargs)
+    except HostNotAllowed as exc:
+        raise SourceError(source, NOT_ALLOWED, str(exc)) from exc
     except httpx.HTTPError as exc:
         raise SourceError(source, FAILED, f"{type(exc).__name__}: {exc}"[:300]) from exc
     _learn(source, response)
@@ -322,9 +346,11 @@ __all__ = [
     "APP_TITLE",
     "FAILED",
     "KEY_REJECTED",
+    "NOT_ALLOWED",
     "RATE_LIMITED",
     "REFUSED",
     "REQUEST_REFUSED_STATUSES",
+    "HostNotAllowed",
     "SourceError",
     "classify",
     "client",

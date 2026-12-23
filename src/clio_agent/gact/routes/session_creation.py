@@ -57,7 +57,7 @@ def register_session_creation_route(app: FastAPI) -> None:
         supplied = req.model_fields_set
         refuse_reserved_metadata(req.metadata)
         metadata = dict(req.metadata)
-        store_settings(req, metadata)
+        store_settings(app, req, metadata)
         apply_default_effort(metadata, defaults)  # provenance-stamped starting level
         requested = req.agent.id if req.agent is not None and req.agent.id else ""
         if "model" in supplied:

@@ -436,7 +436,8 @@ class ProviderScheduler:
                 report.requeued += 1
                 return "requeue", exc
             return "raise", exc
-        if exc.kind == http.REFUSED:  # this request, not the provider: no rest, no strike
+        if exc.kind in (http.REFUSED, http.NOT_ALLOWED):
+            # This request or this caller's own limit, not the provider: no rest, no strike.
             return "raise", exc
         if exc.kind == http.FAILED and not failed_once:
             report.retried.append(exc.detail)

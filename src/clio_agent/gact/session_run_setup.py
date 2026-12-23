@@ -67,7 +67,7 @@ def refuse_reserved_metadata(metadata: dict[str, Any] | None) -> None:
     )
 
 
-def store_settings(req: Any, metadata: dict[str, Any]) -> None:
+def store_settings(app: Any, req: Any, metadata: dict[str, Any]) -> None:
     """Check the request's ``settings`` and put them in the session's metadata (in place).
 
     Raises:
@@ -82,6 +82,7 @@ def store_settings(req: Any, metadata: dict[str, Any]) -> None:
 
     try:
         settings = requested_settings(req.settings, unattended=req.unattended)
+        _refuse_denied_folder(app, req, settings)
     except SettingRefused as exc:
         raise HTTPException(
             status_code=422,
@@ -93,6 +94,24 @@ def store_settings(req: Any, metadata: dict[str, Any]) -> None:
         ) from exc
     if settings:
         metadata[SESSION_SETTINGS_KEY] = settings
+
+
+def _refuse_denied_folder(app: Any, req: Any, settings: dict[str, Any]) -> None:
+    """Refuse a ``sandbox.write`` folder that a person's own rule keeps from agents."""
+
+    from clio_agent.gact import run_sandbox  # noqa: PLC0415
+    from clio_agent.gact.session_settings import SETTING_LOCKED, SettingRefused  # noqa: PLC0415
+
+    folders = settings.get(run_sandbox.WRITE_KEY) or []
+    denied = run_sandbox.denied_folder(app, folders, workspace_id=str(req.workspace_id or ""))
+    if denied:
+        raise SettingRefused(
+            SETTING_LOCKED,
+            f"a session cannot set {run_sandbox.WRITE_KEY}: a permission rule denies agents "
+            f"{denied}. Leave the folder out, or change the rule in CLIO",
+            key=run_sandbox.WRITE_KEY,
+            folder=denied,
+        )
 
 
 def flow_refused_envelope(exc: FlowRefused) -> dict[str, Any]:

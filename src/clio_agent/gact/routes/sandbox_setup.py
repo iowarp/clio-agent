@@ -27,6 +27,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from clio_agent.gact import run_network
 from clio_agent.gact.routes.health_projection import integration_to_wire
 from clio_agent.gact.sandbox_setup import (
     SandboxSetupConflict,
@@ -66,7 +67,9 @@ def sandbox_row_wire(row: Any) -> dict[str, Any]:
     lifted out of ``details``), ``codex_source`` (``bundled``/``path``/``None``) and the
     start-up acknowledgement verdict from
     :func:`~clio_agent.runtime.sandbox_doctor.sandbox_acknowledgement` (``active``,
-    ``resolved``, ``mechanism``, ``acknowledgement_required``, ``warning``). A single
+    ``resolved``, ``mechanism``, ``acknowledgement_required``, ``warning``), and ``network``
+    (:func:`~clio_agent.gact.run_network.enforcement`: whether a program CLIO starts can go
+    around its network rules here). A single
     projection means the client never sees a row that lacks a field another route emits.
     """
 
@@ -77,6 +80,7 @@ def sandbox_row_wire(row: Any) -> dict[str, Any]:
     wire["setup_in_progress"] = setup_in_progress()
     wire["setup_progress"] = setup_progress()
     wire["reason"] = str(details.get("reason", ""))
+    wire["network"] = run_network.enforcement()
     wire["codex_source"] = (
         (codex_details.get("source") or None) if isinstance(codex_details, dict) else None
     )

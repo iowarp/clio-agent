@@ -155,6 +155,13 @@ def _granted_roots_for(workspace: Path | None) -> tuple[Path, ...]:
         return ()
 
 
+def _run_write_folders() -> tuple[Path, ...]:
+    """The folders the active conversation's run may write (``sandbox.write``)."""
+    from clio_agent.gact.run_sandbox import write_folders  # noqa: PLC0415
+
+    return write_folders()
+
+
 def _active_scratch_root() -> Path | None:
     """The active session's own scratch folder (TD56), ``None`` off-session or on failure."""
     try:
@@ -167,8 +174,8 @@ def _active_scratch_root() -> Path | None:
 
 
 def _with_active_workspace(resolved: list[Path]) -> tuple[Path, ...]:
-    """Prepend the active workspace root, its recorded root grants and the session's
-    scratch folder (deduped) when bound."""
+    """Prepend the active workspace root, its recorded root grants, the run's own folders
+    and the session's scratch folder (deduped) when bound."""
     workspace = _active_workspace_root()
     extra: list[Path] = []
     if workspace is not None and workspace not in resolved:
@@ -182,7 +189,7 @@ def _with_active_workspace(resolved: list[Path]) -> tuple[Path, ...]:
                 paths.workspace_cache_dir(workspace).resolve(),
             ]
         )
-    for granted in _granted_roots_for(workspace):
+    for granted in (*_granted_roots_for(workspace), *_run_write_folders()):
         if granted not in resolved and granted not in extra:
             extra.append(granted)
     scratch = _active_scratch_root()

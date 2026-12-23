@@ -555,6 +555,27 @@ def _layered_deny(
     return DenyDecision(plan_deny_message, policy_deny_source(mode, plan_deny_message, by_rule))
 
 
+def _network_refusal(app: "FastAPI", name: str, args: Mapping[str, Any]) -> str:
+    """The denial of a tool whose server is on a host this session may not reach."""
+    from clio_agent.gact import run_network  # noqa: PLC0415
+
+    sid, _session = _resolve_tool_session(app)
+    message = run_network.refused_tool(app, sid, name, args) if sid else ""
+    if not message:
+        return ""
+    _record_resolved_permission(
+        app,
+        session_id=sid,
+        tool_name=name,
+        args=dict(args),
+        status="auto_denied",
+        action="deny",
+        summary=f"{name!r} would reach a host this run may not",
+        reason=run_network.EGRESS_NOT_ALLOWED,
+    )
+    return DenyDecision(message, "the network rules blocked it")
+
+
 def _make_permission_gate(app: "FastAPI"):
     """Build a callable suitable for MCPToolBridge.permission_gate.
 
@@ -579,6 +600,8 @@ def _make_permission_gate(app: "FastAPI"):
         from clio_agent.gact.connector_outside import ask_if_needed  # noqa: PLC0415
 
         ask_if_needed(app, name, args, context)  # where the server runs, asked once
+        if refused := _network_refusal(app, name, args):
+            return refused  # a host this run may not reach, whatever else would allow the call
         if (answered := answered_or_outside(app, name, args, context)) is not None:
             return answered  # a person approved this very call, or must for outside_sandbox
         # #1032: reads inside permitted territory need no action approval. A provably read-only call (MCP

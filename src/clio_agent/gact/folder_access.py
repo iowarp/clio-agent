@@ -12,6 +12,7 @@ import threading
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -268,8 +269,19 @@ def request_folder_access(
     )
 
 
-def apply_folder_permission(app: FastAPI, row: dict[str, Any], action: str, grantor: str) -> None:
-    """Apply actual workspace/sandbox grants before publishing approval or waking dispatch."""
+def apply_folder_permission(
+    app: FastAPI,
+    row: dict[str, Any],
+    action: str,
+    grantor: str,
+    *,
+    grant: Callable[[str], dict[str, Any]] | None = None,
+) -> None:
+    """Apply actual workspace/sandbox grants before publishing approval or waking dispatch.
+
+    ``grant`` applies one folder in place of the workspace's lasting grant (a script's run,
+    whose grant ends with it).
+    """
     if action not in row["actions"]:
         raise ValueError("Folder access supports Deny or Allow for workspace")
     if action == "deny":
@@ -279,7 +291,6 @@ def apply_folder_permission(app: FastAPI, row: dict[str, Any], action: str, gran
     from fastapi import HTTPException
 
     from clio_agent.gact.runtime.grant_resolver import resolve
-    from clio_agent.gact.runtime.grants import apply_root_grant
 
     if app.state.workspaces.get(row["workspace_id"]) is None:
         raise HTTPException(status_code=409, detail="This workspace no longer exists")
@@ -304,18 +315,21 @@ def apply_folder_permission(app: FastAPI, row: dict[str, Any], action: str, gran
             raise HTTPException(
                 status_code=403, detail="Current policy denies access to this folder"
             )
-    results = []
-    for folder in row["access"]["folders"]:
-        results.append(
-            apply_root_grant(
-                app,
-                row["workspace_id"],
-                folder,
-                grantor=grantor,
-                created_from_permission_id=row["id"],
-            )
+    if grant is None:
+        grant = partial(
+            _grant_to_workspace, app, row["workspace_id"], grantor=grantor, permission=row["id"]
         )
-    row["access_results"] = results
+    row["access_results"] = [grant(folder) for folder in row["access"]["folders"]]
+
+
+def _grant_to_workspace(
+    app: FastAPI, workspace_id: str, folder: str, *, grantor: str, permission: str
+) -> dict[str, Any]:
+    from clio_agent.gact.runtime.grants import apply_root_grant  # noqa: PLC0415
+
+    return apply_root_grant(
+        app, workspace_id, folder, grantor=grantor, created_from_permission_id=permission
+    )
 
 
 def _reissue_if_moved(app: FastAPI, row: dict[str, Any]) -> bool:
