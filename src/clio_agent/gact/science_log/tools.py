@@ -426,7 +426,8 @@ def build_set_status_tool() -> Any:
         title="Set entry status",
         desc="Record a status change of an entry (for a question: answered or superseded; "
         "for a hypothesis: supported, refuted or superseded; for a dropped, unrun or "
-        "superseded experiment: abandoned or superseded), with the reason. For a conflict, use "
+        "superseded experiment: abandoned or superseded; deferred for one the person wants "
+        "kept for later), with the reason. For a conflict, use "
         "resolved with the evidence that reconciled it, or open while the disagreement stands. An "
         "incorrect observation can be superseded by a corrected reading of the same run; "
         "a later run does not supersede an earlier failure. Experiment running, unknown, "
