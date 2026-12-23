@@ -91,6 +91,25 @@ def note_first_reply_underway(app: Any) -> None:
     _release(app, "first_reply_underway")
 
 
+def note_page_open_started(app: Any) -> None:
+    """Record that a plugin page open is in flight so idle background installs wait."""
+    if app is None or not getattr(app.state, "server_boot", False):
+        return
+    active = int(getattr(app.state, "first_chat_active_page_opens", 0) or 0)
+    app.state.first_chat_active_page_opens = active + 1
+
+
+def note_page_open_finished(app: Any) -> None:
+    """Decrement active page opens and release background installs once interactive work settles."""
+    if app is None or not getattr(app.state, "server_boot", False):
+        return
+    active = int(getattr(app.state, "first_chat_active_page_opens", 0) or 0)
+    remaining = max(0, active - 1)
+    app.state.first_chat_active_page_opens = remaining
+    if remaining == 0 and int(getattr(app.state, "first_chat_active_turns", 0) or 0) == 0:
+        _release(app, "first_page_ready")
+
+
 def note_turn_finished(app: Any) -> None:
     """Decrement active turns and release deferred background installs."""
     if app is None or not getattr(app.state, "server_boot", False):
@@ -139,9 +158,12 @@ async def wait_for_background_slot(
     except asyncio.TimeoutError:
         pass
 
-    # If no user message or turn is in flight after idle_delay_s, the machine is idle.
-    has_active = int(getattr(app.state, "first_chat_active_turns", 0) or 0) > 0 or bool(
-        getattr(app.state, "first_chat_message_submitted", False)
+    # If no user message, turn, or plugin page open is in flight after idle_delay_s,
+    # the machine is idle.
+    has_active = (
+        int(getattr(app.state, "first_chat_active_turns", 0) or 0) > 0
+        or int(getattr(app.state, "first_chat_active_page_opens", 0) or 0) > 0
+        or bool(getattr(app.state, "first_chat_message_submitted", False))
     )
     if not has_active:
         _release(app, "idle")

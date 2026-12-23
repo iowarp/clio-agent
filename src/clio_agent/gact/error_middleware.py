@@ -106,6 +106,11 @@ _AVAILABLE_WHILE_STARTING = frozenset(
 def _available_while_starting(app: object, method: str, path: str) -> bool:
     if path in _AVAILABLE_WHILE_STARTING:
         return True
+    if method == "GET" and (
+        path == "/v1/plugin-pages"
+        or (path.startswith("/v1/plugin-pages/") and path.endswith("/status"))
+    ):
+        return True
     if method == "GET" and path == "/v1/sessions":
         sessions = getattr(getattr(app, "state", None), "sessions", None)
         index = getattr(sessions, "index", None)
@@ -123,6 +128,8 @@ STARTUP_WRITE_WAIT_S = 30.0
 
 def _waits_for_startup(method: str, path: str) -> bool:
     if (method, path) in _WAITS_FOR_START:
+        return True
+    if method == "POST" and path.startswith("/v1/plugin-pages/") and path.endswith("/open"):
         return True
     return method == "POST" and path.startswith("/v1/sessions/") and path.endswith("/messages")
 

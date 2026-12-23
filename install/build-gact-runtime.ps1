@@ -446,9 +446,26 @@ Write-Host "[build-gact-runtime] prepared $compiled bytecode files"
 Write-Host "[build-gact-runtime] packing non-chat site-packages into optional/site-extras.tar"
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'pack_site_extras.py'), '--runtime', $Out)
 
+# Prebuild trusted navigation-page plugin environments AFTER pack_site_extras.py and
+# BEFORE zip_site_packages.py + trim_runtime.py: deduplication only relies on packages
+# permanently resident in foreground runtime/python/Lib/site-packages, and zipping
+# compacts each prebuilt plugin env into one clio-pure.zip for <0.2 s adoption.
+Write-Host "[build-gact-runtime] prebuilding trusted navigation-page plugin environments"
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'build_plugin_envs.py'), '--runtime', $Out, '--uv', $uv.Source)
+
+$pluginEnvSites = @()
+$pluginEnvsRoot = Join-Path $Out 'plugin-envs'
+if (Test-Path -LiteralPath $pluginEnvsRoot) {
+  $pluginEnvSites = @(
+    Get-ChildItem -LiteralPath $pluginEnvsRoot -Directory -ErrorAction SilentlyContinue |
+      ForEach-Object { Join-Path $_.FullName 'Lib\site-packages' }
+  )
+}
+$allSiteDirs = @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packages')) + $pluginEnvSites
+
 # Pure-Python distributions import from one zip (with bytecode) instead of about
 # 10,000 separate files; native and path-reading packages stay extracted.
-foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packages'))) {
+foreach ($site in $allSiteDirs) {
   if (-not (Test-Path -LiteralPath $site)) { continue }
   Write-Host "[build-gact-runtime] zipping pure-Python packages in $site"
   Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'zip_site_packages.py'), '--site-packages', $site)
@@ -460,7 +477,7 @@ Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'zip_stdl
 
 # Trim *.dist-info to what importlib.metadata reads (METADATA, entry_points.txt,
 # top_level.txt; keeping RECORD for clio_agent only) and prune non-runtime stubs/docs.
-foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packages'))) {
+foreach ($site in $allSiteDirs) {
   if (-not (Test-Path -LiteralPath $site)) { continue }
   Write-Host "[build-gact-runtime] trimming dist-info and non-runtime stubs in $site"
   Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'trim_runtime.py'), '--site-packages', $site)

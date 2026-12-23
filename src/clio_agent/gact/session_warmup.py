@@ -73,7 +73,9 @@ def start_session_warmup(
 
     if not session_warmup_enabled():
         return None
-    agent = getattr(getattr(app, "state", None), "agent", None)
+    from clio_agent.gact import tool_host  # noqa: PLC0415
+
+    agent = tool_host.fleet_host(app)
     if not callable(getattr(agent, "_active_tool_executor", None)):
         # The agent is still being built (just after start): the request is kept and
         # runs when it is ready (:func:`start_deferred_warmups`), never dropped.
@@ -115,11 +117,14 @@ def _warm_and_release(app: Any, sid: str, trigger: str) -> None:
 
 
 def _warm(app: Any, sid: str, trigger: str) -> None:
+    from clio_agent.gact import plugin_pages  # noqa: PLC0415
     from clio_agent.gact.runtime.globals import (  # noqa: PLC0415
         _gact_app_context,
         _tool_session_context,
     )
 
+    page_ns = plugin_pages.page_server(app, sid)
+    only_namespaces = frozenset({page_ns}) if page_ns else None
     started = time.monotonic()
     try:
         with _gact_app_context(app), _tool_session_context(sid, residency=True):
@@ -127,11 +132,18 @@ def _warm(app: Any, sid: str, trigger: str) -> None:
             # what reconnect (or the conversation's next turn) is for. Only
             # ``page_prestart`` connects already-listed servers up front (and holds
             # its fleet); conversation warm-ups provision known servers without
-            # spawning processes until a turn or call needs them.
+            # spawning processes until a turn or call needs them. A host-owned plugin
+            # page context warms only its own declared server, never unrelated plugins.
+            from clio_agent.gact import tool_host  # noqa: PLC0415
+
+            host = tool_host.fleet_host(app)
+            if host is None:
+                return
             report = warm_session_servers(
-                app.state.agent,
+                host,
                 retry_failed=trigger != "conversation_opened",
                 connect_known=trigger == "page_prestart",
+                only_namespaces=only_namespaces,
             )
     except Exception:  # noqa: BLE001 - a warm-up never fails a session; the turn retries
         logger.exception("session_warmup_failed session=%s trigger=%s", sid, trigger)
@@ -146,7 +158,11 @@ def _warm(app: Any, sid: str, trigger: str) -> None:
 
 
 def warm_session_servers(
-    agent: Any, *, retry_failed: bool = True, connect_known: bool = False
+    agent: Any,
+    *,
+    retry_failed: bool = True,
+    connect_known: bool = False,
+    only_namespaces: frozenset[str] | None = None,
 ) -> dict[str, str]:
     """Know the bound workspace's plugin server tools, and build their environments.
 
@@ -178,22 +194,27 @@ def warm_session_servers(
     specs = getattr(executor, "_clio_namespace_specs", None) or {}
     warmed = getattr(executor, _WARMED_ATTR, None)
     server_set = get_active_tool_server_set()
-    if (
-        warmed is not None
-        and getattr(executor, "_clio_warmed_server_set", "") == server_set
-        and all(background.has_definitions(executor, ns) for ns in warmed)
-    ):
-        return {}  # every server's tools are known: nothing to do
     declared = {
         name for servers in agent._discover_plugin_servers(server_set).values() for name in servers
     }
     namespaces = sorted(
         ns
         for ns, spec in specs.items()
-        if ns in declared or bool(getattr(spec, "always_load", False))
+        if (ns in declared or bool(getattr(spec, "always_load", False)))
+        and (only_namespaces is None or ns in only_namespaces)
     )
     if not namespaces:
         return {}
+    if (
+        warmed is not None
+        and getattr(executor, "_clio_warmed_server_set", "") == server_set
+        and all(ns in warmed and background.has_definitions(executor, ns) for ns in namespaces)
+        and (
+            not connect_known
+            or all(background.is_namespace_connected(executor, ns) for ns in namespaces)
+        )
+    ):
+        return {}  # every requested server is already warmed (and connected when asked)
 
     def _failed(ns: str) -> str:
         row = mcp_prepare.preparation_state(ns) or {}
@@ -231,7 +252,12 @@ def warm_session_servers(
             report.update({ns: future.result() for ns, future in provisions.items()})
     report.update(dict.fromkeys(mounted, READY))
     report.update(failures)
-    setattr(executor, _WARMED_ATTR, frozenset(namespaces))
+    prior_warmed = (
+        warmed
+        if warmed is not None and getattr(executor, "_clio_warmed_server_set", "") == server_set
+        else frozenset()
+    )
+    setattr(executor, _WARMED_ATTR, prior_warmed | frozenset(namespaces))
     executor._clio_warmed_server_set = server_set
     return {ns: report[ns] for ns in namespaces if ns in report}
 

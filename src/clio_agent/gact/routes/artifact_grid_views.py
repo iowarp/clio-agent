@@ -15,8 +15,6 @@ from typing import Any
 from fastapi import FastAPI, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from clio_agent.gact.artifacts.raster_query import RasterQueryError
-from clio_agent.gact.artifacts.raster_tiles import grid_info, render_tile, section_sample
 from clio_agent.gact.artifacts.registry import get_registry
 from clio_agent.gact.routes.artifact_table_preview import _error
 from clio_agent.gact.routes.table_route_shared import table_source
@@ -33,6 +31,8 @@ class SectionQueryRequest(BaseModel):
 def _select(raw: str | None) -> dict[str, Any] | None:
     if not raw:
         return None
+    from clio_agent.gact.artifacts.raster_query import RasterQueryError  # noqa: PLC0415
+
     try:
         value = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -76,6 +76,9 @@ def register_artifact_grid_view_routes(app: FastAPI) -> None:
         opacity: float = Query(default=1.0, ge=0.0, le=1.0),
     ) -> Response:
         """One XYZ tile of a registered grid, coloured with a fixed value range."""
+        from clio_agent.gact.artifacts.raster_query import RasterQueryError  # noqa: PLC0415
+        from clio_agent.gact.artifacts.raster_tiles import render_tile  # noqa: PLC0415
+
         try:
             path, name = await _source(artifact_id)
             value_range = (
@@ -107,6 +110,9 @@ def register_artifact_grid_view_routes(app: FastAPI) -> None:
         artifact_id: str, variable: str | None = None, select: str | None = None
     ) -> dict[str, Any]:
         """Variables, extent, times and a legend range of a registered grid."""
+        from clio_agent.gact.artifacts.raster_query import RasterQueryError  # noqa: PLC0415
+        from clio_agent.gact.artifacts.raster_tiles import grid_info  # noqa: PLC0415
+
         try:
             path, name = await _source(artifact_id)
             return await _bounded(
@@ -122,6 +128,9 @@ def register_artifact_grid_view_routes(app: FastAPI) -> None:
         artifact_id: str, body: SectionQueryRequest, request: Request
     ) -> dict[str, Any]:
         """A bounded sample of a registered section (distance x vertical)."""
+        from clio_agent.gact.artifacts.raster_query import RasterQueryError  # noqa: PLC0415
+        from clio_agent.gact.artifacts.raster_tiles import section_sample  # noqa: PLC0415
+
         try:
             path, name = await _source(artifact_id)
             if await request.is_disconnected():

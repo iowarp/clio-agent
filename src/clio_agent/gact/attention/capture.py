@@ -7,8 +7,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-import numpy as np
-
 from clio_agent.gact.attention import aggregate as agg
 from clio_agent.gact.attention.chat_render import ChatRenderer, Encoded
 from clio_agent.gact.attention.contract import AttentionSummary
@@ -53,6 +51,8 @@ def _ranges_from_declaration(declaration: dict[str, Any]) -> list[DeclaredRange]
 
 def _check_prompt(encoded: Encoded, summary: Any, tokenizer: str = "") -> None:
     """The re-rendered prompt must be the captured one, token for token."""
+    import numpy as np  # noqa: PLC0415 - lazy so route registration never unpacks site-extras
+
     ids = np.asarray(encoded.ids, dtype=np.int64)
     captured = np.asarray(summary.prompt_token_ids, dtype=np.int64)
     if len(ids) == summary.prompt_tokens and np.array_equal(ids, captured):

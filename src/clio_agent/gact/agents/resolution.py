@@ -570,6 +570,26 @@ def spawn_targets(resolution: Resolution) -> list[dict[str, str]]:
     ]
 
 
+def _pending_saved_ssh_config_path(app: Any) -> Path | None:
+    """Deterministic saved-SSH-config path before lazy ``session_extras`` mounts.
+
+    ``register_infrastructure_routes`` creates ``InfrastructureStore(data_dir /
+    "infrastructure.json")`` lazily on the first ``session_extras`` request, which
+    places ``saved-ssh-config`` under ``data_dir``. Returning that same path while
+    ``infrastructure_store`` is still unmounted keeps ``MCPServerSpec`` identical
+    across ``page_prestart`` and later opens so the prestarted fleet is never
+    evicted for a spurious spec diff.
+    """
+
+    deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
+    data_dir = getattr(deferred, "_data_dir", None)
+    if not isinstance(data_dir, Path):
+        return None
+    from clio_agent.gact.infrastructure import saved_ssh_config  # noqa: PLC0415
+
+    return data_dir / saved_ssh_config.FILE_NAME
+
+
 def supplied_server_values(
     app: Any, mcp_servers: Mapping[str, Mapping[str, Any]], *, workspace_root: Path | None
 ) -> dict[str, str]:
@@ -604,7 +624,10 @@ def supplied_server_values(
         values[RANGE_ORIGIN_VAR] = range_origin(app)
     if references_variable(specs, SAVED_SSH_CONFIG_VAR):
         store = getattr(getattr(app, "state", None), "infrastructure_store", None)
-        path = store.saved_ssh_config_path() if store is not None else None
+        if store is not None:
+            path = store.saved_ssh_config_path()
+        else:
+            path = _pending_saved_ssh_config_path(app)
         if path is not None:
             values[SAVED_SSH_CONFIG_VAR] = str(path)
     if not references_variable(specs, PROVENANCE_CONFIG_VAR):

@@ -78,18 +78,20 @@ async def ensure_tool_host(app: "FastAPI") -> None:
         if fleet_host(app) is not None:
             return
         from clio_agent.gact.server_boot import (  # noqa: PLC0415
-            ensure_agent_sdk_preloaded,
+            ensure_mcp_sdk_preloaded,
             process_arc_off_loop,
         )
+        from clio_agent.gact.session_warmup import start_deferred_warmups  # noqa: PLC0415
         from clio_agent.gact.tool_observer import _install_tool_runtime_hooks  # noqa: PLC0415
 
         arc, _ = await asyncio.gather(
             process_arc_off_loop(app),
-            asyncio.to_thread(ensure_agent_sdk_preloaded),
+            asyncio.to_thread(ensure_mcp_sdk_preloaded),
         )
         from clio_agent.agent import ClioAgent  # noqa: PLC0415
 
         host = await asyncio.to_thread(ClioAgent, verbose=False, arc=arc, bind_lm=False)
         app.state.tool_host = host
         _install_tool_runtime_hooks(app)
+        start_deferred_warmups(app)
         logger.info("tool host built reason=page_call_without_model")

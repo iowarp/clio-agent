@@ -165,9 +165,13 @@ def _apply_auto_default_sync(
         # An agent was bound for the person's own pick while this default was being
         # prepared: theirs stands.
         raise _AutoDefaultSkipped(AUTO_DEFAULT_SKIP_AGENT_BOUND)
+    from clio_agent.gact import tool_host  # noqa: PLC0415
+
     new_lm = create_lm(cfg)
     new_adapter = create_chat_adapter(cfg)
-    agent = ClioAgent(verbose=False, arc=arc, provider_config=cfg)
+    agent = tool_host.take(app)
+    if agent is None:
+        agent = ClioAgent(verbose=False, arc=arc, provider_config=cfg)
     agent.rebind_lms(cfg)
     install_process_default_lm(new_lm, new_adapter)
 
@@ -231,8 +235,11 @@ async def select_first_ready_provider_if_unconfigured(app: "FastAPI") -> tuple[s
         if not model:
             continue
         try:
+            from clio_agent.gact.session_host_agent import _lock  # noqa: PLC0415
+
             arc = await process_arc_off_loop(app)
-            await asyncio.to_thread(_apply_auto_default_sync, app, arc, provider_id, model)
+            async with _lock(app):
+                await asyncio.to_thread(_apply_auto_default_sync, app, arc, provider_id, model)
         except _AutoDefaultSkipped as skipped:
             logger.info("auto_default_lm_skipped reason=%s", skipped.reason)
             return None

@@ -53,6 +53,7 @@ import logging
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -265,6 +266,8 @@ class ProvisionPlan:
     env: dict[str, str] = field(default_factory=dict)
     marker_dir: str = ""
     fingerprint: str = ""
+    #: Project root for a ``uv run --project`` build (used for prebuilt adoption & Python reuse).
+    project_dir: str = ""
     #: The command's exit status meaning "this launcher cannot provision" (0: none).
     unsupported_exit: int = 0
     #: ``clio-kit mcp-server --prepare``: one result line on stdout, typed exit codes.
@@ -394,6 +397,7 @@ def provision_plan(spec: Any, resolved_command: str) -> ProvisionPlan | str:
             env=redirect,
             marker_dir=environment,
             fingerprint=_project_fingerprint(launcher.project_dir, argv),
+            project_dir=launcher.project_dir,
         )
     if _launcher_name(command) == "clio-kit" and len(args) >= 2 and args[0] == "mcp-server":
         interpreter = launcher_interpreter(resolved_command) if builds_outside_fence() else None
@@ -915,10 +919,56 @@ def _join_flight(namespace: str, plan: ProvisionPlan, flight: _Flight) -> str:
     return flight.outcome
 
 
+def _bundled_python_for_project(project_dir: str, argv: Sequence[str]) -> str | None:
+    """Return this runtime's base Python when it satisfies ``project_dir``'s version constraint.
+
+    Avoids ``uv sync`` spending 15-20 s downloading a standalone CPython build when the
+    interpreter already running CLIO satisfies the project's ``requires-python``.
+    """
+
+    if not project_dir:
+        return None
+    if any(tok in ("--python", "-p") or tok.startswith(("--python=", "-p=")) for tok in argv):
+        return None
+    base_exe = Path(getattr(sys, "_base_executable", sys.executable)).resolve()
+    if not base_exe.is_file():
+        return None
+    minor = f"{sys.version_info.major}.{sys.version_info.minor}"
+    py_ver_file = Path(project_dir) / ".python-version"
+    if py_ver_file.is_file():
+        try:
+            for raw in py_ver_file.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if line and not line.startswith("#"):
+                    if not line.startswith(minor):
+                        return None
+                    break
+        except OSError:
+            return None
+    pyproject = Path(project_dir) / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            import tomllib  # noqa: PLC0415
+
+            from packaging.specifiers import InvalidSpecifier, SpecifierSet  # noqa: PLC0415
+
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            req = str((data.get("project") or {}).get("requires-python") or "").strip()
+            if req:
+                current = f"{minor}.{sys.version_info.micro}"
+                if not SpecifierSet(req).contains(current, prereleases=True):
+                    return None
+        except (OSError, ValueError, InvalidSpecifier):
+            return None
+    return str(base_exe)
+
+
 def _provision_plan(
     namespace: str, spec: Any, plan: ProvisionPlan, cwd: str | None
 ) -> tuple[str, dict[str, Any] | None]:
     """Run ``plan`` once (this process's only build of it) and return its outcome."""
+
+    from dataclasses import replace  # noqa: PLC0415
 
     from clio_agent.tools.launcher_cache_lock import (  # noqa: PLC0415
         acquire_launcher_cache_lock,
@@ -926,6 +976,10 @@ def _provision_plan(
     )
     from clio_agent.tools.mcp_cache import _mcp_uv_cache_dir  # noqa: PLC0415
     from clio_agent.tools.mcp_environment import stdio_environment  # noqa: PLC0415
+    from clio_agent.tools.prebuilt_plugin_envs import (  # noqa: PLC0415
+        adopt_prebuilt_env,
+        find_prebuilt_env,
+    )
 
     env = stdio_environment(spec.env, command=str(spec.command), args=spec.args)
     env.update(plan.env)
@@ -935,16 +989,33 @@ def _provision_plan(
         env["UV_CACHE_DIR"] = str(uv_cache)
     work_dir = cwd or os.getcwd()
     started = time.monotonic()
+    result: dict[str, Any] | None = None
     try:
         with _peer_builds_excluded(_flight_key(plan), _plan_label(plan)):
             if _marker_matches(plan):  # a peer process built it while this one waited
                 return PROVISION_CACHED, None
             with _owned_environment(plan.env.get(_ENV_VAR, "")):
-                if uses_shared_launcher_cache(spec):
-                    with acquire_launcher_cache_lock(namespace, spec=spec):
-                        result = _run_provision(namespace, plan, env, work_dir)
-                else:
-                    result = _run_provision(namespace, plan, env, work_dir)
+                adopted = False
+                if plan.project_dir and plan.marker_dir:
+                    prebuilt = find_prebuilt_env(Path(plan.project_dir), plan.argv)
+                    if prebuilt is not None:
+                        adopted = adopt_prebuilt_env(
+                            prebuilt, Path(plan.marker_dir), namespace=namespace
+                        )
+                if not adopted:
+                    exec_plan = plan
+                    exec_env = env
+                    if bundled_py := _bundled_python_for_project(plan.project_dir, plan.argv):
+                        exec_plan = replace(
+                            plan,
+                            argv=(*plan.argv, "--python", bundled_py, "--no-python-downloads"),
+                        )
+                        exec_env = {**env, "UV_NO_MANAGED_PYTHON": "1"}
+                    if uses_shared_launcher_cache(spec):
+                        with acquire_launcher_cache_lock(namespace, spec=spec):
+                            result = _run_provision(namespace, exec_plan, exec_env, work_dir)
+                    else:
+                        result = _run_provision(namespace, exec_plan, exec_env, work_dir)
     except _UnsupportedLauncher as exc:
         trace.event(
             "TOOLS",
