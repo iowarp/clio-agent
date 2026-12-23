@@ -2,12 +2,47 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any
 
+from clio_agent.arc.live import is_events_scope
 from clio_agent.arc.task_types import AssignmentDetails, CoreReference, TaskSnapshot
-from clio_agent.gact.task_history import TaskHistory, owns_output_reference
+from clio_agent.gact.task_history import TaskHistory, _encoded, owns_output_reference
+
+# Prior to fixing tool-only progress chunks, step_done omitted empty thought
+# segments (has_thought=False) while still indexing a CoreReference with
+# content_id="" and the exact digest of that empty thought dict. Match only
+# cryptographically proven empty/whitespace-only thought digests for that exact
+# historical shape; all other references still require strict Core verification.
+_EMPTY_THOUGHT_DIGESTS = frozenset(
+    hashlib.sha256(_encoded(payload)).hexdigest()
+    for text in ("", " ", "\n", "\r\n", "\n\n")
+    for payload in (
+        {"text": text, "thinking": []},
+        {"text": text, "thinking": [], "thinking_incomplete": True},
+    )
+)
+
+
+def _is_historical_empty_thought_output(
+    task: TaskSnapshot, value: dict[str, Any], source_ref: CoreReference
+) -> bool:
+    """True only for verified task-local chunks from omitted empty thought steps."""
+    tools = value.get("tools")
+    return (
+        value.get("chunk_id") == ""
+        and source_ref.content_id == ""
+        and source_ref.session_id == task.owner.session_id
+        and bool(source_ref.scope)
+        and not is_events_scope(source_ref.scope)
+        and not source_ref.scope.startswith("_task_")
+        and isinstance(tools, list)
+        and len(tools) > 0
+        and all(isinstance(tool, str) for tool in tools)
+        and source_ref.sha256 in _EMPTY_THOUGHT_DIGESTS
+    )
 
 
 def validate_output_cursor(state: Any) -> None:
@@ -68,11 +103,19 @@ def output_page(
         value = history.read_content(reference)
         if not isinstance(value, dict) or "chunk_id" not in value:
             raise ValueError("Task output history is malformed")
+        chunk_id = value["chunk_id"]
         if value.get("output_source") is not None:
-            source = history.read_content(CoreReference.model_validate(value["output_source"]))
-            if not isinstance(source, dict):
-                raise ValueError("Task public output reference is malformed")
-            output: Any = {"text": source.get("text", ""), "tools": value.get("tools", [])}
+            source_ref = CoreReference.model_validate(value["output_source"])
+            if source_ref.session_id != task.owner.session_id:
+                raise ValueError("Invalid or changed tool observation reference")
+            if _is_historical_empty_thought_output(task, value, source_ref):
+                output: Any = {"text": "", "tools": value["tools"]}
+                chunk_id = reference.content_id
+            else:
+                source = history.read_content(source_ref)
+                if not isinstance(source, dict):
+                    raise ValueError("Task public output reference is malformed")
+                output = {"text": source.get("text", ""), "tools": value.get("tools", [])}
         else:
             output = value["output"]
         encoded = (
@@ -88,7 +131,7 @@ def output_page(
         matched = False
         chunk: dict[str, Any] = {
             "reference": reference.model_dump(mode="json"),
-            "chunk_id": value["chunk_id"],
+            "chunk_id": chunk_id,
             "offset": offset,
             "next_offset": end,
             "output": encoded[offset:end] if partial else output,
