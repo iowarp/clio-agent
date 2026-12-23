@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from clio_agent.client.api.tasks import cancel_task, pause_task, resume_task
 from clio_agent.client.errors import (
     ClioConnectionError,
     ClioSDKError,
@@ -238,6 +239,25 @@ class RunTask:
         if self.kind in AGENT_KINDS and isinstance(value, dict) and "answer" in value:
             return value["answer"]
         return value
+
+    def cancel(self) -> None:
+        """Stop the task.
+
+        Raises:
+            TaskRefused: The server could not stop it.
+        """
+
+        cancel_task(self)
+
+    def pause(self) -> None:
+        """Hold a subagent before its next step; commands it started go on."""
+
+        pause_task(self)
+
+    def resume(self) -> None:
+        """Let a paused subagent go on."""
+
+        resume_task(self)
 
 
 @dataclass(frozen=True)

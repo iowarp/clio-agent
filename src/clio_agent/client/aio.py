@@ -21,6 +21,8 @@ import threading
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator
 from typing import Any
 
+from clio_agent.client.api import NAMESPACES
+from clio_agent.client.api.schedules import Schedule
 from clio_agent.client.client import ClioClient
 from clio_agent.client.control import RunHandle, RunStream
 from clio_agent.client.options import ClioOptions
@@ -82,6 +84,11 @@ class _AsyncNamespace:
 
     def __init__(self, namespace: Any) -> None:
         self._namespace = namespace
+
+    async def __call__(self) -> Any:
+        """The short form some namespaces have, such as ``await client.health()``."""
+
+        return await asyncio.to_thread(self._namespace)
 
     def __getattr__(self, name: str) -> Any:
         attribute = getattr(self._namespace, name)
@@ -246,6 +253,11 @@ class AsyncRunSession:
 
         return await asyncio.to_thread(lambda: self.sync.tasks)
 
+    async def schedule(self, prompt: str, **kwargs: Any) -> Schedule:
+        """See :meth:`RunSession.schedule`."""
+
+        return await asyncio.to_thread(functools.partial(self.sync.schedule, prompt, **kwargs))
+
     async def close(self) -> None:
         """See :meth:`RunSession.close`."""
 
@@ -268,7 +280,7 @@ class AsyncClioClient:
     def __init__(self, options: ClioOptions | None = None, **kwargs: Any) -> None:
         self.sync = ClioClient(options, **kwargs)
         self.options = self.sync.options
-        for name in ("sessions", "messages", "workspaces", "permissions", "documents"):
+        for name in (*NAMESPACES, "permissions", "documents"):
             setattr(self, name, _AsyncNamespace(getattr(self.sync, name)))
 
     async def __aenter__(self) -> AsyncClioClient:

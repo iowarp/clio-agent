@@ -22,6 +22,7 @@ import uuid
 from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, Unpack
 
+from clio_agent.client.api.schedules import schedule
 from clio_agent.client.connection import ServerSetupError
 from clio_agent.client.control import Context, RunHandle, RunStream
 from clio_agent.client.errors import (
@@ -359,6 +360,9 @@ class RunSession:
         """The subagents and background work of the session so far, as they are now."""
 
         return RunRecords(self.client, self.id, self._engine.workspace_root).tasks()
+
+    #: Send a prompt to the conversation later (:func:`clio_agent.client.api.schedule`).
+    schedule = schedule
 
     def close(self) -> None:
         """Let go of the session, cancelling a run that is still in flight."""

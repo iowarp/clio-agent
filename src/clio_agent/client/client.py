@@ -8,8 +8,8 @@ CLIO server at ``options.url`` or starts one on this machine; closing it lets go
 
 ``run`` / ``run_flow`` / ``session`` / ``stream_flow`` put an agent or a flow to
 work without asking anyone anything (:mod:`clio_agent.client.run`); the per-resource
-namespaces (``sessions``, ``messages``, ``workspaces``, ``permissions``,
-``documents``) are the typed GACT v1 API (``gact-tui/contract/SPEC.md``).
+namespaces (``sessions``, ``models``, ``schedules``, ...) are the typed GACT v1 API
+(:mod:`clio_agent.client.api`; ``gact-tui/contract/SPEC.md``).
 
 Example:
     >>> from clio import ClioClient, ClioOptions
@@ -27,6 +27,7 @@ from typing import Any, Literal
 
 import httpx
 
+from clio_agent.client.api import ServerAPI
 from clio_agent.client.connection import (
     Connection,
     close_connection,
@@ -43,18 +44,15 @@ from clio_agent.client.options import ClioOptions
 from clio_agent.client.run_api import RunAPI
 from clio_agent.client.session_api import SessionRecordsAPI
 from clio_agent.client.types import (
-    AgentInfo,
     Capabilities,
     DocumentManifest,
     DocumentWorkingCopy,
-    Health,
     LMProvider,
     Message,
     Metrics,
     PermissionList,
     PostMessageAck,
     Session,
-    Tool,
     UserQuestion,
     Workspace,
 )
@@ -78,7 +76,7 @@ def _model_ref(model: str) -> dict[str, str]:
     return {"provider_id": account, "model_id": model_id}
 
 
-class ClioClient(RunAPI):
+class ClioClient(ServerAPI, RunAPI):
     """Client for one CLIO server.
 
     Args:
@@ -134,9 +132,6 @@ class ClioClient(RunAPI):
         )
         self.connection: Connection | None = None
         self._capabilities: Capabilities | None = None
-        self.sessions = SessionsAPI(self)
-        self.messages = MessagesAPI(self)
-        self.workspaces = WorkspacesAPI(self)
         self.permissions = PermissionsAPI(self)
         self.documents = DocumentsAPI(self)
         self._workspace_ids: dict[str, str] = {}
@@ -260,14 +255,6 @@ class ClioClient(RunAPI):
 
     # -- root surfaces (§3) -------------------------------------------- #
 
-    def health(self) -> Health:
-        """GET /v1/health — typed, including the 503-with-body carve-out
-        (SPEC §6.0: an unavailable backend answers 503 with the health
-        body, not an error envelope)."""
-
-        response = self._request("GET", "/v1/health", ok_statuses=(503,))
-        return Health.model_validate(response.json())
-
     def capabilities(self, *, refresh: bool = False) -> Capabilities:
         """GET /v1/capabilities — cached after the first call.
 
@@ -287,28 +274,6 @@ class ClioClient(RunAPI):
         return self.capabilities().supports(flag)
 
     # -- catalog + config read surfaces -------------------------------- #
-
-    def agents(self) -> list[AgentInfo]:
-        """GET /v1/agents — the installed agents and the user's agents (SPEC §6.5).
-
-        Each row is an agent ref (``<marketplace>/<id>``) with its plugin
-        selection; user agents carry the parent they extend and their delta.
-        Backs the CLI's ``/experts`` and ``/registry``.
-        """
-
-        response = self._request("GET", "/v1/agents")
-        return [AgentInfo.model_validate(row) for row in response.json().get("agents", [])]
-
-    def tools(self) -> list[Tool]:
-        """GET /v1/tools — the unified live tool catalog (SPEC §6.5).
-
-        Every tool the bundled gateway and any installed third-party
-        MCP servers expose, flattened with owner/tags/visibility. Backs
-        the CLI's ``/tools``.
-        """
-
-        response = self._request("GET", "/v1/tools")
-        return [Tool.model_validate(row) for row in response.json().get("tools", [])]
 
     def metrics(self) -> Metrics:
         """GET /v1/metrics — aggregate runtime counters (SPEC §6.16).
