@@ -499,6 +499,19 @@ branches. On that tree:
   open window as "Temperature 0.2, This conversation". The integrator read the
   screenshots. The three sandbox settings, which the window shows and does not edit, had
   raw keys for names; they now have names a person can read, translated.
+- **More items on a real model, against the local stack's server** (plain requests):
+  - Item 3: the script plugin is not in `GET /v1/plugins` and is in the session's
+    composition, as `reporter` from `script`.
+  - Item 4: a `Barebone` subclass answered in one model call, with no tools and no plugins
+    in its resolution.
+  - Item 5, in the browser: after a script whose agent had called its functions ended, a
+    new message in the app made the agent call one again. The row reads "Find customer,
+    Ada Park, script not running", the transcript carries `script_tools_offline`, and the
+    agent said the tool was offline and answered from the earlier result.
+  - Item 6: with `fast_model` set to `claude-haiku-5-5`, the conversation's title was
+    written by that model (`session_auto_title_updated ... model=claude-haiku-5-5`); a
+    short prompt is kept as the title and no call is made. `sandbox=False` against this
+    server, which the script did not start, raised `SettingRefused`.
 - **Branches:** `sdk-work` in clio-agent, clio-agent-marketplace and gact-tui, pushed. They
   are work branches: nothing was merged into the marketplace's `main`, which waits for the
   release number in `min_clio_version`, as the rule says. `develop`'s marketplace commit was
