@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "calibration": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--script", "${PLUGIN_ROOT}/server.py"],
+      "env": {"OFFSETS": "${OFFSETS}"}
+    }
+  }
+}

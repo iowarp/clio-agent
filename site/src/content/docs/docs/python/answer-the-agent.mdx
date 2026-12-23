@@ -1,11 +1,13 @@
 ---
-title: Answer the agent from your script
+title: Answer the agent yourself
 description: Let a script decide what its agent may do and answer its questions, through functions you write.
 ---
 
 A script's run is unattended by default: the agent is allowed what it asks for, and its questions get "the user is not available". Give the run functions of your own when your program has rules about what the agent may touch, or knows the answers. CLIO calls them each time the agent asks, and the agent carries on with what they return.
 
-## A script that answers
+Needs CLIO newer than 0.9.7.8 ([check your version](/docs/versions/)).
+
+## A complete script
 
 This agent writes a migration. It may only change files in its own folder, and the script tells it which database to write for:
 

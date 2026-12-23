@@ -1,14 +1,18 @@
 ---
 title: "Settings"
-description: "Choose which tools an agent may call, the models of its helpers and subagents, and how long it may take."
+description: "Every setting of a run, where to give it, which tools an agent may call, its memory, and how settings change during a conversation."
 source: https://clio.iowarp.ai/docs/python/settings/
 ---
 
 # Settings
 
-Choose which tools an agent may call, the models of its helpers and subagents, and how long it may take.
+Every setting of a run, where to give it, which tools an agent may call, its memory, and how settings change during a conversation.
 
 Settings say how an agent runs: on which model, with which tools, within which limits. You state the ones you care about, and CLIO's own values apply to the rest.
+
+Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+
+## A complete agent
 
 ```python
 class Reviewer(Standard):
@@ -31,12 +35,40 @@ python settings.py
 
 ## Where to give a setting
 
-Give it on the class, on an instance (`Reviewer(effort="low")`), or for one run (`Reviewer.run("...", effort="low")`). The nearest wins. `result.settings` holds every value and its source: `run`, `instance`, `class:<name>`, `session` for a value the conversation has from elsewhere (you set it in the app, or an earlier script did), or `server` for CLIO's own.
+Give it on the class, on an instance (`Reviewer(effort="low")`), or for one run (`Reviewer.run("...", effort="low")`). The nearest wins. `result.settings` holds every value and who gave it:
 
 ```python
         setting = result.settings[name]
         print(f"{name}: {setting.value}  ({setting.source})")
 ```
+
+| Source | Who gave it |
+|---|---|
+| `run`, `instance`, `class:<name>` | your script |
+| `session` | the conversation has it from elsewhere: you set it in the app, or an earlier script did |
+| `server` | CLIO's own settings |
+| `default` | the script's side filled it in, such as the folder you run it from |
+
+## Every setting
+
+| Setting | What it says | Read |
+|---|---|---|
+| `model`, `effort`, `sampling` | Which model, how hard it thinks, how it picks its words | [Models and keys](docs/python/models-and-keys.md) |
+| `fast_model`, `subagent_models` | The models of the other work | [Models and keys](docs/python/models-and-keys.md#models-for-the-other-work) |
+| `workspace` | The folder it works in | [Run](docs/python/run.md#the-folder-it-works-in) |
+| `max_turns`, `max_budget_usd`, `timeout`, `turn_timeout` | How much work, money and time it may take | [Run](docs/python/run.md#limits) |
+| `tool_policy`, `mode` | Which tools it may call | below |
+| `sandbox` | What its commands may write, see and reach | [Sandbox and network](docs/python/sandbox-and-network.md) |
+| `memory`, `context` | What it remembers, and when a long conversation is shortened | below |
+| `conversation` | `"science"` or `"coding"` | [Define an agent](docs/python/define-an-agent.md#science-or-coding) |
+| `output_schema`, `output_retries` | The type of its result | [Results](docs/python/results.md#a-typed-result) |
+| `configure` | Inputs of its plugins | [Plugins and marketplaces](docs/python/plugins-and-marketplaces.md#give-a-plugin-its-inputs) |
+| `data` | Data it must have | [Data and compute](docs/python/data-and-compute.md) |
+| `attended`, `approval` | Who answers it, and what it asks | [Answer the agent yourself](docs/python/answer-the-agent.md) |
+| `on` | Where CLIO runs | [Where CLIO runs](docs/python/where-clio-runs.md) |
+| `title`, `metadata` | The conversation's name in CLIO, and keys of your own kept with it | |
+| `banner` | `False`: print nothing at the start | [Start here](docs/python/index.md#what-the-banner-means) |
+| `traceparent` | The trace of the program that runs the agent | [Where CLIO runs](docs/python/where-clio-runs.md#launch-settings) |
 
 ## Which tools the agent may call
 
@@ -68,35 +100,27 @@ class Analyst(Standard):
 
 `mode = Mode.plan` is broader: the agent reads and proposes, and cannot change files.
 
-## Models for the other work
+## Memory and long conversations
 
-- **`fast_model`** does CLIO's helper work, such as conversation titles and judging a goal. Without it, CLIO uses the fast model you chose in its settings, else the small model of the same account.
-- **`subagent_models`** gives a subagent its model when the agent starts one without naming a model. `Main` means the agent's own model, so it follows a run that changes `model`. A run's dict adds to the class's, key by key.
+```py
+from clio import Context
+from clio.marketplace.default import Standard
 
-Both must be on an account CLIO already has. A key passed as `api_key=` reaches a server only with the agent's own `model`, so set the provider's variable in the environment for these.
+class Batch(Standard):
+    """Processes one file per run."""
 
-If that model is unavailable, or lacks something the subagent needs, when the subagent starts, the subagent runs on its usual model, and its `model_choice` record says why.
+    memory = False                      # no long-term memory, and no recall of earlier conversations
+    context = Context(compact_at=0.7)   # shorten the conversation when the window is 70% full
+```
 
-## Thinking, sampling and time
+- **By default** an agent reads and adds to [CLIO's memory](docs/long-term-memory.md) of its workspace, as in the app. `memory=False` turns that off for the conversation and its subagents, for good. Use it for a job whose result must not depend on earlier ones. (`without = [memory]` only takes the memory tools from the agent.)
+- **`context`** says when CLIO replaces the older messages by a summary. `Context(auto_compact=False)` never does it by itself; `chat.compact()` does it now.
 
-| Setting | What it does |
-|---|---|
-| `effort` | How hard the model thinks. It can also change for one message: `chat.run("...", effort="max")` |
-| `sampling` | `Sampling(temperature=, top_p=, top_k=, min_p=, seed=, max_tokens=, ...)`. A provider that does not take one of them runs without it |
-| `turn_timeout` | The most seconds the agent may go without any progress; `None` for no limit |
-| `timeout` | The most seconds a whole run may take |
-| `max_turns`, `max_budget_usd` | The most model steps, and the most money, a run may use |
-| `traceparent` | The trace of the program that runs the agent, when CLIO [exports telemetry](docs/python/where-clio-runs.md#launch-settings) |
+## Change settings in a conversation
 
-## The sandbox and the network
+Settings belong to one conversation and its subagents. They never change your settings in the app.
 
-`sandbox` says which folders the agent's commands may write, which environment variables they see and which hosts they reach. [Sandbox and network](docs/python/sandbox-and-network.md) shows how.
-
-## Where settings are kept
-
-The settings on this page belong to one conversation. CLIO keeps them with it, and they apply to its subagents. They never change your settings in the app.
-
-`tool_policy`, `fast_model`, `subagent_models`, `sampling` and `turn_timeout` can change during a conversation: `chat.change(tool_policy=ToolPolicy(deny=["web_search"]))`. The new value replaces the old one whole, and `None` leaves the setting to CLIO again. `session(id=...)`, which continues an earlier conversation, applies those your agent gives and leaves the others as the conversation has them.
+`tool_policy`, `fast_model`, `subagent_models`, `sampling` and `turn_timeout` can change during a conversation: `chat.change(tool_policy=ToolPolicy(deny=["web_search"]))`. The new value replaces the old one whole, and `None` leaves the setting to CLIO again. The model and the effort need no `change`: give them with a message, as in `chat.run("...", effort="max")`. `session(id=...)`, which continues an earlier conversation, applies those your agent gives and leaves the others as the conversation has them.
 
 While a run is going, the models and the denied tools can change, and the agent's next step has them. The others are read when a turn starts, so they wait for the run to end. `sandbox`, `max_turns`, `max_budget_usd` and `memory` stay as they were when the conversation was made; giving `sandbox` to `session(id=...)` is an error.
 
@@ -107,12 +131,11 @@ A conversation has one set of settings, whoever gave them. Open the conversation
 - **What a script gave shows there.** A tool your `ToolPolicy` denies reads "Blocked" and "This conversation".
 - **What you change there reaches the script.** The next `result.settings`, and `chat.settings`, show the new value with the source `session`.
 
-## When a setting is refused
+## Errors
 
 | You see | What to do |
 |---|---|
 | `TypeError` or `ValueError` where you wrote it | The message says what the setting takes |
-| `ModelNotReachable` | CLIO has no sign-in or key for that model. Add it in CLIO's provider settings, or set the provider's variable |
 | `session_setting_tool_unknown` | `tool_policy` names a tool the agent does not have. Use one of the nearest names in the message, or add the plugin that brings the tool |
 | `session_setting_turn_running` | The agent is working and this setting is read when a turn starts. Wait for the run to end, or cancel it, then change it |
 | `session_setting_locked` | Your organization fixed this setting. Leave it out; the message gives the reason |

@@ -1,0 +1,1325 @@
+---
+title: "Reference"
+description: Every public name of the Python module clio, with its arguments, grouped as the pages of this category are.
+---
+
+{/* Do not edit: scripts/gen_sdk_reference.py writes this page. */}
+
+Everything here is imported from `clio` unless its section says otherwise. Each section links to the page that explains its names.
+
+Needs CLIO newer than 0.9.7.8 ([check your version](/docs/versions/)).
+
+## Agents
+
+The agents and plugins CLIO ships are in `clio.marketplace.default`: `from clio.marketplace.default import Standard, hdf5`. Explained in [Define an agent](/docs/python/define-an-agent/).
+
+### `Agent`
+
+The base class of every agent. A subclass is an agent, and an instance is that agent with settings.
+
+Attributes that say what the agent is. Only a class can set them:
+
+| Attribute | Meaning |
+|---|---|
+| `id` | Its address; default: the class name in kebab case |
+| `name` | What it is called; default: the class name |
+| `role` | What it is told it is; default: the docstring's first sentence |
+| `description` | Shown where a person picks an agent; default: the docstring |
+| `version` | Its version; default: `0.0.0` |
+| `flow` | What each message runs; default: `react`, the agent's own loop |
+| `plugins` | Added to what the parent class carries |
+| `without` | Dropped from what the parent class carries |
+| `requires` | What it needs of a model (`Requires`) |
+| `prefers` | What it would like of a model (`Prefers`) |
+| `hooks` | Functions of the script called as the agent works |
+| `instructions` | What the agent's work means, added to its prompt |
+| `mcp` | MCP servers the script defines |
+| `skills` | Skill folders the script brings itself |
+| `subagents` | Subagents the script defines |
+| `tools` | Functions of the script the agent can call |
+
+Settings that say how it runs. A class, an instance or a run can give them:
+
+| Setting | Meaning |
+|---|---|
+| `model` | The model the agent runs on |
+| `workspace` | The folder the run works in |
+| `timeout` | The most seconds a run may take |
+| `banner` | Whether the start-up banner is printed |
+| `on` | Where CLIO runs |
+| `attended` | The functions that answer the agent (Attended) |
+| `approval` | What an attended run asks about: ask, auto-edits or ai-review |
+| `configure` | Inputs of the agent's plugins, by calling each: [ase(orca=...)] |
+| `context` | When the conversation is compacted (Context) |
+| `conversation` | Science or coding |
+| `data` | Data the workspace must have (data.folder(...), data.s3(...), ...) |
+| `effort` | How hard the model thinks (Effort) |
+| `fast_model` | The model of CLIO's helper work |
+| `max_turns` | The most model steps a run may take |
+| `max_budget_usd` | The most a run may spend |
+| `memory` | Whether the run uses long-term memory |
+| `metadata` | Free metadata kept with the session |
+| `mode` | Edit or plan (Mode) |
+| `output_schema` | The type of result.output |
+| `output_retries` | How often the agent may correct an output that does not match |
+| `sampling` | How the model picks its words (Sampling) |
+| `sandbox` | What commands may write, see and reach (Sandbox, or True or False) |
+| `subagent_models` | The model of each subagent, by subagent |
+| `title` | The session's title |
+| `tool_policy` | Which tools the agent may call, and how (ToolPolicy) |
+| `traceparent` | The caller's trace (W3C traceparent) the run's spans go under |
+| `turn_timeout` | The most seconds a turn may go without progress |
+
+Methods, on the class and on an instance:
+
+- `run(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Do `prompt` in a new conversation, wait, and return the `RunResult`.
+- `stream(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: The same, as an iterator of events that ends with the result (`RunStream`).
+- `session(*, id: str | None = None, **settings)`: One conversation for several runs (`AgentSession`); `id` continues an earlier one.
+- `close()`: Let go of the agent's conversations, stopping a run that is going, and remove its scratch folder.
+- `arun(prompt: str, **kwargs)`: `run`, awaited. Cancelling the task cancels the run.
+- `astream(prompt: str, **kwargs)`: `stream`, for `async for`.
+- `asession(**kwargs)`: `session`: `async with await Triage().asession() as chat`.
+- `spec()`: What the agent is made of (`AgentSpec`). On the class only.
+
+### `Requires`
+
+```py
+Requires(
+    tool_calling: bool = False,
+    vision: bool = False,
+    context_tokens: int = 0,
+    output_tokens: int = 0,
+)
+```
+
+What a model must support for the agent. What is left out requires nothing.
+
+| Argument | Meaning |
+|---|---|
+| `tool_calling` | It can call tools. |
+| `vision` | It takes images. |
+| `context_tokens` | Its context window holds at least so many tokens. |
+| `output_tokens` | It can write at least so many tokens. |
+
+### `Prefers`
+
+```py
+Prefers(model: str = "", provider: str = "", effort: str = "", role: str = "")
+```
+
+What the agent would like of a model. It guides the choice and never stops a run.
+
+| Argument | Meaning |
+|---|---|
+| `model` | A model id. |
+| `provider` | A provider id. |
+| `effort` | How hard it thinks, as `Effort` names it. |
+| `role` | A role whose model is chosen in CLIO's settings, such as `explore`. |
+
+### `AgentSpec`
+
+What an agent is made of, as data: `Triage.spec()`. Its `plugins` lists each plugin with the class that added it.
+
+| Attribute | Meaning |
+|---|---|
+| `dropped` | What a class dropped with `without`. |
+
+Also: `id`, `version`, `name`, `role`, `description`, `flow`, `plugins`, `layers`, `requires`, `prefers`, `source`.
+
+## Plugins and marketplaces
+
+Explained in [Plugins and marketplaces](/docs/python/plugins-and-marketplaces/).
+
+### `Marketplace`
+
+```py
+Marketplace(source: str, *, ref: str = "", commit: str = "", name: str = "")
+```
+
+A marketplace in a git repository, or in a folder with `path`.
+
+| Argument | Meaning |
+|---|---|
+| `source` | The repository: `"github.com/acme/lab-plugins"` or any git URL. |
+| `ref` | The branch or tag to use. Default: the repository's own default branch. |
+| `commit` | The exact commit to use. |
+| `name` | The name to install it under. Default: the one it gives itself. Another version of a marketplace the person already has needs a name of its own, or it takes that one's place. |
+
+- `path(folder: str | os.PathLike[str], *, name: str = "")`: The marketplace in `folder`, read now; a relative path starts at the script's folder. A folder that is a single plugin counts.
+- `plugin(plugin_id: str)`: The plugin `plugin_id` of this marketplace, for `plugins`.
+- `agent(agent_id: str)`: The agent `agent_id` this marketplace ships, to run as an agent class.
+
+### `Url`
+
+```py
+Url(address: str)
+```
+
+An `http` or `https` address, for a plugin's input: `Url("http://ha.local:8123")`.
+
+### `PluginRef`
+
+```py
+PluginRef(id: str, range: str = "", marketplace: str = "")
+```
+
+A plugin by its id, with an optional version range and marketplace. `PluginRef.parse` reads the text form, such as `my-market/notes@^2`.
+
+| Argument | Meaning |
+|---|---|
+| `id` | The plugin's id. |
+| `range` | `^2`, `~2.1`, `>=2.1,<3`; empty for any version. |
+| `marketplace` | The marketplace's name; empty for any. |
+
+## What a script brings
+
+Tools and hooks have [a page of their own](/docs/python/tools-and-hooks/). Explained in [Bring your own](/docs/python/bring-your-own/).
+
+### `Skill`
+
+A skill folder. Its files are read when the agent is sent, so an edit reaches the next run.
+
+- `dir(path: str | os.PathLike[str])`: The skill in the folder `path`; a relative path starts at the script's folder.
+
+### `McpServer`
+
+One MCP server; make it with `stdio` or `http`.
+
+| Attribute | Meaning |
+|---|---|
+| `values` | `env` of a program, `headers` of a server on the web. |
+
+Also: `name`, `transport`, `command`, `args`, `url`, `files`, `tools`, `optional`, `start_timeout`, `timeout`.
+
+- `stdio(name: str, command: str | PluginPath, args: Sequence[str | PluginPath | os.PathLike[str]] = (), *, env: Mapping[str, str | PluginPath | Secret] | None = None, files: Sequence[str | os.PathLike[str]] = (), tools: Sequence[str] | None = None, optional: bool = False, start_timeout: float | None = None, timeout: float | None = None)`: A server CLIO starts as a program and talks to over its standard streams.
+
+| Argument | Meaning |
+|---|---|
+| `name` | Its name: lowercase letters, digits and `-`. |
+| `command` | The program: a name on the `PATH` of the machine CLIO runs on, or a file it ships, `PluginRoot / "bin/server"`. |
+| `args` | Its arguments. `PluginRoot` and `PluginData` may be in them; a `Secret` may not. |
+| `env` | Its environment. A value may be a `Secret`. |
+| `files` | Folders and files to ship with it, found under `PluginRoot` by their own names. A relative path starts at the script's folder. |
+| `tools` | Offer the agent only these tools of the server. Default: all. |
+| `optional` | `True`: when it does not start, the agent is told that it is missing and works without it. Otherwise the run fails before the model is asked anything. |
+| `start_timeout` | The most seconds a run waits for it to start. |
+| `timeout` | The most seconds one call of its tools may take. |
+
+- `http(name: str, url: str, *, headers: Mapping[str, str | Secret] | None = None, transport: Literal["streamable-http", "sse"] = "streamable-http", tools: Sequence[str] | None = None, optional: bool = False, start_timeout: float | None = None, timeout: float | None = None)`: A server that already runs somewhere, by its URL.
+
+| Argument | Meaning |
+|---|---|
+| `name` | Its name: lowercase letters, digits and `-`. |
+| `url` | Its address, `https` unless it is on the machine CLIO runs on. |
+| `headers` | Sent with every request. A value may be a `Secret`, which then is the whole value: `Secret("Bearer " + token)`. |
+| `transport` | `"sse"` for a server that only speaks the older protocol. |
+| `tools` | See `stdio`, as for the arguments after it. |
+| `optional` | See `stdio`. |
+| `start_timeout` | See `stdio`. |
+| `timeout` | See `stdio`. |
+
+### `PluginRoot`
+
+The folder that holds what an `McpServer` ships with `files`: `PluginRoot / "stats_server/main.py"`.
+
+### `PluginData`
+
+A folder of the agent's own that stays between runs: `PluginData / "cache"`.
+
+### `Subagent`
+
+```py
+Subagent(
+    id: str,
+    prompt: PromptFile | str = "",
+    plugins: list[Any] = ...,
+    description: str = "",
+    tools: list[str] | None = None,
+    prefers: Prefers | None = None,
+    flow: str = "react",
+    max_iters: int = 0,
+    structured_outputs: dict[str, Any] = ...,
+    internal: bool = False,
+    derive: str = "",
+    effects: str = "",
+)
+```
+
+A helper with a prompt and plugins of its own, which the agent starts when its `description` fits the work.
+
+| Argument | Meaning |
+|---|---|
+| `id` | Its name: lowercase letters, digits and `-`. |
+| `prompt` | What it is told to do and be. |
+| `plugins` | The plugins it carries, imported or by id. |
+| `description` | What it is for. The agent reads this to decide when to use it. |
+| `tools` | The only tools it may call. Default: all that its plugins bring. |
+| `prefers` | The model or effort it would like (`Prefers`). |
+| `flow` | What it runs. Default: the agent's own loop. |
+| `max_iters` | The most steps it may take; `0` for no limit of its own. |
+| `structured_outputs` | The fields of a typed answer, each with its type. |
+| `internal` | For a plugin's own use. Leave it out in a script. |
+| `derive` | `caller`: it carries what the agent that starts it carries. |
+| `effects` | `read`: it can read and not change anything. |
+
+### `tool`
+
+```py
+tool(
+    function: Callable[..., Any] | None = None,
+    *,
+    name: str = "",
+    description: str = "",
+    title: str = "",
+    read_only: bool = False,
+    defer: bool | None = None,
+    callers: str | None = None,
+    permission: str | None = None,
+    timeout: float | None = None,
+)
+```
+
+Makes a function a tool of the agent. Usable bare (`@tool`) or with options.
+
+| Argument | Meaning |
+|---|---|
+| `name` | Its name, when it is not the function's. |
+| `description` | What the agent reads, when it is not the docstring. |
+| `title` | What the app shows for a call. |
+| `read_only` | It changes nothing. |
+| `defer` | `True`: the agent is told only its name, and looks up the rest. |
+| `callers` | `direct`, `code` or `both`: who may call it. |
+| `permission` | `allow`, `ask` or `deny`: the default for it. |
+| `timeout` | The most seconds one call may take. |
+
+### `hook`
+
+```py
+hook(
+    event: str,
+    *,
+    id: str = "",
+    before: str | list[str] | tuple[str, ...] | None = None,
+    after: str | list[str] | tuple[str, ...] | None = None,
+    tools: str = "",
+    fail_closed: bool | None = None,
+)
+```
+
+Makes a function a hook on an event, one of `HOOK_EVENTS`. The function returns nothing, or one of `hook.allow(context)`, `hook.deny(reason)` and `hook.replace(output)`.
+
+| Argument | Meaning |
+|---|---|
+| `event` | When it is called, one of `HOOK_EVENTS`. |
+| `id` | Its name, when it is not the function's. |
+| `before` | Hooks that this one goes before, by id. |
+| `after` | Hooks that this one goes after, by id. |
+| `tools` | A regular expression: only calls of tools whose whole name matches. |
+| `fail_closed` | `True`: an exception in it, or a script that has ended, refuses. |
+
+### `HookEvent`
+
+What a hook is given.
+
+Attributes: `event`, `session_id`, `turn_id`, `cwd`, `tool_name`, `tool_input`, `prompt`, `payload`, `answer`.
+
+- `.tool`: The full name of the tool called, such as `shell_bash`; empty for none.
+- `.args`: The arguments of the tool call.
+- `.result`: What the tool returned, for a `tool_result` hook.
+
+### `HOOK_EVENTS`
+
+The events a hook can be on. A script's hooks take all but `session_start` and `session_end`.
+
+`tool_call`, `tool_result`, `tool_batch`, `prompt_submit`, `prompt_expansion`, `stop`, `answer`, `session_start`, `session_end`, `subagent_start`, `subagent_stop`, `pre_compact`, `before_model`, `after_model`.
+
+## Models
+
+Explained in [Models and keys](/docs/python/models-and-keys/).
+
+### `Provider`
+
+```py
+Provider(
+    id: str,
+    model: str,
+    api_key: str | Secret | None = None,
+    api_base: str | None = None,
+)
+```
+
+The base of every provider class. Use the class of your provider, or `Provider.parse` for text from a command line.
+
+| Argument | Meaning |
+|---|---|
+| `id` | CLIO provider id: `claude_code` (the signed-in Claude CLI), `anthropic`, `openai`, `openrouter`, `lm_studio`, `ollama`, ... as CLIO's provider picker lists them. |
+| `model` | The provider's model id, e.g. `claude-sonnet-5-5`. |
+| `api_key` | The key, as text or a `Secret`. Default: the provider's own variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) already in the environment. Never printed. |
+| `api_base` | Endpoint override, for a self-hosted or proxied endpoint. |
+
+- `parse(text: str, *, api_key: str | Secret | None = None, api_base: str | None = None)`: The provider class for `"<provider id>/<model>"`, as a command line gives it.
+
+### `PROVIDER_CLASSES`
+
+Every provider class, by its provider id.
+
+| Class | Provider id | Key | Takes besides the model |
+|---|---|---|---|
+| `LMStudio` | `lm_studio` | None | `api_base` |
+| `Ollama` | `ollama` | None | `api_base` |
+| `LlamaCpp` | `llama_cpp` | None | `api_base` |
+| `OpenAI` | `openai` | `OPENAI_API_KEY` | `api_key`, `api_base` |
+| `Anthropic` | `anthropic` | `ANTHROPIC_API_KEY` | `api_key`, `api_base` |
+| `AzureOpenAI` | `azure_openai` | `AZURE_API_KEY` | `api_key`, `api_base` |
+| `Gemini` | `gemini` | `GOOGLE_API_KEY` | `api_key`, `api_base` |
+| `VertexAI` | `vertex_ai` | Google's application default credentials | `api_base` |
+| `Bedrock` | `bedrock` | The machine's AWS credentials | `api_base` |
+| `NvidiaNIM` | `nvidia_nim` | `NVIDIA_NIM_API_KEY` | `api_key`, `api_base` |
+| `OpenRouter` | `openrouter` | `OPENROUTER_API_KEY` | `api_key`, `api_base` |
+| `Inception` | `inception` | `INCEPTION_API_KEY` | `api_key`, `api_base` |
+| `AmSCGateway` | `amsc_mag` | `AMSC_TOKEN` | `api_key`, `api_base` |
+| `Codex` | `codex` | A sign-in | None |
+| `ClaudeCode` | `claude_code` | A sign-in | None |
+| `GitHubCopilot` | `copilot` | A sign-in | None |
+| `ALCFSophia` | `argonne_sophia` | A sign-in | None |
+| `ALCFMetis` | `argonne_metis` | A sign-in | None |
+| `ALCFMinerva` | `argonne_minerva` | A sign-in | None |
+| `ALCFTara` | `argonne_tara` | A sign-in | None |
+| `VLLM` | `vllm` | None | `api_base` |
+
+### `Effort`
+
+How hard the model thinks before it answers.
+
+One of `Effort.off`, `Effort.minimal`, `Effort.low`, `Effort.medium`, `Effort.high`, `Effort.xhigh`, `Effort.max`, `Effort.ultra`, or its name as text.
+
+### `Sampling`
+
+```py
+Sampling(
+    temperature: float | None = None,
+    top_p: float | None = None,
+    top_k: int | None = None,
+    min_p: float | None = None,
+    presence_penalty: float | None = None,
+    frequency_penalty: float | None = None,
+    repetition_penalty: float | None = None,
+    seed: int | None = None,
+    max_tokens: int | None = None,
+)
+```
+
+How the model picks its words. What is left out stays as the server has it.
+
+| Argument | Meaning |
+|---|---|
+| `temperature` | Higher is more varied. |
+| `top_p` | Choose among the likeliest words that add up to this share. |
+| `top_k` | Choose among this many words. |
+| `min_p` | Leave out words less likely than this share of the likeliest. |
+| `presence_penalty` | Against words that were used at all. |
+| `frequency_penalty` | Against words by how often they were used. |
+| `repetition_penalty` | Against repetition, as local servers take it. |
+| `seed` | The same seed asks for the same choices. |
+| `max_tokens` | The most tokens in one reply. |
+
+### `Main`
+
+The agent's own model, whatever a run makes it. For `subagent_models`.
+
+## Running
+
+Explained in [Run](/docs/python/run/).
+
+### `AgentSession`
+
+One conversation of an agent, from `Triage.session(...)`. Use it in a `with` block: leaving the block stops a run that is still going.
+
+- `run(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Run `prompt` in this session and return its result.
+- `stream(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: `run`, as an iterator of the run's typed events that ends with the result.
+- `start(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Start `prompt` and return at once; `result()` on what it returns waits.
+- `steer(text: str)`: Add `text` to the turn that is running; the agent reads it at its next step.
+- `cancel(children: "stop" | "keep" = "stop")`: Stop what this session is running, whoever started it; idle, it does nothing.
+- `change(**settings)`: Change settings of this session, for the rest of the conversation.
+- `.settings`: Every setting's value now, and who gave it. Asks the server.
+- `.tasks`: The subagents and background work of the session so far, as they are now.
+- `rewind(to: str)`: Drop every message after the message `to` (`result.message_id` of a run).
+- `retry(*, timeout: float | None = None)`: Run the session's last turn again, from the same message, and return its result.
+- `retrying(*, timeout: float | None = None)`: `retry` as a stream of the turn's events, ending with its result.
+- `fork(title: str | None = None)`: A new session that continues from here on its own, with the same settings.
+- `compact()`: Summarize the conversation so far now, to free the context window. Returns the server's record of it.
+- `export(mode: "transcript" | "effects" | "full" = "full")`: The session as a file: a ZIP archive for `full` and `effects`, an HTML page for `transcript`.
+- `schedule(prompt: str, *, cron: str | None = None, at: datetime | str | None = None, after: timedelta | float | None = None, timezone: str | None = None)`: Send a prompt to the conversation later: once, or on a schedule.
+- `close()`: Let go of the session, cancelling a run that is still in flight.
+
+### `RunStream`
+
+The events of a run, from `stream(...)`. Iterate it once; the last item is the `RunResult`.
+
+- `cancel(children: "stop" | "keep" = "stop")`: Stop the run on the server (from this loop or any thread).
+- `finish()`: Read the stream to its end and return the result; Ctrl-C cancels the run.
+- `close()`: Stop following the run and release its connection. The run goes on.
+
+### `RunHandle`
+
+A run under way, from `chat.start(...)`.
+
+- `done()`: Whether the run has ended, so `result` returns at once.
+- `result(timeout: float | None = None)`: Wait for the run and return its result.
+- `cancel(children: "stop" | "keep" = "stop")`: Stop the run on the server; `result` then returns it as `cancelled`.
+
+### `Scratch`
+
+```py
+Scratch()
+```
+
+A new empty folder as the workspace, for one agent instance.
+
+### `Context`
+
+```py
+Context(auto_compact: bool | None = None, compact_at: float | None = None)
+```
+
+When a conversation is compacted, which puts a summary in place of its older messages to free the model's context window.
+
+| Argument | Meaning |
+|---|---|
+| `auto_compact` | Compact by itself as the context window fills. Unset: the server's setting. |
+| `compact_at` | How full the window is when it does, from 0 to 1. |
+
+### `SettingValue`
+
+A setting's value and who gave it: `run`, `instance`, `class:<name>`, `session`, `server`, or `default` for what the script's side fills in.
+
+Attributes: `value`, `source`.
+
+### `AsyncRunSession`
+
+The conversation for async code, from `await Triage().asession()`: the same methods, awaited.
+
+### `AsyncRunStream`
+
+`RunStream` for async code, from `Triage.astream(...)`: use `async for`.
+
+### `AsyncRunHandle`
+
+`RunHandle` for async code.
+
+## Events
+
+What a stream yields. Each is a `StreamEvent`, with its own attributes beside `type`, `occurred_at` and `payload`, the event as the server sent it. An event with no class of its own arrives as a plain `StreamEvent`. Explained in [Run](/docs/python/run/#follow-a-run).
+
+| Event | When | Attributes |
+|---|---|---|
+| `MessagePartDelta` | The agent writes: more of its text, or of its thinking | `part_id`, `text_append` |
+| `MessagePartCompleted` | A part of the message is finished; `final_text` is all of it | `part_id`, `final_text` |
+| `MessagePartAdded` | A new part of the message begins: text, thinking or a tool call | `message_id`, `part` |
+| `MessagePartUpdated` | A part was replaced by another version of it | `message_id`, `part` |
+| `MessageCreated` | A message begins, yours or the agent's | `message` |
+| `MessageCompleted` | The agent's message is finished | `message_id`, `stop_reason`, `error_info` |
+| `MessageDeleted` | A message was removed | `message_id` |
+| `MessageCanvas` | A diffusion model shows its whole answer so far, in place of the one before | `message_id`, `step`, `shape`, `text` |
+| `ToolCallStarted` | The agent calls a tool | `tool`, `call_id` |
+| `ToolCallProgress` | A running call reports progress or writes output | `tool`, `call_id`, `progress`, `total`, `message`, `output_append` |
+| `ToolCallCompleted` | A call ended; `ok` says whether it worked | `tool`, `call_id`, `ok` |
+| `TaskStarted` | A subagent starts | `handle`, `label`, `child_session_id` |
+| `TaskSettled` | A subagent ended; `status` says how | `status`, `handle`, `label`, `child_session_id` |
+| `TaskUpdated` | Something about a subagent or background work changed | `handle`, `kind`, `owner_session_id` |
+| `FileDiffApplied` | The agent changed a file with a file tool | `change`, `path`, `diff` |
+| `FileDiffReverted` | A change was undone | `deleted`, `change`, `path`, `diff` |
+| `UserQuestionCreated` | The agent asks a question | `question` |
+| `UserQuestionUpdated` | A question changed. The base of the other question events | `question` |
+| `UserQuestionAnswered` | A question was answered | `question` |
+| `UserQuestionCancelled` | A question was withdrawn | `question` |
+| `UserQuestionExpired` | Nobody answered a question in time | `question` |
+| `PermissionRequested` | The agent asks for permission | `permission` |
+| `PermissionResolved` | A permission was given or refused, with or without asking | `permission_id`, `action` |
+| `SessionStatusChanged` | The conversation starts or stops working | `status`, `prev_status` |
+| `SessionUpdated` | Something about the conversation changed, such as its title |  |
+| `SessionSnapshot` | How the conversation is as the stream begins | `status` |
+| `SessionCleared` | The conversation's messages were removed | `session_id` |
+| `TurnRetryRequested` | Someone asked for a turn to run again | `attempt_id`, `source_message_id`, `status` |
+| `McpServerError` | An MCP server failed | `server_id`, `name`, `error` |
+| `McpServerReconnected` | An MCP server answers again | `server_id`, `name`, `tools` |
+| `LMProviderFailed` | The server could not switch to a model provider | `provider_id`, `model`, `error`, `message` |
+| `ServerConnected` | The stream is open | `server_version` |
+| `ServerHeartbeat` | Nothing happened, and the server is there |  |
+| `StreamEvent` | Any event; the base of the others |  |
+| `EventStream` | Not an event: the events of one conversation, whoever runs it, from `client.sessions.events(session_id)` |  |
+
+## Answering the agent
+
+Explained in [Answer the agent yourself](/docs/python/answer-the-agent/).
+
+### `Attended`
+
+```py
+Attended(
+    *,
+    question: Callable[[AskedQuestion], str | UserQuestionOption | Deny],
+    permission: Callable[[AskedPermission], Allow | Deny],
+    input: Callable[[AskedInput], Mapping[str, Any] | Allow | Deny] | None = None,
+    timeout: float = 60.0,
+)
+```
+
+The functions that answer an agent during a run, instead of a person.
+
+| Argument | Meaning |
+|---|---|
+| `question` | Answers the agent's question with text or one of its options. |
+| `permission` | Answers a permission request with `Allow` or `Deny`. |
+| `input` | Answers a tool's own form or a connector's set-up. Without it they are declined. |
+| `timeout` | Seconds a function may take before it counts as a refusal. |
+
+### `Allow`
+
+```py
+Allow(scope: Literal["once", "session"] = "once")
+```
+
+Let the agent do what it asked.
+
+| Argument | Meaning |
+|---|---|
+| `scope` | `once`, or `session` for the rest of the conversation. |
+
+### `Deny`
+
+```py
+Deny(reason: str = "")
+```
+
+Refuse what the agent asked. The agent reads `reason`.
+
+| Argument | Meaning |
+|---|---|
+| `reason` | What the agent reads. |
+
+### `AskedQuestion`
+
+A question the agent asks. Answer with text, or with one of `options`.
+
+| Attribute | Meaning |
+|---|---|
+| `prompt` | The question. |
+| `options` | The choices offered, each with a `label`, `value` and `description`. |
+| `allow_text` | Whether an answer may be text that is none of `options`. |
+| `session_id` | The session whose agent asks: the run's own, or a subagent's. |
+
+### `AskedPermission`
+
+Something the agent may only do with permission. Answer `Allow` or `Deny`.
+
+| Attribute | Meaning |
+|---|---|
+| `tool` | The tool's full name, such as `fs_write_file` or `shell_bash`. |
+| `summary` | What it wants, in a line. |
+| `path` | The file or folder it is about, as the agent named it; empty when it is about none. |
+| `host` | The host it wants to reach; empty when it is about none. |
+| `input` | The arguments of the tool call, such as a command's `command`. |
+| `session_id` | The conversation whose agent asks: the run's own, or a subagent's. |
+
+### `AskedInput`
+
+A tool's own form, a link it wants opened, or a connector to add or set up.
+
+| Attribute | Meaning |
+|---|---|
+| `fields` | What is asked for, each with a `name` and what the tool or connector says of it. |
+
+Also: `kind`, `title`, `prompt`, `url`, `tool`, `session_id`.
+
+### `UserQuestionOption`
+
+A choice the agent offers with a question.
+
+Attributes: `label`, `value`, `description`, `recommended`.
+
+## Results
+
+Explained in [Results](/docs/python/results/).
+
+### `RunResult`
+
+What a run returns (and what a stream ends with).
+
+| Attribute | Meaning |
+|---|---|
+| `status` | `completed`, `failed` or `cancelled`. |
+| `text` | The agent's final answer: what it wrote after its last step, without what it said on the way there (`transcript_text` has that too). |
+| `session_id` | The conversation, which can be opened in CLIO or continued. |
+| `error` | Why the run did not complete (`ErrorInfo`), else `None`. |
+| `trusted` | The plugins trusted for the run. |
+| `approved` | What was approved with nobody there: each question and its answer. |
+| `refused` | What needed a person, or the script's functions refused: `what`, `why`, `reason` and `session_id`. |
+| `usage` | Tokens and cost (`Usage`). |
+| `message_id` | The message that holds the answer; `chat.rewind(to=...)` takes it. |
+| `transcript_text` | Everything the agent wrote in the final message: what it said before and between its tool calls, then the answer. |
+| `duration_s` | How long the run took, from the call to its end. |
+| `trace_id` | The trace the server exported the run in, at the telemetry collector: the caller's own when the run was given one. Empty when the server exports none. |
+| `settings` | Every setting the run had, with its value and where it came from. |
+
+- `.output`: The typed result: a value of the run's `output_schema`.
+- `raise_for_status()`: Raise `RunFailed` unless the run completed; else return this result.
+- `.artifacts`: Every artifact of the session's tree, newest first (fetched when first read).
+- `.changes`: The files the run changed, its subagents' included, oldest change first (fetched when first read).
+- `.tasks`: The subagents and background work the run started (fetched when first read).
+- `trace(scope: str | None = None, limit: int = 500)`: The session's newest `limit` trace events (at most 2000), oldest first.
+- `provenance()`: The session tree's execution provenance: what ran, on what, with what.
+- `context_frames()`: What the model was given on each of the session's turns (the newest 200).
+
+### `ErrorInfo`
+
+Why a run failed, in `result.error`, or why the server refused a request.
+
+| Attribute | Meaning |
+|---|---|
+| `message` | What went wrong, for a person. |
+| `details` | More, by key. It depends on the code. |
+| `recoverable` | Whether trying again can work. |
+| `retry_after_s` | Seconds to wait before that, when the server knows. |
+
+- `.code`: The kind of error, such as `run_limit_reached`. Test for this one.
+
+### `Artifact`
+
+A file the session registered as an artifact, at its latest version.
+
+Attributes: `path`, `artifact_id`, `version`, `name`, `workspace_id`, `media_type`.
+
+- `read_bytes()`: The artifact's bytes, checked by the server against the recorded version.
+- `save(folder_or_path: str | os.PathLike[str])`: Download the artifact to a folder (under its own name) or to a file path.
+
+### `Change`
+
+One change the run's agents made to a file, whichever tool or command made it.
+
+| Attribute | Meaning |
+|---|---|
+| `kind` | `created`, `modified` or `deleted`. |
+| `diff` | The change as a unified diff; empty for a binary or large file, and for a file whose content the server did not keep. |
+| `session_id` | The session whose agent made it (a subagent's, or the run's own). |
+| `detected_by` | How the server saw it: `content_hash`, or `metadata_hash` (size and modification time) for a file too large to hash. |
+| `tool` | The tool whose call made it, such as `fs_edit_file` or `shell_bash`. |
+| `status` | `applied`, or `reverted` once undone. |
+| `undo_unavailable_reason` | Why the server can not undo it, when it can not. |
+
+Also: `id`, `path`, `lines_added`, `lines_removed`.
+
+- `revert()`: Undo this change: put back what the file held, or delete a file it created.
+
+### `RunTask`
+
+A subagent, or background work such as a shell command, a run started.
+
+| Attribute | Meaning |
+|---|---|
+| `kind` | `Subagent`, `Session`, `Shell`, `MCP`, `Code`, `Download`, ... |
+| `session_id` | The session it runs in: a subagent's own, or the one that started the work. |
+
+Also: `label`, `status`, `handle`, `created_at`.
+
+- `result()`: What the task returned: a subagent's answer as text, else the task's own value.
+- `cancel()`: Stop the task.
+- `pause()`: Hold a subagent before its next step; commands it started go on.
+- `resume()`: Let a paused subagent go on.
+
+### `Usage`
+
+Tokens and cost of a run, its subagents included. It is a dict of the server's numbers, with these as attributes.
+
+- `.cost_usd`: What the run cost, or `None` when no turn had a known cost.
+- `.tokens_input`: Tokens the models read.
+- `.tokens_output`: Tokens the models wrote.
+- `.tokens_cached`: Input tokens the provider read from its cache.
+- `.turns`: Times an agent took up a message.
+- `.sessions`: How many sessions the tree has: this one and each subagent's.
+- `.by_model`: The same numbers per model, by `provider/model`.
+
+### `TraceEvent`
+
+One event of a run's trace.
+
+| Attribute | Meaning |
+|---|---|
+| `raw` | The whole event, as the server recorded it. |
+
+Also: `type`, `at`, `summary`, `status`, `session_id`, `turn_id`, `payload`.
+
+## Tools, sandbox and network
+
+Explained in [Settings](/docs/python/settings/).
+
+### `ToolPolicy`
+
+```py
+ToolPolicy(
+    model: All | list of tools | None = ...,
+    code: All | list of tools | None = ...,
+    deny: list of tools = (),
+)
+```
+
+Who may call which tool.
+
+| Argument | Meaning |
+|---|---|
+| `model` | Tools the model may call: `All`, `All.except_(...)`, a list, or `None` for none. |
+| `code` | Tools the model's code may call, the same way. |
+| `deny` | Tools nobody may call. |
+| `covers_every_tool` | Whether `model` or `code` was given, so that the policy covers every tool. |
+
+### `All`
+
+Every tool the agent has. `All.except_(...)` leaves some out.
+
+- `except_(*tools: Tool)`: Every tool but `tools`.
+
+### `Mode`
+
+What a run may do: `edit` works, `plan` reads and proposes, changing nothing.
+
+One of `Mode.edit`, `Mode.plan`, or its name as text.
+
+### `Sandbox`
+
+```py
+Sandbox(
+    *,
+    write: Iterable[str | os.PathLike[str]] | None = None,
+    env: Iterable[str] | None = None,
+    network: Network | None = None,
+)
+```
+
+What a run's commands may write, see and reach.
+
+| Argument | Meaning |
+|---|---|
+| `write` | Folders to write besides the workspace, as full paths or from `~`, on the server's machine. They hold for shell commands, the scripts the agent writes and the file tools, and are created when they do not exist. |
+| `env` | The variables of the server's environment its commands and scripts see, by name or pattern (`"SLURM_*"`), besides the basic ones such as `PATH` and `HOME`. Without it they see all but CLIO's own credentials and the model providers' keys. These are names: a value is never sent. |
+| `network` | The hosts the run may reach (`Network`). |
+
+### `Network`
+
+```py
+Network(*, allow: Iterable[Host | str])
+```
+
+The hosts a run may reach, and no others.
+
+- `allow(*hosts: Host | str)`: Only `hosts`.
+- `none()`: No host at all.
+
+### `Host`
+
+```py
+Host(name: str, port: int | None = None)
+```
+
+A host the run may reach.
+
+| Argument | Meaning |
+|---|---|
+| `name` | Its name or address, without `https://`. `*.example.org` is every host below `example.org`, and not that one. |
+| `port` | Only this port. Default: any. |
+
+## Data sources
+
+`from clio import data`, then `data.folder(...)` and its siblings. Each returns a `DataSource`, for the `data` setting. Explained in [Data and compute](/docs/python/data-and-compute/).
+
+### `folder`
+
+```py
+folder(
+    path: str | os.PathLike[str],
+    *,
+    label: str | None = None,
+    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
+)
+```
+
+A folder of the machine CLIO runs on. `~` is your home folder when that is this one.
+
+### `s3`
+
+```py
+s3(
+    url: str,
+    *,
+    region: str | None = None,
+    endpoint: str | None = None,
+    access_key: Secret | None = None,
+    secret_key: Secret | None = None,
+    profile: str | None = None,
+    label: str | None = None,
+)
+```
+
+A bucket, or a folder of one: `s3://bucket/folder`. Always read only.
+
+### `sftp`
+
+```py
+sftp(
+    target: str,
+    *,
+    profile: str | None = None,
+    password: Secret | None = None,
+    private_key: Secret | None = None,
+    passphrase: Secret | None = None,
+    label: str | None = None,
+    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
+)
+```
+
+A folder on another machine over SSH: `polaris:/lus/grand/runs`.
+
+### `github`
+
+```py
+github(
+    url: str,
+    *,
+    ref: str | None = None,
+    label: str | None = None,
+    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
+)
+```
+
+A GitHub repository, at a branch, a tag or a commit.
+
+### `globus`
+
+```py
+globus(
+    collection: str,
+    path: str = "/",
+    *,
+    label: str | None = None,
+    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
+)
+```
+
+A folder of a Globus collection, by the collection's id. Needs the Globus sign-in.
+
+### `drive`
+
+```py
+drive(
+    folder: str,
+    *,
+    label: str | None = None,
+    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
+)
+```
+
+A Google Drive folder, by its address or id. Needs the Google Drive sign-in.
+
+### `ndp`
+
+```py
+ndp(
+    dataset: str,
+    resources: Sequence[str],
+    *,
+    endpoint: str = "",
+    label: str | None = None,
+)
+```
+
+Resources of a dataset in the National Data Platform's catalog.
+
+### `obsidian`
+
+```py
+obsidian(vault: str | os.PathLike[str], *, label: str | None = None)
+```
+
+An Obsidian vault: its folder on the machine CLIO runs on.
+
+### `DataSource`
+
+One source, as `folder`, `s3` and their siblings make it.
+
+| Attribute | Meaning |
+|---|---|
+| `provider` | What it is, as the server names it. |
+| `root` | Where it is, as its provider names it. |
+| `label` | What people and agents see. |
+| `mode` | `read_only`, `working_copy` (edits stay in a copy) or `write_enabled`. |
+| `configuration` | The provider's own settings. |
+| `credentials` | Its keys, each a `Secret`. |
+| `resources` | For `ndp`: the resources of the dataset, by name or id. |
+
+## Where CLIO runs
+
+Import `Local`, `Remote` and `Ssh` from `clio.deploy`. The others are in `clio` too. Explained in [Where CLIO runs](/docs/python/where-clio-runs/).
+
+### `connect`
+
+```py
+connect(
+    on: Local | Remote | None = None,
+    *,
+    workspace: str | os.PathLike[str] = ".",
+    banner: bool = True,
+    server_env: Mapping[str, str] | None = None,
+)
+```
+
+Attach to the server `on` names, or start it, and return an open client.
+
+| Argument | Meaning |
+|---|---|
+| `on` | Where CLIO runs. Default: what `clio.use` set, else `Local()`. |
+| `workspace` | The folder the client's runs work in, on the server's machine. Default: the one the script runs from. |
+| `banner` | Print the connection line to stderr, once per server however many clients and agents this process has. |
+| `server_env` | Environment for a server this call starts (a model provider's key, for example). Ignored when the server already runs: `client.connection.started` says which happened. |
+
+### `use`
+
+```py
+use(on: Local | Remote)
+```
+
+Make `on` the server every agent in this process runs on by default.
+
+### `Local`
+
+```py
+Local(
+    port: int | None = None,
+    home: str | None = None,
+    isolated: bool = False,
+    own_vault: bool = False,
+    in_process: bool = False,
+    launch: bool = True,
+    settings: Mapping[str, Any] = ...,
+    telemetry: Telemetry | None = None,
+    linger: float | None = None,
+)
+```
+
+A CLIO server on this machine.
+
+| Argument | Meaning |
+|---|---|
+| `port` | The port to attach to or start on. Default: CLIO's configured port, or a free one for a server with a home of its own. |
+| `home` | The folder the server keeps its settings, sessions and plugins in. Default: the person's own CLIO home. |
+| `isolated` | Give the server a fresh home in a temporary folder, removed at close. |
+| `own_vault` | With `home` or `isolated`: start with an empty vault of keys and sign-ins instead of reading the person's. |
+| `in_process` | Run the server inside this process: no second process and no port. |
+| `launch` | Start a server when none is running. `False` only attaches. |
+| `settings` | Config values for the server this starts, by key, such as `{"limits.lm_call_s": 3600}`. They win over the person's `config.yaml`, which is not changed, and lose to an operator's managed locks. |
+| `telemetry` | Where the server this starts sends its spans and metrics. |
+| `linger` | Seconds the server this starts stays up after its last client leaves, so the next script attaches to it at once. |
+
+### `Remote`
+
+```py
+Remote(
+    target: str | Ssh,
+    token: Secret | str | None = None,
+    port: int = 17800,
+    install_root: str = "~/.clio",
+    keep: bool = False,
+)
+```
+
+A CLIO server on another machine: one that runs at a URL, or one reached over SSH.
+
+| Argument | Meaning |
+|---|---|
+| `target` | Its URL, such as `"https://clio.lab.example"`, or an `Ssh` machine. |
+| `token` | Its bearer token. Default: `CLIO_GACT_BEARER_TOKEN`. Not used for a server started over SSH, which gets one of its own. |
+| `port` | With `Ssh`: the server's port on that machine's loopback. |
+| `install_root` | With `Ssh`: the folder CLIO is installed in there. |
+| `keep` | With `Ssh`: leave a server this script started running. |
+
+### `Ssh`
+
+```py
+Ssh(
+    host: str,
+    user: str | None = None,
+    port: int | None = None,
+    jump: str | None = None,
+)
+```
+
+A machine reached with the person's own OpenSSH.
+
+| Argument | Meaning |
+|---|---|
+| `host` | A `Host` of `~/.ssh/config`, or a host name. |
+| `user` | The account there. Default: what `~/.ssh/config` says. |
+| `port` | The machine's SSH port. Default: what `~/.ssh/config` says. |
+| `jump` | A host to go through, as `ssh -J` takes it: `"user@gateway:22"`. |
+
+### `Telemetry`
+
+```py
+Telemetry(endpoint: str, headers: Mapping[str, str | Secret] = ...)
+```
+
+Send a server's OpenTelemetry spans and metrics to a collector (OTLP over HTTP).
+
+| Argument | Meaning |
+|---|---|
+| `endpoint` | The collector's URL, such as `"https://otel.example.org"`. |
+| `headers` | Sent with every export; a value may be a `Secret`. |
+
+## Secrets and set-up
+
+Explained in [Set-up, secrets and CI](/docs/python/setup-and-secrets/).
+
+### `Secret`
+
+```py
+Secret(value: str)
+```
+
+A value that is never shown.
+
+- `env(name: str)`: The secret in the environment variable `name`, read when it is used.
+- `vault(name: str)`: The secret saved as `name` in CLIO's vault on this machine.
+- `file(path: str | os.PathLike[str])`: The text of the file at `path`, without the space around it.
+- `reveal()`: The value itself.
+
+### `check`
+
+```py
+check(agent: type[Agent] | Agent, **settings)
+```
+
+What `agent` lacks to run on this machine; empty when it can.
+
+| Argument | Meaning |
+|---|---|
+| `agent` | An agent class or instance. |
+| `settings` | As for `run`. |
+
+### `setup`
+
+```py
+setup(
+    agent: type[Agent] | Agent,
+    *,
+    on_prompt: Callable[[Question], str | Secret | None] | None = None,
+    **settings,
+)
+```
+
+Ask for everything `agent` lacks, save it, and return what is still missing.
+
+| Argument | Meaning |
+|---|---|
+| `agent` | An agent class or instance. |
+| `on_prompt` | Called with each `Question`; returns the answer, or `None` to skip it. Without it the questions are asked in the terminal. |
+| `settings` | As for `run`. |
+
+### `Missing`
+
+One thing a script lacks.
+
+| Attribute | Meaning |
+|---|---|
+| `kind` | `model`, `plugin`, `server` (an `McpServer` of the script) or `data`. |
+| `name` | Which one. |
+| `lacks` | What it lacks. |
+| `fix` | How to give it, where `clio-agent setup` cannot ask for it. |
+| `secret` | What is asked for is hidden while it is typed. |
+| `variable` | The environment variable that can give it. |
+
+### `Question`
+
+What `setup` asks `on_prompt` for.
+
+| Attribute | Meaning |
+|---|---|
+| `item` | What it is for. |
+| `text` | What to say to the person. |
+| `secret` | Hide what they type. |
+| `url` | The page to open, for a sign-in. |
+| `code` | The code to type there, for a sign-in on another device. The answer is then not used: the sign-in is watched. |
+
+## The client of a server
+
+An agent connects by itself. These are for the rest of a server. Explained in [Manage a server](/docs/python/manage-a-server/).
+
+### `ClioClient`
+
+```py
+ClioClient(
+    options: ClioOptions | None = None,
+    *,
+    timeout: float = 30.0,
+    stream_read_timeout: float = 60.0,
+    retries: int = 0,
+    transport: httpx.BaseTransport | None = None,
+    on: Local | Remote | None = None,
+    server_env: Mapping[str, str] | None = None,
+)
+```
+
+A client of one CLIO server. `clio.connect()` makes one.
+
+| Argument | Meaning |
+|---|---|
+| `options` | Settings for the whole client. Default: CLIO on this machine. |
+| `timeout` | The most seconds an ordinary request may take. |
+| `retries` | How often a request that only reads is sent again when the connection broke. |
+| `transport` | For tests: serves the requests in place of a server. |
+| `on` | Where CLIO runs, as for `clio.connect`. |
+| `server_env` | Environment for a server this client starts; not used when one already runs. |
+| `stream_read_timeout` | Seconds without a sign of life after which a stream is dead. |
+
+- `run(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, timeout: float | None = None, traceparent: str | None = None, **settings: Unpack[SessionSettings])`: Run an agent on `prompt` in a new session and wait for it to finish.
+- `session(*, id: str | None = None, agent: str | type[Agent] | None = None, model: str | Provider | None = None, max_turns: int | None = None, max_budget_usd: float | None = None, mode: "edit" | "plan" | None = None, conversation: "science" | "coding" | None = None, title: str = "", metadata: dict[str, Any] | None = None, memory: bool | None = None, effort: Effort | None = None, context: Context | None = None, flow: dict[str, Any] | None = None)`: A new session for several runs, or `id`: continue a session a script made earlier. What is not given takes the server's default.
+- `request(method: str, path: str, *, json: Any | None = None, params: Mapping[str, Any] | None = None, content: bytes | None = None, headers: Mapping[str, str] | None = None, timeout: float | None = None)`: Send a request to any route of the server, with this client's sign-in, retries and typed errors. The arguments are those of `request`.
+- `close()`: Let go of the server (stopping one this client started when it was the last one attached) and release the connection pool.
+
+### `ClioOptions`
+
+```py
+ClioOptions(
+    url: str = "",
+    token: str | Secret | None = None,
+    launch: bool = True,
+    workspace: str = ".",
+    agent: str | type[Agent] | None = None,
+    model: str | None = None,
+    max_turns: int | None = None,
+    max_budget_usd: float | None = None,
+    banner: bool = True,
+    provider: Provider | None = None,
+)
+```
+
+The settings of a `ClioClient` made without `clio.connect()`.
+
+| Argument | Meaning |
+|---|---|
+| `url` | The server's address. Default: CLIO on this machine. |
+| `token` | The server's token. Default: the one this machine has for it, else the variable `CLIO_GACT_BEARER_TOKEN`. |
+| `launch` | Start a server on this machine when none answers. |
+| `workspace` | The folder that runs work in. Default: the current one. |
+| `agent` | An agent class, or the id of an agent the server has. |
+| `model` | The model as text: `<provider>/<model>`. |
+| `max_turns` | The most model steps a run may take, subagents included. |
+| `max_budget_usd` | The most a run may spend, subagents included. |
+| `banner` | Print what is about to run, to stderr. |
+| `provider` | The model as a provider class. `model` wins over it. |
+
+### `AsyncClioClient`
+
+`ClioClient` for async code: the same methods, awaited.
+
+### `RunSession`
+
+A conversation from `client.session(...)`. It has the methods of `AgentSession` except `change` and `settings`.
+
+## What the client returns
+
+Records of the server. One may carry more fields than its class names: they are in `model_extra`. Explained in [Manage a server](/docs/python/manage-a-server/).
+
+| Record | What it is | Fields |
+|---|---|---|
+| `AgentInfo` | An agent the server has | `id`, `source`, `name`, `title`, `description`, `parent_id`, `tier`, `specialization`, `keywords`, `tools`, `skills`, `commands`, `enabled`, `metadata` |
+| `Session` | A conversation | `id`, `workspace_id`, `parent_session_id`, `title`, `status`, `created_at`, `updated_at`, `message_count`, `model`, `agent`, `tokens_input`, `tokens_output`, `cost_usd`, `mode`, `edit_mode`, `archived`, `metadata` |
+| `Message` | A message of a conversation; `message.text()` is what it says | `id`, `session_id`, `turn_id`, `role`, `created_at`, `updated_at`, `parts`, `tokens`, `cost_usd`, `stop_reason`, `error_info`, `metadata` |
+| `Part` | A part of a message: text, thinking, a tool call or its result | `id`, `type`, `agent_id`, `text`, `metadata`, `call_id`, `tool_name`, `thought`, `input`, `content`, `is_error`, `cached`, `duration_ms`, `app_instance_id`, `resource_uri`, `source_server`, `data_ref`, `mime_type`, `height`, `review_id`, `artifact_id`, `artifact_version`, `artifact_sha256`, `review_text`, `anchor`, `selected_agent`, `rationale`, `execution_path`, `source`, `trigger`, `compaction_id`, `code`, `summary`, `auto`, `compacted_message_ids` |
+| `Tokens` | The tokens of a message | `input`, `output`, `cache_read`, `cache_write` |
+| `Workspace` | A folder that agents work in | `id`, `name`, `root_path`, `storage_root`, `created_at`, `updated_at`, `config`, `metadata` |
+| `Tool` | A tool the server has | `id`, `name`, `description`, `server_id`, `source`, `owner`, `tags`, `visible_to`, `input_schema`, `output_schema` |
+| `PostMessageAck` | The receipt of a message sent | `message_id`, `accepted_at`, `task_handle`, `state`, `idempotent_replay` |
+| `PermissionRequest` | Something an agent asked permission for | `id`, `session_id`, `tool_call`, `summary`, `created_at`, `status`, `action`, `resolved_at`, `reason` |
+| `PermissionList` | Permission requests, newest first | `permissions`, `metadata` |
+| `UserQuestion` | A question an agent asked | `id`, `session_id`, `owner_session_id`, `attended_session_id`, `prompt`, `status`, `kind`, `options`, `allow_freeform`, `created_at`, `updated_at`, `expires_at`, `source`, `turn_id`, `attempt_id`, `answer`, `selected_options`, `answer_metadata`, `answer_input`, `metadata` |
+| `ArtifactReview` | A comment on an artifact | `id`, `session_id`, `workspace_id`, `artifact_id`, `artifact_name`, `artifact_version`, `artifact_sha256`, `anchor`, `text`, `status`, `native`, `message_id`, `created_at`, `error` |
+| `DocumentManifest` | A document an agent made, and how it can be shown | `artifact_id`, `workspace_id`, `name`, `version`, `sha256`, `mime_type`, `profile`, `content_url`, `anchors`, `native_open`, `rendition_formats`, `provenance` |
+| `DocumentWorkingCopy` | A document under edit | `id`, `session_id`, `workspace_id`, `artifact_name`, `base_artifact_id`, `head_artifact_id`, `base_version`, `head_version`, `base_sha256`, `last_sha256`, `path`, `writable`, `auto_checkpoint`, `status`, `conflict_head_artifact_id`, `error` |
+| `DocumentAnchor` | The place in a document that a comment is about | `profile`, `exact`, `prefix`, `suffix`, `source_path`, `start`, `end`, `page_index`, `quads`, `selector`, `stable_id`, `sheet`, `cell_range`, `slide_id`, `shape_id`, `native_comment_id`, `rect`, `natural_width`, `natural_height`, `crop_asset`, `tag`, `text_excerpt`, `html_excerpt`, `src`, `viewport_width`, `source` |
+| `Health` | Whether the server works | `healthy`, `uptime_s`, `overall_status`, `integrations` |
+| `Integration` | One part of the server, and whether it works | `name`, `status`, `detail`, `summary`, `config_source`, `next_action`, `endpoint`, `required` |
+| `Capabilities` | What the server can do, and its versions | `contract_version`, `backend`, `capabilities`, `transports`, `auth`, `extensions` |
+| `Metrics` | Numbers of the server since it started | `uptime_s`, `sessions`, `messages`, `tokens`, `cost`, `latencies` |
+| `MetricsSessions` | Its conversations | `total`, `active`, `by_status` |
+| `MetricsMessages` | Its messages | `total`, `by_role` |
+| `MetricsTokens` | Its tokens | `input_total`, `output_total`, `cache_read_total`, `cache_write_total` |
+| `MetricsCost` | Its cost | `total_usd`, `by_provider` |
+| `MetricsLatencyStat` | How long something takes | `count`, `p50_ms`, `p95_ms`, `max_ms` |
+| `LMProvider` | The model the server uses when nobody names one | `configured`, `provider_id`, `provider`, `api_base`, `model`, `temperature`, `max_tokens`, `context_length`, `chosen_context`, `context_window`, `is_reasoning`, `native_tool_calling`, `thinking_budget`, `transport`, `state`, `status_message`, `error`, `operation_id`, `provider_options`, `presets` |
+| `LMProviderPreset` | A provider the server knows, and how to reach it | `id`, `provider_id`, `label`, `provider`, `litellm_prefix`, `api_base`, `suggested_model`, `requires_api_key`, `auth_method`, `is_authenticated`, `description`, `status`, `status_message`, `configuration_fields`, `supports_runtime_sizing`, `managed_service_id` |
+| `ModelUse` | The model a run uses, and whether the script or the server named it | `provider_id`, `model_id`, `source`, `key` |
+| `SessionsAPI` | The class of `client.sessions` |  |
+| `MessagesAPI` | The class of `client.messages` |  |
+| `WorkspacesAPI` | The class of `client.workspaces` |  |
+| `PermissionsAPI` | The class of `client.permissions`: requests that wait for an answer |  |
+| `DocumentsAPI` | The class of `client.documents`: reviews and working copies of documents |  |
+| `ResourcesAPI` | The class of `client.resources`: files uploaded to a workspace |  |
+
+## Errors
+
+Explained in [Errors](/docs/python/errors/).
+
+| Error | Raised when | A kind of |
+|---|---|---|
+| `ClioSDKError` | The base of every error below, except those that are a `ValueError` | `Exception` |
+| `ServerSetupError` | Something was missing or wrong before the run; nothing ran | `ClioSDKError` |
+| `SetupRequired` | Keys, sign-ins or secrets are missing; `.missing` lists them | `ServerSetupError` |
+| `MissingSetting` | Only inputs of the agent's plugins are missing | `SetupRequired` |
+| `MissingModel` | Neither the script nor the server names a model | `ServerSetupError` |
+| `ModelNotReachable` | The server cannot use the model | `ServerSetupError` |
+| `ProviderNotConfigured` | Another name of `MissingModel` | `ServerSetupError` |
+| `AgentNotAvailable` | The server cannot run the agent; the message lists why | `ServerSetupError` |
+| `MarketplaceNotInstalled` | A marketplace could not be installed, or lacks the plugin named | `ServerSetupError` |
+| `DataSourceUnavailable` | A data source could not be attached or read | `ServerSetupError` |
+| `SecretNotDelivered` | A workflow's step needs a secret that its server cannot be given | `ServerSetupError` |
+| `SessionAttended` | The conversation was started in the app, where a person answers | `ServerSetupError` |
+| `SettingRefused` | The server does not have a launch setting the script asks for | `ServerSetupError` |
+| `ServerUnavailable` | No CLIO server answers, or it refused the token | `ServerSetupError` |
+| `ServerStartFailed` | A server could not be started | `ServerSetupError` |
+| `VersionMismatch` | The script and the server are different CLIO versions | `ServerSetupError` |
+| `SshUnavailable` | The machine cannot be reached with `ssh`; `.reason` says why | `ServerUnavailable` |
+| `ServerClaimFailed` | The port on the other machine is taken | `ServerSetupError` |
+| `AgentDefinitionError` | An agent class is wrong | `ValueError` |
+| `ProviderParseError` | `Provider.parse` could not read its text | `ValueError`, `ArgumentTypeError` |
+| `SecretUnavailable` | A `Secret` names something that is not there | `ClioSDKError` |
+| `RunFailed` | `result.raise_for_status()` on a run that did not complete | `ClioSDKError` |
+| `OutputUnavailable` | `result.output` on a run that has none | `ClioSDKError` |
+| `ResultUnavailable` | Part of a result is read after the connection closed, or too early | `ClioSDKError` |
+| `RunInFlight` | A conversation is asked to run while it runs | `ClioSDKError` |
+| `NothingRunning` | `steer()` on a conversation that is not running | `ClioSDKError` |
+| `RetryRefused` | The server did not run a turn again; `.reason` says why | `ClioSDKError` |
+| `UploadFailed` | A file could not be given to the run | `ClioSDKError` |
+| `ModelCannotSeeImages` | Images were given to a model that takes none | `UnsupportedError` |
+| `ClioConnectionError` | The server did not answer, or the connection broke | `ClioSDKError` |
+| `ClioAPIError` | The server refused a request; the base of those below | `ClioSDKError` |
+| `NotFoundError` | There is no such thing on the server | `ClioAPIError` |
+| `InvalidRequestError` | The server does not accept a value | `ClioAPIError` |
+| `ConflictError` | Something is busy, or changed meanwhile | `ClioAPIError` |
+| `PermissionDeniedError` | A rule, or the server's sign-in, refuses it | `ClioAPIError` |
+| `UnsupportedError` | The server cannot do this | `ClioAPIError` |
+| `ServiceUnavailableError` | A part of the server is not there now | `ClioAPIError` |
+| `InternalServerError` | The server failed | `ClioAPIError` |
+| `WorkflowError` | A workflow cannot run as written | `ValueError` |
+
+## For plugin authors
+
+`clio` also holds what a plugin of a marketplace is written with. A script that runs agents needs none of it. Explained in [SDK reference](/docs/sdk/reference/).
+
+| Name | What it is |
+|---|---|
+| `Plugin` | A plugin's id, version and requirements |
+| `Pack` | A plugin that only names other plugins |
+| `PromptFile` | A prompt read from a file of the plugin |
+| `native_tool` | Claims a tool CLIO has for the plugin that brings it |
+| `host_call` | The server's side of a call from code the agent runs |
+| `Flow` | What a message runs, in place of the agent's own loop |
+| `Workflow` | Steps, each done by an agent, and which step waits for which |
+| `Step` | One step of a workflow |

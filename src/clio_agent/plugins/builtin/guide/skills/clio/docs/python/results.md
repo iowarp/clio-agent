@@ -10,6 +10,8 @@ Get a run's result as a Python object of your own type, and read the files, chan
 
 A run returns its answer as text. When the next line of your script needs data instead, give the run a type: the agent returns a value of that type, and CLIO has it correct one that does not fit.
 
+Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+
 ## A typed result
 
 ```python
@@ -86,7 +88,7 @@ An agent that runs a flow of its own, such as deep research, returns what its fl
 
 `result.artifacts` lists the files the agent registered as its products, and the data, report, image and similar files its commands wrote, newest first. They are read over the network, so this works with a CLIO on another machine:
 
-```text
+```py
 for artifact in result.artifacts:
     artifact.save("out/")          # a folder, or a file path
 ```
@@ -95,7 +97,7 @@ Each has a `name`, a `path` on the machine where CLIO runs, a `version`, a `medi
 
 `result.changes` lists the files it created, modified or deleted, oldest first, subagents' changes included:
 
-```text
+```py
 for change in result.changes:
     print(change.kind, change.path, change.lines_added, change.lines_removed)
     print(change.diff)
@@ -121,6 +123,18 @@ Changes nobody can attribute, such as your own edit of a file between two runs, 
 | `undo_unavailable` | The earlier content was not kept: it was over 256 KiB, or the file is not of a type CLIO keeps as an artifact |
 
 The list is part of the session's record, so it is the same after the server restarts.
+
+## The answer, and how it ended
+
+| Read | To get |
+|---|---|
+| `result.status` | `completed`, `failed` or `cancelled` |
+| `result.text` | The agent's final answer. `transcript_text` also has what it said on the way there |
+| `result.error` | Why it did not complete: `code`, `message` and `details`. [Errors](docs/python/errors.md#in-the-result) lists the codes |
+| `result.raise_for_status()` | A `RunFailed` exception unless the run completed; else the result itself |
+| `result.settings` | Every setting of the run, with its value and who gave it |
+| `result.trusted`, `.approved`, `.refused` | The plugins trusted for the run, what was allowed without a person, and what was refused |
+| `result.session_id` | The conversation, which you can open in CLIO or [go on with](docs/python/run.md#once-or-in-a-conversation) |
 
 ## Usage
 

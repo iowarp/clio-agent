@@ -1,16 +1,18 @@
 ---
-title: "Tools and hooks of your own"
+title: "Tools and hooks"
 description: "Let the agent call functions of your script, and let your script check what the agent does."
 source: https://clio.iowarp.ai/docs/python/tools-and-hooks/
 ---
 
-# Tools and hooks of your own
+# Tools and hooks
 
 Let the agent call functions of your script, and let your script check what the agent does.
 
 The agent can call functions of your script. They run in your process, so they use what it already has: an open database connection, a client with its credentials, your own packages. Hooks go the other way: CLIO calls a function of yours at a point in the agent's work, and it can refuse a call, change a result or send the agent back to work.
 
-## A script with both
+Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)). [Bring your own](docs/python/bring-your-own.md) has the other things a class can bring.
+
+## A complete script
 
 This agent answers a customer's complaint from the customer list, and leaves a note for the team. Here the list is a dictionary; it stands for your database connection:
 

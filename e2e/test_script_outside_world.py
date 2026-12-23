@@ -250,7 +250,7 @@ def test_the_example_reads_a_folder_and_is_what_the_website_shows(
     clio: Clio, tmp_path: Path
 ) -> None:
     source = EXAMPLE.read_text(encoding="utf-8")
-    page = REPO / "site/src/content/docs/docs/python/secrets-and-data.mdx"
+    page = REPO / "site/src/content/docs/docs/python/setup-and-secrets.mdx"
     shown = re.findall(r"```python\n(.*?)```", page.read_text(encoding="utf-8"), re.DOTALL)
     assert shown and all(block in source for block in shown), "the page shows other code"
 

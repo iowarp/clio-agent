@@ -10,6 +10,8 @@ Install plugins, list models, schedule work, set rules and reach every other par
 
 A script can do more with a CLIO server than run agents. Its client has one namespace for each area of the server: models, plugins, schedules, permission rules, data sources and the rest. Use it to set up a server for a group, to check on one, or to give an agent what it needs before a run.
 
+Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+
 ## A complete script
 
 [`manage_server.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/manage_server.py) installs a marketplace from a folder, lists what the server can run, schedules a check for every weekday morning, and forbids shell commands in one workspace. This is its main part:
@@ -78,7 +80,7 @@ An agent instance has a client too, so `Triage().client.models.list()` works bes
 
 `client.request(method, path, ...)` reaches any other route of the server, with the same sign-in and the same errors. It returns the response, and `path` is always a path on this server:
 
-```text
+```py
 client.request("GET", "/v1/metrics").json()
 ```
 
@@ -106,14 +108,14 @@ A plugin CLIO cannot read is left out, and `.diagnostics` says why. The rest of 
 
 Pass a key as `Secret.env("NAME")`, so it is not printed or logged by the script. The server keeps it in its vault and never sends it back:
 
-```text
+```py
 client.auth.complete("model:anthropic:default", api_key=Secret.env("ANTHROPIC_API_KEY"))
 client.connectors.set("home-assistant", token=Secret.env("HA_TOKEN"))
 ```
 
 A sign-in that needs a browser takes a person: `client.auth.start(...)` returns the page to open in `.pending_flow`.
 
-## When something goes wrong
+## Errors
 
 A method that the server refuses raises an exception whose message says why. `.error` is a short code to test for, and `.details` has the rest.
 

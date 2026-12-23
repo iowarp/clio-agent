@@ -128,16 +128,22 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 
 - `docs/python/index.md`: **CLIO from Python: start here**. Install CLIO, define an agent in a Python script, run it, and read what it did.
 - `docs/python/define-an-agent.md`: **Define an agent**. What an agent class says, how a subclass adds and drops plugins, the agents CLIO ships, and an agent with nothing added at all.
-- `docs/python/bring-your-own.md`: **Bring your own instructions, skills and MCP servers**. Give an agent instructions, skills, MCP servers and subagents of its own from a Python script, and use plugins from your own marketplace.
-- `docs/python/tools-and-hooks.md`: **Tools and hooks of your own**. Let the agent call functions of your script, and let your script check what the agent does.
-- `docs/python/settings.md`: **Settings**. Choose which tools an agent may call, the models of its helpers and subagents, and how long it may take.
-- `docs/python/sandbox-and-network.md`: **Sandbox and network**. Choose the folders an agent's commands may write, the environment variables they see and the hosts they reach.
-- `docs/python/secrets-and-data.md`: **Secrets, set-up and data**. Give a Python agent keys, plugin inputs and data sources, set a machine up once with clio-agent setup, and read compute sites and jobs.
+- `docs/python/plugins-and-marketplaces.md`: **Plugins and marketplaces**. Give a Python agent CLIO's plugins, plugins from a marketplace of your own, and the addresses and keys they need.
+- `docs/python/bring-your-own.md`: **Bring your own**. Give an agent instructions, skills, MCP servers and subagents of its own from a Python script.
+- `docs/python/tools-and-hooks.md`: **Tools and hooks**. Let the agent call functions of your script, and let your script check what the agent does.
+- `docs/python/models-and-keys.md`: **Models and keys**. Choose the model an agent runs on, how hard it thinks, the models of its helpers, and where the keys come from.
+- `docs/python/run.md`: **Run**. Run an agent once or in a conversation, give it files and images, follow and steer it, limit it, and take a step back.
+- `docs/python/answer-the-agent.md`: **Answer the agent yourself**. Let a script decide what its agent may do and answer its questions, through functions you write.
 - `docs/python/results.md`: **Results**. Get a run's result as a Python object of your own type, and read the files, changes, cost and trace of a run.
-- `docs/python/answer-the-agent.md`: **Answer the agent from your script**. Let a script decide what its agent may do and answer its questions, through functions you write.
+- `docs/python/settings.md`: **Settings**. Every setting of a run, where to give it, which tools an agent may call, its memory, and how settings change during a conversation.
+- `docs/python/sandbox-and-network.md`: **Sandbox and network**. Choose the folders an agent's commands may write, the environment variables they see and the hosts they reach.
+- `docs/python/data-and-compute.md`: **Data and compute**. Attach folders, buckets, repositories and accounts to a run from a Python script, and read the compute sites and jobs of the CLIO it runs on.
 - `docs/python/where-clio-runs.md`: **Where CLIO runs**. Run your script's agents on the CLIO you have open, on a server of their own, inside your script, or on another machine.
-- `docs/python/remote-ssh.md`: **Run on another machine over SSH**. Have a Python script use the CLIO on a Linux machine you reach with ssh, and start one there when there is none.
+- `docs/python/remote-ssh.md`: **Another machine over SSH**. Have a Python script use the CLIO on a Linux machine you reach with ssh, and start one there when there is none.
+- `docs/python/setup-and-secrets.md`: **Set-up, secrets and CI**. Give a Python agent its keys without writing them down, set a machine up once with clio-agent setup, and run where nobody is there, such as in CI.
 - `docs/python/manage-a-server.md`: **Manage a server**. Install plugins, list models, schedule work, set rules and reach every other part of a CLIO server from a script.
+- `docs/python/errors.md`: **Errors**. Every error a Python script can get from CLIO, what it means and what to do, before a run, during one and when reading its result.
+- `docs/python/reference.md`: **Reference**. Every public name of the Python module clio, with its arguments, grouped as the pages of this category are.
 
 ## Build plugins
 

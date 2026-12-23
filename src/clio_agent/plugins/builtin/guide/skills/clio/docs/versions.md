@@ -98,4 +98,7 @@ What you can run depends on three things:
   require their plugin or connector and any institutional account or credentials
   they use.
 
+[CLIO from Python](docs/python/index.md) needs a CLIO release newer than 0.9.7.8, and a script
+and the CLIO it runs on must be the same version.
+
 For a source installation, see [Server and terminal setup](docs/server-setup.md#from-source).
