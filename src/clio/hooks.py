@@ -20,7 +20,7 @@ the result.
 ``fail_closed`` says what an exception inside a hook that may refuse does: ``True`` refuses
 the call, else it goes through. A script's own hook (``hooks = [...]`` on an ``Agent``
 class) also has it decide what happens when the script is not running: ``True`` refuses,
-``False`` skips the hook, and left out it refuses for a ``tool_call`` hook only.
+and otherwise the hook is skipped.
 
 An ``answer`` hook sees the turn's final answer in ``ev.answer`` and may return
 ``note`` (a line shown under the answer), ``check`` (``{"passed": bool, "text":

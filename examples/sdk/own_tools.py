@@ -38,7 +38,7 @@ def add_note(customer_id: str, note: str) -> str:
     return f"The note is on {customer_id}."
 
 
-@hook("tool_call", tools="shell_.*")
+@hook("tool_call", tools="shell_.*", fail_closed=True)  # refuses when this script is gone
 def no_force_push(call: HookEvent) -> dict | None:
     if "push --force" in call.args.get("command", ""):
         return hook.deny("Force pushes are not allowed in this job.")

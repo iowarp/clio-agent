@@ -43,7 +43,7 @@ def add_note(customer_id: str, note: str) -> str:
 The hooks check the agent's work, and the class names all four functions:
 
 ```python
-@hook("tool_call", tools="shell_.*")
+@hook("tool_call", tools="shell_.*", fail_closed=True)  # refuses when this script is gone
 def no_force_push(call: HookEvent) -> dict | None:
     if "push --force" in call.args.get("command", ""):
         return hook.deny("Force pushes are not allowed in this job.")
@@ -135,9 +135,8 @@ Your functions answer for as long as your script holds the session: until `run()
 | | What happens |
 |---|---|
 | A tool | The call fails at once with `script_tools_offline`, and the agent goes on without it |
-| A `tool_call` hook | The call is refused with `script_hooks_offline`. With `fail_closed=False` the hook is skipped |
-| `prompt_submit`, `prompt_expansion`, `before_model` | The hook is skipped. With `fail_closed=True` it refuses, with `script_hooks_offline` |
-| Any other hook | It is skipped |
+| A hook with `fail_closed=True` on `tool_call`, `prompt_submit`, `prompt_expansion` or `before_model` | It refuses, with `script_hooks_offline`. Give a hook that guards something this, as `no_force_push` has above |
+| Any other hook | It is skipped, and the skip is recorded with the same reason |
 
 A skipped hook is recorded with the same reason. If your script crashes, CLIO notices within about five seconds.
 

@@ -61,18 +61,17 @@ def content(cls: type, plugin: ScriptPlugin) -> None:
     """Each hook as data; its function stays here."""
 
     for position, hook in enumerate(_hooks(cls).values()):
-        fail_closed = hook.fail_closed
-        # A tool_call hook may be there to refuse something, so it does not let a call
-        # through unseen unless it says that it may.
-        refuses = hook.event == "tool_call" if fail_closed is None else fail_closed
+        # With no script to ask, a hook that fails closed refuses; any other is skipped,
+        # and the skip is recorded with the same reason.
+        fail_closed = bool(hook.fail_closed)
         row = {
             "id": hook.id,
             "event": hook.event,
             "tools": hook.tools,
             "before": list(hook.before),
             "after": list(hook.after),
-            "fail_closed": bool(fail_closed),
-            "offline": "refuse" if refuses else "skip",
+            "fail_closed": fail_closed,
+            "offline": "refuse" if fail_closed else "skip",
         }
         # Hooks run in the order of their files' names.
         path = f"ai.iowarp.clio/hooks/{position:03d}-{hook.id}.json"

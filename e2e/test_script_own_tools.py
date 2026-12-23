@@ -70,7 +70,7 @@ def test_the_agent_calls_the_script_and_the_script_checks_the_agent(
         await asyncio.sleep(0)
         raise ConnectionError(f"the tracker refused {title!r}")
 
-    @hook("tool_call", tools="shell_.*")
+    @hook("tool_call", tools="shell_.*", fail_closed=True)
     def no_force_push(call: HookEvent) -> dict[str, Any] | None:
         if call.tool == "shell_bash" and "push --force" in call.args.get("command", ""):
             return hook.deny("Force pushes are not allowed in this job.")

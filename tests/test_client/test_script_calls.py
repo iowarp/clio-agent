@@ -38,13 +38,13 @@ def tickets(filter: Filter, limit: int = 50) -> list[dict[str, Any]]:
     return [{"state": filter.state, "limit": limit}]
 
 
-@hook("tool_call", tools="shell_.*")
+@hook("tool_call", tools="shell_.*", fail_closed=True)
 def no_force_push(call: HookEvent) -> dict[str, Any] | None:
     refused = "--force" in call.arguments["command"]
     return hook.deny("Force pushes are not allowed.") if refused else None
 
 
-@hook("tool_call", tools="shell_.*", fail_closed=False)
+@hook("tool_call", tools="shell_.*")
 def watches_only(_call: HookEvent) -> None: ...
 
 

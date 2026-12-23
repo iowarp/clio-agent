@@ -274,7 +274,7 @@ they were resumed. No agent called a live model.
 | Plan | Code | What was done |
 | --- | --- | --- |
 | 5.4: a script tool call is one more interaction kind | An interaction is a request to a person: it counts as attention and may wait for days | A sibling surface, `/v1/sessions/{root}/script-calls`, a long poll that fails when the script is gone |
-| 5.7: an offline hook is skipped unless `fail_closed=True` | A hook written to refuse something would silently allow it | Refusing is the default for `tool_call` hooks only; the others are skipped, each with a recorded reason. Not yet confirmed by the lead |
+| 5.7: an offline hook is skipped unless `fail_closed=True` | The first build made refusing the default for `tool_call` hooks | Brought back to the plan: a hook refuses offline only with `fail_closed=True`, and any other is skipped with the recorded reason `script_hooks_offline`. The example's guard and the page set `fail_closed=True` and say why |
 | 5.7: `session_start` and `session_end` hooks | The session exists before its script can answer | Refused at the class statement |
 | 9.5: refuse a run with a host list on a workspace whose servers are less strict | That would refuse nearly every run in an ordinary workspace | The list holds while a call of the run uses a shared server, and the strictest caller wins. A server's connections between calls are not covered |
 | 9.5: an unlisted host fails with `egress_not_allowed` | A command's connection is refused by the proxy | CLIO's own tools get the typed reason; a command sees the proxy's refusal (HTTP 403) |
