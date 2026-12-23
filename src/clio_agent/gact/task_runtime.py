@@ -224,9 +224,15 @@ async def start(app: Any) -> None:
         current = TaskAccess(history, caller).require(task.handle, "control")
         if current.kind in {"Session", "Subagent"}:
             ext_mgr = getattr(app.state, "external_agents", None)
-            if ext_mgr is not None and ext_mgr.is_external_session(current.owner.session_id):
-                with suppress(Exception):
-                    await ext_mgr.cancel(current.owner.session_id)
+            if ext_mgr is not None and (
+                binding := ext_mgr.session_binding(current.owner.session_id)
+            ):
+                result = await ext_mgr.cancel(current.owner.session_id)
+                if binding.get("protocol") == "a2a" and not result.get("cancelled"):
+                    return {
+                        "handle": current.handle,
+                        "error": result.get("reason") or "a2a_cancellation_unconfirmed",
+                    }
             return await app.state.conversations.cancel(caller, current.handle)
         if current.kind == "Question":
             settled = await history.io.run(

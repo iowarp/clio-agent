@@ -79,6 +79,17 @@ def _message_presentation_metadata(metadata: Mapping[str, Any]) -> dict[str, Any
     """
 
     projected: dict[str, Any] = {}
+    peer = _mapping(metadata.get("external_agent"))
+    if peer.get("id"):
+        public_peer = {key: peer[key] for key in ("id", "protocol") if key in peer}
+        point = _mapping(peer.get("checkpoint"))
+        if point:
+            public_peer["checkpoint"] = {
+                k: point[k] for k in ("ready", "files", "summary", "detail") if k in point
+            }
+        if isinstance(peer.get("report"), Mapping):
+            public_peer["report"] = peer["report"]
+        projected["external_agent"] = public_peer
     delivery = metadata.get("steer_delivery")
     if metadata.get("mid_turn_steer") is True and isinstance(delivery, Mapping):
         message_id = delivery.get("assistant_message_id")

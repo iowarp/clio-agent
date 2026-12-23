@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from clio_agent.gact.external_agents.jsonrpc import JsonRpcClient
 from clio_agent.gact.external_agents.settings import (
+    parse_settings_list,
     replace_settings_state,
     validate_setting_value,
 )
@@ -107,6 +108,54 @@ def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLaunche
             reason="launcher_invalid",
         )
     return launcher
+
+
+def _public_options(options: Any, metadata: Mapping[str, Any]) -> Any:
+    """Never expose a launcher-owned mode as an editable session setting."""
+    if not metadata.get("ask_mode") or not isinstance(options, list):
+        return options
+    return [
+        row
+        for row in options
+        if as_mapping(row).get("id") != "mode" and as_mapping(row).get("category") != "mode"
+    ]
+
+
+async def _require_ask_mode(
+    client: JsonRpcClient, sid: str, session: Mapping[str, Any], mode: str
+) -> Any:
+    """Apply the launcher's permission ceiling on both new and resumed sessions."""
+    options = session.get("configOptions")
+    controls = [o for o in parse_settings_list(options) if o.category == "mode" or o.id == "mode"]
+    if len(controls) == 1:
+        control = controls[0]
+        choices = [*control.options, *(o for group in control.groups for o in group.options)]
+        if any(o.value == mode for o in choices):
+            reply = as_mapping(
+                await client.request(
+                    "session/set_config_option",
+                    {"sessionId": sid, "configId": control.id, "value": mode},
+                    timeout=_CONFIG_TIMEOUT_S,
+                )
+            )
+            options = reply.get("configOptions")
+            if isinstance(options, list) and any(
+                as_mapping(row).get("id") == control.id
+                and as_mapping(row).get("currentValue") == mode
+                for row in options
+            ):
+                return options
+    elif not controls:
+        modes = as_mapping(session.get("modes"))
+        if any(as_mapping(row).get("id") == mode for row in modes.get("availableModes") or ()):
+            reply = await client.request(
+                "session/set_mode", {"sessionId": sid, "modeId": mode}, timeout=_CONFIG_TIMEOUT_S
+            )
+            if isinstance(reply, Mapping) and reply.get("currentModeId", mode) == mode:
+                return options
+    raise ExternalAgentError(
+        "The peer did not confirm the required permission mode", reason="acp_ask_mode_unconfirmed"
+    )
 
 
 def _deep_merge_dict(base: dict[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
@@ -758,6 +807,11 @@ class AcpExternalAgent(ExternalAgent):
                         cause_reason=exc.reason,
                     ) from exc
                 remote_id = str(session_res.get("sessionId") or resume_remote_id)
+                if remote_id != resume_remote_id:
+                    raise ExternalAgentError(
+                        "ACP session/load returned a different session",
+                        reason="acp_session_identity_mismatch",
+                    )
             else:
                 new_params: dict[str, Any] = {
                     "cwd": plan.agent_cwd,
@@ -778,11 +832,14 @@ class AcpExternalAgent(ExternalAgent):
                         reason="acp_missing_session_id",
                     )
 
+            options = session_res.get("configOptions")
+            if ask_mode := plan.metadata.get("ask_mode"):
+                options = await _require_ask_mode(client, remote_id, session_res, ask_mode)
             settings_state = replace_settings_state(
                 protocol="acp",
                 agent_id=self.declaration.id,
                 session_id=session_id,
-                raw_options=session_res.get("configOptions"),
+                raw_options=_public_options(options, plan.metadata),
                 editable=True,
             )
         except (Exception, asyncio.CancelledError) as exc:
@@ -901,7 +958,7 @@ class AcpExternalAgent(ExternalAgent):
                 protocol="acp",
                 agent_id=self.declaration.id,
                 session_id=session_id,
-                raw_options=update.get("configOptions"),
+                raw_options=_public_options(update.get("configOptions"), rec.launch_metadata),
                 editable=True,
             )
             rec.settings = new_state
@@ -1333,7 +1390,9 @@ class AcpExternalAgent(ExternalAgent):
                         protocol="acp",
                         agent_id=self.declaration.id,
                         session_id=session_id,
-                        raw_options=result.get("configOptions"),
+                        raw_options=_public_options(
+                            result.get("configOptions"), rec.launch_metadata
+                        ),
                         editable=True,
                     )
                 return {"remote_session_id": remote, "archive": result.get("archive")}
@@ -1436,7 +1495,7 @@ class AcpExternalAgent(ExternalAgent):
                 protocol="acp",
                 agent_id=self.declaration.id,
                 session_id=session_id,
-                raw_options=raw_options,
+                raw_options=_public_options(raw_options, rec.launch_metadata),
                 editable=True,
             )
         else:

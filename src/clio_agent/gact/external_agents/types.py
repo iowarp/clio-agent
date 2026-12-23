@@ -335,7 +335,9 @@ class ExternalAgentDeclaration:
     args: tuple[str, ...] = ()
     env: dict[str, str] = field(default_factory=dict)
     url: str = ""
-    headers: dict[str, str] = field(default_factory=dict)
+    headers: dict[str, str] = field(default_factory=dict, repr=False)
+    skills: tuple[str, ...] = ()
+    binding_error: str = ""
     profile: str = ""
     model_proxy: bool = False
     mcp_bridge: bool = False

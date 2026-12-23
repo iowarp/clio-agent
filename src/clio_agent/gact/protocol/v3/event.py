@@ -176,7 +176,8 @@ def _message_completed(event: Event, payload: dict[str, Any], session: Any) -> _
     }
     # What the turn learned at its end (e.g. the memory it used), same public subset as
     # the message itself, so a live view need not reload to show it.
-    if public := _message_presentation_metadata(_mapping(payload.get("metadata"))):
+    metadata = _mapping(_mapping(payload.get("message")).get("metadata"))
+    if public := _message_presentation_metadata({**metadata, **_mapping(payload.get("metadata"))}):
         projected["metadata"] = public
     return _Projection("message.completed", projected, message_id)
 
