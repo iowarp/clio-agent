@@ -495,6 +495,17 @@ class TurnRunner:
             resources = self._turns.get(sid)
             return resources is not None and resources.stop.is_set()
 
+    @contextmanager
+    def holding(self, sid: str, reservation: threading.Event | None) -> Iterator[bool]:
+        """Whether the segment behind ``reservation`` still holds ``sid``'s slot, kept so
+        for the block: its release, and the terminal status that follows it, come after.
+        Only for a short write; the block may not wait on this runner."""
+        with self._lock:
+            resources = self._turns.get(sid)
+            yield (
+                reservation is not None and resources is not None and resources.stop is reservation
+            )
+
     def run_when_released(self, sid: str, callback: Callable[[], None]) -> None:
         """Publish passive idle status only after the session's real worker exits."""
         with self._lock:

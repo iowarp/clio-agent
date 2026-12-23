@@ -76,8 +76,8 @@ class TurnCancelledDuringPrologue(RuntimeError):
     killed ``UserPromptSubmit`` hook subprocess: BOTH leave
     :attr:`TurnState.prologue_phase` at ``"running"`` (never ``"failed"``), which is
     the ONE signal :func:`~clio_agent.gact.turn_prologue_guard.run_finalize_or_settle_prologue_gap`
-    needs to settle the turn with this typed reason instead of a fabricated
-    ``turn_prologue_never_ran`` or a generic ``agent_error``.
+    needs to settle the turn as cancelled, with this reason in its details, instead of a
+    fabricated ``turn_prologue_never_ran`` or a generic ``agent_error``.
 
     Carries the typed settle reason through ``settle_failed_finalize`` unmodified,
     mirroring ``turn_prologue_guard._TurnPrologueNeverRan``'s own contract.

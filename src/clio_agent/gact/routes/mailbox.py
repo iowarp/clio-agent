@@ -14,6 +14,7 @@ from clio_agent.gact.context_references import authorize_context_reference_parts
 from clio_agent.gact.events import Event
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_off_loop
+from clio_agent.gact.session_input import HELD_BY_STOP
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -89,6 +90,8 @@ def pending_steers(app: Any, sid: str) -> list[dict[str, Any]]:
     for item in history.pending_mail(sid):
         if item.kind not in {"human", "composer"} or item.delivery == "queued":
             continue
+        if item.delivery == "held" and item.held_reason == HELD_BY_STOP:
+            continue  # cancelled by the person: nothing will read it unless they Resume
         content = history.read_content(item.content)
         if not isinstance(content, dict) or "message" not in content:
             continue

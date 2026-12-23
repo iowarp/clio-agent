@@ -65,7 +65,8 @@ def publish_turn_settled_status(
         if sess is None:
             logger.info("turn settle skipped: session deleted session=%s status=%s", sid, status)
             return
-        if observed is not None and sess.status != observed:
+        # A Stop reads "stopping" only until this very settle, so it never supersedes it.
+        if observed is not None and sess.status not in {observed, "stopping"}:
             logger.info(
                 "turn settle dropped reason=%s session=%s status=%s superseded_by=%s",
                 SETTLE_SUPERSEDED_REASON,

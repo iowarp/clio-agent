@@ -20,7 +20,12 @@ from clio_agent.arc.task_types import (
 from clio_agent.errors import ClioError
 from clio_agent.gact import conversation_controls, conversation_restart_hold
 from clio_agent.gact.native_work import now
-from clio_agent.gact.session_input import input_delivery, withdraw_assignment_input
+from clio_agent.gact.session_input import (
+    HELD_BY_RESTART,
+    HELD_BY_STOP,
+    input_delivery,
+    withdraw_assignment_input,
+)
 from clio_agent.gact.session_mail import StagedInput
 from clio_agent.gact.task_access import TaskCaller
 from clio_agent.gact.task_history import RecordingUnconfirmed, TaskHistory
@@ -402,8 +407,8 @@ async def _restore_assignment(self: Conversations, handle: str) -> None:
 def _stop_interrupted_subagent(self: Conversations, handle: str) -> str | None:
     """Record that the restart interrupted a subagent; its parent decides what follows.
 
-    Nothing resumes it. Its undelivered input is held as a Stop holds it, so it is
-    delivered with the next message the subagent receives; the assignment reads
+    Nothing resumes it. Its undelivered input is held, and is delivered with the next
+    message the subagent receives (nobody cancelled it, unlike a Stop); the assignment reads
     ``stopped`` with :data:`RESTART_STOPPED_MESSAGE`, and that notice reaches the parent
     (whose session ID is returned so the caller can place the parent on restart hold).
     """
@@ -424,7 +429,7 @@ def _stop_interrupted_subagent(self: Conversations, handle: str) -> str | None:
                 and not self.history.mail_withdrawn(sid, item.id)
             ):
                 self.history.update_mail(
-                    input_delivery(item, held=True, reason="stopped_before_input_commit"),
+                    input_delivery(item, held=True, reason=HELD_BY_RESTART),
                     expected_revision=item.revision,
                 )
         episode = "restart:" + uuid4().hex
@@ -609,6 +614,29 @@ async def _confirm_segment_write(history: TaskHistory, action: Callable[[], None
         raise asyncio.CancelledError
 
 
+#: Typed reason of a turn stopped before it began whose outcome could not be written.
+STOPPED_TURN_UNSETTLED = "stopped_turn_unsettled"
+
+
+async def _settle_unstarted_turn(self: Conversations, segment: ConversationSegment) -> None:
+    """Run a turn the Stop reached before it began, so that it settles like any other.
+
+    A Stop during admission discards the admitted coroutine, or cancels it before the
+    turn's own code runs, and nobody else would complete the message. The slot is still
+    held and its cancel token is set, so the turn ends at its first checkpoint: the
+    cancelled reply is recorded, its event published and the session let go.
+    """
+    try:
+        await self.run_segment(segment)
+    except Exception:
+        logger.exception(
+            "Stopped turn has no recorded outcome reason=%s session=%s turn_id=%s",
+            STOPPED_TURN_UNSETTLED,
+            segment.session_id,
+            segment.turn_id,
+        )
+
+
 async def _retired_segment(
     self: Conversations, segment: ConversationSegment, *, stopped: bool
 ) -> None:
@@ -624,12 +652,13 @@ async def _retired_segment(
     if not stopped:
         return
     sid, handle = segment.session_id, segment.assignment.handle
-    identity = "stop:" + segment.turn_id
-    self._model_recording.setdefault(sid, set()).add(identity)
-
     # The service stopping (uvicorn asked to exit) reads like the owner's own close,
     # even before the drain sets it: interrupted, resumed after the restart (CC-F4).
     closing = self._closing or turn_cancelled_by_shutdown(self.app)
+    if not segment.began.is_set() and not closing:
+        await _settle_unstarted_turn(self, segment)
+    identity = "stop:" + segment.turn_id
+    self._model_recording.setdefault(sid, set()).add(identity)
 
     def record() -> None:
         with self.history.serialized():
@@ -649,7 +678,7 @@ async def _retired_segment(
                     and not self.history.mail_withdrawn(sid, pending.id)
                 ):
                     self.history.update_mail(
-                        input_delivery(pending, held=True, reason="stopped_before_input_commit"),
+                        input_delivery(pending, held=True, reason=HELD_BY_STOP),
                         expected_revision=pending.revision,
                     )
             if current.terminal_at is None:

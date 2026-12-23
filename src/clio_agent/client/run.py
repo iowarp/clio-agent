@@ -36,18 +36,14 @@ from clio_agent.client.results import (
     final_answer,
     moment,
 )
-from clio_agent.client.types import ErrorInfo, Message
+from clio_agent.client.types import ErrorInfo
 
 if TYPE_CHECKING:
     from clio_agent.client.client import ClioClient
 
 #: Task statuses after which a child task does not change again.
 TERMINAL_TASK_STATUSES = frozenset({"completed", "failed", "cancelled", "expired", "rejected"})
-_CANCELLED = frozenset({"cancelled", "turn_cancelled", "turn_cancelled_during_prologue"})
-#: What a session's own task is doing while its turn has not ended.
-_WORKING = frozenset(
-    {"busy", "executing", "submitting", "stopping", "cancelling", "recovering", "queued", "pending"}
-)
+_CANCELLED = frozenset({"cancelled", "turn_cancelled"})
 #: Session statuses under which a turn is running, or waits to go on.
 BUSY_STATUSES = frozenset({"running", "stopping", "waiting_user", "waiting_permission"})
 
@@ -200,8 +196,8 @@ class RunEngine:
                             yield _End(event)
                             return
                         targets |= waiting
-                if flight.stopping and self._stopped(event, flight):
-                    return
+                if flight.overdue:
+                    return  # the server did not settle the stopped turn in time
 
     def _end_turn(self, flight: Flight, done: set[str]) -> set[str]:
         """The turns still to come for steering messages this one ended without reading.
@@ -220,37 +216,6 @@ class RunEngine:
             if not waiting:
                 flight.over.set()
             return waiting
-
-    def _stopped(self, event: StreamEvent, flight: Flight) -> bool:
-        """Whether a stopped run is over although its turn reported no completion: it was
-        stopped before the turn began, or the server did not settle it in time."""
-
-        if flight.overdue:
-            return True
-        if event.type not in {"session.status_changed", "task.updated", "server.heartbeat"}:
-            return False
-        # The session's own task says whether its turn still runs. Its status does not: a
-        # turn stopped while it was being prepared leaves the status at "running".
-        own = [
-            row
-            for row in self.client.sessions.tasks(self.session_id)
-            if row.get("kind") in AGENT_KINDS
-            and (row.get("owner") or {}).get("session_id") == self.session_id
-        ]
-        latest = own[-1] if own else {}
-        if not latest.get("terminal_at") and latest.get("activity") in _WORKING:
-            return False
-        # Its completion may be the very next event: a recorded answer says it is.
-        return self._answer(flight) is None
-
-    def _answer(self, flight: Flight) -> Message | None:
-        """The recorded answer to the run's message, when there is one."""
-
-        for message in self.client.messages.list(self.session_id):
-            live = bool(message.metadata.get("live"))
-            if message.role == "assistant" and message.turn_id == flight.message_id and not live:
-                return message
-        return None
 
     def _begin_records(self, at: str) -> None:
         """This run's records begin at ``at``, and the previous run's end there."""

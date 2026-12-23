@@ -7,17 +7,20 @@ The endpoint is intentionally truthful about what it can and cannot stop.
 
 `turn_boundary`
 
-- Cancellation was already requested before provider or tool work started.
-- CLIO skips the agent turn.
-
-`turn_cancelled_during_prologue` (L1, #1339 follow-on)
-
-- Cancellation landed while the turn's off-loop prologue (transcript persist,
-  `turn.started`, enrichment/memory-search, context frame, `UserPromptSubmit`
-  hooks) was still running. The prologue checks the turn's cancel token before
-  every step and stops immediately — no further semantic events, no further
-  RPCs, and an already-running `UserPromptSubmit` hook subprocess is killed
-  (its whole process tree). `error_info.error="turn_cancelled_during_prologue"`.
+- Cancellation was requested before provider or tool work started: while the
+  message was being admitted, or while the turn was being prepared (transcript
+  persist, `turn.started`, enrichment/memory-search, context frame,
+  `UserPromptSubmit` hooks).
+- CLIO skips the agent turn, and settles it like any other cancelled one: the
+  reply completes with `stop_reason="cancelled"`, `message.completed` is
+  published and the session ends `cancelled`.
+- The preparation checks the turn's cancel token before every step and stops
+  immediately — no further semantic events, no further RPCs, and an
+  already-running `UserPromptSubmit` hook subprocess is killed (its whole
+  process tree). `error_info.details.reason` says how far it got:
+  `turn_prologue_never_ran` or `turn_cancelled_during_prologue`.
+- The model never read the message, and never will by itself. The person's next
+  message withdraws it; their Resume or Restart, or a retry of it, runs it.
 
 `cooperative`
 
@@ -46,8 +49,7 @@ The endpoint is intentionally truthful about what it can and cannot stop.
 
 Cancelled assistant messages include:
 
-- `error_info.error` — `"cancelled"`, or `"turn_cancelled_during_prologue"` /
-  `"turn_prologue_never_ran"` for the two prologue-boundary cases above.
+- `error_info.error` — `"cancelled"`
 - `error_info.details.execution_cancellation`
 - `error_info.details.cancellation_attempt`
 
@@ -97,7 +99,8 @@ The final backend contract is intentionally **best-effort**, not hard abort:
   cancelled;
 - late tool completions after cancellation are rewritten as unsuccessful
   cancellation telemetry, not stale success metadata;
-- pre-turn cancellation skips provider/tool execution entirely;
+- pre-turn cancellation skips provider/tool execution entirely, and still
+  completes the message as cancelled;
 - a cancel landing during the off-loop prologue stops it at its next
   cooperative checkpoint (never emitting a later step) and kills an
   already-running `UserPromptSubmit` hook subprocess outright;
