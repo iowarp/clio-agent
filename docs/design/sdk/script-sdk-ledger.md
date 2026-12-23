@@ -463,21 +463,34 @@ hook asked for. Exit 0 in 23 s. Live, plain request. A hook's refusal is not lis
 
 ## Final state of the branch
 
-- **Static checks, in the environment CI's static job installs** (`uv sync --python 3.14
-  --extra dev --extra claude-code --extra copilot`): `ruff check`, `ruff format --check`,
-  `mypy src/` (no issues in 2,263 files, after taking develop's fixes for the six errors in
-  three server modules) and the generated-file checks: the marketplace module, the
-  environment reference, the Python reference, the model overlay, the docs export.
-- **Contract tests:** `tests/test_runtime`, `test_gact`, `test_client`, `test_serve`,
-  `test_tools`, `test_plugins`: 737 passed, 9 skipped.
-- **Journeys:** every file in `e2e/`, one at a time: 58 cases passed, 3 skipped
+`develop` was merged into `sdk-work` after the last phase (287 commits, 14 conflicts), with
+the marketplace and gact-tui commits `develop` pins merged into their own `sdk-work`
+branches. On that tree:
+
+- **Static checks:** `ruff check`, `ruff format --check`, `mypy src/` (no issues in 2,286
+  files) and the generated-file checks: the marketplace module, the environment reference,
+  the Python reference, the model overlay, the docs export. Before the merge the type check
+  was also run in the environment CI's static job installs (`uv sync --python 3.14 --extra
+  dev --extra claude-code --extra copilot`) and was clean there.
+- **Contract tests:** the whole of `tests/` (`-m "not integration"`): 1,155 passed, 9
+  skipped, 2 failed. The two read files of the app under `external/gact-tui`, which was not
+  checked out; with the pinned app checked out they pass, as do all 71 tests that read it.
+- **Journeys:** every file in `e2e/`, one at a time: 30 files, 61 cases passed, 3 skipped
   (`test_ssh_fence`, `test_store_upgrade`, `test_ui_first_chat`).
-- **Website:** 185 pages built.
-- **Branches:** `sdk-work` in clio-agent, clio-agent-marketplace and gact-tui. `develop`
-  has moved 276 commits since it was last merged into `sdk-work`; it has not been merged
-  again.
+- **gact-tui:** `pnpm lint`, `pnpm typecheck` and `pnpm test` pass; the translation
+  catalogs have no missing entry. `develop`'s session-export viewer was adapted to the agent
+  window.
+- **Live, plain requests, on the merged tree:** `quickstart.py` (20 s), `triage.py` (33 s,
+  $0.23), `own_marketplace.py` (25 s), `own_tools.py` (21 s), `chain.py` (132 s) and
+  `graph.py` (117 s, approved) all exit 0 with their own checks passing.
+- **Website:** built before the merge (185 pages). After it, `develop`'s reorganised
+  sidebar has "CLIO from Python" as its own category before "Extend & build"; the three
+  pages `develop` removed are gone and the Python pages no longer link to the versions
+  page. The website was not built again after the merge.
+- **Branches:** `sdk-work` in clio-agent, clio-agent-marketplace and gact-tui, pushed.
 - **Not verified live, as the plan allows:** a real HPC login node, sign-ins that need a
-  browser, `remote_ssh.py` on a real model, macOS and Windows.
+  browser, macOS and Windows. `remote_ssh.py` ran once on a real model and its turn did not
+  complete; the cause is not known (see "The examples, live").
 
 ## The plan's list of defects (section 18)
 
