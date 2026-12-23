@@ -35,6 +35,11 @@ PUSH_KEEPALIVE = 10.0
 #: How long a request waits for its viewer to claim it before that viewer counts as
 #: gone. A polling viewer claims within its period; a push viewer within milliseconds.
 CLAIM_WAIT = 4.0
+#: How long a viewer may hold a claimed capture or control request before it counts as
+#: gone or unresponsive. Covers the renderer's 10 s capture budget plus PNG upload, while
+#: bounding lost or silent owners; pre-claim render readiness waits remain unbounded while
+#: the viewer renews its lease.
+WORK_LEASE = 20.0
 #: How long a capture waits for an open conversation's window to mount a surface: the
 #: surface reaches the window by its event stream, and its viewer reports when it mounts.
 MOUNT_WAIT = 3.0
@@ -92,6 +97,11 @@ _VIEWER_SILENT = (
     f"The viewer showing this surface did not take the request within {CLAIM_WAIT:g} s: "
     "its window closed, lost its connection to CLIO, or is busy or asleep. Retry; if it "
     "fails again, ask the person to bring the conversation to the foreground."
+)
+_VIEWER_UNRESPONSIVE = (
+    f"The viewer showing this surface claimed the request but did not finish within "
+    f"{WORK_LEASE:g} s: its window closed, reloaded, lost its connection to CLIO, or "
+    "stopped responding. Inspect if needed and retry while the conversation is open."
 )
 
 
@@ -165,11 +175,12 @@ class A2UIVisualFeedback:
         self._notify = notify
 
     def _working(self, key: tuple[str, str], now: float) -> bool:
-        """Whether this viewer claimed a request still in progress, within its deadline.
+        """Whether this viewer claimed a request still within its post-claim work lease.
 
-        Capturing runs on the page's main thread; a large view can hold it for seconds,
-        and then no viewer on the page renews its lease. A viewer at work on a claimed
-        request keeps its lease until that request's deadline, which bounds the wait.
+        Capturing runs on the page's main thread; a large view can hold it for seconds
+        while the viewer's keepalive timer is paused. Claiming bounds ``job.deadline``
+        to ``WORK_LEASE`` so a working viewer keeps its lease through a valid capture or
+        control without letting a lost or silent owner pin work indefinitely.
         """
         return any(
             (job.session_id, job.report.viewer_id) == key and job.claimed and job.deadline > now
@@ -219,6 +230,69 @@ class A2UIVisualFeedback:
             raise VisualFeedbackError("a2ui_viewer_unavailable", _reconnecting_claim_detail(ago))
         raise VisualFeedbackError("a2ui_viewer_unavailable", _VIEWER_SILENT)
 
+    def _assert_within_work_lease(
+        self,
+        request: _Capture,
+        *,
+        conversation_open: bool | Callable[[], bool] | None = None,
+        last_connected_ago: float | Callable[[], float | None] | None = None,
+    ) -> None:
+        """A claimed request not finished within ``WORK_LEASE`` evicts its silent owner."""
+        if not request.claimed or time.monotonic() < request.deadline:
+            return
+        key = (request.session_id, request.report.viewer_id)
+        if key not in self._viewers:
+            return
+        self._viewers.pop(key, None)
+        open_now = _resolve_bool(conversation_open)
+        ago = _resolve_float(last_connected_ago)
+        if open_now is False and ago is not None and ago <= RECONNECT_WINDOW:
+            raise VisualFeedbackError("a2ui_viewer_unavailable", _reconnecting_reply_detail(ago))
+        raise VisualFeedbackError("a2ui_viewer_unavailable", _VIEWER_UNRESPONSIVE)
+
+    def _await_reply(
+        self,
+        request_id: str,
+        request: _Capture,
+        posted: float,
+        *,
+        allow_epoch_change: bool = False,
+        conversation_open: bool | Callable[[], bool] | None = None,
+        last_connected_ago: float | Callable[[], float | None] | None = None,
+        stopped: Callable[[], bool] = lambda: False,
+    ) -> CaptureReply:
+        """Wait for one owner's reply, failing on close, silence, staleness, or stop."""
+        try:
+            while request.reply is None:
+                self._assert_within_work_lease(
+                    request,
+                    conversation_open=conversation_open,
+                    last_connected_ago=last_connected_ago,
+                )
+                self._assert_current(
+                    request,
+                    allow_epoch_change=allow_epoch_change,
+                    conversation_open=conversation_open,
+                    last_connected_ago=last_connected_ago,
+                )
+                self._assert_claimed(
+                    request,
+                    posted,
+                    conversation_open=conversation_open,
+                    last_connected_ago=last_connected_ago,
+                )
+                _raise_if_stopped(stopped)
+                self._condition.wait(0.25)
+            self._assert_current(
+                request,
+                allow_epoch_change=allow_epoch_change,
+                conversation_open=conversation_open,
+                last_connected_ago=last_connected_ago,
+            )
+            return request.reply
+        finally:
+            self._requests.pop(request_id, None)
+
     def _prune(self) -> None:
         now = time.monotonic()
         self._viewers = {
@@ -254,16 +328,18 @@ class A2UIVisualFeedback:
                 )
             if key not in self._viewers and len(self._viewers) >= 1024:
                 raise VisualFeedbackError("a2ui_viewer_limit", "Too many mounted viewers.")
-            self._viewers[key] = _Viewer(report.model_copy(deep=True), time.monotonic())
+            now = time.monotonic()
+            self._viewers[key] = _Viewer(report.model_copy(deep=True), now)
             requests = []
             for request_id, request in self._requests.items():
                 if (
                     request.session_id == sid
                     and request.report.viewer_id == report.viewer_id
                     and not request.claimed
-                    and request.deadline > time.monotonic()
+                    and request.deadline > now
                 ):
                     request.claimed = True
+                    request.deadline = min(request.deadline, now + WORK_LEASE)
                     requests.append(
                         {
                             "request_id": request_id,
@@ -308,6 +384,10 @@ class A2UIVisualFeedback:
                 raise VisualFeedbackError(
                     "a2ui_capture_wrong_viewer", "Another viewer owns this request."
                 )
+            if time.monotonic() >= request.deadline:
+                raise VisualFeedbackError(
+                    "a2ui_capture_not_found", "Capture expired or is unknown."
+                )
             control = request.data_model_update is not None
             self._assert_current(request, allow_epoch_change=control)
             if control:
@@ -329,6 +409,7 @@ class A2UIVisualFeedback:
                 raise VisualFeedbackError(
                     "a2ui_view_stale", "Capture does not match the requested view."
                 )
+            self._viewers[(sid, reply.viewer_id)].seen = time.monotonic()
             request.reply = reply
             self._condition.notify_all()
 
@@ -420,6 +501,8 @@ class A2UIVisualFeedback:
         view_revision: int,
         path: str,
         value: Any,
+        conversation_open: bool | Callable[[], bool] | None = None,
+        last_connected_ago: float | Callable[[], float | None] | None = None,
         stopped: Callable[[], bool] = lambda: False,
     ) -> dict[str, Any]:
         """Apply one declared local binding to a pinned saved view, with an epoch guard."""
@@ -455,36 +538,35 @@ class A2UIVisualFeedback:
                 sid,
                 row.report.model_copy(deep=True),
                 "",
-                math.inf,  # waits for the viewer's answer, its absence, or a stop; no limit
+                math.inf,  # bounded to WORK_LEASE once claimed; CLAIM_WAIT bounds claiming
                 data_model_update={"path": path, "value": value},
             )
             request_id = uuid.uuid4().hex
             posted = self._post(request_id, request)
-            try:
-                while request.reply is None:
-                    self._assert_current(request, allow_epoch_change=True)
-                    self._assert_claimed(request, posted)
-                    _raise_if_stopped(stopped)
-                    self._condition.wait(0.25)
-                self._assert_current(request, allow_epoch_change=True)
-                reply = request.reply
-                if reply.error:
-                    current = self._viewers[(sid, viewer_id)].report
-                    if current.view_revision != request.report.view_revision:
-                        raise VisualFeedbackError("a2ui_view_stale", reply.error)
-                    raise VisualFeedbackError("a2ui_view_control_failed", reply.error)
+            reply = self._await_reply(
+                request_id,
+                request,
+                posted,
+                allow_epoch_change=True,
+                conversation_open=conversation_open,
+                last_connected_ago=last_connected_ago,
+                stopped=stopped,
+            )
+            if reply.error:
                 current = self._viewers[(sid, viewer_id)].report
-                if current.view_revision != reply.view_revision:
-                    raise VisualFeedbackError(
-                        "a2ui_view_stale", "The view changed after the control acknowledgement."
-                    )
-                return {
-                    "controlled": True,
-                    "request_id": request_id,
-                    "viewer": current.model_dump(),
-                }
-            finally:
-                self._requests.pop(request_id, None)
+                if current.view_revision != request.report.view_revision:
+                    raise VisualFeedbackError("a2ui_view_stale", reply.error)
+                raise VisualFeedbackError("a2ui_view_control_failed", reply.error)
+            current = self._viewers[(sid, viewer_id)].report
+            if current.view_revision != reply.view_revision:
+                raise VisualFeedbackError(
+                    "a2ui_view_stale", "The view changed after the control acknowledgement."
+                )
+            return {
+                "controlled": True,
+                "request_id": request_id,
+                "viewer": current.model_dump(),
+            }
 
     def capture(
         self,
@@ -593,6 +675,18 @@ class A2UIVisualFeedback:
                     and (not viewer_id or row.report.viewer_id == viewer_id)
                 ]
                 matched = [row for row in eligible if row.report.revision == revision]
+            if not eligible:
+                raise VisualFeedbackError(
+                    "a2ui_viewer_unavailable",
+                    self._unavailable_detail(
+                        sid,
+                        surface_id,
+                        artifact_id,
+                        viewer_id,
+                        _resolve_bool(conversation_open),
+                        _resolve_float(last_connected_ago),
+                    ),
+                )
             if matched and not any(row.report.ready for row in matched):
                 if failed := _failed(matched):
                     raise VisualFeedbackError(
@@ -629,38 +723,23 @@ class A2UIVisualFeedback:
             request = _Capture(sid, row.report.model_copy(deep=True), component_id, deadline)
             request_id = uuid.uuid4().hex
             posted = self._post(request_id, request)
-            try:
-                while request.reply is None:
-                    self._assert_current(
-                        request,
-                        conversation_open=conversation_open,
-                        last_connected_ago=last_connected_ago,
-                    )
-                    self._assert_claimed(
-                        request,
-                        posted,
-                        conversation_open=conversation_open,
-                        last_connected_ago=last_connected_ago,
-                    )
-                    _raise_if_stopped(stopped)
-                    self._condition.wait(0.25)
-                self._assert_current(
-                    request,
-                    conversation_open=conversation_open,
-                    last_connected_ago=last_connected_ago,
-                )
-                reply = request.reply
-                if reply.error:
-                    raise VisualFeedbackError("a2ui_capture_failed", reply.error)
-                data, dimensions = decode_png(reply.png_base64)
-                return data, {
-                    "request_id": request_id,
-                    "viewer": request.report.model_dump(),
-                    "component_id": component_id,
-                    **dimensions,
-                }
-            finally:
-                self._requests.pop(request_id, None)
+            reply = self._await_reply(
+                request_id,
+                request,
+                posted,
+                conversation_open=conversation_open,
+                last_connected_ago=last_connected_ago,
+                stopped=stopped,
+            )
+            if reply.error:
+                raise VisualFeedbackError("a2ui_capture_failed", reply.error)
+            data, dimensions = decode_png(reply.png_base64)
+            return data, {
+                "request_id": request_id,
+                "viewer": request.report.model_dump(),
+                "component_id": component_id,
+                **dimensions,
+            }
 
 
 def _readiness(row: _Viewer) -> dict[str, Any]:
@@ -740,7 +819,16 @@ def _reconnecting_claim_detail(ago: float) -> str:
     return (
         f"The CLIO window for this conversation is reconnecting (events stream last seen "
         f"{_format_ago(ago)}), so the viewer showing this surface did not take the request "
-        f"within {CLAIM_WAIT:g} s. Wait a few seconds and retry capture_a2ui_surface; do not "
+        f"within {CLAIM_WAIT:g} s. Wait a few seconds and retry; do not "
+        "tell the person no window is open unless retries continue to fail."
+    )
+
+
+def _reconnecting_reply_detail(ago: float) -> str:
+    return (
+        f"The CLIO window for this conversation is reconnecting (events stream last seen "
+        f"{_format_ago(ago)}), so the viewer showing this surface did not finish its "
+        f"claimed request within {WORK_LEASE:g} s. Wait a few seconds and retry; do not "
         "tell the person no window is open unless retries continue to fail."
     )
 

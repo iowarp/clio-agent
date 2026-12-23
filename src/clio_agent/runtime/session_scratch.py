@@ -44,6 +44,10 @@ REMOVED_REASON = "session_scratch_removed"
 REMOVE_FAILED_REASON = "session_scratch_remove_failed"
 #: Typed reason: a session's scratch folder could not be created.
 CREATE_FAILED_REASON = "session_scratch_create_failed"
+#: Typed reason: a session's publishable view-output folder could not be created.
+PUBLISH_CREATE_FAILED_REASON = "session_scratch_publish_create_failed"
+#: Explicit per-session subdirectory for generated files meant for viewer export.
+PUBLISH_SUBDIR = "publish"
 #: Typed reason: a session id is not a single safe path segment; no folder is named.
 UNSAFE_ID_REASON = "session_scratch_unsafe_session_id"
 #: Typed reason: the machine name sanitized to nothing; the stand-in segment is used.
@@ -176,6 +180,121 @@ def active_scratch_dir(*, create: bool = False) -> Path | None:
 
     sid = active_session()
     return session_scratch_dir(sid, create=create) if sid else None
+
+
+def _is_link(path: Path) -> bool:
+    """True when ``path`` itself is a symlink or Windows junction."""
+
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        return bool(is_junction()) if callable(is_junction) else False
+    except OSError:
+        return True
+
+
+def _has_link_below(root: Path, candidate: Path) -> bool:
+    """True when ``candidate`` or any parent strictly below ``root`` is a link."""
+
+    resolved_root = root.resolve(strict=False)
+    cur = candidate
+    while True:
+        try:
+            if cur.resolve(strict=False) == resolved_root:
+                return False
+        except OSError:
+            return True
+        if _is_link(cur):
+            return True
+        parent = cur.parent
+        if parent == cur:
+            return False
+        cur = parent
+
+
+def session_publish_dir(session_id: str | None, *, create: bool = True) -> Path | None:
+    """Explicit per-session folder for generated files meant to be exported to viewers.
+
+    Sits inside the session's own scratch folder (already writable under a read-only Plan
+    fence without expanding write roots), while remaining strictly separate from private
+    scratch files and service handoffs in the scratch root.
+    """
+
+    scratch = session_scratch_dir(session_id, create=create)
+    if scratch is None:
+        return None
+    folder = scratch / PUBLISH_SUBDIR
+    if not create:
+        return folder.resolve(strict=False)
+    if _is_link(folder):
+        trace.event(
+            "SCRATCH",
+            "%s session=%s path=%s link=true",
+            PUBLISH_CREATE_FAILED_REASON,
+            session_id,
+            folder,
+        )
+        return None
+    try:
+        _make_folder(folder, fenced=True)
+        if _host_os() != "windows":
+            folder.chmod(_FOLDER_MODE)
+    except OSError as exc:
+        logger.warning(
+            "session publish folder not created reason=%s session=%s path=%s error=%r",
+            PUBLISH_CREATE_FAILED_REASON,
+            session_id,
+            folder,
+            exc,
+        )
+        trace.event(
+            "SCRATCH", "%s session=%s path=%s", PUBLISH_CREATE_FAILED_REASON, session_id, folder
+        )
+        return None
+    return folder.resolve()
+
+
+def resolve_session_publish_file(session_id: str | None, candidate: Path) -> Path | None:
+    """Resolve an existing regular file strictly inside ``session_id``'s publish folder.
+
+    Returns ``None`` for private scratch files outside ``publish/``, other sessions'
+    folders, missing files, directories, symlinks/junctions inside ``publish/``, or any
+    path escape.
+    """
+
+    from clio_agent.platform_paths import path_is_within  # noqa: PLC0415
+
+    publish_root = session_publish_dir(session_id, create=False)
+    if publish_root is None or not publish_root.is_dir() or _is_link(publish_root):
+        return None
+    expanded = candidate.expanduser()
+    if _is_link(expanded):
+        return None
+    try:
+        resolved = expanded.resolve(strict=True)
+    except OSError:
+        return None
+    if resolved == publish_root or not path_is_within(resolved, publish_root):
+        return None
+    if _has_link_below(publish_root, expanded):
+        return None
+    return resolved if resolved.is_file() else None
+
+
+def is_in_session_scratch(session_id: str | None, candidate: Path) -> bool:
+    """True when ``candidate`` resolves inside ``session_id``'s scratch folder."""
+
+    from clio_agent.platform_paths import path_is_within  # noqa: PLC0415
+
+    scratch = session_scratch_dir(session_id, create=False)
+    if scratch is None:
+        return False
+    try:
+        resolved = candidate.expanduser().resolve(strict=False)
+    except OSError:
+        return False
+    return path_is_within(resolved, scratch)
 
 
 SOCKET_LIMIT = "socket"
