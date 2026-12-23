@@ -15,6 +15,10 @@ import httpx
 import pytest
 from conftest import MODEL_ID, Clio, tool_turn, wait_for
 
+from clio import CodeReport, CodeTask, LMStudio
+from clio.deploy import Remote, shared_client
+from clio.marketplace.default import ClioCoder, Standard, coding
+
 pytestmark = [
     pytest.mark.e2e,
     pytest.mark.skipif(
@@ -24,9 +28,50 @@ pytestmark = [
 ]
 
 
-# The installed server boots Core and starts two confined coding workers.
+def _install_flow(clio: Clio, root: Path) -> None:
+    """Load the caller through a trusted plugin, just as an installed flow runs."""
+    namespace = root / "ai.iowarp.clio"
+    (namespace / "flows").mkdir(parents=True)
+    (root / "plugin.json").write_text(
+        json.dumps(
+            {
+                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "name": "receipt-flow",
+                "version": "1.0.0",
+                "description": "Check coding receipts",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (namespace / "plugin.py").write_text(
+        'from clio import Plugin\nplugin = Plugin("receipt-flow")\n', encoding="utf-8"
+    )
+    (namespace / "flows" / "receipt.py").write_text(
+        """from clio import CodeReport, CodeTask, Flow
+from clio.marketplace.default import ClioCoder
+
+class Receipt(Flow):
+    id = "receipt-flow"
+
+    async def forward(self, task, ctx):
+        result = await ctx.call(ClioCoder, CodeTask(task="Return a flow receipt.",
+                                                   acceptance=["git status"]))
+        assert isinstance(result.report, CodeReport)
+        assert result.report.acceptance == ["git status"]
+        assert result.report.session_id == result.child_session_id
+        started = await ctx.start(ClioCoder, CodeTask(task="Return a started receipt."))
+        return {"answer": f"{result.handle} {started} {result.report.reply}"}
+""",
+        encoding="utf-8",
+    )
+    installed = clio.post("/v1/plugins/marketplaces", {"source": str(root)})
+    trusted = clio.post(f"/v1/plugins/marketplaces/{installed['marketplace']}/trust")
+    assert "receipt-flow" in trusted["plugins"], trusted["diagnostics"]
+
+
+# The installed server boots Core and starts several confined coding workers.
 @pytest.mark.timeout(600)
-def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
+def test_installed_coder(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
     clio = own_clio()
     root = clio.workspace
     subprocess.run(["git", "init", "-b", "main"], cwd=root, check=True)
@@ -48,10 +93,14 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
     clio.start()
     clio.post("/v1/providers/servers", {"preset_id": "lm_studio", "address": clio.model.base_url})
     direct, delegated = uuid4().hex, uuid4().hex
+    sdk, flow, started = uuid4().hex, uuid4().hex, uuid4().hex
     clio.model.play(
         [
             {"when": {"user": "direct receipt"}, "reply": {"text": direct}},
             {"when": {"user": "child receipt"}, "reply": {"text": delegated}},
+            {"when": {"user": "sdk receipt"}, "reply": {"text": sdk}},
+            {"when": {"user": "flow receipt"}, "reply": {"text": flow}},
+            {"when": {"user": "started receipt"}, "reply": {"text": started}},
             *tool_turn(
                 "delegate this",
                 "spawn_agent_task",
@@ -120,3 +169,39 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
         second = report(task["child_session_id"], delegated)
         assert second["link"] in json.dumps(result)
         assert second["branch"] != first["branch"]
+
+        _install_flow(clio, tmp_path / "receipt-flow")
+
+        class Maintainer(Standard):
+            plugins = [coding, "receipt-flow"]
+            flow = "receipt-flow"
+
+        target = Remote(clio.url, token=clio.token)
+        try:
+            with ClioCoder(on=target, model=LMStudio(MODEL_ID), workspace=root) as coder:
+                brief = CodeTask(
+                    task="Return an SDK receipt.", branch_name="sdk-proof", acceptance=["git diff"]
+                )
+                with coder.session() as chat:
+                    run = chat.stream(brief, timeout=90).finish()
+                assert run.completed, f"{run.error}{clio.explain()}"
+                assert isinstance(run.output, CodeReport)
+                assert run.output == CodeReport.model_validate(report(run.session_id, sdk))
+                assert run.output.branch.endswith("/sdk-proof")
+                assert run.output.acceptance == brief.acceptance
+                user = next(m for m in client.messages.list(run.session_id) if m.role == "user")
+                assert (
+                    user.text() == brief.task and user.metadata["peer_task"]["task"] == brief.task
+                )
+
+            with Maintainer(on=target, model=LMStudio(MODEL_ID), workspace=root) as agent:
+                run = agent.run("Collect receipts.", timeout=180)
+            assert run.completed and flow in run.text, f"{run.error}{clio.explain()}"
+            tasks = clio.get(f"/v1/sessions/{run.session_id}/agent-tasks")["tasks"]
+            assert len(tasks) == 2 and all(t["task_id"] in run.text for t in tasks)
+            called, launched = run.text.split()[:2]
+            children = {t["task_id"]: t["child_session_id"] for t in tasks}
+            assert report(children[called], flow)["acceptance"] == ["git status"]
+            assert report(children[launched], started)["session_id"] == children[launched]
+        finally:
+            shared_client(target).close()

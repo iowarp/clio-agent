@@ -110,7 +110,7 @@ class ExternalAgent(Agent):
     def _complete_identity(cls) -> None:
         # A script specializing a concrete peer changes settings, not the peer it selects.
         parent = cls.__base__
-        if parent and issubclass(parent, Agent) and getattr(parent, "protocol", ""):
+        if parent is not None and issubclass(parent, Agent) and getattr(parent, "protocol", None):
             if "id" not in vars(cls) and not parent.__derived_id__:
                 cls.id = parent.id
             elif "id" in vars(cls) and "plugins" not in vars(cls):
