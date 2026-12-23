@@ -208,6 +208,9 @@ class RunSession:
                 workspace_root=self._engine.workspace_root,
             )
             key = f"sdk-{uuid.uuid4().hex}"
+            if timeout is not None:
+                # The server keeps the time too: this script may be gone by then.
+                message["fields"] = {**(message.get("fields") or {}), "timeout_s": timeout}
             return lambda: (
                 self.client.messages.post(
                     self.id, parts=parts, idempotency_key=key, **message
