@@ -56,9 +56,12 @@ record cannot answer.
 
 For every concrete value in the procedure (a path, a dataset, a threshold, a station
 or sample id, a unit, a model), ask whether it is fixed for this lab or changes per
-run. Group them into one question with a `ChoicePicker` per value or a short list when
-there are many. Fixed values go into the plugin's text. Changing values become a
-skill's inputs, a flow's options or a command's arguments. Do not decide this alone:
+run. Group related values for readability, but let the person decide each one
+independently. A lab might keep its site while changing the dataset and path, or
+keep a unit while changing a threshold. Use a `ChoicePicker` per value or a short
+list that lets the person name exceptions to a shared answer. Fixed values go into
+the plugin's text. Changing values become a skill's inputs, a flow's options or a
+command's arguments. Do not decide this alone:
 it is the step most likely to be wrong.
 
 ## 4. Propose the parts
@@ -140,7 +143,9 @@ twice as children, together (`spawn_agents_parallel` with `wait=true`):
 - once with the plugin: `{"task": ..., "name": "with <plugin>", "plugins": {"add": ["private-local/<plugin>"]}}`
 - once without: `{"task": ..., "name": "without <plugin>"}`
 
-A plugin with executable parts is asked about once here (the person sees its review).
+For executable parts, the first use asks the person to review and trust the code,
+unless it is already trusted or this conversation's bypass covers its own work.
+Text-only plugins need no code-trust prompt.
 Show the two answers side by side (a `Tabs` or two columns) and ask which is right.
 If the plugin loses, ask why, fix it and offer the trial again. Without spawn tools in
 this agent, say the trial needs the `delegation` plugin and skip it.
