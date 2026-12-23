@@ -265,13 +265,17 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.get("/v1/plugins/marketplaces/updates")
     async def check_marketplace_updates(name: str = "") -> dict[str, Any]:
         """Check git-backed marketplaces for newer commits without blocking startup."""
+        from clio_agent.gact.github_vault import optional_github_vault_token  # noqa: PLC0415
         from clio_agent.plugins.marketplace_updates import check_all_updates  # noqa: PLC0415
+        from clio_agent.plugins.sources import github_token_context  # noqa: PLC0415
 
         service = plugin_service(app)
+        token = optional_github_vault_token(app)
 
         def check_updates() -> dict[str, Any]:
             service.ready()
-            return check_all_updates(service.store, name=name)
+            with github_token_context(token):
+                return check_all_updates(service.store, name=name)
 
         return await _call(check_updates)
 
@@ -312,19 +316,27 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.post("/v1/plugins/marketplaces", status_code=201)
     async def install_marketplace(request: Request) -> dict[str, Any]:
+        from clio_agent.gact.github_vault import optional_github_vault_token  # noqa: PLC0415
+        from clio_agent.plugins.sources import github_token_context  # noqa: PLC0415
+
         body = await json_body(request, route="POST /v1/plugins/marketplaces")
         source = str(body.get("source") or "").strip()
         if not source:
             raise _error(422, "invalid_request", "source is required")
         service = plugin_service(app)
         await _call(service.ready)
-        summary = await _call(
-            service.store.install,
-            source,
-            ref=str(body.get("ref") or ""),
-            commit=str(body.get("commit") or ""),
-            name=str(body.get("name") or ""),
-        )
+        token = optional_github_vault_token(app)
+
+        def _do_install() -> dict[str, Any]:
+            with github_token_context(token):
+                return service.store.install(
+                    source,
+                    ref=str(body.get("ref") or ""),
+                    commit=str(body.get("commit") or ""),
+                    name=str(body.get("name") or ""),
+                )
+
+        summary = await _call(_do_install)
         installed_changed()
         summary.pop("federated_pins", None)
         return summary
@@ -347,7 +359,16 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.post("/v1/plugins/marketplaces/{name}/update")
     async def update_marketplace(name: str) -> dict[str, Any]:
-        summary = await _call(plugin_service(app).store.update, name)
+        from clio_agent.gact.github_vault import optional_github_vault_token  # noqa: PLC0415
+        from clio_agent.plugins.sources import github_token_context  # noqa: PLC0415
+
+        token = optional_github_vault_token(app)
+
+        def _do_update() -> dict[str, Any]:
+            with github_token_context(token):
+                return plugin_service(app).store.update(name)
+
+        summary = await _call(_do_update)
         if summary.get("updated", True):
             installed_changed()
         summary.pop("federated_pins", None)

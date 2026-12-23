@@ -94,10 +94,15 @@ that kind of part, and below it the kinds you chose not to use and why. Use a
 - Require installed plugins (`workspace`, `hdf5`, `slurm`...) instead of copying their
   parts. Before proposing a skill, read the skills this conversation already lists
   (their names and descriptions are in your instructions) and name each one that
-  covers a step of the procedure. The new skill sends the agent to that skill for the
-  step, by name, and adds only what the session learned that it lacks; a description
-  that repeats an installed skill's trigger words takes its place in every later
-  conversation.
+  covers a step of the procedure. Naming another plugin's skill works privately only
+  because that plugin happens to be installed here; on another CLIO home or in the
+  public marketplace, an undeclared skill reference silently breaks. Tell the person
+  which plugins their draft relies on so they can choose whether to declare each
+  owning plugin under `extensions["ai.iowarp.clio"].requires` in `plugin.json` or
+  capture that responsibility directly into this plugin so it stands on its own. When
+  you do point to a required plugin's skill, add only what the session learned that it
+  lacks; a description that repeats an installed skill's trigger words takes its place
+  in every later conversation.
 - Facts about the person (their name, their preferences in general) are not a plugin:
   they belong to long-term memory. Say so if the session has them.
 

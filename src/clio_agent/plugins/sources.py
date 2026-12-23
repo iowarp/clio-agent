@@ -22,6 +22,9 @@ so the default marketplace installs during the install wherever git is missing.
 
 from __future__ import annotations
 
+import base64
+import contextlib
+import contextvars
 import hashlib
 import logging
 import os
@@ -33,6 +36,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Iterator
@@ -44,6 +48,27 @@ from urllib.parse import quote
 
 from clio_agent.platform_paths import remove_tree, rename_extended
 from clio_agent.runtime.git_executable import GitUnavailableError, run_git
+
+_GITHUB_VAULT_TOKEN: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "clio_plugin_source_github_token", default=None
+)
+
+
+def current_github_token() -> str | None:
+    """Return the vaulted GitHub token bound to the current plugin fetch context, if any."""
+    token = _GITHUB_VAULT_TOKEN.get()
+    return token.strip() if isinstance(token, str) and token.strip() else None
+
+
+@contextlib.contextmanager
+def github_token_context(token: str | None) -> Iterator[None]:
+    """Bind CLIO's vaulted GitHub token for private GitHub marketplace fetches in this scope."""
+    cleaned = token.strip() if isinstance(token, str) and token.strip() else None
+    reset = _GITHUB_VAULT_TOKEN.set(cleaned)
+    try:
+        yield
+    finally:
+        _GITHUB_VAULT_TOKEN.reset(reset)
 
 
 class SourceError(RuntimeError):
@@ -162,15 +187,41 @@ def _check_declared(url: str) -> None:
         )
 
 
-def _git(args: list[str], cwd: Path | None = None, timeout: int = 600) -> str:
+def _github_git_env(token: str) -> dict[str, str]:
+    """Pass a GitHub token strictly via ephemeral process env (never persisted to git config)."""
+    encoded = base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
+    existing_count = 0
+    try:
+        existing_count = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+    except ValueError:
+        existing_count = 0
+    idx = max(0, existing_count)
+    return {
+        "GIT_CONFIG_COUNT": str(idx + 1),
+        f"GIT_CONFIG_KEY_{idx}": "http.https://github.com/.extraheader",
+        f"GIT_CONFIG_VALUE_{idx}": f"AUTHORIZATION: basic {encoded}",
+    }
+
+
+def _git(
+    args: list[str],
+    cwd: Path | None = None,
+    timeout: int = 600,
+    *,
+    env_extra: dict[str, str] | None = None,
+) -> str:
     verb = " ".join(a for a in args if not a.startswith(("-", "protocol.")))[:40]
     if os.name == "nt":
         # A marketplace's deepest files can pass MAX_PATH below a long store root.
         args = ["-c", "core.longpaths=true", *args]
+    child_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    if env_extra:
+        child_env.update(env_extra)
     try:
         completed = run_git(
             args,
             cwd=cwd,
+            env=child_env,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -184,6 +235,21 @@ def _git(args: list[str], cwd: Path | None = None, timeout: int = 600) -> str:
         detail = (completed.stderr or completed.stdout).strip().splitlines()[-1:] or [""]
         raise SourceError(f"git {verb} failed: {detail[0]}")
     return completed.stdout.strip()
+
+
+def git_with_optional_github_auth(
+    args: list[str], url: str, *, cwd: Path | None = None, timeout: int = 600
+) -> str:
+    """Run ``_git`` unauthenticated first; retry with CLIO's vaulted GitHub token for private repos."""
+    try:
+        return _git(args, cwd=cwd, timeout=timeout)
+    except GitMissingError:
+        raise
+    except SourceError:
+        token = current_github_token()
+        if not token or _GITHUB_HTTPS.fullmatch(url) is None:
+            raise
+        return _git(args, cwd=cwd, timeout=timeout, env_extra=_github_git_env(token))
 
 
 def fetch(
@@ -267,8 +333,9 @@ def fetch(
             else:
                 _git(["remote", "add", "--", "origin", url], cwd=staging, timeout=30)
                 protocols = [] if local else list(_PROTOCOLS)
-                _git(
+                git_with_optional_github_auth(
                     [*protocols, "fetch", "-q", "--depth", "1", "--", "origin", wanted],
+                    url,
                     cwd=staging,
                 )
                 _git(["checkout", "-q", "--detach", "FETCH_HEAD", "--"], cwd=staging, timeout=120)
@@ -339,11 +406,32 @@ class _Capped:
         return data
 
 
-def _open_archive(archive: str) -> BinaryIO:
+def _github_api_tarball_url(url: str, archive: str) -> str | None:
+    match = _GITHUB_HTTPS.fullmatch(url)
+    if match is None:
+        return None
+    owner, repo = match.groups()
+    marker = f"/{owner}/{repo}/tar.gz/"
+    idx = archive.find(marker)
+    if idx < 0:
+        return None
+    revision = archive[idx + len(marker) :]
+    return f"https://api.github.com/repos/{owner}/{repo}/tarball/{revision}"
+
+
+def _open_archive(archive: str, *, github_token: str | None = None, repo_url: str = "") -> BinaryIO:
     import truststore  # noqa: PLC0415 - a dependency; only a git-less fetch needs it
 
     context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    request = urllib.request.Request(archive, headers={"User-Agent": "clio-agent"})
+    target = archive
+    headers = {"User-Agent": "clio-agent"}
+    if github_token:
+        api_url = _github_api_tarball_url(repo_url, archive)
+        if api_url:
+            target = api_url
+            headers["Authorization"] = f"Bearer {github_token}"
+            headers["Accept"] = "application/vnd.github+json"
+    request = urllib.request.Request(target, headers=headers)
     return urllib.request.urlopen(request, timeout=60, context=context)  # noqa: S310 - https
 
 
@@ -356,9 +444,19 @@ def _fetch_archive(archive: str, staging: Path, *, url: str, reason: str) -> str
     ``staging``, no devices) below the archive's one top folder.
     """
     started = time.monotonic()
+
+    def _open_with_optional_auth() -> BinaryIO:
+        try:
+            return _open_archive(archive)
+        except urllib.error.HTTPError as exc:
+            token = current_github_token()
+            if exc.code in (401, 403, 404) and token and _GITHUB_HTTPS.fullmatch(url):
+                return _open_archive(archive, github_token=token, repo_url=url)
+            raise
+
     try:
         with (
-            _open_archive(archive) as response,
+            _open_with_optional_auth() as response,
             tempfile.SpooledTemporaryFile(_SPOOL_BYTES, dir=str(staging.parent)) as spool,
         ):
             capped = _Capped(response, ARCHIVE_MAX_BYTES)
