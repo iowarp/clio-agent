@@ -27,10 +27,7 @@ Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
     except SetupRequired as missing:  # a key, a sign-in or an input is not there
         print(missing, file=sys.stderr)
         return 2
-    except ServerSetupError as error:  # nothing ran, and nothing was spent
-        print(f"{type(error).__name__}: {error}", file=sys.stderr)
-        return 3
-    except (ClioAPIError, ClioConnectionError) as error:  # CLIO refused, or went away
+    except ClioSDKError as error:  # everything else CLIO raises
         print(f"{type(error).__name__}: {error}", file=sys.stderr)
         return 3
 
@@ -44,7 +41,9 @@ Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
 
 The code is from [`nightly_job.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/nightly_job.py). When you would rather have an exception for a failed run too, call `result.raise_for_status()`, which raises `RunFailed`.
 
-Every message says what is wrong and what to do. All the exceptions are in `clio`, and those made by CLIO are a `ClioSDKError`, except the few that are a `ValueError`.
+**Catch `ClioSDKError` to catch them all.** It is the base of every exception on this page that has to do with the machine, the server or the run. `SetupRequired` is one too, and comes first in the script only for its own exit code. What is left are mistakes in the script: `TypeError`, `ValueError` and `ImportError`, and errors of Python's own such as `FileNotFoundError`. The exceptions are in `clio`, and every message says what is wrong and what to do.
+
+Ctrl-C is not an error of CLIO: `run` stops the run and raises `KeyboardInterrupt`.
 
 ## When the script loads
 
@@ -53,19 +52,21 @@ Every message says what is wrong and what to do. All the exceptions are in `clio
 | `ImportError` | There is no plugin, agent or skill of that name | Check the spelling; [What's available](docs/sdk/available.md) lists the plugins |
 | `AgentDefinitionError` | A class is wrong: a plugin dropped that it does not have, a skill without a description, a plain function in `tools` | The message names the class and the attribute |
 | `TypeError` | An argument that does not exist or is of the wrong kind, such as `plugins=` on an instance, or `Attended` without one of its two functions | Follow the message; another set of plugins takes a new class |
+| `WorkflowError` | A [workflow](docs/sdk/workflows.md) cannot run as written | Follow the message |
 | `ProviderParseError` | The text given to `Provider.parse` is not `<provider>/<model>` | The message lists the providers |
 
-`AgentDefinitionError` and `ProviderParseError` are a `ValueError`.
+`AgentDefinitionError`, `WorkflowError` and `ProviderParseError` are a `ValueError`.
 
 ## Before a run
 
-All of these are a `ServerSetupError`.
+Nothing ran and nothing was spent. All of these are a `ServerSetupError`, except `SecretUnavailable`, which is a `ClioSDKError` only.
 
 | Error | What it means | What to do |
 |---|---|---|
 | `SetupRequired` | Keys, sign-ins or secrets are missing; `.missing` lists them all | `clio-agent setup <script>` |
 | `MissingSetting` | Only inputs of plugins are missing. It is a `SetupRequired` too | [Give them](docs/python/plugins-and-marketplaces.md#give-a-plugin-its-inputs), or run `clio-agent setup` |
-| `MissingModel` | Neither the script nor CLIO names a model | [Name one](docs/python/models-and-keys.md#name-a-model) |
+| `SecretUnavailable` | A `Secret` was read, and what it names is not there. For a secret the agent needs, you get `SetupRequired` instead | Set the variable, save the secret, or write the file |
+| `MissingModel` | Neither the script nor CLIO names a model. `ProviderNotConfigured` is another name of it | [Name one](docs/python/models-and-keys.md#name-a-model) |
 | `ModelNotReachable` | CLIO cannot use the model: the key or address the script names does not fit, or the server has no model of that name for the provider | The message says why. For a name, check its spelling against `client.models.of(provider)` |
 | `AgentNotAvailable` | CLIO cannot run the agent: a plugin that does not exist, two plugins with one name, a tool that two plugins bring | The message lists each problem |
 | `MarketplaceNotInstalled` | A marketplace could not be installed, or lacks the plugin you named | Check its address, `ref` and the plugin's name. A folder must be on CLIO's machine |
@@ -118,15 +119,15 @@ Codes for settings, in an `InvalidRequestError` or a `ConflictError`:
 
 ## In the result
 
-`result.status` is `completed`, `failed` or `cancelled`. When it is not `completed`, `result.error` has a `code`, a `message` and `details`. The common codes:
+`result.status` is `completed`, `failed` or `cancelled`. When it is not `completed`, `result.error` has a `code`, a `message` and `details`, which is always a dict. With the code `cancelled` the status is `cancelled`; with every other code it is `failed`, `output_missing` and `output_invalid` included. The common codes:
 
 | Code | What it means | What to do |
 |---|---|---|
 | `run_limit_reached` | `max_turns` or `max_budget_usd` was reached; `details["limit"]` says which | Raise it, and start a new conversation |
-| `cancelled` | The run was stopped; `details["reason"]` is `cancel`, `timeout`, `interrupt` (Ctrl-C) or `closed` (the `with` block was left) | |
+| `cancelled` | The run was stopped; `details["reason"]` is `cancel`, `timeout`, `interrupt` (Ctrl-C, for a run begun with `start`) or `closed` (the `with` block was left) | |
 | `output_schema_unmet` | The agent gave no [typed result](docs/python/results.md#when-the-output-does-not-match) that fits, in all its tries | Simplify the type, or describe its fields |
 | `output_invalid` | The result fits the JSON Schema, and your type refuses it | Check it yourself, or say the rule in a field's description |
-| `output_missing` | The run completed and no typed result came back | Run again |
+| `output_missing` | The agent finished and no typed result came back | Run again |
 | `required_mcp_server_failed` | An MCP server of the agent did not start; `details["servers"]` says why | Fix it, raise `start_timeout`, or make it `optional` |
 | `provider_error` | The model's provider refused or failed. `details["reason"]` names the known cases, such as `provider_auth_required` or `claude_code_plan_limit` | Sign in again, wait for the limit to pass, or use another model |
 | `provider_timeout` | Nothing happened for as long as `turn_timeout` allows | Try again, or raise it |
@@ -136,7 +137,7 @@ Codes for settings, in an `InvalidRequestError` or a `ConflictError`:
 
 Other codes exist. Print the message for one you do not know.
 
-Reading a result can raise two errors of its own. `OutputUnavailable` means that the run has no `output`, and why. `ResultUnavailable` means that `artifacts`, `changes`, `tasks` or the trace were read after the connection was closed, or a task's result before it ended.
+Reading a result can raise two errors of its own, both a `ClioSDKError`. `OutputUnavailable` means that the run has no `output`, and why. `ResultUnavailable` means that `artifacts`, `changes`, `tasks` or the trace were read after the connection was closed, or a task's result before it ended.
 
 ## What the agent reads
 

@@ -658,7 +658,7 @@ What a run returns (and what a stream ends with).
 | `usage` | Tokens and cost (`Usage`). |
 | `message_id` | The message that holds the answer; `chat.rewind(to=...)` takes it. |
 | `transcript_text` | Everything the agent wrote in the final message: what it said before and between its tool calls, then the answer. |
-| `duration_s` | How long the run took, from the call to its end. |
+| `duration_s` | How long the run took, from when CLIO was ready to its end. |
 | `trace_id` | The trace the server exported the run in, at the telemetry collector: the caller's own when the run was given one. Empty when the server exports none. |
 | `settings` | Every setting the run had, with its value and where it came from. |
 

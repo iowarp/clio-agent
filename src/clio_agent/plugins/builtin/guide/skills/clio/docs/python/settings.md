@@ -16,14 +16,14 @@ Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
 
 ```python
 class Reviewer(Standard):
-    """Reviews code without running anything."""
+    """Reviews code by reading it."""
 
     model = ClaudeCode("claude-sonnet-5-5")
     fast_model = ClaudeCode("claude-haiku-5-5")  # titles and other helper work
     subagent_models = {delegation.subagents.explore: Main}  # the model above, not the fast one
 
-    tool_policy = ToolPolicy(deny=[shell.tools.shell_bash])
-    mode = Mode.plan  # reads and proposes, changes no file
+    tool_policy = ToolPolicy(deny=[shell.tools.shell_bash, core.tools.run_python])  # runs nothing
+    mode = Mode.plan  # and changes no file: it reads and proposes
     effort = Effort.high
 ```
 
@@ -76,7 +76,7 @@ A tool can be called in two ways: by the model directly, or by a script the mode
 
 | Policy | The model |
 |---|---|
-| `ToolPolicy(deny=[shell.tools.shell_bash])` | has every tool as usual, without this one |
+| `ToolPolicy(deny=[web.tools.web_fetch])` | has every tool as usual, without this one |
 | `ToolPolicy(model=All, code=None)` | calls each tool itself; its scripts cannot |
 | `ToolPolicy(model=None, code=All)` | only writes scripts, and the scripts call the tools |
 | `ToolPolicy(model=All.except_(a), code=[a, b])` | calls every tool but `a` itself, and `a` and `b` from scripts |
@@ -94,11 +94,45 @@ class Analyst(Standard):
 
 - **A denied tool is not there.** The model is not told of it and cannot call it. `deny` wins over the other two.
 - **With `model` or `code`, the policy covers every tool.** One you list on neither is denied, for example with `ToolPolicy(model=[workspace.tools.fs_read_file])`.
+- **`deny` takes tools, not patterns or plugins.** `"shell_*"` is refused as an unknown tool. For all the tools of a plugin, write `deny=shell.tools`, and to add others, `deny=[*shell.tools, core.tools.run_python]`.
+- **To see a plugin's tools**, print it: `print(shell.tools)`. `client.tools()` lists those [a server](docs/python/manage-a-server.md) has loaded, with a description of each.
 - **Subagents follow the same policy.** One that cannot run scripts gets the tools meant for scripts directly.
 - **Prefer imported tools to names.** A misspelled `shell.tools.shell_bash` stops the script. A name in quotes is checked when the conversation starts: one the agent has no tool for is refused, with the nearest names. Only a tool of an MCP server whose tools CLIO cannot know yet is taken as you wrote it.
 - **There is no "ask".** Nobody watches a script's run, so a tool is allowed or denied. Your own deny rules in CLIO always hold.
 
-`mode = Mode.plan` is broader: the agent reads and proposes, and cannot change files.
+### Keep the agent from running programs
+
+Two tools run what the agent writes: `shell_bash` runs shell commands, and `run_python` runs Python scripts. A script can start any program, so denying `shell_bash` alone does not stop the agent from running one. The other tool of the `shell` plugin, `prepare_execution_runtime`, only reports what is installed.
+
+| You write | What it stops |
+|---|---|
+| `deny=[shell.tools.shell_bash]` | Shell commands. The agent can still write a script that starts a program |
+| `deny=[shell.tools.shell_bash, core.tools.run_python]` | Commands and scripts. One way is left: the agent can write a plugin and add it, and CLIO starts the plugin's server |
+| the same with `mode=Mode.plan` | That too, and changes to files. This is the reviewer above |
+| `ToolPolicy(model=[...])` | Every tool that is not in the list |
+
+For an agent that writes files and must run nothing, list what it may call:
+
+```py
+from clio import ToolPolicy
+from clio.marketplace.default import workspace
+
+files = workspace.tools
+ToolPolicy(model=[files.fs_read_file, files.fs_glob, files.fs_search_text, files.fs_edit_file])
+```
+
+`ToolPolicy(model=All, code=None)` does not stop scripts. It stops them from calling the agent's tools. Whatever the agent does run is held by [the sandbox](docs/python/sandbox-and-network.md).
+
+### Plan mode
+
+With `mode = Mode.plan` the agent reads, searches the web and proposes. File tools and `shell_bash` are refused, for its subagents too. Scripts still run: they can start programs, but write only in temporary folders. A workspace inside the temporary folder is therefore not protected from them, unless you deny `run_python` too. Where the machine has no working sandbox, scripts are refused.
+
+An agent in plan mode may write a plan, and `result.text` is then that plan. An `output_schema` works as in any run.
+
+### Deny a tool, or drop its plugin?
+
+- **`deny` is for what must not happen.** It holds for the whole run: subagents, and plugins added on the way.
+- **`without = [shell]` is for what the agent does not need.** It takes the plugin's tools, instructions and skills out of the agent, and out of the subagents that work with the agent's plugins. [What needs the plugin](docs/python/define-an-agent.md#add-and-drop-plugins) goes with it. But it forbids nothing: the agent can still start a subagent that has the plugin, or add the plugin again, and in a script's run nobody is there to refuse.
 
 ## Memory and long conversations
 
@@ -114,6 +148,7 @@ class Batch(Standard):
 ```
 
 - **By default** an agent reads and adds to [CLIO's memory](docs/long-term-memory.md) of its workspace, as in the app. `memory=False` turns that off for the conversation and its subagents, for good. Use it for a job whose result must not depend on earlier ones. (`without = [memory]` only takes the memory tools from the agent.)
+- **Instruction files are not read by themselves.** CLIO does not load an `AGENTS.md`, a `CLAUDE.md` or a skills folder of the workspace, whatever `memory` says. The agent can open one like any other file. To have it followed, say so in the request, or give it as [instructions](docs/python/bring-your-own.md).
 - **`context`** says when CLIO replaces the older messages by a summary. `Context(auto_compact=False)` never does it by itself; `chat.compact()` does it now.
 
 ## Change settings in a conversation

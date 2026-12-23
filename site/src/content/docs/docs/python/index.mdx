@@ -15,7 +15,7 @@ You need Python 3.12 or later. The package is `clio-agent`, and it provides the 
 pip install "clio-agent[claude-code]"
 ```
 
-The `claude-code` extra is for the model used below, the Claude Code CLI signed in on your machine. Leave it out for a provider that takes a key.
+Pydantic, which some examples use for the type of a result, comes with it. The `claude-code` extra is for the model used below, the Claude Code CLI signed in on your machine. Leave it out for a provider that takes a key.
 
 ## Define an agent
 
@@ -45,7 +45,7 @@ class Triage(Standard):
     result = Triage.run(request, workspace=repo, model=args.model)
 ```
 
-`run` waits for the agent to finish and returns a result. `workspace` is the folder the agent works in; without it, that is the folder you run the script from. A setting given to `run` applies to that run only, and `model=None` keeps the class's model.
+`run` waits for the agent to finish and returns a result. `workspace` is the folder the agent works in; without it, that is the folder you run the script from. A relative path starts from that folder too. A setting given to `run` applies to that run only, and `model=None` keeps the class's model.
 
 A result says what happened:
 
@@ -60,7 +60,7 @@ A result says what happened:
 | `result.text` | The agent's answer |
 | `result.changes` | The files it changed, each with its diff and `revert()` |
 | `result.artifacts` | The files it produced, each with `read_bytes()` and `save(folder)` |
-| `result.usage.cost_usd` | What the run cost, or `None` when the provider reports no cost |
+| `result.usage.cost_usd` | What the run cost in US dollars, or `None` when no price is known. [On a subscription](/docs/python/results/#usage) it is what the work would have cost with a key |
 | `result.session_id` | The conversation, which you can open in CLIO |
 
 ## Try the whole script

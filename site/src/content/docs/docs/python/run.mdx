@@ -68,7 +68,7 @@ A conversation that a person started in the app cannot be continued this way (`S
 
 ## The folder it works in
 
-`workspace` is the folder the agent works in. Its commands can write there and in temporary folders. Without it, that is the folder you run the script from.
+`workspace` is the folder the agent works in. Its commands can write there and in temporary folders. Without it, that is the folder you run the script from. A relative path starts there too, and not from the script's own folder. On [another machine](/docs/python/where-clio-runs/), give the full path of a folder there.
 
 `workspace=Scratch()` gives the agent a new empty folder. It is removed with its conversations when the script ends, or when the agent's `with` block does, so read the files you want first.
 
@@ -117,7 +117,9 @@ Leaving the loop early does not stop the run. `stream.cancel()` does, and the lo
 - `chat.steer("...")` adds to the work under way. The agent reads it at its next step, and answers it separately if it was already done.
 - `chat.cancel()`, `run.cancel()` and `stream.cancel()` stop the run on the server, the subagents and background work it started too. `children="keep"` leaves those running.
 
-A stopped run returns a result whose `status` is `cancelled`. Ctrl-C stops the run as well, and so does leaving the `with` block of a conversation while a run is going.
+A stopped run returns a result whose `status` is `cancelled`. Leaving the `with` block of a conversation while a run is going stops it as well.
+
+Ctrl-C also stops the run on the server, but your script gets no result: `run` raises `KeyboardInterrupt`, as Python does everywhere. The conversation stays in CLIO.
 
 ## Limits
 
@@ -129,8 +131,9 @@ A stopped run returns a result whose `status` is `cancelled`. Ctrl-C stops the r
 | `turn_timeout` | nothing at all has happened for so many seconds | `failed`, with the code `provider_timeout` |
 
 - Steps and money are counted over the whole conversation, subagents included. Once a conversation has reached one of the two, it does no more work: start a new one.
-- `max_budget_usd` needs a provider that reports cost. A model step that is under way is finished, so a run can end a little over it.
-- `timeout` counts from the call, for each run. CLIO keeps the time as well, so it holds even if your script is gone.
+- `max_budget_usd` needs a model [whose cost is known](/docs/python/results/#usage), and never stops one whose cost is not. With `ClaudeCode` it works, on a subscription too. A model step that is under way is finished, so a run can end a little over it.
+- `timeout` counts for each run, from when CLIO is ready and the conversation exists. Starting a server is not counted, and has a limit of its own of about five minutes. CLIO keeps the time as well, so it holds even if your script is gone.
+- When the time is up, a model call or a command under way is stopped, usually within a second or two. You get a result, not an exception. If CLIO does not confirm the stop within a minute, `run` returns all the same, and `error.details["settlement"]` is `unconfirmed`.
 - `turn_timeout` is 15 minutes unless CLIO's settings say otherwise.
 
 ## Take a step back
