@@ -1,6 +1,6 @@
 """Decide which tools and models a CLIO agent may use.
 
-    python settings.py                 # a reviewer that cannot run or change anything
+    python settings.py                 # a reviewer that only reads
     python settings.py --code-mode     # an analyst that works only by writing scripts
 
 Each works on a small demo folder. The script then prints who chose each setting, and
@@ -15,19 +15,19 @@ import tempfile
 from pathlib import Path
 
 from clio import Agent, ClaudeCode, Effort, Mode, Provider
-from clio.marketplace.default import Standard, delegation, shell
+from clio.marketplace.default import Standard, core, delegation, shell
 from clio.policy import All, Main, Sampling, ToolPolicy
 
 
 class Reviewer(Standard):
-    """Reviews code without running anything."""
+    """Reviews code by reading it."""
 
     model = ClaudeCode("claude-sonnet-5-5")
     fast_model = ClaudeCode("claude-haiku-5-5")  # titles and other helper work
     subagent_models = {delegation.subagents.explore: Main}  # the model above, not the fast one
 
-    tool_policy = ToolPolicy(deny=[shell.tools.shell_bash])
-    mode = Mode.plan  # reads and proposes, changes no file
+    tool_policy = ToolPolicy(deny=[shell.tools.shell_bash, core.tools.run_python])  # runs nothing
+    mode = Mode.plan  # and changes no file: it reads and proposes
     effort = Effort.high
 
 

@@ -114,6 +114,8 @@ Inputs are a setting too. `configure` gives an instance or one run others, and t
 
 In the app, a person reviews a plugin's code before CLIO runs it. Nobody is there during a script's run, so CLIO trusts the plugins the agent needs, because you named them in your code. It trusts those plugins and no others of their marketplace, and they stay trusted on that CLIO until their code changes. `result.trusted` lists what a run trusted, and so does the banner.
 
+While it works, an agent can also add a plugin that CLIO has, which `result.approved` lists, or one that it wrote itself in that conversation, which neither list has. To prevent both, [say which tools it may call](docs/python/settings.md#keep-the-agent-from-running-programs).
+
 An update of a plugin that nobody has reviewed waits, and the version before it is used. The exception is a plugin you name with its marketplace, as `acme.plugin("spectra")` does: you asked for that marketplace as it is now.
 
 A run whose questions [your script answers](docs/python/answer-the-agent.md) trusts nothing by itself.

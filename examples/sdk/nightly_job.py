@@ -13,14 +13,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from clio import (
-    ClaudeCode,
-    ClioAPIError,
-    ClioConnectionError,
-    Provider,
-    ServerSetupError,
-    SetupRequired,
-)
+from clio import ClaudeCode, ClioSDKError, Provider, SetupRequired
 from clio.marketplace.default import Standard
 
 
@@ -51,10 +44,7 @@ def main() -> int:
     except SetupRequired as missing:  # a key, a sign-in or an input is not there
         print(missing, file=sys.stderr)
         return 2
-    except ServerSetupError as error:  # nothing ran, and nothing was spent
-        print(f"{type(error).__name__}: {error}", file=sys.stderr)
-        return 3
-    except (ClioAPIError, ClioConnectionError) as error:  # CLIO refused, or went away
+    except ClioSDKError as error:  # everything else CLIO raises
         print(f"{type(error).__name__}: {error}", file=sys.stderr)
         return 3
 

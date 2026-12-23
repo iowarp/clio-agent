@@ -3,9 +3,9 @@
 ::
 
     class Reviewer(Standard):
-        "Reviews a change without running anything."
+        "Reviews a change by reading it."
 
-        tool_policy = ToolPolicy(deny=[shell.tools.shell_bash])
+        tool_policy = ToolPolicy(deny=[shell.tools.shell_bash, core.tools.run_python])
         sampling = Sampling(temperature=0.2, seed=7)
         subagent_models = {delegation.subagents.explore: Main}
 

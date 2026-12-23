@@ -69,7 +69,7 @@ For a command line, `Provider.parse` reads `<provider>/<model>` and works as an 
     parser.add_argument("--model", type=Provider.parse, metavar="PROVIDER/MODEL")
 ```
 
-CLIO accepts a model that the provider lists. Any other id is refused as the first message is sent, with `UnsupportedError`. To see what CLIO has:
+CLIO accepts a model that the provider lists. Any other id is refused before the run starts, with `ModelNotReachable`. To see what CLIO has:
 
 ```py
 import clio
@@ -141,7 +141,6 @@ If a subagent's model is unavailable when it starts, or lacks something the suba
 |---|---|
 | `MissingModel` | Set `model` on the class or the run, or choose a model in CLIO |
 | `SetupRequired` | A key or a sign-in is missing. Run `clio-agent setup <script>` |
-| `ModelNotReachable` | The message says why: often another `api_base` than that CLIO uses for the provider |
-| `UnsupportedError` | CLIO does not know a model of that name at the provider. Check the id against `client.models.list()` |
+| `ModelNotReachable` | The message says why: CLIO does not know a model of that name at the provider (check it against `client.models.list()`), or `api_base` is another than the one CLIO uses for the provider |
 | `ProviderParseError` | The text is not `<provider>/<model>`; the message lists the providers |
 | `TypeError` on `model` | It takes a provider class, not text. Use `Provider.parse(...)` for text |

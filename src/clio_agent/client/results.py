@@ -523,7 +523,7 @@ class RunResult:
     #: Everything the agent wrote in the final message: what it said before and between
     #: its tool calls, then the answer.
     transcript_text: str = ""
-    #: How long the run took, from the call to its end.
+    #: How long the run took, from when CLIO was ready to its end.
     duration_s: float = 0.0
     #: The trace the server exported the run in, at the telemetry collector: the caller's own
     #: when the run was given one. Empty when the server exports none.

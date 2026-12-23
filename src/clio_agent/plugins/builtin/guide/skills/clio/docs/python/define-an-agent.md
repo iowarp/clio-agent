@@ -77,6 +77,8 @@ clio: agent      script/fixer  (core agent + workspace, shell - guide)
 clio: left out   builder (it requires guide)
 ```
 
+Dropping `shell` from `Standard` takes the document plugins with it in the same way. To forbid a tool rather than drop a plugin, [deny it](docs/python/settings.md#deny-a-tool-or-drop-its-plugin).
+
 An agent has one plugin of a name. Adding `other-market/shell` to an agent that carries CLIO's `shell` is refused, and the error names both.
 
 A plain `Agent` carries four plugins:
@@ -96,6 +98,8 @@ A plain `Agent` carries four plugins:
 | `Science` | `Standard` plus the scientific method and a science log |
 | `Ndp`, `Earthscope`, `ClioData`, `Alembic`, `Factorio`, ... | One domain or data source each |
 | `Barebone` | The model alone, described below |
+
+`Standard` works as you would at a computer. It reads, searches and edits files, runs shell commands, and writes and runs Python scripts. It searches the web and the literature, opens pages in a browser, makes documents and charts, and hands work to subagents. It reads data with the same means: a script or a command for a CSV or JSON file. For a scientific format, add its plugin, such as `hdf5` or `parquet`. A plain `Agent` has scripts, but no file tools and no shell. [Settings](docs/python/settings.md#keep-the-agent-from-running-programs) says how to take any of this away.
 
 They are classes like yours, so you can run one as it is (`Standard.run("...")`) or subclass it. A subclass is sent to the server as the shipped agent plus your changes. If the server has a newer `Standard`, yours gains its improvements.
 

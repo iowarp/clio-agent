@@ -15,6 +15,13 @@ Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
 ## A typed result
 
 ```python
+from typing import Literal
+
+from pydantic import BaseModel
+
+from clio import ClaudeCode, Provider
+from clio.marketplace.default import Standard
+
 class Report(BaseModel):
     """What was found out about a bug report."""
 
@@ -40,7 +47,7 @@ class Triage(Standard):
         print(result.text)  # the answer in prose, unchanged
 ```
 
-The code is from [`typed_result.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/typed_result.py), which runs on a bug it makes itself:
+Pydantic comes with `clio-agent`. The code is from [`typed_result.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/typed_result.py), which runs on a bug it makes itself:
 
 ```bash
 python typed_result.py
@@ -48,7 +55,7 @@ python typed_result.py
 
 ### Which types
 
-`output_schema` takes a Pydantic model, a dataclass, a `TypedDict`, an `Enum`, or a plain type such as `list[Row]` or `Literal["bug", "feature"]`. The agent sees the type as a JSON Schema: its field names, their types, and any description you give. Name the fields well, and use Pydantic's `Field(description="...")` where a name is not enough.
+`output_schema` takes a Pydantic model, a dataclass, a `TypedDict`, an `Enum`, or a plain type such as `list[Row]` or `Literal["bug", "feature"]`. The agent sees the type as a JSON Schema: its field names, their types, and any description you give. A field that may be empty is `str | None`; give it a default, `= None`, if the agent may also leave it out. Name the fields well, and use Pydantic's `Field(description="...")` where a name is not enough.
 
 It is a setting like any other, so it can sit on the class, on an instance or on one run. The nearest wins:
 
@@ -60,7 +67,7 @@ It is a setting like any other, so it can sit on the class, on an instance or on
 
 ### When the output does not match
 
-The agent is told what does not match and tries again, up to `output_retries` times. It is also sent back when it ends without giving a result at all. After the last try the run fails, and says why:
+The agent is told what does not match and tries again, up to `output_retries` times. It is also sent back when it ends without giving a result at all. After the last try the run fails, and `result.error` says why:
 
 ```python
         if result.status != "completed":
@@ -72,11 +79,13 @@ The agent is told what does not match and tries again, up to `output_retries` ti
 output_schema_unmet: The agent did not return a valid output after 3 retries: line: 'forty' is not of type 'integer'
 ```
 
+In all three cases `result.status` is `failed`, so a `completed` run with an `output_schema` always has its `output`.
+
 | `result.error.code` | What happened |
 |---|---|
 | `output_schema_unmet` | The agent gave no valid output in all its tries. `result.error.details` has the count (`retries`) and the last errors (`last_errors`) |
 | `output_invalid` | The value fits the JSON Schema, but your type refused it. A rule that only Python checks, such as a Pydantic validator, is not in the schema, so the agent never saw it. The value is in `details["value"]` |
-| `output_missing` | The run completed and the server returned no value for it |
+| `output_missing` | The agent finished its work and the server returned no value for it |
 
 In each case `result.text` still has the answer in prose, and reading `result.output` raises `OutputUnavailable` with the same error. So does reading it on a run without an `output_schema`.
 
@@ -130,7 +139,7 @@ The list is part of the session's record, so it is the same after the server res
 |---|---|
 | `result.status` | `completed`, `failed` or `cancelled` |
 | `result.text` | The agent's final answer. `transcript_text` also has what it said on the way there |
-| `result.error` | Why it did not complete: `code`, `message` and `details`. [Errors](docs/python/errors.md#in-the-result) lists the codes |
+| `result.error` | `None` when it completed, else why it did not: `code`, `message` and `details`, which is always a dict, sometimes an empty one. [Errors](docs/python/errors.md#in-the-result) lists the codes |
 | `result.raise_for_status()` | A `RunFailed` exception unless the run completed; else the result itself |
 | `result.settings` | Every setting of the run, with its value and who gave it |
 | `result.trusted`, `.approved`, `.refused` | The plugins trusted for the run, what was allowed without a person, and what was refused |
@@ -138,7 +147,18 @@ The list is part of the session's record, so it is the same after the server res
 
 ## Usage
 
-`result.usage` counts the run's whole tree, subagents included: `tokens_input`, `tokens_output`, `tokens_cached`, `turns`, `sessions`, and the same per model in `by_model`. `cost_usd` is `None` when the provider reports no cost, as with a subscription or a local model. `result.duration_s` is how long you waited.
+`result.usage` counts the run's whole tree, subagents included: `tokens_input`, `tokens_output`, `tokens_cached`, `turns`, `sessions`, and the same per model in `by_model`. `result.duration_s` is how long the run took, without the time to start CLIO.
+
+`usage.cost_usd` is in US dollars. Where it comes from depends on the provider:
+
+| Provider | `cost_usd` |
+|---|---|
+| `ClaudeCode` | The figure the Claude Code CLI gives. On a subscription it is what the work would have cost with a key, not a charge |
+| Others that report a cost | That cost |
+| Others | An estimate: the tokens at the model's list price. This includes subscriptions such as `Codex` |
+| A model with no known price, such as a local one | `None` |
+
+A run can use several models, some without a known cost. `cost_usd` is then the sum of the known ones, so it is too low, and `usage["turns_without_cost"]` counts the turns it leaves out. It is `None` only when no turn had a known cost.
 
 ## Tasks
 
