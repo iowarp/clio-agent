@@ -707,12 +707,18 @@ class NativeTools:
             and current.terminal_at is None
             and current.connection_freshness != "lost"
         ):
+            from clio_agent.gact.task_interruption_messages import (  # noqa: PLC0415
+                native_uncertain_message,
+                read_submission_arguments,
+            )
+
+            args = await self.history.io.run(read_submission_arguments, self.history, current)
             await self._record_or_defer(
                 "provider-shutdown:" + handle,
                 partial(
                     self._uncertain,
                     handle,
-                    "Local observation retired for shutdown; the provider job remains unconfirmed.",
+                    native_uncertain_message(current, "provider_shutdown", args),
                     lost=True,
                 ),
                 handle=handle,

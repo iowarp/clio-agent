@@ -1,0 +1,14 @@
+{
+  "session_id": "sess_7f3c47b9ef0e",
+  "workspace_id": "ws_0beb163e44e9",
+  "provider_id": "copilot",
+  "model_id": "gpt-6.2-sol",
+  "mode": "mechanism verified with a tool-directed prompt; not evidence of agent judgement",
+  "export_file": "D:\\scratch-verif-paper-twin\\exports\\pq25-conversation.html",
+  "bytes": 22347511,
+  "sha256": "419ad4f8f153797fdfbdd639685f9cf7382977de7f88eef578e5ab32845a13c7",
+  "consoleErrors": [],
+  "failedRequests": [
+    "GET http://127.0.0.1:18832/v1/sessions/sess_7f3c47b9ef0e/attention/availability -> net::ERR_ABORTED"
+  ]
+}

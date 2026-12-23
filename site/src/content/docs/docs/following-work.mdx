@@ -162,6 +162,16 @@ one-line note and decides whether the plan needs one. When the agent marks a pla
 CLIO tells it how many threads the plan still marks as open or active, or that no thread
 carries a state such as `[open]` or `[closed]`.
 
+In a [science study](/docs/science-log/#checks-the-conclusion-gate-and-what-is-not-checked),
+each acceptance checklist item a run can decide in an approved plan becomes a bound
+**check** in the science log (`plan_item`), inheriting the item's exact wording and
+marking the check as approved in the plan. Once bound, the agent cannot type evidence
+onto that checklist item by hand (`plan_evidence_bound`): its evidence fills from the
+check's recorded outcomes (passing runs for a target check, or settled outcomes for an
+evidence check). Marking the plan **Done** is refused (`plan_checks_open`, recorded as a
+stop in the study) while any check in the study still lacks an outcome or any target
+check lacks a passing run, and the turn-end reminder names the checks still open.
+
 ## Focus on current todos
 
 Pending and in-progress items appear first. **Show completed** reveals finished

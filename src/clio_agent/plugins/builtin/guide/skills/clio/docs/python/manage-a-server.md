@@ -10,7 +10,7 @@ Install plugins, list models, schedule work, set rules and reach every other par
 
 A script can do more with a CLIO server than run agents. Its client has one namespace for each area of the server: models, plugins, schedules, permission rules, data sources and the rest. Use it to set up a server for a group, to check on one, or to give an agent what it needs before a run.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete script
 

@@ -10,7 +10,7 @@ Install CLIO, define an agent in a Python script, run it, and read what it did.
 
 A Python script can define a CLIO agent, give it work and read back the answer, the files it changed and what it cost. The agent is the same kind you use in the app: it works in a folder, with a shell, the web and CLIO's other tools, and on any model CLIO supports.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## Install
 

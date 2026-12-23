@@ -8,7 +8,7 @@ source: https://clio.iowarp.ai/docs/sdk/connectors/
 
 The connector entry format, the plugin field that ties a plugin to a connector, and the CLIO-specific parts of an MCP App.
 
-A [connector](docs/connectors.md) is data: one entry in a YAML file and, optionally, a
+A [connector](docs/plugins-and-connectors.md) is data: one entry in a YAML file and, optionally, a
 logo. Adding one needs no Python or TypeScript. A plugin can follow a connector, to give
 the agent skills for its tools. This page covers both, and then what an MCP App server
 author can use in CLIO beyond the MCP Apps standard.
@@ -126,7 +126,7 @@ A remote server is a URL, with optional headers:
 | `hide_tools` | No | Glob patterns of the server's tools this connector does not offer, such as `sim_*`. The connector's proxy lists none of them and refuses each by name, so they reach no agent. Use it to leave out what another connector does better, without changing the server. |
 
 `${VAR}` in a server field is filled from CLIO's environment, as in
-[`mcp.yaml`](docs/mcp-servers.md#environment-variables).
+[`mcp.yaml`](docs/plugins-and-connectors.md#connect-an-mcp-tool-server).
 
 ## Needs
 
@@ -548,6 +548,6 @@ tool.
 
 ## Next steps
 
-- [Connectors](docs/connectors.md): What people see when they turn a connector on.
-- [Apps](docs/apps.md): How people use an app in a card, a tab or a dashboard.
+- [Connectors](https://clio.iowarp.ai/docs/connectors/): What people see when they turn a connector on.
+- [Apps](https://clio.iowarp.ai/docs/apps/): How people use an app in a card, a tab or a dashboard.
 - [Plugin reference](docs/sdk/plugins.md): Every field of a plugin's CLIO extension.

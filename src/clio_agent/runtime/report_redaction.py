@@ -226,6 +226,34 @@ def environment_secrets(env: Mapping[str, str] | None = None) -> set[str]:
     return found
 
 
+_LEGACY_SECRET_FILES: tuple[str, ...] = (
+    "credentials.json",
+    "provider_api_keys.json",
+    "mcp_oauth_tokens.json",
+    "codex_credential.json",
+)
+
+
+def _obsidian_token_paths(config_dir: Path) -> tuple[Path, ...]:
+    obsidian_root = config_dir / "storage-auth" / "obsidian"
+    return (
+        obsidian_root / "config" / "obsidian-headless" / "auth_token",
+        obsidian_root / "home" / ".obsidian-headless" / "auth_token",
+    )
+
+
+def secret_locations(config_dir: Path) -> tuple[Path, ...]:
+    """Files and directories under ``config_dir`` where CLIO stores credentials."""
+
+    locations: list[Path] = [config_dir / "storage-auth"]
+    for folder in (config_dir / "storage-auth", config_dir):
+        for name in _LEGACY_SECRET_FILES:
+            locations.append(folder / name)
+    locations.extend(_obsidian_token_paths(config_dir))
+    locations.append(config_dir / "config.yaml")
+    return tuple(dict.fromkeys(locations))
+
+
 def stored_secrets(config_dir: Path) -> set[str]:
     """Secrets saved in CLIO's token vault, legacy JSON stores, Obsidian, and ``config.yaml``."""
 
@@ -259,15 +287,9 @@ def stored_secrets(config_dir: Path) -> set[str]:
         pass
 
     # 2. Legacy plaintext JSON vaults (including the previously-missed credentials.json).
-    names = (
-        "credentials.json",
-        "provider_api_keys.json",
-        "mcp_oauth_tokens.json",
-        "codex_credential.json",
-    )
     # The secret store (``storage-auth``), and the config root where older releases kept them.
     for folder in (*secret_dirs, config_dir):
-        for name in names:
+        for name in _LEGACY_SECRET_FILES:
             try:
                 data = json.loads((folder / name).read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -275,7 +297,7 @@ def stored_secrets(config_dir: Path) -> set[str]:
             found.update(_walk_secret_values(data))
 
     # 3. Managed Obsidian Headless CLI token file (kept outside SecretStore by ob CLI).
-    for obs_token_path in (
+    for obs_token_path in dict.fromkeys(
         secret_dir / "obsidian" / folder / "auth_token"
         for secret_dir in secret_dirs
         for folder in ("config/obsidian-headless", "home/.obsidian-headless")
@@ -463,5 +485,6 @@ __all__ = [
     "environment_secrets",
     "is_sensitive_name",
     "redactor_for_this_computer",
+    "secret_locations",
     "stored_secrets",
 ]

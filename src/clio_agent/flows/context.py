@@ -105,6 +105,7 @@ class FlowContext:
         self._slots = asyncio.Semaphore(concurrency if concurrency > 0 else 1_000_000)
         self.workflow_state: dict[str, Any] = {}
         self._state_sources: dict[str, str] = {}
+        self._state_names: dict[str, str] = {}
         self.conflicts: list[dict[str, Any]] = []
         self.editor_tools: dict[str, Any] = {}
 
@@ -914,23 +915,32 @@ class FlowContext:
         return CallResult(result, target=call.name, kind="tool")
 
     async def merge_results(self, results: list[Any]) -> None:
-        """Merge successful members' ``workflow_state`` in call order; record conflicts."""
+        """Merge successful members' ``workflow_state`` in call order; record replacements."""
 
         for position, value in enumerate(results):
             if not isinstance(value, CallResult):
                 continue
+            step_name = str(value.target or "")
             for key, section in value.workflow_state.items():
                 if key in self.workflow_state and self.workflow_state[key] != section:
-                    conflict = {
+                    earlier_step = self._state_names.get(key, "")
+                    conflict: dict[str, Any] = {
                         "key": key,
                         "earlier": self._state_sources.get(key, ""),
                         "later": value.handle,
                         "index": position,
+                        "earlier_value": self.workflow_state[key],
+                        "later_value": section,
                     }
+                    if earlier_step:
+                        conflict["earlier_step"] = earlier_step
+                    if step_name:
+                        conflict["later_step"] = step_name
                     self.conflicts.append(conflict)
                     await self.record_event({"event": "workflow_state_conflict", **conflict})
                 self.workflow_state[key] = section
                 self._state_sources[key] = value.handle
+                self._state_names[key] = step_name
 
     # ------------------------------------------------------------------ run
     async def run(self) -> Any:

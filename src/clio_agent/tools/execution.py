@@ -677,6 +677,21 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
             )
             return f"{synthesized}\n\n{observation}"
 
+        # Refresh any relay-served loopback address (e.g. an idle-released pvserver
+        # forward) before dialling a view/consumer tool so reattach succeeds on try 1.
+        _served_app = getattr(mcp_app_observer, "_clio_app", None)
+        if _served_app is not None and not name.endswith("_describe"):
+            from clio_agent.gact import mcp_app_served_address  # noqa: PLC0415
+            from clio_agent.gact.mcp_apps import call_tool_result_to_wire  # noqa: PLC0415
+
+            effective_args = mcp_app_served_address.refresh_for_call(
+                _served_app,
+                self,
+                name,
+                effective_args,
+                to_wire=call_tool_result_to_wire,
+            )
+
         stall_watch.passed()
         observer_handle = notify_tool_observer(tool_observer, name, effective_args, "started", None)
         presentation_snapshot = tool_presentation.capture_tool_presentation(name, effective_args)

@@ -10,7 +10,7 @@ Run your script's agents on the CLIO you have open, on a server of their own, in
 
 An agent runs on a CLIO server. If you say nothing, your script uses the one on this machine: the CLIO you have open, or one the script starts and stops. This page is for when you want something else: other settings, no write fence, a clean home, or another machine.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete script
 

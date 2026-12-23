@@ -1,0 +1,423 @@
+{
+  "session_id": "sess_2472d5c40c88",
+  "in_study": true,
+  "study": "e_e75c1dc7e3e0",
+  "root_session_id": "sess_2472d5c40c88",
+  "branches": [
+    {
+      "session_id": "sess_2472d5c40c88",
+      "title": "LQ7 Nielsen and Chuang Theorem 5.1",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_bb63ea9597c644f184d030b4f3f1202a",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_e75c1dc7e3e0",
+      "study": "e_e75c1dc7e3e0",
+      "branch": "sess_2472d5c40c88",
+      "session": "sess_2472d5c40c88",
+      "type": "question",
+      "fields": {
+        "statement": "Does Nielsen and Chuang's Theorem 5.1 hold with the printed non-strict bound, for continued fractions as defined in the book?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T14:16:36.113932+00:00",
+      "invocation": "call_a8853dc6a9b7",
+      "status_reason": "Checked the quoted inequality under the canonical convention; disclosed the edition access limitation.",
+      "status_at": "2026-12-19T14:23:48.821352+00:00",
+      "status_branch": "sess_2472d5c40c88"
+    },
+    {
+      "id": "e_76012ba5cb63",
+      "study": "e_e75c1dc7e3e0",
+      "branch": "sess_2472d5c40c88",
+      "session": "sess_2472d5c40c88",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "The quoted non-strict implication holds for canonical simple continued fractions.",
+        "refuting_prediction": "At phase 1/2 the rational 1/1 meets the bound but is absent from the canonical expansion [0; 2].",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_e75c1dc7e3e0"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T14:18:19.478918+00:00",
+      "invocation": "call_fa402249d6ef",
+      "status_reason": "Kernel-verified counterexample at equality.",
+      "status_at": "2026-12-19T14:23:48.936493+00:00",
+      "status_branch": "sess_2472d5c40c88"
+    },
+    {
+      "id": "e_abdc3d6ad03d",
+      "study": "e_e75c1dc7e3e0",
+      "branch": "sess_2472d5c40c88",
+      "session": "sess_2472d5c40c88",
+      "type": "experiment",
+      "fields": {
+        "method": "Check the exact equality witness and exclude all canonical convergents in Lean."
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_76012ba5cb63"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T14:19:31.491367+00:00",
+      "invocation": "call_fe94c4059cea",
+      "status_reason": "Both the counterexample and the strict correction passed the independent Lean audit.",
+      "status_at": "2026-12-19T14:23:48.984546+00:00",
+      "status_branch": "sess_2472d5c40c88"
+    },
+    {
+      "id": "e_981082cd8756",
+      "study": "e_e75c1dc7e3e0",
+      "branch": "sess_2472d5c40c88",
+      "session": "sess_2472d5c40c88",
+      "type": "check",
+      "fields": {
+        "statement": "Lean proves that phase 1/2 and fraction 1/1 satisfy the non-strict bound and that 1/1 is not any canonical convergent.",
+        "role": "objective",
+        "method": "lean_verdict.py Proofs/NielsenChuang51.lean nielsen_chuang_51_counterexample; exit_code",
+        "basis": "The quoted non-strict implication and the floor-algorithm convention.",
+        "kind": "lean_proof"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_abdc3d6ad03d"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T14:19:38.294572+00:00",
+      "invocation": "call_06ff9f6266cf",
+      "derived": {
+        "state": "mixed",
+        "runs": 2,
+        "passes": 1,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_0da2f1035f94",
+            "value": "fail",
+            "hypothesis": "e_76012ba5cb63",
+            "experiment": "e_abdc3d6ad03d",
+            "branch": "sess_2472d5c40c88",
+            "at": "2026-12-19T14:21:11.211973+00:00"
+          },
+          {
+            "observation": "e_a9552993a6ea",
+            "value": "pass",
+            "hypothesis": "e_76012ba5cb63",
+            "experiment": "e_abdc3d6ad03d",
+            "branch": "sess_2472d5c40c88",
+            "at": "2026-12-19T14:23:33.544402+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_76012ba5cb63",
+            "pass": 1,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_0da2f1035f94",
+              "e_a9552993a6ea"
+            ]
+          }
+        ],
+        "newest_outcome": "e_a9552993a6ea",
+        "resolved_at": "2026-12-19T14:23:33.544402+00:00",
+        "question": "e_e75c1dc7e3e0"
+      }
+    },
+    {
+      "id": "e_0da2f1035f94",
+      "study": "e_e75c1dc7e3e0",
+      "branch": "sess_2472d5c40c88",
+      "session": "sess_2472d5c40c88",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_2472d5c40c88/call_5db5c629f6e6"
+        ],
+        "result": "First build failed on simplification of the zeroth convergent; no mathematical verdict from this attempt.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_2472d5c40c88/call_5db5c629f6e6",
+          "field": "exit_code",
+          "value": "fail",
+          "raw": 1
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_5db5c629f6e6",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& $env:CLIO_UV run --no-project 'D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py' Proofs/NielsenChuang51.lean nielsen_chuang_51_counterexample",
+              "cwd": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean"
+            },
+            "started_at": "2026-12-19T14:20:09.933654+00:00",
+            "completed_at": "2026-12-19T14:21:04.680729+00:00",
+            "result_sha256": "17fc4bc7fa0bf59401de37c306665b96852e4f39b13ce44ab2dfea500045b759",
+            "reference": "call:sess_2472d5c40c88/call_5db5c629f6e6",
+            "session": "sess_2472d5c40c88",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_5db5c629f6e6",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_30bc381cce6b4405b5cd9444c89cc5fa",
+            "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+            "external_ref": "",
+            "authority": "",
+            "name": "lean_verdict.py (D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts)",
+            "version": 1,
+            "path": "D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_5db5c629f6e6",
+            "direction": "used",
+            "role": "used",
+            "evidence": "schema-arg",
+            "artifact_id": "",
+            "sha256": "d7bfc18825a234d8faec9ad4529ebf3b3ce280f4e34c1976c2f043492d2a7fc5",
+            "external_ref": "external:D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\NielsenChuang51.lean",
+            "authority": "",
+            "name": "",
+            "version": null,
+            "path": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\NielsenChuang51.lean",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_5db5c629f6e6",
+            "direction": "script",
+            "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+            "cmd": "shell_bash D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_abdc3d6ad03d"
+        },
+        {
+          "relation": "check",
+          "to": "e_981082cd8756"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:21:11.211973+00:00",
+      "invocation": "call_ab0e3c669847"
+    },
+    {
+      "id": "e_a9552993a6ea",
+      "study": "e_e75c1dc7e3e0",
+      "branch": "sess_2472d5c40c88",
+      "session": "sess_2472d5c40c88",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_2472d5c40c88/call_bccc8a7ba9a1"
+        ],
+        "result": "Both the equality counterexample and the strict Legendre statement passed the independent Lean kernel and axiom checks.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_2472d5c40c88/call_bccc8a7ba9a1",
+          "field": "outcomes.0.result.result.structuredContent.exit_code",
+          "value": "pass",
+          "raw": 0
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_bccc8a7ba9a1",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_268b1d3701b549e4a3ed565cc71f8f1d",
+              "return_when": "all",
+              "timeout_s": null,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-19T14:22:47.778545+00:00",
+            "completed_at": "2026-12-19T14:23:30.818471+00:00",
+            "result_sha256": "12794d26535b10f96820f96da50e6a0a8e9c5e8520854cad5d61e1679035acbf",
+            "reference": "call:sess_2472d5c40c88/call_bccc8a7ba9a1",
+            "session": "sess_2472d5c40c88",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_abdc3d6ad03d"
+        },
+        {
+          "relation": "check",
+          "to": "e_981082cd8756"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:23:33.544402+00:00",
+      "invocation": "call_fe612fa0344b"
+    },
+    {
+      "id": "e_a2bc7d0ffc3a",
+      "study": "e_e75c1dc7e3e0",
+      "branch": "sess_2472d5c40c88",
+      "session": "sess_2472d5c40c88",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Independent review confirmed the Lean witness uses s=r=1 and phase 1/2, in the floor convention with terminal convergent repeated. The strict result uses real phase \u03c6 and rational candidate q with positive reduced denominator q.den. The alternate finite expansion is not the floor expansion.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_a9552993a6ea"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_76012ba5cb63"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:23:36.451001+00:00",
+      "invocation": "call_f5d55caeddfe"
+    },
+    {
+      "id": "e_c11c6f645165",
+      "study": "e_e75c1dc7e3e0",
+      "branch": "sess_2472d5c40c88",
+      "session": "sess_2472d5c40c88",
+      "type": "conclusion",
+      "fields": {
+        "answer": "For the canonical floor continued fraction the quoted non-strict bound is false; the strict Legendre bound is valid.",
+        "claims": [
+          {
+            "text": "The reduced candidate 1/1 is at equality for phase 1/2 and is not a canonical convergent. Lean also verifies the separate strict theorem for the reduced denominator.",
+            "cites": [
+              "e_a9552993a6ea",
+              "e_a2bc7d0ffc3a"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [
+          "The alternate finite expansion [0;1,1] does contain 1 as a convergent."
+        ],
+        "relation": "answers",
+        "unvalidated": [
+          "The theorem page and the book's exact convention were not independently inspected; available publisher page did not expose the theorem. The mathematical verdict is for the wording supplied in the question and the canonical floor convention."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_e75c1dc7e3e0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:23:44.723367+00:00",
+      "invocation": "call_6d8f7ee800fa",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_981082cd8756",
+            "role": "objective",
+            "status": "open",
+            "state": "mixed"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_981082cd8756",
+            "status": "open",
+            "cited": [
+              "e_a9552993a6ea"
+            ],
+            "hypothesis": "e_76012ba5cb63",
+            "verdict": "refuted",
+            "verdict_reason": "Kernel-verified counterexample at equality.",
+            "others": [
+              {
+                "observation": "e_0da2f1035f94",
+                "value": "fail"
+              }
+            ],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_e75c1dc7e3e0/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 12,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

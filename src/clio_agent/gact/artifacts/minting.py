@@ -125,8 +125,19 @@ def _contained(path: Path, root: Path) -> bool:
         return False
     from clio_agent import paths  # noqa: PLC0415
     from clio_agent.runtime.sandbox_roots import granted_write_roots
+    from clio_agent.runtime.session_scratch import scratch_root
     from clio_agent.runtime.storage_access import check_storage_access
 
+    # Session scratch folders hold private/ephemeral handoffs (such as remote engine
+    # endpoint records carrying bearer secrets) and are never conversation artifacts.
+    try:
+        resolved_scratch = scratch_root().expanduser().resolve(strict=False)
+        if _is_relative_to(resolved, resolved_scratch) and not _is_relative_to(
+            root, resolved_scratch
+        ):
+            return False
+    except OSError:
+        pass
     if any(_is_relative_to(resolved, folder) for folder in granted_write_roots(str(root))):
         try:
             check_storage_access(resolved)

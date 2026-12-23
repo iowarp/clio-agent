@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import os
 import queue
 import time
 from collections.abc import Callable, Mapping
@@ -295,7 +296,13 @@ def execute_script(
     )
     if live is not None:
         live["dispatcher"] = dispatcher  # a background task's status reads its call count
-    outcome: dict[str, Any] = {"status": "failed", "output": "", "value": None, "error": ""}
+    outcome: dict[str, Any] = {
+        "status": "failed",
+        "output": "",
+        "value": None,
+        "value_repr": None,
+        "error": "",
+    }
     threads: int | None = None  # the threads earlier scripts left, as the kernel counts them
     processes: int | None = None
     session = _script_session(prepared)
@@ -325,8 +332,25 @@ def execute_script(
                 ),
                 all_bindings,
             )
+            from clio_agent.runtime.fence_loopback_resolve import (  # noqa: PLC0415
+                published_ports,
+                shell_identity,
+            )
+
+            workspace = getattr(kernel, "workspace", None)
+
+            def _current_loopback() -> dict[str, int]:
+                if not workspace:
+                    return {}
+                return {str(k): v for k, v in published_ports(shell_identity(workspace)).items()}
+
+            def _send_result(reply: dict[str, Any]) -> None:
+                if workspace and reply.get("type") == "result":
+                    reply = {**reply, "loopback": _current_loopback()}
+                kernel.send(reply)
+
             kernel.send(
-                {"type": "exec", "id": 1, "code": code}
+                {"type": "exec", "id": 1, "code": code, "loopback": _current_loopback()}
                 | ({"output_path": output_path} if output_path else {})
             )
             while True:
@@ -346,7 +370,7 @@ def execute_script(
                     note_progress(session)  # a working script is not a silent turn
                     if binding := str(message.get("binding") or ""):
                         uses_binding(grant_in(prepared.context), binding, all_bindings, agent.tools)
-                    dispatcher.submit(message, kernel.send)
+                    dispatcher.submit(message, _send_result)
                 elif message.get("type") == "started":
                     threads = int(message.get("threads") or 0)
                 elif message.get("type") == "done":
@@ -355,6 +379,7 @@ def execute_script(
                         status="completed" if message.get("ok") else "failed",
                         output=str(message.get("output") or ""),
                         value=message.get("value"),
+                        value_repr=message.get("value_repr"),
                         error=str(message.get("error") or ""),
                     )
                     break
@@ -467,7 +492,14 @@ def run_script(
         return foreground.moved_outcome(run, receipt, code)
     outcome = run.outcome()
     if log is not None:
-        log.unlink(missing_ok=True)  # it ended here: its output is in the outcome
+        from clio_agent.platform_paths import win_extended_path  # noqa: PLC0415
+
+        try:
+            os.unlink(
+                win_extended_path(log.absolute())
+            )  # it ended here: its output is in the outcome
+        except FileNotFoundError:
+            pass
     if state == "cancelled" or outcome["status"] == "cancelled":
         from clio_agent.gact.agents.clio_react import _turn_cancelled  # noqa: PLC0415
 
@@ -556,8 +588,10 @@ def model_text(outcome: Mapping[str, Any]) -> str:
         parts.append(str(boundary["message"]))  # why the sandbox refused, and the next step
     if outcome.get("network_refused"):
         parts.append(str(outcome["network_refused"]))  # the egress CLIO refused, and why
-    if outcome.get("value") is not None:
-        parts.append(f"Value: {outcome['value']}")
+    if outcome.get("value_repr") is not None:
+        parts.append(f"Value: {outcome['value_repr']}")
+    elif outcome.get("value") is not None:
+        parts.append(f"Value: {repr(outcome['value'])}")
     calls, failed = int(outcome.get("calls") or 0), int(outcome.get("failed_calls") or 0)
     status = {"completed": "Script finished", "failed": "Script failed"}.get(
         str(outcome.get("status")), "Script stopped"

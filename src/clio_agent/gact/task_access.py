@@ -209,6 +209,20 @@ class TaskAccess:
             task = task.model_copy(update={"recording": "unconfirmed"})
         if "read" in rights:
             result = task.model_dump(mode="json")
+            raw_progress = result.get("progress")
+            if isinstance(raw_progress, dict):
+                raw_msg = raw_progress.get("message")
+                if isinstance(raw_msg, str) and raw_msg:
+                    from clio_agent.gact.task_interruption_messages import (  # noqa: PLC0415
+                        humanize_task_message,
+                        is_legacy_jargon_notice,
+                    )
+
+                    if is_legacy_jargon_notice(raw_msg):
+                        result["progress"] = {
+                            **raw_progress,
+                            "message": humanize_task_message(self.history, task, raw_msg),
+                        }
             raw_meta = result.get("metadata")
             if isinstance(raw_meta, dict):
                 from clio_agent.gact.routes._compute_operations import (  # noqa: PLC0415

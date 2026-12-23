@@ -235,6 +235,22 @@ def launch_listener(root: int, port: int) -> tuple[FencedNamespace, str] | None:
     return None
 
 
+def launch_listening_ports(root: int) -> set[int]:
+    """All loopback ports in LISTEN state in ``root``'s fenced network namespaces."""
+
+    ports: set[int] = set()
+    for pids in _fenced_namespaces(root).values():
+        for name in ("tcp", "tcp6"):
+            try:
+                table = Path(f"/proc/{pids[0]}/net/{name}").read_text(
+                    encoding="ascii", errors="replace"
+                )
+            except OSError:
+                continue
+            ports.update(listening_ports(table))
+    return ports
+
+
 def connect_in_namespace(
     target: FencedNamespace, port: int, timeout: float = 10.0, address: str = "127.0.0.1"
 ) -> socket.socket:
@@ -299,6 +315,7 @@ __all__ = [
     "fenced_services_possible",
     "find_fenced_namespace",
     "launch_listener",
+    "launch_listening_ports",
     "listener_in",
     "listening_addresses",
     "listening_ports",

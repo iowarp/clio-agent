@@ -10,7 +10,7 @@ What an agent class says, how a subclass adds and drops plugins, the agents CLIO
 
 An agent is a Python class: what it is called, what it is told it is, and which plugins it carries. You define it in your script, and CLIO runs it.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete agent
 

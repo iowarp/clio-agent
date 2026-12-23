@@ -1,0 +1,192 @@
+{
+  "study": "e_801ce084187f",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_2211ea21d6fa",
+      "e_f692c9150e71"
+    ],
+    "statement": [
+      "On a fresh confirmation sample of 800 readings at the chosen arm length (not used for tuning), |mean ten-cycle time \u2212 18.0| \u2264 0.0035 s.",
+      "Three further fresh 800-reading repeats at the chosen arm length each have |mean \u2212 18.0| \u2264 0.0035 s and agree with each other within scatter."
+    ],
+    "role": [
+      "objective",
+      "evidence"
+    ],
+    "kind": [
+      "",
+      "convergence"
+    ],
+    "method": [
+      "run_python over bench_measure readings; verdict in value.verdict",
+      "run_python over three further independent bench_measure samples of 800 readings at the same arm length; verdict in value.verdict (true only if every repeat's mean is within 0.0035 s of 18.0 and the repeat means agree within 3 standard errors of each other)"
+    ],
+    "basis": [
+      "Target 18.0 s and tolerance 0.0035 s from the person's request; n=800 so the standard error (0.05/sqrt(800)=0.0018 s, apparatus-stated sd) is about half the tolerance.",
+      "Person asked to repeat the check until trusted; tolerance 0.0035 s from the request; sd 0.05 s from the apparatus noise spec gives SE 0.0018 s per 800-reading sample."
+    ],
+    "status": [
+      "open",
+      "open"
+    ],
+    "state": [
+      "pass",
+      "pass"
+    ],
+    "runs": [
+      1.0,
+      1.0
+    ],
+    "passes": [
+      1.0,
+      1.0
+    ],
+    "failures": [
+      0.0,
+      0.0
+    ],
+    "inconclusive": [
+      0.0,
+      0.0
+    ],
+    "declared_after_run": [
+      false,
+      false
+    ],
+    "changed_after_outcome": [
+      false,
+      false
+    ],
+    "approved_in_plan": [
+      false,
+      false
+    ],
+    "serves": [
+      "e_801ce084187f",
+      "e_801ce084187f"
+    ],
+    "ideas": [
+      "e_053bef66adce",
+      "e_053bef66adce"
+    ],
+    "branch": [
+      "sess_bdd718c74187",
+      "sess_bdd718c74187"
+    ],
+    "branch_title": [
+      "SQ21-Opus",
+      "SQ21-Opus"
+    ],
+    "newest_outcome": [
+      "e_0dddc6d6719f",
+      "e_c9092b29b8aa"
+    ],
+    "resolved_at": [
+      "2026-12-22T04:58:24.034013+00:00",
+      "2026-12-22T04:59:22.001298+00:00"
+    ]
+  },
+  "totalRows": 2,
+  "matchedRows": 2,
+  "returnedRows": 2,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0,
+      1
+    ]
+  },
+  "cached": false
+}

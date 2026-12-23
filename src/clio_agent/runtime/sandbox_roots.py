@@ -413,6 +413,17 @@ def effective_write_roots(
         if not (home_drive and handoff_dir.drive and handoff_dir.drive.lower() != home_drive):
             _create_granted_root(handoff_dir)
         _add(handoff_dir)
+        from clio_agent.runtime import session_scratch as _session_scratch  # noqa: PLC0415
+
+        # Fleet MCP servers (relay download, slicer3d open_view consuming and unlinking
+        # endpoint records, browser captures) exchange ephemeral handoffs in this host's
+        # session scratch folders without turning them into workspace artifacts.
+        machine_scratch = _session_scratch.machine_dir()
+        if not (
+            home_drive and machine_scratch.drive and machine_scratch.drive.lower() != home_drive
+        ):
+            _create_granted_root(machine_scratch)
+        _add(machine_scratch)
         for cache in _platform_tool_cache_dirs():
             _add(cache)
 

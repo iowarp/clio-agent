@@ -25,6 +25,12 @@ const quantumExports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-expo
 // The Helene dashboard and its conversation, at the clio-exports commit that holds both.
 const hdf5Exports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports/2491664fae6e48cc8d040228a56dfdd0f0dda0e1/';
 
+// Reproducibility companion sessions exported with attached document content omitted.
+const paperExports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports/88e171f4bfbe54e91ba3091d2396231e7c777f5b/';
+
+// The Gray-Scott reaction-diffusion study with pre-declared evidence checks and conclusion gate.
+const scienceChecksExports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports/f3c6d402c661c6217e52431796e654d98c777bbc/';
+
 /** Every published conversation, served at /conversations/<collection>/<slug>/. */
 export const conversationCollections: readonly ConversationCollection[] = [
   {
@@ -62,6 +68,15 @@ export const conversationCollections: readonly ConversationCollection[] = [
     ],
   },
   {
+    // Reaction-diffusion study with pre-declared evidence checks, asked as a plain request.
+    id: 'science-checks',
+    release: `${scienceChecksExports}studies/`,
+    conversations: [
+      { slug: 'gray-scott', file: 'Gray-Scott-study-session.html', bytes: 15658363,
+        sha256: '4a93c52b97c3b7b1d1d2c84cf0a19475ce037f2567851aba0009d50b149f2784' },
+    ],
+  },
+  {
     // A hybrid quantum classifier against a classical baseline, asked as a plain request.
     id: 'quantum',
     release: `${quantumExports}quantum/`,
@@ -79,6 +94,17 @@ export const conversationCollections: readonly ConversationCollection[] = [
         sha256: '5bfa67c2d99e08dddd1c214ccecd9898441597142922d267f06e23f3b4bd344b' },
       { slug: 'helene-conversation', file: 'Hurricane-Helene-conversation.html', bytes: 64518605,
         sha256: '9064e3203011a2f4a02e5e2107490348bac67e1d8bbd0904cff6b9a0c815fdac' },
+    ],
+  },
+  {
+    // Reproducibility companions built from two papers, exported with attached document content omitted.
+    id: 'papers',
+    release: `${paperExports}papers/`,
+    conversations: [
+      { slug: 'optics-interface', file: 'Optics-Express-1600G-conversation.html', bytes: 26478103,
+        sha256: '5584eea032b1bd32d93a1c8d8ad36f17c459fc2ecc7377ebb254539964cd96b7' },
+      { slug: 'gray-scott', file: 'Gray-Scott-patterns-conversation.html', bytes: 42500706,
+        sha256: '104a3067fa304263bb87cc30d1913ff9c94beaa19c7bc0b1df237458cb88ce13' },
     ],
   },
 ];

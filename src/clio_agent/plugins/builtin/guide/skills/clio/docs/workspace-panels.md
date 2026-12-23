@@ -13,8 +13,11 @@ files, ongoing operations, context, and results without leaving the conversation
 Start with the compact **Data** and **Work** summaries, then open full details
 when you need more room.
 
-![Compact Work summary with three open questions, three of five current todos and Show completed](plugin-asset://guide/captures/docs-compact-work.webp)
-*The compact Work summary keeps unanswered questions and current todos beside the conversation. Use the open-view control in its header when you need the full Work tab.*
+![CLIO workspace in 50% split view with left sidebar collapsed, showing the conversation and mode switcher beside the workbench](plugin-asset://guide/captures/workspace-modes-50.webp)
+*Collapse the left pocket to give your conversation and workbench the full width. Switch between Science and Chat modes from the top bar.*
+
+![CLIO workbench maximized to 100% canvas width displaying the Hurricane Helene 2024 dashboard](plugin-asset://guide/captures/workspace-workbench-100.webp)
+*Maximize the workbench to 100% when reading dense dashboards, figures, or tables; restore the 50% split whenever you want to write a follow-up.*
 
 ## The compact summaries
 
@@ -47,15 +50,15 @@ The **Observability** tab contains four views:
 These are views of recorded work. Missing timing or context information is not
 proof that no work occurred; some connected services provide less detail.
 
-![Observability tab with Evidence, Timeline, Gantt and Context navigation above registered bike-station artifacts](plugin-asset://guide/captures/docs-panel-evidence.webp)
+![Observability tab with Evidence, Timeline, Gantt and Context navigation above registered bike-station artifacts](plugin-asset://guide/captures/first-session-50.webp)
 *Choose Evidence to find registered outputs. Its navigation also opens Timeline, Gantt and Context. Expand Artifacts, search or filter the list, then select the file you want to inspect.*
 
 Open a file or artifact to read it in its own tab. Where available, **Lineage**
-shows declared input and output relationships. See [Check answers and sources](docs/evidence.md)
+shows declared input and output relationships. See [Check answers and sources](https://clio.iowarp.ai/docs/evidence/)
 for the difference between a recorded relationship and a verified conclusion.
 
-![Gantt view showing the recorded timing of a conversation family](plugin-asset://guide/captures/docs-conversation-family-gantt.webp)
-*The Gantt view makes recorded timing and overlapping work easier to inspect. Open an item for its underlying detail.*
+![CLIO left navigation pocket expanded showing workspaces, sessions, search, activity, infrastructure, and settings](plugin-asset://guide/captures/workspace-pocket-open-ref.webp)
+*Expand the left pocket whenever you need to switch workspaces, jump to another session, or open Infrastructure and Settings.*
 
 ## Work is a separate tab
 
@@ -63,7 +66,7 @@ The full **Work** tab holds the work inventory: open questions, todos, goals,
 loops, and schedules. Use it to answer a question, inspect limits, stop active
 controls, or review previous work. It is separate from the Gantt timing view.
 
-![Work selected beside Observability, with open questions and the current todo list](plugin-asset://guide/captures/docs-work-questions-todos.webp)
+![Work selected beside Observability, with open questions and the current todo list](plugin-asset://guide/captures/subagents-activity-50.webp)
 *The full Work tab keeps the same questions and checklist accessible when you open the larger panel. Observability remains a separate tab beside it.*
 
 For background task status and child agents, start with the compact Work summary
@@ -78,13 +81,17 @@ terminals can open as separate tabs when you select the corresponding item.
 The available tabs depend on the workspace and the connected service.
 
 Selecting a file opens a preview; it does not by itself attach that file to a
-new message. Use [attachments or references](docs/files/index.md) to give CLIO file
+new message. Use [attachments or references](https://clio.iowarp.ai/docs/files/) to give CLIO file
 context. Reading a tool result or switching detail views does not start a new
 agent operation.
 
-![morning-findings.md open in its own tab beside Observability and Work, with Preview, Versions and Lineage controls](plugin-asset://guide/captures/docs-panel-file-preview.webp)
+![morning-findings.md open in its own tab beside Observability and Work, with Preview, Versions and Lineage controls](plugin-asset://guide/captures/first-session-100.webp)
 *Selecting morning-findings.md opens its preview in a new tab. Preview reads the document; Versions and Lineage inspect its history and declared relationships. The Work and Observability tabs remain available.*
 
+## Ask CLIO how to use CLIO
+
+CLIO ships with the documentation for your installed version inside the built-in `guide` plugin, so you can ask in any conversation — `"How do I restrict file writes?"`, `"Which plugins are active here?"`, or `"How do I export a dashboard?"` — and get version-accurate answers and links even offline.
+
 - [Follow work in progress](docs/following-work.md): Distinguish execution, checklist status, and returned evidence.
-- [Answering questions](docs/questions.md): Find and answer the questions still open in this conversation.
+- [Answering questions](docs/commands.md#answering-questions-from-the-agent): Find and answer the questions still open in this conversation.
 - [Open and edit documents](docs/working-with-files.md): Preview, edit, and reference documents in the workspace.

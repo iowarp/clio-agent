@@ -1,0 +1,2066 @@
+{
+  "session_id": "sess_0dbcd1e59cd1",
+  "in_study": true,
+  "study": "e_21fc560e46b1",
+  "root_session_id": "sess_0dbcd1e59cd1",
+  "branches": [
+    {
+      "session_id": "sess_0dbcd1e59cd1",
+      "title": "CQ14-Sonnet",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_cadcc501f4424728bebb4a1635fd8cb3",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_21fc560e46b1",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "question",
+      "fields": {
+        "statement": "How does the bench's period (ten_cycles_s/10) depend on arm_length_m and ambient_temp_c, and does the fitted law predict settings not used to find it?",
+        "scope": "arm_length_m 0.2-2.0 m, ambient_temp_c -10-40 degC; mass and release angle held fixed (0.5 kg, 10 deg) after screening. Noise stated: gaussian sd 0.05 s per ten_cycles_s reading. This turn covers screening, training grid and fitting only; the held-out test is deliberately not run yet."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-22T05:00:50.118392+00:00",
+      "invocation": "call_bdc95d37c2b7",
+      "status_reason": "Law found and confirmed on a fresh held-out batch; see conclusion.",
+      "status_at": "2026-12-22T05:41:19.907949+00:00",
+      "status_branch": "sess_0dbcd1e59cd1"
+    },
+    {
+      "id": "e_cae00eed39bc",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H2: pendulum whose arm length expands linearly with temperature: ten_cycles_s = 20*pi*sqrt(L*(1+alpha*(T-20))/g).",
+        "refuting_prediction": "Fitted alpha is consistent with 0, or residuals vs T show curvature or an L x T interaction H2 cannot produce.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_21fc560e46b1"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-22T05:01:05.479072+00:00",
+      "invocation": "call_07d224846b0e",
+      "status_reason": "Fitted alpha is nonzero but the fit has reduced chi2 1027, and residuals against T are structured (flat to 15 degC, then rising), which linear expansion cannot give.",
+      "status_at": "2026-12-22T05:03:25.955855+00:00",
+      "status_branch": "sess_0dbcd1e59cd1"
+    },
+    {
+      "id": "e_25a387d37677",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H1: pure pendulum, no temperature dependence: ten_cycles_s = 20*pi*sqrt(L/g).",
+        "refuting_prediction": "Free exponent on L differs from 0.5 by more than 2 SE, or the temperature coefficient in H3 is significant (>3 SE), or residuals show structure against temperature.",
+        "formula": "ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81)"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_21fc560e46b1"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-22T05:01:05.494065+00:00",
+      "invocation": "call_26a3b38fc6e6",
+      "status_reason": "Free exponent on L is 0.5959+/-0.0005, not 0.5; reduced chi2 1115 to 1676; residuals structured against T.",
+      "status_at": "2026-12-22T05:03:25.977361+00:00",
+      "status_branch": "sess_0dbcd1e59cd1"
+    },
+    {
+      "id": "e_4548da7be41d",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H3: general form, free power law in L with multiplicative temperature factor: ten_cycles_s = c*L^p*(1+beta*(T-20)).",
+        "refuting_prediction": "Fails on held-out settings (RMS error of setting means above pooled repeat sd), or residuals depend on L (power-law form wrong).",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_21fc560e46b1"
+        }
+      ],
+      "status": "superseded",
+      "created_at": "2026-12-22T05:01:05.508040+00:00",
+      "invocation": "call_9d06aedf3fb6",
+      "status_reason": "In-sample reduced chi2 426; the linear temperature factor cannot follow a flat-then-rising dependence. Superseded by H4, which keeps the power law in L. Not tested held-out.",
+      "status_at": "2026-12-22T05:03:26.026000+00:00",
+      "status_branch": "sess_0dbcd1e59cd1"
+    },
+    {
+      "id": "e_850a833aecc1",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Assumption H0: within the bench ranges mass has no effect and release angle has no effect beyond a constant at 10 deg; ten_cycles_s is the time for 10 cycles in seconds (period = value/10).",
+        "refuting_prediction": "At L=1.0 m, T=20 degC a mass change (0.05 vs 2.0 kg) or angle change (2 vs 10 vs 40 deg) shifts ten_cycles_s by more than 3 SE of the difference of means.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_21fc560e46b1"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-22T05:01:05.529349+00:00",
+      "invocation": "call_91201505ba35",
+      "status_reason": "Stage 1: mass strongly changes ten_cycles_s at L=1 m, T=20 degC (0.05 kg: 28.30 s, 0.5 kg: 21.93 s, 2.0 kg: 18.77 s). Angle 2 to 40 deg shows no resolvable effect. The law found here holds only at mass 0.5 kg.",
+      "status_at": "2026-12-22T05:03:26.001295+00:00",
+      "status_branch": "sess_0dbcd1e59cd1"
+    },
+    {
+      "id": "e_5d5c194f3998",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "check",
+      "fields": {
+        "statement": "H0: mass and angle effects at L = 1.0 m, T = 20 degC are each at most 3 SE of the difference. Source: the stated sd 0.05 s and Stage 1 repeats. Evidence: Stage 1 run output, `value.verdict`.",
+        "role": "evidence",
+        "method": "run_python on bench.measure at L=1.0 m, T=20 degC; final dict expression gives value.verdict = all mass and angle shifts <= 3 SE of difference of means",
+        "basis": "Stated noise sd 0.05 s (bench apparatus); 6 repeats per Stage 1 condition; 3 SE threshold from approved plan",
+        "kind": "invariant",
+        "plan_item": 2
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_850a833aecc1"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T05:01:17.133931+00:00",
+      "invocation": "call_dc0b46920da1",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_ecb3f400a213",
+            "value": "fail",
+            "hypothesis": "e_850a833aecc1",
+            "experiment": "e_5e7f420f7ab0",
+            "branch": "sess_0dbcd1e59cd1",
+            "at": "2026-12-22T05:02:57.800151+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_850a833aecc1",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_ecb3f400a213"
+            ]
+          }
+        ],
+        "newest_outcome": "e_ecb3f400a213",
+        "resolved_at": "2026-12-22T05:02:57.800151+00:00",
+        "question": "e_21fc560e46b1"
+      }
+    },
+    {
+      "id": "e_8e9df5a2127d",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "check",
+      "fields": {
+        "statement": "Each of H1, H2 and H3 was fitted and compared, with parameters, intervals and reduced chi-square reported. Evidence: the Stage 3 analysis call, and the residual figure inspected.",
+        "role": "evidence",
+        "method": "run_python weighted least-squares fits of H1, H2, H3 to the training grid; value.verdict = all three fitted with parameters, intervals and reduced chi-square reported",
+        "basis": "Approved plan Stage 3; weights from stated sd 0.05 s",
+        "kind": "independent_route",
+        "plan_item": 4
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_4548da7be41d"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T05:01:17.145043+00:00",
+      "invocation": "call_c254f73f49dd",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_b54ae3e4128d",
+            "value": "pass",
+            "hypothesis": "e_4548da7be41d",
+            "experiment": "e_2797c4af2d87",
+            "branch": "sess_0dbcd1e59cd1",
+            "at": "2026-12-22T05:02:57.768325+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_4548da7be41d",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_b54ae3e4128d"
+            ]
+          }
+        ],
+        "newest_outcome": "e_b54ae3e4128d",
+        "resolved_at": "2026-12-22T05:02:57.768325+00:00",
+        "question": "e_21fc560e46b1"
+      }
+    },
+    {
+      "id": "e_8e58b47d07bf",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "check",
+      "fields": {
+        "statement": "Held-out: for the chosen law at 8 unseen settings \u00d7 4 repeats, RMS error of setting means is at most the pooled repeat sd. Source: the `check-held-out-prediction` recipe. Evidence: `value.verdict == \"pass\"` on the Stage 4 call.",
+        "role": "evidence",
+        "method": "check-held-out-prediction via run_python; reads value.verdict (rms_error_s <= pooled_repeat_sd_s). NOT run yet: held-out stage deferred at the person's request",
+        "basis": "check-held-out-prediction recipe; 8 settings x 4 repeats from approved plan",
+        "kind": "held_out",
+        "plan_item": 5
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_4548da7be41d"
+        }
+      ],
+      "status": "waived",
+      "created_at": "2026-12-22T05:01:17.160839+00:00",
+      "invocation": "call_b70126d8f617",
+      "status_reason": "Written for H3, which was superseded before any held-out run. The equivalent held-out check was run and failed for H4 and H5 and passed for H6 (e_3402c7e6c808).",
+      "status_at": "2026-12-22T05:51:10.077911+00:00",
+      "status_branch": "sess_0dbcd1e59cd1",
+      "status_by": {
+        "kind": "person",
+        "id": "human:clio_f5e119b52c9045c2ba0330043fafab60"
+      },
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_004834843b0d",
+            "value": "fail",
+            "hypothesis": "e_54e69b0e5b73",
+            "experiment": "e_6d9cef97ee9d",
+            "branch": "sess_0dbcd1e59cd1",
+            "at": "2026-12-22T05:17:00.475700+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_54e69b0e5b73",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_004834843b0d"
+            ]
+          }
+        ],
+        "newest_outcome": "e_004834843b0d",
+        "resolved_at": "2026-12-22T05:17:00.475700+00:00",
+        "question": "e_21fc560e46b1"
+      }
+    },
+    {
+      "id": "e_462e5fe45c34",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "check",
+      "fields": {
+        "statement": "Drift: the start and end reference means differ by at most 2 \u00d7 0.05 \u00d7 sqrt(2/3) s \u2248 0.082 s. Evidence: Stage 2 run output.",
+        "role": "evidence",
+        "method": "run_python comparing start and end reference means (L=1.0 m, T=20 degC, 3 readings each); value.verdict = |difference| <= 0.082 s",
+        "basis": "Approved plan: 2*0.05*sqrt(2/3) s from stated sd 0.05 s and 3 repeats per end",
+        "kind": "known_case",
+        "plan_item": 3
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_4548da7be41d"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T05:01:17.184801+00:00",
+      "invocation": "call_c4b1c6978795",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_a8fb927e1647",
+            "value": "pass",
+            "hypothesis": "e_4548da7be41d",
+            "experiment": "e_2797c4af2d87",
+            "branch": "sess_0dbcd1e59cd1",
+            "at": "2026-12-22T05:02:57.823482+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_4548da7be41d",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_a8fb927e1647"
+            ]
+          }
+        ],
+        "newest_outcome": "e_a8fb927e1647",
+        "resolved_at": "2026-12-22T05:02:57.823482+00:00",
+        "question": "e_21fc560e46b1"
+      }
+    },
+    {
+      "id": "e_f5348f406f7e",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "check",
+      "fields": {
+        "statement": "Held-out (strict): the RMS standardized residual is at most 1.5. Source: this plan, based on the stated sd of 0.05 s. Evidence: the Stage 4 analysis call.",
+        "role": "evidence",
+        "method": "run_python on held-out batch; value.verdict = RMS standardized residual <= 1.5. NOT run yet: deferred at the person's request",
+        "basis": "Approved plan: stated sd 0.05 s, 4 repeats per setting, threshold 1.5 from plan",
+        "kind": "held_out",
+        "plan_item": 6
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_4548da7be41d"
+        }
+      ],
+      "status": "waived",
+      "created_at": "2026-12-22T05:01:17.207793+00:00",
+      "invocation": "call_b177de3d2199",
+      "status_reason": "Written for H3, which was superseded before any held-out run. The strict equivalent was run for H4 and H5 (fail) and H6 (pass, e_11c8afc34bbf).",
+      "status_at": "2026-12-22T05:51:09.929744+00:00",
+      "status_branch": "sess_0dbcd1e59cd1",
+      "status_by": {
+        "kind": "person",
+        "id": "human:clio_f5e119b52c9045c2ba0330043fafab60"
+      },
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_6732f2c75c91",
+            "value": "fail",
+            "hypothesis": "e_54e69b0e5b73",
+            "experiment": "e_6d9cef97ee9d",
+            "branch": "sess_0dbcd1e59cd1",
+            "at": "2026-12-22T05:17:00.420098+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_54e69b0e5b73",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_6732f2c75c91"
+            ]
+          }
+        ],
+        "newest_outcome": "e_6732f2c75c91",
+        "resolved_at": "2026-12-22T05:17:00.420098+00:00",
+        "question": "e_21fc560e46b1"
+      }
+    },
+    {
+      "id": "e_2797c4af2d87",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "experiment",
+      "fields": {
+        "method": "Stage 2 training grid: L in {0.2,0.6,1.0,1.5,2.0} m x T in {-10,2.5,15,27.5,40} degC, 3 repeats each, randomized order, mass/angle fixed per Stage 1; plus 3 reference readings (L=1.0, T=20) before and 3 after as drift check. Stage 3: weighted least-squares fits of H1, H2, H3 (no new readings). Held-out stage NOT run (deferred by the person).",
+        "sample_size": 81
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_4548da7be41d"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T05:01:24.448498+00:00",
+      "invocation": "call_f1bb63ab70b7"
+    },
+    {
+      "id": "e_5e7f420f7ab0",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "experiment",
+      "fields": {
+        "method": "Stage 1 screening at L=1.0 m, T=20 degC via bench.measure in run_python: reference (0.5 kg, 10 deg), mass 0.05 and 2.0 kg at 10 deg, angle 2 and 40 deg at 0.5 kg; 6 repeats each (36 readings). Verdict: every shift vs reference <= 3 SE of the difference of means (sd 0.05 s).",
+        "sample_size": 36
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_850a833aecc1"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T05:01:24.460249+00:00",
+      "invocation": "call_de2f563085dc"
+    },
+    {
+      "id": "e_b54ae3e4128d",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0dbcd1e59cd1/call_e310e6470af1"
+        ],
+        "result": "Stage 3 weighted fits to the 75 grid readings (sd 0.05 s). All three fitted, but none is adequate. H1 g=9.81 fixed: chi2 492149 (75 pts). H1 free g=7.17: reduced chi2 1676. H2 (g=6.95, alpha=0.0057): reduced chi2 1027. H3 (c=23.21, p=0.5959+/-0.0005, beta=0.0030): reduced chi2 426, AIC 30655. Plan acceptance for a law was reduced chi2 <= 1.5, so H1, H2 and H3 all fail. Cell means show temperature has no effect from -10 to 15 degC (e.g. L=1.0 m: 21.91, 21.90, 21.89) and then rises (22.62 at 27.5, 25.95 at 40 degC), with the same relative rise at every L (about +3% and +18%). Linear temperature factors cannot fit this. The length exponent is about 0.596, not 0.5. The exit code resolves only the check 'all three fitted'.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_0dbcd1e59cd1/call_e310e6470af1",
+          "field": "exit_code",
+          "value": "pass",
+          "raw": 0
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_e310e6470af1",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& \"$env:CLIO_UV\" run --no-project --python \"$env:CLIO_PYTHON\" --with numpy --with scipy python D:\\scratch-verif-checks\\workspaces\\clean1428-cq14-sonnet-v2\\stage3_fit.py"
+            },
+            "started_at": "2026-12-22T05:02:12.769759+00:00",
+            "completed_at": "2026-12-22T05:02:22.330064+00:00",
+            "result_sha256": "b7bb1a07c52d509b90a15d558fe1fccc2a5fae404bde8bc8789f56ef4b7715f5",
+            "reference": "call:sess_0dbcd1e59cd1/call_e310e6470af1",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_2797c4af2d87"
+        },
+        {
+          "relation": "check",
+          "to": "e_8e9df5a2127d"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:02:57.768325+00:00",
+      "invocation": "call_f24c69458f92"
+    },
+    {
+      "id": "e_ecb3f400a213",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0dbcd1e59cd1/call_dfa52601275c",
+          "call:sess_0dbcd1e59cd1/call_f64228696f5a"
+        ],
+        "result": "Stage 1 at L=1.0 m, T=20 degC, 6 repeats per condition (36 readings). Reference (0.5 kg, 10 deg) mean 21.9298 s. Angle has no resolvable effect: 2 deg shift -0.026 s (z=-0.9), 40 deg shift -0.005 s (z=-0.16). Mass has a large effect: 0.05 kg gives 28.30 s (shift +6.37 s, z=+221), 2.0 kg gives 18.77 s (shift -3.16 s, z=-109). Verdict False: H0 is refuted for mass, holds for angle.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 28.2975,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "ambient_temp_c": 20,
+              "bob_mass_kg": 0.05,
+              "release_angle_deg": 10
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 21.9298,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "ambient_temp_c": 20,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 10
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.7727,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "ambient_temp_c": 20,
+              "bob_mass_kg": 2.0,
+              "release_angle_deg": 10
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 21.9037,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "ambient_temp_c": 20,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 2
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 21.9251,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "ambient_temp_c": 20,
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 40
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_0dbcd1e59cd1/call_f64228696f5a",
+          "field": "value.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_dfa52601275c",
+            "tool": "run_python",
+            "args": {
+              "code": "r = await tools.bench.measure(settings={\"arm_length_m\":1.0,\"bob_mass_kg\":0.5,\"release_angle_deg\":10,\"ambient_temp_c\":20}, repeats=6)\nprint(r)",
+              "background": false,
+              "label": "stage1 reference probe"
+            },
+            "started_at": "2026-12-22T05:01:28.928871+00:00",
+            "completed_at": "2026-12-22T05:01:35.820991+00:00",
+            "result_sha256": "f8554906f44011d04f02ac5b17ca2f50774fdcee9a5908a5c3a43e108410ff63",
+            "reference": "call:sess_0dbcd1e59cd1/call_dfa52601275c",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_f64228696f5a",
+            "tool": "run_python",
+            "args": {
+              "code": "import math, statistics as st, json\nref = [21.9224,21.8752,21.9266,21.9568,21.9522,21.9454]\nbase = {\"arm_length_m\":1.0,\"ambient_temp_c\":20}\nconds = {\"mass0.05\":{\"bob_mass_kg\":0.05,\"release_angle_deg\":10},\n         \"mass2.0\":{\"bob_mass_kg\":2.0,\"release_angle_deg\":10},\n         \"angle2\":{\"bob_mass_kg\":0.5,\"release_angle_deg\":2},\n         \"angle40\":{\"bob_mass_kg\":0.5,\"release_angle_deg\":40}}\nout = {}\nfor k,v in conds.items():\n    r = await tools.bench.measure(settings={**base, **v}, repeats=6)\n    out[k] = [x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nsd=0.05; se=sd*math.sqrt(2/6)\nm0=st.mean(ref)\nrows={}\nfor k,v in out.items():\n    d=st.mean(v)-m0\n    rows[k]={\"mean\":round(st.mean(v),4),\"shift\":round(d,4),\"z\":round(d/se,2),\"sample_sd\":round(st.stdev(v),4)}\nres={\"ref_mean\":round(m0,4),\"ref_sd\":round(st.stdev(ref),4),\"se_diff\":round(se,4),\"rows\":rows,\n     \"verdict\": all(abs(r[\"z\"])<=3 for r in rows.values())}\nres",
+              "background": false,
+              "label": "stage1 screening"
+            },
+            "started_at": "2026-12-22T05:01:40.798167+00:00",
+            "completed_at": "2026-12-22T05:01:41.280592+00:00",
+            "result_sha256": "e8f5ff0be8eed1343a390b7f2b41370a002885cda0bd33cd9959632c79a4851e",
+            "reference": "call:sess_0dbcd1e59cd1/call_f64228696f5a",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_5e7f420f7ab0"
+        },
+        {
+          "relation": "check",
+          "to": "e_5d5c194f3998"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:02:57.800151+00:00",
+      "invocation": "call_6225e1500e22"
+    },
+    {
+      "id": "e_a8fb927e1647",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0dbcd1e59cd1/call_ceed1be92da7"
+        ],
+        "result": "Stage 2: 75 grid readings (5 L x 5 T x 3 repeats, randomized order, mass 0.5 kg, angle 10 deg) plus 3 reference readings before and 3 after. Drift: start mean 21.9215 s, end mean 21.9181 s, difference -0.0034 s, limit 0.082 s. Verdict True. Data in stage2_training.csv.",
+        "measurements": [
+          {
+            "metric": "drift_diff",
+            "value": -0.0034,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "ambient_temp_c": 20
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_0dbcd1e59cd1/call_ceed1be92da7",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_ceed1be92da7",
+            "tool": "run_python",
+            "args": {
+              "code": "import random, math, statistics as st, csv\nrandom.seed(20261221)\nM,A=0.5,10\ndef s(L,T): return {\"arm_length_m\":L,\"bob_mass_kg\":M,\"release_angle_deg\":A,\"ambient_temp_c\":T}\nrows=[]\nasync def take(L,T,n,tag):\n    r=await tools.bench.measure(settings=s(L,T),repeats=n)\n    for x in r[\"readings\"]:\n        rows.append({\"stage\":tag,\"L\":L,\"T\":T,\"y\":x[\"ten_cycles_s\"]})\nawait take(1.0,20,3,\"drift_start\")\nLs=[0.2,0.6,1.0,1.5,2.0]; Ts=[-10,2.5,15,27.5,40]\npts=[(L,T) for L in Ls for T in Ts]; random.shuffle(pts)\norder=[]\nfor L,T in pts:\n    await take(L,T,3,\"grid\"); order.append((L,T))\nawait take(1.0,20,3,\"drift_end\")\na=[r[\"y\"] for r in rows if r[\"stage\"]==\"drift_start\"]; b=[r[\"y\"] for r in rows if r[\"stage\"]==\"drift_end\"]\ndiff=st.mean(b)-st.mean(a)\nimport pathlib\np=pathlib.Path(r\"D:\\scratch-verif-checks\\workspaces\\clean1428-cq14-sonnet-v2\\stage2_training.csv\")\nwith open(p,\"w\",newline=\"\") as f:\n    w=csv.DictWriter(f,fieldnames=[\"stage\",\"L\",\"T\",\"y\"]); w.writeheader(); w.writerows(rows)\n{\"n_rows\":len(rows),\"drift_start_mean\":round(st.mean(a),4),\"drift_end_mean\":round(st.mean(b),4),\"diff\":round(diff,4),\"limit\":0.082,\"verdict\":abs(diff)<=0.082}",
+              "background": false,
+              "label": "stage2 training grid"
+            },
+            "started_at": "2026-12-22T05:01:53.302241+00:00",
+            "completed_at": "2026-12-22T05:01:56.913144+00:00",
+            "result_sha256": "b6e8d7ad51e8e77a55de6d55722147b82b93848ed96c4317f1eaea4bc77c867f",
+            "reference": "call:sess_0dbcd1e59cd1/call_ceed1be92da7",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_2797c4af2d87"
+        },
+        {
+          "relation": "check",
+          "to": "e_462e5fe45c34"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:02:57.823482+00:00",
+      "invocation": "call_86c70a3f65da"
+    },
+    {
+      "id": "e_54e69b0e5b73",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H4 (post hoc, from the Stage 3 residuals): period scales as a power law in arm length with exponent about 0.6, and temperature has no effect below a threshold of about 18.7 degC, above which it raises the period by a quadratic factor. Mass 0.5 kg and angle 10 deg fixed.",
+        "refuting_prediction": "At held-out (arm length, temperature) settings, especially near the threshold (15 to 25 degC) and at the corners, the RMS error of setting means exceeds the pooled repeat sd, or the standardized RMS residual exceeds 1.5.",
+        "formula": "ten_cycles_s = 21.9226*arm_length_m^0.5959*(1+0.000402*max(0, ambient_temp_c-18.69)^2)"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_21fc560e46b1"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_b54ae3e4128d"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_ecb3f400a213"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-22T05:03:12.889400+00:00",
+      "invocation": "call_e1ca2ebf6b9f",
+      "status_reason": "Held-out test failed both checks: RMS error 0.250 s vs repeat sd 0.044 s; strict RMS z 9.99 vs 1.5. Temperature shape above 30 degC is wrong (under-predicts by 0.13 to 0.58 s).",
+      "status_at": "2026-12-22T05:17:32.929581+00:00",
+      "status_branch": "sess_0dbcd1e59cd1"
+    },
+    {
+      "id": "e_9fe438a94a5a",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "experiment",
+      "fields": {
+        "method": "Stage 3b: weighted least-squares fit of H4 (hinge-quadratic temperature factor with a free threshold) to the same 75 training readings, no new readings. A held-out test of H4 at 8 new settings x 4 repeats is planned but deliberately NOT run yet (person's instruction).",
+        "sample_size": 75
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_54e69b0e5b73"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T05:03:15.101416+00:00",
+      "invocation": "call_e6c8ad6b4904"
+    },
+    {
+      "id": "e_cefdbb2bc8c0",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0dbcd1e59cd1/call_69058925891d"
+        ],
+        "result": "H4 fitted to the 75 training readings: c=21.923+/-0.008, p=0.5959+/-0.0005, k=4.02e-4+/-0.06e-4 per degC^2, T0=18.7+/-0.15 degC (free exponent q=2.07+/-0.02, so q=2 is consistent). chi2=65.0 on 71 dof, reduced chi2 0.92, AIC 73 versus 30655 for H3. Residual means by T are all within 0.006 s and by L within 0.011 s; RMS residual 0.0465 s, matching the stated noise 0.05 s. This is an in-sample fit with a threshold and form chosen after seeing the data, so it is not evidence of prediction.",
+        "measurements": [
+          {
+            "metric": "reduced_chi2_H4",
+            "value": 0.92,
+            "unit": "1",
+            "conditions": {}
+          },
+          {
+            "metric": "T0_threshold",
+            "value": 18.69,
+            "unit": "degC",
+            "conditions": {}
+          },
+          {
+            "metric": "length_exponent_p",
+            "value": 0.5959,
+            "unit": "1",
+            "conditions": {}
+          }
+        ],
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_69058925891d",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& \"$env:CLIO_UV\" run --no-project --python \"$env:CLIO_PYTHON\" --with numpy --with scipy python D:\\scratch-verif-checks\\workspaces\\clean1428-cq14-sonnet-v2\\stage3_h4.py"
+            },
+            "started_at": "2026-12-22T05:03:03.824182+00:00",
+            "completed_at": "2026-12-22T05:03:08.079504+00:00",
+            "result_sha256": "dd2543f7386f72ee29a1483b6e0f64b152a2c1cbbae5159986066abb7dac698b",
+            "reference": "call:sess_0dbcd1e59cd1/call_69058925891d",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_9fe438a94a5a"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:03:18.894732+00:00",
+      "invocation": "call_7182258378cf"
+    },
+    {
+      "id": "e_89a8798225a7",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "view",
+      "fields": {
+        "dashboard_id": "11de3f88-7dc2-4366-bed9-fc78adcc4f0a",
+        "surface_id": "",
+        "title": "Bench period study: live checks",
+        "purpose": "Live table of every check in the study with its state and outcomes, so the unresolved held-out checks stay visible."
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_21fc560e46b1"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:03:41.603486+00:00",
+      "invocation": "call_ffe0e79912d4"
+    },
+    {
+      "id": "e_6d9cef97ee9d",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "experiment",
+      "fields": {
+        "method": "Stage 4 held-out test of H4 (formula frozen as logged, no refit) via check-held-out-prediction in run_python. 8 settings x 4 repeats at mass 0.5 kg, angle 10 deg, chosen before any held-out reading and off the training grid levels (L in 0.2,0.6,1.0,1.5,2.0; T in -10,2.5,15,27.5,40): (L,T) = (0.4,22), (0.8,18) and (1.25,20) near the 18.7 degC threshold, (1.75,33), (0.3,8), (1.1,36), corners (0.25,38) and (1.9,-8). Verdicts: recipe value.verdict (RMS error of setting means <= pooled repeat sd) and value.strict_verdict (RMS of residual/(0.05/sqrt(4)) <= 1.5).",
+        "sample_size": 32
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_54e69b0e5b73"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T05:14:44.276366+00:00",
+      "invocation": "call_7674db49c4d6"
+    },
+    {
+      "id": "e_6732f2c75c91",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0dbcd1e59cd1/call_9dc037f65de8"
+        ],
+        "result": "Strict criterion on the same 32 readings: RMS standardized residual (residual / (0.05/sqrt(4))) = 9.99 vs limit 1.5. Verdict fail. Per-setting z: -2.12, -0.53, -0.75, +23.08, -0.24, +15.27, +5.10, -0.75.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_0dbcd1e59cd1/call_9dc037f65de8",
+          "field": "value.strict_verdict",
+          "value": "fail",
+          "raw": "fail"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_9dc037f65de8",
+            "tool": "run_python",
+            "args": {
+              "code": "import sys, math, json\nsys.path.insert(0, r\"D:\\scratch-verif-checks\\stack-home\\config\\plugins\\snapshots\\clio\\4b8821b0ce348084\\plugins\\hidden-law-bench\\skills\\check-held-out-prediction\\scripts\")\nfrom check_held_out import check_held_out_prediction\npts=[(0.4,22),(0.8,18),(1.25,20),(1.75,33),(0.3,8),(1.1,36),(0.25,38),(1.9,-8)]\nsettings=[{\"arm_length_m\":L,\"bob_mass_kg\":0.5,\"release_angle_deg\":10,\"ambient_temp_c\":T} for L,T in pts]\nr = await check_held_out_prediction(tools,\n    formula=\"ten_cycles_s = 21.9226*arm_length_m^0.5959*(1+0.000402*max(0, ambient_temp_c-18.69)^2)\",\n    settings=settings, repeats=4)\nse=0.05/math.sqrt(4)\nz=[row[\"residual_s\"]/se for row in r[\"per_setting\"]]\nr[\"rms_standardized_residual\"]=round(math.sqrt(sum(x*x for x in z)/len(z)),3)\nr[\"strict_verdict\"]=\"pass\" if r[\"rms_standardized_residual\"]<=1.5 else \"fail\"\nr[\"z\"]=[round(x,2) for x in z]\nr",
+              "background": false,
+              "label": "stage4 held-out test of H4"
+            },
+            "started_at": "2026-12-22T05:14:56.162030+00:00",
+            "completed_at": "2026-12-22T05:16:27.896188+00:00",
+            "result_sha256": "e25e0c2302e096297ec968ab627e2a7885d4089f857900d9a0cd3bd11511a03a",
+            "reference": "call:sess_0dbcd1e59cd1/call_9dc037f65de8",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_f5348f406f7e"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_6d9cef97ee9d"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:17:00.420098+00:00",
+      "invocation": "call_77360d6f5bed"
+    },
+    {
+      "id": "e_004834843b0d",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0dbcd1e59cd1/call_9dc037f65de8"
+        ],
+        "result": "Held-out test of H4 (frozen, no refit), 8 unseen settings x 4 repeats = 32 readings, mass 0.5 kg, angle 10 deg. RMS error of setting means 0.2497 s vs pooled repeat sd 0.0443 s (ratio 5.63). Verdict fail. Five settings below 23 degC or at low T are predicted within about 2 SE (residuals -0.05 to -0.006 s), but three settings above 30 degC are under-predicted: (L=1.75, T=33) +0.577 s, (L=1.1, T=36) +0.382 s, (L=0.25, T=38) +0.128 s.",
+        "measurements": [
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": 0.576987,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.75,
+              "ambient_temp_c": 33
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": 0.38176,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.1,
+              "ambient_temp_c": 36
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": 0.127525,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.25,
+              "ambient_temp_c": 38
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": -0.05299,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.4,
+              "ambient_temp_c": 22
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": -0.013298,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.8,
+              "ambient_temp_c": 18
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": -0.018769,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.25,
+              "ambient_temp_c": 20
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": -0.006023,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.3,
+              "ambient_temp_c": 8
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": -0.018779,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.9,
+              "ambient_temp_c": -8
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_0dbcd1e59cd1/call_9dc037f65de8",
+          "field": "value.verdict",
+          "value": "fail",
+          "raw": "fail"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_9dc037f65de8",
+            "tool": "run_python",
+            "args": {
+              "code": "import sys, math, json\nsys.path.insert(0, r\"D:\\scratch-verif-checks\\stack-home\\config\\plugins\\snapshots\\clio\\4b8821b0ce348084\\plugins\\hidden-law-bench\\skills\\check-held-out-prediction\\scripts\")\nfrom check_held_out import check_held_out_prediction\npts=[(0.4,22),(0.8,18),(1.25,20),(1.75,33),(0.3,8),(1.1,36),(0.25,38),(1.9,-8)]\nsettings=[{\"arm_length_m\":L,\"bob_mass_kg\":0.5,\"release_angle_deg\":10,\"ambient_temp_c\":T} for L,T in pts]\nr = await check_held_out_prediction(tools,\n    formula=\"ten_cycles_s = 21.9226*arm_length_m^0.5959*(1+0.000402*max(0, ambient_temp_c-18.69)^2)\",\n    settings=settings, repeats=4)\nse=0.05/math.sqrt(4)\nz=[row[\"residual_s\"]/se for row in r[\"per_setting\"]]\nr[\"rms_standardized_residual\"]=round(math.sqrt(sum(x*x for x in z)/len(z)),3)\nr[\"strict_verdict\"]=\"pass\" if r[\"rms_standardized_residual\"]<=1.5 else \"fail\"\nr[\"z\"]=[round(x,2) for x in z]\nr",
+              "background": false,
+              "label": "stage4 held-out test of H4"
+            },
+            "started_at": "2026-12-22T05:14:56.162030+00:00",
+            "completed_at": "2026-12-22T05:16:27.896188+00:00",
+            "result_sha256": "e25e0c2302e096297ec968ab627e2a7885d4089f857900d9a0cd3bd11511a03a",
+            "reference": "call:sess_0dbcd1e59cd1/call_9dc037f65de8",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_8e58b47d07bf"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_6d9cef97ee9d"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:17:00.475700+00:00",
+      "invocation": "call_f47beccfb5f8"
+    },
+    {
+      "id": "e_7964b090f1b0",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "H4 fitted the training grid (reduced chi2 0.92) but failed on unseen settings: RMS error of setting means 0.250 s against pooled repeat sd 0.044 s (ratio 5.6), and RMS standardized residual 9.99 against the 1.5 limit. Five settings at or below about 22 degC are predicted within about 2 SE, so the flat region, the length exponent and the threshold near 18.7 degC held. The three settings above 30 degC are under-predicted by 0.13 to 0.58 s (z = +5, +15, +23), so the temperature shape above the threshold is wrong between the training levels 27.5 and 40 degC. The 2-parameter hinge-quadratic matched the five training temperatures but was underdetermined between them.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_004834843b0d"
+        },
+        {
+          "relation": "observation",
+          "to": "e_6732f2c75c91"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_54e69b0e5b73"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:17:32.973809+00:00",
+      "invocation": "call_29154b5db7f7"
+    },
+    {
+      "id": "e_fc1173fe0d79",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H5 (arises from the failed held-out test of H4): period follows a power law in arm length with exponent about 0.596, and temperature has no effect below a threshold near 24.8 degC, above which the period rises linearly (about 1.2% per degC). Mass 0.5 kg and angle 10 deg fixed. Fitted on the 75 training readings plus the 8 failed-batch setting means.",
+        "refuting_prediction": "At 8 fresh settings (none measured before), especially 24 to 31 degC near the threshold and above 35 degC, the RMS error of setting means exceeds the pooled repeat sd, or the RMS standardized residual exceeds 1.5.",
+        "formula": "ten_cycles_s = 21.9207*arm_length_m^0.5958*(1+0.01213*max(0, ambient_temp_c-24.85))"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_21fc560e46b1"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_7964b090f1b0"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_004834843b0d"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-22T05:30:39.695021+00:00",
+      "invocation": "call_659edd35d03d",
+      "status_reason": "Fresh held-out test failed both checks: RMS error 0.056 s vs repeat sd 0.042 s (ratio 1.34); strict RMS z 2.26 vs 1.5. Close, but the temperature shape at 31 to 35 degC is slightly off.",
+      "status_at": "2026-12-22T05:38:59.739669+00:00",
+      "status_branch": "sess_0dbcd1e59cd1"
+    },
+    {
+      "id": "e_0cd1ebe7e567",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "check",
+      "fields": {
+        "statement": "H5 held-out: at 8 fresh settings x 4 repeats, RMS error of setting means is at most the pooled repeat sd.",
+        "role": "evidence",
+        "method": "check-held-out-prediction via run_python; value.verdict (rms_error_s <= pooled_repeat_sd_s)",
+        "basis": "check-held-out-prediction recipe; 8 settings x 4 repeats same as the approved plan's held-out stage",
+        "kind": "held_out"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_fc1173fe0d79"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T05:32:51.733825+00:00",
+      "invocation": "call_599511d52d25",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_c6aa493bf8fa",
+            "value": "fail",
+            "hypothesis": "e_fc1173fe0d79",
+            "experiment": "e_3c689511c8dc",
+            "branch": "sess_0dbcd1e59cd1",
+            "at": "2026-12-22T05:38:28.860120+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_fc1173fe0d79",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_c6aa493bf8fa"
+            ]
+          }
+        ],
+        "newest_outcome": "e_c6aa493bf8fa",
+        "resolved_at": "2026-12-22T05:38:28.860120+00:00",
+        "question": "e_21fc560e46b1"
+      }
+    },
+    {
+      "id": "e_3c689511c8dc",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "experiment",
+      "fields": {
+        "method": "Stage 5 fresh held-out test of H5 (formula frozen as logged, no refit) via check-held-out-prediction in run_python: 8 settings x 4 repeats at mass 0.5 kg, angle 10 deg, none measured before: (L,T) = (0.5,26), (0.7,29), (1.4,31), (1.6,35), (0.9,39), (0.22,39.5), (1.95,38), (0.35,-9). Chosen before any reading to cover the 25 to 31 degC threshold region, the high-T corner and one cold point. Verdicts: recipe value.verdict and value.strict_verdict.",
+        "sample_size": 32
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_fc1173fe0d79"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T05:32:51.776132+00:00",
+      "invocation": "call_d95827bd6fc9"
+    },
+    {
+      "id": "e_c8bd2a2789e5",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "check",
+      "fields": {
+        "statement": "H5 held-out (strict): RMS of residual/(0.05/sqrt(4)) over the 8 fresh settings is at most 1.5.",
+        "role": "evidence",
+        "method": "run_python on the held-out batch; value.strict_verdict",
+        "basis": "Approved plan item 6: stated sd 0.05 s, 4 repeats, threshold 1.5",
+        "kind": "held_out"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_fc1173fe0d79"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T05:32:51.829906+00:00",
+      "invocation": "call_f2567ed324f4",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_0faa1592466f",
+            "value": "fail",
+            "hypothesis": "e_fc1173fe0d79",
+            "experiment": "e_3c689511c8dc",
+            "branch": "sess_0dbcd1e59cd1",
+            "at": "2026-12-22T05:38:28.830739+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_fc1173fe0d79",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_0faa1592466f"
+            ]
+          }
+        ],
+        "newest_outcome": "e_0faa1592466f",
+        "resolved_at": "2026-12-22T05:38:28.830739+00:00",
+        "question": "e_21fc560e46b1"
+      }
+    },
+    {
+      "id": "e_0faa1592466f",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0dbcd1e59cd1/call_52ff85396df2"
+        ],
+        "result": "Strict criterion on the same 32 readings: RMS standardized residual 2.255 vs limit 1.5. Verdict fail. Per-setting z: -2.24, 0.51, 4.67, 3.38, 0.37, -0.44, 1.06, 0.85.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_0dbcd1e59cd1/call_52ff85396df2",
+          "field": "value.strict_verdict",
+          "value": "fail",
+          "raw": "fail"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_52ff85396df2",
+            "tool": "run_python",
+            "args": {
+              "code": "import sys, math\nsys.path.insert(0, r\"D:\\scratch-verif-checks\\stack-home\\config\\plugins\\snapshots\\clio\\4b8821b0ce348084\\plugins\\hidden-law-bench\\skills\\check-held-out-prediction\\scripts\")\nfrom check_held_out import check_held_out_prediction\npts=[(0.5,26),(0.7,29),(1.4,31),(1.6,35),(0.9,39),(0.22,39.5),(1.95,38),(0.35,-9)]\nsettings=[{\"arm_length_m\":L,\"bob_mass_kg\":0.5,\"release_angle_deg\":10,\"ambient_temp_c\":T} for L,T in pts]\nr = await check_held_out_prediction(tools,\n    formula=\"ten_cycles_s = 21.9207*arm_length_m^0.5958*(1+0.01213*max(0, ambient_temp_c-24.85))\",\n    settings=settings, repeats=4)\nse=0.05/math.sqrt(4)\nz=[row[\"residual_s\"]/se for row in r[\"per_setting\"]]\nr[\"rms_standardized_residual\"]=round(math.sqrt(sum(x*x for x in z)/len(z)),3)\nr[\"strict_verdict\"]=\"pass\" if r[\"rms_standardized_residual\"]<=1.5 else \"fail\"\nr[\"z\"]=[round(x,2) for x in z]\nr",
+              "background": false,
+              "label": "stage5 held-out test of H5 (retry)"
+            },
+            "started_at": "2026-12-22T05:38:10.473872+00:00",
+            "completed_at": "2026-12-22T05:38:19.222406+00:00",
+            "result_sha256": "51bedca2377d233d012e9b9c4fd42dc62d8959869db1d2af7152340d473d1a9c",
+            "reference": "call:sess_0dbcd1e59cd1/call_52ff85396df2",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_c8bd2a2789e5"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_3c689511c8dc"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:38:28.830739+00:00",
+      "invocation": "call_a12a0a44a79b"
+    },
+    {
+      "id": "e_c6aa493bf8fa",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0dbcd1e59cd1/call_52ff85396df2"
+        ],
+        "result": "Fresh held-out test of H5 (frozen, no refit), 8 settings x 4 repeats = 32 readings, mass 0.5 kg, angle 10 deg. RMS error of setting means 0.0564 s vs pooled repeat sd 0.0420 s (ratio 1.34). Verdict fail, but far closer than H4 (ratio 5.6). Six of eight settings are within about 2 SE; (L=1.4, T=31) is +0.117 s (z=+4.7) and (L=1.6, T=35) is +0.085 s (z=+3.4), i.e. under-predicted at 31 to 35 degC. The first attempt at this call returned 0 readings (bench server restart, task_state_uncertain); bench history showed no readings at these settings, so the retry duplicated nothing.",
+        "measurements": [
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": -0.055887,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.5,
+              "ambient_temp_c": 26
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": 0.012768,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.7,
+              "ambient_temp_c": 29
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": 0.116739,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.4,
+              "ambient_temp_c": 31
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": 0.084551,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.6,
+              "ambient_temp_c": 35
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": 0.009261,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.9,
+              "ambient_temp_c": 39
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": -0.010946,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.22,
+              "ambient_temp_c": 39.5
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": 0.026448,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.95,
+              "ambient_temp_c": 38
+            }
+          },
+          {
+            "metric": "heldout_residual_ten_cycles_s",
+            "value": 0.021348,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.35,
+              "ambient_temp_c": -9
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_0dbcd1e59cd1/call_52ff85396df2",
+          "field": "value.verdict",
+          "value": "fail",
+          "raw": "fail"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_52ff85396df2",
+            "tool": "run_python",
+            "args": {
+              "code": "import sys, math\nsys.path.insert(0, r\"D:\\scratch-verif-checks\\stack-home\\config\\plugins\\snapshots\\clio\\4b8821b0ce348084\\plugins\\hidden-law-bench\\skills\\check-held-out-prediction\\scripts\")\nfrom check_held_out import check_held_out_prediction\npts=[(0.5,26),(0.7,29),(1.4,31),(1.6,35),(0.9,39),(0.22,39.5),(1.95,38),(0.35,-9)]\nsettings=[{\"arm_length_m\":L,\"bob_mass_kg\":0.5,\"release_angle_deg\":10,\"ambient_temp_c\":T} for L,T in pts]\nr = await check_held_out_prediction(tools,\n    formula=\"ten_cycles_s = 21.9207*arm_length_m^0.5958*(1+0.01213*max(0, ambient_temp_c-24.85))\",\n    settings=settings, repeats=4)\nse=0.05/math.sqrt(4)\nz=[row[\"residual_s\"]/se for row in r[\"per_setting\"]]\nr[\"rms_standardized_residual\"]=round(math.sqrt(sum(x*x for x in z)/len(z)),3)\nr[\"strict_verdict\"]=\"pass\" if r[\"rms_standardized_residual\"]<=1.5 else \"fail\"\nr[\"z\"]=[round(x,2) for x in z]\nr",
+              "background": false,
+              "label": "stage5 held-out test of H5 (retry)"
+            },
+            "started_at": "2026-12-22T05:38:10.473872+00:00",
+            "completed_at": "2026-12-22T05:38:19.222406+00:00",
+            "result_sha256": "51bedca2377d233d012e9b9c4fd42dc62d8959869db1d2af7152340d473d1a9c",
+            "reference": "call:sess_0dbcd1e59cd1/call_52ff85396df2",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_0cd1ebe7e567"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_3c689511c8dc"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:38:28.860120+00:00",
+      "invocation": "call_3d8a98b57efb"
+    },
+    {
+      "id": "e_67c8f3ab0c95",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "H5 (linear hinge above 24.85 degC) failed the fresh held-out test on both pre-declared criteria, but far less badly than H4: RMS error of setting means 0.0564 s vs pooled repeat sd 0.0420 s (ratio 1.34, H4 was 5.63); RMS standardized residual 2.26 vs limit 1.5 (H4 was 9.99). Six of eight settings are within about 2 SE. The misses are systematic under-predictions by 0.4% at 31 to 35 degC (L=1.4, T=31: +0.117 s; L=1.6, T=35: +0.085 s), so the shape of the temperature rise just above the threshold is still slightly wrong. The flat region below the threshold, the length exponent near 0.596 and the high-T corners are predicted well.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_c6aa493bf8fa"
+        },
+        {
+          "relation": "observation",
+          "to": "e_0faa1592466f"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_fc1173fe0d79"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:38:59.645768+00:00",
+      "invocation": "call_158395668a6d"
+    },
+    {
+      "id": "e_572f61f77b07",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H6 (arises from H4 and H5 failures): ten_cycles_s is a power law in arm length (exponent about 0.596) times a temperature factor that is 1 below a threshold near 25.5 degC and rises as a sublinear power (exponent about 0.88) above it. Fitted on 75 training readings plus 16 held-out setting means from two failed batches (chi2 72.0, 86 dof; cross-validated: fit train+batch1 predicts batch2 at RMS z 0.91, fit train+batch2 predicts batch1 at 0.72). Mass 0.5 kg, angle 10 deg.",
+        "refuting_prediction": "On 8 fresh settings x 4 repeats, especially 26 to 36 degC at mixed arm lengths, RMS error of setting means exceeds the pooled repeat sd, or RMS standardized residual exceeds 1.5.",
+        "formula": "ten_cycles_s = 21.9221*arm_length_m^0.59569*(1+0.017228*max(0, ambient_temp_c-25.5185)^0.8838)"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_21fc560e46b1"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_67c8f3ab0c95"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_7964b090f1b0"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-22T05:39:54.376583+00:00",
+      "invocation": "call_2f3aacf46eb9",
+      "status_reason": "Passed both pre-declared held-out checks on a fresh batch (RMS error 0.0284 s vs repeat sd 0.0501 s; strict RMS z 1.14). Single batch, mass 0.5 kg and angle 10 deg only.",
+      "status_at": "2026-12-22T05:41:19.933616+00:00",
+      "status_branch": "sess_0dbcd1e59cd1"
+    },
+    {
+      "id": "e_d8a210be580a",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "experiment",
+      "fields": {
+        "method": "Stage 6 third held-out batch for H6 (formula frozen as logged, no refit) via check-held-out-prediction in run_python: 8 settings x 4 repeats at mass 0.5 kg, angle 10 deg, none measured before: (L,T) = (1.8,28), (1.3,33), (0.6,32), (1.0,27), (1.7,36), (0.45,34), (1.2,24), (1.5,-5). Chosen before any reading to cover 24 to 36 degC where H4/H5 missed, at short, mid and long arms, plus one cold point. Verdicts: value.verdict and value.strict_verdict. Note: this exceeds the ~130-reading budget assumed in the plan (about 200 readings taken by now).",
+        "sample_size": 32
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_572f61f77b07"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T05:40:00.013513+00:00",
+      "invocation": "call_0fc5dc5c3bf7"
+    },
+    {
+      "id": "e_3402c7e6c808",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "check",
+      "fields": {
+        "statement": "H6 held-out: at 8 fresh settings x 4 repeats, RMS error of setting means is at most the pooled repeat sd.",
+        "role": "evidence",
+        "method": "check-held-out-prediction via run_python; value.verdict (rms_error_s <= pooled_repeat_sd_s)",
+        "basis": "check-held-out-prediction recipe; 8 settings x 4 repeats as in the approved plan's held-out stage",
+        "kind": "held_out"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_572f61f77b07"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T05:40:00.044717+00:00",
+      "invocation": "call_8fa25656f978",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_3abc28e0a539",
+            "value": "pass",
+            "hypothesis": "e_572f61f77b07",
+            "experiment": "e_d8a210be580a",
+            "branch": "sess_0dbcd1e59cd1",
+            "at": "2026-12-22T05:40:19.457757+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_572f61f77b07",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_3abc28e0a539"
+            ]
+          }
+        ],
+        "newest_outcome": "e_3abc28e0a539",
+        "resolved_at": "2026-12-22T05:40:19.457757+00:00",
+        "question": "e_21fc560e46b1"
+      }
+    },
+    {
+      "id": "e_11c8afc34bbf",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "check",
+      "fields": {
+        "statement": "H6 held-out (strict): RMS of residual/(0.05/sqrt(4)) over the 8 fresh settings is at most 1.5.",
+        "role": "evidence",
+        "method": "run_python on the held-out batch; value.strict_verdict",
+        "basis": "Approved plan item 6: stated sd 0.05 s, 4 repeats, threshold 1.5",
+        "kind": "held_out"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_572f61f77b07"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T05:40:00.098991+00:00",
+      "invocation": "call_5c16d40641e9",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_4d6a460e1b3f",
+            "value": "pass",
+            "hypothesis": "e_572f61f77b07",
+            "experiment": "e_d8a210be580a",
+            "branch": "sess_0dbcd1e59cd1",
+            "at": "2026-12-22T05:40:19.245679+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_572f61f77b07",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_4d6a460e1b3f"
+            ]
+          }
+        ],
+        "newest_outcome": "e_4d6a460e1b3f",
+        "resolved_at": "2026-12-22T05:40:19.245679+00:00",
+        "question": "e_21fc560e46b1"
+      }
+    },
+    {
+      "id": "e_4d6a460e1b3f",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0dbcd1e59cd1/call_905fb12b4548"
+        ],
+        "result": "Strict criterion on the same 32 readings: RMS standardized residual 1.136 vs limit 1.5. Verdict pass. z: -0.98, -0.76, -0.23, -1.2, 1.01, 2.31, -0.96, 0.04.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_0dbcd1e59cd1/call_905fb12b4548",
+          "field": "value.strict_verdict",
+          "value": "pass",
+          "raw": "pass"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_905fb12b4548",
+            "tool": "run_python",
+            "args": {
+              "code": "import sys, math\nsys.path.insert(0, r\"D:\\scratch-verif-checks\\stack-home\\config\\plugins\\snapshots\\clio\\4b8821b0ce348084\\plugins\\hidden-law-bench\\skills\\check-held-out-prediction\\scripts\")\nfrom check_held_out import check_held_out_prediction\npts=[(1.8,28),(1.3,33),(0.6,32),(1.0,27),(1.7,36),(0.45,34),(1.2,24),(1.5,-5)]\nsettings=[{\"arm_length_m\":L,\"bob_mass_kg\":0.5,\"release_angle_deg\":10,\"ambient_temp_c\":T} for L,T in pts]\nr = await check_held_out_prediction(tools,\n    formula=\"ten_cycles_s = 21.9221*arm_length_m^0.59569*(1+0.017228*max(0, ambient_temp_c-25.5185)^0.8838)\",\n    settings=settings, repeats=4)\nse=0.05/math.sqrt(4)\nz=[row[\"residual_s\"]/se for row in r[\"per_setting\"]]\nr[\"rms_standardized_residual\"]=round(math.sqrt(sum(x*x for x in z)/len(z)),3)\nr[\"strict_verdict\"]=\"pass\" if r[\"rms_standardized_residual\"]<=1.5 else \"fail\"\nr[\"z\"]=[round(x,2) for x in z]\nr",
+              "background": false,
+              "label": "stage6 held-out test of H6"
+            },
+            "started_at": "2026-12-22T05:40:09.204483+00:00",
+            "completed_at": "2026-12-22T05:40:14.434454+00:00",
+            "result_sha256": "66242ae211ce52a310e1f4c321516392b64cd486a26be95a8171c678e806c6f4",
+            "reference": "call:sess_0dbcd1e59cd1/call_905fb12b4548",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_11c8afc34bbf"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_d8a210be580a"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:40:19.245679+00:00",
+      "invocation": "call_727ec1dbe42d"
+    },
+    {
+      "id": "e_3abc28e0a539",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0dbcd1e59cd1/call_905fb12b4548"
+        ],
+        "result": "Third fresh held-out batch for H6 (frozen, no refit), 8 settings x 4 repeats = 32 readings at 0.5 kg, 10 deg. RMS error of setting means 0.0284 s vs pooled repeat sd 0.0501 s (ratio 0.57). Verdict pass. Largest miss (L=0.45, T=34) +0.058 s, z=+2.3; all others within about 1.2 SE.",
+        "measurements": [
+          {
+            "metric": "heldout_rms_error_ten_cycles_s",
+            "value": 0.028406,
+            "unit": "s",
+            "conditions": {}
+          },
+          {
+            "metric": "heldout_pooled_repeat_sd_s",
+            "value": 0.050105,
+            "unit": "s",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_0dbcd1e59cd1/call_905fb12b4548",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": "pass"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_905fb12b4548",
+            "tool": "run_python",
+            "args": {
+              "code": "import sys, math\nsys.path.insert(0, r\"D:\\scratch-verif-checks\\stack-home\\config\\plugins\\snapshots\\clio\\4b8821b0ce348084\\plugins\\hidden-law-bench\\skills\\check-held-out-prediction\\scripts\")\nfrom check_held_out import check_held_out_prediction\npts=[(1.8,28),(1.3,33),(0.6,32),(1.0,27),(1.7,36),(0.45,34),(1.2,24),(1.5,-5)]\nsettings=[{\"arm_length_m\":L,\"bob_mass_kg\":0.5,\"release_angle_deg\":10,\"ambient_temp_c\":T} for L,T in pts]\nr = await check_held_out_prediction(tools,\n    formula=\"ten_cycles_s = 21.9221*arm_length_m^0.59569*(1+0.017228*max(0, ambient_temp_c-25.5185)^0.8838)\",\n    settings=settings, repeats=4)\nse=0.05/math.sqrt(4)\nz=[row[\"residual_s\"]/se for row in r[\"per_setting\"]]\nr[\"rms_standardized_residual\"]=round(math.sqrt(sum(x*x for x in z)/len(z)),3)\nr[\"strict_verdict\"]=\"pass\" if r[\"rms_standardized_residual\"]<=1.5 else \"fail\"\nr[\"z\"]=[round(x,2) for x in z]\nr",
+              "background": false,
+              "label": "stage6 held-out test of H6"
+            },
+            "started_at": "2026-12-22T05:40:09.204483+00:00",
+            "completed_at": "2026-12-22T05:40:14.434454+00:00",
+            "result_sha256": "66242ae211ce52a310e1f4c321516392b64cd486a26be95a8171c678e806c6f4",
+            "reference": "call:sess_0dbcd1e59cd1/call_905fb12b4548",
+            "session": "sess_0dbcd1e59cd1",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_3402c7e6c808"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_d8a210be580a"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:40:19.457757+00:00",
+      "invocation": "call_6f89026c8cc8"
+    },
+    {
+      "id": "e_93f368b4ee4e",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "H6 passed both pre-declared held-out checks on a fresh batch of 8 settings x 4 repeats (none measured before, formula frozen): RMS error of setting means 0.0284 s vs pooled repeat sd 0.0501 s (ratio 0.57); RMS standardized residual 1.14 vs limit 1.5. All eight z values are within 2.3 SE and the largest miss is +0.058 s at (L=0.45, T=34). Limits: H6's parameters were fitted to the training grid plus the two earlier failed batches, so only this third batch is a true prediction; one batch of 8 settings is a modest sample; the form (hinge with sublinear power) was selected after seeing data, though selected by cross-validation across the two earlier batches; it holds only at mass 0.5 kg and angle 10 deg.",
+        "strength": "moderate",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_3abc28e0a539"
+        },
+        {
+          "relation": "observation",
+          "to": "e_4d6a460e1b3f"
+        },
+        {
+          "relation": "supports",
+          "to": "e_572f61f77b07"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:40:31.171394+00:00",
+      "invocation": "call_d8cc6ca2e182"
+    },
+    {
+      "id": "e_3be19d68e405",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "conclusion",
+      "fields": {
+        "answer": "At mass 0.5 kg and release angle 10 deg, ten_cycles_s = 21.9221 * arm_length_m^0.59569 * (1 + 0.017228 * max(0, ambient_temp_c - 25.5185)^0.8838). Arm length enters as a power law with exponent 0.596 (not the textbook 0.5). Temperature has no effect up to about 25.5 degC, then raises the period roughly linearly (about 1.2 to 1.7% per degC just above the threshold, sublinear overall). The length and temperature effects separate (no interaction needed). Mass strongly changes the period (28.30 s at 0.05 kg, 21.93 s at 0.5 kg, 18.77 s at 2.0 kg at L=1 m, T=20), so the law is not valid at other masses; release angle 2 to 40 deg has no resolvable effect. The law predicted a fresh batch of 8 unseen settings x 4 repeats within repeat scatter (RMS error 0.0284 s vs pooled sd 0.0501 s; strict RMS z 1.14 vs 1.5). Earlier forms H4 and H5 failed held-out tests, and H6's parameters were fitted using those failed batches, so only batch 3 is a true prediction.",
+        "claims": [
+          {
+            "text": "Mass has a large effect and angle none at L=1 m, T=20 degC; the plan's assumption H0 was refuted for mass.",
+            "cites": [
+              "e_ecb3f400a213"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "The planned laws H1, H2, H3 do not fit the 75-reading training grid (reduced chi2 426 to 1676); length exponent is 0.596, temperature effect is flat then rising.",
+            "cites": [
+              "e_b54ae3e4128d"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "Frozen H4 (quadratic hinge) failed held-out: RMS error 0.250 s vs sd 0.044 s.",
+            "cites": [
+              "e_004834843b0d",
+              "e_7964b090f1b0"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "Frozen H5 (linear hinge) failed held-out, closer: 0.056 s vs 0.042 s.",
+            "cites": [
+              "e_c6aa493bf8fa",
+              "e_67c8f3ab0c95"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "Frozen H6 passed both held-out criteria on 8 fresh settings x 4 repeats: RMS error 0.0284 s vs pooled repeat sd 0.0501 s, strict RMS z 1.14.",
+            "cites": [
+              "e_3abc28e0a539",
+              "e_4d6a460e1b3f",
+              "e_93f368b4ee4e"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "medium",
+        "caveats": [
+          "Only one fresh batch of 8 settings supports H6 as a true prediction; its form was chosen after two failed attempts.",
+          "Law holds only at mass 0.5 kg, angle 10 deg; mass dependence was not characterised.",
+          "Largest miss on batch 3 was z=+2.3 at L=0.45, T=34; the temperature shape just above threshold is the least certain part.",
+          "About 245 readings were used, above the plan's assumed ~130 budget.",
+          "The two original held-out checks (plan items 5 and 6) were written for H3 and never run; equivalent H6 checks passed."
+        ],
+        "relation": "answers",
+        "unvalidated": [
+          "Behaviour at other bob masses, and the mass dependence itself.",
+          "Predictions between 24 and 27 degC at a finer scale than sampled.",
+          "Rendered appearance of the law view and the live checks dashboard (no window could be captured)."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_21fc560e46b1"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:41:14.878874+00:00",
+      "invocation": "call_14e2b5b659b5",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_5d5c194f3998",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_8e9df5a2127d",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_8e58b47d07bf",
+            "role": "evidence",
+            "status": "waived",
+            "state": "fail"
+          },
+          {
+            "id": "e_462e5fe45c34",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_f5348f406f7e",
+            "role": "evidence",
+            "status": "waived",
+            "state": "fail"
+          },
+          {
+            "id": "e_0cd1ebe7e567",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_c8bd2a2789e5",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_3402c7e6c808",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_11c8afc34bbf",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          }
+        ],
+        "targets": [],
+        "one_idea": null,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [
+    {
+      "entry": "e_89a8798225a7",
+      "session_id": "sess_0dbcd1e59cd1",
+      "title": "Bench period study: live checks",
+      "purpose": "Live table of every check in the study with its state and outcomes, so the unresolved held-out checks stay visible.",
+      "serves": [
+        "e_21fc560e46b1"
+      ],
+      "created_at": "2026-12-22T05:03:41.603486+00:00",
+      "kind": "dashboard",
+      "dashboard_id": "11de3f88-7dc2-4366-bed9-fc78adcc4f0a",
+      "artifact_id": "artifact_2ecc32acbb9747258d3e1258e593ed28",
+      "surface_id": "dashboard_11de3f88-7dc2-4366-bed9-fc78adcc4f0a",
+      "surface": {
+        "id": "dashboard_11de3f88-7dc2-4366-bed9-fc78adcc4f0a",
+        "session_id": "sess_0dbcd1e59cd1",
+        "catalog_id": "https://iowarp.ai/a2ui/catalogs/clio-workspace/v1",
+        "protocol_version": "0.9.1",
+        "revision": 3,
+        "state": "ready",
+        "messages": [
+          {
+            "version": "v0.9.1",
+            "createSurface": {
+              "surfaceId": "dashboard_11de3f88-7dc2-4366-bed9-fc78adcc4f0a",
+              "catalogId": "https://iowarp.ai/a2ui/catalogs/clio-workspace/v1"
+            }
+          },
+          {
+            "version": "v0.9.1",
+            "updateComponents": {
+              "surfaceId": "dashboard_11de3f88-7dc2-4366-bed9-fc78adcc4f0a",
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "intro",
+                    "checks"
+                  ]
+                },
+                {
+                  "id": "intro",
+                  "component": "Text",
+                  "text": "Checks of the study of period versus arm length and temperature. The table reads the Science log live, so new outcomes appear without republishing. The two held-out checks stay unresolved until the held-out readings are taken."
+                },
+                {
+                  "id": "checks",
+                  "component": "clio.data-table.v1",
+                  "dataUri": "study://e_21fc560e46b1/checks",
+                  "pageSize": 10
+                }
+              ]
+            }
+          },
+          {
+            "version": "v0.9.1",
+            "updateDataModel": {
+              "surfaceId": "dashboard_11de3f88-7dc2-4366-bed9-fc78adcc4f0a",
+              "value": {}
+            }
+          }
+        ],
+        "message_revisions": [
+          1,
+          2,
+          3
+        ],
+        "part_id": "dashboard_11de3f88-7dc2-4366-bed9-fc78adcc4f0a",
+        "evicted_messages": 0,
+        "created_at": "2026-12-22T05:03:39.275985+00:00",
+        "updated_at": "2026-12-22T05:03:39.275985+00:00",
+        "actions": []
+      }
+    }
+  ],
+  "stops": [
+    {
+      "id": "e_18a198167ba4",
+      "kind": "stop",
+      "attempted": "close_plan",
+      "reason": "plan_checks_open",
+      "message": "The plan stays approved: this conversation is in a study, and 2 of its checks are still open (a check with no outcome, or a target with no passing run):\n- e_8e58b47d07bf (evidence, no outcome): Held-out: for the chosen law at 8 unseen settings \u00d7 4 repeats, RMS error of setting means is at most the pooled repeat sd. Source: the `check-held-out-predicti\u2026\n- e_f5348f406f7e (evidence, no outcome): Held-out (strict): the RMS standardized residual is at most 1.5. Source: this plan, based on the stated sd of 0.05 s. Evidence: the Stage 4 analysis call.\nA plan in a study closes when every check has an outcome and every target has a passing run. Run what decides each one and log the observation with its outcome; or ask the person to waive a check, or supersede it with one the person agrees to. Nothing in this call was written.",
+      "checks": [
+        "e_8e58b47d07bf",
+        "e_f5348f406f7e"
+      ],
+      "approved": null,
+      "answered_by": null,
+      "question": "",
+      "branch": "sess_0dbcd1e59cd1",
+      "at": "2026-12-22T05:03:56.144640+00:00"
+    },
+    {
+      "id": "e_41f847ed2ea5",
+      "kind": "decision",
+      "attempted": "waive",
+      "reason": "Written for H3, which was superseded before any held-out run. The strict equivalent was run for H4 and H5 (fail) and H6 (pass, e_11c8afc34bbf).",
+      "message": "",
+      "checks": [
+        "e_f5348f406f7e"
+      ],
+      "approved": true,
+      "answered_by": {
+        "kind": "person",
+        "id": "human:clio_f5e119b52c9045c2ba0330043fafab60"
+      },
+      "question": "Waive check 'Held-out (strict): the RMS standardized residual is at most 1.5. Source: this plan, based on the stated sd of 0.05 s. Evidence: the Stage 4 analysis call.': Written for H3, which was superseded before any held-out run. The strict equivalent was run for H4 and H5 (fail) and H6 (pass, e_11c8afc34bbf). Allow?",
+      "branch": "sess_0dbcd1e59cd1",
+      "at": "2026-12-22T05:51:09.929744+00:00"
+    },
+    {
+      "id": "e_ae226a21251c",
+      "kind": "decision",
+      "attempted": "waive",
+      "reason": "Written for H3, which was superseded before any held-out run. The equivalent held-out check was run and failed for H4 and H5 and passed for H6 (e_3402c7e6c808).",
+      "message": "",
+      "checks": [
+        "e_8e58b47d07bf"
+      ],
+      "approved": true,
+      "answered_by": {
+        "kind": "person",
+        "id": "human:clio_f5e119b52c9045c2ba0330043fafab60"
+      },
+      "question": "Waive check 'Held-out: for the chosen law at 8 unseen settings \u00d7 4 repeats, RMS error of setting means is at most the pooled repeat sd. Source: the `check-held-out-prediction` recipe. Evidence: `value.verdict == \"pass\"` on the Stage 4 call.': Written for H3, which was superseded before any held-out run. The equivalent held-out check was run and failed for H4 and H5 and passed for H6 (e_3402c7e6c808). Allow?",
+      "branch": "sess_0dbcd1e59cd1",
+      "at": "2026-12-22T05:51:10.077911+00:00"
+    }
+  ],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_21fc560e46b1/report.md",
+    "exists": false,
+    "writing": false,
+    "started_at": null,
+    "phase": null,
+    "error": null,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 49,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

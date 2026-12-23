@@ -2096,7 +2096,7 @@ $KitJob = $null
 $WebJob = $null
 $WebJobUnpacks = $false
 if (-not $ClioKitPackage) {
-    $ClioKitSpec = 'clio-kit==2.14.0'
+    $ClioKitSpec = 'clio-kit==2.15.0'
 } elseif ($ClioKitPackage.Contains('==')) {
     $ClioKitParts = $ClioKitPackage.Split('==', 2)
     $ClioKitSpec = "$($ClioKitParts[0])[science]==$($ClioKitParts[1])"
@@ -2293,7 +2293,9 @@ if ($OptSource) {
             }
             RemoveTree $AppDir  # a release install's environment; data lives elsewhere
         } elseif ($existing) {
-            Remove-Item -LiteralPath $AppDir -Force
+            # Windows PowerShell 5.1 throws NullReferenceException on Remove-Item over a
+            # directory junction; [IO.Directory]::Delete removes only the reparse point.
+            if ($existing.PSIsContainer) { [IO.Directory]::Delete($AppDir) } else { Remove-Item -LiteralPath $AppDir -Force }
         }
         New-Item -ItemType Junction -Path $AppDir -Target $Src | Out-Null
         RunNative git @('-C', $Src, 'submodule', 'update', '--init', '--recursive')

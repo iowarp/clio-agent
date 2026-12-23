@@ -310,10 +310,21 @@ echo "[build-gact-runtime] prepared $COMPILED bytecode files"
 echo "[build-gact-runtime] packing non-chat site-packages into optional/site-extras.tar"
 "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/pack_site_extras.py" --runtime "$OUT"
 
+# Prebuild trusted navigation-page plugin environments AFTER pack_site_extras.py and
+# BEFORE zip_site_packages.py + trim_runtime.py so deduplication only relies on packages
+# permanently resident in foreground runtime/python, and zipping compacts each prebuilt
+# plugin env into one clio-pure.zip for <0.2 s adoption.
+echo "[build-gact-runtime] prebuilding trusted navigation-page plugin environments"
+"$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/build_plugin_envs.py" --runtime "$OUT" --uv "$OUT/bin/uv"
+
 # Pure-Python distributions import from one zip (with bytecode) instead of thousands
 # of separate files; native and path-reading packages stay extracted.
 DOC_SITE_PKGS="$(echo "$OUT"/documents/python/lib/python*/site-packages)"
-for site in "$SITE_PKGS" "$DOC_SITE_PKGS"; do
+PLUGIN_ENV_SITES=()
+for env_site in "$OUT"/plugin-envs/*/lib/python*/site-packages; do
+  [ -d "$env_site" ] && PLUGIN_ENV_SITES+=("$env_site")
+done
+for site in "$SITE_PKGS" "$DOC_SITE_PKGS" "${PLUGIN_ENV_SITES[@]}"; do
   [ -d "$site" ] || continue
   echo "[build-gact-runtime] zipping pure-Python packages in $site"
   "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/zip_site_packages.py" --site-packages "$site"
@@ -325,7 +336,7 @@ done
 
 # Trim *.dist-info to what importlib.metadata reads (METADATA, entry_points.txt,
 # top_level.txt; keeping RECORD for clio_agent only) and prune non-runtime stubs/docs.
-for site in "$SITE_PKGS" "$DOC_SITE_PKGS"; do
+for site in "$SITE_PKGS" "$DOC_SITE_PKGS" "${PLUGIN_ENV_SITES[@]}"; do
   [ -d "$site" ] || continue
   echo "[build-gact-runtime] trimming dist-info and non-runtime stubs in $site"
   "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/trim_runtime.py" --site-packages "$site"

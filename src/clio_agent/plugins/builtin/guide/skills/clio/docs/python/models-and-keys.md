@@ -10,7 +10,7 @@ Choose the model an agent runs on, how hard it thinks, the models of its helpers
 
 An agent runs on any model CLIO supports, from a hosted one to one on your own machine. This page shows how to choose it for an agent or for one run, and how its key gets there.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete script
 

@@ -27,6 +27,8 @@ allows nothing today) and ``POST .../trust-certificate``
 from __future__ import annotations
 
 import asyncio
+import base64
+import contextlib
 import hmac
 import json
 import time
@@ -38,7 +40,7 @@ from urllib.parse import urlsplit
 
 from fastapi import WebSocket
 
-from clio_agent.gact.browser import picker, settings
+from clio_agent.gact.browser import page_presentation, picker, settings
 from clio_agent.gact.browser.settings import BrowserError, page_errors
 from clio_agent.runtime import trace
 
@@ -52,6 +54,9 @@ PAGE_CLOSED_CODE = 4410
 _MOUSE_ACTIONS = ("move", "down", "up", "click")
 _KEY_ACTIONS = ("down", "up", "press")
 _NAVIGATIONS = ("goto", "back", "forward", "reload")
+_MIN_SCALE, _MAX_SCALE = 1.0, 3.0
+_MAX_DEVICE_PIXELS = 4096
+_SETTLE_DELAY_S = 0.14
 
 
 @dataclass
@@ -78,11 +83,21 @@ class _Hub:
     page_id: str
     viewers: list[_Viewer] = field(default_factory=list)
     screencast: Any = None
+    cdp: Any = None
     actions: Any = None
     viewport: tuple[int, int] = (0, 0)
+    scale: float = field(default_factory=settings.device_scale_factor)
     theme: dict[str, str] = field(default_factory=dict)
     #: The latest frame, for a viewer who joins a page that is not changing.
     last_frame: bytes = b""
+    #: Latest raw screencast JPEG bytes, used to ignore identical compositor readback echoes.
+    last_sc_frame: bytes = b""
+    #: Set when a crisp capture ran before the screencast emitted its first echo frame.
+    awaiting_echo: bool = False
+    #: Monotonic counter incremented on each real screencast motion frame.
+    frame_seq: int = 0
+    settle_handle: asyncio.TimerHandle | None = None
+    settle_task: asyncio.Task[None] | None = None
     #: The screencast's start while it runs (on the server's loop): a viewer who joins
     #: then waits for it rather than starting a second screencast.
     starting: Any = None
@@ -156,6 +171,129 @@ def _style(accent: str) -> dict[str, str]:
     }
 
 
+def _effective_scale(width: int, height: int, scale: float) -> float:
+    """Clamp ``scale`` so physical frame dimensions stay bounded while honoring viewer DPI."""
+    clamped = min(_MAX_SCALE, max(_MIN_SCALE, scale))
+    if settings.frame_width() < width:
+        return 1.0
+    longest = max(1, width, height)
+    if longest * clamped > _MAX_DEVICE_PIXELS:
+        clamped = max(_MIN_SCALE, _MAX_DEVICE_PIXELS / longest)
+    return round(clamped, 2)
+
+
+async def _ensure_metrics(
+    record: Any,
+    hub: _Hub,
+    width: int,
+    height: int,
+    scale: float,
+    *,
+    notify_scale: bool = False,
+) -> None:
+    """Keep CSS viewport at ``(width, height)`` and CDP ``deviceScaleFactor`` at ``scale``."""
+    current = record.page.viewport_size or {}
+    if (current.get("width"), current.get("height")) != (width, height):
+        await record.page.set_viewport_size({"width": width, "height": height})
+    ctx = getattr(record.page, "context", None)
+    new_cdp = getattr(ctx, "new_cdp_session", None)
+    if not callable(new_cdp):
+        trace.event("BROWSER", "live metrics fallback (no cdp session) page=%s", hub.page_id)
+        return
+    try:
+        if hub.cdp is None:
+            hub.cdp = await new_cdp(record.page)
+        eff = _effective_scale(width, height, scale)
+        await hub.cdp.send(
+            "Emulation.setDeviceMetricsOverride",
+            {
+                "width": width,
+                "height": height,
+                "deviceScaleFactor": eff,
+                "mobile": False,
+            },
+        )
+        if notify_scale:
+            with contextlib.suppress(*page_errors()):
+                await record.page.evaluate("() => window.dispatchEvent(new Event('resize'))")
+    except page_errors() as exc:
+        hub.cdp = None
+        trace.event("BROWSER", "live metrics skipped page=%s error=%s", hub.page_id, exc)
+
+
+async def _detach_cdp(hub: _Hub) -> None:
+    if hub.cdp is not None:
+        cdp, hub.cdp = hub.cdp, None
+        with contextlib.suppress(Exception):
+            await cdp.detach()
+
+
+async def _capture_sharp(record: Any, hub: _Hub) -> bytes | None:
+    """Capture a lossless device-pixel PNG frame when the page settles."""
+    width = hub.viewport[0] or int((record.page.viewport_size or {}).get("width") or 1280)
+    if settings.frame_width() < width:
+        return None
+    if not hub.last_sc_frame:
+        hub.awaiting_echo = True
+    if hub.cdp is not None:
+        shot = await hub.cdp.send(
+            "Page.captureScreenshot",
+            {"format": "png", "optimizeForSpeed": True},
+        )
+        data = shot.get("data") if isinstance(shot, dict) else None
+        if isinstance(data, str) and data:
+            return base64.b64decode(data)
+    return bytes(await record.page.screenshot(type="png"))
+
+
+def _cancel_settle(hub: _Hub) -> None:
+    if hub.settle_handle is not None:
+        hub.settle_handle.cancel()
+        hub.settle_handle = None
+    if hub.settle_task is not None:
+        hub.settle_task.cancel()
+        hub.settle_task = None
+
+
+def _schedule_settle(record: Any, hub: _Hub) -> None:
+    if hub.settle_handle is not None:
+        hub.settle_handle.cancel()
+    seq = hub.frame_seq
+    hub.settle_handle = asyncio.get_running_loop().call_later(
+        _SETTLE_DELAY_S, _kick_settle, record, hub, seq
+    )
+
+
+def _kick_settle(record: Any, hub: _Hub, seq: int) -> None:
+    hub.settle_handle = None
+    if hub.screencast is None or record.closed or not hub.viewers or seq != hub.frame_seq:
+        return
+    if hub.settle_task is not None and not hub.settle_task.done():
+        return
+    hub.settle_task = asyncio.create_task(_run_settle(record, hub))
+
+
+async def _run_settle(record: Any, hub: _Hub) -> None:
+    """Upgrade the latest motion JPEG frame to a crisp device-pixel PNG once motion stops."""
+    while hub.screencast is not None and not record.closed and hub.viewers:
+        target_seq = hub.frame_seq
+        try:
+            sharp = await _capture_sharp(record, hub)
+        except Exception as exc:  # noqa: BLE001 - degraded settle capture logs trace and keeps stream live
+            trace.event("BROWSER", "live sharp frame skipped page=%s error=%s", hub.page_id, exc)
+            return
+        if hub.screencast is None or record.closed or not hub.viewers:
+            return
+        if sharp is None:
+            return
+        if target_seq == hub.frame_seq:
+            hub.last_frame = sharp
+            for viewer in list(hub.viewers):
+                _deliver(viewer, sharp)
+            return
+        await asyncio.sleep(_SETTLE_DELAY_S)
+
+
 async def _start(service: Any, record: Any, hub: _Hub) -> None:
     """Start the screencast and the agent-action annotations (on the browser loop)."""
 
@@ -171,24 +309,40 @@ async def _start(service: Any, record: Any, hub: _Hub) -> None:
 async def _begin(service: Any, record: Any, hub: _Hub) -> None:
     def on_frame(frame: dict[str, Any]) -> None:
         size = (int(frame.get("viewportWidth") or 0), int(frame.get("viewportHeight") or 0))
-        if size != hub.viewport:
+        if size[0] > 0 and size[1] > 0 and size != hub.viewport:
             hub.viewport = size
             _broadcast_state(service, record)
-        hub.last_frame = bytes(frame["data"])
+        raw = bytes(frame["data"])
+        if raw == hub.last_sc_frame:
+            return
+        hub.last_sc_frame = raw
+        if hub.awaiting_echo and hub.last_frame:
+            hub.awaiting_echo = False
+            hub.frame_seq += 1
+            _schedule_settle(record, hub)
+            return
+        hub.awaiting_echo = False
+        hub.frame_seq += 1
+        hub.last_frame = raw
         for viewer in list(hub.viewers):
             _deliver(viewer, hub.last_frame)
+        _schedule_settle(record, hub)
 
     viewport = record.page.viewport_size or {"width": 1280, "height": 800}
-    width = min(settings.frame_width(), int(viewport["width"]))  # never upscaled
-    height = max(1, round(width * viewport["height"] / max(1, viewport["width"])))
+    vp_width, vp_height = int(viewport["width"]), int(viewport["height"])
+    await _ensure_metrics(record, hub, vp_width, vp_height, hub.scale)
+    width = min(settings.frame_width(), vp_width)  # never upscaled in motion screencast
+    height = max(1, round(width * vp_height / max(1, vp_width)))
     hub.screencast = await record.page.screencast.start(
         on_frame=on_frame, quality=settings.frame_quality(), size={"width": width, "height": height}
     )
     if not hub.last_frame:
         # The screencast sends frames only when the page changes; a still page would
-        # otherwise show nothing, so the first frame is a still of the page as it is.
-        hub.viewport = (int(viewport["width"]), int(viewport["height"]))
-        still = await record.page.screenshot(type="jpeg", quality=settings.frame_quality())
+        # otherwise show nothing, so the first frame is a crisp still of the page as it is.
+        hub.viewport = (vp_width, vp_height)
+        still = await _capture_sharp(record, hub)
+        if still is None:
+            still = await record.page.screenshot(type="jpeg", quality=settings.frame_quality())
         if not hub.last_frame:
             hub.last_frame = still
         _broadcast_state(service, record)
@@ -224,9 +378,14 @@ async def _agent_activity(record: Any, active: bool) -> None:
         await _annotate(record, hub)
     else:
         await _hide_actions(hub)
+        if hub.viewport[0] > 0 and hub.viewport[1] > 0:
+            await _ensure_metrics(record, hub, hub.viewport[0], hub.viewport[1], hub.scale)
+            hub.frame_seq += 1
+            _schedule_settle(record, hub)
 
 
 async def _stop(hub: _Hub) -> None:
+    _cancel_settle(hub)
     for handle in (hub.actions, hub.screencast):
         if handle is not None:
             try:
@@ -241,6 +400,7 @@ async def pause_view(record: Any) -> None:
     hub = _HUBS.get(record.id)
     if hub is not None:
         await _stop(hub)
+        await _detach_cdp(hub)
 
 
 async def resume_view(service: Any, record: Any) -> None:
@@ -249,21 +409,33 @@ async def resume_view(service: Any, record: Any) -> None:
     if hub is None or not hub.viewers:
         return
     hub.last_frame = b""
+    hub.last_sc_frame = b""
     await _start(service, record, hub)
     _broadcast_state(service, record)
 
 
 async def _resize(service: Any, record: Any, hub: _Hub, message: dict[str, Any]) -> None:
-    """Lay the page out at the controlling view's size, as a browser window would, so a
-    page reflows in a narrow panel instead of shrinking a wide frame into it."""
+    """Lay the page out at the controlling view's size and device pixel ratio, as a browser
+    window would, so a page reflows cleanly and rasterizes text and canvases crisply."""
     width = min(2560, max(320, int(_number(message, "width"))))
     height = min(2560, max(240, int(_number(message, "height"))))
+    raw_scale = message.get("scale")
+    scale = (
+        min(_MAX_SCALE, max(_MIN_SCALE, float(_number(message, "scale"))))
+        if raw_scale is not None
+        else hub.scale
+    )
     current = record.page.viewport_size or {}
-    if (current.get("width"), current.get("height")) == (width, height):
+    same_size = (current.get("width"), current.get("height")) == (width, height)
+    same_scale = abs(scale - hub.scale) < 0.01
+    if same_size and same_scale and hub.cdp is not None:
         return
-    await record.page.set_viewport_size({"width": width, "height": height})
+    scale_changed = not same_scale
+    hub.scale = scale
     await _stop(hub)  # the screencast keeps the size it started with
+    await _ensure_metrics(record, hub, width, height, hub.scale, notify_scale=scale_changed)
     hub.last_frame = b""
+    hub.last_sc_frame = b""
     await _start(service, record, hub)
     if record.inflight is not None:
         await _annotate(record, hub)
@@ -432,6 +604,8 @@ async def _serve(app: Any, websocket: Any, session_id: str, page_id: str) -> Non
             if hub.viewers and not record.closed:
                 await _started(svc, record, hub)
             elif not hub.viewers and _HUBS.get(page_id) is hub:
+                if not record.closed:
+                    await asyncio.wrap_future(svc.submit(_detach_cdp(hub)))
                 _HUBS.pop(page_id, None)
 
 
@@ -494,16 +668,35 @@ def _on_page_change(kind: str, record: Any) -> None:
         _close_viewers(record.id)  # their last state says closed; nothing more will come
 
 
-def _open_for_person(svc: Any, session_id: str, url: str) -> Any:
+def _open_for_person(
+    svc: Any,
+    session_id: str,
+    url: str,
+    *,
+    label: str = "",
+    presentation: str | None = None,
+) -> Any:
     """The conversation's page already on ``url``, or a new one the person navigates there
     (their navigation: its host is granted for the conversation)."""
+    chosen = page_presentation.choose(presentation, url)  # a file is content, a site is a site
+    target = url.split("#", 1)[0]
     for record in svc.session_pages(session_id):
-        if record.url().split("#", 1)[0] == url.split("#", 1)[0]:
+        same_current = record.url().split("#", 1)[0] == target
+        same_launch = bool(
+            record.launch_url
+            and record.launch_url.split("#", 1)[0] == target
+            and page_presentation.place(record.url()) == page_presentation.place(record.launch_url)
+        )
+        if same_current or same_launch:
+            if label and not record.label:
+                record.label = label
             if url.lower().startswith("file:"):  # opened again: show the file as it is now
                 record.last_person_input = time.monotonic()
+                if record.presentation != chosen:  # the file, opened for them again
+                    page_presentation.present(record, chosen, url)
                 svc.submit(record.page.reload())
             return record
-    record = svc.wait(svc.open(session_id, ""))
+    record = svc.wait(svc.open(session_id, label, presentation=chosen, url=url))
     record.last_person_input = time.monotonic()
     svc.submit(record.page.goto(url))
     return record
@@ -538,6 +731,13 @@ def register_browser_routes(app: Any) -> None:
     async def browser_open_for_person(session_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Open a link the person clicked in the conversation, as their own navigation."""
         url = str(body.get("url") or "")
+        label = str(body.get("label") or "").strip()
+        raw_presentation = str(body.get("presentation") or "").strip() or None
+        if raw_presentation and raw_presentation not in page_presentation.PRESENTATIONS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"presentation is one of {', '.join(page_presentation.PRESENTATIONS)}",
+            )
         if not url and (body.get("path") or body.get("artifact_id")):
             from clio_agent.gact.browser.file_pages import url_for  # noqa: PLC0415
 
@@ -566,10 +766,20 @@ def register_browser_routes(app: Any) -> None:
                     status_code=422,
                     detail=f"{reason}: the file is outside what this conversation may read",
                 )
+        else:
+            from clio_agent.gact.browser.tools import _resolve_loopback_url  # noqa: PLC0415
+
+            resolved_url = await asyncio.to_thread(_resolve_loopback_url, app, session_id, url)
+            if resolved_url:
+                url = resolved_url
         svc = service()
         svc.app = app
         try:
-            record = await asyncio.to_thread(_open_for_person, svc, session_id, url)
+            record = await asyncio.to_thread(
+                lambda: _open_for_person(
+                    svc, session_id, url, label=label, presentation=raw_presentation
+                )
+            )
         except BrowserError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"page": svc.state(record)}
@@ -593,6 +803,18 @@ def register_browser_routes(app: Any) -> None:
             return await asyncio.to_thread(trust, svc, record, scope)
         except BrowserError as exc:
             raise HTTPException(status_code=409, detail=exc.message) from exc
+
+    @app.post("/v1/sessions/{session_id}/browser/pages/{page_id}/show-address")
+    async def browser_show_address(session_id: str, page_id: str) -> dict[str, Any]:
+        """The person asks for the address of a page drawn as content: it is drawn as a
+        website from now on (:mod:`page_presentation`)."""
+        svc = service()
+        record = svc.pages.get(page_id)
+        if record is None or record.closed or not _in_family(app, record.session_id, session_id):
+            raise HTTPException(status_code=404, detail="browser page not found")
+        svc.app = app
+        page_presentation.show_address(svc, record)
+        return {"page": svc.state(record)}
 
     @app.post("/v1/sessions/{session_id}/browser/pages/{page_id}/allow-host")
     async def browser_allow_host(session_id: str, page_id: str) -> dict[str, Any]:

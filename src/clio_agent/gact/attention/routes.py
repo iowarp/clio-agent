@@ -17,7 +17,7 @@ error. Blocking store/tokenizer work runs in the threadpool.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from clio_schemas.attention import AttentionProfile
 from clio_schemas.connected_resources import ContentSelection
@@ -31,17 +31,17 @@ from clio_agent.gact.attention.lm_calls import (
     lm_calls_from_flowcept_rows,
     lm_calls_from_jsonl,
 )
-from clio_agent.gact.attention.lookup import lookup_attention
 from clio_agent.gact.attention.profiles import DEFAULT_PROFILE
 from clio_agent.gact.attention.reasons import AttentionUnavailable
-from clio_agent.gact.attention.service import SelectionRequest, explain_selection
-from clio_agent.gact.attention.store import AttentionStore
 from clio_agent.gact.attention.surface_selection import (
     SurfaceSelectionRequest,
     bind_surface_selection,
     validate_surface_reference,
 )
 from clio_agent.provenance_config import attention_capture_enabled
+
+if TYPE_CHECKING:
+    from clio_agent.gact.attention.store import AttentionStore
 
 
 class AttentionRequestBody(BaseModel):
@@ -80,6 +80,8 @@ def _reader(app: FastAPI, name: str) -> Any:
 
 def attention_store(app: FastAPI) -> AttentionStore:
     """The Flowcept-backed store, or ``flowcept_not_configured``."""
+    from clio_agent.gact.attention.store import AttentionStore
+
     flowcept = _reader(app, "flowcept")
     if flowcept is None or not callable(getattr(flowcept, "query_tasks", None)):
         raise AttentionUnavailable(
@@ -188,6 +190,11 @@ def register_attention_routes(app: FastAPI) -> None:
     @app.post("/v1/sessions/{sid}/messages/{mid}/attention")
     async def post_attention(sid: str, mid: str, body: AttentionRequestBody) -> dict[str, Any]:
         def run() -> dict[str, Any]:
+            from clio_agent.gact.attention.service import (  # noqa: PLC0415
+                SelectionRequest,
+                explain_selection,
+            )
+
             return explain_selection(
                 messages=list(app.state.messages.get(sid, [])),
                 calls=session_lm_calls(app, sid),
@@ -214,6 +221,8 @@ def register_attention_routes(app: FastAPI) -> None:
     @app.post("/v1/sessions/{sid}/attention/lookup")
     async def post_attention_lookup(sid: str, body: AttentionLookupBody) -> dict[str, Any]:
         def run() -> dict[str, Any]:
+            from clio_agent.gact.attention.lookup import lookup_attention  # noqa: PLC0415
+
             return lookup_attention(
                 session_id=sid,
                 messages=list(app.state.messages.get(sid, [])),

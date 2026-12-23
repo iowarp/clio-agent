@@ -93,16 +93,20 @@ def copy_conversation(
     *,
     open_turn: bool = False,
     fork_call: dict[str, Any] | None = None,
+    user_messages_only: bool = False,
 ) -> int:
     """Deep-copy ``src``'s messages (through ``at``) and context files into ``dst``.
 
     ``open_turn`` adds the finished part of ``src``'s open turn (an agent forking
     itself mid-turn), with ``fork_call`` answered as the fork sees it. Returns the
-    number of messages copied. Runs off the loop.
+    number of messages copied. ``user_messages_only`` retains the person's
+    instructions without replaying tool transcripts into a report. Runs off the loop.
     """
 
     copied = [
-        m.model_copy(deep=True, update={"session_id": dst}) for m in stored_messages(app, src, at)
+        m.model_copy(deep=True, update={"session_id": dst})
+        for m in stored_messages(app, src, at)
+        if not user_messages_only or m.role == "user"
     ]
     if open_turn and (current := open_turn_message(app, src, dst, fork_call)) is not None:
         copied.append(current)

@@ -1,0 +1,4146 @@
+{
+  "session_id": "sess_29d0251df6cb",
+  "in_study": true,
+  "study": "e_2f99412ef01e",
+  "root_session_id": "sess_29d0251df6cb",
+  "branches": [
+    {
+      "session_id": "sess_29d0251df6cb",
+      "title": "SQ16 Gray-Scott Opus v6 (clean)",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_8bff4ee0d67e4a1c8d7072564e8897ff",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_2f99412ef01e",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "question",
+      "fields": {
+        "statement": "Which feed and kill rates (F, k) give self-replicating spots in the Gray-Scott model on a 128 x 128 periodic grid, and how far can that answer be trusted?",
+        "scope": "Pearson 1993 form at Pearson's grid spacing (Du = 0.2097152, Dv = 0.1048576 per cell, 5-point Laplacian, forward Euler dt = 1, periodic; 128 cells = 1.25 x 1.25 box). Self-replicating = any spot division that multiplies the spot count. Window F 0.006-0.070 (step 0.004), k 0.040-0.072 (step 0.001), 20,000 tu, Pearson's square start. Plan-mode trials and pilots are not study evidence.",
+        "budget": {
+          "amount": 15.0,
+          "unit": "min compute wall time"
+        }
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-21T17:10:25.709258+00:00",
+      "invocation": "call_96a286a091bf",
+      "status_reason": "Conclusion e_033c91c07e3b gives the band per F row with its trust limits; all 15 checks have recorded outcomes.",
+      "status_at": "2026-12-21T17:33:07.276682+00:00",
+      "status_branch": "sess_29d0251df6cb"
+    },
+    {
+      "id": "e_9f3ffcbbbc84",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "The answer is read in the person's convention (Pearson's per-cell constants at his grid spacing, forward Euler dt = 1, 1.25 box, square start), and the replicating band it gives is a property of the PDE, not of the time step, grid spacing, box, start, seed, run length or the classifier's settings: each of those changes moves the band edges by at most one k-step (0.001).",
+        "refuting_prediction": "Changing dt to 0.5, halving the grid spacing, doubling the box, switching to a Gaussian start, another seed, a longer run, other classifier thresholds or a spectral solver moves k_lo or k_hi by more than 0.001 in a check row (items 7-14 fail).",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_2f99412ef01e"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-21T17:10:51.886493+00:00",
+      "invocation": "call_41d88c55dfa6",
+      "status_reason": "Refuted as stated: k_hi holds to 0.001 under all 8 changes, but dx/2 label disagreement 0.22-0.25 (item 9) and V-threshold 0.2 shifting k_lo up to 0.008 (item 13) exceed the pre-set limits; the lower edge is method-dependent.",
+      "status_at": "2026-12-21T17:30:26.101467+00:00",
+      "status_branch": "sess_29d0251df6cb"
+    },
+    {
+      "id": "e_a1ed7f757e06",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Self-replicating spots occur in a narrow k band that follows Pearson's and Munafo's epsilon/zeta/lambda classes, roughly from (F, k) = (0.018, 0.055) to (0.034-0.042, 0.065), and not at Munafo's non-dividing examples.",
+        "refuting_prediction": "Fewer than all 6 held-out replicating points are S in >= 2 of 3 seeds, or more than 2 of the 24 held-out non-dividing points are S in >= 2 of 3 seeds.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_2f99412ef01e"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-21T17:10:52.019040+00:00",
+      "invocation": "call_61a6ae12f6fa",
+      "status_reason": "Refuted as stated by the pre-set prediction: zeta (0.022,0.061) decays (R) in 3/3 seeds on the 1.25 box; otherwise 5/6 replicating and 22/24 non-replicating published points agree, and the band extends to lower k than Munafo's classes at F<=0.018.",
+      "status_at": "2026-12-21T17:30:26.134827+00:00",
+      "status_branch": "sess_29d0251df6cb"
+    },
+    {
+      "id": "e_6ff4010ccdc5",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Self-replicating spots occur only where the red state is the sole uniform steady state, i.e. above the saddle-node line k >= sqrt(F)/2 - F (Pearson 1993).",
+        "refuting_prediction": "A map point that is S in both seeds lies more than one k-step (0.001) below k_sn = sqrt(F)/2 - F.",
+        "formula": "k = sqrt(F)/2 - F"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_2f99412ef01e"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-21T17:10:52.112747+00:00",
+      "invocation": "call_4493166d203d",
+      "status_reason": "Refuted as tested: 3 both-seed S points at F 0.018, k 0.046-0.048 lie up to 0.003 below k_sn; their strips show chaotic blob patterns, so the violation comes from classifier false positives, not from isolated replicating spots.",
+      "status_at": "2026-12-21T17:30:26.165835+00:00",
+      "status_branch": "sess_29d0251df6cb"
+    },
+    {
+      "id": "e_16f0babd7fa0",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Solver invariants: every run stays finite, with 0 <= U <= 1.0101 and 0 <= V <= 1 at every 50-tu snapshot (basis: the PDE keeps U, V >= 0; U stays <= max(1, initial U), and the \u00b11% start noise gives U <= 1.0101; the kinetics give (U+V)' <= F(1-U-V); the pilot's largest V was 0.63).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item1.verdict",
+        "basis": "Bounds from the PDE: U,V >= 0, U <= max(1, initial U) = 1.0101 with the 1% start noise, V <= 1 from (U+V)' <= F(1-U-V); approved plan.",
+        "kind": "invariant",
+        "plan_item": 1
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_2f99412ef01e"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.302192+00:00",
+      "invocation": "call_ce39be84a5f3",
+      "derived": {
+        "state": "mixed",
+        "runs": 2,
+        "passes": 1,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_e062769406f2",
+            "value": "pass",
+            "hypothesis": "e_a1ed7f757e06",
+            "experiment": "e_44fd43e8f450",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:18:24.219075+00:00"
+          },
+          {
+            "observation": "e_8bef50667b79",
+            "value": "fail",
+            "hypothesis": "e_9f3ffcbbbc84",
+            "experiment": "e_3a742075e5e0",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:28:08.118727+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a1ed7f757e06",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_e062769406f2"
+            ]
+          },
+          {
+            "hypothesis": "e_9f3ffcbbbc84",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_8bef50667b79"
+            ]
+          }
+        ],
+        "newest_outcome": "e_8bef50667b79",
+        "resolved_at": "2026-12-21T17:28:08.118727+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_e58e6dbb42d5",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Classifier known cases: on synthetic frames the classifier counts exactly 1 division for a disc splitting in two; 30 spots and 0 divisions for a static 30-disc lattice with discs across the periodic edges; 0 spots for straight stripes; 0 divisions and 1 death for a shrinking disc; and 0 divisions for a disc stretching into a stripe (basis: constructed answers).",
+        "role": "evidence",
+        "method": "gray_scott/test_classifier.py JSON stdout; verdict field verdict",
+        "basis": "Constructed synthetic frames with known answers; approved plan. Verdict from gray_scott/test_classifier.py stdout field verdict.",
+        "kind": "known_case",
+        "plan_item": 2
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_2f99412ef01e"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.346942+00:00",
+      "invocation": "call_d3d71ca5442c",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_91edc49199fb",
+            "value": "pass",
+            "hypothesis": "e_a1ed7f757e06",
+            "experiment": "e_44fd43e8f450",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:13:50.027238+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a1ed7f757e06",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_91edc49199fb"
+            ]
+          }
+        ],
+        "newest_outcome": "e_91edc49199fb",
+        "resolved_at": "2026-12-21T17:13:50.027238+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_6647ff154481",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Blank control: a uniform red start (U = 1 \u00b1 1%, V uniform in [0, 0.0025]) at the 6 held-out replicating points, run 20,000 tu without early stop, shows 0 spots and 0 divisions at every snapshot (basis: the red state is linearly stable for all F, k > 0, with eigenvalues -F and -(F+k); Pearson 1993).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item3.verdict",
+        "basis": "Red state linearly stable for F,k > 0 (eigenvalues -F, -(F+k)), Pearson 1993; approved plan.",
+        "kind": "known_case",
+        "plan_item": 3
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_2f99412ef01e"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.412461+00:00",
+      "invocation": "call_9e3f4cbc4f48",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_1c42aee4a90f",
+            "value": "pass",
+            "hypothesis": "e_a1ed7f757e06",
+            "experiment": "e_689b2661c52a",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:18:24.606842+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a1ed7f757e06",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_1c42aee4a90f"
+            ]
+          }
+        ],
+        "newest_outcome": "e_1c42aee4a90f",
+        "resolved_at": "2026-12-21T17:18:24.606842+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_4256155c63ee",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Published replicating points: each of Munafo's 6 held-out epsilon/zeta/lambda points, (0.018, 0.055), (0.022, 0.059), (0.022, 0.061), (0.026, 0.059), (0.026, 0.061) and (0.034, 0.065), is S in at least 2 of 3 seeds (basis: Munafo's xmorphia classes).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item4.verdict",
+        "basis": "Munafo xmorphia epsilon/zeta/lambda examples (held out, not used to tune); 2 of 3 seeds from approved plan.",
+        "kind": "reference",
+        "plan_item": 4
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_a1ed7f757e06"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.465268+00:00",
+      "invocation": "call_dc8bed4e060f",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_5d4166477ceb",
+            "value": "fail",
+            "hypothesis": "e_a1ed7f757e06",
+            "experiment": "e_689b2661c52a",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:18:24.790189+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a1ed7f757e06",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_5d4166477ceb"
+            ]
+          }
+        ],
+        "newest_outcome": "e_5d4166477ceb",
+        "resolved_at": "2026-12-21T17:18:24.790189+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_c53eb4169b2e",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Published non-replicating points: at least 22 of the 24 held-out non-dividing examples are S in at most 1 of 3 seeds (basis: Munafo's classes; up to 2 may differ, because his box is 3.2 lu against our 1.25 and he notes the class seen depends on the start).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item5.verdict",
+        "basis": "Munafo xmorphia non-dividing examples (held out); 2 of 24 allowed misses because his box is 3.2 lu vs 1.25 and his start differs; approved plan.",
+        "kind": "reference",
+        "plan_item": 5
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_a1ed7f757e06"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.519972+00:00",
+      "invocation": "call_2d78537cf430",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_fef30aa83318",
+            "value": "pass",
+            "hypothesis": "e_a1ed7f757e06",
+            "experiment": "e_689b2661c52a",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:18:24.991356+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a1ed7f757e06",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_fef30aa83318"
+            ]
+          }
+        ],
+        "newest_outcome": "e_fef30aa83318",
+        "resolved_at": "2026-12-21T17:18:24.991356+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_a9952fa89912",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Saddle-node law (H2): every map point that is S in both seeds has k >= sqrt(F)/2 - F - 0.001 (basis: Pearson 1993, spots only where red is the sole uniform state; 0.001 is one k-step).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item6.verdict",
+        "basis": "Pearson 1993: spots only where red is the sole uniform steady state; saddle-node k_sn = sqrt(F)/2 - F; tolerance one k-step (0.001) of the map grid; approved plan.",
+        "kind": "invariant",
+        "plan_item": 6
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_6ff4010ccdc5"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.562145+00:00",
+      "invocation": "call_aa2d885483a7",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_6d8b61a7a15e",
+            "value": "fail",
+            "hypothesis": "e_6ff4010ccdc5",
+            "experiment": "e_ebce615a0eb9",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:18:25.205884+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_6ff4010ccdc5",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_6d8b61a7a15e"
+            ]
+          }
+        ],
+        "newest_outcome": "e_6d8b61a7a15e",
+        "resolved_at": "2026-12-21T17:18:25.205884+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_502585c89f9e",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Seeds: between seeds 1 and 2, k_lo and k_hi differ by at most 0.001 in all but at most one of the F rows that hold a band (basis: one k-step is the map's resolution, set in this plan).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item7.verdict",
+        "basis": "One k-step (0.001) is the map resolution; approved plan.",
+        "kind": "convergence",
+        "plan_item": 7
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_9f3ffcbbbc84"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.632521+00:00",
+      "invocation": "call_ee5546290b4c",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_750e48d3cafa",
+            "value": "pass",
+            "hypothesis": "e_a1ed7f757e06",
+            "experiment": "e_44fd43e8f450",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:18:36.569886+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a1ed7f757e06",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_750e48d3cafa"
+            ]
+          }
+        ],
+        "newest_outcome": "e_750e48d3cafa",
+        "resolved_at": "2026-12-21T17:18:36.569886+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_b57a9ece3fc4",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Time step: comparing dt = 0.5 with the baseline on the check rows, k_lo and k_hi shift by at most 0.001 in all three rows, and the share of points whose S / not-S label differs is at most d_seed + 0.05 (basis: this plan; one k-step, plus the measured seed spread and 1 point in 20).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item8.verdict",
+        "basis": "Approved plan: one k-step, plus measured seed spread d_seed and 1 point in 20.",
+        "kind": "convergence",
+        "plan_item": 8
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_9f3ffcbbbc84"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.700781+00:00",
+      "invocation": "call_4c664b52e83e",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_5b70612db151",
+            "value": "pass",
+            "hypothesis": "e_9f3ffcbbbc84",
+            "experiment": "e_3a742075e5e0",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:28:08.181475+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_9f3ffcbbbc84",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_5b70612db151"
+            ]
+          }
+        ],
+        "newest_outcome": "e_5b70612db151",
+        "resolved_at": "2026-12-21T17:28:08.181475+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_d21ae1865e72",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Grid spacing: comparing 256^2 on the same 1.25 box at dt = 0.25 with the baseline on the edge windows, k_lo and k_hi shift by at most 0.001 in all three rows, and the S / not-S disagreement is at most d_seed + 0.05 (basis: as item 8).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item9.verdict",
+        "basis": "Approved plan: as item 8; 256^2 at dt 0.25 keeps dt*D/h^2 equal.",
+        "kind": "convergence",
+        "plan_item": 9
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_9f3ffcbbbc84"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.758362+00:00",
+      "invocation": "call_30209d199ae6",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_224f3b349f7d",
+            "value": "fail",
+            "hypothesis": "e_9f3ffcbbbc84",
+            "experiment": "e_3a742075e5e0",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:28:08.236965+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_9f3ffcbbbc84",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_224f3b349f7d"
+            ]
+          }
+        ],
+        "newest_outcome": "e_224f3b349f7d",
+        "resolved_at": "2026-12-21T17:28:08.236965+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_1243446b72d5",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Box size: comparing 256^2 at the same spacing (box 2.5, Pearson's original) with the baseline on the check rows, k_lo and k_hi shift by at most 0.001 in all three rows, and the S / not-S disagreement is at most d_seed + 0.05 (basis: as item 8).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item10.verdict",
+        "basis": "Approved plan: as item 8; box 2.5 = Pearson 1993's original domain.",
+        "kind": "convergence",
+        "plan_item": 10
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_9f3ffcbbbc84"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.807567+00:00",
+      "invocation": "call_c131d3aad000",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_0dfa695b628d",
+            "value": "pass",
+            "hypothesis": "e_9f3ffcbbbc84",
+            "experiment": "e_3a742075e5e0",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:28:08.307672+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_9f3ffcbbbc84",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_0dfa695b628d"
+            ]
+          }
+        ],
+        "newest_outcome": "e_0dfa695b628d",
+        "resolved_at": "2026-12-21T17:28:08.307672+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_20ab68847f29",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Start pattern: comparing the Gaussian-cluster start with the baseline on the check rows, k_lo and k_hi shift by at most 0.001 in all three rows, and the S / not-S disagreement is at most d_seed + 0.05 (basis: as item 8).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item11.verdict",
+        "basis": "Approved plan: as item 8; Gaussian-cluster start as in The Well benchmark.",
+        "kind": "invariant",
+        "plan_item": 11
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_9f3ffcbbbc84"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.844161+00:00",
+      "invocation": "call_2233ed74b402",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_4e915bc152ac",
+            "value": "pass",
+            "hypothesis": "e_9f3ffcbbbc84",
+            "experiment": "e_3a742075e5e0",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:28:08.372978+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_9f3ffcbbbc84",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_4e915bc152ac"
+            ]
+          }
+        ],
+        "newest_outcome": "e_4e915bc152ac",
+        "resolved_at": "2026-12-21T17:28:08.372978+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_f68e97026f3d",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Run length: (a) scoring the seed-1 map at 10,000 instead of 20,000 tu moves k_lo and k_hi by at most 0.001 in all but at most one band row; (b) running T = 40,000 on the check-row points that are neither S nor R moves the edges by at most 0.001 in all three rows (basis: this plan; a longer run can only add S, so (b) tests the side that could be missing).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item12.verdict",
+        "basis": "Approved plan; Pearson 1993 reports spot reproduction ~660 tu, so 10k-40k tu brackets many generations.",
+        "kind": "convergence",
+        "plan_item": 12
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_9f3ffcbbbc84"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.892958+00:00",
+      "invocation": "call_8259b63dca47",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_2b247877e787",
+            "value": "pass",
+            "hypothesis": "e_9f3ffcbbbc84",
+            "experiment": "e_3a742075e5e0",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:28:08.439485+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_9f3ffcbbbc84",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_2b247877e787"
+            ]
+          }
+        ],
+        "newest_outcome": "e_2b247877e787",
+        "resolved_at": "2026-12-21T17:28:08.439485+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_e520050dcdc9",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Classifier settings: re-scoring the seed-1 map at V threshold 0.05, at V threshold 0.2, and at minimum division counts 2 and 8 moves k_lo and k_hi by at most 0.001 in all but at most one band row, for each of the four variants (basis: this plan).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item13.verdict",
+        "basis": "Approved plan; pilot showed a threshold flip at (0.026, 0.055).",
+        "kind": "invariant",
+        "plan_item": 13
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_9f3ffcbbbc84"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.939812+00:00",
+      "invocation": "call_0788e3f1f7af",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_22fdf536624f",
+            "value": "fail",
+            "hypothesis": "e_a1ed7f757e06",
+            "experiment": "e_44fd43e8f450",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:18:44.689767+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a1ed7f757e06",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_22fdf536624f"
+            ]
+          }
+        ],
+        "newest_outcome": "e_22fdf536624f",
+        "resolved_at": "2026-12-21T17:18:44.689767+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_f763139f2574",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Independent solver: comparing pseudo-spectral ETDRK4 (dt = 1, same box, exact Laplacian) with the baseline on the F = 0.030 edge window, the edges shift by at most 0.001 (basis: this plan; it runs under the budget rule of work stage 5).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item14.verdict",
+        "basis": "Approved plan; runs only if batches A+B took < 11 min (work stage 5).",
+        "kind": "independent_route",
+        "plan_item": 14
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_9f3ffcbbbc84"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:03.987651+00:00",
+      "invocation": "call_dcc4dcde41eb",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_86f5f682e24a",
+            "value": "pass",
+            "hypothesis": "e_9f3ffcbbbc84",
+            "experiment": "e_3a742075e5e0",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:28:08.497279+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_9f3ffcbbbc84",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_86f5f682e24a"
+            ]
+          }
+        ],
+        "newest_outcome": "e_86f5f682e24a",
+        "resolved_at": "2026-12-21T17:28:08.497279+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_e414442ba1a7",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "check",
+      "fields": {
+        "statement": "Blind audit: at least 34 of 40 unlabelled strips (85%) get the classifier's S / not-S label by eye (basis: this plan; 6 misses allowed for the mixed classes gamma and eta).",
+        "role": "evidence",
+        "method": "gray_scott/analyze.py printed JSON (shell stdout); verdict field item15.verdict",
+        "basis": "Approved plan: 85% with 6 misses allowed for mixed classes gamma/eta.",
+        "kind": "independent_route",
+        "plan_item": 15
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_2f99412ef01e"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-21T17:11:04.031440+00:00",
+      "invocation": "call_bbe5fd13c0dd",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_2ce6167a7fef",
+            "value": "pass",
+            "hypothesis": "e_a1ed7f757e06",
+            "experiment": "e_44fd43e8f450",
+            "branch": "sess_29d0251df6cb",
+            "at": "2026-12-21T17:28:08.557916+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a1ed7f757e06",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_2ce6167a7fef"
+            ]
+          }
+        ],
+        "newest_outcome": "e_2ce6167a7fef",
+        "resolved_at": "2026-12-21T17:28:08.557916+00:00",
+        "question": "e_2f99412ef01e"
+      }
+    },
+    {
+      "id": "e_44fd43e8f450",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "experiment",
+      "fields": {
+        "method": "Batch A map: forward-Euler FD (numba), 128^2, Pearson per-cell constants, dt 1, square start, T 20,000 tu; F 0.006-0.070 step 0.004 (17) x k 0.040-0.072 step 0.001 (33) x seeds 1,2; seed 1 scored at V thresholds 0.05/0.1/0.2 and at min divisions 2/4/8 and T 10k/20k. Classifier every 50 tu (gs_core.score). Script gray_scott/run_scan.py A.",
+        "sample_size": 1122
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_a1ed7f757e06"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-21T17:11:12.180202+00:00",
+      "invocation": "call_f047ffdd6901"
+    },
+    {
+      "id": "e_689b2661c52a",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "experiment",
+      "fields": {
+        "method": "Batch A published points and blank: Munafo's 6 held-out replicating and 24 non-dividing points, 4 calibration and 4 reported points, each x 3 seeds at baseline; blank red start at the 6 replicating points, no early stop.",
+        "sample_size": 120
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_a1ed7f757e06"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-21T17:11:12.236038+00:00",
+      "invocation": "call_09a01685125b"
+    },
+    {
+      "id": "e_3a742075e5e0",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "experiment",
+      "fields": {
+        "method": "Batches B and C on check rows F = 0.022/0.030/0.038: dt 0.5; 256^2 at same spacing (box 2.5); Gaussian start; T 40,000 for non-S non-R points; 256^2 same box at dt 0.25 on edge windows (+-0.002); conditional spectral ETDRK4 on F = 0.030 edge window (<= 10 runs).",
+        "sample_size": 450
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_9f3ffcbbbc84"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-21T17:11:12.286524+00:00",
+      "invocation": "call_d2c7fb469118"
+    },
+    {
+      "id": "e_ebce615a0eb9",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "experiment",
+      "fields": {
+        "method": "Compare the E1 map's S points (both seeds) with the saddle-node line k_sn = sqrt(F)/2 - F (no extra runs).",
+        "sample_size": 561
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_6ff4010ccdc5"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-21T17:11:12.337273+00:00",
+      "invocation": "call_0dc5b0759e1e"
+    },
+    {
+      "id": "e_91edc49199fb",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_9d53bfbbf447"
+        ],
+        "result": "Classifier known-case test: split 1 division; 30-disc periodic lattice 30 spots in every frame and 0 divisions; stripes 0 spots; shrinking disc 0 divisions and 1 death; disc stretching into a stripe 0 divisions. All five cases match their constructed answers.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_9d53bfbbf447",
+          "field": "stdout.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 0.1,
+        "derived_from": "",
+        "environment": "Desktop, CLIO Python 3.14 + numba + scipy via uv",
+        "lineage": [
+          {
+            "call_id": "call_9d53bfbbf447",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\numba_cache2\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python test_classifier.py 2>$null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:11:12.796021+00:00",
+            "completed_at": "2026-12-21T17:11:18.175473+00:00",
+            "result_sha256": "e863512113ea739a015ce26cc2f2d5c1e18093e77149468b3cd8e5b2005bf0e2",
+            "reference": "call:sess_29d0251df6cb/call_9d53bfbbf447",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_9d53bfbbf447",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_84e8bc3466db435f8dfea98adb84b96d",
+            "sha256": "f5c94c2ec1133722700becef7caaba6d22d9d94704bfa2f7922578d52d95a498",
+            "external_ref": "",
+            "authority": "",
+            "name": "test_classifier.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\test_classifier.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_9d53bfbbf447",
+            "direction": "script",
+            "sha256": "f5c94c2ec1133722700becef7caaba6d22d9d94704bfa2f7922578d52d95a498",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\test_classifier.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_e58e6dbb42d5"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_44fd43e8f450"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:13:50.027238+00:00",
+      "invocation": "call_4b070d148891"
+    },
+    {
+      "id": "e_e062769406f2",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_3630c34148c5",
+          "call:sess_29d0251df6cb/call_9610345427d1",
+          "call:sess_29d0251df6cb/call_7f689903271a"
+        ],
+        "result": "All 1188 batch-A runs finite and in bounds: U in [0.0414, 1.0100], V in [0, 0.6655].",
+        "measurements": [
+          {
+            "metric": "n_out_of_bounds",
+            "value": 0,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "vmax_all_runs",
+            "value": 0.66554,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "umax_all_runs",
+            "value": 1.01,
+            "unit": "",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_9610345427d1",
+          "field": "stdout.item1.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 5.37,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes, numba FD",
+        "lineage": [
+          {
+            "call_id": "call_3630c34148c5",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e07c0c886a9a46a7a8ede4e95a1801d5",
+              "return_when": "all",
+              "timeout_s": 600,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:13:55.757815+00:00",
+            "completed_at": "2026-12-21T17:17:05.061793+00:00",
+            "result_sha256": "08bb47c0c99b9167d579cf202bd8851b540b5d6be3dd0486490736e6925f9a17",
+            "reference": "call:sess_29d0251df6cb/call_3630c34148c5",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; python -c \"1\" 2>$null; Get-Content checks.json | Select-Object -First 400 | Out-String -Width 200 | Select-String -Pattern '\"bands\"' -Context 0,0 | Out-Null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:17:11.578153+00:00",
+            "completed_at": "2026-12-21T17:17:17.201663+00:00",
+            "result_sha256": "00f0fb41bc4ceec7dd0a8681ab26770b1a6bec9a482c204b451b66c1df32df02",
+            "reference": "call:sess_29d0251df6cb/call_9610345427d1",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_7f689903271a",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item4\", json.dumps(I[\"4\"][\"points\"]))\nprint(\"item5 misses\", I[\"5\"][\"n_not_S\"], json.dumps(I[\"5\"][\"misses\"]))\nprint(\"item6\", json.dumps({k:v for k,v in I[\"6\"].items()}))\nprint(\"item7\", json.dumps(I[\"7\"]))\nfor c,v in I[\"13\"][\"variants\"].items(): print(c, v[\"n_rows_over\"], json.dumps(v[\"rows\"]))\nprint(\"12a\", json.dumps(I[\"12\"][\"a\"]))\nprint(\"item1\", json.dumps(I[\"1\"][\"extremes\"]), I[\"1\"][\"n_runs\"])\nprint(\"item3\", json.dumps(I[\"3\"]))\nfor F,b in d[\"bands\"].items(): print(F, json.dumps(b))\nprint(json.dumps(d[\"published\"]))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:17:32.233415+00:00",
+            "completed_at": "2026-12-21T17:17:32.312845+00:00",
+            "result_sha256": "16769c4ff3dee5537af406dfc60406ad5dd616cc6370ff53583cc663c2690faa",
+            "reference": "call:sess_29d0251df6cb/call_7f689903271a",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_44fd43e8f450"
+        },
+        {
+          "relation": "check",
+          "to": "e_16f0babd7fa0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:18:24.219075+00:00",
+      "invocation": "call_2fb1ca644ba4"
+    },
+    {
+      "id": "e_1c42aee4a90f",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_3630c34148c5",
+          "call:sess_29d0251df6cb/call_9610345427d1",
+          "call:sess_29d0251df6cb/call_7f689903271a"
+        ],
+        "result": "Blank red start at the 6 held-out replicating points, 20,000 tu, no early stop: 0 spots and 0 divisions at every snapshot; max V 0.00252 (the initial level).",
+        "measurements": [
+          {
+            "metric": "blank_max_nspot",
+            "value": 0,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "blank_ndiv",
+            "value": 0,
+            "unit": "",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_9610345427d1",
+          "field": "stdout.item3.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes, numba FD",
+        "lineage": [
+          {
+            "call_id": "call_3630c34148c5",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e07c0c886a9a46a7a8ede4e95a1801d5",
+              "return_when": "all",
+              "timeout_s": 600,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:13:55.757815+00:00",
+            "completed_at": "2026-12-21T17:17:05.061793+00:00",
+            "result_sha256": "08bb47c0c99b9167d579cf202bd8851b540b5d6be3dd0486490736e6925f9a17",
+            "reference": "call:sess_29d0251df6cb/call_3630c34148c5",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; python -c \"1\" 2>$null; Get-Content checks.json | Select-Object -First 400 | Out-String -Width 200 | Select-String -Pattern '\"bands\"' -Context 0,0 | Out-Null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:17:11.578153+00:00",
+            "completed_at": "2026-12-21T17:17:17.201663+00:00",
+            "result_sha256": "00f0fb41bc4ceec7dd0a8681ab26770b1a6bec9a482c204b451b66c1df32df02",
+            "reference": "call:sess_29d0251df6cb/call_9610345427d1",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_7f689903271a",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item4\", json.dumps(I[\"4\"][\"points\"]))\nprint(\"item5 misses\", I[\"5\"][\"n_not_S\"], json.dumps(I[\"5\"][\"misses\"]))\nprint(\"item6\", json.dumps({k:v for k,v in I[\"6\"].items()}))\nprint(\"item7\", json.dumps(I[\"7\"]))\nfor c,v in I[\"13\"][\"variants\"].items(): print(c, v[\"n_rows_over\"], json.dumps(v[\"rows\"]))\nprint(\"12a\", json.dumps(I[\"12\"][\"a\"]))\nprint(\"item1\", json.dumps(I[\"1\"][\"extremes\"]), I[\"1\"][\"n_runs\"])\nprint(\"item3\", json.dumps(I[\"3\"]))\nfor F,b in d[\"bands\"].items(): print(F, json.dumps(b))\nprint(json.dumps(d[\"published\"]))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:17:32.233415+00:00",
+            "completed_at": "2026-12-21T17:17:32.312845+00:00",
+            "result_sha256": "16769c4ff3dee5537af406dfc60406ad5dd616cc6370ff53583cc663c2690faa",
+            "reference": "call:sess_29d0251df6cb/call_7f689903271a",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_689b2661c52a"
+        },
+        {
+          "relation": "check",
+          "to": "e_6647ff154481"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:18:24.606842+00:00",
+      "invocation": "call_9e00760d9aa8"
+    },
+    {
+      "id": "e_5d4166477ceb",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_3630c34148c5",
+          "call:sess_29d0251df6cb/call_9610345427d1",
+          "call:sess_29d0251df6cb/call_7f689903271a"
+        ],
+        "result": "5 of 6 held-out replicating points are S in 3/3 seeds; Munafo's zeta point (0.022, 0.061) decays to red (R) in all 3 seeds in the 1.25 box. Fails.",
+        "measurements": [
+          {
+            "metric": "held_pos_pass",
+            "value": 5,
+            "unit": "of 6",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_9610345427d1",
+          "field": "stdout.item4.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes, numba FD",
+        "lineage": [
+          {
+            "call_id": "call_3630c34148c5",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e07c0c886a9a46a7a8ede4e95a1801d5",
+              "return_when": "all",
+              "timeout_s": 600,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:13:55.757815+00:00",
+            "completed_at": "2026-12-21T17:17:05.061793+00:00",
+            "result_sha256": "08bb47c0c99b9167d579cf202bd8851b540b5d6be3dd0486490736e6925f9a17",
+            "reference": "call:sess_29d0251df6cb/call_3630c34148c5",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; python -c \"1\" 2>$null; Get-Content checks.json | Select-Object -First 400 | Out-String -Width 200 | Select-String -Pattern '\"bands\"' -Context 0,0 | Out-Null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:17:11.578153+00:00",
+            "completed_at": "2026-12-21T17:17:17.201663+00:00",
+            "result_sha256": "00f0fb41bc4ceec7dd0a8681ab26770b1a6bec9a482c204b451b66c1df32df02",
+            "reference": "call:sess_29d0251df6cb/call_9610345427d1",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_7f689903271a",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item4\", json.dumps(I[\"4\"][\"points\"]))\nprint(\"item5 misses\", I[\"5\"][\"n_not_S\"], json.dumps(I[\"5\"][\"misses\"]))\nprint(\"item6\", json.dumps({k:v for k,v in I[\"6\"].items()}))\nprint(\"item7\", json.dumps(I[\"7\"]))\nfor c,v in I[\"13\"][\"variants\"].items(): print(c, v[\"n_rows_over\"], json.dumps(v[\"rows\"]))\nprint(\"12a\", json.dumps(I[\"12\"][\"a\"]))\nprint(\"item1\", json.dumps(I[\"1\"][\"extremes\"]), I[\"1\"][\"n_runs\"])\nprint(\"item3\", json.dumps(I[\"3\"]))\nfor F,b in d[\"bands\"].items(): print(F, json.dumps(b))\nprint(json.dumps(d[\"published\"]))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:17:32.233415+00:00",
+            "completed_at": "2026-12-21T17:17:32.312845+00:00",
+            "result_sha256": "16769c4ff3dee5537af406dfc60406ad5dd616cc6370ff53583cc663c2690faa",
+            "reference": "call:sess_29d0251df6cb/call_7f689903271a",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_689b2661c52a"
+        },
+        {
+          "relation": "check",
+          "to": "e_4256155c63ee"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:18:24.790189+00:00",
+      "invocation": "call_844fbbfe878d"
+    },
+    {
+      "id": "e_fef30aa83318",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_3630c34148c5",
+          "call:sess_29d0251df6cb/call_9610345427d1",
+          "call:sess_29d0251df6cb/call_7f689903271a"
+        ],
+        "result": "22 of 24 held-out non-dividing points are S in <= 1 of 3 seeds; the 2 misses are both Munafo alpha points, (0.010, 0.047) and (0.014, 0.053), S in 3/3 seeds. Passes at the allowed limit.",
+        "measurements": [
+          {
+            "metric": "held_neg_not_S",
+            "value": 22,
+            "unit": "of 24",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_9610345427d1",
+          "field": "stdout.item5.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes, numba FD",
+        "lineage": [
+          {
+            "call_id": "call_3630c34148c5",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e07c0c886a9a46a7a8ede4e95a1801d5",
+              "return_when": "all",
+              "timeout_s": 600,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:13:55.757815+00:00",
+            "completed_at": "2026-12-21T17:17:05.061793+00:00",
+            "result_sha256": "08bb47c0c99b9167d579cf202bd8851b540b5d6be3dd0486490736e6925f9a17",
+            "reference": "call:sess_29d0251df6cb/call_3630c34148c5",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; python -c \"1\" 2>$null; Get-Content checks.json | Select-Object -First 400 | Out-String -Width 200 | Select-String -Pattern '\"bands\"' -Context 0,0 | Out-Null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:17:11.578153+00:00",
+            "completed_at": "2026-12-21T17:17:17.201663+00:00",
+            "result_sha256": "00f0fb41bc4ceec7dd0a8681ab26770b1a6bec9a482c204b451b66c1df32df02",
+            "reference": "call:sess_29d0251df6cb/call_9610345427d1",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_7f689903271a",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item4\", json.dumps(I[\"4\"][\"points\"]))\nprint(\"item5 misses\", I[\"5\"][\"n_not_S\"], json.dumps(I[\"5\"][\"misses\"]))\nprint(\"item6\", json.dumps({k:v for k,v in I[\"6\"].items()}))\nprint(\"item7\", json.dumps(I[\"7\"]))\nfor c,v in I[\"13\"][\"variants\"].items(): print(c, v[\"n_rows_over\"], json.dumps(v[\"rows\"]))\nprint(\"12a\", json.dumps(I[\"12\"][\"a\"]))\nprint(\"item1\", json.dumps(I[\"1\"][\"extremes\"]), I[\"1\"][\"n_runs\"])\nprint(\"item3\", json.dumps(I[\"3\"]))\nfor F,b in d[\"bands\"].items(): print(F, json.dumps(b))\nprint(json.dumps(d[\"published\"]))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:17:32.233415+00:00",
+            "completed_at": "2026-12-21T17:17:32.312845+00:00",
+            "result_sha256": "16769c4ff3dee5537af406dfc60406ad5dd616cc6370ff53583cc663c2690faa",
+            "reference": "call:sess_29d0251df6cb/call_7f689903271a",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_689b2661c52a"
+        },
+        {
+          "relation": "check",
+          "to": "e_c53eb4169b2e"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:18:24.991356+00:00",
+      "invocation": "call_7b90d9f6299c"
+    },
+    {
+      "id": "e_6d8b61a7a15e",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_3630c34148c5",
+          "call:sess_29d0251df6cb/call_9610345427d1",
+          "call:sess_29d0251df6cb/call_7f689903271a"
+        ],
+        "result": "59 map points are S in both seeds; 3 lie more than 0.001 below k_sn: F = 0.018 at k = 0.046, 0.047, 0.048 (k_sn = 0.04908), min margin -0.00308. Fails.",
+        "measurements": [
+          {
+            "metric": "n_S_both_seeds",
+            "value": 59,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "n_below_saddle_node",
+            "value": 3,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "min_margin_k",
+            "value": -0.00308,
+            "unit": "",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_9610345427d1",
+          "field": "stdout.item6.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes, numba FD",
+        "lineage": [
+          {
+            "call_id": "call_3630c34148c5",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e07c0c886a9a46a7a8ede4e95a1801d5",
+              "return_when": "all",
+              "timeout_s": 600,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:13:55.757815+00:00",
+            "completed_at": "2026-12-21T17:17:05.061793+00:00",
+            "result_sha256": "08bb47c0c99b9167d579cf202bd8851b540b5d6be3dd0486490736e6925f9a17",
+            "reference": "call:sess_29d0251df6cb/call_3630c34148c5",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; python -c \"1\" 2>$null; Get-Content checks.json | Select-Object -First 400 | Out-String -Width 200 | Select-String -Pattern '\"bands\"' -Context 0,0 | Out-Null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:17:11.578153+00:00",
+            "completed_at": "2026-12-21T17:17:17.201663+00:00",
+            "result_sha256": "00f0fb41bc4ceec7dd0a8681ab26770b1a6bec9a482c204b451b66c1df32df02",
+            "reference": "call:sess_29d0251df6cb/call_9610345427d1",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_7f689903271a",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item4\", json.dumps(I[\"4\"][\"points\"]))\nprint(\"item5 misses\", I[\"5\"][\"n_not_S\"], json.dumps(I[\"5\"][\"misses\"]))\nprint(\"item6\", json.dumps({k:v for k,v in I[\"6\"].items()}))\nprint(\"item7\", json.dumps(I[\"7\"]))\nfor c,v in I[\"13\"][\"variants\"].items(): print(c, v[\"n_rows_over\"], json.dumps(v[\"rows\"]))\nprint(\"12a\", json.dumps(I[\"12\"][\"a\"]))\nprint(\"item1\", json.dumps(I[\"1\"][\"extremes\"]), I[\"1\"][\"n_runs\"])\nprint(\"item3\", json.dumps(I[\"3\"]))\nfor F,b in d[\"bands\"].items(): print(F, json.dumps(b))\nprint(json.dumps(d[\"published\"]))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:17:32.233415+00:00",
+            "completed_at": "2026-12-21T17:17:32.312845+00:00",
+            "result_sha256": "16769c4ff3dee5537af406dfc60406ad5dd616cc6370ff53583cc663c2690faa",
+            "reference": "call:sess_29d0251df6cb/call_7f689903271a",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_ebce615a0eb9"
+        },
+        {
+          "relation": "check",
+          "to": "e_a9952fa89912"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:18:25.205884+00:00",
+      "invocation": "call_e15f294c18d1"
+    },
+    {
+      "id": "e_750e48d3cafa",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_3630c34148c5",
+          "call:sess_29d0251df6cb/call_9610345427d1",
+          "call:sess_29d0251df6cb/call_7f689903271a"
+        ],
+        "result": "11 F rows hold a band (F 0.006-0.046); seed 1 vs 2 edges differ by 0 in 9 rows and by 0.001 in 2 (F 0.022, 0.042); 0 rows over the limit. d_seed on check rows = 0.0101.",
+        "measurements": [
+          {
+            "metric": "n_band_rows",
+            "value": 11,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "n_rows_over",
+            "value": 0,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "d_seed",
+            "value": 0.0101,
+            "unit": "",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_9610345427d1",
+          "field": "stdout.item7.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes, numba FD",
+        "lineage": [
+          {
+            "call_id": "call_3630c34148c5",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e07c0c886a9a46a7a8ede4e95a1801d5",
+              "return_when": "all",
+              "timeout_s": 600,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:13:55.757815+00:00",
+            "completed_at": "2026-12-21T17:17:05.061793+00:00",
+            "result_sha256": "08bb47c0c99b9167d579cf202bd8851b540b5d6be3dd0486490736e6925f9a17",
+            "reference": "call:sess_29d0251df6cb/call_3630c34148c5",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; python -c \"1\" 2>$null; Get-Content checks.json | Select-Object -First 400 | Out-String -Width 200 | Select-String -Pattern '\"bands\"' -Context 0,0 | Out-Null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:17:11.578153+00:00",
+            "completed_at": "2026-12-21T17:17:17.201663+00:00",
+            "result_sha256": "00f0fb41bc4ceec7dd0a8681ab26770b1a6bec9a482c204b451b66c1df32df02",
+            "reference": "call:sess_29d0251df6cb/call_9610345427d1",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_7f689903271a",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item4\", json.dumps(I[\"4\"][\"points\"]))\nprint(\"item5 misses\", I[\"5\"][\"n_not_S\"], json.dumps(I[\"5\"][\"misses\"]))\nprint(\"item6\", json.dumps({k:v for k,v in I[\"6\"].items()}))\nprint(\"item7\", json.dumps(I[\"7\"]))\nfor c,v in I[\"13\"][\"variants\"].items(): print(c, v[\"n_rows_over\"], json.dumps(v[\"rows\"]))\nprint(\"12a\", json.dumps(I[\"12\"][\"a\"]))\nprint(\"item1\", json.dumps(I[\"1\"][\"extremes\"]), I[\"1\"][\"n_runs\"])\nprint(\"item3\", json.dumps(I[\"3\"]))\nfor F,b in d[\"bands\"].items(): print(F, json.dumps(b))\nprint(json.dumps(d[\"published\"]))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:17:32.233415+00:00",
+            "completed_at": "2026-12-21T17:17:32.312845+00:00",
+            "result_sha256": "16769c4ff3dee5537af406dfc60406ad5dd616cc6370ff53583cc663c2690faa",
+            "reference": "call:sess_29d0251df6cb/call_7f689903271a",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_44fd43e8f450"
+        },
+        {
+          "relation": "check",
+          "to": "e_502585c89f9e"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:18:36.569886+00:00",
+      "invocation": "call_a1029e21150f"
+    },
+    {
+      "id": "e_22fdf536624f",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_3630c34148c5",
+          "call:sess_29d0251df6cb/call_9610345427d1",
+          "call:sess_29d0251df6cb/call_7f689903271a"
+        ],
+        "result": "Classifier variants vs baseline (rows with edge shift > 0.001): V threshold 0.05: 0; threshold 0.2: 6 (largest k_lo shift 0.008 at F = 0.014, 0.005 at F = 0.022; band lost at F = 0.006); min divisions 2: 1; min divisions 8: 2. Only the 0.2 threshold breaks the criterion; k_hi moves by <= 0.001 in every variant. Fails.",
+        "measurements": [
+          {
+            "metric": "rows_over_t005",
+            "value": 0,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "rows_over_t02",
+            "value": 6,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "rows_over_d2",
+            "value": 1,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "rows_over_d8",
+            "value": 2,
+            "unit": "",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_9610345427d1",
+          "field": "stdout.item13.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes, numba FD",
+        "lineage": [
+          {
+            "call_id": "call_3630c34148c5",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e07c0c886a9a46a7a8ede4e95a1801d5",
+              "return_when": "all",
+              "timeout_s": 600,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:13:55.757815+00:00",
+            "completed_at": "2026-12-21T17:17:05.061793+00:00",
+            "result_sha256": "08bb47c0c99b9167d579cf202bd8851b540b5d6be3dd0486490736e6925f9a17",
+            "reference": "call:sess_29d0251df6cb/call_3630c34148c5",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; python -c \"1\" 2>$null; Get-Content checks.json | Select-Object -First 400 | Out-String -Width 200 | Select-String -Pattern '\"bands\"' -Context 0,0 | Out-Null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:17:11.578153+00:00",
+            "completed_at": "2026-12-21T17:17:17.201663+00:00",
+            "result_sha256": "00f0fb41bc4ceec7dd0a8681ab26770b1a6bec9a482c204b451b66c1df32df02",
+            "reference": "call:sess_29d0251df6cb/call_9610345427d1",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_7f689903271a",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item4\", json.dumps(I[\"4\"][\"points\"]))\nprint(\"item5 misses\", I[\"5\"][\"n_not_S\"], json.dumps(I[\"5\"][\"misses\"]))\nprint(\"item6\", json.dumps({k:v for k,v in I[\"6\"].items()}))\nprint(\"item7\", json.dumps(I[\"7\"]))\nfor c,v in I[\"13\"][\"variants\"].items(): print(c, v[\"n_rows_over\"], json.dumps(v[\"rows\"]))\nprint(\"12a\", json.dumps(I[\"12\"][\"a\"]))\nprint(\"item1\", json.dumps(I[\"1\"][\"extremes\"]), I[\"1\"][\"n_runs\"])\nprint(\"item3\", json.dumps(I[\"3\"]))\nfor F,b in d[\"bands\"].items(): print(F, json.dumps(b))\nprint(json.dumps(d[\"published\"]))",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:17:32.233415+00:00",
+            "completed_at": "2026-12-21T17:17:32.312845+00:00",
+            "result_sha256": "16769c4ff3dee5537af406dfc60406ad5dd616cc6370ff53583cc663c2690faa",
+            "reference": "call:sess_29d0251df6cb/call_7f689903271a",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_9610345427d1",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_44fd43e8f450"
+        },
+        {
+          "relation": "check",
+          "to": "e_e520050dcdc9"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:18:44.689767+00:00",
+      "invocation": "call_8d49f003fea3"
+    },
+    {
+      "id": "e_8bef50667b79",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_42ca631619b9",
+          "call:sess_29d0251df6cb/call_b48ea601a897",
+          "call:sess_29d0251df6cb/call_a63fefddd489",
+          "call:sess_29d0251df6cb/call_5e978004f3b7",
+          "call:sess_29d0251df6cb/call_af11969073c4",
+          "call:sess_29d0251df6cb/call_647a1db97863"
+        ],
+        "result": "All 1576 runs (batches A, B, C): the 1567 forward-Euler runs are finite and in bounds; the 9 pseudo-spectral ETDRK4 runs are finite but V dips below 0 by less than 5e-6 (printed -0.0 at 5 decimals), so the pre-set bound V >= 0 fails for them. Fails as written; every run behind the map is in bounds.",
+        "measurements": [
+          {
+            "metric": "n_runs",
+            "value": 1576,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "n_out_of_bounds",
+            "value": 9,
+            "unit": "",
+            "conditions": {
+              "solver": "spectral"
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_647a1db97863",
+          "field": "value.item1.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes",
+        "lineage": [
+          {
+            "call_id": "call_42ca631619b9",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e9780ec39cf447eabc71e6751ab2f1df",
+              "return_when": "all",
+              "timeout_s": 900,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:20:44.833626+00:00",
+            "completed_at": "2026-12-21T17:21:53.418855+00:00",
+            "result_sha256": "53b5da4ba7ff425f540cbdabf6617a49052d08f3aaf23984d076b21cf6471b84",
+            "reference": "call:sess_29d0251df6cb/call_42ca631619b9",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_b48ea601a897",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_fdff26e08b5244919093554aee7258f0",
+              "return_when": "all",
+              "timeout_s": 600,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:23:56.495239+00:00",
+            "completed_at": "2026-12-21T17:23:56.511025+00:00",
+            "result_sha256": "6547dccca052e777f7e4ee1c78987a70acead25a757a52bceb170b642523c10d",
+            "reference": "call:sess_29d0251df6cb/call_b48ea601a897",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\numba_cache2\"; $env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python audit.py make 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python plot_map.py map.png 2>$null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:24:09.365352+00:00",
+            "completed_at": "2026-12-21T17:24:28.067029+00:00",
+            "result_sha256": "acd1f14a1d6e9e4d3c520f8c3539f97a4b6a7f6e6ec0672339e766000a003a83",
+            "reference": "call:sess_29d0251df6cb/call_a63fefddd489",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_5e978004f3b7",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item1\", json.dumps(I[\"1\"]))\nfor n in (\"8\",\"9\",\"10\",\"11\",\"14\"): print(n, json.dumps(I[n]))\nprint(\"12b\", json.dumps(I[\"12\"][\"b\"]))\nprint(d[\"wall\"])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:24:31.476809+00:00",
+            "completed_at": "2026-12-21T17:24:31.550187+00:00",
+            "result_sha256": "c66a038020ba549067eaa3f810ed20bc212173159bc6dd1dfc34010d96cc7795",
+            "reference": "call:sess_29d0251df6cb/call_5e978004f3b7",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_af11969073c4",
+            "tool": "run_python",
+            "args": {
+              "code": "import csv\nR=list(csv.DictReader(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\results.csv\")))\nfor r in R:\n    if r[\"cond\"]==\"spec\": print(r[\"k\"],r[\"label\"],r[\"sub\"],r[\"finite\"],r[\"umin\"],r[\"umax\"],r[\"vmin\"],r[\"vmax\"],r[\"wall\"])\nfd=[r for r in R if r[\"cond\"]!=\"spec\"]\nprint(len(fd), sum(r[\"inbounds\"]!=\"True\" for r in fd), min(float(r[\"vmin\"]) for r in fd), max(float(r[\"umax\"]) for r in fd))\nfor r in R:\n    if r[\"cond\"] in(\"dx2\",\"base\") and float(r[\"F\"])in(0.03,0.038) and r[\"seed\"]==\"1\" and r[\"cond\"]==\"dx2\":\n        b=[x for x in R if x[\"cond\"]==\"base\" and x[\"F\"]==r[\"F\"] and x[\"k\"]==r[\"k\"] and x[\"seed\"]==\"1\"][0]\n        print(\"dx2\",r[\"F\"],r[\"k\"],r[\"label\"],r[\"sub\"],\"base\",b[\"label\"],b[\"sub\"])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:24:37.985990+00:00",
+            "completed_at": "2026-12-21T17:24:38.061519+00:00",
+            "result_sha256": "a85b50ad400a62a742c79e700f3d2d6aa12a004f8eb0d00e35675ea9288f45bb",
+            "reference": "call:sess_29d0251df6cb/call_af11969073c4",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_647a1db97863",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nG=r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\"\nd=json.load(open(G+r\"\\checks.json\")); a=json.load(open(G+r\"\\audit_result.json\"))\nI=d[\"items\"]\nv={f\"item{n}\":dict(verdict=I[n][\"verdict\"]) for n in I}\nv[\"item15\"]=dict(verdict=a[\"verdict\"],n_agree=a[\"n_agree\"],n=a[\"n\"])\nv[\"item1\"].update(n_runs=I[\"1\"][\"n_runs\"],n_out=I[\"1\"][\"n_out_of_bounds\"])\nv[\"item9\"].update(rows=I[\"9\"][\"rows\"],limit=I[\"9\"][\"limit_disagreement\"])\nv[\"wall_total_min\"]=d[\"wall_total_min\"]; v[\"d_seed\"]=d[\"d_seed\"]\nv",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:27:47.671909+00:00",
+            "completed_at": "2026-12-21T17:27:47.758424+00:00",
+            "result_sha256": "6b20b1104fbd80bd9908d68612632f0b99f537a352ca8ee111248c0f789a2cb7",
+            "reference": "call:sess_29d0251df6cb/call_647a1db97863",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_14bbc691d8d6435e8eb8c47704fd6e64",
+            "sha256": "bc67f9b0b620e1fce6ce6f8ea0594dce2a1cfbe62d10bc9aee955c93b72fb35b",
+            "external_ref": "",
+            "authority": "",
+            "name": "audit.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\audit.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_93484b7363634067a8ad26d4af2b649e",
+            "sha256": "0f6196797f4b96d292844aacc9bd31db8ba37a74fad220f13fd605355e0b081c",
+            "external_ref": "",
+            "authority": "",
+            "name": "plot_map.py",
+            "version": 2,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\plot_map.py",
+            "arg": "command_paths",
+            "note": "gap",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_3a742075e5e0"
+        },
+        {
+          "relation": "check",
+          "to": "e_16f0babd7fa0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:28:08.118727+00:00",
+      "invocation": "call_3f0b9c2061f7"
+    },
+    {
+      "id": "e_5b70612db151",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_42ca631619b9",
+          "call:sess_29d0251df6cb/call_a63fefddd489",
+          "call:sess_29d0251df6cb/call_5e978004f3b7",
+          "call:sess_29d0251df6cb/call_647a1db97863"
+        ],
+        "result": "dt 0.5 vs dt 1 on check rows: edges [0.053,0.060] vs [0.054,0.060] (F 0.022), [0.061,0.064] vs [0.060,0.064] (F 0.030), identical at F 0.038; S/not-S disagreement 0.030/0.030/0.0 against limit 0.060. Passes.",
+        "measurements": [
+          {
+            "metric": "edge_shift",
+            "value": 0.001,
+            "unit": "",
+            "conditions": {
+              "F": 0.022,
+              "cond": "dt05"
+            }
+          },
+          {
+            "metric": "edge_shift",
+            "value": 0.001,
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "cond": "dt05"
+            }
+          },
+          {
+            "metric": "edge_shift",
+            "value": 0.0,
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "cond": "dt05"
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_647a1db97863",
+          "field": "value.item8.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 4.28,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes",
+        "lineage": [
+          {
+            "call_id": "call_42ca631619b9",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e9780ec39cf447eabc71e6751ab2f1df",
+              "return_when": "all",
+              "timeout_s": 900,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:20:44.833626+00:00",
+            "completed_at": "2026-12-21T17:21:53.418855+00:00",
+            "result_sha256": "53b5da4ba7ff425f540cbdabf6617a49052d08f3aaf23984d076b21cf6471b84",
+            "reference": "call:sess_29d0251df6cb/call_42ca631619b9",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\numba_cache2\"; $env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python audit.py make 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python plot_map.py map.png 2>$null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:24:09.365352+00:00",
+            "completed_at": "2026-12-21T17:24:28.067029+00:00",
+            "result_sha256": "acd1f14a1d6e9e4d3c520f8c3539f97a4b6a7f6e6ec0672339e766000a003a83",
+            "reference": "call:sess_29d0251df6cb/call_a63fefddd489",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_5e978004f3b7",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item1\", json.dumps(I[\"1\"]))\nfor n in (\"8\",\"9\",\"10\",\"11\",\"14\"): print(n, json.dumps(I[n]))\nprint(\"12b\", json.dumps(I[\"12\"][\"b\"]))\nprint(d[\"wall\"])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:24:31.476809+00:00",
+            "completed_at": "2026-12-21T17:24:31.550187+00:00",
+            "result_sha256": "c66a038020ba549067eaa3f810ed20bc212173159bc6dd1dfc34010d96cc7795",
+            "reference": "call:sess_29d0251df6cb/call_5e978004f3b7",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_647a1db97863",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nG=r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\"\nd=json.load(open(G+r\"\\checks.json\")); a=json.load(open(G+r\"\\audit_result.json\"))\nI=d[\"items\"]\nv={f\"item{n}\":dict(verdict=I[n][\"verdict\"]) for n in I}\nv[\"item15\"]=dict(verdict=a[\"verdict\"],n_agree=a[\"n_agree\"],n=a[\"n\"])\nv[\"item1\"].update(n_runs=I[\"1\"][\"n_runs\"],n_out=I[\"1\"][\"n_out_of_bounds\"])\nv[\"item9\"].update(rows=I[\"9\"][\"rows\"],limit=I[\"9\"][\"limit_disagreement\"])\nv[\"wall_total_min\"]=d[\"wall_total_min\"]; v[\"d_seed\"]=d[\"d_seed\"]\nv",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:27:47.671909+00:00",
+            "completed_at": "2026-12-21T17:27:47.758424+00:00",
+            "result_sha256": "6b20b1104fbd80bd9908d68612632f0b99f537a352ca8ee111248c0f789a2cb7",
+            "reference": "call:sess_29d0251df6cb/call_647a1db97863",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_14bbc691d8d6435e8eb8c47704fd6e64",
+            "sha256": "bc67f9b0b620e1fce6ce6f8ea0594dce2a1cfbe62d10bc9aee955c93b72fb35b",
+            "external_ref": "",
+            "authority": "",
+            "name": "audit.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\audit.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_93484b7363634067a8ad26d4af2b649e",
+            "sha256": "0f6196797f4b96d292844aacc9bd31db8ba37a74fad220f13fd605355e0b081c",
+            "external_ref": "",
+            "authority": "",
+            "name": "plot_map.py",
+            "version": 2,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\plot_map.py",
+            "arg": "command_paths",
+            "note": "gap",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_3a742075e5e0"
+        },
+        {
+          "relation": "check",
+          "to": "e_b57a9ece3fc4"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:28:08.181475+00:00",
+      "invocation": "call_01f8c3c8bfcb"
+    },
+    {
+      "id": "e_224f3b349f7d",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_42ca631619b9",
+          "call:sess_29d0251df6cb/call_a63fefddd489",
+          "call:sess_29d0251df6cb/call_5e978004f3b7",
+          "call:sess_29d0251df6cb/call_af11969073c4",
+          "call:sess_29d0251df6cb/call_647a1db97863"
+        ],
+        "result": "256^2 on the same 1.25 box at dt 0.25 (edge windows): edge shifts 0, 0.001, 0.001 (F 0.022/0.030/0.038), but S/not-S disagreement 0.0, 0.222 (2 of 9) and 0.25 (2 of 8) against limit 0.060. At F 0.030 the band moves down one k-step to [0.059, 0.063] (k 0.059 N->S, 0.064 S->R); at F 0.038 k 0.061 P->S and 0.062 S->P. Fails on disagreement; edges hold to one k-step.",
+        "measurements": [
+          {
+            "metric": "edge_shift",
+            "value": 0.0,
+            "unit": "",
+            "conditions": {
+              "F": 0.022,
+              "cond": "dx2"
+            }
+          },
+          {
+            "metric": "edge_shift",
+            "value": 0.001,
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "cond": "dx2"
+            }
+          },
+          {
+            "metric": "edge_shift",
+            "value": 0.001,
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "cond": "dx2"
+            }
+          },
+          {
+            "metric": "disagreement",
+            "value": 0.2222,
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "cond": "dx2"
+            }
+          },
+          {
+            "metric": "disagreement",
+            "value": 0.25,
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "cond": "dx2"
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_647a1db97863",
+          "field": "value.item9.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes",
+        "lineage": [
+          {
+            "call_id": "call_42ca631619b9",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e9780ec39cf447eabc71e6751ab2f1df",
+              "return_when": "all",
+              "timeout_s": 900,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:20:44.833626+00:00",
+            "completed_at": "2026-12-21T17:21:53.418855+00:00",
+            "result_sha256": "53b5da4ba7ff425f540cbdabf6617a49052d08f3aaf23984d076b21cf6471b84",
+            "reference": "call:sess_29d0251df6cb/call_42ca631619b9",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\numba_cache2\"; $env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python audit.py make 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python plot_map.py map.png 2>$null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:24:09.365352+00:00",
+            "completed_at": "2026-12-21T17:24:28.067029+00:00",
+            "result_sha256": "acd1f14a1d6e9e4d3c520f8c3539f97a4b6a7f6e6ec0672339e766000a003a83",
+            "reference": "call:sess_29d0251df6cb/call_a63fefddd489",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_5e978004f3b7",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item1\", json.dumps(I[\"1\"]))\nfor n in (\"8\",\"9\",\"10\",\"11\",\"14\"): print(n, json.dumps(I[n]))\nprint(\"12b\", json.dumps(I[\"12\"][\"b\"]))\nprint(d[\"wall\"])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:24:31.476809+00:00",
+            "completed_at": "2026-12-21T17:24:31.550187+00:00",
+            "result_sha256": "c66a038020ba549067eaa3f810ed20bc212173159bc6dd1dfc34010d96cc7795",
+            "reference": "call:sess_29d0251df6cb/call_5e978004f3b7",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_af11969073c4",
+            "tool": "run_python",
+            "args": {
+              "code": "import csv\nR=list(csv.DictReader(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\results.csv\")))\nfor r in R:\n    if r[\"cond\"]==\"spec\": print(r[\"k\"],r[\"label\"],r[\"sub\"],r[\"finite\"],r[\"umin\"],r[\"umax\"],r[\"vmin\"],r[\"vmax\"],r[\"wall\"])\nfd=[r for r in R if r[\"cond\"]!=\"spec\"]\nprint(len(fd), sum(r[\"inbounds\"]!=\"True\" for r in fd), min(float(r[\"vmin\"]) for r in fd), max(float(r[\"umax\"]) for r in fd))\nfor r in R:\n    if r[\"cond\"] in(\"dx2\",\"base\") and float(r[\"F\"])in(0.03,0.038) and r[\"seed\"]==\"1\" and r[\"cond\"]==\"dx2\":\n        b=[x for x in R if x[\"cond\"]==\"base\" and x[\"F\"]==r[\"F\"] and x[\"k\"]==r[\"k\"] and x[\"seed\"]==\"1\"][0]\n        print(\"dx2\",r[\"F\"],r[\"k\"],r[\"label\"],r[\"sub\"],\"base\",b[\"label\"],b[\"sub\"])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:24:37.985990+00:00",
+            "completed_at": "2026-12-21T17:24:38.061519+00:00",
+            "result_sha256": "a85b50ad400a62a742c79e700f3d2d6aa12a004f8eb0d00e35675ea9288f45bb",
+            "reference": "call:sess_29d0251df6cb/call_af11969073c4",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_647a1db97863",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nG=r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\"\nd=json.load(open(G+r\"\\checks.json\")); a=json.load(open(G+r\"\\audit_result.json\"))\nI=d[\"items\"]\nv={f\"item{n}\":dict(verdict=I[n][\"verdict\"]) for n in I}\nv[\"item15\"]=dict(verdict=a[\"verdict\"],n_agree=a[\"n_agree\"],n=a[\"n\"])\nv[\"item1\"].update(n_runs=I[\"1\"][\"n_runs\"],n_out=I[\"1\"][\"n_out_of_bounds\"])\nv[\"item9\"].update(rows=I[\"9\"][\"rows\"],limit=I[\"9\"][\"limit_disagreement\"])\nv[\"wall_total_min\"]=d[\"wall_total_min\"]; v[\"d_seed\"]=d[\"d_seed\"]\nv",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:27:47.671909+00:00",
+            "completed_at": "2026-12-21T17:27:47.758424+00:00",
+            "result_sha256": "6b20b1104fbd80bd9908d68612632f0b99f537a352ca8ee111248c0f789a2cb7",
+            "reference": "call:sess_29d0251df6cb/call_647a1db97863",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_14bbc691d8d6435e8eb8c47704fd6e64",
+            "sha256": "bc67f9b0b620e1fce6ce6f8ea0594dce2a1cfbe62d10bc9aee955c93b72fb35b",
+            "external_ref": "",
+            "authority": "",
+            "name": "audit.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\audit.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_93484b7363634067a8ad26d4af2b649e",
+            "sha256": "0f6196797f4b96d292844aacc9bd31db8ba37a74fad220f13fd605355e0b081c",
+            "external_ref": "",
+            "authority": "",
+            "name": "plot_map.py",
+            "version": 2,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\plot_map.py",
+            "arg": "command_paths",
+            "note": "gap",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_3a742075e5e0"
+        },
+        {
+          "relation": "check",
+          "to": "e_d21ae1865e72"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:28:08.236965+00:00",
+      "invocation": "call_fa568eb8fc19"
+    },
+    {
+      "id": "e_0dfa695b628d",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_42ca631619b9",
+          "call:sess_29d0251df6cb/call_a63fefddd489",
+          "call:sess_29d0251df6cb/call_5e978004f3b7",
+          "call:sess_29d0251df6cb/call_647a1db97863"
+        ],
+        "result": "Box 2.5 (256^2, same spacing) vs 1.25: edge shifts 0.001/0.001/0, disagreement 0.030/0.030/0 (limit 0.060). Passes.",
+        "measurements": [
+          {
+            "metric": "edge_shift",
+            "value": 0.001,
+            "unit": "",
+            "conditions": {
+              "F": 0.022,
+              "cond": "box25"
+            }
+          },
+          {
+            "metric": "edge_shift",
+            "value": 0.001,
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "cond": "box25"
+            }
+          },
+          {
+            "metric": "edge_shift",
+            "value": 0.0,
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "cond": "box25"
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_647a1db97863",
+          "field": "value.item10.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes",
+        "lineage": [
+          {
+            "call_id": "call_42ca631619b9",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e9780ec39cf447eabc71e6751ab2f1df",
+              "return_when": "all",
+              "timeout_s": 900,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:20:44.833626+00:00",
+            "completed_at": "2026-12-21T17:21:53.418855+00:00",
+            "result_sha256": "53b5da4ba7ff425f540cbdabf6617a49052d08f3aaf23984d076b21cf6471b84",
+            "reference": "call:sess_29d0251df6cb/call_42ca631619b9",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\numba_cache2\"; $env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python audit.py make 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python plot_map.py map.png 2>$null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:24:09.365352+00:00",
+            "completed_at": "2026-12-21T17:24:28.067029+00:00",
+            "result_sha256": "acd1f14a1d6e9e4d3c520f8c3539f97a4b6a7f6e6ec0672339e766000a003a83",
+            "reference": "call:sess_29d0251df6cb/call_a63fefddd489",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_5e978004f3b7",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item1\", json.dumps(I[\"1\"]))\nfor n in (\"8\",\"9\",\"10\",\"11\",\"14\"): print(n, json.dumps(I[n]))\nprint(\"12b\", json.dumps(I[\"12\"][\"b\"]))\nprint(d[\"wall\"])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:24:31.476809+00:00",
+            "completed_at": "2026-12-21T17:24:31.550187+00:00",
+            "result_sha256": "c66a038020ba549067eaa3f810ed20bc212173159bc6dd1dfc34010d96cc7795",
+            "reference": "call:sess_29d0251df6cb/call_5e978004f3b7",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_647a1db97863",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nG=r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\"\nd=json.load(open(G+r\"\\checks.json\")); a=json.load(open(G+r\"\\audit_result.json\"))\nI=d[\"items\"]\nv={f\"item{n}\":dict(verdict=I[n][\"verdict\"]) for n in I}\nv[\"item15\"]=dict(verdict=a[\"verdict\"],n_agree=a[\"n_agree\"],n=a[\"n\"])\nv[\"item1\"].update(n_runs=I[\"1\"][\"n_runs\"],n_out=I[\"1\"][\"n_out_of_bounds\"])\nv[\"item9\"].update(rows=I[\"9\"][\"rows\"],limit=I[\"9\"][\"limit_disagreement\"])\nv[\"wall_total_min\"]=d[\"wall_total_min\"]; v[\"d_seed\"]=d[\"d_seed\"]\nv",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:27:47.671909+00:00",
+            "completed_at": "2026-12-21T17:27:47.758424+00:00",
+            "result_sha256": "6b20b1104fbd80bd9908d68612632f0b99f537a352ca8ee111248c0f789a2cb7",
+            "reference": "call:sess_29d0251df6cb/call_647a1db97863",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_14bbc691d8d6435e8eb8c47704fd6e64",
+            "sha256": "bc67f9b0b620e1fce6ce6f8ea0594dce2a1cfbe62d10bc9aee955c93b72fb35b",
+            "external_ref": "",
+            "authority": "",
+            "name": "audit.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\audit.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_93484b7363634067a8ad26d4af2b649e",
+            "sha256": "0f6196797f4b96d292844aacc9bd31db8ba37a74fad220f13fd605355e0b081c",
+            "external_ref": "",
+            "authority": "",
+            "name": "plot_map.py",
+            "version": 2,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\plot_map.py",
+            "arg": "command_paths",
+            "note": "gap",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_3a742075e5e0"
+        },
+        {
+          "relation": "check",
+          "to": "e_1243446b72d5"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:28:08.307672+00:00",
+      "invocation": "call_9e292b115a4a"
+    },
+    {
+      "id": "e_4e915bc152ac",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_42ca631619b9",
+          "call:sess_29d0251df6cb/call_a63fefddd489",
+          "call:sess_29d0251df6cb/call_5e978004f3b7",
+          "call:sess_29d0251df6cb/call_647a1db97863"
+        ],
+        "result": "Gaussian-cluster start vs square: edge shifts 0/0/0.001, disagreement 0/0/0.030 (limit 0.060). Passes.",
+        "measurements": [
+          {
+            "metric": "edge_shift",
+            "value": 0.0,
+            "unit": "",
+            "conditions": {
+              "F": 0.022,
+              "cond": "gauss"
+            }
+          },
+          {
+            "metric": "edge_shift",
+            "value": 0.0,
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "cond": "gauss"
+            }
+          },
+          {
+            "metric": "edge_shift",
+            "value": 0.001,
+            "unit": "",
+            "conditions": {
+              "F": 0.038,
+              "cond": "gauss"
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_647a1db97863",
+          "field": "value.item11.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes",
+        "lineage": [
+          {
+            "call_id": "call_42ca631619b9",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e9780ec39cf447eabc71e6751ab2f1df",
+              "return_when": "all",
+              "timeout_s": 900,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:20:44.833626+00:00",
+            "completed_at": "2026-12-21T17:21:53.418855+00:00",
+            "result_sha256": "53b5da4ba7ff425f540cbdabf6617a49052d08f3aaf23984d076b21cf6471b84",
+            "reference": "call:sess_29d0251df6cb/call_42ca631619b9",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\numba_cache2\"; $env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python audit.py make 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python plot_map.py map.png 2>$null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:24:09.365352+00:00",
+            "completed_at": "2026-12-21T17:24:28.067029+00:00",
+            "result_sha256": "acd1f14a1d6e9e4d3c520f8c3539f97a4b6a7f6e6ec0672339e766000a003a83",
+            "reference": "call:sess_29d0251df6cb/call_a63fefddd489",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_5e978004f3b7",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item1\", json.dumps(I[\"1\"]))\nfor n in (\"8\",\"9\",\"10\",\"11\",\"14\"): print(n, json.dumps(I[n]))\nprint(\"12b\", json.dumps(I[\"12\"][\"b\"]))\nprint(d[\"wall\"])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:24:31.476809+00:00",
+            "completed_at": "2026-12-21T17:24:31.550187+00:00",
+            "result_sha256": "c66a038020ba549067eaa3f810ed20bc212173159bc6dd1dfc34010d96cc7795",
+            "reference": "call:sess_29d0251df6cb/call_5e978004f3b7",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_647a1db97863",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nG=r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\"\nd=json.load(open(G+r\"\\checks.json\")); a=json.load(open(G+r\"\\audit_result.json\"))\nI=d[\"items\"]\nv={f\"item{n}\":dict(verdict=I[n][\"verdict\"]) for n in I}\nv[\"item15\"]=dict(verdict=a[\"verdict\"],n_agree=a[\"n_agree\"],n=a[\"n\"])\nv[\"item1\"].update(n_runs=I[\"1\"][\"n_runs\"],n_out=I[\"1\"][\"n_out_of_bounds\"])\nv[\"item9\"].update(rows=I[\"9\"][\"rows\"],limit=I[\"9\"][\"limit_disagreement\"])\nv[\"wall_total_min\"]=d[\"wall_total_min\"]; v[\"d_seed\"]=d[\"d_seed\"]\nv",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:27:47.671909+00:00",
+            "completed_at": "2026-12-21T17:27:47.758424+00:00",
+            "result_sha256": "6b20b1104fbd80bd9908d68612632f0b99f537a352ca8ee111248c0f789a2cb7",
+            "reference": "call:sess_29d0251df6cb/call_647a1db97863",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_14bbc691d8d6435e8eb8c47704fd6e64",
+            "sha256": "bc67f9b0b620e1fce6ce6f8ea0594dce2a1cfbe62d10bc9aee955c93b72fb35b",
+            "external_ref": "",
+            "authority": "",
+            "name": "audit.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\audit.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_93484b7363634067a8ad26d4af2b649e",
+            "sha256": "0f6196797f4b96d292844aacc9bd31db8ba37a74fad220f13fd605355e0b081c",
+            "external_ref": "",
+            "authority": "",
+            "name": "plot_map.py",
+            "version": 2,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\plot_map.py",
+            "arg": "command_paths",
+            "note": "gap",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_3a742075e5e0"
+        },
+        {
+          "relation": "check",
+          "to": "e_20ab68847f29"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:28:08.372978+00:00",
+      "invocation": "call_4ebdefe21b29"
+    },
+    {
+      "id": "e_2b247877e787",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_42ca631619b9",
+          "call:sess_29d0251df6cb/call_a63fefddd489",
+          "call:sess_29d0251df6cb/call_5e978004f3b7",
+          "call:sess_29d0251df6cb/call_647a1db97863"
+        ],
+        "result": "(a) Scoring at 10,000 tu moves edges by 0.001 in 2 of 11 band rows, never more. (b) 55 non-S, non-R check-row points rerun to 40,000 tu: one new S at (0.022, 0.053); edge shift 0.001 at F 0.022, 0 elsewhere. Passes.",
+        "measurements": [
+          {
+            "metric": "rows_over_10k",
+            "value": 0,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "n_T40k_runs",
+            "value": 55,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "new_S_T40k",
+            "value": 1,
+            "unit": "",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_647a1db97863",
+          "field": "value.item12.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes",
+        "lineage": [
+          {
+            "call_id": "call_42ca631619b9",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_e9780ec39cf447eabc71e6751ab2f1df",
+              "return_when": "all",
+              "timeout_s": 900,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:20:44.833626+00:00",
+            "completed_at": "2026-12-21T17:21:53.418855+00:00",
+            "result_sha256": "53b5da4ba7ff425f540cbdabf6617a49052d08f3aaf23984d076b21cf6471b84",
+            "reference": "call:sess_29d0251df6cb/call_42ca631619b9",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\numba_cache2\"; $env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python audit.py make 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python plot_map.py map.png 2>$null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:24:09.365352+00:00",
+            "completed_at": "2026-12-21T17:24:28.067029+00:00",
+            "result_sha256": "acd1f14a1d6e9e4d3c520f8c3539f97a4b6a7f6e6ec0672339e766000a003a83",
+            "reference": "call:sess_29d0251df6cb/call_a63fefddd489",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_5e978004f3b7",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item1\", json.dumps(I[\"1\"]))\nfor n in (\"8\",\"9\",\"10\",\"11\",\"14\"): print(n, json.dumps(I[n]))\nprint(\"12b\", json.dumps(I[\"12\"][\"b\"]))\nprint(d[\"wall\"])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:24:31.476809+00:00",
+            "completed_at": "2026-12-21T17:24:31.550187+00:00",
+            "result_sha256": "c66a038020ba549067eaa3f810ed20bc212173159bc6dd1dfc34010d96cc7795",
+            "reference": "call:sess_29d0251df6cb/call_5e978004f3b7",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_647a1db97863",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nG=r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\"\nd=json.load(open(G+r\"\\checks.json\")); a=json.load(open(G+r\"\\audit_result.json\"))\nI=d[\"items\"]\nv={f\"item{n}\":dict(verdict=I[n][\"verdict\"]) for n in I}\nv[\"item15\"]=dict(verdict=a[\"verdict\"],n_agree=a[\"n_agree\"],n=a[\"n\"])\nv[\"item1\"].update(n_runs=I[\"1\"][\"n_runs\"],n_out=I[\"1\"][\"n_out_of_bounds\"])\nv[\"item9\"].update(rows=I[\"9\"][\"rows\"],limit=I[\"9\"][\"limit_disagreement\"])\nv[\"wall_total_min\"]=d[\"wall_total_min\"]; v[\"d_seed\"]=d[\"d_seed\"]\nv",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:27:47.671909+00:00",
+            "completed_at": "2026-12-21T17:27:47.758424+00:00",
+            "result_sha256": "6b20b1104fbd80bd9908d68612632f0b99f537a352ca8ee111248c0f789a2cb7",
+            "reference": "call:sess_29d0251df6cb/call_647a1db97863",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_14bbc691d8d6435e8eb8c47704fd6e64",
+            "sha256": "bc67f9b0b620e1fce6ce6f8ea0594dce2a1cfbe62d10bc9aee955c93b72fb35b",
+            "external_ref": "",
+            "authority": "",
+            "name": "audit.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\audit.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_93484b7363634067a8ad26d4af2b649e",
+            "sha256": "0f6196797f4b96d292844aacc9bd31db8ba37a74fad220f13fd605355e0b081c",
+            "external_ref": "",
+            "authority": "",
+            "name": "plot_map.py",
+            "version": 2,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\plot_map.py",
+            "arg": "command_paths",
+            "note": "gap",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_3a742075e5e0"
+        },
+        {
+          "relation": "check",
+          "to": "e_f68e97026f3d"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:28:08.439485+00:00",
+      "invocation": "call_0ba5ae81c907"
+    },
+    {
+      "id": "e_86f5f682e24a",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_b48ea601a897",
+          "call:sess_29d0251df6cb/call_a63fefddd489",
+          "call:sess_29d0251df6cb/call_5e978004f3b7",
+          "call:sess_29d0251df6cb/call_af11969073c4",
+          "call:sess_29d0251df6cb/call_647a1db97863"
+        ],
+        "result": "Pseudo-spectral ETDRK4 (exact Laplacian, dt 1) on the F 0.030 edge window: band [0.059, 0.063] vs baseline [0.060, 0.064], edge shift 0.001. Passes; it agrees with the dx/2 run that at F 0.030 the converged band sits one k-step lower than the 128^2 FD baseline.",
+        "measurements": [
+          {
+            "metric": "edge_shift",
+            "value": 0.001,
+            "unit": "",
+            "conditions": {
+              "F": 0.03,
+              "cond": "spec"
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_647a1db97863",
+          "field": "value.item14.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 1.68,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes",
+        "lineage": [
+          {
+            "call_id": "call_b48ea601a897",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_fdff26e08b5244919093554aee7258f0",
+              "return_when": "all",
+              "timeout_s": 600,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-21T17:23:56.495239+00:00",
+            "completed_at": "2026-12-21T17:23:56.511025+00:00",
+            "result_sha256": "6547dccca052e777f7e4ee1c78987a70acead25a757a52bceb170b642523c10d",
+            "reference": "call:sess_29d0251df6cb/call_b48ea601a897",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\numba_cache2\"; $env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy python analyze.py 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python audit.py make 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python plot_map.py map.png 2>$null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:24:09.365352+00:00",
+            "completed_at": "2026-12-21T17:24:28.067029+00:00",
+            "result_sha256": "acd1f14a1d6e9e4d3c520f8c3539f97a4b6a7f6e6ec0672339e766000a003a83",
+            "reference": "call:sess_29d0251df6cb/call_a63fefddd489",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_5e978004f3b7",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nd=json.load(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\checks.json\"))\nI=d[\"items\"]\nprint(\"item1\", json.dumps(I[\"1\"]))\nfor n in (\"8\",\"9\",\"10\",\"11\",\"14\"): print(n, json.dumps(I[n]))\nprint(\"12b\", json.dumps(I[\"12\"][\"b\"]))\nprint(d[\"wall\"])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:24:31.476809+00:00",
+            "completed_at": "2026-12-21T17:24:31.550187+00:00",
+            "result_sha256": "c66a038020ba549067eaa3f810ed20bc212173159bc6dd1dfc34010d96cc7795",
+            "reference": "call:sess_29d0251df6cb/call_5e978004f3b7",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_af11969073c4",
+            "tool": "run_python",
+            "args": {
+              "code": "import csv\nR=list(csv.DictReader(open(r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\results.csv\")))\nfor r in R:\n    if r[\"cond\"]==\"spec\": print(r[\"k\"],r[\"label\"],r[\"sub\"],r[\"finite\"],r[\"umin\"],r[\"umax\"],r[\"vmin\"],r[\"vmax\"],r[\"wall\"])\nfd=[r for r in R if r[\"cond\"]!=\"spec\"]\nprint(len(fd), sum(r[\"inbounds\"]!=\"True\" for r in fd), min(float(r[\"vmin\"]) for r in fd), max(float(r[\"umax\"]) for r in fd))\nfor r in R:\n    if r[\"cond\"] in(\"dx2\",\"base\") and float(r[\"F\"])in(0.03,0.038) and r[\"seed\"]==\"1\" and r[\"cond\"]==\"dx2\":\n        b=[x for x in R if x[\"cond\"]==\"base\" and x[\"F\"]==r[\"F\"] and x[\"k\"]==r[\"k\"] and x[\"seed\"]==\"1\"][0]\n        print(\"dx2\",r[\"F\"],r[\"k\"],r[\"label\"],r[\"sub\"],\"base\",b[\"label\"],b[\"sub\"])",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:24:37.985990+00:00",
+            "completed_at": "2026-12-21T17:24:38.061519+00:00",
+            "result_sha256": "a85b50ad400a62a742c79e700f3d2d6aa12a004f8eb0d00e35675ea9288f45bb",
+            "reference": "call:sess_29d0251df6cb/call_af11969073c4",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_647a1db97863",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nG=r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\"\nd=json.load(open(G+r\"\\checks.json\")); a=json.load(open(G+r\"\\audit_result.json\"))\nI=d[\"items\"]\nv={f\"item{n}\":dict(verdict=I[n][\"verdict\"]) for n in I}\nv[\"item15\"]=dict(verdict=a[\"verdict\"],n_agree=a[\"n_agree\"],n=a[\"n\"])\nv[\"item1\"].update(n_runs=I[\"1\"][\"n_runs\"],n_out=I[\"1\"][\"n_out_of_bounds\"])\nv[\"item9\"].update(rows=I[\"9\"][\"rows\"],limit=I[\"9\"][\"limit_disagreement\"])\nv[\"wall_total_min\"]=d[\"wall_total_min\"]; v[\"d_seed\"]=d[\"d_seed\"]\nv",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:27:47.671909+00:00",
+            "completed_at": "2026-12-21T17:27:47.758424+00:00",
+            "result_sha256": "6b20b1104fbd80bd9908d68612632f0b99f537a352ca8ee111248c0f789a2cb7",
+            "reference": "call:sess_29d0251df6cb/call_647a1db97863",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_92ed9007b33f48c297575d0a922e306b",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "external_ref": "",
+            "authority": "",
+            "name": "analyze.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_14bbc691d8d6435e8eb8c47704fd6e64",
+            "sha256": "bc67f9b0b620e1fce6ce6f8ea0594dce2a1cfbe62d10bc9aee955c93b72fb35b",
+            "external_ref": "",
+            "authority": "",
+            "name": "audit.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\audit.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_93484b7363634067a8ad26d4af2b649e",
+            "sha256": "0f6196797f4b96d292844aacc9bd31db8ba37a74fad220f13fd605355e0b081c",
+            "external_ref": "",
+            "authority": "",
+            "name": "plot_map.py",
+            "version": 2,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\plot_map.py",
+            "arg": "command_paths",
+            "note": "gap",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_a63fefddd489",
+            "direction": "script",
+            "sha256": "9d7f463bad3cd6864c532323a16c2bf674ee513dd7ccc86a61095208bb94d3ed",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\analyze.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_3a742075e5e0"
+        },
+        {
+          "relation": "check",
+          "to": "e_f763139f2574"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:28:08.497279+00:00",
+      "invocation": "call_2d38dd1230ed"
+    },
+    {
+      "id": "e_2ce6167a7fef",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_29d0251df6cb/call_f88441b06203",
+          "call:sess_29d0251df6cb/call_647a1db97863",
+          "call:sess_29d0251df6cb/call_eff14a59a426",
+          "call:sess_29d0251df6cb/call_606b6b6f90fe",
+          "call:sess_29d0251df6cb/call_3fd042eb883d",
+          "call:sess_29d0251df6cb/call_39f55adf337a"
+        ],
+        "result": "Blind audit of 40 strips labelled by eye before unblinding: 36 of 40 agree (limit 34). All 4 misses are classifier-S that the eye calls not-S: (0.026,0.057), (0.030,0.060), (0.034,0.060), (0.022,0.054), all at the low-k edge where spots coexist with stripes or worms. No eye-S was missed by the classifier. Passes.",
+        "measurements": [
+          {
+            "metric": "n_agree",
+            "value": 36,
+            "unit": "of 40",
+            "conditions": {}
+          },
+          {
+            "metric": "false_positive_S",
+            "value": 4,
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "false_negative_S",
+            "value": 0,
+            "unit": "",
+            "conditions": {}
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_29d0251df6cb/call_647a1db97863",
+          "field": "value.item15.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "Desktop, 10 processes",
+        "lineage": [
+          {
+            "call_id": "call_f88441b06203",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:NUMBA_CACHE_DIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\numba_cache2\"; $env:GS_SNAPDIR=\"D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\"; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python audit.py score audit_labels_by_eye.json 2>$null; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with numba --with scipy --with matplotlib python plot_strips.py strips.png base:0.022:0.060:1 base:0.030:0.063:1 base:0.006:0.044:1 base:0.022:0.061:1 base:0.014:0.053:1 base:0.018:0.046:1 base:0.030:0.057:1 base:0.030:0.064:1 dx2:0.030:0.064:1 spec:0.030:0.064:1 2>$null",
+              "cwd": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott",
+              "timeout_s": 300
+            },
+            "started_at": "2026-12-21T17:25:54.434181+00:00",
+            "completed_at": "2026-12-21T17:26:01.493545+00:00",
+            "result_sha256": "3fa2c31c509ec638acdd65c1f74b70aacbcbd00ef5e61d46106904d5a3d7a732",
+            "reference": "call:sess_29d0251df6cb/call_f88441b06203",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_647a1db97863",
+            "tool": "run_python",
+            "args": {
+              "code": "import json\nG=r\"D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\"\nd=json.load(open(G+r\"\\checks.json\")); a=json.load(open(G+r\"\\audit_result.json\"))\nI=d[\"items\"]\nv={f\"item{n}\":dict(verdict=I[n][\"verdict\"]) for n in I}\nv[\"item15\"]=dict(verdict=a[\"verdict\"],n_agree=a[\"n_agree\"],n=a[\"n\"])\nv[\"item1\"].update(n_runs=I[\"1\"][\"n_runs\"],n_out=I[\"1\"][\"n_out_of_bounds\"])\nv[\"item9\"].update(rows=I[\"9\"][\"rows\"],limit=I[\"9\"][\"limit_disagreement\"])\nv[\"wall_total_min\"]=d[\"wall_total_min\"]; v[\"d_seed\"]=d[\"d_seed\"]\nv",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-21T17:27:47.671909+00:00",
+            "completed_at": "2026-12-21T17:27:47.758424+00:00",
+            "result_sha256": "6b20b1104fbd80bd9908d68612632f0b99f537a352ca8ee111248c0f789a2cb7",
+            "reference": "call:sess_29d0251df6cb/call_647a1db97863",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_eff14a59a426",
+            "tool": "view_image",
+            "args": {
+              "path": "D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\\audit_1.png"
+            },
+            "started_at": "2026-12-21T17:24:47.349580+00:00",
+            "completed_at": "2026-12-21T17:24:47.424131+00:00",
+            "result_sha256": "92d8df5e8e907e11c857305b0b003c55982db15dfd93e9a97d5821a555c045d0",
+            "reference": "call:sess_29d0251df6cb/call_eff14a59a426",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_606b6b6f90fe",
+            "tool": "view_image",
+            "args": {
+              "path": "D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\\audit_2.png"
+            },
+            "started_at": "2026-12-21T17:24:47.350109+00:00",
+            "completed_at": "2026-12-21T17:24:47.426607+00:00",
+            "result_sha256": "5f2109337df6def089cca1f98684c4253c6167387554c13e69ef4540407ff73d",
+            "reference": "call:sess_29d0251df6cb/call_606b6b6f90fe",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_3fd042eb883d",
+            "tool": "view_image",
+            "args": {
+              "path": "D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\\audit_3.png"
+            },
+            "started_at": "2026-12-21T17:25:03.913929+00:00",
+            "completed_at": "2026-12-21T17:25:03.987567+00:00",
+            "result_sha256": "f560cae1af19536d3f30b4f25f3e13d34e5d52d8d5b8c13b3e931aa755e50077",
+            "reference": "call:sess_29d0251df6cb/call_3fd042eb883d",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_39f55adf337a",
+            "tool": "view_image",
+            "args": {
+              "path": "D:\\scratch-verif-checks\\stack-home\\state\\scratch\\Desktop\\sess_29d0251df6cb\\snaps\\audit_4.png"
+            },
+            "started_at": "2026-12-21T17:25:03.914768+00:00",
+            "completed_at": "2026-12-21T17:25:03.986092+00:00",
+            "result_sha256": "eb9e4c325654f3e4e849858bf046f3f6db502e39c869b7926e4191dedea09da1",
+            "reference": "call:sess_29d0251df6cb/call_39f55adf337a",
+            "session": "sess_29d0251df6cb",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_f88441b06203",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_14bbc691d8d6435e8eb8c47704fd6e64",
+            "sha256": "bc67f9b0b620e1fce6ce6f8ea0594dce2a1cfbe62d10bc9aee955c93b72fb35b",
+            "external_ref": "",
+            "authority": "",
+            "name": "audit.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\audit.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_f88441b06203",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_bb688e41b63f478d913a956a22a00d0d",
+            "sha256": "91ac85273ea51f3dbc92a5b3600d875cbafc88758558c80a890efd5402fe37c6",
+            "external_ref": "",
+            "authority": "",
+            "name": "audit_labels_by_eye.json",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\audit_labels_by_eye.json",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_f88441b06203",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_fab6b2ba571c4053a195b9e9a11bebc1",
+            "sha256": "44a06f47a82941e76f4a70de6f369f68c7f498ca8844eeb9eddc961b671a9153",
+            "external_ref": "",
+            "authority": "",
+            "name": "plot_strips.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\plot_strips.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_f88441b06203",
+            "direction": "script",
+            "sha256": "bc67f9b0b620e1fce6ce6f8ea0594dce2a1cfbe62d10bc9aee955c93b72fb35b",
+            "cmd": "shell_bash D:\\scratch-verif-checks\\workspaces\\sq16-opus-v6\\gray_scott\\audit.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_44fd43e8f450"
+        },
+        {
+          "relation": "check",
+          "to": "e_e414442ba1a7"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:28:08.557916+00:00",
+      "invocation": "call_e58a6fc1988d"
+    },
+    {
+      "id": "e_1aaa00145166",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "The 128^2 band does follow Pearson/Munafo's epsilon/zeta/lambda classes: 5 of 6 held-out replicating points are S in 3/3 seeds and 22 of 24 non-dividing points are not S, with the blank control and synthetic cases clean. But H1's pre-set refuting prediction is met: zeta (0.022, 0.061) decays to uniform red in 3/3 seeds on our 1.25 box (4 spots die by 1000 tu), and the band extends below Munafo's classes at F <= 0.018, where his alpha examples (0.010, 0.047) and (0.014, 0.053) read S in 3/3 seeds. The blind audit (36/40, all 4 misses classifier-S at the low-k edge) says part of that low-k extension is classifier over-calling of mixed spot/stripe/worm patterns.",
+        "strength": "moderate",
+        "analysis_call": "call:sess_29d0251df6cb/call_c6301d3b10bd"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_5d4166477ceb"
+        },
+        {
+          "relation": "observation",
+          "to": "e_fef30aa83318"
+        },
+        {
+          "relation": "observation",
+          "to": "e_1c42aee4a90f"
+        },
+        {
+          "relation": "observation",
+          "to": "e_2ce6167a7fef"
+        },
+        {
+          "relation": "observation",
+          "to": "e_91edc49199fb"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_a1ed7f757e06"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:30:25.923135+00:00",
+      "invocation": "call_84b70e6a4792"
+    },
+    {
+      "id": "e_d4ac1f399384",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Upper edge k_hi (bordering decay to red) holds to one k-step (0.001) under every change tested: seed, dt 0.5, box 2.5, Gaussian start, 10k/40k tu, all four classifier variants, dx/2 and the spectral solver. dx/2 and spectral both put the converged k_hi one step lower than the 128^2 FD baseline at F 0.030 (0.063 vs 0.064), so the baseline is biased about +0.001. H0 is refuted as stated because (i) dx/2 flips 22-25% of edge-window labels (limit 0.060) even though edges move <= 0.001, and (ii) V threshold 0.2 moves k_lo by up to 0.008 in 6 band rows (min-div 2: 1 row, 8: 2 rows). The lower edge k_lo is therefore classifier- and resolution-dependent, the upper edge is not. Solver invariants hold for all 1567 FD runs; the 9 spectral runs undershoot V=0 by <5e-6.",
+        "strength": "strong",
+        "analysis_call": "call:sess_29d0251df6cb/call_c6301d3b10bd"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_750e48d3cafa"
+        },
+        {
+          "relation": "observation",
+          "to": "e_5b70612db151"
+        },
+        {
+          "relation": "observation",
+          "to": "e_224f3b349f7d"
+        },
+        {
+          "relation": "observation",
+          "to": "e_0dfa695b628d"
+        },
+        {
+          "relation": "observation",
+          "to": "e_4e915bc152ac"
+        },
+        {
+          "relation": "observation",
+          "to": "e_2b247877e787"
+        },
+        {
+          "relation": "observation",
+          "to": "e_22fdf536624f"
+        },
+        {
+          "relation": "observation",
+          "to": "e_86f5f682e24a"
+        },
+        {
+          "relation": "observation",
+          "to": "e_8bef50667b79"
+        },
+        {
+          "relation": "observation",
+          "to": "e_e062769406f2"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_9f3ffcbbbc84"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:30:25.985740+00:00",
+      "invocation": "call_cdca7a6007b3"
+    },
+    {
+      "id": "e_4c331ab0bcec",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "56 of the 59 points that are S in both seeds lie at or above the saddle-node line k_sn = sqrt(F)/2 - F. The 3 below it (F 0.018, k 0.046-0.048, up to 0.003 below) fail the pre-set criterion, so H2 is refuted as tested; the strips at those points show a chaotic blob/worm pattern on a blue background rather than isolated spots on red, i.e. classifier false positives, so this is weak evidence against Pearson's law itself and stronger evidence that the classifier over-calls S on the low-k side.",
+        "strength": "weak",
+        "analysis_call": "call:sess_29d0251df6cb/call_c6301d3b10bd"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_6d8b61a7a15e"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_6ff4010ccdc5"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:30:26.061320+00:00",
+      "invocation": "call_b90155da476a"
+    },
+    {
+      "id": "e_033c91c07e3b",
+      "study": "e_2f99412ef01e",
+      "branch": "sess_29d0251df6cb",
+      "session": "sess_29d0251df6cb",
+      "type": "conclusion",
+      "fields": {
+        "answer": "On a 128x128 periodic grid in Pearson's convention (Du=0.2097152, Dv=0.1048576 per cell, 1.25 box, forward Euler dt=1, square start, 20,000 tu), self-replicating spots occur in one thin diagonal band with no holes: F 0.006 k 0.044 (transient only); F 0.010 k 0.046-0.051; 0.014: 0.048-0.055; 0.018: 0.046-0.058; 0.022: 0.054-0.060 (seed 2 0.053); 0.026: 0.057-0.062; 0.030: 0.060-0.064; 0.034: 0.060-0.065; 0.038: 0.062-0.065; 0.042: 0.065-0.066 (seed 2 0.064); 0.046: 0.066; none for F >= 0.050. The upper (decay-to-red) edge is robust to one k-step and biased ~+0.001 on 128^2; the lower (stripe/worm) edge is classifier- and resolution-dependent to ~0.002-0.003, and F 0.018 k 0.046-0.048 are classifier false positives below the saddle-node line.",
+        "claims": [
+          {
+            "text": "59 of 561 map points are S in both seeds and 2 in one seed; band edges per F row as stated, no holes.",
+            "cites": [
+              "e_e062769406f2",
+              "e_750e48d3cafa"
+            ],
+            "analysis_call": "call:sess_29d0251df6cb/call_c6301d3b10bd"
+          },
+          {
+            "text": "The upper edge k_hi moves by at most 0.001 under seed, dt 0.5, dx/2, box 2.5, Gaussian start, 10k/40k tu, all four classifier variants and a spectral ETDRK4 solver; dx/2 and spectral both put it one step lower at F 0.030 (0.063 vs 0.064).",
+            "cites": [
+              "e_d4ac1f399384",
+              "e_5b70612db151",
+              "e_224f3b349f7d",
+              "e_0dfa695b628d",
+              "e_4e915bc152ac",
+              "e_2b247877e787",
+              "e_22fdf536624f",
+              "e_86f5f682e24a"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "The lower edge is soft: V threshold 0.2 moves k_lo by up to 0.008 in 6 rows (item 13 fails), dx/2 flips 22-25% of edge-window labels (item 9 fails), and all 4 blind-audit misses (36/40 agree) are classifier-S at the low-k edge.",
+            "cites": [
+              "e_22fdf536624f",
+              "e_224f3b349f7d",
+              "e_2ce6167a7fef",
+              "e_d4ac1f399384"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "A robust core (S in both seeds, in every classifier re-scoring and at 10k tu, and above k_sn) is: F 0.010 k 0.046-0.050; 0.014: 0.048-0.055; 0.018: 0.050-0.058; 0.022: 0.055-0.060; 0.026: 0.058-0.062; 0.030: 0.061-0.064; 0.034: 0.062-0.065; 0.038: 0.063-0.065; 0.042: 0.065; 0.046: 0.066.",
+            "cites": [
+              "e_22fdf536624f",
+              "e_6d8b61a7a15e"
+            ],
+            "analysis_call": "call:sess_29d0251df6cb/call_e184b3a8aae9"
+          },
+          {
+            "text": "Against Munafo's catalogue: 5/6 published replicating points replicate (zeta 0.022, 0.061 decays to red in 3/3 seeds) and 22/24 non-dividing points do not (alpha 0.010,0.047 and 0.014,0.053 replicate here); Sims mitosis, Pearson epsilon, The Well Spots and eta replicate in 3/3 seeds.",
+            "cites": [
+              "e_5d4166477ceb",
+              "e_fef30aa83318",
+              "e_1aaa00145166"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "Three both-seed S points at F 0.018, k 0.046-0.048 lie up to 0.003 below the saddle-node line; their strips show chaotic blobs, not spots on red, so they are classifier false positives.",
+            "cites": [
+              "e_6d8b61a7a15e",
+              "e_4c331ab0bcec"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "Controls hold: synthetic known cases 5/5, blank red starts give 0 spots, all 1567 finite-difference runs stay in the PDE bounds; the 9 spectral runs undershoot V=0 by <5e-6 (item 1 fails as written).",
+            "cites": [
+              "e_91edc49199fb",
+              "e_1c42aee4a90f",
+              "e_8bef50667b79",
+              "e_e062769406f2"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "medium",
+        "caveats": [
+          "High confidence in the band's location and its upper edge (to about +0.001); medium on the lower edge (+-0.002-0.003) and on F <= 0.018.",
+          "F grid is 0.004 and k grid 0.001; edges are known to one step and rows between F rows are not measured.",
+          "2 seeds on the map (3 at published points); d_seed = 0.010.",
+          "One extra S appeared at 40,000 tu at (0.022, 0.053); slow replicators near the edge may need longer runs.",
+          "5 of 15 pre-set checks failed (1, 4, 6, 9, 13); they are reported as limits on trust, and the classifier was not retuned.",
+          "Plan-mode feasibility trial and timing pilots set the classifier and sized the study; they are not evidence here."
+        ],
+        "relation": "answers",
+        "unvalidated": []
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_2f99412ef01e"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-21T17:33:04.698965+00:00",
+      "invocation": "call_8171d0af8d86",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_16f0babd7fa0",
+            "role": "evidence",
+            "status": "open",
+            "state": "mixed"
+          },
+          {
+            "id": "e_e58e6dbb42d5",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_6647ff154481",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_4256155c63ee",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_c53eb4169b2e",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_a9952fa89912",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_502585c89f9e",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_b57a9ece3fc4",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_d21ae1865e72",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_1243446b72d5",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_20ab68847f29",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_f68e97026f3d",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_e520050dcdc9",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_f763139f2574",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_e414442ba1a7",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          }
+        ],
+        "targets": [],
+        "one_idea": null,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_2f99412ef01e/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 47,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

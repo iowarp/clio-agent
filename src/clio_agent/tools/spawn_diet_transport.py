@@ -45,11 +45,36 @@ class RootedStdioTransport(StdioTransport):
 
     _clio_stderr_sink: Any = None
     _clio_stderr_pipe: Any = None
+    _clio_prepare_before_spawn: Callable[[], Any] | None = None
+    _clio_prepared_replacement: Any = None
+
+    def _apply_prepared_transport(self, fresh: Any) -> None:
+        from clio_agent.tools.fleet_serving import net_child_of, stamp_net_child  # noqa: PLC0415
+
+        self.command, self.args, self.env, self.cwd = (
+            fresh.command,
+            fresh.args,
+            fresh.env,
+            fresh.cwd,
+        )
+        self.log_file = getattr(fresh, "log_file", self.log_file)
+        self._clio_stderr_sink = getattr(fresh, "_clio_stderr_sink", self._clio_stderr_sink)
+        child = net_child_of(fresh)
+        if child:
+            stamp_net_child(self, child)
+        self._clio_prepared_replacement = fresh
+        self._clio_prepare_before_spawn = None
 
     async def connect(self, **kwargs: Any) -> Any:
         """Spawn (or reuse) the server, in its working directory made again if it went."""
 
         spawning = self._connect_task is None or self._connect_task.done()
+        if spawning and self._clio_prepare_before_spawn is not None:
+            import asyncio  # noqa: PLC0415
+
+            fresh = await asyncio.to_thread(self._clio_prepare_before_spawn)
+            if fresh is not None:
+                self._apply_prepared_transport(fresh)
         if self.cwd and spawning:
             from clio_agent.tools.mount_failures import recreate_root  # noqa: PLC0415
 
@@ -138,18 +163,44 @@ class DietStdioTransport(RootedStdioTransport):
         return await super().connect(**kwargs)
 
 
-def stdio_transport(spec: Any, cwd: str | None, dieted: bool) -> Callable[..., Any]:
+def _deferred_provision_builder(spec: Any, cwd: str | None) -> Callable[[], Any]:
+    """Provision outside the Windows fence on first spawn, then rebuild the direct launch."""
+
+    def _prepare() -> Any:
+        from clio_agent.tools import mcp_prepare  # noqa: PLC0415
+        from clio_agent.tools.mcp_config import transport_for  # noqa: PLC0415 - cycle
+
+        if mcp_prepare.builds_outside_fence():
+            mcp_prepare.provision(spec.name, spec, cwd=cwd)
+        return transport_for(spec, cwd=cwd)
+
+    return _prepare
+
+
+def stdio_transport(
+    spec: Any, cwd: str | None, dieted: bool, *, deferred_provision: bool = False
+) -> Callable[..., Any]:
     """The constructor ``transport_for`` builds a stdio transport with.
 
     A dieted launch gets :class:`DietStdioTransport`, bound to the plan it applied and to
-    a rebuild of the same spec; any other launch is a :class:`RootedStdioTransport`.
+    a rebuild of the same spec; any other launch is a :class:`RootedStdioTransport` (with
+    a deferred outside-fence provision hook when ``deferred_provision`` is set).
     """
 
     from clio_agent.tools.mcp_launch_job import install_launch_breakaway  # noqa: PLC0415
 
     install_launch_breakaway()
     if not dieted:
-        return RootedStdioTransport
+        if not deferred_provision:
+            return RootedStdioTransport
+        hook = _deferred_provision_builder(spec, cwd)
+
+        def _make(*args: Any, **kwargs: Any) -> RootedStdioTransport:
+            transport = RootedStdioTransport(*args, **kwargs)
+            transport._clio_prepare_before_spawn = hook
+            return transport
+
+        return _make
     from clio_agent.tools.mcp_config import transport_for  # noqa: PLC0415 - cycle
 
     return partial(

@@ -41,6 +41,8 @@ MCP_ENVIRONMENT_REPAIR_FAILED = "mcp_environment_repair_failed"
 NO_PYVENV_CFG = "no_pyvenv_cfg"
 NO_INTERPRETER = "no_interpreter"
 CORRUPT_INTERPRETER = "corrupt_interpreter"
+PREBUILT_SITE_MISSING = "prebuilt_site_missing"
+BROKEN_PYVENV_HOME = "broken_pyvenv_home"
 
 _ENVIRONMENTS = "mcp-environments"
 #: Beside clio-kit's own trees, so its cache upkeep never mistakes a lock for a server.
@@ -85,6 +87,34 @@ def environment_problem(environment: Path) -> str | None:
                     return CORRUPT_INTERPRETER
         except OSError:
             return CORRUPT_INTERPRETER
+    stamp_file = environment / "clio-prelaid.json"
+    if stamp_file.is_file():
+        import json  # noqa: PLC0415
+
+        try:
+            stamp = json.loads(stamp_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            stamp = None
+        prebuilt_site = stamp.get("prebuilt_site") if isinstance(stamp, dict) else None
+        if isinstance(prebuilt_site, str) and prebuilt_site and not Path(prebuilt_site).is_dir():
+            return PREBUILT_SITE_MISSING
+        if os.name == "nt" and prebuilt_site:
+            try:
+                cfg_lines = (environment / "pyvenv.cfg").read_text(encoding="utf-8").splitlines()
+            except OSError:
+                return NO_PYVENV_CFG
+            home = next(
+                (
+                    val.strip()
+                    for line in cfg_lines
+                    if "=" in line
+                    for key, _, val in (line.partition("="),)
+                    if key.strip() == "home"
+                ),
+                "",
+            )
+            if home and not Path(home).is_dir():
+                return BROKEN_PYVENV_HOME
     return None
 
 

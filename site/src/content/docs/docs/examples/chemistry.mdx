@@ -7,10 +7,9 @@ lastUpdated: false
 import { LinkCard } from '@astrojs/starlight/components';
 import Capture from '../../../../components/overview/Capture';
 import { captureImage } from '../../../../lib/captures';
-import imaginaryMode from '../../../../assets/tutorials/chemistry/imaginary-mode.png';
-import dihedralEdit from '../../../../assets/tutorials/chemistry/dihedral-edit.png';
-import avogadroStream from '../../../../assets/tutorials/chemistry/avogadro-stream.png';
-import magnetiteCell from '../../../../assets/tutorials/chemistry/magnetite-unit-cell.png';
+
+import chem50 from "../../../../assets/captures/chemistry-xtb-50.png";
+import chemThermo100 from "../../../../assets/captures/chemistry-thermo-100.png";
 
 Alembic is CLIO's computational chemistry agent. It finds compounds in PubChem, builds
 and edits structures, computes energies, frequencies and thermochemistry with xTB, MACE
@@ -35,9 +34,10 @@ The optimized eclipsed structure has one imaginary frequency, 287.29i cm⁻¹. A
 *"Show me the spectrum and play the imaginary mode"*, the agent played the mode in the
 viewer.
 
-<Capture client:visible image={await captureImage(imaginaryMode)}
-  alt="CLIO with the ethane conversation on the left, reporting one imaginary frequency at 287.3i cm⁻¹, and the 3D viewer in a tab on the right playing the mode: ethane with its two methyl groups twisting"
-  caption="The imaginary mode, played in the viewer beside the conversation. The frame slider and Pause control the animation." />
+<Capture client:visible image={await captureImage(chem50)}
+  alt="CLIO 50% split view of Alembic computing GFN2-xTB methane combustion thermochemistry with per-species Gibbs energies and checks beside the workspace result"
+  caption="Alembic computing GFN2-xTB thermochemistry for CH₄ + 2 O₂ → CO₂ + 2 H₂O at 298 K alongside the live workbench output."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 With a rectangle drawn over one methyl group (the viewer's **Region** button), the
 question was *"What is this motion?"*. The agent named the marked atoms, measured their
@@ -58,9 +58,10 @@ conformer. In the viewer's **Edit** mode, picking the O–C–C–O atoms shows 
 −178°. Typing 60 and choosing **Apply** writes the edited structure as a new file and
 reports it to the agent.
 
-<Capture client:visible image={await captureImage(dihedralEdit)}
-  alt="The 3D viewer in Edit mode with four atoms selected and the line dihedral O0–C1–C2–O3: -178.0°, a slider, a value box and an Apply button"
-  caption="Edit mode: the four picked atoms and their dihedral, ready to be set." />
+<Capture client:visible image={await captureImage(chemThermo100)}
+  alt="CLIO 100% full-width table of per-species GFN2-xTB electronic energy, ZPE, enthalpy, entropy, Gibbs free energy, and maximum force for CH4, O2, CO2, and H2O"
+  caption="Full-width view of reaction_thermo.csv with per-species GFN2-xTB thermochemistry (multiplicity 3 for O₂, zero imaginary modes across all four species)."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 *"Re-optimize from this geometry and tell me which conformer is lower and by how
 much."* The agent started from the edited file, re-optimized with frequencies and found
@@ -70,10 +71,6 @@ For more than bond, angle and dihedral edits, the same structure can be opened i
 Avogadro 2. Asked to open it there, the agent found Avogadro was not installed, asked
 before installing it, then opened the conformer. The full Avogadro window runs inside
 the conversation.
-
-<Capture client:visible image={await captureImage(avogadroStream)}
-  alt="CLIO with an ethylene glycol conversation on the left and an Avogadro tab on the right showing the full Avogadro 2 window with the molecule as balls and sticks"
-  caption="Avogadro 2 in a tab beside the conversation. Installed once, it opens in any conversation." />
 
 ## A reaction energy across three methods
 
@@ -104,10 +101,6 @@ because the reaction has the same number of gas molecules on each side.
 CLIO asked for a Materials Project API key in the FDMNES connector's card; the key is
 typed into the card and never into the conversation. The agent chose the cubic Fd-3m
 entry, the lowest above the convex hull, and opened it with its unit cell.
-
-<Capture client:visible image={await captureImage(magnetiteCell)}
-  alt="The 3D viewer showing Fe3O4 Fd-3m (mp-aaaabcoo): iron and oxygen atoms with the unit cell outlined"
-  caption="Magnetite from the Materials Project, with its unit cell." />
 
 *"Compute the Fe K-edge XANES for each inequivalent iron site."* From the structure the
 agent identified the tetrahedral iron (Fe–O 1.92 Å) and the octahedral iron (2.06 Å)

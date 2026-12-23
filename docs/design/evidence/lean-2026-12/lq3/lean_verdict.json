@@ -1,0 +1,29 @@
+﻿{
+  "verdict": "proved",
+  "reasons": [],
+  "theorem": "quadratic_nonneg",
+  "file": "Proofs/QuadraticNonneg.lean",
+  "module": "Proofs.QuadraticNonneg",
+  "project": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+  "toolchain": "leanprover/lean4:v4.38.0-rc1",
+  "kind": "theorem",
+  "statement": "quadratic_nonneg (x : ℝ) : 0 ≤ x ^ 2 - 2 * x + 1",
+  "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "axioms_beyond_standard": [],
+  "standard_axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "build": {
+    "command": "lake build Proofs.QuadraticNonneg",
+    "exit_code": 0
+  },
+  "errors": [],
+  "sorries": [],
+  "kernel_check_off": []
+}

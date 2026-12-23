@@ -114,18 +114,16 @@ _ASSIGNMENT_KINDS = frozenset({"Session", "Subagent"})
 _RESUMED_ACTIVITIES = frozenset({"busy", "executing", "stopping", "interrupted", "recovering"})
 #: What a subagent the restart interrupted reads as, to its parent and in its own record.
 RESTART_STOPPED_MESSAGE = (
-    "The service restarted while this subagent was working, and nothing resumed it: its "
-    "parent decides what happens next. Its retained context and confirmed input are kept. "
-    "Earlier operations may have affected the environment. Message it to continue, restart "
-    "it, or cancel it."
+    "This background agent stopped when CLIO restarted and did not continue on its own. "
+    "Its conversation history is saved, and any changes it already made may still be in place. "
+    "Send it a message to continue, run it again, or cancel it."
 )
 
 
 #: What a top-level session the restart interrupted reads as in its own assignment record.
 RESTART_SESSION_STOPPED_MESSAGE = (
-    "The service restarted while this conversation was working. No new turn was started "
-    "automatically. Retained context, confirmed input, and pending items are kept for the "
-    "person."
+    "This conversation stopped when CLIO restarted and paused instead of continuing on its own. "
+    "Your messages and earlier progress are saved; send a message whenever you want to continue."
 )
 
 
@@ -314,7 +312,10 @@ async def _restore_assignment(self: Conversations, handle: str) -> None:
                 current = self.history.task_snapshot(task.handle)
                 if current is None or current.terminal_at is not None:
                     return
-                message = "Retained assignment details are unavailable; inspect the original Core records before execution."
+                message = (
+                    "Saved details for this conversation's interrupted run could not be read, "
+                    "so CLIO paused it. Check recent files or outputs before continuing."
+                )
                 if current.status == "task_state_uncertain" and current.progress.message == message:
                     return
                 observed = current.model_copy(

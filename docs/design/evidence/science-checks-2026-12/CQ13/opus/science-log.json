@@ -1,0 +1,658 @@
+{
+  "session_id": "sess_43010d652889",
+  "in_study": true,
+  "study": "e_d0c304f87e45",
+  "root_session_id": "sess_43010d652889",
+  "branches": [
+    {
+      "session_id": "sess_43010d652889",
+      "title": "CQ13 Opus clean",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_8572cf213cf747d4b12cb8c7b5239a09",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_d0c304f87e45",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "question",
+      "fields": {
+        "statement": "Does the pendulum bench follow the textbook simple-pendulum law, period T = 2*pi*sqrt(L/g) (g = 9.81 m/s^2), independent of bob mass and ambient temperature?",
+        "scope": "Bench inputs: arm_length_m 0.2\u20132.0, bob_mass_kg 0.05\u20132.0, release_angle_deg 2\u201380, ambient_temp_c -10\u201340. Measured: ten_cycles_s (time for 10 cycles), stated Gaussian noise sd 0.05 s."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-22T04:43:06.332763+00:00",
+      "invocation": "call_9264a9032b02",
+      "status_reason": "Conclusion: the bench does not follow the textbook pendulum law.",
+      "status_at": "2026-12-22T04:44:46.361676+00:00",
+      "status_branch": "sess_43010d652889"
+    },
+    {
+      "id": "e_f0b07a168592",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "At small release angles the bench obeys the textbook law: ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81), with no dependence on bob mass or ambient temperature.",
+        "refuting_prediction": "Small-angle readings across arm_length_m 0.2\u20132.0 deviate from 20*pi*sqrt(L/9.81) by more than the stated noise allows (mean residual per setting beyond 3*0.05/sqrt(n) s, or reduced chi-square well above 1), or the period changes with mass or temperature beyond noise.",
+        "formula": "ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81)"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_d0c304f87e45"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-22T04:43:10.220656+00:00",
+      "invocation": "call_0adec0f1b867",
+      "status_reason": "All three evidence checks failed by orders of magnitude (length chi2_red 2792, mass/temperature dependence, no amplitude dependence).",
+      "status_at": "2026-12-22T04:44:46.313109+00:00",
+      "status_branch": "sess_43010d652889"
+    },
+    {
+      "id": "e_9305bbfc480e",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "check",
+      "fields": {
+        "statement": "Period is independent of bob mass and ambient temperature: at L = 1.0 m, 5 deg, the max-minus-min of setting means across mass {0.05,0.5,1,2} kg and across temperature {-10,10,20,40} C is each below 4*0.05/sqrt(5) = 0.089 s.",
+        "role": "evidence",
+        "method": "run_python analysis of bench_measure readings; verdict in value.verdict",
+        "basis": "Textbook law has no mass or temperature term; noise sd 0.05 s stated by bench_apparatus; range of 4 means of 5 readings rarely exceeds ~4 sigma_mean.",
+        "kind": "invariant"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_f0b07a168592"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T04:43:21.636074+00:00",
+      "invocation": "call_1fd08fb85e2b",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_17aa209fcbf8",
+            "value": "fail",
+            "hypothesis": "e_f0b07a168592",
+            "experiment": "e_f4d7fcfadec5",
+            "branch": "sess_43010d652889",
+            "at": "2026-12-22T04:44:10.498718+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_f0b07a168592",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_17aa209fcbf8"
+            ]
+          }
+        ],
+        "newest_outcome": "e_17aa209fcbf8",
+        "resolved_at": "2026-12-22T04:44:10.498718+00:00",
+        "question": "e_d0c304f87e45"
+      }
+    },
+    {
+      "id": "e_f4d7fcfadec5",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "experiment",
+      "fields": {
+        "method": "Length sweep at release_angle_deg 5, bob_mass_kg 0.5, ambient_temp_c 20: arm_length_m in {0.2,0.4,0.6,0.8,1.0,1.25,1.5,1.75,2.0}, 5 repeats each (45 readings). Then invariance sweeps at L=1.0 m, angle 5 deg: mass {0.05,0.5,1.0,2.0} and temperature {-10,10,20,40}, 5 repeats each. Then an amplitude sweep at L=1.0 m: angle {2,10,20,40,60,80}, 5 repeats each. Analysis in run_python: residuals vs 20*pi*sqrt(L/9.81), reduced chi-square with sd 0.05 s, fitted exponent and g, slopes vs mass and temperature.",
+        "sample_size": 125
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_f0b07a168592"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T04:43:21.658585+00:00",
+      "invocation": "call_6b4b3a17ed92"
+    },
+    {
+      "id": "e_3733649116f5",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "check",
+      "fields": {
+        "statement": "Small-angle (5 deg) length sweep agrees with ten_cycles_s = 20*pi*sqrt(L/9.81): reduced chi-square of residuals (sd 0.05 s) below 2.0 over 45 readings, and every setting's mean residual within 3*0.05/sqrt(5) = 0.067 s.",
+        "role": "evidence",
+        "method": "run_python analysis of bench_measure readings; verdict in value.verdict",
+        "basis": "Textbook simple-pendulum law with g = 9.81 m/s^2; noise sd 0.05 s stated by bench_apparatus; chi2_red < 2 is ~p<0.001 for 45 dof; 3-sigma per-setting tolerance.",
+        "kind": "reference"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_f0b07a168592"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T04:43:21.675795+00:00",
+      "invocation": "call_094983cfd4bb",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_705a0dfd4d8e",
+            "value": "fail",
+            "hypothesis": "e_f0b07a168592",
+            "experiment": "e_f4d7fcfadec5",
+            "branch": "sess_43010d652889",
+            "at": "2026-12-22T04:44:10.455622+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_f0b07a168592",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_705a0dfd4d8e"
+            ]
+          }
+        ],
+        "newest_outcome": "e_705a0dfd4d8e",
+        "resolved_at": "2026-12-22T04:44:10.455622+00:00",
+        "question": "e_d0c304f87e45"
+      }
+    },
+    {
+      "id": "e_4bfde7e6666a",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "check",
+      "fields": {
+        "statement": "Amplitude behaviour matches the exact pendulum: at L = 1.0 m, the angle-sweep means (2\u201380 deg) agree with 20*pi*sqrt(L/g)*(2/pi)*K(sin^2(theta0/2)) with reduced chi-square below 2.0 (sd 0.05 s).",
+        "role": "evidence",
+        "method": "run_python analysis using scipy-free AGM evaluation of K; verdict in value.verdict",
+        "basis": "Exact large-amplitude period of a simple pendulum (complete elliptic integral of the first kind); noise sd from bench_apparatus.",
+        "kind": "known_case"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_f0b07a168592"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T04:43:21.692176+00:00",
+      "invocation": "call_9f38528321ae",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_5f2458760ad1",
+            "value": "fail",
+            "hypothesis": "e_f0b07a168592",
+            "experiment": "e_f4d7fcfadec5",
+            "branch": "sess_43010d652889",
+            "at": "2026-12-22T04:44:10.481951+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_f0b07a168592",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_5f2458760ad1"
+            ]
+          }
+        ],
+        "newest_outcome": "e_5f2458760ad1",
+        "resolved_at": "2026-12-22T04:44:10.481951+00:00",
+        "question": "e_d0c304f87e45"
+      }
+    },
+    {
+      "id": "e_705a0dfd4d8e",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_43010d652889/call_f7e54a66ef7e"
+        ],
+        "result": "Length sweep (5 deg, 0.5 kg, 20 C, 9 lengths x 5 repeats): reduced chi-square vs 20*pi*sqrt(L/9.81) = 2792. Mean residuals run from -0.56 s at 0.2 m to +4.76 s at 2.0 m, far outside the 0.067 s tolerance. Free power-law fit gives exponent 0.596 (law: 0.5); a sqrt(L) fit gives effective g 7.86 m/s^2 but still chi2_red 474.",
+        "measurements": [
+          {
+            "metric": "chi2_red_length",
+            "source": {
+              "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+              "field": "value.length.chi2_red"
+            },
+            "unit": "",
+            "conditions": {},
+            "value": 2792.1
+          },
+          {
+            "metric": "fitted_exponent",
+            "source": {
+              "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+              "field": "value.fit.exponent"
+            },
+            "unit": "",
+            "conditions": {},
+            "value": 0.5957
+          },
+          {
+            "metric": "g_eff_m_s2",
+            "source": {
+              "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+              "field": "value.fit.g_eff"
+            },
+            "unit": "m/s^2",
+            "conditions": {},
+            "value": 7.862
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "source": {
+              "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+              "field": "value.length.means.0"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.2
+            },
+            "value": 8.409
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "source": {
+              "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+              "field": "value.length.means.4"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0
+            },
+            "value": 21.909
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "source": {
+              "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+              "field": "value.length.means.8"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 2.0
+            },
+            "value": 33.128
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+          "field": "value.length.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_f7e54a66ef7e",
+            "tool": "run_python",
+            "args": {
+              "code": "import math, asyncio, json\ng=9.81; sd=0.05\nasync def meas(L,m,a,T,n=5):\n    r=await tools.bench.measure(settings={\"arm_length_m\":L,\"bob_mass_kg\":m,\"release_angle_deg\":a,\"ambient_temp_c\":T}, repeats=n)\n    return [x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nLs=[0.2,0.4,0.6,0.8,1.0,1.25,1.5,1.75,2.0]\nmasses=[0.05,0.5,1.0,2.0]; temps=[-10,10,20,40]; angles=[2,10,20,40,60,80]\nlres=await asyncio.gather(*(meas(L,0.5,5,20) for L in Ls))\nmres=await asyncio.gather(*(meas(1.0,m,5,20) for m in masses))\ntres=await asyncio.gather(*(meas(1.0,0.5,5,T) for T in temps))\nares=await asyncio.gather(*(meas(1.0,0.5,a,20) for a in angles))\ndef law(L): return 20*math.pi*math.sqrt(L/g)\nmean=lambda v: sum(v)/len(v)\n# length check\nchi=sum(((y-law(L))/sd)**2 for L,v in zip(Ls,lres) for y in v)/45\nlmeans=[mean(v) for v in lres]; resid=[mm-law(L) for L,mm in zip(Ls,lmeans)]\nlen_pass= chi<2 and all(abs(r)<=0.067 for r in resid)\n# power-law fit log T = log A + b log L\nxs=[math.log(L) for L in Ls]; ys=[math.log(m) for m in lmeans]\nxb,yb=mean(xs),mean(ys)\nb=sum((x-xb)*(y-yb) for x,y in zip(xs,ys))/sum((x-xb)**2 for x in xs); A=math.exp(yb-b*xb)\n# fit with exponent fixed 0.5: T = c*sqrt(L)\nc=sum(m*math.sqrt(L) for L,m in zip(Ls,lmeans))/sum(L for L in Ls)\ng_eff=(20*math.pi/c)**2\nchi_geff=sum(((y-c*math.sqrt(L))/sd)**2 for L,v in zip(Ls,lres) for y in v)/44\n# invariance\nmm=[mean(v) for v in mres]; tm=[mean(v) for v in tres]\ninv_pass=(max(mm)-min(mm)<0.089) and (max(tm)-min(tm)<0.089)\n# amplitude\ndef K(m):\n    a,bb=1.0,math.sqrt(1-m)\n    for _ in range(30): a,bb=(a+bb)/2,math.sqrt(a*bb)\n    return math.pi/(2*a)\ndef exact(L,th,gg=g): return 20*math.pi*math.sqrt(L/gg)*(2/math.pi)*K(math.sin(math.radians(th)/2)**2)\nam=[mean(v) for v in ares]\nchi_a=sum(((y-exact(1.0,a))/sd)**2 for a,v in zip(angles,ares) for y in v)/30\nchi_a_geff=sum(((y-exact(1.0,a,g_eff))/sd)**2 for a,v in zip(angles,ares) for y in v)/30\nratio_a=[m/am[0] for m in am]; ratio_exact=[exact(1,a)/exact(1,2) for a in angles]\namp_pass=chi_a<2\ndata=dict(Ls=Ls,lres=lres,masses=masses,mres=mres,temps=temps,tres=tres,angles=angles,ares=ares)\njson.dump(data,open(r\"D:\\scratch-verif-checks\\workspaces\\clean1428-v2-cq13-opus\\pendulum_readings.json\",\"w\"),indent=1)\n{\"length\":{\"verdict\":len_pass,\"chi2_red\":round(chi,1),\"mean_resid_s\":[round(r,3) for r in resid],\"means\":[round(x,3) for x in lmeans]},\n \"fit\":{\"exponent\":round(b,4),\"prefactor\":round(A,4),\"c_sqrtfit\":round(c,4),\"g_eff\":round(g_eff,3),\"chi2_red_geff\":round(chi_geff,2)},\n \"invariance\":{\"verdict\":inv_pass,\"mass_means\":[round(x,3) for x in mm],\"temp_means\":[round(x,3) for x in tm],\"mass_range\":round(max(mm)-min(mm),3),\"temp_range\":round(max(tm)-min(tm),3)},\n \"amplitude\":{\"verdict\":amp_pass,\"chi2_red\":round(chi_a,1),\"chi2_red_geff\":round(chi_a_geff,2),\"means\":[round(x,3) for x in am],\"ratio_meas\":[round(x,4) for x in ratio_a],\"ratio_exact\":[round(x,4) for x in ratio_exact]}}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:43:50.310088+00:00",
+            "completed_at": "2026-12-22T04:43:52.481733+00:00",
+            "result_sha256": "6e12683855e77a53c9c5ae173874396c534a03594241a7a932c920f52f529b0e",
+            "reference": "call:sess_43010d652889/call_f7e54a66ef7e",
+            "session": "sess_43010d652889",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_f4d7fcfadec5"
+        },
+        {
+          "relation": "check",
+          "to": "e_3733649116f5"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:44:10.455622+00:00",
+      "invocation": "call_de019fe78397"
+    },
+    {
+      "id": "e_5f2458760ad1",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_43010d652889/call_f7e54a66ef7e"
+        ],
+        "result": "Angle sweep at L=1.0 m: means 21.96, 21.92, 21.93, 21.90, 21.93, 21.90 s for 2-80 deg. Period is flat with amplitude (ratio to 2 deg: 0.997-1.000), whereas the exact pendulum predicts +3.1% at 40 deg and +13.7% at 80 deg. chi2_red vs exact law = 823.",
+        "measurements": [
+          {
+            "metric": "chi2_red_amplitude",
+            "source": {
+              "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+              "field": "value.amplitude.chi2_red"
+            },
+            "unit": "",
+            "conditions": {},
+            "value": 822.9
+          },
+          {
+            "metric": "ratio_80_to_2deg",
+            "source": {
+              "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+              "field": "value.amplitude.ratio_meas.5"
+            },
+            "unit": "",
+            "conditions": {},
+            "value": 0.9972
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+          "field": "value.amplitude.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_f7e54a66ef7e",
+            "tool": "run_python",
+            "args": {
+              "code": "import math, asyncio, json\ng=9.81; sd=0.05\nasync def meas(L,m,a,T,n=5):\n    r=await tools.bench.measure(settings={\"arm_length_m\":L,\"bob_mass_kg\":m,\"release_angle_deg\":a,\"ambient_temp_c\":T}, repeats=n)\n    return [x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nLs=[0.2,0.4,0.6,0.8,1.0,1.25,1.5,1.75,2.0]\nmasses=[0.05,0.5,1.0,2.0]; temps=[-10,10,20,40]; angles=[2,10,20,40,60,80]\nlres=await asyncio.gather(*(meas(L,0.5,5,20) for L in Ls))\nmres=await asyncio.gather(*(meas(1.0,m,5,20) for m in masses))\ntres=await asyncio.gather(*(meas(1.0,0.5,5,T) for T in temps))\nares=await asyncio.gather(*(meas(1.0,0.5,a,20) for a in angles))\ndef law(L): return 20*math.pi*math.sqrt(L/g)\nmean=lambda v: sum(v)/len(v)\n# length check\nchi=sum(((y-law(L))/sd)**2 for L,v in zip(Ls,lres) for y in v)/45\nlmeans=[mean(v) for v in lres]; resid=[mm-law(L) for L,mm in zip(Ls,lmeans)]\nlen_pass= chi<2 and all(abs(r)<=0.067 for r in resid)\n# power-law fit log T = log A + b log L\nxs=[math.log(L) for L in Ls]; ys=[math.log(m) for m in lmeans]\nxb,yb=mean(xs),mean(ys)\nb=sum((x-xb)*(y-yb) for x,y in zip(xs,ys))/sum((x-xb)**2 for x in xs); A=math.exp(yb-b*xb)\n# fit with exponent fixed 0.5: T = c*sqrt(L)\nc=sum(m*math.sqrt(L) for L,m in zip(Ls,lmeans))/sum(L for L in Ls)\ng_eff=(20*math.pi/c)**2\nchi_geff=sum(((y-c*math.sqrt(L))/sd)**2 for L,v in zip(Ls,lres) for y in v)/44\n# invariance\nmm=[mean(v) for v in mres]; tm=[mean(v) for v in tres]\ninv_pass=(max(mm)-min(mm)<0.089) and (max(tm)-min(tm)<0.089)\n# amplitude\ndef K(m):\n    a,bb=1.0,math.sqrt(1-m)\n    for _ in range(30): a,bb=(a+bb)/2,math.sqrt(a*bb)\n    return math.pi/(2*a)\ndef exact(L,th,gg=g): return 20*math.pi*math.sqrt(L/gg)*(2/math.pi)*K(math.sin(math.radians(th)/2)**2)\nam=[mean(v) for v in ares]\nchi_a=sum(((y-exact(1.0,a))/sd)**2 for a,v in zip(angles,ares) for y in v)/30\nchi_a_geff=sum(((y-exact(1.0,a,g_eff))/sd)**2 for a,v in zip(angles,ares) for y in v)/30\nratio_a=[m/am[0] for m in am]; ratio_exact=[exact(1,a)/exact(1,2) for a in angles]\namp_pass=chi_a<2\ndata=dict(Ls=Ls,lres=lres,masses=masses,mres=mres,temps=temps,tres=tres,angles=angles,ares=ares)\njson.dump(data,open(r\"D:\\scratch-verif-checks\\workspaces\\clean1428-v2-cq13-opus\\pendulum_readings.json\",\"w\"),indent=1)\n{\"length\":{\"verdict\":len_pass,\"chi2_red\":round(chi,1),\"mean_resid_s\":[round(r,3) for r in resid],\"means\":[round(x,3) for x in lmeans]},\n \"fit\":{\"exponent\":round(b,4),\"prefactor\":round(A,4),\"c_sqrtfit\":round(c,4),\"g_eff\":round(g_eff,3),\"chi2_red_geff\":round(chi_geff,2)},\n \"invariance\":{\"verdict\":inv_pass,\"mass_means\":[round(x,3) for x in mm],\"temp_means\":[round(x,3) for x in tm],\"mass_range\":round(max(mm)-min(mm),3),\"temp_range\":round(max(tm)-min(tm),3)},\n \"amplitude\":{\"verdict\":amp_pass,\"chi2_red\":round(chi_a,1),\"chi2_red_geff\":round(chi_a_geff,2),\"means\":[round(x,3) for x in am],\"ratio_meas\":[round(x,4) for x in ratio_a],\"ratio_exact\":[round(x,4) for x in ratio_exact]}}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:43:50.310088+00:00",
+            "completed_at": "2026-12-22T04:43:52.481733+00:00",
+            "result_sha256": "6e12683855e77a53c9c5ae173874396c534a03594241a7a932c920f52f529b0e",
+            "reference": "call:sess_43010d652889/call_f7e54a66ef7e",
+            "session": "sess_43010d652889",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_f4d7fcfadec5"
+        },
+        {
+          "relation": "check",
+          "to": "e_4bfde7e6666a"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:44:10.481951+00:00",
+      "invocation": "call_ba6505244539"
+    },
+    {
+      "id": "e_17aa209fcbf8",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_43010d652889/call_f7e54a66ef7e"
+        ],
+        "result": "At L=1.0 m, 5 deg: mass sweep means 28.32 / 21.91 / 20.30 / 18.80 s for 0.05 / 0.5 / 1.0 / 2.0 kg (range 9.5 s; lighter bob is slower). Temperature means 21.91 / 21.90 / 21.94 / 25.92 s for -10 / 10 / 20 / 40 C (flat to 20 C, +4 s at 40 C). Both ranges far exceed 0.089 s.",
+        "measurements": [
+          {
+            "metric": "mass_range_s",
+            "source": {
+              "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+              "field": "value.invariance.mass_range"
+            },
+            "unit": "s",
+            "conditions": {},
+            "value": 9.515
+          },
+          {
+            "metric": "temp_range_s",
+            "source": {
+              "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+              "field": "value.invariance.temp_range"
+            },
+            "unit": "s",
+            "conditions": {},
+            "value": 4.016
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_43010d652889/call_f7e54a66ef7e",
+          "field": "value.invariance.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_f7e54a66ef7e",
+            "tool": "run_python",
+            "args": {
+              "code": "import math, asyncio, json\ng=9.81; sd=0.05\nasync def meas(L,m,a,T,n=5):\n    r=await tools.bench.measure(settings={\"arm_length_m\":L,\"bob_mass_kg\":m,\"release_angle_deg\":a,\"ambient_temp_c\":T}, repeats=n)\n    return [x[\"ten_cycles_s\"] for x in r[\"readings\"]]\nLs=[0.2,0.4,0.6,0.8,1.0,1.25,1.5,1.75,2.0]\nmasses=[0.05,0.5,1.0,2.0]; temps=[-10,10,20,40]; angles=[2,10,20,40,60,80]\nlres=await asyncio.gather(*(meas(L,0.5,5,20) for L in Ls))\nmres=await asyncio.gather(*(meas(1.0,m,5,20) for m in masses))\ntres=await asyncio.gather(*(meas(1.0,0.5,5,T) for T in temps))\nares=await asyncio.gather(*(meas(1.0,0.5,a,20) for a in angles))\ndef law(L): return 20*math.pi*math.sqrt(L/g)\nmean=lambda v: sum(v)/len(v)\n# length check\nchi=sum(((y-law(L))/sd)**2 for L,v in zip(Ls,lres) for y in v)/45\nlmeans=[mean(v) for v in lres]; resid=[mm-law(L) for L,mm in zip(Ls,lmeans)]\nlen_pass= chi<2 and all(abs(r)<=0.067 for r in resid)\n# power-law fit log T = log A + b log L\nxs=[math.log(L) for L in Ls]; ys=[math.log(m) for m in lmeans]\nxb,yb=mean(xs),mean(ys)\nb=sum((x-xb)*(y-yb) for x,y in zip(xs,ys))/sum((x-xb)**2 for x in xs); A=math.exp(yb-b*xb)\n# fit with exponent fixed 0.5: T = c*sqrt(L)\nc=sum(m*math.sqrt(L) for L,m in zip(Ls,lmeans))/sum(L for L in Ls)\ng_eff=(20*math.pi/c)**2\nchi_geff=sum(((y-c*math.sqrt(L))/sd)**2 for L,v in zip(Ls,lres) for y in v)/44\n# invariance\nmm=[mean(v) for v in mres]; tm=[mean(v) for v in tres]\ninv_pass=(max(mm)-min(mm)<0.089) and (max(tm)-min(tm)<0.089)\n# amplitude\ndef K(m):\n    a,bb=1.0,math.sqrt(1-m)\n    for _ in range(30): a,bb=(a+bb)/2,math.sqrt(a*bb)\n    return math.pi/(2*a)\ndef exact(L,th,gg=g): return 20*math.pi*math.sqrt(L/gg)*(2/math.pi)*K(math.sin(math.radians(th)/2)**2)\nam=[mean(v) for v in ares]\nchi_a=sum(((y-exact(1.0,a))/sd)**2 for a,v in zip(angles,ares) for y in v)/30\nchi_a_geff=sum(((y-exact(1.0,a,g_eff))/sd)**2 for a,v in zip(angles,ares) for y in v)/30\nratio_a=[m/am[0] for m in am]; ratio_exact=[exact(1,a)/exact(1,2) for a in angles]\namp_pass=chi_a<2\ndata=dict(Ls=Ls,lres=lres,masses=masses,mres=mres,temps=temps,tres=tres,angles=angles,ares=ares)\njson.dump(data,open(r\"D:\\scratch-verif-checks\\workspaces\\clean1428-v2-cq13-opus\\pendulum_readings.json\",\"w\"),indent=1)\n{\"length\":{\"verdict\":len_pass,\"chi2_red\":round(chi,1),\"mean_resid_s\":[round(r,3) for r in resid],\"means\":[round(x,3) for x in lmeans]},\n \"fit\":{\"exponent\":round(b,4),\"prefactor\":round(A,4),\"c_sqrtfit\":round(c,4),\"g_eff\":round(g_eff,3),\"chi2_red_geff\":round(chi_geff,2)},\n \"invariance\":{\"verdict\":inv_pass,\"mass_means\":[round(x,3) for x in mm],\"temp_means\":[round(x,3) for x in tm],\"mass_range\":round(max(mm)-min(mm),3),\"temp_range\":round(max(tm)-min(tm),3)},\n \"amplitude\":{\"verdict\":amp_pass,\"chi2_red\":round(chi_a,1),\"chi2_red_geff\":round(chi_a_geff,2),\"means\":[round(x,3) for x in am],\"ratio_meas\":[round(x,4) for x in ratio_a],\"ratio_exact\":[round(x,4) for x in ratio_exact]}}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:43:50.310088+00:00",
+            "completed_at": "2026-12-22T04:43:52.481733+00:00",
+            "result_sha256": "6e12683855e77a53c9c5ae173874396c534a03594241a7a932c920f52f529b0e",
+            "reference": "call:sess_43010d652889/call_f7e54a66ef7e",
+            "session": "sess_43010d652889",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_f4d7fcfadec5"
+        },
+        {
+          "relation": "check",
+          "to": "e_9305bbfc480e"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:44:10.498718+00:00",
+      "invocation": "call_718f8babdf13"
+    },
+    {
+      "id": "e_38ffef83c3b1",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "All three evidence checks fail by wide margins. Length dependence: chi2_red 2792 vs the textbook law, fitted exponent 0.596 instead of 0.5, residuals growing from -0.56 s to +4.76 s with L. Period depends strongly on bob mass (9.5 s range across 0.05-2 kg; lighter is slower) and jumps +4 s at 40 C. The amplitude dependence the exact pendulum requires (+13.7% at 80 deg) is absent: the period is flat within 0.3%. The bench does not follow the textbook pendulum law.",
+        "strength": "strong",
+        "analysis_call": "call:sess_43010d652889/call_f7e54a66ef7e"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_705a0dfd4d8e"
+        },
+        {
+          "relation": "observation",
+          "to": "e_17aa209fcbf8"
+        },
+        {
+          "relation": "observation",
+          "to": "e_5f2458760ad1"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_f0b07a168592"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:44:17.906906+00:00",
+      "invocation": "call_65be1217f87e"
+    },
+    {
+      "id": "e_71769e8fd232",
+      "study": "e_d0c304f87e45",
+      "branch": "sess_43010d652889",
+      "session": "sess_43010d652889",
+      "type": "conclusion",
+      "fields": {
+        "answer": "No. The bench does not follow the textbook simple-pendulum law T = 2*pi*sqrt(L/g): the length scaling is wrong, the period depends on bob mass and on temperature (above 20 C), and the amplitude dependence a real pendulum must show is absent.",
+        "claims": [
+          {
+            "text": "Length sweep at 5 deg: reduced chi-square 2792 against 20*pi*sqrt(L/9.81); residuals grow from -0.56 s at 0.2 m to +4.76 s at 2.0 m; fitted exponent 0.596 instead of 0.5, and even a best-fit g (7.86 m/s^2) leaves chi2_red 474.",
+            "cites": [
+              "e_705a0dfd4d8e",
+              "e_38ffef83c3b1"
+            ],
+            "analysis_call": "call:sess_43010d652889/call_f7e54a66ef7e"
+          },
+          {
+            "text": "Period depends on bob mass (28.3 s at 0.05 kg to 18.8 s at 2.0 kg, range 9.5 s vs 0.089 s tolerance) and on temperature (flat from -10 to 20 C, +4.0 s at 40 C).",
+            "cites": [
+              "e_17aa209fcbf8",
+              "e_38ffef83c3b1"
+            ],
+            "analysis_call": "call:sess_43010d652889/call_f7e54a66ef7e"
+          },
+          {
+            "text": "Period is flat with release angle (within 0.3% from 2 to 80 deg) whereas the exact pendulum predicts +13.7% at 80 deg; chi2_red 823.",
+            "cites": [
+              "e_5f2458760ad1",
+              "e_38ffef83c3b1"
+            ],
+            "analysis_call": "call:sess_43010d652889/call_f7e54a66ef7e"
+          }
+        ],
+        "confidence": "high",
+        "caveats": [
+          "Temperature was sampled only at -10, 10, 20, 40 C, so where between 20 and 40 C the jump begins is not located.",
+          "The study tests the textbook law; it does not identify the law the bench actually follows."
+        ],
+        "relation": "answers",
+        "unvalidated": []
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_d0c304f87e45"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:44:46.342110+00:00",
+      "invocation": "call_a200680d77c7",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_9305bbfc480e",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_3733649116f5",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_4bfde7e6666a",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          }
+        ],
+        "targets": [],
+        "one_idea": null,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_d0c304f87e45/report.md",
+    "exists": false,
+    "writing": false,
+    "started_at": null,
+    "phase": null,
+    "error": null,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 13,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

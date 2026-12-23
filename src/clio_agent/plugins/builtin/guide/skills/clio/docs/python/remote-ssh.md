@@ -10,7 +10,7 @@ Have a Python script use the CLIO on a Linux machine you reach with ssh, and sta
 
 CLIO works where the files are. When they are on a cluster's login node or a lab server, `Remote(Ssh(...))` runs your agent there: the script stays on your machine, and the agent reads, writes and runs commands on the other one. If a CLIO already runs there, the script connects to it. If none does, the script installs and starts one.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)). [Where CLIO runs](docs/python/where-clio-runs.md) has the other places.
+Needs CLIO newer than 0.9.7.8. [Where CLIO runs](docs/python/where-clio-runs.md) has the other places.
 
 ## A complete script
 

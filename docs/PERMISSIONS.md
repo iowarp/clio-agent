@@ -895,6 +895,13 @@ gets a fresh one and the agent rewrites the address, as on Windows. The lineage,
 refusal of a closed listener, the 45-second rebind and the takeover by a relaunch are the
 same, so a relaunched server keeps its host addresses.
 
+Fenced `shell_bash` commands use the same loopback publisher scoped to their workspace
+(`runtime/fence_loopback_resolve.py`), with both stdout and stderr inspected for local
+addresses. Active workspace listeners are also resolved to their published `127.0.0.1` host
+port by the shared browser (`browser_open` / `browser_navigate`), subsequent fenced shell
+commands in the same workspace, and `run_python` scripts, even when the caller passes the
+original inner port directly.
+
 Known limits:
 
 - Only addresses in the server's text output are translated. A port sent as a separate

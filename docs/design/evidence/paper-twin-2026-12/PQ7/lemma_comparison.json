@@ -1,0 +1,173 @@
+{
+  "paper": {
+    "title": "1.6-Tbps low-power linear-drive high-density optical interface for machine learning/artificial intelligence",
+    "authors": "G. de Valicourt et al.",
+    "venue": "Optics Express 33(7), 2025",
+    "doi": "10.1364/OE.555476"
+  },
+  "clio_session_id": "sess_6028077175c1",
+  "lemma_source_url": "https://lemma.axiomatic.ai/share/notebook/HEGaGpg8JZnxwIj6tbjv1VvbKwL-O-H-",
+  "exact_agreement_on_shared_closed_form_quantities": [
+    {
+      "quantity": "Edge density, 1 row (Gb/s/mm)",
+      "paper": 246,
+      "clio": 246.37681159420288,
+      "lemma": 246.37681159420288
+    },
+    {
+      "quantity": "Edge density, 2 rows (Gb/s/mm)",
+      "paper": 492,
+      "clio": 492.75362318840575,
+      "lemma": 492.75362318840575
+    },
+    {
+      "quantity": "Edge density, 3 rows (Gb/s/mm)",
+      "paper": 739,
+      "clio": 739.1304347826086,
+      "lemma": 739.1304347826086
+    },
+    {
+      "quantity": "Edge density, 4 rows (Gb/s/mm)",
+      "paper": 985,
+      "clio": 985.5072463768115,
+      "lemma": 985.5072463768115
+    },
+    {
+      "quantity": "Module energy per bit, 1 direction, excl. ELS (pJ/bit)",
+      "paper": 3.9,
+      "clio": 3.9411764705882355,
+      "lemma": 3.941176470588236
+    },
+    {
+      "quantity": "Energy per bit incl. 4 W ELS (pJ/bit)",
+      "paper": 6.0,
+      "clio": 6.294117647058823,
+      "lemma": 6.294117647058823
+    },
+    {
+      "quantity": "PAM4 Nyquist at 106.25 Gb/s (GHz)",
+      "paper": 28.0,
+      "clio": 26.5625,
+      "lemma": 26.5625
+    },
+    {
+      "quantity": "PAM4 Nyquist at 112 Gb/s (GHz)",
+      "paper": 28.0,
+      "clio": 28.0,
+      "lemma": 28.0
+    },
+    {
+      "quantity": "Aggregate bridged electrical loss 29 + 29 (dB)",
+      "paper": 58.0,
+      "clio": 58,
+      "lemma": 58.0
+    },
+    {
+      "quantity": "Fig. 1 Processor FLOPS growth (%/yr from 3x/2 yr)",
+      "paper": 75.0,
+      "clio": 73.20508075688772,
+      "lemma": 73.20508075688772
+    },
+    {
+      "quantity": "Fig. 1 Switch capacity growth (%/yr from 2x/2 yr)",
+      "paper": 40.0,
+      "clio": 41.42135623730952,
+      "lemma": 41.42135623730952
+    },
+    {
+      "quantity": "Fig. 1 Per-lane I/O growth (%/yr from 1.4x/2 yr)",
+      "paper": 20.0,
+      "clio": 18.32159566199232,
+      "lemma": 18.32159566199232
+    },
+    {
+      "quantity": "Fig. 1 AI parameter growth (%/yr from 400x/2 yr)",
+      "paper": 2000.0,
+      "clio": 1900.0,
+      "lemma": 1900.0
+    },
+    {
+      "quantity": "Fig. 1 DRAM BW growth (%/yr from 1.6x/2 yr)",
+      "paper": null,
+      "clio": 26.491106406735177,
+      "lemma": 26.491106406735177
+    },
+    {
+      "quantity": "Switches for 512 xPU x 16 lanes / 512 ports",
+      "paper": 16,
+      "clio": 16,
+      "lemma": 16.0
+    },
+    {
+      "quantity": "Total fiber links 512 x 16",
+      "paper": 8192,
+      "clio": 8192,
+      "lemma": 8192.0
+    }
+  ],
+  "differences_between_clio_and_lemma": [
+    {
+      "quantity": "Optical loss tolerance at KP4 BER (Fig. 16c, dB)",
+      "paper": ">= 58 (tested endpoint: 29 dB TX + 29 dB RX)",
+      "clio": "58 dB (scalar sum of stated 29 + 29 dB legs; BER vs loss curve marked Not rebuilt ? raw per-lane sweep absent)",
+      "lemma": 67.54323752006002,
+      "reason": "Lemma fitted S_n, Vpi, TIA noise, and RIN to digitized pixels and extrapolated 9.5 dB past the last measured point; CLIO follows PT9 and does not fabricate surrogate physics models when source sweeps are absent."
+    },
+    {
+      "quantity": "Copper electrical loss limit at KP4 BER (Fig. 16c, dB)",
+      "paper": 45.0,
+      "clio": "45 dB (quoted context input; copper sweep marked Not rebuilt)",
+      "lemma": 47.013021560021876,
+      "reason": "Lemma fitted SerDes noise S_n = 1.057 nV/rtHz to digitized copper curve and extrapolated 47.01 dB (which failed Lemma's own C1 check against 45 dB)."
+    },
+    {
+      "quantity": "Optical-over-copper loss advantage (Fig. 16c, dB)",
+      "paper": 13.0,
+      "clio": 13,
+      "lemma": "20.53021596003814 (extrapolated crossing, FAIL) / 10.986978439978124 (58 - 47.01, FAIL)",
+      "reason": "CLIO tests the stated scalar budget 58 - 45 = 13 dB (PASS); Lemma's extrapolated surrogate crossings gave 20.53 dB and 10.99 dB."
+    },
+    {
+      "quantity": "Worst LR BER margin below KP4 2.4e-4 (Fig. 14, decades)",
+      "paper": "almost 6 (6 decades)",
+      "clio": 5.535113201697349,
+      "lemma": 5.49097398768439,
+      "reason": "CLIO uses the text-stated worst LR BER 7e-10 -> log10(2.4e-4 / 7e-10) = 5.5351 decades; Lemma digitized the Fig. 14 bar pixel at 7.74885e-10 -> 5.4910 decades."
+    },
+    {
+      "quantity": "16 x 112 Gb/s parenthetical throughput (?1, Tb/s)",
+      "paper": 1.6,
+      "clio": 1.792,
+      "lemma": "not checked as a separate validation row (only 56 GBd / 28 GHz listed)",
+      "reason": "CLIO checks the ?1 parenthetical '1.6-Tb/s (16 x 112-Gb/s)' directly: 16 * 112 = 1.792 Tb/s vs 1.6 Tb/s (FAIL under ?0.05 Tb/s display rounding), distinguishing it from nominal 16 x 100 = 1.600 Tb/s and operating 16 x 106.25 = 1.700 Tb/s."
+    },
+    {
+      "quantity": "Fiber array capacity 3 x 12 (?2.1?2.3, fibers)",
+      "paper": 36,
+      "clio": 36,
+      "lemma": "not in validation table",
+      "reason": "CLIO checks 3 rows x 12 fibers = 36 fibers (32 active + 4 dark); Lemma omits this check."
+    },
+    {
+      "quantity": "Characterization setup electrical loss 12 + 12 (?6.1, dB)",
+      "paper": 24,
+      "clio": 24,
+      "lemma": "used as anchor only, not a validation row",
+      "reason": "CLIO checks 12 dB TX + 12 dB RX = 24 dB explicitly."
+    },
+    {
+      "quantity": "Edge density 2-row (492.75 vs 492) and 4-row (985.51 vs 985) check verdicts, and Processor FLOPS growth (73.21% vs 75%)",
+      "paper": "492 Gb/s/mm, 985 Gb/s/mm, 75 %/yr",
+      "clio": "492.754 (FAIL at ?0.5), 985.507 (FAIL at ?0.5), 73.205% (FAIL at ?0.5)",
+      "lemma": "492.754 (PASS at <=0.5%), 985.507 (PASS at <=0.5%), 73.205% (PASS at <=5%)",
+      "reason": "Both twins compute identical numbers, but CLIO uses the user-confirmed display-rounding rule (?0.5 unit for integer-rounded numbers), catching that 492 and 985 truncate rather than round nearest and that 75% rounds to nearest 5%, whereas Lemma chose ad-hoc percentage bands per row."
+    },
+    {
+      "quantity": "PDN lumped RLC surrogate (P1?P7, Figs. 8?9) and digitized eye/BER surrogates (L1?L4, K1?K3, T1?T12, Figs. 12?16)",
+      "paper": "Plots from Touchstone EM networks and lab BERT/oscilloscope sweeps",
+      "clio": "Not rebuilt (documented per figure in coverage with exact missing Touchstone/sweep files; sign of PDN transfer verified analytically)",
+      "lemma": "P1=0.689 GHz, P2=2.325 Ohm, P3=1.463 ns, P4=0.0435 V, P5=-0.535 V (FAIL vs -0.43 V), P6=138.4 deg (FAIL vs 180 deg), L3=4.498 dB (fitted Vpi=5.13 V), K1=2 symbols (FAIL vs 9), K2=9 (fitted q=0.407)",
+      "reason": "Lemma digitized plot pixels and fitted 9 unstated circuit/noise parameters to those same curves; CLIO records uncomputable experimental curves honestly under PT9 rather than fitting surrogates to digitized figures."
+    }
+  ]
+}

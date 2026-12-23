@@ -213,6 +213,31 @@ def _store_live_listing(namespace: str, spec: Any, bare: list[Any]) -> None:
     )
 
 
+def _needs_live_listing(tool_executor: Any, namespace: str, listed: Mapping[str, Any]) -> bool:
+    """True when ``namespace`` has no live-verified tool listing yet.
+
+    A listing adopted from ``plugin_declared`` (``tools.json``), ``clio_kit_contract``,
+    or ``connector_cache`` avoids launching the server at boot, but once the server
+    actually connects we reconcile against its live ``tools/list`` so schema drift
+    between a plugin's ``tools.json`` and its installed server cannot survive into calls.
+    """
+
+    if not listed:
+        return True
+    sources = getattr(tool_executor, "_adopted_listing_sources", None)
+    if isinstance(sources, Mapping):
+        source = sources.get(namespace)
+        if source and source not in ("listing_cache", "live"):
+            return True
+    return False
+
+
+def _mark_live_listed(tool_executor: Any, namespace: str) -> None:
+    sources = getattr(tool_executor, "_adopted_listing_sources", None)
+    if isinstance(sources, dict):
+        sources[namespace] = "live"
+
+
 def _prepare_attempt(
     tool_executor: Any, namespace: str, spec: Any, attempt: int, max_attempts: int, phase: list[str]
 ) -> Mapping[str, Any]:
@@ -235,7 +260,12 @@ def _prepare_attempt(
     enter(mcp_prepare.PHASE_PROVISION)
     outcome = mcp_prepare.provision(namespace, spec)
     listed = _listed_namespace_tools(tool_executor, namespace)
-    if listed:
+    lister = getattr(tool_executor, "list_namespace_tools", None)
+    merger = getattr(tool_executor, "merge_namespace_tools", None)
+    if listed and (
+        not _needs_live_listing(tool_executor, namespace, listed)
+        or not (callable(lister) and callable(merger))
+    ):
         enter(mcp_prepare.PHASE_CONNECT, provision=outcome)
         connector = getattr(tool_executor, "prepare_namespace", None)
         if not callable(connector):
@@ -243,8 +273,6 @@ def _prepare_attempt(
         connector(namespace)  # progress-based: waits while the server works
         return listed
     enter(mcp_prepare.PHASE_LAUNCH, provision=outcome)
-    lister = getattr(tool_executor, "list_namespace_tools", None)
-    merger = getattr(tool_executor, "merge_namespace_tools", None)
     if not callable(lister) or not callable(merger):
         raise RuntimeError("live MCP executor cannot list over a namespace connection")
     raw_bare = lister(namespace)
@@ -267,6 +295,7 @@ def _prepare_attempt(
     bare = narrow(namespace, spec, bare)
     tools = prefixed_namespace_tools(namespace, bare)
     merger(namespace, tools)
+    _mark_live_listed(tool_executor, namespace)
     _store_live_listing(namespace, spec, bare)
     mcp_prepare.notify_listed(namespace, tools)
     return tools

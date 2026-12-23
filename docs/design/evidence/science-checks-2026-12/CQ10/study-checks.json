@@ -1,0 +1,170 @@
+{
+  "study": "e_7d48e359f674",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_ae66c6c07655"
+    ],
+    "statement": [
+      "Root-declared objective check"
+    ],
+    "role": [
+      "objective"
+    ],
+    "kind": [
+      ""
+    ],
+    "method": [
+      "run_python"
+    ],
+    "basis": [
+      "mechanism"
+    ],
+    "status": [
+      "open"
+    ],
+    "state": [
+      "pass"
+    ],
+    "runs": [
+      1.0
+    ],
+    "passes": [
+      1.0
+    ],
+    "failures": [
+      0.0
+    ],
+    "inconclusive": [
+      0.0
+    ],
+    "declared_after_run": [
+      false
+    ],
+    "changed_after_outcome": [
+      false
+    ],
+    "approved_in_plan": [
+      false
+    ],
+    "serves": [
+      "e_7d48e359f674"
+    ],
+    "ideas": [
+      "e_0921b6a13fd0"
+    ],
+    "branch": [
+      "sess_5cd86c72f5b1"
+    ],
+    "branch_title": [
+      "CQ10 root declares check"
+    ],
+    "newest_outcome": [
+      "e_43b56410f058"
+    ],
+    "resolved_at": [
+      "2026-12-19T10:01:34.832943+00:00"
+    ]
+  },
+  "totalRows": 1,
+  "matchedRows": 1,
+  "returnedRows": 1,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0
+    ]
+  },
+  "cached": false
+}

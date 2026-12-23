@@ -56,9 +56,12 @@ record cannot answer.
 
 For every concrete value in the procedure (a path, a dataset, a threshold, a station
 or sample id, a unit, a model), ask whether it is fixed for this lab or changes per
-run. Group them into one question with a `ChoicePicker` per value or a short list when
-there are many. Fixed values go into the plugin's text. Changing values become a
-skill's inputs, a flow's options or a command's arguments. Do not decide this alone:
+run. Group related values for readability, but let the person decide each one
+independently. A lab might keep its site while changing the dataset and path, or
+keep a unit while changing a threshold. Use a `ChoicePicker` per value or a short
+list that lets the person name exceptions to a shared answer. Fixed values go into
+the plugin's text. Changing values become a skill's inputs, a flow's options or a
+command's arguments. Do not decide this alone:
 it is the step most likely to be wrong.
 
 ## 4. Propose the parts
@@ -91,10 +94,15 @@ that kind of part, and below it the kinds you chose not to use and why. Use a
 - Require installed plugins (`workspace`, `hdf5`, `slurm`...) instead of copying their
   parts. Before proposing a skill, read the skills this conversation already lists
   (their names and descriptions are in your instructions) and name each one that
-  covers a step of the procedure. The new skill sends the agent to that skill for the
-  step, by name, and adds only what the session learned that it lacks; a description
-  that repeats an installed skill's trigger words takes its place in every later
-  conversation.
+  covers a step of the procedure. Naming another plugin's skill works privately only
+  because that plugin happens to be installed here; on another CLIO home or in the
+  public marketplace, an undeclared skill reference silently breaks. Tell the person
+  which plugins their draft relies on so they can choose whether to declare each
+  owning plugin under `extensions["ai.iowarp.clio"].requires` in `plugin.json` or
+  capture that responsibility directly into this plugin so it stands on its own. When
+  you do point to a required plugin's skill, add only what the session learned that it
+  lacks; a description that repeats an installed skill's trigger words takes its place
+  in every later conversation.
 - Facts about the person (their name, their preferences in general) are not a plugin:
   they belong to long-term memory. Say so if the session has them.
 
@@ -140,7 +148,9 @@ twice as children, together (`spawn_agents_parallel` with `wait=true`):
 - once with the plugin: `{"task": ..., "name": "with <plugin>", "plugins": {"add": ["private-local/<plugin>"]}}`
 - once without: `{"task": ..., "name": "without <plugin>"}`
 
-A plugin with executable parts is asked about once here (the person sees its review).
+For executable parts, the first use asks the person to review and trust the code,
+unless it is already trusted or this conversation's bypass covers its own work.
+Text-only plugins need no code-trust prompt.
 Show the two answers side by side (a `Tabs` or two columns) and ask which is right.
 If the plugin loses, ask why, fix it and offer the trial again. Without spawn tools in
 this agent, say the trial needs the `delegation` plugin and skip it.

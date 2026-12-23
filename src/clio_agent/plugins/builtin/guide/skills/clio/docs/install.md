@@ -24,7 +24,7 @@ desktop. If your lab already runs CLIO, you only need its address; see
 | [Install script](#install-script) | yes | Apple Silicon and Intel | any | Servers, HPC, browsers |
 | [A remote computer, from the desktop app](#a-remote-computer-from-the-desktop-app) | the app runs here | the app runs here | the app runs here | Running CLIO where the data is |
 | [Docker](docs/server-setup.md#docker) | yes | yes | yes | Containers and shared servers |
-| [Your AI assistant](docs/install-with-ai.md) | yes | yes | yes | Letting an assistant do the steps |
+| [Your AI assistant](https://clio.iowarp.ai/docs/install-with-ai/) | yes | yes | yes | Letting an assistant do the steps |
 
 There is no desktop app for Intel Macs yet, nor for RHEL, Rocky and AlmaLinux 9, which do not
 ship the WebKitGTK 4.1 the app uses. Use the [install script](#install-script) there and open
@@ -129,7 +129,7 @@ Installs the `.deb` with `apt`, the `.rpm` with `dnf` or `zypper`, or the Arch p
 On macOS and Linux the script then prepares the app's tools as you, the way the Windows
 installer does, so the first launch is quick. No connector or scientific tool server is
 downloaded then: when an agent needs one, the conversation asks before downloading it
-(see [Connectors](docs/connectors.md#when-an-agent-needs-what-is-not-enabled)). For a
+(see [Connectors](docs/plugins-and-connectors.md)). For a
 machine that will be offline, add `--prepare-tool-servers` (`-PrepareToolServers` on
 Windows) to prepare the installed agents' servers now. Add `--download-only DIR`
 (`-DownloadOnly DIR` on Windows) to keep the verified installer without installing it.
@@ -173,8 +173,8 @@ environment variables and the full command list are in
 
 > **Caution: Upgrading from 0.9.5.1 or earlier**
 >
-> This release cannot open the conversations, memory and artifacts that CLIO 0.9.5.1 or
-> earlier saved. There is no converter. Files in your workspaces are
+> This release cannot open the conversations, memory, and artifacts saved by
+> CLIO 0.9.5.1 or earlier. There is no converter. Files in your workspaces are
 > not affected.
 >
 > The install script checks before it changes anything. If your data was written by
@@ -237,20 +237,37 @@ node, see [Remote deployment with CLIO](https://clio.iowarp.ai/tutorials/guides/
 If your lab already runs CLIO, install the desktop app, then connect to the address your
 administrator gave you; or open that address in a browser. You need nothing else.
 
+## Install with an AI assistant
+
+If you use an assistant that can run commands (such as Claude Code, Codex, Cursor, or Gemini CLI), paste:
+
+```text
+Install CLIO on this computer by following https://clio.iowarp.ai/install.md
+```
+
+The page at [`/install.md`](https://clio.iowarp.ai/install.md) checks your OS and architecture, verifies release checksums, runs `clio doctor` and `clio status`, and stops on any error.
+
+## Uninstall CLIO
+
+```sh
+clio uninstall
+```
+
+This stops the backend, removes the `clio` command, and deletes the install folder while keeping your configuration and sessions. Add `--purge` (`-Purge` on Windows) to also remove configuration and credentials, `--purge-caches` to delete cached runtimes, `--purge-data` to delete conversations, workspaces, and memory, `--desktop` on macOS to remove **CLIO Desktop.app**, and `--yes` (`-Yes` on Windows) to skip confirmation.
+
 ## After installing
 
 Installing CLIO does not install an AI model or provide a model account.
 [Choose a model](docs/connect-a-model.md) using an account, a local model, or a model
-your lab provides. Then follow [Your first analysis](docs/examples/check-a-dataset.md).
+your lab provides.
 
 > **Caution: Coming from a release before 0.9.5**
 >
-> This release replaces agent blueprints with plugins and does not carry over data from earlier releases: saved sessions, blueprint agents, settings, and installed marketplaces. Before installing it, uninstall the earlier release with `clio uninstall --purge` and delete the folders listed under [What stays behind](docs/uninstall.md#what-stays-behind), including each workspace's `.clio` folder. Then install as on a new machine. Export any conversation you want to keep first; see [Exports](docs/exports.md).
+> This release replaces agent blueprints with plugins and does not carry over data from earlier releases: saved sessions, blueprint agents, settings, and installed marketplaces. Before installing it, run `clio uninstall --purge`, remove each workspace's `.clio` folder, and install cleanly. Export any conversation you want to keep first; see [Exports](docs/sessions.md#export-the-conversation).
 
 The desktop app updates itself. Under **Settings → Desktop → App updates**, **Enable beta
-updates** also offers published beta releases. To remove CLIO, see
-[Remove CLIO](docs/uninstall.md).
+updates** also offers published beta releases.
 
-- [Install with your AI assistant](docs/install-with-ai.md): Give your assistant one link and it installs CLIO for you.
+- [Choose a model](docs/connect-a-model.md): Connect an account, a local model, or a model your lab provides.
 - [Server and terminal setup](docs/server-setup.md): Install folders, environment variables, Docker, and headless services.
 - [When something goes wrong](docs/troubleshooting.md): Find the problem from the message in the app.

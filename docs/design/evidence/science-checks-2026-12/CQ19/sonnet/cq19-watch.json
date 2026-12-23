@@ -1,0 +1,83 @@
+{
+  "session_id": "sess_0dbcd1e59cd1",
+  "views": [
+    {
+      "id": "e_89a8798225a7",
+      "study": "e_21fc560e46b1",
+      "branch": "sess_0dbcd1e59cd1",
+      "session": "sess_0dbcd1e59cd1",
+      "type": "view",
+      "fields": {
+        "dashboard_id": "11de3f88-7dc2-4366-bed9-fc78adcc4f0a",
+        "surface_id": "",
+        "title": "Bench period study: live checks",
+        "purpose": "Live table of every check in the study with its state and outcomes, so the unresolved held-out checks stay visible."
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_21fc560e46b1"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T05:03:41.603486+00:00",
+      "invocation": "call_ffe0e79912d4"
+    }
+  ],
+  "checks_final": [
+    {
+      "id": "e_5d5c194f3998",
+      "state": "fail",
+      "passes": 0,
+      "failures": 1
+    },
+    {
+      "id": "e_8e9df5a2127d",
+      "state": "pass",
+      "passes": 1,
+      "failures": 0
+    },
+    {
+      "id": "e_8e58b47d07bf",
+      "state": "fail",
+      "passes": 0,
+      "failures": 1
+    },
+    {
+      "id": "e_462e5fe45c34",
+      "state": "pass",
+      "passes": 1,
+      "failures": 0
+    },
+    {
+      "id": "e_f5348f406f7e",
+      "state": "fail",
+      "passes": 0,
+      "failures": 1
+    },
+    {
+      "id": "e_0cd1ebe7e567",
+      "state": "fail",
+      "passes": 0,
+      "failures": 1
+    },
+    {
+      "id": "e_c8bd2a2789e5",
+      "state": "fail",
+      "passes": 0,
+      "failures": 1
+    },
+    {
+      "id": "e_3402c7e6c808",
+      "state": "pass",
+      "passes": 1,
+      "failures": 0
+    },
+    {
+      "id": "e_11c8afc34bbf",
+      "state": "pass",
+      "passes": 1,
+      "failures": 0
+    }
+  ]
+}

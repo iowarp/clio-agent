@@ -18,11 +18,12 @@ from pydantic import ValidationError
 from clio_agent.arc.task_types import TaskSnapshot
 from clio_agent.gact.evidence import _bounded_tool_call_result
 from clio_agent.gact.mcp_apps import call_tool_result_to_observer
-from clio_agent.gact.protocol.v3.tool_reference import bound_input
+from clio_agent.gact.protocol.v3.tool_reference import bound_input, tool_reference
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_history import TaskHistory
 from clio_agent.gact.tool_result_presentation import media_content, project_presentation
 from clio_agent.tools.result_errors import structured_tool_result_error
+from clio_agent.tools.task_envelope import settled_tool_result
 from clio_agent.tools.task_receipt import accepted_result
 from clio_agent.tools.tool_presentation import present_mcp_result
 
@@ -53,6 +54,188 @@ _STATES = {
 #: Terminal statuses an owner reports in a tasks/get reply. Any other terminal status
 #: (``interrupted``) is CLIO's own record of lost custody, so no reply exists to decode.
 _REPLY_STATUSES = frozenset({"completed", "failed", "cancelled"})
+
+_BOUNDED_PREVIEW_KEYS = frozenset(
+    {
+        "clio_structured_content_bounded",
+        "reason",
+        "original_bytes",
+        "limit_bytes",
+        "whole_value_in",
+        "keys",
+    }
+)
+
+
+def unwrap_call_tool_result(raw: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Decode an MCP ``CallToolResult`` mapping into observer shape, or ``None``."""
+    if "content" in raw:
+        return call_tool_result_to_observer(_inlined_call_tool_result(dict(raw)))
+    if "structuredContent" in raw or "structured_content" in raw:
+        structured = raw.get("structuredContent", raw.get("structured_content"))
+        return {
+            "content": list(raw.get("content") or []),
+            "structuredContent": structured,
+            "isError": bool(raw.get("isError", raw.get("is_error", False))),
+        }
+    return None
+
+
+def decode_task_observer_result(history: TaskHistory, task: TaskSnapshot) -> dict[str, Any] | None:
+    """Decode the pinned standard MCP reply into observer shape, or ``None`` when empty."""
+    if task.result is None:
+        raise ValueError("The execution ended without a recorded result")
+    reply = ClientGetTaskResult.model_validate(history.read_content(task.result))
+    if (
+        task.backend is None
+        or reply.task_id != task.backend.task_id
+        or reply.status not in _REPLY_STATUSES
+        or (reply.result is None and reply.status != task.status)
+    ):
+        raise ValueError("The recorded result does not match this terminal execution")
+    if reply.result is None:
+        return None
+    return unwrap_call_tool_result(reply.result)
+
+
+def resolve_call_structured_result(
+    app: Any,
+    session_id: str,
+    call_id: str,
+    tool_name: str,
+    structured: Any,
+    completed_at: str,
+) -> tuple[Any, str, str | None]:
+    """Resolve a call's structured result across foreground envelopes and ``task_history``.
+
+    Returns ``(resolved_structured, resolved_completed_at, running_handle)``;
+    ``running_handle`` is non-``None`` when the backing task has not settled yet.
+    """
+    reply = settled_tool_result({"structuredContent": structured})
+    if reply is not None:
+        observed = unwrap_call_tool_result(reply)
+        if observed is not None:
+            inner_sc = observed.get("structuredContent")
+            if isinstance(inner_sc, Mapping):
+                return dict(inner_sc), completed_at, None
+            if inner_sc is not None:
+                return inner_sc, completed_at, None
+    if (
+        isinstance(structured, Mapping)
+        and str(structured.get("handle") or "").startswith("task_")
+        and structured.get("pending") is False
+        and isinstance(structured.get("result"), Mapping)
+        and "result" not in structured["result"]
+    ):
+        merged_fg: dict[str, Any] = {
+            **dict(structured),
+            **dict(structured["result"]),
+            "handle": str(structured["handle"]),
+        }
+        return merged_fg, completed_at, None
+
+    history: TaskHistory | None = getattr(getattr(app, "state", None), "task_history", None)
+    snapshot: TaskSnapshot | None = None
+    if history is not None:
+        try:
+            snapshot = _owned_task(app, session_id, call_id, tool_name, None)
+        except ValueError:
+            snapshot = None
+        if snapshot is None and isinstance(structured, Mapping):
+            handle = str(structured.get("handle") or "")
+            if handle and (
+                structured.get("pending") is not False
+                or structured.get("clio_structured_content_bounded") is True
+            ):
+                canonical = history.resolve_handle(handle) or handle
+                candidate = history.task_snapshot(canonical)
+                if candidate is not None and candidate.owner.session_id == session_id:
+                    snapshot = candidate
+        if snapshot is None and tool_name not in _SCRIPT_TOOLS:
+            matched = [
+                candidate
+                for handle in history.invocation_handles(session_id, {call_id})
+                if (candidate := history.task_snapshot(handle)) is not None
+                and candidate.owner.session_id == session_id
+                and candidate.invocation_id == call_id
+                and candidate.backend is not None
+                and candidate.backend.owner in {"native", "external_mcp"}
+            ]
+            if len(matched) == 1:
+                snapshot = matched[0]
+
+    if snapshot is not None and history is not None:
+        if snapshot.terminal_at is None:
+            return structured, completed_at, snapshot.handle
+        settled_at = str(snapshot.terminal_at or completed_at)
+        if snapshot.result is not None:
+            if snapshot.backend is not None and snapshot.backend.owner in {
+                "native",
+                "external_mcp",
+            }:
+                try:
+                    observed = decode_task_observer_result(history, snapshot)
+                except (ValueError, TypeError, ValidationError) as exc:
+                    logger.warning(
+                        "Failed to decode terminal task observer result for handle=%s call_id=%s: %s",
+                        snapshot.handle,
+                        call_id,
+                        exc,
+                    )
+                    observed = None
+                if observed is not None:
+                    inner_sc = observed.get("structuredContent")
+                    if isinstance(inner_sc, Mapping):
+                        return dict(inner_sc), settled_at, None
+                    if inner_sc is not None:
+                        return inner_sc, settled_at, None
+            else:
+                saved = history.read_content(snapshot.result)
+                if isinstance(saved, Mapping):
+                    saved_result = saved.get("result")
+                    if ("task_id" in saved or "taskId" in saved) and isinstance(
+                        saved_result, Mapping
+                    ):
+                        observed = unwrap_call_tool_result(saved_result)
+                        if observed is not None and isinstance(
+                            observed.get("structuredContent"), Mapping
+                        ):
+                            return dict(observed["structuredContent"]), settled_at, None
+                    is_bounded = (
+                        isinstance(structured, Mapping)
+                        and structured.get("clio_structured_content_bounded") is True
+                    )
+                    base = (
+                        {k: v for k, v in structured.items() if k not in _BOUNDED_PREVIEW_KEYS}
+                        if is_bounded and isinstance(structured, Mapping)
+                        else (dict(structured) if isinstance(structured, Mapping) else {})
+                    )
+                    return {**base, **dict(saved), "handle": snapshot.handle}, settled_at, None
+        return structured, settled_at, None
+
+    if isinstance(structured, Mapping):
+        handle = str(structured.get("handle") or "")
+        if (
+            handle.startswith("task_")
+            and structured.get("pending") is not False
+            and (
+                set(structured.keys()) == {"handle"}
+                or structured.get("accepted") is True
+                or structured.get("pending") is True
+                or structured.get("status")
+                in {
+                    "running",
+                    "working",
+                    "queued",
+                    "accepted",
+                    "backgrounded",
+                    "moved_to_background",
+                }
+            )
+        ):
+            return structured, completed_at, handle
+
+    return structured, completed_at, None
 
 
 def own_execution_tasks(
@@ -99,25 +282,17 @@ def _result_presentation(
     history: TaskHistory, task: TaskSnapshot, tool: Mapping[str, Any]
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Decode the pinned standard MCP reply, retaining public fields only."""
-    if task.result is None:
-        raise ValueError("The execution ended without a recorded result")
-    reply = ClientGetTaskResult.model_validate(history.read_content(task.result))
-    if (
-        task.backend is None
-        or reply.task_id != task.backend.task_id
-        or reply.status not in {"completed", "failed", "cancelled"}
-    ):
-        raise ValueError("The recorded result does not match this terminal execution")
-    if reply.result is None:
-        if task.status == "cancelled" and reply.status == "cancelled":
+    result = decode_task_observer_result(history, task)
+    if result is None:
+        if task.status == "cancelled":
             return None, _diagnostic(task.progress.message or "Execution cancelled.")
-        if task.status == "failed" and reply.status == "failed":
+        if task.status == "failed":
             return None, _diagnostic(
                 task.progress.message or "The execution failed without returning a tool result.",
                 failed=True,
             )
         raise ValueError("The completed execution did not return a tool result")
-    result = call_tool_result_to_observer(_inlined_call_tool_result(reply.result))
+    assert task.backend is not None
     arguments = tool.get("input")
     args = arguments if isinstance(arguments, Mapping) else {}
     # Task custody retains the server's local tool name. Reconstruct the declared
@@ -169,6 +344,70 @@ def _has_reply(task: TaskSnapshot) -> bool:
     )
 
 
+def _is_shell_background_handoff(
+    tool: Mapping[str, Any], receipt: Mapping[str, Any] | None, task: TaskSnapshot
+) -> bool:
+    """Whether a shell call finished its turn work by handing off to ``task``."""
+    if task.kind != "Shell" or tool.get("state") != "succeeded":
+        return False
+    args = tool.get("input")
+    if isinstance(args, Mapping) and args.get("background") is True:
+        return True
+    if isinstance(receipt, Mapping) and receipt.get("status") == "moved_to_background":
+        return receipt.get("handle") == task.handle
+    presentation = tool.get("presentation")
+    return (
+        "output" not in tool
+        and isinstance(presentation, Mapping)
+        and presentation.get("summary") == "Moved to the background"
+    )
+
+
+def _project_shell_background_handoff(
+    tool: Mapping[str, Any], task: TaskSnapshot
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Keep a backgrounded shell call's completed handoff view while linking ``task``."""
+    args = tool.get("input")
+    args_map = args if isinstance(args, Mapping) else {}
+    original = tool.get("presentation")
+    original_map = dict(original) if isinstance(original, Mapping) else {}
+    action = original_map.get("action")
+    if "output" in tool and tool.get("output") is not None:
+        raw_output = tool["output"]
+        envelope = (
+            raw_output
+            if isinstance(raw_output, Mapping) and "structuredContent" in raw_output
+            else {"structuredContent": raw_output}
+        )
+        projected = present_mcp_result(str(tool.get("name") or "shell_bash"), args_map, envelope)
+        if action:
+            projected["action"] = action
+    elif args_map.get("background") is True and not original_map.get("summary"):
+        projected = {
+            **({"action": action} if action else {}),
+            "summary": "Started in the background",
+            "blocks": [
+                {
+                    "id": "open-task",
+                    "type": "link",
+                    "target": "task",
+                    "uri": task.handle,
+                    "label": "Show the task in Work",
+                }
+            ],
+        }
+    else:
+        projected = original_map
+    entity: dict[str, Any] = {
+        **tool,
+        **({"output": _bounded_tool_call_result(tool["output"])} if "output" in tool else {}),
+        "submission": _submission(tool),
+        "execution_task": _execution_task(task),
+        "presentation": projected,
+    }
+    return entity, projected
+
+
 def project_execution(
     history: TaskHistory, tool: Mapping[str, Any], task: TaskSnapshot
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -190,6 +429,8 @@ def project_execution(
                 "error": mismatch,
                 "presentation": view,
             }, view
+    if _is_shell_background_handoff(tool, receipt if isinstance(receipt, Mapping) else None, task):
+        return _project_shell_background_handoff(tool, task)
     state = _STATES[task.status]
     result: Any = None
     error: str | None = None
@@ -359,16 +600,28 @@ def join_task_executions(
     result = []
     for tool in tools:
         tasks = matches.get(str(tool["id"]), ()) if str(tool["id"]) in joinable else ()
-        if len(tasks) == 1 and message_ids is not None and _has_reply(tasks[0]):
-            entity = bound_input(_execution_summary(tool, tasks[0]))
-            entity["body"] = {
-                **(tool.get("body") or {}),
-                "message_id": message_ids.get(str(tool["id"]), ""),
-            }
-            result.append(entity)
-        elif len(tasks) == 1:
-            entity, _presentation = project_execution(app.state.task_history, tool, tasks[0])
-            result.append(entity)
+        if len(tasks) == 1:
+            output = tool.get("output")
+            receipt = (
+                output.get("structuredContent", output) if isinstance(output, Mapping) else None
+            )
+            if _is_shell_background_handoff(
+                tool, receipt if isinstance(receipt, Mapping) else None, tasks[0]
+            ):
+                entity, _presentation = project_execution(app.state.task_history, tool, tasks[0])
+                if message_ids is not None and not entity.get("execution_problem"):
+                    entity = tool_reference(entity, message_ids.get(str(tool["id"]), ""))
+                result.append(entity)
+            elif message_ids is not None and _has_reply(tasks[0]):
+                entity = bound_input(_execution_summary(tool, tasks[0]))
+                entity["body"] = {
+                    **(tool.get("body") or {}),
+                    "message_id": message_ids.get(str(tool["id"]), ""),
+                }
+                result.append(entity)
+            else:
+                entity, _presentation = project_execution(app.state.task_history, tool, tasks[0])
+                result.append(entity)
         elif tasks:
             result.append(
                 {

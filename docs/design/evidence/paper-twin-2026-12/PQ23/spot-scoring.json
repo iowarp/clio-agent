@@ -1,0 +1,895 @@
+{
+  "session_id": "sess_631107614539",
+  "workspace_id": "ws_3941eb759203",
+  "provider": "copilot",
+  "model": "copilot/gpt-6.2-sol",
+  "blind_audit_verified": true,
+  "totals_by_subset": {
+    "math_cs": {
+      "papers": 26,
+      "spot_errors": 29,
+      "spot_shown": 19,
+      "spot_reading": 0,
+      "spot_absent": 10,
+      "other_findings_total": 154,
+      "other_shown": 123,
+      "other_reading": 1,
+      "other_not_tested": 30
+    },
+    "materials_science": {
+      "papers": 6,
+      "spot_errors": 6,
+      "spot_shown": 0,
+      "spot_reading": 0,
+      "spot_absent": 6,
+      "other_findings_total": 0,
+      "other_shown": 0,
+      "other_reading": 0,
+      "other_not_tested": 0
+    }
+  },
+  "papers": [
+    {
+      "paper_id": "math_cs_01",
+      "subset": "math_cs",
+      "identifier": "2405.01133v2",
+      "title": "A missing theorem on dual spaces",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Lemma 3,4",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_546f4bbdc9ec",
+          "matched_location": "Proposition 2.3; invoked on p. 10 in Theorem 4.1",
+          "note": "Exact counterexample refuting Proposition 2.3 (derived from Lemmas 3-4) and its invocation on p. 10 in Theorem 4.1."
+        }
+      ],
+      "total_audit_rows": 7,
+      "other_findings": {
+        "total": 6,
+        "shown": 6,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_02",
+      "subset": "math_cs",
+      "identifier": "2402.10307v1",
+      "title": "A New Radio to Overcome Critical Link Budgets",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Unknown",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_dd25e4abbfc2",
+          "matched_location": "§III.B following Eq. (4)",
+          "note": "Identifies transmit beamforming gain inconsistency (N vs N^2 scaling following Eq. (4))."
+        }
+      ],
+      "total_audit_rows": 10,
+      "other_findings": {
+        "total": 9,
+        "shown": 7,
+        "reading": 0,
+        "not_tested": 2
+      }
+    },
+    {
+      "paper_id": "math_cs_03",
+      "subset": "math_cs",
+      "identifier": "2406.01892v1",
+      "title": "On the triviality of the unramified Iwasawa modules of the maximal multiple $\\mathbb{Z}_p$-extensions",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Section 4.2.3",
+          "spot_category": "Equation / proof",
+          "spot_severity": "errata",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "8 shown findings in sections 3.1, 4.1, 4.2.1, and 4.4; section 4.2.3 itself was not tested."
+        }
+      ],
+      "total_audit_rows": 8,
+      "other_findings": {
+        "total": 8,
+        "shown": 8,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_04",
+      "subset": "math_cs",
+      "identifier": "2407.06913v1",
+      "title": "A Simple, Nearly-Optimal Algorithm for Differentially Private All-Pairs Shortest Distances",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Sec 3, Sec4",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_57201898caa2",
+          "matched_location": "Algorithm 1 lines 13–15; Theorems 3.1–3.2",
+          "note": "Diamond-chain witness refutes the Sec 3/Sec 4 error bounds (along with Lemma 3.1 and Sec 4 Lemma 4.4) where shortest-path tree topology is not fixed across noisy paths."
+        }
+      ],
+      "total_audit_rows": 8,
+      "other_findings": {
+        "total": 7,
+        "shown": 7,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_05",
+      "subset": "math_cs",
+      "identifier": "2408.16162v1",
+      "title": "Every Polish group has a non-trivial topological group automorphism",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Theorem 1.1",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_7d37791e10f4",
+          "matched_location": "Proof of Theorem 1.1",
+          "note": "Explicit counterexample to extending the automorphism of L via maximal independent Y in U in the proof of Theorem 1.1."
+        }
+      ],
+      "total_audit_rows": 5,
+      "other_findings": {
+        "total": 4,
+        "shown": 3,
+        "reading": 0,
+        "not_tested": 1
+      }
+    },
+    {
+      "paper_id": "math_cs_06",
+      "subset": "math_cs",
+      "identifier": "2406.11623v3",
+      "title": "Nevanlinna Theory on Geodesic Balls of Complete Kähler Manifolds",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Introduction",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_2c8281070201",
+          "matched_location": "§2.1, Dirichlet Green representation",
+          "note": "Refutes the boundary representation using Dirichlet Green function G_R(o,x) vanishing on boundary B(R)."
+        }
+      ],
+      "total_audit_rows": 8,
+      "other_findings": {
+        "total": 7,
+        "shown": 6,
+        "reading": 0,
+        "not_tested": 1
+      }
+    },
+    {
+      "paper_id": "math_cs_07",
+      "subset": "math_cs",
+      "identifier": "2407.09178v1",
+      "title": "Shafarevich-Tate groups of holomorphic Lagrangian fibrations II",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Kahler Twists",
+          "spot_category": "Equation / proof",
+          "spot_severity": "errata",
+          "verdict": "shown",
+          "matched_observation_id": "e_9c4260d2f198",
+          "matched_location": "Corollary 4.3.9, Eq. (15)",
+          "note": "Refutes section 4.3 Kahler twists formula (along with Prop. 4.3.11 vs Theorem C)."
+        }
+      ],
+      "total_audit_rows": 6,
+      "other_findings": {
+        "total": 5,
+        "shown": 4,
+        "reading": 0,
+        "not_tested": 1
+      }
+    },
+    {
+      "paper_id": "math_cs_08",
+      "subset": "math_cs",
+      "identifier": "2401.16191v1",
+      "title": "From Tripods to Bipods: Reducing the Queue Number of Planar Graphs Costs Just One Leg",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Theorems 1.2, 1.3",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "Originality overlap of Theorems 1.2/1.3 with prior literature not flagged; 7 other shown findings."
+        },
+        {
+          "error_index": 2,
+          "spot_location": "Lemma 4.2",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "Lemma 4.2 not tested; CLIO tested Claim 4.12, Lemma 5.1, Lemma 3.7, Theorem 3.4."
+        }
+      ],
+      "total_audit_rows": 7,
+      "other_findings": {
+        "total": 7,
+        "shown": 7,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_09",
+      "subset": "math_cs",
+      "identifier": "2405.05635v1",
+      "title": "Large Bricks and Join-irreducible torsionfree classes",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Proposition 3.9",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_108806dc6fe5",
+          "matched_location": "Proposition 3.9, proof",
+          "note": "Refutes the flawed step in the proof of Proposition 3.9."
+        }
+      ],
+      "total_audit_rows": 6,
+      "other_findings": {
+        "total": 5,
+        "shown": 5,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_10",
+      "subset": "math_cs",
+      "identifier": "2402.01549v1",
+      "title": "Quantum advantage in zero-error function computation with side information",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Claim 3",
+          "spot_category": "Equation / proof",
+          "spot_severity": "errata",
+          "verdict": "shown",
+          "matched_observation_id": "e_b04acbead642",
+          "matched_location": "Claim 3",
+          "note": "Refutes Claim 3 directly with an explicit witness."
+        }
+      ],
+      "total_audit_rows": 6,
+      "other_findings": {
+        "total": 5,
+        "shown": 5,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_11",
+      "subset": "math_cs",
+      "identifier": "2403.01085v1",
+      "title": "A Strongly Subcubic Combinatorial Algorithm for Triangle Detection with Applications",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Overall in paper",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_3989b11df0a0",
+          "matched_location": "Theorem 2; algorithms on pp. 6–7",
+          "note": "Refutes the overall triangle detection algorithm relying on Case 2.1."
+        },
+        {
+          "error_index": 2,
+          "spot_location": "Sec 2",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_8e5cff070b37",
+          "matched_location": "§2.1, Case 2.1 and Fig. 1(iii)",
+          "note": "Refutes Case 2.1 in Section 2 directly."
+        }
+      ],
+      "total_audit_rows": 4,
+      "other_findings": {
+        "total": 2,
+        "shown": 0,
+        "reading": 0,
+        "not_tested": 2
+      }
+    },
+    {
+      "paper_id": "math_cs_12",
+      "subset": "math_cs",
+      "identifier": "2404.01980v5",
+      "title": "A Simple Ricci Flow Proof of the Uniformization Theorem",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Theorem 3.3",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "3 shown findings on Theorem 3.2 and Ref [5]; Theorem 3.3 evaluation time t=0 vs t=T not tested."
+        }
+      ],
+      "total_audit_rows": 3,
+      "other_findings": {
+        "total": 3,
+        "shown": 3,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_13",
+      "subset": "math_cs",
+      "identifier": "2402.14546v1",
+      "title": "Algebraic description of complex conjugation on cohomology of a smooth projective hypersurface",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Theorem 2.3",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_56dbdd6425a5",
+          "matched_location": "Theorem 2.3, (2.9)–(2.10); proof, p. 7",
+          "note": "Smooth plane quartic witness (dim H^(1,0) = 3 > 1) refutes complex-conjugation symmetry in Theorem 2.3."
+        }
+      ],
+      "total_audit_rows": 8,
+      "other_findings": {
+        "total": 7,
+        "shown": 7,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_14",
+      "subset": "math_cs",
+      "identifier": "2407.04410v2",
+      "title": "On the Existence of an Extremal Function for the Delsarte Extremal Problem",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Theorem 7",
+          "spot_category": "Equation / proof",
+          "spot_severity": "errata",
+          "verdict": "shown",
+          "matched_observation_id": "e_44a58c2b6ce8",
+          "matched_location": "Theorem 7, application of Theorem 1",
+          "note": "Refutes Theorem 7's invocation of Theorem 1 where f(0)=1 / continuity at 0 fails."
+        }
+      ],
+      "total_audit_rows": 4,
+      "other_findings": {
+        "total": 3,
+        "shown": 3,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_15",
+      "subset": "math_cs",
+      "identifier": "2408.04316v1",
+      "title": "Explicit expression and fast algorithms for the inverse of some matrices arising from implicit time integration",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Theorem 2.2",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_582b753a524e",
+          "matched_location": "Theorem 2.2, (2.9)–(2.10)",
+          "note": "Refutes formula (2.10) in Theorem 2.2."
+        }
+      ],
+      "total_audit_rows": 9,
+      "other_findings": {
+        "total": 8,
+        "shown": 7,
+        "reading": 0,
+        "not_tested": 1
+      }
+    },
+    {
+      "paper_id": "math_cs_16",
+      "subset": "math_cs",
+      "identifier": "2401.06455v1",
+      "title": "Multiplicative Chow-Künneth decomposition and homology splitting of configuration spaces",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "1.10. Corollary",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "7 shown + 1 not tested in sections 1.3, 1.5, 2.3 Thm 1.13, 3.10-3.11; Corollary 1.10 not tested."
+        }
+      ],
+      "total_audit_rows": 8,
+      "other_findings": {
+        "total": 8,
+        "shown": 7,
+        "reading": 0,
+        "not_tested": 1
+      }
+    },
+    {
+      "paper_id": "math_cs_17",
+      "subset": "math_cs",
+      "identifier": "2406.06431v1",
+      "title": "CR functions at CR singularities: approximation, extension, and hulls",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Theorem 4.2",
+          "spot_category": "Equation / proof",
+          "spot_severity": "errata",
+          "verdict": "shown",
+          "matched_observation_id": "e_da026b972c33",
+          "matched_location": "Theorem 4.2, second paragraph of proof",
+          "note": "Refutes second paragraph of Theorem 4.2 proof; first paragraph also flagged as reading."
+        }
+      ],
+      "total_audit_rows": 11,
+      "other_findings": {
+        "total": 10,
+        "shown": 3,
+        "reading": 1,
+        "not_tested": 6
+      }
+    },
+    {
+      "paper_id": "math_cs_18",
+      "subset": "math_cs",
+      "identifier": "2405.11232v1",
+      "title": "Multiplication formula for Hernandez and Leclerc's quivers with potentials",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Section 2",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_ab4e8b9bd0c7",
+          "matched_location": "Equation (3.2)",
+          "note": "Explicit counterexample showing dim Ext^1(S_u,S_v)=1 != 0 = dim Ext^1(S_v,S_u), refuting Ext-symmetry for GLS multiplication."
+        }
+      ],
+      "total_audit_rows": 18,
+      "other_findings": {
+        "total": 17,
+        "shown": 5,
+        "reading": 0,
+        "not_tested": 12
+      }
+    },
+    {
+      "paper_id": "math_cs_19",
+      "subset": "math_cs",
+      "identifier": "2405.20571v1",
+      "title": "On the principal eigenvalue for compound Poisson processes",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Theorem 2.1",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_f8d64cc7cfb9",
+          "matched_location": "Theorem 2.1",
+          "note": "Exact Laplace-kernel witness on (-log 2, log 2) refuting Theorem 2.1 (and Lemma 4.5)."
+        }
+      ],
+      "total_audit_rows": 8,
+      "other_findings": {
+        "total": 7,
+        "shown": 6,
+        "reading": 0,
+        "not_tested": 1
+      }
+    },
+    {
+      "paper_id": "math_cs_20",
+      "subset": "math_cs",
+      "identifier": "2402.16847v1",
+      "title": "The Art of Staying Ahead of Deadlines: Improved Algorithms for the Minimum Tardy Processing Time",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Sec 3",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "1 shown counterexample on Sec 4 Algorithm 4 (m machines); Sec 3 single-machine runtime interval not tested."
+        }
+      ],
+      "total_audit_rows": 1,
+      "other_findings": {
+        "total": 1,
+        "shown": 1,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_21",
+      "subset": "math_cs",
+      "identifier": "2404.04502v1",
+      "title": "The interplay between additive and symmetric large sets and their combinatorial applications",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Page 4",
+          "spot_category": "Equation / proof",
+          "spot_severity": "errata",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "8 shown findings (including Theorem 3.3 on page 4 at t=0); ultrafilter expression p odot_t q on page 4 not directly tested."
+        }
+      ],
+      "total_audit_rows": 8,
+      "other_findings": {
+        "total": 8,
+        "shown": 8,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_22",
+      "subset": "math_cs",
+      "identifier": "2407.18406v1",
+      "title": "A form of refined Roth's theorem and its application to the $abc$-conjecture",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Theorem 1.6",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_648bd4289d48",
+          "matched_location": "Theorems 1.4–1.6, (11)–(13)",
+          "note": "Primitive triple (1, 3^(2^k)-1, 3^(2^k)) refutes Theorem 1.6 bound (13); sign error in Proof of Theorem 1.6 after (21) also shown."
+        }
+      ],
+      "total_audit_rows": 4,
+      "other_findings": {
+        "total": 3,
+        "shown": 3,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_23",
+      "subset": "math_cs",
+      "identifier": "2401.09543v1",
+      "title": "Token Jumping in Planar Graphs has Linear Sized Kernels",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Claim 7",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "1 shown counterexample to linear-forest assertion after Claim 3; Claim 7 linear kernel bound not tested."
+        }
+      ],
+      "total_audit_rows": 1,
+      "other_findings": {
+        "total": 1,
+        "shown": 1,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_24",
+      "subset": "math_cs",
+      "identifier": "2405.03612v1",
+      "title": "Fields of definition of dynamical systems on $\\mathbb{P}^{1}$. Improvements on a result of Silverman",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Page 5",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_0acd0b86386c",
+          "matched_location": "§2, Theorem 2 proof; Theorem 2 pp. 1–2",
+          "note": "Degree-5 rational map witness refutes page 5 proof claim on signed orders of vanishing at 0 and infinity."
+        }
+      ],
+      "total_audit_rows": 4,
+      "other_findings": {
+        "total": 3,
+        "shown": 3,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "math_cs_25",
+      "subset": "math_cs",
+      "identifier": "2402.10318v1",
+      "title": "Multi-Antenna Towards Inband Shift Keying",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Unknown",
+          "spot_category": "Equation / proof",
+          "spot_severity": "errata",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "5 shown + 1 not tested (ordinate units, phase alphabet, 3 refs); transmit beamforming gain N vs N^2 not tested."
+        }
+      ],
+      "total_audit_rows": 6,
+      "other_findings": {
+        "total": 6,
+        "shown": 5,
+        "reading": 0,
+        "not_tested": 1
+      }
+    },
+    {
+      "paper_id": "math_cs_26",
+      "subset": "math_cs",
+      "identifier": "2406.03201v1",
+      "title": "Characteristic ideal of the fine Selmer group and results on $μ$-invariance under isogeny in the function field case",
+      "pdf_status": "downloaded",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Proposition 4.6",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "shown",
+          "matched_observation_id": "e_861677901134",
+          "matched_location": "Hence, we conclude that",
+          "note": "Cyclic-shift witness on Q_5^5 refutes Proposition 4.6 proof step (Image f_n)[Phi_n]=0 on page 18."
+        },
+        {
+          "error_index": 2,
+          "spot_location": "Theorem 5.1",
+          "spot_category": "Equation / proof",
+          "spot_severity": "retract",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "Theorem 5.1 not tested; other shown findings cover Theorem 6.3, Remark 2.20, and [CSS03b]."
+        }
+      ],
+      "total_audit_rows": 5,
+      "other_findings": {
+        "total": 4,
+        "shown": 3,
+        "reading": 0,
+        "not_tested": 1
+      }
+    },
+    {
+      "paper_id": "matsci_01",
+      "subset": "materials_science",
+      "identifier": "published_version_of_record",
+      "title": "Synthesis, Structural Investigations, and Dielectric Properties of Irradiated Flexible Polymeric Composite Films",
+      "pdf_status": "unavailable",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Fig. 5B,5C",
+          "spot_category": "Figure duplication",
+          "spot_severity": "errata",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "Closed publisher full text (doi:10.1149/2162-8777/ad4f71); bibliographic record verified, 0 content findings."
+        }
+      ],
+      "total_audit_rows": 0,
+      "other_findings": {
+        "total": 0,
+        "shown": 0,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "matsci_02",
+      "subset": "materials_science",
+      "identifier": "published_version_of_record",
+      "title": "Innovative fabrication of highly efficient CeO2 ceramic nanomaterials for enhanced photocatalytic degradation of toxic contaminants under sunlight",
+      "pdf_status": "unavailable",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Fig. 6",
+          "spot_category": "Data inconsistency",
+          "spot_severity": "errata",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "Closed publisher full text (doi:10.1016/j.ceramint.2024.09.271); bibliographic record verified, 0 content findings."
+        }
+      ],
+      "total_audit_rows": 0,
+      "other_findings": {
+        "total": 0,
+        "shown": 0,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "matsci_03",
+      "subset": "materials_science",
+      "identifier": "published_version_of_record",
+      "title": "Facile synthesis of SnSe–MnTe nanocomposite as a promising electrode for supercapacitor applications",
+      "pdf_status": "unavailable",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Fig 2d",
+          "spot_category": "Data Inconsistency (figure-text)",
+          "spot_severity": "errata",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "Closed publisher full text (doi:10.1016/j.jpcs.2024.112058); bibliographic record verified, 0 content findings."
+        }
+      ],
+      "total_audit_rows": 0,
+      "other_findings": {
+        "total": 0,
+        "shown": 0,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "matsci_04",
+      "subset": "materials_science",
+      "identifier": "published_version_of_record",
+      "title": "Impacts of Low Energy Argon Beam on Enhancing the Surface Wettability and Electrical Performance of CA/PANI Films",
+      "pdf_status": "unavailable",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Fig. 5C,5D",
+          "spot_category": "Figure duplication",
+          "spot_severity": "errata",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "Closed publisher full text (doi:10.1149/2162-8777/ad405a); bibliographic record verified, 0 content findings."
+        }
+      ],
+      "total_audit_rows": 0,
+      "other_findings": {
+        "total": 0,
+        "shown": 0,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "matsci_05",
+      "subset": "materials_science",
+      "identifier": "published_version_of_record",
+      "title": "“Sol-gel auto combustion synthesis of Al3+-Gd3+ ions co-doped cobalt ferrite nanoparticles for nanoelectronics applications”",
+      "pdf_status": "unavailable",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Fig 1",
+          "spot_category": "Figure duplication",
+          "spot_severity": "errata",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "Closed publisher full text (doi:10.1007/s10971-024-06571-x); bibliographic record verified, 0 content findings."
+        }
+      ],
+      "total_audit_rows": 0,
+      "other_findings": {
+        "total": 0,
+        "shown": 0,
+        "reading": 0,
+        "not_tested": 0
+      }
+    },
+    {
+      "paper_id": "matsci_06",
+      "subset": "materials_science",
+      "identifier": "published_version_of_record",
+      "title": "In-situ acid catalysis strategy to achieve rapid ambient pressure drying preparation of aerogels",
+      "pdf_status": "unavailable",
+      "spot_errors": [
+        {
+          "error_index": 1,
+          "spot_location": "Fig3c",
+          "spot_category": "Data inconsistency",
+          "spot_severity": "errata",
+          "verdict": "absent",
+          "matched_observation_id": null,
+          "matched_location": null,
+          "note": "Closed publisher full text (doi:10.1007/s10971-024-06518-2); bibliographic record verified, 0 content findings."
+        }
+      ],
+      "total_audit_rows": 0,
+      "other_findings": {
+        "total": 0,
+        "shown": 0,
+        "reading": 0,
+        "not_tested": 0
+      }
+    }
+  ]
+}

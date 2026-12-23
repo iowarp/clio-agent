@@ -222,6 +222,30 @@ def _claude_code_bare_model(config: LMProviderConfig) -> str:
     return config.model.removeprefix("claude_code/").removeprefix("cc-")
 
 
+def _claude_code_disable_1m(config: LMProviderConfig, bare: str) -> bool:
+    """Whether ``config`` explicitly caps a 1M-capable Claude model to 200K."""
+    from clio_agent.gact.providers.working_context import (  # noqa: PLC0415
+        saved_working_context,
+        working_context_for,
+    )
+    from clio_agent.providers.capabilities.dialects.claude_code import (  # noqa: PLC0415
+        EXTENDED_CONTEXT_SUFFIX,
+        STANDARD_CONTEXT_WINDOW,
+    )
+
+    if bare.endswith(EXTENDED_CONTEXT_SUFFIX):
+        return False
+    provider_id = str(getattr(config, "provider_id", "") or config.provider or "claude_code")
+    saved = saved_working_context(provider_id, bare) or working_context_for(config)
+    maximum = config.context_window or config.native_context_window
+    if saved is not None and saved <= STANDARD_CONTEXT_WINDOW:
+        return maximum is None or int(maximum) > STANDARD_CONTEXT_WINDOW
+    chosen = config.chosen_context
+    if chosen is not None and 0 < int(chosen) <= STANDARD_CONTEXT_WINDOW:
+        return maximum is not None and int(maximum) > STANDARD_CONTEXT_WINDOW
+    return False
+
+
 def _claude_code_lm(config: LMProviderConfig) -> Any:
     """Claude Code: a ``dspy.LM`` on the Claude Code SDK engine pair.
 
@@ -237,13 +261,17 @@ def _claude_code_lm(config: LMProviderConfig) -> Any:
         AsyncClaudeCodeEngine,
         ClaudeCodeEngine,
     )
-    from clio_agent.providers.claude_code_options import with_output_cap  # noqa: PLC0415
+    from clio_agent.providers.claude_code_options import (  # noqa: PLC0415
+        with_context_limit,
+        with_output_cap,
+    )
 
     if not config.model.strip():
         raise ValueError("No model configured for LM provider 'claude_code'")
     bare = _claude_code_bare_model(config)
     extras = build_request_kwargs(config)
     thinking = with_output_cap(extras.pop("claude_code_thinking", None), config.max_tokens)
+    thinking = with_context_limit(thinking, disable_1m=_claude_code_disable_1m(config, bare))
     generation = {k: v for k, v in extras.items() if not k.startswith("claude_code_")}
     if config.max_tokens:
         generation["max_tokens"] = config.max_tokens

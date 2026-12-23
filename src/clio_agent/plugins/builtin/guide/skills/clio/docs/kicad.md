@@ -50,6 +50,9 @@ the DXF, places and routes the board, and runs the design rule checks until they
 clean. It does not ask you to place or route anything. Preparing the release package for
 a board house is yours to approve.
 
+![Routed 50 by 35 mm USB-C ESP32-C3 temperature sensor PCB in the KiCad connector's interactive Board view alongside CLIO's conversation](plugin-asset://guide/captures/kicad-board-50.webp)
+*The routed 50 × 35 mm USB-C ESP32-C3 + TMP100 sensor board inside the enclosure.dxf outline, opened in the KiCad connector's interactive Board view (20 footprints, 25 nets, 530 track segments, with PCB, 3D and BOM tabs).*
+
 ## The views
 
 The agent opens the views as it works, each in a tab that follows every edit, whoever
@@ -72,6 +75,12 @@ the checks side by side, linked. Select a BOM row and its footprints light up on
 board; select a violation and the board shows where it is; select a footprint and its
 BOM row is selected. A chart below follows the placement passes.
 
+![Full-width 3D view of the populated USB-C ESP32-C3 temperature sensor board inside the KiCad connector's Board viewer](plugin-asset://guide/captures/kicad-3d-100.webp)
+*Switching the Board view to its 3D tab at full width shows the populated ESP32-C3-WROOM-02 module, antenna keepout, tactile boot button, AP2112K regulator, TMP100 sensor and ground pours.*
+
+![Full-width KiCad Checks view showing 0 ERC violations, 0 unconnected nets, and 10 silkscreen and library warnings grouped by rule](plugin-asset://guide/captures/kicad-drc-100.webp)
+*The Checks view expanded to full width: 0 ERC violations, 0 DRC errors and 0 unconnected nets, with the remaining 10 silkscreen and footprint-library warnings grouped by rule and board coordinates.*
+
 ## Steer it
 
 What you select in a view reaches the agent with your next message. Select U1 and type
@@ -91,6 +100,6 @@ never in the chat. Choose **Not now** and the agent carries on with what it has;
 not ask again in that conversation. You can add or change the keys any time on the
 KiCad card in **Extensions**.
 
-- [Connectors](docs/connectors.md): Turn connectors on and give them what they need.
-- [Apps](docs/apps.md): Cards, tabs, dashboards and comments on a live view.
+- [Connectors](https://clio.iowarp.ai/docs/connectors/): Turn connectors on and give them what they need.
+- [Apps](https://clio.iowarp.ai/docs/apps/): Cards, tabs, dashboards and comments on a live view.
 - [Science log](docs/science-log.md): How the agent records placement passes as a study.

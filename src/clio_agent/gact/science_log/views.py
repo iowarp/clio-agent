@@ -16,20 +16,30 @@ from typing import Any
 _STANDING = frozenset({"recorded"})
 
 
-def _dashboard(app: Any, owner: str, report_id: str) -> dict[str, Any] | None:
-    """The latest version of ``owner``'s dashboard ``report_id``, or ``None``."""
-    from clio_agent.gact.dashboard_reports import (  # noqa: PLC0415
-        list_dashboard_reports,
-        read_dashboard_report,
-    )
+def _dashboards_by_id(app: Any, owner: str) -> dict[str, dict[str, Any]]:
+    """Index ``owner``'s dashboard report headers by ``id`` once."""
+    from clio_agent.gact.dashboard_reports import list_dashboard_reports  # noqa: PLC0415
 
-    for report in list_dashboard_reports(app, owner):
-        if report["id"] == report_id:
-            try:
-                return {**read_dashboard_report(app, owner, report["artifact_id"]), **report}
-            except ValueError:  # its bytes are gone: listed with the typed reason
-                return None
-    return None
+    return {str(report["id"]): report for report in list_dashboard_reports(app, owner)}
+
+
+def _dashboard(
+    app: Any, owner: str, report_id: str, reports_cache: dict[str, dict[str, dict[str, Any]]]
+) -> dict[str, Any] | None:
+    """The latest version of ``owner``'s dashboard ``report_id``, or ``None``."""
+    from clio_agent.gact.dashboard_reports import read_dashboard_report  # noqa: PLC0415
+
+    by_id = reports_cache.get(owner)
+    if by_id is None:
+        by_id = _dashboards_by_id(app, owner)
+        reports_cache[owner] = by_id
+    report = by_id.get(report_id)
+    if report is None:
+        return None
+    try:
+        return {**read_dashboard_report(app, owner, report["artifact_id"]), **report}
+    except ValueError:  # its bytes are gone: listed with the typed reason
+        return None
 
 
 def _legacy_surface(app: Any, owner: str, surface_id: str) -> Any:
@@ -46,6 +56,7 @@ def study_views(app: Any, entries: list[dict[str, Any]], root: str) -> list[dict
     """
 
     rows: list[dict[str, Any]] = []
+    reports_cache: dict[str, dict[str, dict[str, Any]]] = {}
     for entry in entries:
         if entry.get("type") != "view" or entry.get("status") not in _STANDING:
             continue
@@ -61,7 +72,7 @@ def study_views(app: Any, entries: list[dict[str, Any]], root: str) -> list[dict
         }
         report_id = str(fields.get("dashboard_id") or "")
         if report_id:
-            report = _dashboard(app, owner, report_id) if owner else None
+            report = _dashboard(app, owner, report_id, reports_cache) if owner else None
             surface = (report or {}).get("surface")
             row.update(
                 kind="dashboard",

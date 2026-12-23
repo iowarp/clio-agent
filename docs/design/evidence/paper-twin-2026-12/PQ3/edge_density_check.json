@@ -1,0 +1,28 @@
+{
+  "inputs": {
+    "lanes": 16,
+    "rate_gbps": 106.25,
+    "edge_mm": 6.9
+  },
+  "recomputed_gbps_per_mm": 246.37681159420288,
+  "rounded_1dp": 246.4,
+  "check": {
+    "check_id": "e_25f144850aed",
+    "observation_id": "e_a8dc3206d032",
+    "from_calls": [
+      "call:sess_6028077175c1/call_50ec436d9bd4",
+      "call:sess_6028077175c1/call_e50b45bf78ed"
+    ],
+    "statement": "Edge density, 1 row(s): 246 Gb/s/mm \u00b1 0.5 (absolute)",
+    "role": "evidence",
+    "state": "pass",
+    "runs": 1,
+    "declared_after_run": false,
+    "location": "\u00a71\u20132; Figs. 3 and 5",
+    "quantity": "Edge density, 1 row(s)",
+    "reported_value": 246.0,
+    "recomputed_value": 246.37681159420288,
+    "difference": 0.37681159420287713,
+    "basis": "PDF p. 6, \u00a71\u20132; Figs. 3 and 5; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+  }
+}

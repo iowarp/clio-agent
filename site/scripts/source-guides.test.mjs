@@ -3,10 +3,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import sharp from 'sharp';
 
 const timeline = JSON.parse(readFileSync('video/source-marketplace-guides.edit.json', 'utf8'));
-const pages = ['files', 'marketplaces'].flatMap((directory) =>
-  readdirSync(`src/content/docs/docs/${directory}`).filter((name) => name.endsWith('.mdx'))
-    .map((name) => readFileSync(`src/content/docs/docs/${directory}/${name}`, 'utf8')),
-);
+const walkthroughs = new Set(timeline.clips.map((clip) => clip.name));
+const pages = readdirSync('src/content/docs/docs', { recursive: true })
+  .filter((name) => name.endsWith('.mdx'))
+  .map((name) => readFileSync(`src/content/docs/docs/${name}`, 'utf8'));
 
 describe('published source and marketplace walkthroughs', () => {
   it('ships every referenced image, video, poster, and caption file', async () => {
@@ -16,6 +16,7 @@ describe('published source and marketplace walkthroughs', () => {
       }
       for (const match of page.matchAll(/<WidgetRecording\s+name="([^"]+)"[^>]+\/>/g)) {
         const name = match[1];
+        if (!walkthroughs.has(name)) continue;
         expect(match[0]).toContain('formatLabel="Screenshot walkthrough"');
         expect(readFileSync(`public/media/${name}.mp4`).subarray(4, 8).toString()).toBe('ftyp');
         const poster = await sharp(`public/media/${name}.jpg`).metadata();

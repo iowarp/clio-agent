@@ -1,0 +1,296 @@
+[
+    {
+        "LocalAddress":  "::1",
+        "LocalPort":  63587,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "::1",
+        "LocalPort":  60174,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "::1",
+        "LocalPort":  58610,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "::1",
+        "LocalPort":  57004,
+        "PID":  23112,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "::1",
+        "LocalPort":  56986,
+        "PID":  24692,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "::1",
+        "LocalPort":  56977,
+        "PID":  12640,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "::1",
+        "LocalPort":  54614,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  64338,
+        "PID":  26732,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  64337,
+        "PID":  26732,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  63587,
+        "PID":  13600,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  63049,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  63046,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  63044,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  61586,
+        "PID":  42712,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  60637,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  60367,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  58610,
+        "PID":  34228,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  58594,
+        "PID":  26732,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  58553,
+        "PID":  42712,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  57003,
+        "PID":  23112,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  56988,
+        "PID":  24692,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  56976,
+        "PID":  12640,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  55523,
+        "PID":  21172,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  54614,
+        "PID":  42420,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  53758,
+        "PID":  42712,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  53757,
+        "PID":  42712,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  53756,
+        "PID":  42712,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  53435,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  52830,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  52829,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  51588,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  50281,
+        "PID":  40768,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  50280,
+        "PID":  9512,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  50130,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  49700,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  49461,
+        "PID":  26744,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  29416,
+        "PID":  28456,
+        "Process":  "clio-run"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  29415,
+        "PID":  28456,
+        "Process":  "clio-run"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  29414,
+        "PID":  28456,
+        "Process":  "clio-run"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  29413,
+        "PID":  28456,
+        "Process":  "clio-run"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  28814,
+        "PID":  12516,
+        "Process":  "clio-run"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  28813,
+        "PID":  12516,
+        "Process":  "clio-run"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  28812,
+        "PID":  12516,
+        "Process":  "clio-run"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  28811,
+        "PID":  12516,
+        "Process":  "clio-run"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  28787,
+        "PID":  42712,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  18814,
+        "PID":  52064,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  18813,
+        "PID":  52064,
+        "Process":  "python"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  18812,
+        "PID":  17428,
+        "Process":  "node"
+    },
+    {
+        "LocalAddress":  "127.0.0.1",
+        "LocalPort":  18811,
+        "PID":  26744,
+        "Process":  "python"
+    }
+]

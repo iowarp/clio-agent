@@ -92,6 +92,7 @@ def _is_under(path_text: str, root: Path) -> bool:
 def apply_tool_isolation(
     env: MutableMapping[str, str],
     *,
+    cache_root: Path | None = None,
     uv_cache: Path | None = None,
     uv_python: Path | None = None,
     uv_tools: Path | None = None,
@@ -99,12 +100,14 @@ def apply_tool_isolation(
     preserve_keys: Collection[str] = (),
     interpreter: str | None = None,
 ) -> None:
-    """Pin ``uv``, ``npm``/``pnpm``, and XDG cache/data dirs inside CLIO's home.
+    """Pin ``uv``, ``npm``/``pnpm``, and XDG cache/data/state dirs inside a granted cache root.
 
     Prepends CLIO's bundled ``uv`` directory to ``PATH`` so bare ``uv``/``uvx``
     invocations never pick up a user's ``uv`` from ``PATH``. Keys in
     ``preserve_keys`` (for example explicit MCP server ``spec.env`` declarations)
-    are left untouched.
+    are left untouched. When ``cache_root`` is supplied (for example a confined
+    shell's workspace or scratch cache), mutable tool/XDG dirs live under that
+    root rather than CLIO's host-wide user cache.
     """
     preserved = set(preserve_keys)
     uv_dir = prepend_bundled_tool_dirs(env, interpreter=interpreter)
@@ -112,21 +115,24 @@ def apply_tool_isolation(
         uv_name = "uv.exe" if os.name == "nt" else "uv"
         env["CLIO_UV"] = str(uv_dir / uv_name)
 
-    cache_root = paths.user_cache_dir()
+    resolved_cache_root = cache_root if cache_root is not None else paths.user_cache_dir()
     default_uv_cache = uv_cache or paths.shared_uv_cache_dir()
     default_uv_python = uv_python or paths.shared_uv_python_dir()
-    default_uv_tools = uv_tools or (cache_root / "uv" / "tools")
-    default_npm_cache = npm_cache or (cache_root / "nc")
-    default_pnpm_home = cache_root / "pm"
-    xdg_root = cache_root / "xdg"
+    default_uv_tools = uv_tools or (resolved_cache_root / "uv" / "tools")
+    default_npm_cache = npm_cache or (resolved_cache_root / "nc")
+    default_pnpm_home = resolved_cache_root / "pm"
+    xdg_root = resolved_cache_root / "xdg"
 
-    # Keep a scoped installation's own ``<prefix>/uv-tools`` if adopt_installation_tools
-    # already pointed UV_TOOL_DIR there; otherwise isolate inside CLIO's cache.
+    # Keep a scoped installation's own ``<prefix>/uv-tools`` only when using the
+    # host-wide cache; confined callers pass ``cache_root`` so ``uvx`` lockfiles
+    # under ``UV_TOOL_DIR`` stay inside granted write territory.
     from clio_agent.runtime.installation_tools import installation_prefix  # noqa: PLC0415
 
     prefix = installation_prefix()
-    keep_scoped_tools = prefix is not None and _is_under(
-        env.get("UV_TOOL_DIR", ""), prefix / "uv-tools"
+    keep_scoped_tools = (
+        cache_root is None
+        and prefix is not None
+        and _is_under(env.get("UV_TOOL_DIR", ""), prefix / "uv-tools")
     )
 
     assignments: dict[str, str] = {

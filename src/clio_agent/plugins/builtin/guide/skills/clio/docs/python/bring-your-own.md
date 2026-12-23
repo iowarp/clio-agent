@@ -10,7 +10,7 @@ Give an agent instructions, skills, MCP servers and subagents of its own from a 
 
 A script can give its agent more than CLIO's plugins: text for its prompt, skill folders, MCP servers and subagents. You write them in the class, next to `plugins`. There is no plugin folder to make and nothing to install. Functions of your script are the subject of the next page, [Tools and hooks](docs/python/tools-and-hooks.md).
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete agent
 

@@ -27,8 +27,8 @@ dashboard needs one viewer per study rather than one per case. Viewers load only
 when they scroll into view, and the agent sets their height so the result being
 read gets the room it needs.
 
-![Dashboard titled Topology optimization sweep: case browser, with a heatmap of surface area by volume fraction and filter radius, a table of cases, and a large 3D view of the selected design](plugin-asset://guide/captures/docs-case-browser.webp)
-*A case browser the agent built for a 48-case sweep: the heatmap and the table select a case, and the 3D view shows its design. Here it was opened from a link with case 12 selected.*
+![CLIO 50% split view showing a linked multi-series NDBC buoy dashboard](plugin-asset://guide/captures/dashboards-helene-50.webp)
+*Linked charts and tables read from the same workspace data files.*
 
 ## Links between views
 
@@ -41,3 +41,6 @@ offline.
 For a larger agent-authored report, see [Dashboards](docs/dashboards.md). The
 dashboard workflow uses these same linking and layout semantics in a saved
 artifact with tabs, explanations, and supporting evidence.
+
+![CLIO 100% full-screen interactive time-series chart from linked buoy datasets](plugin-asset://guide/captures/dashboards-helene-100.webp)
+*Inspect linked series at 100% width.*

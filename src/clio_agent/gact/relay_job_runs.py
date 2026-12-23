@@ -22,6 +22,11 @@ from typing import Any
 from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META
 
 _FINAL_STATES = frozenset({"completed", "complete", "succeeded", "failed", "cancelled", "canceled"})
+NOT_A_JOB_OUTCOMES = frozenset({"not_submitted", "declined"})
+"""Card outcomes of an operation that ended before the scheduler got any job of it.
+
+Relay refused it, the person declined it, or its submit failed; the call's result says
+which. It is no job, so Compute lists no row for it."""
 
 
 def _str(value: Any) -> str | None:
@@ -104,6 +109,28 @@ def _extract_doc_native_id(handle: Any) -> str | None:
         if isinstance(remote, Mapping):
             return _str(remote.get("native_id"))
     return None
+
+
+def doc_never_submitted(doc: Mapping[str, Any]) -> bool:
+    """Whether an ``op_*.json`` document ended before the scheduler got any job of it.
+
+    Relay's own card says ``not_submitted`` for such an operation; this reads the same
+    from the durable document: final, no ``jobs`` and no scheduler id on its handle,
+    install handle or queue entry.
+    """
+    if str(doc.get("state") or "").strip().lower() not in _FINAL_STATES:
+        return False
+    if isinstance(doc.get("jobs"), list) and doc["jobs"]:
+        return False
+    if _extract_doc_native_id(doc.get("handle")):
+        return False
+    result = doc.get("result")
+    result_map: Mapping[str, Any] = result if isinstance(result, Mapping) else {}
+    install = result_map.get("install")
+    if isinstance(install, Mapping) and _extract_doc_native_id(install.get("handle")):
+        return False
+    queue = result_map.get("queue")
+    return not (isinstance(queue, Mapping) and _str(queue.get("native_id")))
 
 
 def doc_jobs_to_card_entries(
@@ -468,7 +495,12 @@ def expand_relay_job_runs(
 
 
 def expand_card_to_raw_jobs(card: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Expand a relay op card carrying ``jobs[]`` into one raw job dict per entry."""
+    """Expand a relay op card carrying ``jobs[]`` into one raw job dict per entry.
+
+    A card whose outcome is in :data:`NOT_A_JOB_OUTCOMES` is no job and expands to none.
+    """
+    if _str(card.get("outcome")) in NOT_A_JOB_OUTCOMES:
+        return []
     raw_jobs = card.get("jobs")
     if not isinstance(raw_jobs, list) or not raw_jobs:
         return [dict(card)]

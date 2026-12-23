@@ -1,0 +1,626 @@
+{
+  "session_id": "sess_0f36f87f078e",
+  "in_study": true,
+  "study": "e_b155c02f4913",
+  "root_session_id": "sess_0f36f87f078e",
+  "branches": [
+    {
+      "session_id": "sess_0f36f87f078e",
+      "title": "LQ6 Gray-Scott Steady States",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_0f395c6b46b140ba9be0d3b1ff587d14",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_b155c02f4913",
+      "study": "e_b155c02f4913",
+      "branch": "sess_0f36f87f078e",
+      "session": "sess_0f36f87f078e",
+      "type": "question",
+      "fields": {
+        "statement": "For the Gray\u2013Scott kinetics without diffusion, when do nontrivial steady states exist, and what are they?",
+        "scope": "Exact real-valued kinetic equations with positive feed F and positive total loss F+k."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T14:07:44.631828+00:00",
+      "invocation": "call_6d44b848bf90",
+      "status_reason": "The existence criterion and equilibrium formulas were established.",
+      "status_at": "2026-12-19T14:10:21.510949+00:00",
+      "status_branch": "sess_0f36f87f078e"
+    },
+    {
+      "id": "e_88fdbcacc1cf",
+      "study": "e_b155c02f4913",
+      "branch": "sess_0f36f87f078e",
+      "session": "sess_0f36f87f078e",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "For F>0 and F+k>0, the nontrivial equilibria exist exactly for nonnegative discriminant D and are given by u=(1\u00b1\u221aD)/2, v=(F+k)/u.",
+        "refuting_prediction": "An equilibrium outside these branches, a branch not satisfying the equations when D\u22650, or failure of existence when D\u22650.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_b155c02f4913"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T14:07:47.978243+00:00",
+      "invocation": "call_3cf08144fa2b",
+      "status_reason": "Both Lean kernel checks passed and statement fidelity was independently reviewed.",
+      "status_at": "2026-12-19T14:10:21.539365+00:00",
+      "status_branch": "sess_0f36f87f078e"
+    },
+    {
+      "id": "e_1c4148a02a3d",
+      "study": "e_b155c02f4913",
+      "branch": "sess_0f36f87f078e",
+      "session": "sess_0f36f87f078e",
+      "type": "experiment",
+      "fields": {
+        "method": "Complete the square after eliminating v and verify the resulting classification and existence in Lean 4."
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_88fdbcacc1cf"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T14:07:58.413387+00:00",
+      "invocation": "call_02efa525caec",
+      "status_reason": "The algebraic classification and existence equivalence passed verification.",
+      "status_at": "2026-12-19T14:10:21.576425+00:00",
+      "status_branch": "sess_0f36f87f078e"
+    },
+    {
+      "id": "e_d1702672af92",
+      "study": "e_b155c02f4913",
+      "branch": "sess_0f36f87f078e",
+      "session": "sess_0f36f87f078e",
+      "type": "check",
+      "fields": {
+        "statement": "Lean proves GrayScott.exists_iff, existence exactly for nonnegative discriminant.",
+        "role": "objective",
+        "method": "lean_verdict.py Proofs/GrayScott.lean GrayScott.exists_iff; exit_code",
+        "basis": "The requested existence equivalence.",
+        "kind": "lean_proof"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_88fdbcacc1cf"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T14:08:05.033288+00:00",
+      "invocation": "call_cbb2eb16263e",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_7afcfc87b1e3",
+            "value": "pass",
+            "hypothesis": "e_88fdbcacc1cf",
+            "experiment": "e_1c4148a02a3d",
+            "branch": "sess_0f36f87f078e",
+            "at": "2026-12-19T14:10:12.457609+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_88fdbcacc1cf",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_7afcfc87b1e3"
+            ]
+          }
+        ],
+        "newest_outcome": "e_7afcfc87b1e3",
+        "resolved_at": "2026-12-19T14:10:12.457609+00:00",
+        "question": "e_b155c02f4913"
+      }
+    },
+    {
+      "id": "e_1527097a9460",
+      "study": "e_b155c02f4913",
+      "branch": "sess_0f36f87f078e",
+      "session": "sess_0f36f87f078e",
+      "type": "check",
+      "fields": {
+        "statement": "Lean proves GrayScott.classify, the complete nontrivial equilibrium classification.",
+        "role": "objective",
+        "method": "lean_verdict.py Proofs/GrayScott.lean GrayScott.classify; exit_code",
+        "basis": "The requested formulas and their necessity and sufficiency.",
+        "kind": "lean_proof"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_88fdbcacc1cf"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T14:08:05.061330+00:00",
+      "invocation": "call_8e72d415cb23",
+      "derived": {
+        "state": "mixed",
+        "runs": 2,
+        "passes": 1,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_4a671ca0d445",
+            "value": "fail",
+            "hypothesis": "e_88fdbcacc1cf",
+            "experiment": "e_1c4148a02a3d",
+            "branch": "sess_0f36f87f078e",
+            "at": "2026-12-19T14:08:55.807414+00:00"
+          },
+          {
+            "observation": "e_cbc216cbbd7d",
+            "value": "pass",
+            "hypothesis": "e_88fdbcacc1cf",
+            "experiment": "e_1c4148a02a3d",
+            "branch": "sess_0f36f87f078e",
+            "at": "2026-12-19T14:09:40.816355+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_88fdbcacc1cf",
+            "pass": 1,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_4a671ca0d445",
+              "e_cbc216cbbd7d"
+            ]
+          }
+        ],
+        "newest_outcome": "e_cbc216cbbd7d",
+        "resolved_at": "2026-12-19T14:09:40.816355+00:00",
+        "question": "e_b155c02f4913"
+      }
+    },
+    {
+      "id": "e_4a671ca0d445",
+      "study": "e_b155c02f4913",
+      "branch": "sess_0f36f87f078e",
+      "session": "sess_0f36f87f078e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0f36f87f078e/call_cb1ac584ea38"
+        ],
+        "result": "Initial build failed at the cancellation step: div_eq_iff gave the reverse orientation.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_0f36f87f078e/call_cb1ac584ea38",
+          "field": "exit_code",
+          "value": "fail",
+          "raw": 1
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_cb1ac584ea38",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& $env:CLIO_UV run --no-project 'D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py' Proofs/GrayScott.lean GrayScott.classify",
+              "cwd": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+              "timeout_s": 90
+            },
+            "started_at": "2026-12-19T14:08:16.226060+00:00",
+            "completed_at": "2026-12-19T14:08:50.472498+00:00",
+            "result_sha256": "f9182e52c63ccfd485e2b3fdf5abf3e5231fc90727f0e6a5ea2850b98a14d409",
+            "reference": "call:sess_0f36f87f078e/call_cb1ac584ea38",
+            "session": "sess_0f36f87f078e",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_cb1ac584ea38",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_30bc381cce6b4405b5cd9444c89cc5fa",
+            "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+            "external_ref": "",
+            "authority": "",
+            "name": "lean_verdict.py (D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts)",
+            "version": 1,
+            "path": "D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_cb1ac584ea38",
+            "direction": "used",
+            "role": "used",
+            "evidence": "schema-arg",
+            "artifact_id": "",
+            "sha256": "7942aef98bb9588b9226d09032421d7f7cd40cb7e7b6e921a390abfcc5d86c48",
+            "external_ref": "external:D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\GrayScott.lean",
+            "authority": "",
+            "name": "",
+            "version": null,
+            "path": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\GrayScott.lean",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_cb1ac584ea38",
+            "direction": "script",
+            "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+            "cmd": "shell_bash D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_1c4148a02a3d"
+        },
+        {
+          "relation": "check",
+          "to": "e_1527097a9460"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:08:55.807414+00:00",
+      "invocation": "call_cc369c5a68be"
+    },
+    {
+      "id": "e_cbc216cbbd7d",
+      "study": "e_b155c02f4913",
+      "branch": "sess_0f36f87f078e",
+      "session": "sess_0f36f87f078e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0f36f87f078e/call_a2131101c12f"
+        ],
+        "result": "GrayScott.classify proved with only the standard axioms, no sorries.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_0f36f87f078e/call_a2131101c12f",
+          "field": "exit_code",
+          "value": "pass",
+          "raw": 0
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_a2131101c12f",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$script='D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py'; & $env:CLIO_UV run --no-project $script Proofs/GrayScott.lean GrayScott.classify",
+              "cwd": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+              "timeout_s": 90
+            },
+            "started_at": "2026-12-19T14:09:00.414443+00:00",
+            "completed_at": "2026-12-19T14:09:37.504165+00:00",
+            "result_sha256": "715b16623f91d354f18e7917f5e39805e7c1d57f00b7512515aa506690a8e5c0",
+            "reference": "call:sess_0f36f87f078e/call_a2131101c12f",
+            "session": "sess_0f36f87f078e",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_a2131101c12f",
+            "direction": "used",
+            "role": "used",
+            "evidence": "schema-arg",
+            "artifact_id": "",
+            "sha256": "095de9564751d71cde17db9a5fe6c10a9e981ba72b54e82aa1f7f0277b4041bb",
+            "external_ref": "external:D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\GrayScott.lean",
+            "authority": "",
+            "name": "",
+            "version": null,
+            "path": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\GrayScott.lean",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_1527097a9460"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_1c4148a02a3d"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:09:40.816355+00:00",
+      "invocation": "call_718a21a5f9fb"
+    },
+    {
+      "id": "e_7afcfc87b1e3",
+      "study": "e_b155c02f4913",
+      "branch": "sess_0f36f87f078e",
+      "session": "sess_0f36f87f078e",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0f36f87f078e/call_2d68a017731a"
+        ],
+        "result": "GrayScott.exists_iff proved with only the standard axioms, no sorries.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_0f36f87f078e/call_2d68a017731a",
+          "field": "exit_code",
+          "value": "pass",
+          "raw": 0
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_2d68a017731a",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$script='D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py'; & $env:CLIO_UV run --no-project $script Proofs/GrayScott.lean GrayScott.exists_iff",
+              "cwd": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+              "timeout_s": 90
+            },
+            "started_at": "2026-12-19T14:09:41.656921+00:00",
+            "completed_at": "2026-12-19T14:10:08.289940+00:00",
+            "result_sha256": "ef57150fc52ba731097c404bfafa8bb1b9aa17c85c6e555a70a6aa7c5c14fb26",
+            "reference": "call:sess_0f36f87f078e/call_2d68a017731a",
+            "session": "sess_0f36f87f078e",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_2d68a017731a",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_2a50f9724a5a4f58aed78c9e790440e9",
+            "sha256": "095de9564751d71cde17db9a5fe6c10a9e981ba72b54e82aa1f7f0277b4041bb",
+            "external_ref": "",
+            "authority": "",
+            "name": "GrayScott.lean",
+            "version": 1,
+            "path": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\GrayScott.lean",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_d1702672af92"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_1c4148a02a3d"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:10:12.457609+00:00",
+      "invocation": "call_23eaac3cdab4"
+    },
+    {
+      "id": "e_b426b806d177",
+      "study": "e_b155c02f4913",
+      "branch": "sess_0f36f87f078e",
+      "session": "sess_0f36f87f078e",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Independent statement review confirmed that F is feed, k is the additional loss, and u and v are real concentrations. The two hypotheses F>0 and F+k>0 cover the usual rate domain; v\u22600 excludes exactly (1,0) among steady states. The classification gives both branches and the existence theorem specifies exactly D\u22650.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_cbc216cbbd7d"
+        },
+        {
+          "relation": "observation",
+          "to": "e_7afcfc87b1e3"
+        },
+        {
+          "relation": "supports",
+          "to": "e_88fdbcacc1cf"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:10:15.197205+00:00",
+      "invocation": "call_fd00bee29621"
+    },
+    {
+      "id": "e_75691d2628db",
+      "study": "e_b155c02f4913",
+      "branch": "sess_0f36f87f078e",
+      "session": "sess_0f36f87f078e",
+      "type": "conclusion",
+      "fields": {
+        "answer": "For positive feed and total loss, nontrivial diffusion-free Gray\u2013Scott equilibria exist exactly for D \u2265 0, with u = (1 \u00b1 \u221aD)/2 and v = (F+k)/u.",
+        "claims": [
+          {
+            "text": "Both the classification and the existence equivalence are kernel-checked on the stated rate domain.",
+            "cites": [
+              "e_cbc216cbbd7d",
+              "e_7afcfc87b1e3",
+              "e_b426b806d177"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [],
+        "relation": "answers",
+        "unvalidated": [
+          "The formal proof checks only the exact kinetic equations; it does not test empirical applicability or a numerical implementation."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_b155c02f4913"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:10:18.142527+00:00",
+      "invocation": "call_a35b6b8114d9",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_d1702672af92",
+            "role": "objective",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_1527097a9460",
+            "role": "objective",
+            "status": "open",
+            "state": "mixed"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_d1702672af92",
+            "status": "open",
+            "cited": [
+              "e_7afcfc87b1e3"
+            ],
+            "hypothesis": "e_88fdbcacc1cf",
+            "verdict": "supported",
+            "verdict_reason": "Both Lean kernel checks passed and statement fidelity was independently reviewed.",
+            "others": [],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          },
+          {
+            "check": "e_1527097a9460",
+            "status": "open",
+            "cited": [
+              "e_cbc216cbbd7d"
+            ],
+            "hypothesis": "e_88fdbcacc1cf",
+            "verdict": "supported",
+            "verdict_reason": "Both Lean kernel checks passed and statement fidelity was independently reviewed.",
+            "others": [
+              {
+                "observation": "e_4a671ca0d445",
+                "value": "fail"
+              }
+            ],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [
+          {
+            "artifact": "GrayScott.lean",
+            "versions": [
+              {
+                "version": 1,
+                "sha256": "095de9564751d71cde17db9a5fe6c10a9e981ba72b54e82aa1f7f0277b4041bb",
+                "observations": [
+                  "e_7afcfc87b1e3"
+                ]
+              }
+            ]
+          },
+          {
+            "artifact": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\GrayScott.lean",
+            "versions": [
+              {
+                "version": null,
+                "sha256": "095de9564751d71cde17db9a5fe6c10a9e981ba72b54e82aa1f7f0277b4041bb",
+                "observations": [
+                  "e_cbc216cbbd7d"
+                ]
+              }
+            ]
+          }
+        ],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_b155c02f4913/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 14,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

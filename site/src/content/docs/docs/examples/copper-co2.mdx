@@ -1,220 +1,142 @@
 ---
 title: Why copper turns CO₂ into fuel
-description: A recorded conversation, still running. A Cu(100) surface with CO₂ and its first intermediates, relaxed with Quantum ESPRESSO on Ares and shown live in CLIO, on the way to a reaction barrier.
+description: A Quantum ESPRESSO DFT and CI-NEB study on Cu(100) with CO₂ and its first intermediates, planned in CLIO, run across Ares compute nodes over relay, and inspected live in Burette.
 lastUpdated: false
-draft: true
 ---
 
 import Capture from '../../../../components/overview/Capture';
 import { captureImage } from '../../../../lib/captures';
-import prompt from '../../../../assets/tutorials/copper-co2/prompt.png';
-import pluginOffer from '../../../../assets/tutorials/copper-co2/plugin-offer.png';
-import startingStructure from '../../../../assets/tutorials/copper-co2/starting-structure.png';
-import pilotsFrameZero from '../../../../assets/tutorials/copper-co2/pilots-frame-zero.png';
-import mistakenStop from '../../../../assets/tutorials/copper-co2/mistaken-stop.png';
-import pilotComparison from '../../../../assets/tutorials/copper-co2/pilot-comparison.png';
-import pilotFrame from '../../../../assets/tutorials/copper-co2/pilot-frame.png';
-import productionCard from '../../../../assets/tutorials/copper-co2/production-card.png';
-import productionStart from '../../../../assets/tutorials/copper-co2/production-start.png';
-import productionStep3 from '../../../../assets/tutorials/copper-co2/production-step3.png';
 
-:::note[Captures needed]
-This conversation is still running. Still to add:
+import copper50 from "../../../../assets/captures/copper-co2-50.png";
+import copperQe100 from "../../../../assets/captures/copper-co2-qe-100.png";
 
-- the final relaxed cis-COOH frame;
-- the \*CO + \*OH endpoint;
-- the reaction path frames from the barrier calculation;
-- charge density, if the run produces it;
-- CLIO's closing summary.
+This page follows a single conversation where a person asks CLIO to investigate why
+copper reduces CO₂ into fuels on Cu(100) using Quantum ESPRESSO 7.4 on the Ares cluster
+over [Remote compute](/docs/compute/overview/) (with Ares configured on the
+[Compute page](/docs/compute/)) and the Burette 3D molecular viewer.
 
-When the page leaves draft, add its card to the worked examples index and the sidebar.
-:::
+## The request, in Plan mode
 
-This page follows one conversation with CLIO's chemistry agent, Alembic. A person asked
-why copper turns CO₂ into fuel, and asked CLIO to compute the barrier for the key step
-with Quantum ESPRESSO on the Ares cluster, showing the atoms live as the calculation
-ran. They typed one request. Everything else was a question, a click or a decision, and
-this page shows each one, including the calculations that would not settle and the runs
-the person declined.
-
-CLIO reached Ares through [relay](/docs/relay/), with Ares added on the
-[Compute page](/docs/compute/). ParaView drew the atoms on Ares and streamed the picture
-into CLIO.
-
-## The request
-
-The person switched a new conversation to **Plan** mode and sent:
+The person opened a new session in **Plan** mode and typed:
 
 *"Why does copper turn CO2 into fuel? Build a Cu(100) surface with CO2 and the first
 intermediates (COOH, CO), pre-relax it with UMA here, then compute the real DFT barrier
 for the key step with Quantum ESPRESSO NEB on the Ares cluster. Show me the reaction
 path as frames while it runs, with charge density if you can."*
 
-<Capture client:visible image={await captureImage(prompt)}
-  alt="A new CLIO conversation with the copper request typed in the message box"
-  caption="The request, before it was sent." />
+Before touching the cluster, CLIO inspected Ares over the relay. It found an existing
+Quantum ESPRESSO 7.4 Spack build (`pw.x`, `neb.x`, `pp.x`), verified the PBE PAW
+pseudopotentials for Cu, C and O, noticed that no hydrogen pseudopotential was staged
+yet (required for COOH, \*H and H₂O), and checked idle compute nodes.
 
-Alembic offered to add chemistry plugins to the conversation. The person chose
-**Not now**.
+CLIO then paused with four choices that shape the study:
 
-<Capture client:visible image={await captureImage(pluginOffer)}
-  alt="The sent request in Plan mode, with Alembic's card offering chemistry plugins and the person's Not now"
-  caption="Sent in Plan mode. The person declined the plugin offer." />
-
-## The answer, then the plan
-
-CLIO answered the question first. Copper holds on to part of the CO it makes, so the CO
-can be reduced further, or two carbon intermediates can join into C–C products, instead
-of the CO leaving as a gas. The applied voltage drives the reaction. It cited
-[Cu(100) single-crystal experiments](https://doi.org/10.1021/acscatal.6b03147).
-
-It then chose the step to compute: cis-\*COOH + \* → \*CO + \*OH. It said the result would
-be a barrier for this model, not a reaction rate.
-
-- It built and checked six Cu(100) starting structures, with CO₂, cis-COOH, CO, and CO
-  and OH together.
-- It found no ready-made force field suited to both the copper slab and the reactive
-  molecules on it. So it proposed skipping the UMA pre-relaxation and starting the DFT
-  calculation from the checked structures.
-- It wrote a package to run Quantum ESPRESSO's `pw.x` and `neb.x` on Ares, with live
-  ParaView output.
-- Before sizing any production run, it would run pilots on 4, 6 and 8 nodes to measure
-  the speed.
+- **UMA pre-relaxation:** the gated UMA weights were not available on the machine, so
+  the person chose to skip UMA and relax directly with DFT.
+- **Key step:** \*COOH + \*H → \*CO + H₂O (splitting into two NEBs only if an
+  intermediate \*CO + \*OH + \*H minimum appears).
+- **Cell budget:** a 2×2, 3-layer Cu(100) slab (12 copper atoms), with the caveat that
+  adsorbates sit 5.1 Å from their periodic images on a vacuum surface.
+- **Execution:** run everything on Ares and monitor progress periodically.
 
 The person approved the plan.
 
-<Capture client:visible image={await captureImage(startingStructure)}
-  alt="The cis-COOH starting structure on the Cu(100) slab, shown in CLIO"
-  caption="The starting structure, as first shown in CLIO." />
+## Pilot SCF and 19 DFT relaxations on Ares
 
-## Calculations that would not settle
+CLIO fetched `H.pbe-kjpaw_psl.1.0.0.UPF`, ran a single-node `pw.x` SCF pilot on Ares
+(18 SCF iterations, 108 s wall time) to confirm the pseudopotentials and cutoffs
+(40/320 Ry), and submitted **19 Quantum ESPRESSO `pw.x` calculations** across Ares
+compute nodes: gas-phase references (H₂, H₂O, CO₂, CO), clean Cu(100), CO₂ and COOH
+adsorption sites, three CO adsorption sites, \*H adsorption, four initial-state
+candidates (`*COOH + *H`), and two final-state candidates (`*CO + H₂O`).
 
-CLIO started the three pilots, with the starting structure open in ParaView.
+All **19 relaxations converged** (restarting seven that hit Quantum ESPRESSO's 50-step
+default `nstep` with `nstep = 300`). Referenced to the clean Cu(100) slab and gas-phase
+CO (`E_ads = E(Cu+CO) − E(Cu) − E(CO(g))`), CO binds moderately at all three sites:
 
-<Capture client:visible image={await captureImage(pilotsFrameZero)}
-  alt="ParaView in CLIO showing the starting structure while the pilots run"
-  caption="The pilots running. The view shows the starting structure." />
+| Starting adsorption site | DFT adsorption energy |
+| --- | ---: |
+| **Bridge** | **−0.865 eV** |
+| Hollow | −0.824 eV |
+| Atop | −0.808 eV |
 
-Half an hour later the view had not changed, and the person asked:
+For the initial and final states of \*COOH + \*H → \*CO + H₂O, the bridge start state
+(−2660.84281 Ry, tied within 0.0005 eV with the top-site start state) and bridge end
+state (−2660.86824 Ry) both passed bond-distance checks, giving an exothermic reaction
+energy of **−0.346 eV** between the relaxed endpoints.
 
-*"The view still shows the first frame after half an hour and no pilot has logged an
-ionic step. How are the pilots really doing?"*
+## 5-node climbing-image NEB on Ares
 
-CLIO read Quantum ESPRESSO's own logs. None of the three pilots had finished its first
-electronic calculation. The error swung between 118 and 972 Ry instead of falling
-toward the 10⁻⁸ Ry target. CLIO proposed ending the pilots and testing gentler charge
-mixing on a single fixed geometry. The person agreed:
+CLIO built a 7-image IDPP interpolation between the converged endpoints and launched a
+**5-node, 100-rank Quantum ESPRESSO `neb.x` CI-NEB** on Ares (`-ni 5`, one node per
+moving image, 40G interconnect fabric with Docker bridge interfaces excluded, Broyden
+optimizer, climbing image enabled). A background watcher copied each new path and energy
+profile from Ares every two minutes and opened the trajectory frames live in Burette.
 
-*"Agreed. End the three pilots and go ahead with that."*
+At iteration 118, the climbing image (frame 4) converged below the 0.05 eV/Å threshold
+(**0.044 eV/Å**), with the activation barrier holding steady at **1.020 eV** for more
+than 30 iterations (and independently corroborated at 1.04 eV by a parallel `quick-min`
+restart):
 
-## The fix, and two runs declined
+| Frame | Energy (eV) | Force (eV/Å) | C–O breaking (Å) | O–H forming (Å) | C–Cu (Å) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 (start: \*COOH + \*H) | 0.000 | 0.021 | 1.479 | 3.417 | 2.121 |
+| 2 | 0.227 | 0.141 | 1.946 | 2.891 | 1.986 |
+| 3 | 0.511 | 0.195 | 2.425 | 2.413 | 1.888 |
+| **4 (climbing image, TS)** | **1.020** | **0.044** | **2.749** | **1.701** | **1.880** |
+| 5 | −0.241 | 0.076 | 3.035 | 1.002 | 1.870 |
+| 6 | −0.457 | 0.047 | 3.204 | 0.977 | 1.914 |
+| 7 (end: \*CO + H₂O) | −0.346 | 0.014 | 3.258 | 0.972 | 1.940 |
 
-With local Thomas–Fermi mixing and a mixing factor of 0.10, the fixed-geometry test
-converged in 76 iterations, to 9.6 × 10⁻⁹ Ry, in 44 min 30 s. The atoms did not move in
-that test, so it said nothing about how long a step of a relaxation takes.
+The path proceeds in a single concerted step without an intermediate \*CO + \*OH + \*H
+minimum: C–O stretches smoothly from 1.479 Å to 3.258 Å while O–H closes from 3.417 Å
+to 0.972 Å and C–Cu tightens from 2.121 Å to 1.880 Å at the saddle point. CLIO also
+flagged two caveats: frames 2, 3 and 5 remained above 0.05 eV/Å (max 0.195 eV/Å on
+frame 3), and frame 6 sat 0.11 eV below frame 7 in a more favorable water orientation.
+CLIO re-relaxed frame 6 separately on Ares (job 33456, converged in 53 BFGS steps to
+−2660.8785527542 Ry), placing the final \*CO + H₂O end state **−0.486 eV** below the
+start state (reverse barrier **1.51 eV**, water binding next to CO **0.20 eV**, with CO
+on a bridge site at C–Cu 1.92 / 2.00 Å and C–O 1.18 Å, and water flat with O 2.35 Å
+from the nearest Cu) without changing the 1.02 eV forward barrier.
 
-CLIO then asked to run two 12-hour relaxations. The person declined them: nothing
-measured supported their size. CLIO made a new plan, relaxation pilots on 4, 6 and 8
-nodes, 3 hours each, and the person approved it.
+<Capture client:visible image={await captureImage(copper50)}
+  alt="CLIO 50% split view showing the final Cu(100) CO2 DFT study summary (1.020 eV transition state at frame 4 of 7, −0.486 eV re-relaxed end state, 1.51 eV reverse barrier) beside the dark-theme Burette 3D viewer displaying frame 4 of 7"
+  caption="50% split view: CLIO's final study summary (1.02 eV barrier, −0.486 eV re-relaxed end state) beside the dark-theme Burette viewer open to frame 4 of 7 (the climbing-image transition state)."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
-## Launch problems
+<Capture client:visible image={await captureImage(copperQe100)}
+  alt="CLIO 100% full-width maximized dark-theme Burette 3D viewer displaying the 7-frame CI-NEB reaction path on Cu(100) paused at frame 4 of 7 (the transition state) with dark playback and toolbar controls"
+  caption="Maximized Burette 3D view of the 7-frame CI-NEB reaction path (`path_it118.xyz`) paused at frame 4 of 7, highlighting the breaking C–O and forming O–H bonds above the Cu(100) slab."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
-- The first new pilots stopped at once. From the error text, CLIO found it had left out
-  the number of MPI processes, and resubmitted.
-- All three then failed as MPI started, when Open MPI lost contact with its process on
-  one Ares node. The cause was not confirmed. CLIO excluded that node from the jobs
-  through Slurm, and checked that Slurm applied the exclusion.
-- CLIO then applied the person's earlier "End the three pilots" to the new batch, and
-  stopped runs that were healthy. It apologised and asked what to do. The person
-  answered:
+## Transition-state charge density and free-energy ladder
 
-*"That 'End the three pilots' was about the earlier batch that died at launch. I wanted
-these reruns to run to settling. Please resubmit the same three pilots now (4, 6, 8
-nodes, 3 h, comp-19 excluded) and keep using the viewer that's up."*
+After accepting the iteration-118 transition state, CLIO ran Quantum ESPRESSO `pp.x` on
+Ares for the transition-state total electron density (`ts_rho.cube`) and the
+adsorbate–slab density difference (`ts_delta_rho.cube`, Cu₁₂ slab vs. the five adsorbate
+atoms):
 
-<Capture client:visible image={await captureImage(mistakenStop)}
-  alt="CLIO's apology and question after stopping the pilots, with the person's answer below it"
-  caption="CLIO asks after its mistaken stop, and the person answers." />
+- **Electron conservation:** the full system integrates to **150.0000 e** at the start,
+  transition and end states (132.0000 e for Cu₁₂ + 18.0000 e for C, O, O, H, H), and the
+  density difference integrates to 6×10⁻⁶ e (range +0.155 to −0.097 e/bohr³).
+- **Bonding redistribution:** charge accumulates along the forming O–H bond and shifts
+  into C–Cu as C–O cleaves, with a net +0.06 e gain in the adsorbate region (14.7–16.4 Å)
+  relative to the region just above the copper surface (13–14 Å).
 
-## What the pilots measured
+Combining the converged DFT energies with computational hydrogen electrode (CHE)
+free-energy corrections at 0 V vs. RHE:
 
-CLIO stopped each pilot itself once three step times after the first agreed within 20%.
+| Step | ΔE (eV) | ΔG (eV) |
+| --- | ---: | ---: |
+| CO₂ → \*CO₂ | +0.03 | — |
+| CO₂ + (H⁺ + e⁻) → \*COOH | +0.27 | **+1.07** |
+| \*COOH + (H⁺ + e⁻) → \*CO + H₂O | −0.39 | −0.77 |
+| \*CO → CO(g) | +0.86 | +0.31 (−0.20 with PBE gas-phase CO correction) |
 
-| Nodes | Step times | Median | Node-hours per step | Outcome |
-| --- | --- | --- | --- | --- |
-| 4 | 804, 673, 772 s | 772 s | 0.858 | Settled, three accepted moves |
-| 6 | none | none | none | Reached the limit of 160 electronic iterations at about 4 × 10⁻⁸ Ry, before any forces |
-| 8 | 919, 771, 1010 s | 919 s | 2.043 | Settled, three accepted moves |
+In this vacuum 2×2 Cu(100) model, forming \*COOH is the uphill bottleneck, converting
+\*COOH to \*CO + H₂O is thermodynamically downhill once the 1.02 eV thermal barrier is
+crossed, and \*CO remains bound moderately (~0.86 eV) rather than desorbing immediately
+or poisoning the surface—consistent with copper's ability to reduce CO further into
+hydrocarbons and alcohols.
 
-<Capture client:visible image={await captureImage(pilotComparison)}
-  alt="CLIO's comparison table of the 4-, 6- and 8-node pilots"
-  caption="CLIO's comparison of the three pilots." />
 
-Four nodes were faster than eight and used less than half the node-hours per step.
-Over the three moves, the largest force on an atom that was free to move fell from 2.06
-to 0.67 eV/Å.
-
-<Capture client:visible image={await captureImage(pilotFrame)}
-  alt="A frame from the 8-node pilot: the copper slab with the adsorbate, atoms coloured by atomic number"
-  caption="An accepted geometry from the 8-node pilot, coloured by atomic number." />
-
-## The production run
-
-CLIO's first production card was a relaxation capped at 8 steps, with a viewer that
-would expire partway through. The person declined it: it would stop far from
-convergence, and the live view would go dark.
-
-CLIO made a new plan, and the person approved it:
-
-- Relax cis-COOH fully, from the last accepted pilot geometry, with Quantum ESPRESSO's
-  usual thresholds (forces below 6 × 10⁻⁴ Ry/bohr, about 0.015 eV/Å) and no step cap.
-- From the 4-node speed, about 40 more steps, roughly ten hours before margin. CLIO
-  said this was an estimate, not a promise of convergence, and asked for an 18-hour
-  limit.
-- 4 nodes for Quantum ESPRESSO and 1 node for ParaView in the same job, so the viewer
-  starts first and cannot expire before the solver. Up to 90 node-hours in all.
-
-<Capture client:visible image={await captureImage(productionCard)}
-  alt="The production job card: Quantum ESPRESSO on 4 Ares nodes and a ParaView server on 1"
-  caption="The production job: Quantum ESPRESSO on 4 nodes, ParaView on 1." />
-
-The viewer came up before the solver. CLIO checked that the first frame on the person's
-screen matched the last pilot geometry exactly.
-
-<Capture client:visible image={await captureImage(productionStart)}
-  alt="ParaView in CLIO showing the starting frame of the production relaxation"
-  caption="What CLIO saw in the person's view as production started." />
-
-| Step | Time | Energy (Ry) | Largest force (eV/Å) |
-| --- | --- | --- | --- |
-| 1 | 31 min, from a cold start | −14639.39953 | 0.669 |
-| 2 | 14 min later | −14639.40046 | 0.555 |
-| 3 | 14 min 43 s later | −14639.40161 | 0.486 |
-
-<Capture client:visible image={await captureImage(productionStep3)}
-  alt="ParaView in CLIO showing the production relaxation after its third step"
-  caption="The relaxation after its third step." />
-
-The atoms move by 0.01 to 0.02 Å per step, so the frames look alike at the scale of the
-slab. CLIO checked each new frame on the person's screen as it arrived.
-
-## Still running
-
-The relaxation is still running. Next come the relaxed cis-COOH structure, the
-\*CO + \*OH endpoint, the barrier calculation with its reaction path as frames, and
-charge density if possible.
-
-## What the person did so far
-
-One typed request, then questions and decisions:
-
-1. Asked the question, in Plan mode.
-2. Declined the plugin offer.
-3. Approved the plan.
-4. Asked how the pilots were really doing.
-5. Agreed to end them and test the mixing.
-6. Declined the two 12-hour relaxations.
-7. Approved the measured pilots.
-8. Corrected CLIO's mistaken stop.
-9. Declined the capped production run.
-10. Approved the full relaxation.

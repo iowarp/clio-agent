@@ -59,7 +59,7 @@ description: Every public name of the Python module clio, with its arguments, gr
 
 Everything here is imported from `clio` unless its section says otherwise. Each section links to the page that explains its names.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](/docs/versions/)).
+Needs CLIO newer than 0.9.7.8.
 """
 
 

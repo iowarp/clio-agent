@@ -41,8 +41,8 @@ classical baseline, and show me how hardware noise changes it
    on the exact simulator and one on `fake_fez`, a noisy simulation that uses the
    calibration data of IBM's Fez device.
 
-![Two charts over 30 epochs: loss per epoch, where the classical model drops near 0 and the hybrid levels off near 0.66, and training accuracy per epoch, where the classical model reaches 1 and the hybrid stays near 0.78](plugin-asset://guide/captures/training-dashboard.webp)
-*The training dashboard, filled live as each epoch finished. The classical baseline (pink) learns the task in one epoch; the hybrid (blue) levels off.*
+![CLIO 50% split view of a 4-qubit variational quantum classifier benchmark against a classical MLP](plugin-asset://guide/captures/hybrid-qml-50.webp)
+*Running the hybrid QML vs classical MLP experiment and viewing training curves side by side.*
 
 ## What it found
 
@@ -67,20 +67,14 @@ image, the agent opened the plugin's results view: one point per image, exact an
 noisy side by side, the shape marking the true class and a dashed line the class
 threshold.
 
-![IBM Quantum results view: expectation value for each of 100 parameter sets, exact in blue and fake_fez noisy in orange, circles for class 0 and squares for class 1, a dashed threshold at 0, and Accuracy exact 73% and fake_fez noisy 73%](plugin-asset://guide/captures/results-view.webp)
-*The results view. Each image appears twice, exact and noisy; the noisy point sits a little closer to the threshold.*
+![CLIO 100% full-width workbench view of the hybrid QML training metrics and report](plugin-asset://guide/captures/hybrid-qml-100.webp)
+*Full-width view of the QML vs classical MLP convergence and test accuracy.*
 
 ## Ask about one image
 
 Clicking a point selects that image, and the agent sees the selection. Here image 6
 was selected, the image nearest the threshold, and the question was simply:
 *"Why does this image sit so close to the boundary, and could noise flip it?"*
-
-![Results view with parameter set 6 selected: exact 0.028, fake_fez noisy 0.037, expected class 0, and a tooltip for that point](plugin-asset://guide/captures/selected-image.webp)
-*The selection reaches the agent as the image, both values and its true class.*
-
-![The agent's answer: image 6 is a true 0 the model already gets wrong; its features land near the boundary; noise moved it from 0.028 to 0.037, away from a flip, which would take a move of about two standard errors](plugin-asset://guide/captures/boundary-answer.webp)
-*The answer works from the selected values, the trained weights and the noisy run, and says what it has not shown.*
 
 ## Open the session
 

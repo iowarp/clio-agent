@@ -260,11 +260,13 @@ class _WorkflowRun:
 
         ordered: list[Any] = []
         indexes: list[int] = []
+        names: list[str] = []
         for index, step_id in enumerate(self.steps):
             if self.status.get(step_id) == "completed" and step_id in self.results:
                 ordered.append(self.results[step_id])
                 indexes.append(index)
-        state, _, conflicts = fold_workflow_state(ordered, indexes)
+                names.append(step_id)
+        state, _, conflicts = fold_workflow_state(ordered, indexes, names)
         self.ctx.workflow_state = state
         self.ctx.conflicts = conflicts
         if record:

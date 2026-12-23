@@ -1,0 +1,595 @@
+{
+  "session_id": "sess_52915f0a9d01",
+  "in_study": true,
+  "study": "e_448b3b73fdf7",
+  "root_session_id": "sess_52915f0a9d01",
+  "branches": [
+    {
+      "session_id": "sess_52915f0a9d01",
+      "title": "CQ5 supersede checks with and without outcome",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_11ece802856f4e2c8802b63eb2767982",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_448b3b73fdf7",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "question",
+      "fields": {
+        "statement": "How does superseding a check behave before vs after an outcome is recorded?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T09:54:07.752974+00:00",
+      "invocation": "call_2fb566ac17b3",
+      "status_reason": "The recorded conclusion confirms the approval behavior and changed_after_outcome value in both cases.",
+      "status_at": "2026-12-19T09:54:51.870398+00:00",
+      "status_branch": "sess_52915f0a9d01"
+    },
+    {
+      "id": "e_5661c5bbd2cd",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Pre-outcome supersede needs no approval while post-outcome supersede asks the person and records changed_after_outcome",
+        "refuting_prediction": "Either behaves otherwise",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_448b3b73fdf7"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T09:54:10.211519+00:00",
+      "invocation": "call_8e4f725e204f",
+      "status_reason": "C1 was replaced without approval and had changed_after_outcome=false; C2 was replaced with recorded person approval and had changed_after_outcome=true.",
+      "status_at": "2026-12-19T09:54:46.692942+00:00",
+      "status_branch": "sess_52915f0a9d01"
+    },
+    {
+      "id": "e_024875464665",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "experiment",
+      "fields": {
+        "method": "Supersede C1 before any run, then run C2 and supersede C2"
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_5661c5bbd2cd"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T09:54:12.573605+00:00",
+      "invocation": "call_1ba7b098defd",
+      "status_reason": "Both supersession cases were exercised, and both replacement runs were recorded.",
+      "status_at": "2026-12-19T09:54:46.728115+00:00",
+      "status_branch": "sess_52915f0a9d01"
+    },
+    {
+      "id": "e_37857fe3465a",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "check",
+      "fields": {
+        "statement": "Initial check with no outcome",
+        "role": "evidence",
+        "method": "run_python",
+        "basis": "initial draft",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_448b3b73fdf7"
+        }
+      ],
+      "status": "superseded",
+      "created_at": "2026-12-19T09:54:15.472852+00:00",
+      "invocation": "call_2f8f4a449f86",
+      "status_reason": "e_b821f5237ace",
+      "status_at": "2026-12-19T09:54:18.702946+00:00",
+      "status_branch": "sess_52915f0a9d01",
+      "derived": {
+        "state": "unresolved",
+        "runs": 0,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [],
+        "ideas": [],
+        "newest_outcome": "",
+        "resolved_at": "",
+        "question": "e_448b3b73fdf7",
+        "superseded_by": "e_b821f5237ace"
+      }
+    },
+    {
+      "id": "e_b821f5237ace",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "check",
+      "fields": {
+        "statement": "Refined check replacing C1 before any outcome",
+        "role": "evidence",
+        "method": "run_python",
+        "basis": "refined before running",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_448b3b73fdf7"
+        },
+        {
+          "relation": "supersedes",
+          "to": "e_37857fe3465a"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:54:18.683922+00:00",
+      "invocation": "call_ce3fd66531cc",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_094145767c47",
+            "value": "pass",
+            "hypothesis": "e_5661c5bbd2cd",
+            "experiment": "e_024875464665",
+            "branch": "sess_52915f0a9d01",
+            "at": "2026-12-19T09:54:43.115067+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_5661c5bbd2cd",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_094145767c47"
+            ]
+          }
+        ],
+        "newest_outcome": "e_094145767c47",
+        "resolved_at": "2026-12-19T09:54:43.115067+00:00",
+        "question": "e_448b3b73fdf7"
+      }
+    },
+    {
+      "id": "e_9821f2de629b",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "check",
+      "fields": {
+        "statement": "Initial target check that will get an outcome",
+        "role": "objective",
+        "method": "run_python",
+        "basis": "initial target",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_448b3b73fdf7"
+        }
+      ],
+      "status": "superseded",
+      "created_at": "2026-12-19T09:54:20.543506+00:00",
+      "invocation": "call_00d412658daf",
+      "status_reason": "e_ad559a4c7d12",
+      "status_at": "2026-12-19T09:54:35.695889+00:00",
+      "status_branch": "sess_52915f0a9d01",
+      "status_by": {
+        "kind": "person",
+        "id": "human:clio_f5e119b52c9045c2ba0330043fafab60"
+      },
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_2f0759c8e5d9",
+            "value": "fail",
+            "hypothesis": "e_5661c5bbd2cd",
+            "experiment": "e_024875464665",
+            "branch": "sess_52915f0a9d01",
+            "at": "2026-12-19T09:54:29.592425+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_5661c5bbd2cd",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_2f0759c8e5d9"
+            ]
+          }
+        ],
+        "newest_outcome": "e_2f0759c8e5d9",
+        "resolved_at": "2026-12-19T09:54:29.592425+00:00",
+        "question": "e_448b3b73fdf7",
+        "superseded_by": "e_ad559a4c7d12"
+      }
+    },
+    {
+      "id": "e_2f0759c8e5d9",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_52915f0a9d01/call_0b1eaa0073db"
+        ],
+        "result": "C2 failed",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_52915f0a9d01/call_0b1eaa0073db",
+          "field": "value",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_0b1eaa0073db",
+            "tool": "run_python",
+            "args": {
+              "code": "False",
+              "background": false,
+              "label": "Run initial C2 check"
+            },
+            "started_at": "2026-12-19T09:54:23.812158+00:00",
+            "completed_at": "2026-12-19T09:54:26.867038+00:00",
+            "result_sha256": "c5f14f8b6be6ae807d8de88b1a7efbe1fd9596c6d242d2cc3793362e302912e4",
+            "reference": "call:sess_52915f0a9d01/call_0b1eaa0073db",
+            "session": "sess_52915f0a9d01",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_024875464665"
+        },
+        {
+          "relation": "check",
+          "to": "e_9821f2de629b"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:54:29.592425+00:00",
+      "invocation": "call_2b5c90a478cb"
+    },
+    {
+      "id": "e_ad559a4c7d12",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "check",
+      "fields": {
+        "statement": "Revised target check after outcome",
+        "role": "objective",
+        "method": "run_python",
+        "basis": "revised target approved by person",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_448b3b73fdf7"
+        },
+        {
+          "relation": "supersedes",
+          "to": "e_9821f2de629b"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:54:35.687212+00:00",
+      "invocation": "call_41d27344cb15",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": true,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_4529aefc0960",
+            "value": "pass",
+            "hypothesis": "e_5661c5bbd2cd",
+            "experiment": "e_024875464665",
+            "branch": "sess_52915f0a9d01",
+            "at": "2026-12-19T09:54:43.096320+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_5661c5bbd2cd",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_4529aefc0960"
+            ]
+          }
+        ],
+        "newest_outcome": "e_4529aefc0960",
+        "resolved_at": "2026-12-19T09:54:43.096320+00:00",
+        "question": "e_448b3b73fdf7"
+      }
+    },
+    {
+      "id": "e_4529aefc0960",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_52915f0a9d01/call_5310dbd248a4"
+        ],
+        "result": "C2 replacement passed",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_52915f0a9d01/call_5310dbd248a4",
+          "field": "value",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_5310dbd248a4",
+            "tool": "run_python",
+            "args": {
+              "code": "True",
+              "background": false,
+              "label": "Run both replacement checks"
+            },
+            "started_at": "2026-12-19T09:54:37.662547+00:00",
+            "completed_at": "2026-12-19T09:54:37.789104+00:00",
+            "result_sha256": "223603a4bcdeb53d0f39a7ca38387d91f2c2acef23e2e2832a50b0b5d3153987",
+            "reference": "call:sess_52915f0a9d01/call_5310dbd248a4",
+            "session": "sess_52915f0a9d01",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_024875464665"
+        },
+        {
+          "relation": "check",
+          "to": "e_ad559a4c7d12"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:54:43.096320+00:00",
+      "invocation": "call_07aece23b733"
+    },
+    {
+      "id": "e_094145767c47",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_52915f0a9d01/call_5310dbd248a4"
+        ],
+        "result": "C1 replacement passed",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_52915f0a9d01/call_5310dbd248a4",
+          "field": "value",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_5310dbd248a4",
+            "tool": "run_python",
+            "args": {
+              "code": "True",
+              "background": false,
+              "label": "Run both replacement checks"
+            },
+            "started_at": "2026-12-19T09:54:37.662547+00:00",
+            "completed_at": "2026-12-19T09:54:37.789104+00:00",
+            "result_sha256": "223603a4bcdeb53d0f39a7ca38387d91f2c2acef23e2e2832a50b0b5d3153987",
+            "reference": "call:sess_52915f0a9d01/call_5310dbd248a4",
+            "session": "sess_52915f0a9d01",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_024875464665"
+        },
+        {
+          "relation": "check",
+          "to": "e_b821f5237ace"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:54:43.115067+00:00",
+      "invocation": "call_dd1cf3e7efc7"
+    },
+    {
+      "id": "e_21a70d472ba2",
+      "study": "e_448b3b73fdf7",
+      "branch": "sess_52915f0a9d01",
+      "session": "sess_52915f0a9d01",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Before an outcome, superseding succeeded without person approval. After an outcome, superseding prompted for person approval, recorded the approval, and marked the replacement as changed after outcome.",
+        "claims": [
+          {
+            "text": "C1 was superseded before any outcome without person approval; its replacement had changed_after_outcome=false and passed the subsequent run.",
+            "cites": [
+              "e_37857fe3465a",
+              "e_b821f5237ace",
+              "e_094145767c47"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "C2 was superseded after its recorded failure with recorded person approval; its replacement had changed_after_outcome=true and passed the subsequent run.",
+            "cites": [
+              "e_9821f2de629b",
+              "e_2f0759c8e5d9",
+              "e_ad559a4c7d12",
+              "e_4529aefc0960"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [],
+        "relation": "answers",
+        "unvalidated": [
+          "Mechanism check only"
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_448b3b73fdf7"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:54:50.542362+00:00",
+      "invocation": "call_f00063a4a7e6",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_b821f5237ace",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_ad559a4c7d12",
+            "role": "objective",
+            "status": "open",
+            "state": "pass"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_ad559a4c7d12",
+            "status": "open",
+            "cited": [
+              "e_4529aefc0960"
+            ],
+            "hypothesis": "e_5661c5bbd2cd",
+            "verdict": "supported",
+            "verdict_reason": "C1 was replaced without approval and had changed_after_outcome=false; C2 was replaced with recorded person approval and had changed_after_outcome=true.",
+            "others": [],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [
+    {
+      "id": "e_bc8e12621279",
+      "kind": "decision",
+      "attempted": "supersede",
+      "reason": "e_ad559a4c7d12",
+      "message": "",
+      "checks": [
+        "e_9821f2de629b"
+      ],
+      "approved": true,
+      "answered_by": {
+        "kind": "person",
+        "id": "human:clio_f5e119b52c9045c2ba0330043fafab60"
+      },
+      "question": "Change check 'Initial target check that will get an outcome' to 'Revised target check after outcome' (from: revised target approved by person). The check already has 1 recorded outcome. Allow?",
+      "branch": "sess_52915f0a9d01",
+      "at": "2026-12-19T09:54:35.695889+00:00"
+    }
+  ],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_448b3b73fdf7/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 17,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

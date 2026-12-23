@@ -10,7 +10,7 @@ Let the agent call functions of your script, and let your script check what the 
 
 The agent can call functions of your script. They run in your process, so they use what it already has: an open database connection, a client with its credentials, your own packages. Hooks go the other way: CLIO calls a function of yours at a point in the agent's work, and it can refuse a call, change a result or send the agent back to work.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)). [Bring your own](docs/python/bring-your-own.md) has the other things a class can bring.
+Needs CLIO newer than 0.9.7.8. [Bring your own](docs/python/bring-your-own.md) has the other things a class can bring.
 
 ## A complete script
 

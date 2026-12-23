@@ -1,0 +1,10 @@
+$ uv run --no-project --with "marimo>=0.21.1" marimo check D:\scratch-verif-paper-twin\workspaces\paper-b-final\twins\patt-sol-9304003\twin.py
+warning[general-formatting]: Expected `__generated_with` assignment for marimo version number.
+ --> D:\scratch-verif-paper-twin\workspaces\paper-b-final\twins\patt-sol-9304003\twin.py:1:1
+   1 | 
+   2 | import marimo
+     |     ^
+   3 | app=marimo.App(width='medium',app_title='Pearson 1993 | Paper twin')
+
+Found 1 issue.
+EXIT_CODE=0

@@ -303,6 +303,33 @@ def blocked_roots(rules: Sequence[ReadRule] | None = None) -> tuple[Path, ...]:
     return tuple(p for p in denied if p.exists())
 
 
+def overlay_excluded_paths(rules: Sequence[ReadRule] | None = None) -> tuple[Path, ...]:
+    """Every secret, Block-rule, connected-source, or sandbox-layer path an overlay must skip.
+
+    Combines Block read rules (:func:`secret_roots` + policy Block patterns, whether or not
+    already created on disk), :func:`~clio_agent.runtime.report_redaction.secret_locations`
+    under ``paths.user_config_dir()``, connected-source denied roots from
+    :func:`~clio_agent.runtime.storage_access.storage_access_roots`, and Codex's layer home
+    (:func:`~clio_agent.runtime.sandbox_codex_probe.codex_home_dir`).
+    """
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+    from clio_agent.runtime.report_redaction import secret_locations  # noqa: PLC0415
+    from clio_agent.runtime.sandbox_codex_probe import codex_home_dir  # noqa: PLC0415
+    from clio_agent.runtime.storage_access import storage_access_roots  # noqa: PLC0415
+
+    active_rules = current_rules() if rules is None else rules
+    denied, _ = _expand(r for r in active_rules if _blocks(r))
+    roots: list[Path] = list(denied)
+    try:
+        roots.extend(secret_locations(paths.user_config_dir()))
+    except (paths.HomeDirectoryUnavailable, ValueError):
+        pass
+    _, storage_denied = storage_access_roots()
+    roots.extend(storage_denied)
+    roots.append(codex_home_dir())
+    return tuple(dict.fromkeys(_resolve(root) for root in roots))
+
+
 def _blocks(rule: ReadRule) -> bool:
     return rule.action == ACTION_BLOCK and rule.pattern not in _ALL
 
@@ -346,6 +373,16 @@ def runtime_read_roots() -> tuple[Path, ...]:
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
     keep = [Path(sys.prefix), Path(sys.base_prefix), Path(__file__).resolve().parents[1]]
+    try:
+        from clio_agent.tools.prebuilt_plugin_envs import (  # noqa: PLC0415
+            runtime_prebuilt_plugin_envs_dir,
+        )
+
+        prebuilt_envs = runtime_prebuilt_plugin_envs_dir()
+        if prebuilt_envs is not None:
+            keep.append(prebuilt_envs)
+    except OSError:
+        pass
     try:
         from clio_agent.gact.storage.cluster_resource_graph import (  # noqa: PLC0415
             resolve_storage_root,
@@ -505,6 +542,7 @@ __all__ = [
     "current_rules",
     "fence_detail",
     "fence_read_spec",
+    "overlay_excluded_paths",
     "policies_path",
     "read_decision",
     "reads_anywhere",

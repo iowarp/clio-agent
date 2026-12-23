@@ -1,0 +1,107 @@
+{
+  "session_id": "sess_d258a633ebb2",
+  "provider": "copilot",
+  "model": "gpt-6.2-sol",
+  "not_stated_count": 11,
+  "not_stated_rows": [
+    {
+      "parameter": "Pattern \u03b1: exact Figure 2 exemplar F and k",
+      "value_taken": "not stated",
+      "reason": "Figure 2 does not identify which of the 3 Figure 3 markers produced this image.",
+      "depends_on_it": "Figure 2",
+      "group": "Unstated figure-specific parameters",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Pattern \u03b2: exact Figure 2 exemplar F and k",
+      "value_taken": "not stated",
+      "reason": "Figure 2 does not identify which of the 3 Figure 3 markers produced this image.",
+      "depends_on_it": "Figure 2",
+      "group": "Unstated figure-specific parameters",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Pattern \u03b5: exact Figure 2 exemplar F and k",
+      "value_taken": "not stated",
+      "reason": "Figure 2 does not identify which of the 6 Figure 3 markers produced this image. The stated F=0.020, k=0.059 is for the Figure 6 divergence run, not identified as the Figure 2 snapshot.",
+      "depends_on_it": "Figure 2",
+      "group": "Unstated figure-specific parameters",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Pattern \u03b7: exact Figure 2 exemplar F and k",
+      "value_taken": "not stated",
+      "reason": "Figure 2 does not identify which of the 2 Figure 3 markers produced this image.",
+      "depends_on_it": "Figure 2",
+      "group": "Unstated figure-specific parameters",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Pattern \u03b8: exact Figure 2 exemplar F and k",
+      "value_taken": "not stated",
+      "reason": "Figure 2 does not identify which of the 5 Figure 3 markers produced this image.",
+      "depends_on_it": "Figure 2",
+      "group": "Unstated figure-specific parameters",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Pattern \u03ba: exact Figure 2 exemplar F and k",
+      "value_taken": "not stated",
+      "reason": "Figure 2 does not identify which of the 6 Figure 3 markers produced this image.",
+      "depends_on_it": "Figure 2",
+      "group": "Unstated figure-specific parameters",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Pattern \u03bb: exact Figure 2 exemplar F and k",
+      "value_taken": "not stated",
+      "reason": "Figure 2 does not identify which of the 2 Figure 3 markers produced this image.",
+      "depends_on_it": "Figure 2",
+      "group": "Unstated figure-specific parameters",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Pattern \u03bc: exact Figure 2 exemplar F and k",
+      "value_taken": "not stated",
+      "reason": "Figure 2 does not identify which of the 3 Figure 3 markers produced this image.",
+      "depends_on_it": "Figure 2",
+      "group": "Unstated figure-specific parameters",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Pattern \u03b5: Figure 4 F and k",
+      "value_taken": "not stated",
+      "reason": "The body and caption do not give rates for this sequence. The Figure 6 rates are not assumed here.",
+      "depends_on_it": "Figure 4",
+      "group": "Unstated figure-specific parameters",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Pattern \u03b5: Figure 5 F and k",
+      "value_taken": "not stated",
+      "reason": "The body and caption do not give rates for this sequence. The Figure 6 rates are not assumed here.",
+      "depends_on_it": "Figure 5",
+      "group": "Unstated figure-specific parameters",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Sequence fields",
+      "value_taken": "Not stated",
+      "reason": "Rebuild choice or omitted derivation (not fitted)",
+      "depends_on_it": "Figs. 4\u20135",
+      "group": "Figs. 4\u20135",
+      "fitted": false,
+      "fitted_to_claim": null
+    }
+  ]
+}

@@ -100,11 +100,21 @@ PLAN_ACL_ARCHITECT_TOOLS: tuple[str, ...] = (
 #: selects; the gate derives it from the session's server-owned approval profile.
 READ_ONLY_POLICY_MODE = "read_only"
 
+#: The policy mode an ephemeral study-report side session resolves under
+#: (``gact/side_sessions.py`` / ``gact/science_log/report.py``): read-only tools are fast-allowed
+#: as usual, and ONLY :data:`REPORT_WRITER_ALLOWED_TOOLS` (``write_study_report``) is allowed
+#: above the deny-everything default. No file writes, shell execution, log writes, or spawns run.
+REPORT_WRITER_POLICY_MODE = "study_report_side"
+
+#: The sole non-read-only tool permitted inside a study-report side session.
+REPORT_WRITER_ALLOWED_TOOLS: tuple[str, ...] = ("write_study_report",)
+
 #: The modes the built-in plan ACL constrains. The DENY-everything default applies in all; the
 #: plans-dir write carve-out and plan lifecycle tools are ``plan`` only. Architect can publish a
 #: registered artifact, but direct file/edit/shell tools remain blocked and it has no ``plan_exit``.
-#: ``read_only`` has no allow band at all.
-PLAN_ACL_MODES = frozenset({"plan", "architect", READ_ONLY_POLICY_MODE})
+#: ``read_only`` has no allow band at all; ``study_report_side`` allows only
+#: ``write_study_report`` above the deny.
+PLAN_ACL_MODES = frozenset({"plan", "architect", READ_ONLY_POLICY_MODE, REPORT_WRITER_POLICY_MODE})
 #: Effectful tools a read-only session may still run when this host enforces the write
 #: fence: its shell writes only its scratch and temp (``sandbox_roots.read_only_write_roots``),
 #: so an explore child can grep, count and list (owner, 2026-11-04). Unfenced, it stays denied.
@@ -189,7 +199,7 @@ def default_plan_acl_rows() -> list[dict[str, Any]]:
             "kind": "plan_acl",
             "action": "deny",
             "tool_name_pattern": "*",
-            "modes": ["plan", "architect", READ_ONLY_POLICY_MODE],
+            "modes": ["plan", "architect", READ_ONLY_POLICY_MODE, REPORT_WRITER_POLICY_MODE],
             "priority": PLAN_ACL_DENY_PRIORITY,
             "band": "deny",
         },
@@ -227,6 +237,17 @@ def default_plan_acl_rows() -> list[dict[str, Any]]:
         }
         for tool_name in sorted(READ_ONLY_FENCED_TOOLS)
         if read_only_fenced_allows(tool_name)
+    )
+    rows.extend(
+        {
+            "kind": "plan_acl",
+            "action": "allow",
+            "tool_name_pattern": tool_name,
+            "modes": [REPORT_WRITER_POLICY_MODE],
+            "priority": PLAN_ACL_ALLOW_TOOL_PRIORITY,
+            "band": "allow_tool",
+        }
+        for tool_name in REPORT_WRITER_ALLOWED_TOOLS
     )
     # The plan itself is written with plan_update (gact/session_plan.py), a CLIO tool that
     # owns the plans folder; no file-mutating tool reaches it in plan mode.
@@ -314,6 +335,13 @@ def plan_mode_deny_message(mode: str, tool_name: str = "") -> str:
     """
 
     tool_ref = f" ({tool_name})" if tool_name else ""
+    if mode == REPORT_WRITER_POLICY_MODE:
+        return (
+            "This session is a study-report writer: it may only read the study and call "
+            "write_study_report to write studies/<study>/report.md. "
+            f"This tool{tool_ref} is blocked; do not modify files, run code, or alter the "
+            "science log."
+        )
     if mode == READ_ONLY_POLICY_MODE:
         return (
             "This session is read-only (a side conversation or a read-only role): it may only "

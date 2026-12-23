@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
@@ -22,6 +23,13 @@ from clio_schemas.vault import (
 from filelock import FileLock
 
 from .catalog import format_utc_iso
+from .mcp import (
+    mcp_account_key,
+    mcp_credential,
+    mcp_meta_key,
+    mcp_secret_index_key,
+    mcp_secret_item_key,
+)
 from .paths_internal import atomic_write_text, default_home_vault_dir, default_user_config_dir
 from .store.encrypted_file import EncryptedFileStore
 from .store.os_keyring import OSKeyringStore
@@ -42,6 +50,9 @@ __all__ = [
 VAULT_MIGRATION_RECEIPT = "vault_migration_receipt.json"
 STORAGE_BINDINGS_FILE = "storage_bindings.json"
 LEGACY_CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
+_S3_KEYS_PREFIX = "s3-keys:"
+_MCP_TOKENS_SCHEMA = "clio-agent.mcp-oauth-tokens.v1"
+_MCP_TOKENS_FILE = "mcp_oauth_tokens.json"
 _ALCF_AUTH_CLIENT_ID = "58fdd3bc-e1c3-4ce5-80ea-8d6b87cfb944"
 _ALCF_GATEWAY_RESOURCE = "681c10cc-f684-4540-bcd7-0b4df3bc26ef"
 _DEFAULT_STORAGE_OAUTH: dict[str, tuple[str, str, str | None]] = {
@@ -487,6 +498,11 @@ def _convert_scope_entry(
                 upkeep=Upkeep.NOTHING,
                 origin=SignedInOrigin(),
                 updated_at=now,
+                metadata={
+                    name: str(parsed[name])
+                    for name in ("principal", "clio_id", "host_id", "provider", "root", "mode")
+                    if parsed.get(name)
+                },
             )
             return [cred], [], None, False
 
@@ -583,6 +599,170 @@ def _convert_scope_entry(
     return [], [], None, True
 
 
+def _read_envelope(path: Path, schema: str) -> dict[str, Any] | None:
+    """Return the ``entries`` of a 0.9.x owner-only JSON store, or ``None`` if it is not one."""
+    if not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict) or raw.get("schema") != schema:
+        return None
+    found = raw.get("entries")
+    return found if isinstance(found, dict) else None
+
+
+def _collect_envelope_stores(sdir: Path, entries: dict[str, str], legacy_files: list[Path]) -> None:
+    """Gather the 0.9.x API-key, Codex and storage-account stores kept in ``storage-auth``."""
+    api_keys_path = sdir / "provider_api_keys.json"
+    api_keys = _read_envelope(api_keys_path, "clio-agent.provider-api-keys.v1")
+    if api_keys is not None:
+        for prov, item in api_keys.items():
+            key = item.get("api_key") if isinstance(item, dict) else item
+            if isinstance(prov, str) and prov.strip() and isinstance(key, str) and key.strip():
+                entries.setdefault(f"provider-key/{prov.strip().lower()}", key.strip())
+        legacy_files.append(api_keys_path)
+
+    codex_path = sdir / "codex_credential.json"
+    codex = _read_envelope(codex_path, "clio-agent.codex-credential.v1")
+    if codex is not None:
+        for name, item in codex.items():
+            if not isinstance(name, str) or not isinstance(item, dict):
+                continue
+            expires_ms = item.get("expires_at_ms")
+            payload = {
+                "access_token": item.get("access") or item.get("access_token"),
+                "refresh_token": item.get("refresh") or item.get("refresh_token"),
+                "account": item.get("account_id") or name,
+                "expires_at": (
+                    float(expires_ms) / 1000 if isinstance(expires_ms, (int, float)) else None
+                ),
+            }
+            entries.setdefault(f"provider-oauth/codex/{name}", json.dumps(payload))
+        legacy_files.append(codex_path)
+
+    storage_path = sdir / "credentials.json"
+    storage = _read_envelope(storage_path, "clio-agent.storage-credentials.v1")
+    if storage is not None:
+        for key, item in storage.items():
+            if not isinstance(key, str) or not isinstance(item, dict):
+                continue
+            prov = str(item.get("provider") or "").strip().lower()
+            if key.startswith(_S3_KEYS_PREFIX):
+                entries.setdefault(
+                    f"storage-oauth/s3/{key[len(_S3_KEYS_PREFIX) :]}", json.dumps(item)
+                )
+            elif item.get("kind") == "account" and prov:
+                entries.setdefault(f"storage-oauth/{prov}/{key}", json.dumps(item))
+            elif isinstance(item.get("tokens"), dict) and prov:
+                # A source login saved before accounts existed: split it into an account and
+                # a binding to that account, as StorageAuth itself does on read.
+                account_id = "account_" + hashlib.sha256(key.encode()).hexdigest()
+                account = {
+                    name: item.get(name)
+                    for name in ("principal", "clio_id", "host_id", "provider", "mode")
+                }
+                account.update(kind="account", tokens=item["tokens"])
+                entries.setdefault(f"storage-oauth/{prov}/{account_id}", json.dumps(account))
+                binding = {name: value for name, value in item.items() if name != "tokens"}
+                binding["account_id"] = account_id
+                entries.setdefault(f"storage-binding/{key}", json.dumps(binding))
+            else:
+                entries.setdefault(f"storage-binding/{key}", json.dumps(item))
+        legacy_files.append(storage_path)
+
+
+def _legacy_mcp_connection(key: str) -> tuple[str, str]:
+    """The server URL and saved connection name behind a 0.9.x MCP token store key."""
+    if key.startswith("["):
+        try:
+            parsed = json.loads(key)
+        except ValueError:
+            parsed = None
+        if (
+            isinstance(parsed, list)
+            and len(parsed) == 2
+            and isinstance(parsed[0], str)
+            and isinstance(parsed[1], str | None)
+        ):
+            return parsed[0], parsed[1] or ""
+    return key, ""
+
+
+def _migrate_mcp_token_store(
+    vault: Vault, path: Path, report: MigrationReport, *, now: datetime
+) -> bool:
+    """Move a 0.9.x ``mcp_oauth_tokens.json`` into the vault; ``True`` when it may be removed.
+
+    Each connection keeps its sign-in (tokens, expiry, authorization context, registered
+    client) and the secrets the person typed for it, under the same vault keys the MCP token
+    storage reads, so MCP servers stay signed in across the upgrade.
+    """
+    entries = _read_envelope(path, _MCP_TOKENS_SCHEMA)
+    if entries is None:
+        return False
+    complete = True
+    for key, item in sorted(entries.items()):
+        if not isinstance(key, str) or not isinstance(item, dict):
+            continue
+        server_url, connection_id = _legacy_mcp_connection(key)
+        account = mcp_account_key(server_url, connection_id)
+        meta: dict[str, Any] = {}
+        tokens = item.get("tokens")
+        if not (isinstance(tokens, dict) and str(tokens.get("access_token") or "").strip()):
+            tokens = None
+        if tokens is not None:
+            meta["tokens"] = tokens
+            if isinstance(item.get("token_expires_at"), int | float):
+                meta["token_expiry"] = float(item["token_expires_at"])
+        for name in ("authorization_context", "client_info"):
+            if isinstance(item.get(name), dict):
+                meta[name] = item[name]
+        writes: dict[str, str] = {}
+        if meta:
+            writes[mcp_meta_key(account)] = json.dumps(meta, separators=(",", ":"))
+        raw_secrets = item.get("secrets")
+        secrets = (
+            {str(k): str(v) for k, v in raw_secrets.items() if v}
+            if isinstance(raw_secrets, dict)
+            else {}
+        )
+        for name, value in secrets.items():
+            writes[mcp_secret_item_key(account, name)] = value
+        if secrets:
+            writes[mcp_secret_index_key(account)] = json.dumps(sorted(secrets))
+        for name, value in writes.items():
+            vault.set_secret(name, value)
+            if vault.secret(name) == value:
+                report.migrated_named_secrets.append(name)
+            else:
+                report.errors.append(f"Named secret read-back failed for {name}")
+                complete = False
+        if tokens is not None:
+            expiry = meta.get("token_expiry")
+            cred = mcp_credential(
+                server_url=server_url,
+                connection_id=connection_id,
+                meta=meta,
+                access_token=str(tokens["access_token"]),
+                refresh_token=str(tokens.get("refresh_token") or "") or None,
+                scope=str(tokens.get("scope") or "") or None,
+                expires_at=datetime.fromtimestamp(expiry, tz=UTC) if expiry else None,
+                now=now,
+            )
+            vault.put(cred)
+            raw_back = vault.store.get_entry_raw(cred.id)
+            if raw_back is None or (
+                Credential.model_validate_json(raw_back).secret_values() != cred.secret_values()
+            ):
+                report.errors.append(f"Read-back verification failed for {cred.id}")
+                complete = False
+            else:
+                report.migrated_credentials.append(cred.id)
+    return complete
+
+
 def _collect_legacy_entries(
     vault: Vault,
     config_dir: Path,
@@ -634,6 +814,7 @@ def _collect_legacy_entries(
 
     # 2. Legacy vault.v2.json (OwnerOnlyFileBackend) and storage-auth/accounts.json
     for sdir in legacy_store_dirs:
+        _collect_envelope_stores(sdir, entries, legacy_files)
         v2_json = sdir / "vault.v2.json"
         if v2_json.is_file():
             try:
@@ -833,6 +1014,12 @@ def migrate_to_vault(
                     report.errors.append(f"Named secret read-back failed for {scope_key}")
             else:
                 report.skipped_keys.append(scope_key)
+
+        mcp_dirs = [vault.directory, cfg / "storage-auth"]
+        for store_dir in dict.fromkeys(mcp_dirs):
+            mcp_path = store_dir / _MCP_TOKENS_FILE
+            if _migrate_mcp_token_store(vault, mcp_path, report, now=now):
+                legacy_files.append(mcp_path)
 
         if bindings_to_preserve:
             bindings_path = vault.directory / STORAGE_BINDINGS_FILE

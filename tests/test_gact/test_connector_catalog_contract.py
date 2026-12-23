@@ -32,6 +32,25 @@ def test_every_entry_of_a_catalog_folder_validates(folder: Path) -> None:
     assert catalog.entries
 
 
+def test_every_shipped_clio_kit_connector_names_a_server_the_locked_clio_kit_ships() -> None:
+    """A connector launched as ``clio-kit mcp-server <name>`` can only start when the
+    clio-kit CLIO installs carries that server (else "clio-kit does not know this
+    server" the moment a person enables it)."""
+    import clio_kit  # noqa: PLC0415
+
+    catalog = Catalog()
+    load_folder(entries.shipped_dir(), catalog)
+    named = {
+        cid: found.server["args"][1]
+        for cid, found in catalog.entries.items()
+        if found.server.get("command") == "clio-kit"
+        and list(found.server.get("args", []))[:1] == ["mcp-server"]
+    }
+    assert named
+    shipped = set(clio_kit.list_available_servers())
+    assert {cid: name for cid, name in named.items() if name not in shipped} == {}
+
+
 def test_desktop_round_trips_through_the_entry() -> None:
     catalog = Catalog()
     load_folder(entries.shipped_dir(), catalog)

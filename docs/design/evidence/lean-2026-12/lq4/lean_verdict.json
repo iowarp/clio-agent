@@ -1,0 +1,25 @@
+{
+  "verdict": "proved",
+  "reasons": [],
+  "theorem": "natAdditionComm",
+  "file": "ExtProofs/NatAdditionComm.lean",
+  "module": "ExtProofs.NatAdditionComm",
+  "project": "D:\\scratch-verif-lean\\workspaces\\ws_lq4\\ext_proj",
+  "toolchain": "leanprover/lean4:v4.27.0",
+  "kind": "theorem",
+  "statement": "natAdditionComm (m n : Nat) : m + n = n + m",
+  "axioms": [],
+  "axioms_beyond_standard": [],
+  "standard_axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "build": {
+    "command": "lake build ExtProofs.NatAdditionComm",
+    "exit_code": 0
+  },
+  "errors": [],
+  "sorries": [],
+  "kernel_check_off": []
+}

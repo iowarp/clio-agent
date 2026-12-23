@@ -1,0 +1,192 @@
+{
+  "study": "e_3e6fdebcfafb",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_1521916be64f",
+      "e_dee2c58ead8b"
+    ],
+    "statement": [
+      "Independent invariant holds",
+      "Target reaches True"
+    ],
+    "role": [
+      "evidence",
+      "objective"
+    ],
+    "kind": [
+      "",
+      ""
+    ],
+    "method": [
+      "run_python value.ev",
+      "run_python value.target"
+    ],
+    "basis": [
+      "mechanism test",
+      "mechanism test"
+    ],
+    "status": [
+      "open",
+      "open"
+    ],
+    "state": [
+      "inconclusive",
+      "mixed"
+    ],
+    "runs": [
+      1.0,
+      2.0
+    ],
+    "passes": [
+      0.0,
+      1.0
+    ],
+    "failures": [
+      0.0,
+      1.0
+    ],
+    "inconclusive": [
+      1.0,
+      0.0
+    ],
+    "declared_after_run": [
+      false,
+      false
+    ],
+    "changed_after_outcome": [
+      false,
+      false
+    ],
+    "approved_in_plan": [
+      false,
+      false
+    ],
+    "serves": [
+      "e_3e6fdebcfafb",
+      "e_3e6fdebcfafb"
+    ],
+    "ideas": [
+      "e_74d3e6ccb793",
+      "e_74d3e6ccb793"
+    ],
+    "branch": [
+      "sess_21f087869c9d",
+      "sess_21f087869c9d"
+    ],
+    "branch_title": [
+      "SQ8 three conclusion stops in tab",
+      "SQ8 three conclusion stops in tab"
+    ],
+    "newest_outcome": [
+      "e_612645ddf4f0",
+      "e_40f01a8d69b3"
+    ],
+    "resolved_at": [
+      "2026-12-19T09:42:40.547417+00:00",
+      "2026-12-19T09:42:48.454234+00:00"
+    ]
+  },
+  "totalRows": 2,
+  "matchedRows": 2,
+  "returnedRows": 2,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0,
+      1
+    ]
+  },
+  "cached": false
+}

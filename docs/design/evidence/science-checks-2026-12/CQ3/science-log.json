@@ -1,0 +1,356 @@
+{
+  "session_id": "sess_1bcd1e662c35",
+  "in_study": true,
+  "study": "e_1f8dcd3de0c1",
+  "root_session_id": "sess_1bcd1e662c35",
+  "branches": [
+    {
+      "session_id": "sess_1bcd1e662c35",
+      "title": "CQ3 check resolution three runs",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_7ce026d8d9c64be5adacc4e4f2295f1e",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_1f8dcd3de0c1",
+      "study": "e_1f8dcd3de0c1",
+      "branch": "sess_1bcd1e662c35",
+      "session": "sess_1bcd1e662c35",
+      "type": "question",
+      "fields": {
+        "statement": "Can one check be resolved three times across run_python, shell_bash, and an MCP tool?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "open",
+      "created_at": "2026-12-19T09:24:23.117136+00:00",
+      "invocation": "call_5a5eb9bba5ad"
+    },
+    {
+      "id": "e_ea9d0a6858e4",
+      "study": "e_1f8dcd3de0c1",
+      "branch": "sess_1bcd1e662c35",
+      "session": "sess_1bcd1e662c35",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Three runs resolve the check as fail, fail, pass",
+        "refuting_prediction": "Any outcome fails to resolve",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_1f8dcd3de0c1"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:24:25.030665+00:00",
+      "invocation": "call_6b64872d2687"
+    },
+    {
+      "id": "e_53f2930ec931",
+      "study": "e_1f8dcd3de0c1",
+      "branch": "sess_1bcd1e662c35",
+      "session": "sess_1bcd1e662c35",
+      "type": "experiment",
+      "fields": {
+        "method": "Three tool runs under one idea"
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_ea9d0a6858e4"
+        }
+      ],
+      "status": "running",
+      "created_at": "2026-12-19T09:24:27.151142+00:00",
+      "invocation": "call_6fe19114a33c",
+      "status_reason": "first observation e_512a4021be64 recorded",
+      "status_at": "2026-12-19T09:24:35.938072+00:00",
+      "status_branch": "sess_1bcd1e662c35",
+      "status_stale": true,
+      "status_stale_reason": "No active run in this branch"
+    },
+    {
+      "id": "e_cf150ae7a7b5",
+      "study": "e_1f8dcd3de0c1",
+      "branch": "sess_1bcd1e662c35",
+      "session": "sess_1bcd1e662c35",
+      "type": "check",
+      "fields": {
+        "statement": "Tool run succeeds",
+        "role": "evidence",
+        "method": "run_python value, shell_bash exit_code, write_file created",
+        "basis": "mechanism test",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_1f8dcd3de0c1"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:24:29.376355+00:00",
+      "invocation": "call_24dbce742917",
+      "derived": {
+        "state": "mixed",
+        "runs": 3,
+        "passes": 1,
+        "failures": 2,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_512a4021be64",
+            "value": "fail",
+            "hypothesis": "e_ea9d0a6858e4",
+            "experiment": "e_53f2930ec931",
+            "branch": "sess_1bcd1e662c35",
+            "at": "2026-12-19T09:24:35.938072+00:00"
+          },
+          {
+            "observation": "e_90d8501d4074",
+            "value": "fail",
+            "hypothesis": "e_ea9d0a6858e4",
+            "experiment": "e_53f2930ec931",
+            "branch": "sess_1bcd1e662c35",
+            "at": "2026-12-19T09:24:43.308224+00:00"
+          },
+          {
+            "observation": "e_1b888d6df583",
+            "value": "pass",
+            "hypothesis": "e_ea9d0a6858e4",
+            "experiment": "e_53f2930ec931",
+            "branch": "sess_1bcd1e662c35",
+            "at": "2026-12-19T09:24:47.665157+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_ea9d0a6858e4",
+            "pass": 1,
+            "fail": 2,
+            "inconclusive": 0,
+            "observations": [
+              "e_512a4021be64",
+              "e_90d8501d4074",
+              "e_1b888d6df583"
+            ]
+          }
+        ],
+        "newest_outcome": "e_1b888d6df583",
+        "resolved_at": "2026-12-19T09:24:47.665157+00:00",
+        "question": "e_1f8dcd3de0c1"
+      }
+    },
+    {
+      "id": "e_512a4021be64",
+      "study": "e_1f8dcd3de0c1",
+      "branch": "sess_1bcd1e662c35",
+      "session": "sess_1bcd1e662c35",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_1bcd1e662c35/call_6364604ca034"
+        ],
+        "result": "Python returned False",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_1bcd1e662c35/call_6364604ca034",
+          "field": "value",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_6364604ca034",
+            "tool": "run_python",
+            "args": {
+              "code": "False",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:24:30.909149+00:00",
+            "completed_at": "2026-12-19T09:24:33.674561+00:00",
+            "result_sha256": "ef672806cbbf85392fb0767a29e421232c31f9e1438c6a5f676aee19c8b16d80",
+            "reference": "call:sess_1bcd1e662c35/call_6364604ca034",
+            "session": "sess_1bcd1e662c35",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_53f2930ec931"
+        },
+        {
+          "relation": "check",
+          "to": "e_cf150ae7a7b5"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:24:35.938072+00:00",
+      "invocation": "call_04716328ff3f"
+    },
+    {
+      "id": "e_90d8501d4074",
+      "study": "e_1f8dcd3de0c1",
+      "branch": "sess_1bcd1e662c35",
+      "session": "sess_1bcd1e662c35",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_1bcd1e662c35/call_16410cdfc4f6"
+        ],
+        "result": "Shell exited with code 1",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_1bcd1e662c35/call_16410cdfc4f6",
+          "field": "exit_code",
+          "value": "fail",
+          "raw": 1
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_16410cdfc4f6",
+            "tool": "shell_bash",
+            "args": {
+              "command": "exit 1"
+            },
+            "started_at": "2026-12-19T09:24:38.702199+00:00",
+            "completed_at": "2026-12-19T09:24:41.006846+00:00",
+            "result_sha256": "81f63f8ee49f42b4017d30f2fd7988999e2242a3773902379eaa6b92e5247d79",
+            "reference": "call:sess_1bcd1e662c35/call_16410cdfc4f6",
+            "session": "sess_1bcd1e662c35",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_53f2930ec931"
+        },
+        {
+          "relation": "check",
+          "to": "e_cf150ae7a7b5"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:24:43.308224+00:00",
+      "invocation": "call_268d9f0b1ac4"
+    },
+    {
+      "id": "e_1b888d6df583",
+      "study": "e_1f8dcd3de0c1",
+      "branch": "sess_1bcd1e662c35",
+      "session": "sess_1bcd1e662c35",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_1bcd1e662c35/call_6f761d5e4dfb"
+        ],
+        "result": "MCP write_file created file",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_1bcd1e662c35/call_6f761d5e4dfb",
+          "field": "created",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_6f761d5e4dfb",
+            "tool": "fs_write_file",
+            "args": {
+              "path": "D:\\scratch-verif-checks\\workspaces\\default\\cq3_probe.txt",
+              "content": "ok\n"
+            },
+            "started_at": "2026-12-19T09:24:45.200857+00:00",
+            "completed_at": "2026-12-19T09:24:45.327670+00:00",
+            "result_sha256": "bfe20050c720f562060ebaf7b3fa064df0ae4f2db9417e51e43f9fb7c51babf3",
+            "reference": "call:sess_1bcd1e662c35/call_6f761d5e4dfb",
+            "session": "sess_1bcd1e662c35",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_6f761d5e4dfb",
+            "direction": "generated",
+            "role": "generated",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_706e586c26b4444096ed271f11782af7",
+            "sha256": "dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+            "external_ref": "",
+            "authority": "",
+            "name": "",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\workspaces\\default\\cq3_probe.txt",
+            "arg": "",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": true,
+            "cross_workspace_bind": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_53f2930ec931"
+        },
+        {
+          "relation": "check",
+          "to": "e_cf150ae7a7b5"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:24:47.665157+00:00",
+      "invocation": "call_60289db933f8"
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_1f8dcd3de0c1/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 8,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

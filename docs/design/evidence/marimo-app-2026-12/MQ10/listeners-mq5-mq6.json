@@ -1,0 +1,202 @@
+[
+  {
+    "pid": 2632,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:55847"
+  },
+  {
+    "pid": 2632,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:55848"
+  },
+  {
+    "pid": 12516,
+    "name": "clio-run.exe",
+    "laddr": "127.0.0.1:28811"
+  },
+  {
+    "pid": 12516,
+    "name": "clio-run.exe",
+    "laddr": "127.0.0.1:28813"
+  },
+  {
+    "pid": 12516,
+    "name": "clio-run.exe",
+    "laddr": "127.0.0.1:28814"
+  },
+  {
+    "pid": 12516,
+    "name": "clio-run.exe",
+    "laddr": "127.0.0.1:28812"
+  },
+  {
+    "pid": 13600,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:63587"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:61413"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:49438"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:55320"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:51312"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:54614"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:49380"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:60637"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:52829"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:63587"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:50674"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:63263"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:63397"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:51588"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:18811"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:53435"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:61521"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:51524"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:49461"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:52830"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:56148"
+  },
+  {
+    "pid": 28832,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:55320"
+  },
+  {
+    "pid": 33492,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:51525"
+  },
+  {
+    "pid": 33492,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:51526"
+  },
+  {
+    "pid": 33712,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:51593"
+  },
+  {
+    "pid": 33712,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:51592"
+  },
+  {
+    "pid": 39416,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:49439"
+  },
+  {
+    "pid": 39416,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:49440"
+  },
+  {
+    "pid": 40056,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:62924"
+  },
+  {
+    "pid": 40780,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:61413"
+  },
+  {
+    "pid": 42420,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:54614"
+  },
+  {
+    "pid": 52064,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:18814"
+  },
+  {
+    "pid": 52064,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:18813"
+  },
+  {
+    "pid": 52616,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:51312"
+  }
+]

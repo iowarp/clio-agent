@@ -10,7 +10,7 @@ Choose the folders an agent's commands may write, the environment variables they
 
 An agent runs commands and scripts of its own. By default they can write only the workspace and temporary folders, see your environment without its credentials, and reach any host. `Sandbox` changes each of these for one agent or one run.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete agent
 

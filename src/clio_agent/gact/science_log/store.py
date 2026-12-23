@@ -24,10 +24,13 @@ from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any
 
+from clio_agent.gact.science_log.checks import derive, gate_conclusion
 from clio_agent.gact.science_log.entries import (
+    CROSS_STUDY_RELATIONS,
     DEFAULT_STATUS,
     LATER_RELATIONS,
     LINKS,
+    META_TYPES,
     STATUSES,
     EntryRejected,
     normalize_links,
@@ -95,9 +98,18 @@ class ScienceLog:
             if found:
                 return found
         session = self.app.state.sessions.get(session_id)
-        origin = ((getattr(session, "metadata", None) or {}).get("fork_origin") or {}).get(
-            "session_id"
-        )
+        meta = getattr(session, "metadata", None) or {}
+        side = meta.get("side_session")
+        if isinstance(side, dict):
+            side_study = str(side.get("study") or "").strip()
+            if side_study:
+                return side_study
+            parent_sid = str(side.get("parent_session_id") or "").strip()
+            if parent_sid:
+                found = self.study_of(parent_sid, _seen=_seen | {session_id})
+                if found:
+                    return found
+        origin = (meta.get("fork_origin") or {}).get("session_id")
         return self.study_of(str(origin), _seen=_seen | {session_id}) if origin else None
 
     def study_sessions(self, study: str) -> list[str]:
@@ -117,19 +129,32 @@ class ScienceLog:
         ]
         return sorted(entries, key=lambda e: (str(e.get("created_at")), str(e.get("id"))))
 
-    def effective(self, study: str) -> list[dict[str, Any]]:
+    def effective(
+        self, study: str, *, entries: list[dict[str, Any]] | None = None
+    ) -> list[dict[str, Any]]:
         """The study's findings with status changes and later links applied."""
 
-        entries = self.study_entries(study)
-        if self._pending_experiment_starts(entries):
-            with self.history.serialized(writing=True):
-                if self._record_experiment_starts_locked(study):
-                    entries = self.study_entries(study)
+        raw = entries if entries is not None else self.study_entries(study)
+        return derive(self._applied(raw), app=self.app)
+
+    @staticmethod
+    def _applied(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The findings among ``entries`` with status changes and later links applied."""
+
+        by_id = {entry["id"]: entry for entry in entries if entry.get("id")}
         status: dict[str, dict[str, Any]] = {}
         later: dict[str, list[dict[str, str]]] = {}
         for entry in entries:
             if entry["type"] == "status":
-                status[entry["fields"]["entry"]] = entry
+                target_id = entry["fields"]["entry"]
+                target = by_id.get(target_id)
+                if (
+                    target is not None
+                    and target.get("type") == "experiment"
+                    and entry["fields"].get("status") not in STATUSES["experiment"]
+                ):
+                    continue
+                status[target_id] = entry
             elif entry["type"] == "link":
                 fields = entry["fields"]
                 later.setdefault(fields["from"], []).append(
@@ -137,80 +162,78 @@ class ScienceLog:
                 )
         out = []
         for entry in entries:
-            if entry["type"] in ("status", "link"):
+            if entry["type"] in META_TYPES:
                 continue
             change = status.get(entry["id"])
+            decided = (change or {}).get("fields", {}).get("answered_by")
             out.append(
                 {
                     **entry,
                     "status": change["fields"]["status"] if change else entry["status"],
-                    **({"status_reason": change["fields"]["reason"]} if change else {}),
+                    **(
+                        {
+                            "status_reason": change["fields"]["reason"],
+                            "status_at": change.get("created_at", ""),
+                            "status_branch": change.get("branch", ""),
+                        }
+                        if change
+                        else {}
+                    ),
+                    **({"status_by": decided} if decided else {}),
                     "links": [*entry["links"], *later.get(entry["id"], [])],
                 }
             )
         return out
 
-    @staticmethod
-    def _pending_experiment_starts(
-        entries: list[dict[str, Any]],
-    ) -> list[tuple[str, dict[str, Any]]]:
-        """Experiments still ``planned`` that already have a linked observation."""
+    def stops(
+        self, study: str, *, entries: list[dict[str, Any]] | None = None
+    ) -> list[dict[str, Any]]:
+        """The study's stops and decisions, in time order (SL9).
 
-        by_id = {entry["id"]: entry for entry in entries}
-        status: dict[str, dict[str, Any]] = {}
-        first_observation: dict[str, dict[str, Any]] = {}
-        for entry in entries:
-            if entry["type"] == "status":
-                status[entry["fields"]["entry"]] = entry
-            elif entry["type"] == "observation":
-                for row in entry.get("links") or ():
-                    if row.get("relation") == "experiment":
-                        first_observation.setdefault(str(row["to"]), entry)
-        pending: list[tuple[str, dict[str, Any]]] = []
-        for exp_id, obs in first_observation.items():
-            experiment = by_id.get(exp_id)
-            if experiment is None or experiment.get("type") != "experiment":
-                continue
-            change = status.get(exp_id)
-            current = change["fields"]["status"] if change else experiment.get("status")
-            if current != "planned":
-                continue
-            owner = str(obs.get("branch") or obs.get("session") or "")
-            invocation = f"derived:experiment_running:{exp_id}:{obs['id']}"
-            if not owner or entry_id(owner, invocation) in by_id:
-                continue
-            pending.append((exp_id, obs))
-        return pending
+        A stop is a write the log refused on structure: what was attempted, the reason
+        code, the checks named and the writer's branch. A decision is a person's (or the
+        question policy's) answer to a waive, a withdrawal or a changed criterion: a
+        "no" is a stop entry whose reason is ``not_approved``, and a "yes" is the status
+        entry it allowed.
+        """
 
-    def _record_experiment_starts_locked(self, study: str) -> bool:
-        """Append ``running`` status entries for experiments whose first observation landed."""
-
-        recorded = False
-        for exp_id, obs in self._pending_experiment_starts(self.study_entries(study)):
-            owner = str(obs.get("branch") or obs.get("session") or "")
-            invocation = f"derived:experiment_running:{exp_id}:{obs['id']}"
-            identity = entry_id(owner, invocation)
-            if self._existing(owner, identity) is not None:
-                continue
-            status_entry = {
-                "id": identity,
-                "study": study,
-                "branch": owner,
-                "session": owner,
-                "type": "status",
-                "fields": {
-                    "entry": exp_id,
-                    "status": "running",
-                    "reason": f"first observation {obs['id']} recorded",
-                },
-                "links": [],
-                "status": "recorded",
-                "created_at": str(obs.get("created_at") or datetime.now(timezone.utc).isoformat()),
-                "invocation": invocation,
-            }
-            self._record(owner, study, status_entry)
-            recorded = True
-        return recorded
+        rows = []
+        raw = entries if entries is not None else self.study_entries(study)
+        for entry in raw:
+            fields = entry.get("fields") or {}
+            if entry["type"] == "stop":
+                rows.append(
+                    {
+                        "id": entry["id"],
+                        "kind": "decision" if fields.get("answered_by") else "stop",
+                        "attempted": fields.get("attempted", ""),
+                        "reason": fields.get("reason", ""),
+                        "message": fields.get("message", ""),
+                        "checks": list(fields.get("checks") or []),
+                        "approved": False if fields.get("answered_by") else None,
+                        "answered_by": fields.get("answered_by"),
+                        "question": fields.get("question", ""),
+                        "branch": entry.get("branch", ""),
+                        "at": entry.get("created_at", ""),
+                    }
+                )
+            elif entry["type"] == "status" and fields.get("answered_by"):
+                rows.append(
+                    {
+                        "id": entry["id"],
+                        "kind": "decision",
+                        "attempted": fields.get("decision", ""),
+                        "reason": fields.get("reason", ""),
+                        "message": "",
+                        "checks": [fields.get("entry", "")],
+                        "approved": True,
+                        "answered_by": fields.get("answered_by"),
+                        "question": fields.get("question", ""),
+                        "branch": entry.get("branch", ""),
+                        "at": entry.get("created_at", ""),
+                    }
+                )
+        return rows
 
     # ------------------------------------------------------------- writing
     def write(
@@ -220,21 +243,30 @@ class ScienceLog:
         fields: Any,
         links: Any,
         invocation: str,
+        *,
+        decision: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Validate and record one finding; returns it, or raises :class:`EntryRejected`."""
+        """Validate and record one finding; returns it, or raises :class:`EntryRejected`.
+
+        ``decision`` is the person's answer when the write needed one
+        (:meth:`approval_for_write`): ``{"approved", "answered_by", "question"}``.
+        """
 
         from clio_agent.gact.science_log.lineage import observation_sources  # noqa: PLC0415
 
         clean = validate_fields(entry_type, fields)
         rows = normalize_links(entry_type, links)
+        if entry_type == "observation":
+            self._check_outcome_pair(clean, rows)
         identity = entry_id(session_id, invocation)
         with self.history.serialized(writing=True):
             existing = self._existing(session_id, identity)
             if existing is not None:
                 return existing
             study = self.study_of(session_id)
+            local = [row for row in rows if row["relation"] not in CROSS_STUDY_RELATIONS]
             if study is None:
-                if entry_type != "question" or rows:
+                if entry_type != "question" or local:
                     raise EntryRejected(
                         "study_missing",
                         "write the study's question first: this session is not in a study",
@@ -245,10 +277,22 @@ class ScienceLog:
                     "budget_not_root", "only a study's root question declares a budget"
                 )
             visible = {entry["id"]: entry for entry in self.study_entries(study)}
-            self._check_links(entry_type, rows, visible)
+            self._check_links(entry_type, local, visible)
+            self._check_cross_study(session_id, study, entry_type, rows)
             if entry_type == "conclusion":
                 for claim in clean["claims"]:
                     self._check_cited(claim["cites"], visible)
+                question = next(row["to"] for row in rows if row["relation"] == "question")
+                try:
+                    gate_conclusion(self.effective(study), question, clean)
+                except EntryRejected as refused:
+                    self._record_stop_locked(
+                        session_id, study, "conclusion", refused, invocation, question=question
+                    )
+                    raise
+            if entry_type == "check":
+                clean = self._bind_plan_item(session_id, clean)
+                self._check_supersede(session_id, study, clean, rows, invocation, decision)
             if entry_type == "observation":
                 clean = observation_sources(self.app, session_id, clean)
                 self._charge(study, visible, clean)
@@ -267,9 +311,281 @@ class ScienceLog:
                 "invocation": invocation,
             }
             self._record(session_id, study, entry)
-            if entry_type == "observation":
-                self._record_experiment_starts_locked(study)
+            if entry_type == "check":
+                self._record_superseded_locked(session_id, study, entry, decision)
             return entry
+
+    # ------------------------------------------------------------- checks
+    @staticmethod
+    def _check_outcome_pair(fields: dict[str, Any], rows: list[dict[str, str]]) -> None:
+        """An outcome and a check link come together."""
+
+        linked = any(row["relation"] == "check" for row in rows)
+        if fields.get("outcome") and not linked:
+            raise EntryRejected(
+                "outcome_without_check",
+                "an outcome is the verdict of a check: link the check this run decides",
+            )
+        if linked and not fields.get("outcome"):
+            raise EntryRejected(
+                "outcome_missing",
+                "an observation that links a check names its verdict: outcome {call, field}, "
+                "the field of a cited call's result that holds it. The log copies the value",
+            )
+
+    def _bind_plan_item(self, session_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+        """A check that is a checklist item takes the item's text as its statement (CK9)."""
+
+        number = fields.get("plan_item")
+        if number is None:
+            return fields
+        from clio_agent.gact.plan_checklist import checklist_items  # noqa: PLC0415
+        from clio_agent.gact.session_plan import plan_state  # noqa: PLC0415
+
+        root = self.app.state.sessions.get(self.history.index.session_root(session_id))
+        plan = plan_state(root) if root is not None else {}
+        if not plan.get("text") or plan.get("status") not in {"approved", "active"}:
+            raise EntryRejected(
+                "plan_missing",
+                "a check names a plan_item of an approved plan, and this conversation has "
+                "none that is approved or active",
+            )
+        items = checklist_items(str(plan["text"]))
+        if not 1 <= int(number) <= len(items):
+            raise EntryRejected(
+                "plan_item_unknown",
+                f"the plan's acceptance checklist has {len(items)} item"
+                f"{'s' if len(items) != 1 else ''}; there is no item {number}",
+            )
+        return {**fields, "statement": items[int(number) - 1]}
+
+    def _outcome_count(self, study: str, check: str) -> int:
+        return sum(
+            1
+            for entry in self.study_entries(study)
+            if entry["type"] == "observation"
+            and (entry.get("fields") or {}).get("outcome")
+            and any(r["relation"] == "check" and r["to"] == check for r in entry["links"])
+        )
+
+    def approval_for_write(
+        self, session_id: str, entry_type: str, fields: Any, links: Any
+    ) -> dict[str, Any] | None:
+        """The question a write needs answered first, or ``None``.
+
+        Only a check that supersedes one that already has an outcome asks: a criterion
+        is not changed after its result without someone seeing it (CK4).
+        """
+
+        if entry_type != "check":
+            return None
+        try:
+            clean = validate_fields(entry_type, fields)
+            rows = normalize_links(entry_type, links)
+        except EntryRejected:
+            return None  # the write itself refuses it, with its reason
+        old_id = next((row["to"] for row in rows if row["relation"] == "supersedes"), "")
+        study = self.study_of(session_id)
+        if not old_id or study is None:
+            return None
+        old = next((e for e in self.study_entries(study) if e["id"] == old_id), None)
+        runs = self._outcome_count(study, old_id)
+        if old is None or old["type"] != "check" or not runs:
+            return None
+        try:
+            clean = self._bind_plan_item(session_id, clean)
+        except EntryRejected:
+            return None
+        was = str((old.get("fields") or {}).get("statement") or "")
+        return {
+            "decision": "supersede",
+            "check": old_id,
+            "study": study,
+            "prompt": (
+                f"Change check {was!r} to {clean['statement']!r} (from: {clean['basis']}). "
+                f"The check already has {runs} recorded outcome{'s' if runs != 1 else ''}. "
+                "Allow?"
+            ),
+        }
+
+    def approval_for_status(
+        self, session_id: str, target: str, status: str, reason: str
+    ) -> dict[str, Any] | None:
+        """The question a status change needs answered first, or ``None``.
+
+        Waiving a check asks the person (CK5). So does withdrawing one that already has
+        an outcome, for the reason superseding one does.
+        """
+
+        study = self.study_of(session_id)
+        if study is None:
+            return None
+        entry = next((e for e in self.study_entries(study) if e["id"] == target), None)
+        if entry is None or entry["type"] != "check":
+            return None
+        statement = str((entry.get("fields") or {}).get("statement") or "")
+        if status == "waived":
+            verb = "Waive"
+        elif status == "withdrawn" and self._outcome_count(study, target):
+            verb = "Withdraw"
+        else:
+            return None
+        return {
+            "decision": "waive" if status == "waived" else "withdraw",
+            "check": target,
+            "study": study,
+            "prompt": f"{verb} check {statement!r}: {str(reason).strip().rstrip('.')}. Allow?",
+        }
+
+    def _check_supersede(
+        self,
+        session_id: str,
+        study: str,
+        fields: dict[str, Any],
+        rows: list[dict[str, str]],
+        invocation: str,
+        decision: dict[str, Any] | None,
+    ) -> None:
+        old_id = next((row["to"] for row in rows if row["relation"] == "supersedes"), "")
+        if not old_id or not self._outcome_count(study, old_id):
+            return
+        self._require_approval(session_id, study, "supersede", [old_id], invocation, decision)
+
+    def _require_approval(
+        self,
+        session_id: str,
+        study: str,
+        attempted: str,
+        checks: list[str],
+        invocation: str,
+        decision: dict[str, Any] | None,
+    ) -> None:
+        """Refuse ``not_approved`` unless the person allowed it; a "no" is put on record."""
+
+        if decision is None:
+            raise EntryRejected(
+                "approval_required",
+                "this change to a check needs the person's answer, which the tool asks for",
+                checks=checks,
+            )
+        if decision.get("approved"):
+            return
+        refused = EntryRejected(
+            "not_approved",
+            "the person did not allow it: the check stays as it is",
+            checks=checks,
+        )
+        self._record_stop_locked(session_id, study, attempted, refused, invocation, decision)
+        raise refused
+
+    def _record_superseded_locked(
+        self,
+        session_id: str,
+        study: str,
+        check: dict[str, Any],
+        decision: dict[str, Any] | None,
+    ) -> None:
+        """Writing a check that supersedes another records ``superseded`` on the old one,
+        a derived status entry with the new check's id as its reason (CK4)."""
+
+        for row in check["links"]:
+            if row["relation"] != "supersedes":
+                continue
+            invocation = f"derived:check_superseded:{row['to']}:{check['id']}"
+            identity = entry_id(session_id, invocation)
+            if self._existing(session_id, identity) is not None:
+                continue
+            fields: dict[str, Any] = {
+                "entry": row["to"],
+                "status": "superseded",
+                "reason": check["id"],
+            }
+            if decision is not None and decision.get("approved"):
+                fields.update(
+                    decision="supersede",
+                    answered_by=decision.get("answered_by"),
+                    question=str(decision.get("question") or ""),
+                )
+            self._record(
+                session_id,
+                study,
+                {
+                    "id": identity,
+                    "study": study,
+                    "branch": session_id,
+                    "session": session_id,
+                    "type": "status",
+                    "fields": fields,
+                    "links": [],
+                    "status": "recorded",
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "invocation": invocation,
+                },
+            )
+
+    def record_stop(
+        self,
+        session_id: str,
+        attempted: str,
+        refused: EntryRejected,
+        invocation: str,
+        decision: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Put a refused write on the study's record (SL9); ``None`` outside a study."""
+
+        with self.history.serialized(writing=True):
+            study = self.study_of(session_id)
+            if study is None:
+                return None
+            return self._record_stop_locked(
+                session_id, study, attempted, refused, invocation, decision
+            )
+
+    def _record_stop_locked(
+        self,
+        session_id: str,
+        study: str,
+        attempted: str,
+        refused: EntryRejected,
+        invocation: str,
+        decision: dict[str, Any] | None = None,
+        *,
+        question: str = "",
+    ) -> dict[str, Any]:
+        """A ``stop`` meta entry: what was attempted, the reason code, the checks named
+        and the writer's branch, keyed by the writing call."""
+
+        identity = entry_id(session_id, invocation + ":stop")
+        existing = self._existing(session_id, identity)
+        if existing is not None:
+            return existing
+        fields: dict[str, Any] = {
+            "attempted": attempted,
+            "reason": refused.reason,
+            "message": str(refused),
+            "checks": list(refused.checks),
+        }
+        if question:
+            fields["question_entry"] = question
+        if decision is not None:
+            fields.update(
+                answered_by=decision.get("answered_by"),
+                question=str(decision.get("question") or ""),
+            )
+        entry = {
+            "id": identity,
+            "study": study,
+            "branch": session_id,
+            "session": session_id,
+            "type": "stop",
+            "fields": fields,
+            "links": [],
+            "status": "recorded",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "invocation": invocation + ":stop",
+        }
+        self._record(session_id, study, entry)
+        return entry
 
     def link(
         self, session_id: str, source: str, relation: str, target: str, invocation: str
@@ -290,19 +606,25 @@ class ScienceLog:
         )
 
     def set_status(
-        self, session_id: str, target: str, status: str, reason: str, invocation: str
+        self,
+        session_id: str,
+        target: str,
+        status: str,
+        reason: str,
+        invocation: str,
+        *,
+        decision: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Record a status change of a visible entry (a ``status`` entry)."""
+        """Record a status change of a visible entry (a ``status`` entry).
+
+        ``decision`` is the person's answer when the change needed one
+        (:meth:`approval_for_status`).
+        """
 
         if not str(reason or "").strip():
             raise EntryRejected("status_reason_missing", "a status change gives its reason")
-        return self._meta(
-            session_id,
-            "status",
-            {"entry": target, "status": status, "reason": reason},
-            (target,),
-            invocation,
-        )
+        fields: dict[str, Any] = {"entry": target, "status": status, "reason": reason}
+        return self._meta(session_id, "status", fields, (target,), invocation, decision=decision)
 
     # ------------------------------------------------------------- internals
     def _check_view_dashboard(self, session_id: str, fields: dict[str, Any]) -> str:
@@ -335,6 +657,8 @@ class ScienceLog:
         fields: dict[str, Any],
         targets: Iterable[str],
         invocation: str,
+        *,
+        decision: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         identity = entry_id(session_id, invocation)
         with self.history.serialized(writing=True):
@@ -351,12 +675,22 @@ class ScienceLog:
                         "entry_unknown", f"{target!r} is not an entry of this study"
                     )
             if kind == "status":
-                allowed = STATUSES[visible[fields["entry"]]["type"]]
+                changed = visible[fields["entry"]]
+                allowed = STATUSES[changed["type"]]
                 if fields["status"] not in allowed:
-                    raise EntryRejected(
-                        "status_invalid",
-                        f"a {visible[fields['entry']]['type']} is one of "
-                        f"{', '.join(sorted(allowed))}",
+                    detail = (
+                        f"a {changed['type']} is one of {', '.join(sorted(allowed))}"
+                        if changed["type"] != "experiment"
+                        else (
+                            "an experiment's running, awaiting_verdict and done states come "
+                            "from its runs and verdict; set_status only records "
+                            f"{', '.join(sorted(allowed))}"
+                        )
+                    )
+                    raise EntryRejected("status_invalid", detail)
+                if changed["type"] == "check":
+                    fields = self._check_status(
+                        session_id, study, changed, fields, invocation, decision
                     )
             entry = {
                 "id": identity,
@@ -372,6 +706,117 @@ class ScienceLog:
             }
             self._record(session_id, study, entry)
             return entry
+
+    def _check_status(
+        self,
+        session_id: str,
+        study: str,
+        check: dict[str, Any],
+        fields: dict[str, Any],
+        invocation: str,
+        decision: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """A check's status change: ``superseded`` is only ever derived, and a waive (or a
+        withdrawal after an outcome) carries the person's answer."""
+
+        status = fields["status"]
+        if status == "superseded":
+            raise EntryRejected(
+                "status_invalid",
+                "a check is superseded by writing the check that replaces it, with a "
+                "supersedes link",
+            )
+        asks = status == "waived" or (
+            status == "withdrawn" and self._outcome_count(study, check["id"])
+        )
+        if not asks:
+            return fields
+        attempted = "waive" if status == "waived" else "withdraw"
+        self._require_approval(session_id, study, attempted, [check["id"]], invocation, decision)
+        assert decision is not None
+        return {
+            **fields,
+            "decision": attempted,
+            "answered_by": decision.get("answered_by"),
+            "question": str(decision.get("question") or ""),
+        }
+
+    def _check_cross_study(
+        self, session_id: str, study: str, entry_type: str, rows: list[dict[str, str]]
+    ) -> None:
+        """``builds_on`` names a conclusion or a question of another study in the
+        writer's workspace (SL12). It is the one link that leaves the study."""
+
+        for row in rows:
+            if row["relation"] not in CROSS_STUDY_RELATIONS:
+                continue
+            target = self.find_entry(row["to"], workspace_of=session_id)
+            if target is None:
+                raise EntryRejected(
+                    "link_target_unknown",
+                    f"{row['to']!r} is not an entry of another study in this workspace: "
+                    "builds_on names the conclusion or the question a new study starts from",
+                )
+            if target["study"] == study:
+                question_id = (
+                    target["id"]
+                    if target["type"] == "question"
+                    else next(
+                        (
+                            link["to"]
+                            for link in target.get("links") or ()
+                            if link.get("relation") == "question"
+                        ),
+                        study,
+                    )
+                )
+                raise EntryRejected(
+                    "link_target_unknown",
+                    f"{row['to']!r} is in this same study ({study!r}), whereas builds_on "
+                    "links to an earlier study in this workspace; when a new question "
+                    "changes or follows up an earlier question in the same study, link "
+                    f"that question ({question_id!r}) with reframes",
+                )
+            types = LINKS[entry_type][row["relation"]][0]
+            if target["type"] not in types:
+                raise EntryRejected(
+                    "link_target_type",
+                    f"{row['relation']!r} links to a {' or '.join(sorted(types))}, "
+                    f"not a {target['type']}",
+                )
+
+    # ------------------------------------------------------------- other studies
+    def workspace_studies(self, session_id: str) -> list[str]:
+        """The studies with a branch in ``session_id``'s workspace, oldest first."""
+
+        from clio_agent.gact.session_records import PageQuery  # noqa: PLC0415
+
+        sessions = self.app.state.sessions
+        own = getattr(sessions.get(session_id), "workspace_id", None)
+        if not own:
+            root = sessions.get(self.history.index.session_root(session_id))
+            own = getattr(root, "workspace_id", None)
+        if not own:
+            return []
+        index = self.history.index
+        found: dict[str, None] = {}
+        for member in sessions.ids(PageQuery(workspace_id=str(own), archived=None)):
+            for study in index.rows(_SESSION_ROW, member):
+                found.setdefault(str(study))
+        return sorted(found, key=lambda study: self._study_started(study))
+
+    def _study_started(self, study: str) -> str:
+        entries = self.study_entries(study)
+        return str(entries[0].get("created_at") or "") if entries else ""
+
+    def find_entry(self, wanted: str, *, workspace_of: str) -> dict[str, Any] | None:
+        """An entry by id in any study of ``workspace_of``'s workspace, or ``None``."""
+
+        for study in self.workspace_studies(workspace_of):
+            for entry in self.study_entries(study):
+                if entry["id"] == wanted:
+                    return entry
+        return None
 
     def _existing(self, session_id: str, identity: str) -> dict[str, Any] | None:
         return next((e for e in self.session_entries(session_id) if e["id"] == identity), None)

@@ -246,13 +246,14 @@ def with_bundled_git(environment: MutableMapping[str, str]) -> MutableMapping[st
     For children that run ``git`` by name. Returns ``environment`` (updated in place);
     unchanged when there is no bundled git or the PATH already has a real git.
     """
-    root = bundled_git_root()
-    if root is None:
-        return environment
-    # Callers merge a partial ``environment`` over ``os.environ``: judge the merged one.
+    # Callers merge a partial ``environment`` over ``os.environ``: judge the merged one
+    # BEFORE probing/extracting the bundled git archive.
     inherited = {**os.environ, **environment}
     path = inherited.get("PATH", "")
     if real_git_on_path(path, inherited) is not None:
+        return environment
+    root = bundled_git_root()
+    if root is None:
         return environment
     directory = str((root / BUNDLED_GIT_RELATIVE).parent)
     environment["PATH"] = os.pathsep.join(part for part in (directory, path) if part)

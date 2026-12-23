@@ -180,10 +180,11 @@ def _bundled_git(environment: dict[str, str]) -> None:
     )
 
 
-#: The variables naming CLIO's own interpreter and uv in every shell and kernel.
+#: The variables naming CLIO's own interpreter, uv, and host theme file in every shell and kernel.
 CLIO_TOOL_VARIABLES = (
     "CLIO_PYTHON",
     "CLIO_UV",
+    "CLIO_THEME_FILE",
     "UV_CACHE_DIR",
     "UV_PYTHON_INSTALL_DIR",
     "UV_PYTHON_INSTALL_BIN",
@@ -206,18 +207,50 @@ def _clio_tools(
     ``PATH`` or registry: the shell's fence does not grant either.
     """
     from clio_agent.gact.infrastructure.native_service_platform import clio_tool  # noqa: PLC0415
+    from clio_agent.runtime.theme_tokens import ensure_theme_file  # noqa: PLC0415
     from clio_agent.runtime.tool_isolation import apply_tool_isolation  # noqa: PLC0415
 
     python = environment.get("CLIO_EXECUTION_PYTHON") or sys.executable
-    tools: dict[str, str] = {"CLIO_PYTHON": python}
+    tools: dict[str, str] = {
+        "CLIO_PYTHON": python,
+        "CLIO_THEME_FILE": str(ensure_theme_file()),
+    }
     uv = clio_tool("uv", python)
     if uv:
         tools["CLIO_UV"] = uv
-    if read_only is None:
-        from clio_agent.tools.write_scope import active_tool_read_only  # noqa: PLC0415
+    from clio_agent.tools.write_scope import (  # noqa: PLC0415
+        active_tool_read_only,
+        active_tool_write_root,
+    )
 
+    if read_only is None:
         read_only = active_tool_read_only()
+    narrowed_root = active_tool_write_root()
     scratch = Path(environment["TMPDIR"]) if environment.get("TMPDIR") else None
+    tool_cache_root: Path | None = None
+    if narrowed_root is not None and not read_only:
+        from clio_agent import paths  # noqa: PLC0415
+
+        tool_cache_root = paths.workspace_cache_dir(str(narrowed_root))
+    elif workspace is not None and not read_only:
+        from clio_agent import paths  # noqa: PLC0415
+
+        tool_cache_root = paths.workspace_cache_dir(workspace)
+    elif scratch is not None:
+        tool_cache_root = scratch / "tool-cache"
+    if tool_cache_root is not None:
+        try:
+            tool_cache_root.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            trace.event(
+                "SHELL-ENV",
+                "tool_cache_root_unavailable reason=tool_cache_root_create_failed "
+                "dir=%s error=%s: %s",
+                tool_cache_root,
+                type(exc).__name__,
+                exc,
+            )
+            tool_cache_root = None
     uv_cache: Path | None = None
     uv_python: Path | None = None
     if "UV_CACHE_DIR" not in environment:
@@ -234,6 +267,7 @@ def _clio_tools(
     preserve = [k for k in ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR") if k in environment]
     apply_tool_isolation(
         isolated,
+        cache_root=tool_cache_root,
         uv_cache=uv_cache,
         uv_python=uv_python,
         preserve_keys=preserve,

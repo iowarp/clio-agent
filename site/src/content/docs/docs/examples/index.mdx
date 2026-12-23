@@ -10,29 +10,24 @@ bring, what to ask, what a useful result looks like and how to check it.
 Model wording, tool choices and layouts can vary.
 
 <CardGrid>
-  <LinkCard title="Check a small dataset" href="/docs/examples/check-a-dataset/" description="A first analysis with a downloadable fictional CSV. Inspect the structure, ask one question and check the evidence." />
-  <LinkCard title="Explore ground motion" href="/docs/examples/ground-motion/" description="Use public EarthScope data, choose a station and ask for its position over time. Requires the EarthScope agent and internet access." />
-  <LinkCard title="Analyze EarthScope data from NDP" href="/docs/examples/ndp-earthscope/" description="Choose a real station CSV, inspect time coverage, chart its components and resume a finite stream sample. Requires CLIO v0.9.5-beta.8 or later." />
-  <LinkCard title="Explore a hurricane in HDF5 data" href="/docs/examples/hdf5-paraview/" description="Track Hurricane Helene in public ERA5 files, see its clouds in ParaView and share a time-linked dashboard. Requires ParaView 6 and about 5 GB of data." />
-  <LinkCard title="Follow a branched study" href="/docs/examples/branched-study/" description="A recorded study asked as a plain question: competing strategies tested in parallel branches, with every claim traced to its games." />
-  <LinkCard title="Computational chemistry with Alembic" href="/docs/examples/chemistry/" description="Recorded sessions: an imaginary mode played in the 3D viewer, a conformer edited by hand, a reaction energy across xTB, MACE and DFT, and XANES of magnetite." />
-  <LinkCard title="Train a hybrid quantum classifier" href="/docs/examples/hybrid-qml/" description="A recorded session with the IBM Quantum plugin: a hybrid model and a classical baseline, then what a noisy device does to each prediction." />
-  <LinkCard title="Research a question in depth" href="/docs/examples/deep-research/" description="Follow one deep research run on lossy compression for HDF5: named researchers, quote and critic checks, the coordinator and a sourced report. Requires web or literature search." />
-  <LinkCard title="Find a decision in research notes" href="/docs/examples/research-notes/" description="Open a fictional field notebook, trace a calibration decision and attach the relevant notes." />
-  <LinkCard title="Create a report and presentation" href="/docs/examples/reports-and-slides/" description="Use downloadable fictional sensor notes, then review and revise real recorded Word and PowerPoint outputs." />
-  <LinkCard title="From a CAD sketch to live airflow on Ares" href="/docs/examples/wing-airflow/" description="A recorded conversation: a NACA 0012 wing modelled in CadQuery, then an Xcompact3d run on four Ares nodes, drawn live in CLIO by ParaView. Requires relay and an HPC endpoint." />
+  <LinkCard title="National Data Platform (NDP) & live streams" href="/docs/data-sources/ndp/" description="Search public National Data Platform catalogs, connect institutional Endpoints, sample live streams, and explore worked investigations." />
+  <LinkCard title="From a CAD sketch to live airflow on Ares" href="/docs/examples/wing-airflow/" description="A NACA 0012 wing modeled in CadQuery, then an Xcompact3d run on four Ares nodes, rendered live in CLIO by ParaView." />
+  <LinkCard title="Why copper turns CO₂ into fuel" href="/docs/examples/copper-co2/" description="A Cu(100) surface with CO₂ and intermediates relaxed with Quantum ESPRESSO on Ares and inspected live in CLIO." />
+  <LinkCard title="How porous is this titanium part? CLIO on a real CT scan" href="/docs/examples/porosity-ti64/" description="A real titanium CT scan study run by CLIO on a compute cluster, from initial estimate to final report." />
+  <LinkCard title="Computational chemistry with Alembic" href="/docs/examples/chemistry/" description="An imaginary mode played in the 3D viewer, a conformer edited by hand, a reaction energy across xTB, MACE and DFT, and XANES of magnetite." />
+  <LinkCard title="Explore a hurricane in HDF5 data" href="/docs/examples/hdf5-paraview/" description="Track Hurricane Helene in public ERA5 files, see its clouds in ParaView and share a time-linked dashboard." />
+  <LinkCard title="Train a hybrid quantum classifier" href="/docs/examples/hybrid-qml/" description="A hybrid quantum-classical model and classical baseline with the IBM Quantum plugin, showing noisy device behavior." />
+  <LinkCard title="Build a paper twin" href="/docs/examples/paper-twin/" description="Declare checks before recomputing a paper's claims, inspect what follows and what is unstated, and share the study cleanly." />
+  <LinkCard title="Research a question in depth" href="/docs/examples/deep-research/" description="A deep research run on lossy compression for HDF5: named researchers, quote and critic checks, and a sourced report." />
+  <LinkCard title="Follow a branched study" href="/docs/examples/branched-study/" description="Competing strategies tested in parallel branches, with every claim traced to its underlying runs." />
+  <LinkCard title="Map Gray-Scott self-replicating spots" href="/docs/examples/gray-scott-study/" description="A recorded reaction-diffusion study: fourteen pre-declared evidence checks test invariants, grid refinement, and a spectral solver, with failed checks shaping the answer." />
 </CardGrid>
 
 ## Before you start
 
 Have a working [CLIO installation](/docs/install/) and [model connection](/docs/connect-a-model/).
-Use a separate project folder for an example. Keep your original research data
+Use a separate project folder for an example, and keep original research data
 outside the example until you are comfortable with the workflow.
 
-The examples use public or explicitly fictional material. Recordings and screenshots
-identify their source; an illustrative screenshot is not a promise that the model
-will produce an identical answer. [Features and versions](/docs/versions/) summarizes
-what each release includes.
-
-Once you have a result, continue to [check its sources](/docs/evidence/),
-[make a specific revision](/docs/working-with-files/) or [save and share it](/docs/exports/).
+Once you have a result, continue to [check its sources](/docs/memory/#checking-where-a-number-came-from),
+[work with workspace files](/docs/working-with-files/), or [save and share your conversation](/docs/sessions/#save-or-share-the-conversation).

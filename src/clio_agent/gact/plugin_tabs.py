@@ -86,15 +86,19 @@ class PluginTabError(RuntimeError):
 
 
 def _prepare_server(executor: Any, namespace: str) -> None:
-    """Start the tab's server the way a turn does before the tab reads it.
+    """Start the tab's server the way a tool call does before the tab reads it.
 
     A page runs no turn, and its context starts a warm-up only when it is created, so a
     read could otherwise reach a server nothing prepared. On Windows that launches the
-    ``uvx`` build inside the fence, where it cannot run. Joining the server's one
-    preparation also makes a read during a slow first start wait for it, not fail.
+    ``uv`` / ``uvx`` build inside the fence, where it cannot run. Waiting for real
+    preparation (not merely adopting cached tool definitions from ``tools.json``) also
+    makes a read during a slow first start wait for provisioning and connection, not fail.
     """
 
-    from clio_agent.gact.mcp_background_prepare import prepare_for_turn  # noqa: PLC0415
+    from clio_agent.gact.mcp_background_prepare import (  # noqa: PLC0415
+        ensure_namespace_ready_for_call,
+        failure_reason,
+    )
 
     prepared = getattr(executor, "is_namespace_prepared", None)
     if callable(prepared) and prepared(namespace):
@@ -102,11 +106,14 @@ def _prepare_server(executor: Any, namespace: str) -> None:
     spec = (getattr(executor, "_clio_namespace_specs", None) or {}).get(namespace)
     if spec is None:
         return
-    failures = prepare_for_turn(executor, {namespace: spec})
-    if namespace in failures:
+    try:
+        ensure_namespace_ready_for_call(executor, namespace, spec)
+    except Exception as exc:  # noqa: BLE001 - surface typed tab failure
         raise PluginTabError(
-            503, SERVER_UNAVAILABLE, f"server {namespace!r} did not start: {failures[namespace]}"
-        )
+            503,
+            SERVER_UNAVAILABLE,
+            f"server {namespace!r} did not start: {failure_reason(namespace, exc)}",
+        ) from exc
 
 
 @dataclass
@@ -123,6 +130,8 @@ class TabState:
     reason: str = ""
     detail: str = ""
     subscribed: bool = False
+    #: Background subscription task scheduled on open so first paint does not wait on it.
+    subscribe_task: asyncio.Task[Any] | None = None
     #: The mounted server the watch was started on; a remount drops it (HS3).
     watch_proxy: Any = None
     actions: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -461,16 +470,39 @@ class PluginTabs:
                 # answers last, so the tab is open: keep it, and watch it again.
                 self._open[key] = state
                 state.subscribed = False
-            need_subscribe = not state.subscribed
+            need_subscribe = not state.subscribed and (
+                state.subscribe_task is None or state.subscribe_task.done()
+            )
         if need_subscribe:
-            # Per tab, on the session's own bound executor: an executor holds one watch
-            # per URI, so a client shared by several sessions watches it once.
-            state.subscribed = await self._subscribe(state, subscribed=True)
+            # Per tab, on the session's own bound executor: subscribe in the background
+            # so the initial open response renders immediately without waiting on another
+            # round-trip to the plugin server.
+            self._schedule_subscribe(key, state)
         return {
             "tab": _tab_wire(declared, reason=reason, detail=detail),
             "surfaces": [record.to_wire() for record in state.live()],
             "revision": state.revision,
         }
+
+    def _schedule_subscribe(self, key: TabKey, state: TabState) -> None:
+        async def _run() -> None:
+            held = await self._subscribe(state, subscribed=True)
+            with self._lock:
+                if self._open.get(key) is state:
+                    state.subscribed = held
+                    state.subscribe_task = None
+                    return
+                still_watched = any(
+                    other.watch_key == state.watch_key for other in self._open.values()
+                )
+            if held and not still_watched:
+                await self._subscribe(state, subscribed=False)
+
+        task = asyncio.create_task(_run(), name=f"clio-tab-subscribe-{state.tab_id}")
+        with self._lock:
+            state.subscribe_task = task
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     async def close(self, session_id: str, plugin: str, tab: str) -> dict[str, Any]:
         key: TabKey = (session_id, plugin, tab)

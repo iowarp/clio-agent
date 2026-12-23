@@ -1,7 +1,7 @@
 """CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
-``654c53ee680c35b9c8bd0deb3ea910a73c4086c3``
+``619fa09fa48628744d415c5ad786e813997c7412``
 of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO's
 built-in plugins. CI fails when it is stale.
 
@@ -67,6 +67,16 @@ appl_core = MarketplacePlugin(
         "own files. General onboarding and phenotyping methods come from the "
         "data-onboarding and phenotyping plugins."
     ),
+)
+as_built = MarketplacePlugin(
+    id="as-built",
+    marketplace="clio",
+    title="As-Built",
+    description=(
+        "Examine a part as it was built from its CT scan: read the volume, segment it, "
+        "measure the pores, mesh it and hand it to a solver."
+    ),
+    kind="pack",
 )
 ase = MarketplacePlugin(
     id="ase",
@@ -164,6 +174,16 @@ cad = MarketplacePlugin(
         "for example as geometry for a simulation."
     ),
 )
+calculix = MarketplacePlugin(
+    id="calculix",
+    marketplace="clio",
+    title="CalculiX (small local checks)",
+    description=(
+        "CalculiX for small local checks only: a license-free solve of a small "
+        "finite-element model on one machine. Not for production analyses. Real parts and "
+        "real material behaviour go to Abaqus on a cluster."
+    ),
+)
 characterization = MarketplacePlugin(
     id="characterization",
     marketplace="clio",
@@ -207,10 +227,12 @@ clio_relay = MarketplacePlugin(
         "relay_packages",
         "relay_packages_read",
         "relay_run",
+        "relay_runs_read",
         "relay_serve",
         "relay_shutdown",
         "relay_site_clean",
         "relay_site_fact",
+        "relay_vault",
     ),
 )
 clio_search = MarketplacePlugin(
@@ -330,6 +352,26 @@ core = MarketplacePlugin(
         "workspace_resource_structure",
         "workspace_resource_wait",
         "write_todos",
+    ),
+)
+ct_prepass = MarketplacePlugin(
+    id="ct-prepass",
+    marketplace="clio",
+    title="CT First Look (small volumes)",
+    description=(
+        "A quick first look at a CT volume in Python, for small volumes or a rough "
+        "answer. Work a person must see and correct goes to 3D Slicer."
+    ),
+)
+ct_volumes = MarketplacePlugin(
+    id="ct-volumes",
+    marketplace="clio",
+    title="CT Volumes",
+    description=(
+        "Reconstructed CT volumes as files: image stacks, NRRD and HDF5, for grey-value "
+        "scans and label stacks. Read a volume before loading it, crop or downsample it, "
+        "keep a segmentation as one label volume every later step reads, measure pores "
+        "from it, and apply an accepted segmentation to many scans."
     ),
 )
 cua = MarketplacePlugin(
@@ -531,8 +573,8 @@ fea_methods = MarketplacePlugin(
     description=(
         "Finite-element and topology-optimization method, independent of any program: "
         "formulating a study, meshing and convergence, boundary conditions, structural "
-        "response, reading stress and strain, and stating and interpreting an "
-        "optimization problem."
+        "response, reading stress and strain, building a model from a segmented image, "
+        "and stating and interpreting an optimization problem."
     ),
 )
 fleet = MarketplacePlugin(
@@ -547,6 +589,17 @@ fleet = MarketplacePlugin(
         "list_models",
         "refresh_provider_models",
         "usage",
+    ),
+)
+ftetwild = MarketplacePlugin(
+    id="ftetwild",
+    marketplace="clio",
+    title="fTetWild",
+    description=(
+        "The fTetWild mesher for segmented volumes: turn a label volume into a "
+        "tetrahedral mesh (a .vtu to look at and a flat .inp for a solver) and report how "
+        "the mesh compares with the segmentation by volume, cavity count and element "
+        "quality."
     ),
 )
 geo = MarketplacePlugin(
@@ -800,6 +853,21 @@ latex = MarketplacePlugin(
         "latex_outline",
     ),
 )
+lean = MarketplacePlugin(
+    id="lean",
+    marketplace="clio",
+    title="Lean",
+    description=(
+        "State and prove mathematical claims in Lean 4 with Mathlib through the Lean "
+        "connector, checked on this computer by the Lean kernel: connect to an existing "
+        "Lean project or install the toolchain with the person's consent, formalize "
+        "statements with explicit hypotheses, prove them using the Lean server's "
+        "diagnostics, goals, and library searches, and record independent kernel verdicts "
+        "and statement fidelity in the science log. It belongs to the Lean connector: add "
+        "it to a conversation while that connector is enabled."
+    ),
+    inputs=(PluginInput("lean_project", "value", required=False),),
+)
 literature = MarketplacePlugin(
     id="literature",
     marketplace="clio",
@@ -844,9 +912,10 @@ marimo = MarketplacePlugin(
     marketplace="clio",
     title="marimo Notebooks",
     description=(
-        "Pair with the person on a live marimo notebook: start its server, open it in the "
-        "shared browser, and read and change the running notebook through marimo's own "
-        "agent interface (marimo-pair)."
+        "Work on a live marimo notebook with the person: pair on its cells and code "
+        "through marimo's own agent interface (marimo-pair), open the same notebook as an "
+        "app with the code hidden, lay such an app out, and export it as a standalone "
+        "page."
     ),
 )
 materials = MarketplacePlugin(
@@ -1010,6 +1079,16 @@ pandas = MarketplacePlugin(
         "pandas_validate_data",
     ),
 )
+paper_twin = MarketplacePlugin(
+    id="paper-twin",
+    marketplace="clio",
+    title="Paper Twin",
+    description=(
+        "Reproduce a paper from its described method as a five-view marimo app backed by "
+        "the science log, and audit its mathematics, internal agreement, deposited data "
+        "and reference list."
+    ),
+)
 paraview = MarketplacePlugin(
     id="paraview",
     marketplace="clio",
@@ -1106,13 +1185,14 @@ science_log = MarketplacePlugin(
     marketplace="clio",
     title="Science Log",
     description=(
-        "A study's questions, hypotheses, experiments, observations, evidence, reframes "
-        "and conclusions as typed, linked log entries, with sources read from the "
-        "recorded calls, measurements as data, and the run-a-study method."
+        "Record a study as it happens, from the question to the conclusion. The Science "
+        "log shows what was run, which checks held, where results disagree and the "
+        "evidence behind each claim."
     ),
     tool_names=(
         "export_measurements",
         "link",
+        "list_studies",
         "log_entry",
         "query_log",
         "set_status",
@@ -1137,6 +1217,18 @@ shell = MarketplacePlugin(
     tool_names=(
         "prepare_execution_runtime",
         "shell_bash",
+    ),
+)
+slicer3d = MarketplacePlugin(
+    id="slicer3d",
+    marketplace="clio",
+    title="3D Slicer",
+    description=(
+        "Segment CT and other volumes in 3D Slicer in a tab, with the agent working on "
+        "the same scene: thresholds and other effects run as scripts the person can undo, "
+        "the person paints corrections the agent reads back, and the result is exported "
+        "as a label volume. It belongs to the 3D Slicer connector: add it to a "
+        "conversation while that connector is enabled."
     ),
 )
 slurm = MarketplacePlugin(
@@ -1230,7 +1322,8 @@ visuals = MarketplacePlugin(
     title="Interactive Visuals",
     description=(
         "Interactive analysis, dashboards, diagrams, 3D geometry for the mesh viewport "
-        "(geometry-to-glb) and rendered visual review in CLIO's side panel."
+        "(geometry-to-glb), finite-element meshes with their load case and results "
+        "(fe-mesh-view) and rendered visual review in CLIO's side panel."
     ),
     tool_names=(
         "capture_a2ui_surface",
@@ -1619,7 +1712,7 @@ class Factorio(Science):
 
     __shipped__ = "clio/factorio"
     id = "factorio"
-    version = "0.6.0"
+    version = "0.7.0"
     name = "Factorio"
     role = (
         "a research partner for manufacturing and materials science: how a part's design, "
@@ -1630,9 +1723,11 @@ class Factorio(Science):
         "manufacturing route set its performance: research framing, evidence, simulation "
         "and topology optimization in Abaqus or Morphorm, additive and conventional "
         "manufacturing, characterization, mechanical testing, and fatigue and failure, "
-        "with specialists for each and batch runs on Slurm clusters."
+        "with specialists for each and batch runs on Slurm clusters; as-built parts from "
+        "CT scans, segmented in 3D Slicer and meshed for analysis, with scans found on "
+        "the National Data Platform."
     )
-    plugins = ["manufacturing", "abaqus", "morphorm", "slurm", "factorio"]
+    plugins = ["manufacturing", "as-built", "ndp", "abaqus", "morphorm", "slurm", "factorio"]
 
 
 __all__ = [
@@ -1653,12 +1748,14 @@ __all__ = [
     "adios",
     "alembic",
     "appl_core",
+    "as_built",
     "ase",
     "avogadro",
     "browser",
     "builder",
     "burette",
     "cad",
+    "calculix",
     "characterization",
     "clio_data",
     "clio_relay",
@@ -1667,6 +1764,8 @@ __all__ = [
     "connected_data",
     "copernicus",
     "core",
+    "ct_prepass",
+    "ct_volumes",
     "cua",
     "data_onboarding",
     "decimer",
@@ -1683,6 +1782,7 @@ __all__ = [
     "fdmnes",
     "fea_methods",
     "fleet",
+    "ftetwild",
     "geo",
     "geodesy",
     "geospatial",
@@ -1697,6 +1797,7 @@ __all__ = [
     "kicad",
     "landscape",
     "latex",
+    "lean",
     "literature",
     "manufacturing",
     "manufacturing_processes",
@@ -1712,6 +1813,7 @@ __all__ = [
     "orca",
     "orchestration",
     "pandas",
+    "paper_twin",
     "paraview",
     "parquet",
     "pdf",
@@ -1723,6 +1825,7 @@ __all__ = [
     "science_log",
     "scientific_method",
     "shell",
+    "slicer3d",
     "slurm",
     "spack",
     "spice",

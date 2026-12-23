@@ -52,8 +52,10 @@ EXTRA_PACKAGES: frozenset[str] = frozenset(
         "xarray",
         "numcodecs",
         "zarr",
-        "pil",
-        "pillow.libs",
+        # Keep dspy + its eager imports (PIL/pillow.libs, gepa, diskcache) in core
+        # site-packages: Copilot model discovery, auto-default LM binding, and first
+        # Copilot chat import dspy, so putting them in site-extras.tar forced a ~27 s
+        # synchronous extraction of all 12k optional files on first boot.
         "fonttools",
         "lxml",
         "contourpy",
@@ -88,7 +90,6 @@ EXTRA_PACKAGES: frozenset[str] = frozenset(
         "greenlet",
         # Non-Copilot AI / cloud / optimizer / DB / SSH / HPC auth SDKs
         "litellm",
-        "dspy",
         "openai",
         "anthropic",
         "googleapiclient",
@@ -106,16 +107,14 @@ EXTRA_PACKAGES: frozenset[str] = frozenset(
         "alembic",
         "sqlalchemy",
         "mako",
-        "gepa",
-        "beartype",
         "tiktoken",
         "tiktoken_ext",
-        "diskcache",
-        "redis",
-        "burner_redis",
+        # Keep burner_redis in core site-packages: NativeTools.__aenter__ enters
+        # fastmcp_tasks.lifespan.docket_lifespan -> docket._redis_memory on the
+        # FastAPI event loop at every boot, so putting it in site-extras.tar
+        # froze the entire server for ~30-40 s unpacking optional packages.
         "paramiko",
         "nacl",
-        "bcrypt",
         "globus_sdk",
         # Build / docs / syntax highlighting not needed for first chat
         "pywin32.chm",
@@ -130,7 +129,6 @@ EXTRA_PACKAGES: frozenset[str] = frozenset(
 # whose PyPI distribution name differs from the import name.
 EXTRA_DIST_ALIASES: frozenset[str] = frozenset(
     {
-        "pillow",
         "python_docx",
         "python_pptx",
         "google_api_python_client",
@@ -142,7 +140,6 @@ EXTRA_DIST_ALIASES: frozenset[str] = frozenset(
         "pynacl",
         "pdfminer_six",
         "odfpy",
-        "dspy_ai",
         "pymupdf",
         "fonttools",
     }
@@ -167,6 +164,7 @@ NEVER_MOVE_PREFIXES: tuple[str, ...] = (
     "copilot",
     "github_copilot_sdk",
     "fastmcp",
+    "burner_redis",
     "mcp",
     "filelock",
     "psutil",
@@ -229,8 +227,9 @@ def _is_extra_entry(entry: Path) -> bool:
     return False
 
 
-def _render_hook(top_levels: list[str]) -> str:
+def _render_hook(top_levels: list[str], packages: list[str]) -> str:
     formatted = ", ".join(repr(t) for t in sorted(set(top_levels)))
+    formatted_packages = ", ".join(repr(t) for t in sorted(set(packages)))
     return f'''"""On-demand + ready path hook for ``<runtime>/optional/site-extras.tar``."""
 
 from __future__ import annotations
@@ -243,6 +242,7 @@ import threading
 from pathlib import Path
 
 _EXTRAS_TOP_LEVELS: frozenset[str] = frozenset({{{formatted}}})
+_EXTRAS_PACKAGES: frozenset[str] = frozenset({{{formatted_packages}}})
 _EXTRACTED_STAMP = ".clio-bundle-extracted"
 # Where a read-only runtime's bundles extract (clio_agent.runtime.bundled_archives).
 _EXTRACT_DIR_ENV = "CLIO_BUNDLE_EXTRACT_DIR"
@@ -277,23 +277,63 @@ def _expose(extras: Path) -> None:
     importlib.invalidate_caches()
 
 
-class _SiteExtrasFinder:
-    """Meta_path finder that unpacks site-extras on the first import that needs it.
+class _DeferredExtrasLoader:
+    """Unpacks ``site-extras`` only when a module is loaded, never on ``find_spec``."""
 
-    Every thread importing an extras package waits for the same extraction (its locks
-    are in ``ensure_bundled_archive``); only a thread's own nested imports skip it.
+    def __init__(self, finder: "_SiteExtrasFinder", fullname: str, target=None) -> None:
+        self._finder = finder
+        self._fullname = fullname
+        self._target = target
+        self._real_spec: importlib.machinery.ModuleSpec | None = None
+
+    def _resolve_real_spec(
+        self, spec: importlib.machinery.ModuleSpec
+    ) -> importlib.machinery.ModuleSpec:
+        real_spec = self._finder._unpack_and_find(self._fullname, self._target)
+        if real_spec is None or real_spec.loader is None:
+            raise ModuleNotFoundError(
+                f"No module named {{self._fullname!r}}", name=self._fullname
+            )
+        spec.origin = real_spec.origin
+        spec.loader = real_spec.loader
+        spec.submodule_search_locations = real_spec.submodule_search_locations
+        spec.loader_state = real_spec.loader_state
+        spec.has_location = real_spec.has_location
+        self._real_spec = real_spec
+        return real_spec
+
+    def create_module(self, spec: importlib.machinery.ModuleSpec):
+        real_spec = self._resolve_real_spec(spec)
+        create = getattr(real_spec.loader, "create_module", None)
+        return create(real_spec) if callable(create) else None
+
+    def exec_module(self, module) -> None:
+        real_spec = self._real_spec
+        if real_spec is None:
+            real_spec = self._resolve_real_spec(module.__spec__)
+        real_spec.loader.exec_module(module)
+
+
+class _SiteExtrasFinder:
+    """Meta_path finder that unpacks site-extras on the first actual import.
+
+    ``find_spec`` returns a deferred spec without unpacking so existence probes
+    (``importlib.util.find_spec("numpy")`` inside lazy-import helpers like DSPy's)
+    stay instant. Every thread loading an extras package waits for the same
+    extraction (its locks live in ``ensure_bundled_archive``).
     """
 
     def __init__(self, runtime: Path) -> None:
         self._runtime = runtime
         self._local = threading.local()
 
-    def find_spec(self, fullname: str, path=None, target=None):
-        if path is not None or getattr(self._local, "active", False):
-            return None
-        top = fullname.split(".", 1)[0].lower()
-        if top not in _EXTRAS_TOP_LEVELS:
-            return None
+    def _remove_self(self) -> None:
+        try:
+            sys.meta_path.remove(self)
+        except ValueError:
+            pass
+
+    def _unpack_and_find(self, fullname: str, target=None):
         self._local.active = True
         try:
             extras = _ready_extras(self._runtime)
@@ -304,13 +344,27 @@ class _SiteExtrasFinder:
             if extras is None or not extras.is_dir():
                 return None
             _expose(extras)
-            try:
-                sys.meta_path.remove(self)
-            except ValueError:
-                pass
+            self._remove_self()
             return importlib.machinery.PathFinder.find_spec(fullname, None, target)
         finally:
             self._local.active = False
+
+    def find_spec(self, fullname: str, path=None, target=None):
+        if path is not None or "." in fullname or getattr(self._local, "active", False):
+            return None
+        top = fullname.split(".", 1)[0].lower()
+        if top not in _EXTRAS_TOP_LEVELS:
+            return None
+        extras = _ready_extras(self._runtime)
+        if extras is not None:
+            _expose(extras)
+            self._remove_self()
+            return importlib.machinery.PathFinder.find_spec(fullname, None, target)
+        return importlib.machinery.ModuleSpec(
+            fullname,
+            _DeferredExtrasLoader(self, fullname, target),
+            is_package=(top in _EXTRAS_PACKAGES),
+        )
 
 
 def install() -> None:
@@ -343,12 +397,15 @@ def pack_site_extras(runtime: Path, site_packages: Path | None = None) -> dict[s
 
     file_count = 0
     top_levels: list[str] = []
+    packages: list[str] = []
     with tarfile.open(temporary, "w") as tf:
         for entry in entries:
             if entry.is_dir():
                 file_count += sum(1 for item in entry.rglob("*") if item.is_file())
-                if not entry.name.lower().endswith((".dist-info", ".libs")):
-                    top_levels.append(entry.name.lower())
+                if not entry.name.lower().endswith((".dist-info", ".libs", ".dylibs")):
+                    name_low = entry.name.lower()
+                    top_levels.append(name_low)
+                    packages.append(name_low)
             else:
                 file_count += 1
                 if entry.suffix.lower() == ".py":
@@ -362,7 +419,7 @@ def pack_site_extras(runtime: Path, site_packages: Path | None = None) -> dict[s
         else:
             entry.unlink()
 
-    (sp / "_clio_site_extras.py").write_text(_render_hook(top_levels), encoding="utf-8")
+    (sp / "_clio_site_extras.py").write_text(_render_hook(top_levels, packages), encoding="utf-8")
     (sp / "clio_extras.pth").write_text(
         "import _clio_site_extras; _clio_site_extras.install()\n", encoding="utf-8"
     )

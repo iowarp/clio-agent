@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -17,11 +17,37 @@ from clio_agent.tools.tool_path_contract import (
 
 logger = logging.getLogger(__name__)
 
+ExternalReaderExtractor = Callable[[Mapping[str, Any]], frozenset[str]]
+
+
+def _static_reader_args(fields: frozenset[str]) -> ExternalReaderExtractor:
+    return lambda _args: fields
+
+
+def _browser_act_reader_args(args: Mapping[str, Any]) -> frozenset[str]:
+    if str(args.get("action") or "").strip().lower() == "upload":
+        return frozenset({"value"})
+    return frozenset()
+
+
+def _latex_locate_reader_args(args: Mapping[str, Any]) -> frozenset[str]:
+    raw_file = args.get("file")
+    if isinstance(raw_file, str) and raw_file.strip():
+        return frozenset({"entry", "file"})
+    return frozenset({"entry"})
+
+
 # External paths are weaker evidence than contained, hashed workspace inputs.
 # Only arguments whose exact tool contract consumes file bytes belong here.
 _EXTERNAL_FILE_INPUT_ARGS: dict[str, frozenset[str]] = {
     "fs_read_file": frozenset({"path"}),
     "fs_edit_file": frozenset({"path"}),
+    "view_image": frozenset({"path"}),
+    "view_pdf": frozenset({"path"}),
+    "prepare_document": frozenset({"path"}),
+    "latex_build": frozenset({"entry"}),
+    "latex_outline": frozenset({"entry"}),
+    "latex_locate": frozenset({"entry"}),
     "pandas_load_data": frozenset({"file_path"}),
     "pandas_statistical_summary": frozenset({"file_path"}),
     "pandas_correlation_analysis": frozenset({"file_path"}),
@@ -49,11 +75,26 @@ _EXTERNAL_FILE_INPUT_ARGS: dict[str, frozenset[str]] = {
     "plot_data_info": frozenset({"file_path"}),
 }
 
+_KNOWN_EXTERNAL_READERS: dict[str, ExternalReaderExtractor] = {
+    **{name: _static_reader_args(fields) for name, fields in _EXTERNAL_FILE_INPUT_ARGS.items()},
+    "browser_act": _browser_act_reader_args,
+    "latex_locate": _latex_locate_reader_args,
+}
+
 _NON_CONSUMING_PATH_TOOLS = frozenset(
     {
         "fs_write_file",
         "fs_list_directory",
+        "fs_search_text",
         "fs_glob",
+        "fs_git_commit",
+        "show_in_workbench",
+        "connected_data_open",
+        "connected_data_write",
+        "knowledge_open",
+        "knowledge_related",
+        "knowledge_create",
+        "knowledge_edit",
         "ndp_list_organizations",
         "ndp_search_datasets",
         "ndp_get_dataset_details",
@@ -63,6 +104,9 @@ _NON_CONSUMING_PATH_TOOLS = frozenset(
 _NON_WRITING_FILE_CONSUMERS = frozenset(
     {
         "fs_read_file",
+        "view_image",
+        "view_pdf",
+        "browser_act",
         "pandas_load_data",
         "pandas_statistical_summary",
         "pandas_correlation_analysis",
@@ -106,8 +150,14 @@ def external_file_input_args(tool_name: str, args: Mapping[str, Any]) -> frozens
     (:mod:`clio_agent.gact.artifacts.declared_path_edges`).
     """
 
+    extractor = _KNOWN_EXTERNAL_READERS.get(tool_name)
+    known = (
+        extractor(args)
+        if extractor is not None
+        else _EXTERNAL_FILE_INPUT_ARGS.get(tool_name, frozenset())
+    )
     declared = declared_args(tool_name, args, machine=MACHINE_LOCAL, access=ACCESS_READ)
-    return _EXTERNAL_FILE_INPUT_ARGS.get(tool_name, frozenset()) | declared
+    return known | declared
 
 
 def declared_consumed_file_paths(tool_name: str, args: Mapping[str, Any]) -> set[str]:

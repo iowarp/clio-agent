@@ -118,7 +118,7 @@ A person can change a conversation's plugins and save the result as their own ag
  "add": ["clio-hdf5"], "remove": ["xlsx"]}
 ```
 
-and addressed as `user/<id>`. Fixes to the parent and its plugins reach it, within the parent's major version. See [Save your own agent](docs/agents-and-plugins.md#save-your-own-agent).
+and addressed as `user/<id>`. Fixes to the parent and its plugins reach it, within the parent's major version. See [Save your own agent](docs/plugins-and-connectors.md).
 
 ## Which agent a conversation runs
 

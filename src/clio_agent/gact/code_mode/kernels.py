@@ -178,7 +178,15 @@ class Kernel:
             self._start_state = "started"
 
     def start(self) -> None:
-        from clio_agent.runtime import sandbox  # noqa: PLC0415
+        from dataclasses import replace  # noqa: PLC0415
+
+        from clio_agent.runtime import egress_origin, sandbox  # noqa: PLC0415
+        from clio_agent.runtime.fence_loopback import (  # noqa: PLC0415
+            AGENT_OUTSIDE,
+            publisher,
+            wrap_publishing,
+        )
+        from clio_agent.runtime.fence_loopback_resolve import shell_identity  # noqa: PLC0415
         from clio_agent.runtime.sandbox_roots import read_only_write_roots  # noqa: PLC0415
         from clio_agent.runtime.task_process_tree import (  # noqa: PLC0415
             TaskProcessTree,
@@ -194,18 +202,45 @@ class Kernel:
                 sandbox.PROFILE_SHELL, workspace_root=str(self.workspace)
             )
         )
+        identity = shell_identity(self.workspace)
+        state = sandbox.current_state()
+        cmd = python
+        # -I ignores PYTHONUTF8, so UTF-8 mode is asked for on the command line:
+        # otherwise a Windows kernel prints through cp1252 and a script fails on
+        # the first non-ASCII character a tool returns.
+        args = ["-I", "-X", "utf8", str(_MAIN)]
+        loopback_env: dict[str, str] = {}
+        token = ""
+        if not self.read_only and not AGENT_OUTSIDE:
+            cmd, args, loopback_env, token = wrap_publishing(cmd, args, state, "", identity)
+        temp_env: dict[str, str] = {k: env[k] for k in ("TEMP", "TMP") if k in env}
+        container_env: dict[str, str] | None = (
+            {**temp_env, **loopback_env} if (temp_env or loopback_env) else None
+        )
         confined = sandbox.wrap_confined(
-            python,
-            # -I ignores PYTHONUTF8, so UTF-8 mode is asked for on the command line:
-            # otherwise a Windows kernel prints through cp1252 and a script fails on
-            # the first non-ASCII character a tool returns.
-            ["-I", "-X", "utf8", str(_MAIN)],
+            cmd,
+            args,
             write_roots=self.write_roots,
             net_policy=sandbox.NET_ALLOW_RECORD,
             profile=sandbox.PROFILE_SHELL,
             pdeathsig=True,
             cwd=self.workspace,
+            egress_root=None if self.read_only else self.workspace,
+            container_env=container_env,
         )
+        if not self.read_only and AGENT_OUTSIDE and confined.result.active:
+            wrapped_cmd, wrapped_args, loopback_env, token = wrap_publishing(
+                confined.command, confined.args, state, "", identity
+            )
+            if token:
+                confined = replace(confined, command=wrapped_cmd, args=wrapped_args)
+        if loopback_env:
+            confined = replace(confined, env_overlay={**confined.env_overlay, **loopback_env})
+        net_child = str(confined.result.details.get("net_child_id") or "")
+        if net_child and not self.read_only:
+            egress_origin.serves(net_child, identity)
+        if token:
+            publisher().label(token, net_child)
         self.confinement = confined.result
         self.spawn = confined
         self.process = _spawn(  # the confined, resolved kernel argv

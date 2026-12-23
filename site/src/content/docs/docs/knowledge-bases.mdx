@@ -1,0 +1,53 @@
+---
+title: Knowledge bases
+description: Index project papers, protocols, lab notes, and manuals into a searchable workspace knowledge base for grounded answers with citations.
+---
+
+import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import Capture from '../../../components/overview/Capture';
+import { captureImage } from '../../../lib/captures';
+import vaultSplit from '../../../assets/captures/knowledge-vault-50.png';
+import vaultFull from '../../../assets/captures/knowledge-vault-100.png';
+
+A **knowledge base** turns a folder of PDFs, Markdown notes, protocols, or technical manuals into a searchable collection that CLIO queries alongside your live workspace files.
+
+<Capture client:visible image={await captureImage(vaultSplit)}
+  alt="A structured Markdown and BibTeX literature vault open in 50% split view beside the conversation, showing wiki links and verified DOIs"
+  caption="A Markdown + BibTeX literature vault (`index.md`, wiki links, and verified DOIs) rendered beside the conversation." />
+
+<Capture client:visible image={await captureImage(vaultFull)}
+  alt="The Markdown knowledge vault maximized to 100% width with document metadata, cross-linked notes, and citation keys"
+  caption="Maximized 100% view of the linked literature vault for reading full notes and navigating cross-references." />
+
+## When to use a knowledge base
+
+- **Group literature & protocols:** Keep 50–500 PDFs, instrument manuals, and lab SOPs indexed so CLIO can cite exact sections without re-reading every file from scratch on each turn.
+- **Long-running studies:** Index meeting notes, prior reports, and experiment logs alongside your datasets.
+- **Shared reference packs:** Point multiple conversations in the same workspace at one curated folder.
+
+## Set up and query a knowledge base
+
+<Steps>
+
+1. Open the **Files** tab in the right panel and choose **Sources** (or **Knowledge**).
+2. Add a local folder of PDFs, Markdown, text, or HTML documents and choose **Index**.
+3. Ask a question in the conversation — CLIO retrieves the matching passages and cites the source document and page/section in its answer.
+
+</Steps>
+
+```text
+Using our lab protocols folder, what annealing temperature and hold time did we
+use for the 2025 nickel-oxide films, and which document specifies it?
+```
+
+## Keeping the index current
+
+- **Incremental updates:** When you add or revise notes in the indexed folder, re-index to pick up only changed files.
+- **Grounded citations:** Every retrieved excerpt keeps its file path and section anchor so you can open the source document directly in the side panel to verify a number or quote.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="Working with files" description="Attach, preview, and organize workspace datasets and documents." href="/docs/working-with-files/" />
+  <LinkCard title="Memory across sessions" description="Remember preferences and search past conversations." href="/docs/memory/" />
+</CardGrid>

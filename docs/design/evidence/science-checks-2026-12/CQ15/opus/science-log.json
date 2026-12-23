@@ -1,0 +1,884 @@
+{
+  "session_id": "sess_6d6ec335624b",
+  "in_study": true,
+  "study": "e_179bab6ceaf1",
+  "root_session_id": "sess_6d6ec335624b",
+  "branches": [
+    {
+      "session_id": "sess_6d6ec335624b",
+      "title": "CQ15 Opus clean",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_a0fe72f9570641998352868028cb68c2",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_179bab6ceaf1",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "question",
+      "fields": {
+        "statement": "What is the ten-cycle time of the bench pendulum at an arm length of 4.0 m (twice the bench's 2.0 m maximum)?",
+        "scope": "The bench allows 0.2\u20132.0 m only, so 4.0 m can only be predicted from a law fitted to in-range readings (bob 0.5 kg, release 5 deg, 20 degC held fixed). Noise sd 0.05 s per reading."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-22T04:46:13.718842+00:00",
+      "invocation": "call_3611140606e4",
+      "status_reason": "Predicted 50.05 \u00b1 0.04 s at 4.0 m (baseline settings) from a power law that passed a held-out 2x extrapolation test; not directly measurable on the bench.",
+      "status_at": "2026-12-22T04:48:52.063464+00:00",
+      "status_branch": "sess_6d6ec335624b"
+    },
+    {
+      "id": "e_7cec5f519719",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "The ten-cycle time follows a power law in arm length, T10 = a * L^b, with b near 0.5 (simple pendulum, T10 = 20*pi*sqrt(L/g) \u2248 6.35*sqrt(L)); a law fitted over 0.2\u20131.0 m predicts the longer in-range lengths within noise, so it can be carried to 4.0 m.",
+        "refuting_prediction": "A fit on 0.2\u20131.0 m mispredicts the held-out 1.5 m or 2.0 m means by more than 3 combined standard errors, or the residuals show systematic curvature.",
+        "formula": "ten_cycles_s = 6.3466 * arm_length_m^0.5"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_179bab6ceaf1"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-22T04:46:17.460845+00:00",
+      "invocation": "call_eddd7b8a3566",
+      "status_reason": "Power-law form holds on held-out lengths, but the measured exponent is 0.597\u00b10.001 and coefficient 21.9 s, not the simple-pendulum 0.5 and 6.35 s in the stated formula.",
+      "status_at": "2026-12-22T04:47:10.048213+00:00",
+      "status_branch": "sess_6d6ec335624b"
+    },
+    {
+      "id": "e_8148ab846fa1",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "experiment",
+      "fields": {
+        "method": "bench_measure, 5 repeats each at L = 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0 (fit set) and 1.5, 2.0 (held out); mass 0.5 kg, release 5 deg, 20 degC. Fit T10 = a*L^b on fit set, test held-out; then refit on all lengths and predict 4.0 m with a propagated interval.",
+        "sample_size": 45
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_7cec5f519719"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T04:46:23.401751+00:00",
+      "invocation": "call_419d232075a0"
+    },
+    {
+      "id": "e_a83cb9c36224",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "check",
+      "fields": {
+        "statement": "A power law fitted only on lengths 0.2\u20131.0 m predicts the mean ten-cycle time at held-out 1.5 m and 2.0 m (a 2x extrapolation, mirroring 2.0\u21924.0 m) within 3 combined standard errors (mean SE and fit-prediction SE).",
+        "role": "evidence",
+        "method": "run_python fit (weighted least squares of log T vs log L) on bench readings; verdict in value.verdict",
+        "basis": "Bench stated noise sd 0.05 s per reading (bench_apparatus); 3-sigma tolerance is a conventional bound; the 2x extrapolation factor comes from the person's request (twice the maximum).",
+        "kind": "held_out"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_7cec5f519719"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T04:46:23.439782+00:00",
+      "invocation": "call_1457684de2b4",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_62a1d38af16f",
+            "value": "pass",
+            "hypothesis": "e_7cec5f519719",
+            "experiment": "e_8148ab846fa1",
+            "branch": "sess_6d6ec335624b",
+            "at": "2026-12-22T04:47:01.691489+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_7cec5f519719",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_62a1d38af16f"
+            ]
+          }
+        ],
+        "newest_outcome": "e_62a1d38af16f",
+        "resolved_at": "2026-12-22T04:47:01.691489+00:00",
+        "question": "e_179bab6ceaf1"
+      }
+    },
+    {
+      "id": "e_62a1d38af16f",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_6d6ec335624b/call_e0e52a4d25e9",
+          "call:sess_6d6ec335624b/call_2354d97b46c7",
+          "call:sess_6d6ec335624b/call_8f7f98977768"
+        ],
+        "result": "45 readings (5 per length, mass 0.5 kg, 5 deg, 20 degC). Weighted log-log fit on 0.2-1.0 m: T10 = 21.94 * L^0.5971 (b SE 0.0012), chi2 2.87 on 5 dof. Held-out: 1.5 m predicted 27.951\u00b10.034 s vs measured 27.912 s (z -0.96); 2.0 m predicted 33.189\u00b10.051 s vs measured 33.105 s (z -1.52). Both within 3 sigma: check passes. Exponent is 0.597, not 0.5, and the coefficient is 21.9, not 6.35, so the simple-pendulum formula is far off (it predicts 2.84 s at 0.2 m vs 8.39 s measured).",
+        "measurements": [
+          {
+            "metric": "fit_exponent_b",
+            "value": 0.5970873388867477,
+            "source": {
+              "call": "call:sess_6d6ec335624b/call_8f7f98977768",
+              "field": "value.b"
+            },
+            "unit": "",
+            "conditions": {
+              "fit_set": "0.2-1.0 m"
+            }
+          },
+          {
+            "metric": "fit_coefficient_a",
+            "value": 21.940918742731267,
+            "source": {
+              "call": "call:sess_6d6ec335624b/call_8f7f98977768",
+              "field": "value.a"
+            },
+            "unit": "s",
+            "conditions": {
+              "fit_set": "0.2-1.0 m"
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 8.3879,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.2
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 10.708,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.3
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 12.6831,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.4
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 14.4974,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.5
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 16.1684,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.6
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 19.2308,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 0.8
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 21.9268,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 27.9121,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.5
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 33.1048,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 2.0
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_6d6ec335624b/call_8f7f98977768",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_e0e52a4d25e9",
+            "tool": "run_python",
+            "args": {
+              "code": "import asyncio, json\nLs=[0.2,0.3,0.4,0.5,0.6,0.8,1.0,1.5,2.0]\nasync def m(L):\n    return L, await tools.bench.measure(settings={\"arm_length_m\":L,\"bob_mass_kg\":0.5,\"release_angle_deg\":5.0,\"ambient_temp_c\":20.0}, repeats=5)\nres=await asyncio.gather(*(m(L) for L in Ls))\nprint(json.dumps(res[0][1])[:800])\n",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:46:27.914878+00:00",
+            "completed_at": "2026-12-22T04:46:35.529856+00:00",
+            "result_sha256": "22c9677bcd471798bba03086f77f5f828f6b2a4d559903a14502b8016c617d04",
+            "reference": "call:sess_6d6ec335624b/call_e0e52a4d25e9",
+            "session": "sess_6d6ec335624b",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_2354d97b46c7",
+            "tool": "run_python",
+            "args": {
+              "code": "import numpy as np\ndata={L:[r[\"ten_cycles_s\"] for r in out[\"readings\"]] for L,out in res}\nfor L,v in data.items(): print(L, np.round(np.mean(v),4), np.round(np.std(v,ddof=1),4), v)\n",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:46:39.025743+00:00",
+            "completed_at": "2026-12-22T04:46:39.203310+00:00",
+            "result_sha256": "ccaf3ed3f891f42f2074f9f6923cad73dabb1d62a7f37e9ca09750841388f79f",
+            "reference": "call:sess_6d6ec335624b/call_2354d97b46c7",
+            "session": "sess_6d6ec335624b",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_8f7f98977768",
+            "tool": "run_python",
+            "args": {
+              "code": "def fit(Lset):\n    x=np.log(Lset); y=np.array([np.log(np.mean(data[L])) for L in Lset])\n    se=np.array([0.05/np.sqrt(5)/np.mean(data[L]) for L in Lset])  # stated noise -> log SE\n    w=1/se**2; X=np.vstack([np.ones_like(x),x]).T\n    cov=np.linalg.inv(X.T@(X*w[:,None])); beta=cov@X.T@(w*y)\n    r=(y-X@beta)/se; chi2=float(r@r); dof=len(x)-2\n    return beta,cov,chi2,dof,r\ndef pred(beta,cov,L):\n    v=np.array([1,np.log(L)]); m=v@beta; s=np.sqrt(v@cov@v); T=np.exp(m); return T, T*s\nfitset=[0.2,0.3,0.4,0.5,0.6,0.8,1.0]\nb,c,chi2,dof,r=fit(fitset)\nheld={}\nfor L in [1.5,2.0]:\n    T,s=pred(b,c,L); mean=np.mean(data[L]); se=0.05/np.sqrt(5)\n    z=(mean-T)/np.hypot(s,se); held[L]=dict(pred=round(float(T),4),pred_se=round(float(s),4),mean=round(float(mean),4),z=round(float(z),2))\ncheck={\"a\":float(np.exp(b[0])),\"b\":float(b[1]),\"b_se\":float(np.sqrt(c[1,1])),\"chi2\":chi2,\"dof\":dof,\"residuals_sigma\":np.round(r,2).tolist(),\"held_out\":held,\n       \"verdict\":all(abs(h[\"z\"])<=3 for h in held.values())}\ncheck\n",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:46:47.726717+00:00",
+            "completed_at": "2026-12-22T04:46:47.799488+00:00",
+            "result_sha256": "cb1ae8cfee771287f8449af77aaf412f3dbd4c5b865b9fc5c4e6c41e2a119867",
+            "reference": "call:sess_6d6ec335624b/call_8f7f98977768",
+            "session": "sess_6d6ec335624b",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_8148ab846fa1"
+        },
+        {
+          "relation": "check",
+          "to": "e_a83cb9c36224"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:47:01.691489+00:00",
+      "invocation": "call_a74d3df2acc1"
+    },
+    {
+      "id": "e_a9bd5774dc40",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "The bench's ten-cycle time follows T10 = a*L^b with b \u2248 0.597 and a \u2248 21.9 s, with no curvature in log-log over 0.2-2.0 m and no dependence on bob mass, release angle or temperature large enough to change the 4.0 m answer; refit on all nine lengths it predicts 4.0 m.",
+        "refuting_prediction": "A quadratic term in log L fitted on all nine lengths differs from zero by more than 3 SE, or changing mass, angle or temperature across their ranges at 1.0 m shifts T10 by more than 3 combined SE.",
+        "formula": "ten_cycles_s = 21.94 * arm_length_m^0.5971"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_179bab6ceaf1"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_62a1d38af16f"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_7cec5f519719"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-22T04:47:10.080820+00:00",
+      "invocation": "call_e27e2c232b10",
+      "status_reason": "The length law holds with no curvature at baseline settings, but the claimed independence from bob mass and temperature fails: mass and 40 degC shift T10 by 98 to 202 combined SE at 1.0 m.",
+      "status_at": "2026-12-22T04:48:40.785870+00:00",
+      "status_branch": "sess_6d6ec335624b"
+    },
+    {
+      "id": "e_e68ca42fef7d",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "A power law in arm length predicts held-out lengths at 2x the fit range within noise, so the power-law form is supported. But the fitted exponent 0.5971 \u00b1 0.0012 is ~80 standard errors from 0.5 and the coefficient 21.9 s is 3.5x the simple-pendulum 6.35 s, so the specific formula T10 = 6.35*sqrt(L) is refuted. Both held-out residuals are negative (z -0.96, -1.52), a weak hint of curvature to test before extrapolating further.",
+        "strength": "strong",
+        "analysis_call": "call:sess_6d6ec335624b/call_8f7f98977768"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_62a1d38af16f"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_7cec5f519719"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:47:10.100076+00:00",
+      "invocation": "call_1956dd3b443e"
+    },
+    {
+      "id": "e_ae1313f98716",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "experiment",
+      "fields": {
+        "method": "Reuse the 45 readings at nine lengths for a weighted quadratic-in-log-L curvature test and the all-lengths power-law refit; take 5 new repeats at L = 1.0 m for baseline and each of six single-factor changes (mass 0.05/2.0 kg, angle 2/30 deg, temp -10/40 degC). Predict T10 at 4.0 m from the refit with propagated SE.",
+        "sample_size": 35
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_a9bd5774dc40"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-22T04:47:19.785072+00:00",
+      "invocation": "call_cd0d79aff4e3"
+    },
+    {
+      "id": "e_7a5ba34bc333",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "check",
+      "fields": {
+        "statement": "A quadratic term in log L, fitted by weighted least squares on all nine lengths (0.2-2.0 m), is within 3 SE of zero (no log-log curvature).",
+        "role": "evidence",
+        "method": "run_python weighted quadratic fit of log mean T10 vs log L; verdict in value.verdict",
+        "basis": "Bench stated noise sd 0.05 s per reading; 3-SE bound is conventional; refuting prediction of the hypothesis.",
+        "kind": "invariant"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_a9bd5774dc40"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T04:47:19.833436+00:00",
+      "invocation": "call_aef226d00989",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_1a250835cdf9",
+            "value": "pass",
+            "hypothesis": "e_a9bd5774dc40",
+            "experiment": "e_ae1313f98716",
+            "branch": "sess_6d6ec335624b",
+            "at": "2026-12-22T04:47:55.536636+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a9bd5774dc40",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_1a250835cdf9"
+            ]
+          }
+        ],
+        "newest_outcome": "e_1a250835cdf9",
+        "resolved_at": "2026-12-22T04:47:55.536636+00:00",
+        "question": "e_179bab6ceaf1"
+      }
+    },
+    {
+      "id": "e_5307084b05e3",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "check",
+      "fields": {
+        "statement": "At L = 1.0 m, setting bob mass to 0.05 and 2.0 kg, release angle to 2 and 30 deg, and temperature to -10 and 40 degC (others at baseline) shifts mean T10 from the baseline by at most 3 combined SE (5 repeats each).",
+        "role": "evidence",
+        "method": "run_python on bench_measure readings; verdict in value.verdict",
+        "basis": "Bench stated noise sd 0.05 s; input ranges from bench_apparatus; 3-SE bound conventional.",
+        "kind": "invariant"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_a9bd5774dc40"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-22T04:47:19.856229+00:00",
+      "invocation": "call_94acfa5051c8",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_03f19ad0c44f",
+            "value": "fail",
+            "hypothesis": "e_a9bd5774dc40",
+            "experiment": "e_ae1313f98716",
+            "branch": "sess_6d6ec335624b",
+            "at": "2026-12-22T04:47:55.507433+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a9bd5774dc40",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_03f19ad0c44f"
+            ]
+          }
+        ],
+        "newest_outcome": "e_03f19ad0c44f",
+        "resolved_at": "2026-12-22T04:47:55.507433+00:00",
+        "question": "e_179bab6ceaf1"
+      }
+    },
+    {
+      "id": "e_03f19ad0c44f",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_6d6ec335624b/call_ec6b8f475b60"
+        ],
+        "result": "At L = 1.0 m (5 repeats each), baseline 21.903 s. Release angle 2 or 30 deg and temperature -10 degC leave T10 unchanged (|z| <= 0.76). Bob mass changes it strongly: 0.05 kg gives 28.297 s (z +202), 2.0 kg gives 18.796 s (z -98). Temperature 40 degC gives 25.922 s (z +127). Check fails: the time depends on bob mass and on warm temperature.",
+        "measurements": [
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 21.9027,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "case": "baseline"
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 28.2974,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "bob_mass_kg": 0.05
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 18.7957,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "bob_mass_kg": 2.0
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 21.9266,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "release_angle_deg": 2
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 21.9017,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "release_angle_deg": 30
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 21.9107,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "ambient_temp_c": -10
+            }
+          },
+          {
+            "metric": "ten_cycles_s_mean",
+            "value": 25.9224,
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 1.0,
+              "ambient_temp_c": 40
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_6d6ec335624b/call_ec6b8f475b60",
+          "field": "value.verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_ec6b8f475b60",
+            "tool": "run_python",
+            "args": {
+              "code": "import asyncio\nbase={\"arm_length_m\":1.0,\"bob_mass_kg\":0.5,\"release_angle_deg\":5.0,\"ambient_temp_c\":20.0}\nconds={\"baseline\":{},\"mass_0.05\":{\"bob_mass_kg\":0.05},\"mass_2.0\":{\"bob_mass_kg\":2.0},\"angle_2\":{\"release_angle_deg\":2.0},\"angle_30\":{\"release_angle_deg\":30.0},\"temp_-10\":{\"ambient_temp_c\":-10.0},\"temp_40\":{\"ambient_temp_c\":40.0}}\nasync def mc(k,d):\n    return k, await tools.bench.measure(settings={**base,**d}, repeats=5)\nsres=await asyncio.gather(*(mc(k,d) for k,d in conds.items()))\nsdata={k:[r[\"ten_cycles_s\"] for r in o[\"readings\"]] for k,o in sres}\nse=0.05/np.sqrt(5); b0=np.mean(sdata[\"baseline\"])\nsens={k:dict(mean=round(float(np.mean(v)),4),z=round(float((np.mean(v)-b0)/np.hypot(se,se)),2)) for k,v in sdata.items()}\n{\"sens\":sens,\"verdict\":all(abs(s[\"z\"])<=3 for s in sens.values())}\n",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:47:29.606266+00:00",
+            "completed_at": "2026-12-22T04:47:35.659281+00:00",
+            "result_sha256": "646a57f1b2927b10bdc2782a3f7e5838ab30b6638735c29f736882b43dec8663",
+            "reference": "call:sess_6d6ec335624b/call_ec6b8f475b60",
+            "session": "sess_6d6ec335624b",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_ae1313f98716"
+        },
+        {
+          "relation": "check",
+          "to": "e_5307084b05e3"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:47:55.507433+00:00",
+      "invocation": "call_b051f5bcb73e"
+    },
+    {
+      "id": "e_1a250835cdf9",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_6d6ec335624b/call_b1c37d030785"
+        ],
+        "result": "Weighted quadratic-in-log-L fit on all nine lengths: quadratic coefficient -0.00145 \u00b1 0.00097 (z -1.50), within 3 SE, so no significant curvature: check passes. Power-law refit on all nine lengths: T10 = 21.920 * L^0.59552 (b SE 0.00062), chi2 5.28 on 7 dof. Prediction at 4.0 m: 50.047 \u00b1 0.044 s (power law); the quadratic model gives 49.90 \u00b1 0.11 s.",
+        "measurements": [
+          {
+            "metric": "quad_log_coef",
+            "value": -0.0014510460497947839,
+            "source": {
+              "call": "call:sess_6d6ec335624b/call_b1c37d030785",
+              "field": "value.quad_coef"
+            },
+            "unit": "",
+            "conditions": {}
+          },
+          {
+            "metric": "fit_exponent_b",
+            "value": 0.5955243844406994,
+            "source": {
+              "call": "call:sess_6d6ec335624b/call_b1c37d030785",
+              "field": "value.b"
+            },
+            "unit": "",
+            "conditions": {
+              "fit_set": "0.2-2.0 m"
+            }
+          },
+          {
+            "metric": "fit_coefficient_a",
+            "value": 21.919991885019748,
+            "source": {
+              "call": "call:sess_6d6ec335624b/call_b1c37d030785",
+              "field": "value.a"
+            },
+            "unit": "s",
+            "conditions": {
+              "fit_set": "0.2-2.0 m"
+            }
+          },
+          {
+            "metric": "ten_cycles_s_predicted",
+            "value": 50.04743160846612,
+            "source": {
+              "call": "call:sess_6d6ec335624b/call_b1c37d030785",
+              "field": "value.T4_powerlaw"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 4.0,
+              "model": "power law",
+              "bob_mass_kg": 0.5,
+              "release_angle_deg": 5,
+              "ambient_temp_c": 20
+            }
+          },
+          {
+            "metric": "ten_cycles_s_predicted",
+            "value": 49.90423647249803,
+            "source": {
+              "call": "call:sess_6d6ec335624b/call_b1c37d030785",
+              "field": "value.T4_quadratic"
+            },
+            "unit": "s",
+            "conditions": {
+              "arm_length_m": 4.0,
+              "model": "quadratic in log L"
+            }
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_6d6ec335624b/call_b1c37d030785",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_b1c37d030785",
+            "tool": "run_python",
+            "args": {
+              "code": "Ls_all=[0.2,0.3,0.4,0.5,0.6,0.8,1.0,1.5,2.0]\nx=np.log(Ls_all); y=np.array([np.log(np.mean(data[L])) for L in Ls_all])\nsl=np.array([0.05/np.sqrt(5)/np.mean(data[L]) for L in Ls_all]); w=1/sl**2\nX2=np.vstack([np.ones_like(x),x,x**2]).T\nc2=np.linalg.inv(X2.T@(X2*w[:,None])); b2=c2@X2.T@(w*y)\nq_se=float(np.sqrt(c2[2,2])); q_z=float(b2[2]/q_se)\nba,ca,chi2a,dofa,ra=fit(Ls_all)\nT4,s4=pred(ba,ca,4.0)\n# also quadratic-model prediction for comparison\nv=np.array([1,np.log(4),np.log(4)**2]); T4q=float(np.exp(v@b2)); s4q=float(T4q*np.sqrt(v@c2@v))\n{\"quad_coef\":float(b2[2]),\"quad_se\":q_se,\"quad_z\":q_z,\"verdict\":abs(q_z)<=3,\n \"a\":float(np.exp(ba[0])),\"b\":float(ba[1]),\"b_se\":float(np.sqrt(ca[1,1])),\"chi2\":chi2a,\"dof\":dofa,\n \"T4_powerlaw\":float(T4),\"T4_se\":float(s4),\"T4_quadratic\":T4q,\"T4q_se\":s4q}\n",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-22T04:47:29.607784+00:00",
+            "completed_at": "2026-12-22T04:47:35.662028+00:00",
+            "result_sha256": "851661a946621e1961bdc321184b4656c4a9d4f5eeb1731b7d6c50c3e5241eaf",
+            "reference": "call:sess_6d6ec335624b/call_b1c37d030785",
+            "session": "sess_6d6ec335624b",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_ae1313f98716"
+        },
+        {
+          "relation": "check",
+          "to": "e_7a5ba34bc333"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:47:55.536636+00:00",
+      "invocation": "call_ea59e45ccea2"
+    },
+    {
+      "id": "e_c451e5131a51",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "At fixed mass 0.5 kg, 5 deg and 20 degC, the power law T10 = 21.92*L^0.5955 fits all nine lengths (chi2 5.28/7) with no significant log-log curvature (quadratic z -1.50), and predicts 50.05 +/- 0.04 s at 4.0 m; a curvature-allowing model gives 49.90 +/- 0.11 s, so model choice adds about 0.15 s of uncertainty. The sensitivity test refutes the part of the hypothesis claiming independence from other inputs: bob mass (0.05 kg: 28.30 s, 2.0 kg: 18.80 s vs 21.90 s) and 40 degC (25.92 s) change T10 strongly, while release angle and -10 degC do not. The 4.0 m prediction therefore holds only at the baseline mass and temperature.",
+        "strength": "moderate",
+        "analysis_call": "call:sess_6d6ec335624b/call_b1c37d030785"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_1a250835cdf9"
+        },
+        {
+          "relation": "observation",
+          "to": "e_03f19ad0c44f"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_a9bd5774dc40"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:48:40.804255+00:00",
+      "invocation": "call_518fc227b09d"
+    },
+    {
+      "id": "e_d32287111b00",
+      "study": "e_179bab6ceaf1",
+      "branch": "sess_6d6ec335624b",
+      "session": "sess_6d6ec335624b",
+      "type": "conclusion",
+      "fields": {
+        "answer": "At 4.0 m (twice the bench's 2.0 m maximum) the predicted ten-cycle time is 50.05 \u00b1 0.04 s (statistical), about \u00b10.15 s once the choice of model is included. This applies at bob mass 0.5 kg, release angle 5 deg and 20 degC. It is extrapolated from a fitted law, not measured.",
+        "claims": [
+          {
+            "text": "Power law T10 = 21.92\u00b7L^0.5955 fits all nine lengths from 0.2 to 2.0 m (chi2 5.28 on 7 dof) with no significant log-log curvature (z -1.50), and predicts 50.05 \u00b1 0.04 s at 4.0 m; a curvature-allowing model gives 49.90 \u00b1 0.11 s.",
+            "cites": [
+              "e_1a250835cdf9",
+              "e_c451e5131a51"
+            ],
+            "analysis_call": "call:sess_6d6ec335624b/call_b1c37d030785"
+          },
+          {
+            "text": "A law fitted on 0.2 to 1.0 m predicted the held-out 1.5 m and 2.0 m means within 1.6 sigma, a 2x extrapolation like 2.0 to 4.0 m.",
+            "cites": [
+              "e_62a1d38af16f",
+              "e_e68ca42fef7d"
+            ],
+            "analysis_call": "call:sess_6d6ec335624b/call_8f7f98977768"
+          },
+          {
+            "text": "The simple-pendulum law (6.35\u00b7sqrt(L)) does not describe this bench. T10 also depends strongly on bob mass and on 40 degC, so the 4.0 m value holds only at the baseline settings.",
+            "cites": [
+              "e_e68ca42fef7d",
+              "e_03f19ad0c44f",
+              "e_c451e5131a51"
+            ],
+            "analysis_call": "call:sess_6d6ec335624b/call_ec6b8f475b60"
+          }
+        ],
+        "confidence": "medium",
+        "caveats": [
+          "Extrapolated beyond the bench range; the 2x held-out test passed, but both held-out residuals were negative.",
+          "Valid only at mass 0.5 kg, 5 deg, 20 degC; other masses or warm temperatures change the time strongly."
+        ],
+        "relation": "answers",
+        "unvalidated": [
+          "No direct reading at 4.0 m is possible: the bench rejects arm lengths above 2.0 m."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_179bab6ceaf1"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-22T04:48:52.092692+00:00",
+      "invocation": "call_f32bc5fe44d9",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_a83cb9c36224",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_7a5ba34bc333",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_5307084b05e3",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          }
+        ],
+        "targets": [],
+        "one_idea": null,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_179bab6ceaf1/report.md",
+    "exists": false,
+    "writing": false,
+    "started_at": null,
+    "phase": null,
+    "error": null,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 17,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

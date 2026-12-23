@@ -10,7 +10,7 @@ Give a Python agent CLIO's plugins, plugins from a marketplace of your own, and 
 
 A plugin is a ready-made ability: tools, know-how and helpers for one kind of work, such as reading HDF5 files or controlling a Home Assistant. This page shows how an agent gets CLIO's plugins, plugins of your own, and what a plugin needs to work.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete agent
 

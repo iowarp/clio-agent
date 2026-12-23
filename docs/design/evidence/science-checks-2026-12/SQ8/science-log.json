@@ -1,0 +1,476 @@
+{
+  "session_id": "sess_21f087869c9d",
+  "in_study": true,
+  "study": "e_3e6fdebcfafb",
+  "root_session_id": "sess_21f087869c9d",
+  "branches": [
+    {
+      "session_id": "sess_21f087869c9d",
+      "title": "SQ8 three conclusion stops in tab",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_0568918e5ef3419cb99735ea39d4199e",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_3e6fdebcfafb",
+      "study": "e_3e6fdebcfafb",
+      "branch": "sess_21f087869c9d",
+      "session": "sess_21f087869c9d",
+      "type": "question",
+      "fields": {
+        "statement": "How do the three conclusion gate stops appear across the Science log views?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "open",
+      "created_at": "2026-12-19T09:42:18.665182+00:00",
+      "invocation": "call_d3f18a672501"
+    },
+    {
+      "id": "e_74d3e6ccb793",
+      "study": "e_3e6fdebcfafb",
+      "branch": "sess_21f087869c9d",
+      "session": "sess_21f087869c9d",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "All three stops record plain-language reasons and check links",
+        "refuting_prediction": "At least one of the three stops lacks a plain-language reason or a link to an implicated check.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_3e6fdebcfafb"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:42:22.126465+00:00",
+      "invocation": "call_5d2e72cc591a"
+    },
+    {
+      "id": "e_6371039e0547",
+      "study": "e_3e6fdebcfafb",
+      "branch": "sess_21f087869c9d",
+      "session": "sess_21f087869c9d",
+      "type": "experiment",
+      "fields": {
+        "method": "Probe runs for objective and evidence checks"
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_74d3e6ccb793"
+        }
+      ],
+      "status": "running",
+      "created_at": "2026-12-19T09:42:26.644144+00:00",
+      "invocation": "call_8f3645a26d61",
+      "status_reason": "first observation e_cb83b52762a1 recorded",
+      "status_at": "2026-12-19T09:42:35.837908+00:00",
+      "status_branch": "sess_21f087869c9d",
+      "status_stale": true,
+      "status_stale_reason": "No active run in this branch"
+    },
+    {
+      "id": "e_1521916be64f",
+      "study": "e_3e6fdebcfafb",
+      "branch": "sess_21f087869c9d",
+      "session": "sess_21f087869c9d",
+      "type": "check",
+      "fields": {
+        "statement": "Independent invariant holds",
+        "role": "evidence",
+        "method": "run_python value.ev",
+        "basis": "mechanism test",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_3e6fdebcfafb"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:42:26.656066+00:00",
+      "invocation": "call_98dee12e372c",
+      "derived": {
+        "state": "inconclusive",
+        "runs": 1,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 1,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_612645ddf4f0",
+            "value": "inconclusive",
+            "hypothesis": "e_74d3e6ccb793",
+            "experiment": "e_6371039e0547",
+            "branch": "sess_21f087869c9d",
+            "at": "2026-12-19T09:42:40.547417+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_74d3e6ccb793",
+            "pass": 0,
+            "fail": 0,
+            "inconclusive": 1,
+            "observations": [
+              "e_612645ddf4f0"
+            ]
+          }
+        ],
+        "newest_outcome": "e_612645ddf4f0",
+        "resolved_at": "2026-12-19T09:42:40.547417+00:00",
+        "question": "e_3e6fdebcfafb"
+      }
+    },
+    {
+      "id": "e_dee2c58ead8b",
+      "study": "e_3e6fdebcfafb",
+      "branch": "sess_21f087869c9d",
+      "session": "sess_21f087869c9d",
+      "type": "check",
+      "fields": {
+        "statement": "Target reaches True",
+        "role": "objective",
+        "method": "run_python value.target",
+        "basis": "mechanism test",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_3e6fdebcfafb"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:42:26.679607+00:00",
+      "invocation": "call_b0e2ac0de506",
+      "derived": {
+        "state": "mixed",
+        "runs": 2,
+        "passes": 1,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_b2e6ee00d711",
+            "value": "fail",
+            "hypothesis": "e_74d3e6ccb793",
+            "experiment": "e_6371039e0547",
+            "branch": "sess_21f087869c9d",
+            "at": "2026-12-19T09:42:40.502153+00:00"
+          },
+          {
+            "observation": "e_40f01a8d69b3",
+            "value": "pass",
+            "hypothesis": "e_74d3e6ccb793",
+            "experiment": "e_6371039e0547",
+            "branch": "sess_21f087869c9d",
+            "at": "2026-12-19T09:42:48.454234+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_74d3e6ccb793",
+            "pass": 1,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_b2e6ee00d711",
+              "e_40f01a8d69b3"
+            ]
+          }
+        ],
+        "newest_outcome": "e_40f01a8d69b3",
+        "resolved_at": "2026-12-19T09:42:48.454234+00:00",
+        "question": "e_3e6fdebcfafb"
+      }
+    },
+    {
+      "id": "e_cb83b52762a1",
+      "study": "e_3e6fdebcfafb",
+      "branch": "sess_21f087869c9d",
+      "session": "sess_21f087869c9d",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_21f087869c9d/call_d70ebd293e33"
+        ],
+        "result": "Baseline probe returned target=False and ev=inconclusive; this observation is not linked to a check.",
+        "measurements": [],
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_d70ebd293e33",
+            "tool": "run_python",
+            "args": {
+              "code": "{\"target\": False, \"ev\": \"inconclusive\"}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:42:30.695434+00:00",
+            "completed_at": "2026-12-19T09:42:33.894973+00:00",
+            "result_sha256": "247d57e3decbbafe8f2f8b0e8f4e418b01912edd48872ab543f17f6f20d6feda",
+            "reference": "call:sess_21f087869c9d/call_d70ebd293e33",
+            "session": "sess_21f087869c9d",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_6371039e0547"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:42:35.837908+00:00",
+      "invocation": "call_87e9d67f86f6"
+    },
+    {
+      "id": "e_b2e6ee00d711",
+      "study": "e_3e6fdebcfafb",
+      "branch": "sess_21f087869c9d",
+      "session": "sess_21f087869c9d",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_21f087869c9d/call_d70ebd293e33"
+        ],
+        "result": "",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_21f087869c9d/call_d70ebd293e33",
+          "field": "value.target",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_d70ebd293e33",
+            "tool": "run_python",
+            "args": {
+              "code": "{\"target\": False, \"ev\": \"inconclusive\"}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:42:30.695434+00:00",
+            "completed_at": "2026-12-19T09:42:33.894973+00:00",
+            "result_sha256": "247d57e3decbbafe8f2f8b0e8f4e418b01912edd48872ab543f17f6f20d6feda",
+            "reference": "call:sess_21f087869c9d/call_d70ebd293e33",
+            "session": "sess_21f087869c9d",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_6371039e0547"
+        },
+        {
+          "relation": "check",
+          "to": "e_dee2c58ead8b"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:42:40.502153+00:00",
+      "invocation": "call_ffb46bce7875"
+    },
+    {
+      "id": "e_612645ddf4f0",
+      "study": "e_3e6fdebcfafb",
+      "branch": "sess_21f087869c9d",
+      "session": "sess_21f087869c9d",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_21f087869c9d/call_d70ebd293e33"
+        ],
+        "result": "",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_21f087869c9d/call_d70ebd293e33",
+          "field": "value.ev",
+          "value": "inconclusive",
+          "raw": "inconclusive"
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_d70ebd293e33",
+            "tool": "run_python",
+            "args": {
+              "code": "{\"target\": False, \"ev\": \"inconclusive\"}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:42:30.695434+00:00",
+            "completed_at": "2026-12-19T09:42:33.894973+00:00",
+            "result_sha256": "247d57e3decbbafe8f2f8b0e8f4e418b01912edd48872ab543f17f6f20d6feda",
+            "reference": "call:sess_21f087869c9d/call_d70ebd293e33",
+            "session": "sess_21f087869c9d",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_6371039e0547"
+        },
+        {
+          "relation": "check",
+          "to": "e_1521916be64f"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:42:40.547417+00:00",
+      "invocation": "call_913c8692005d"
+    },
+    {
+      "id": "e_40f01a8d69b3",
+      "study": "e_3e6fdebcfafb",
+      "branch": "sess_21f087869c9d",
+      "session": "sess_21f087869c9d",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_21f087869c9d/call_34c63e1b3b25"
+        ],
+        "result": "",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_21f087869c9d/call_34c63e1b3b25",
+          "field": "value.target",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_34c63e1b3b25",
+            "tool": "run_python",
+            "args": {
+              "code": "{\"target\": True}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:42:46.417681+00:00",
+            "completed_at": "2026-12-19T09:42:46.482218+00:00",
+            "result_sha256": "b36941039039541ab0a711e4d21f30fe92714c99cf91897478378faee91cf6be",
+            "reference": "call:sess_21f087869c9d/call_34c63e1b3b25",
+            "session": "sess_21f087869c9d",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_6371039e0547"
+        },
+        {
+          "relation": "check",
+          "to": "e_dee2c58ead8b"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:42:48.454234+00:00",
+      "invocation": "call_51fc1e2be43a"
+    }
+  ],
+  "views": [],
+  "stops": [
+    {
+      "id": "e_fbad981cddee",
+      "kind": "stop",
+      "attempted": "conclusion",
+      "reason": "check_unresolved",
+      "message": "2 checks have no outcome yet: e_1521916be64f (Independent invariant holds); e_dee2c58ead8b (Target reaches True). Each needs a run whose result gives its verdict: log the observation of that run with a check link and outcome {call, field} naming the field of the call's result that holds the verdict.",
+      "checks": [
+        "e_1521916be64f",
+        "e_dee2c58ead8b"
+      ],
+      "approved": null,
+      "answered_by": null,
+      "question": "",
+      "branch": "sess_21f087869c9d",
+      "at": "2026-12-19T09:42:37.682184+00:00"
+    },
+    {
+      "id": "e_a15ef4deef03",
+      "kind": "stop",
+      "attempted": "conclusion",
+      "reason": "objective_unmet",
+      "message": "no claim cites a passing run of 1 target: e_dee2c58ead8b (Target reaches True). The answer names the run it stands on: for each target a claim cites the observation whose outcome on that check is pass. Where no run passed, the ways forward are: run the check under an idea that can meet it (a new one, or one that combines others); ask the person to waive it (set_status waived, with the reason); or supersede it with a check the person agrees to.",
+      "checks": [
+        "e_dee2c58ead8b"
+      ],
+      "approved": null,
+      "answered_by": null,
+      "question": "",
+      "branch": "sess_21f087869c9d",
+      "at": "2026-12-19T09:42:45.056031+00:00"
+    },
+    {
+      "id": "e_2d3f9f30db69",
+      "kind": "stop",
+      "attempted": "conclusion",
+      "reason": "validation_missing",
+      "message": "no evidence check has an outcome of pass or fail, so nothing recorded says how far this answer can be trusted. Two ways forward: declare an evidence check and run it, or say in the conclusion's unvalidated lines what could not be checked here and why.",
+      "checks": [
+        "e_1521916be64f"
+      ],
+      "approved": null,
+      "answered_by": null,
+      "question": "",
+      "branch": "sess_21f087869c9d",
+      "at": "2026-12-19T09:42:50.508344+00:00"
+    }
+  ],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_3e6fdebcfafb/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 13,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

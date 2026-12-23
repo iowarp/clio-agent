@@ -76,18 +76,18 @@ SERVER_DISOWNED_TASK = "mcp_server_disowned_task"
 def disowned_text(server: str, reply: str) -> str:
     """Why a task ended cancelled: its server's own answer that it does not know it."""
     return (
-        f"{SERVER_DISOWNED_TASK}: the {server} server has no record of this work. It "
-        f"answered: {reply}. Nothing was resubmitted; inspect its effects before "
-        "deliberately retrying."
+        f"{SERVER_DISOWNED_TASK}: the {server} server no longer has a record of this task "
+        f"({reply}). CLIO did not run it again; check whether its changes already took effect "
+        "before retrying."
     )
 
 
 def relaunching_text(server: str, attempt: int) -> str:
     """What a task's card says while its exited stdio server is started again."""
     return (
-        f"{MCP_STDIO_SERVER_EXITED}: the {server} server's process exited. Starting it again "
-        f"to reattach this work (attempt {attempt}); nothing was resubmitted. Retries continue "
-        "until the server answers for it; cancel the task to stop them."
+        f"{MCP_STDIO_SERVER_EXITED}: the {server} tool server stopped unexpectedly. "
+        f"Restarting it to reconnect to this task (attempt {attempt}) without running the task "
+        "again; cancel the task if you want to stop reconnecting."
     )
 
 

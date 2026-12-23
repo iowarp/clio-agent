@@ -29,6 +29,7 @@ import logging
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent import paths
@@ -108,50 +109,112 @@ def unwire_egress_policy(app: FastAPI) -> None:
 _MARKETPLACE_RETRY_BACKOFF_S: tuple[float, ...] = (2.0, 5.0)
 
 
+def _can_adopt_marketplace_locally(plugins: Any) -> bool:
+    """Whether ``plugins.ready()`` finishes purely from local disk (no remote git fetch)."""
+
+    from clio_agent.plugins import prebuilt  # noqa: PLC0415
+    from clio_agent.plugins.service import (  # noqa: PLC0415
+        DEFAULT_MARKETPLACE,
+        DEFAULT_MARKETPLACE_COMMIT,
+        DEFAULT_MARKETPLACE_URL,
+        default_marketplace_source,
+    )
+
+    store = getattr(plugins, "store", None)
+    if store is None:
+        return False
+    source = default_marketplace_source()
+    if Path(source).is_dir():
+        return True
+    try:
+        installed = store.marketplaces().get(DEFAULT_MARKETPLACE)
+    except OSError:
+        installed = None
+    if installed and installed.get("commit"):
+        return True
+    if source == DEFAULT_MARKETPLACE_URL and prebuilt.has_matching_prebuilt(
+        market=DEFAULT_MARKETPLACE,
+        url=DEFAULT_MARKETPLACE_URL,
+        commit=DEFAULT_MARKETPLACE_COMMIT,
+    ):
+        return True
+    return False
+
+
 def start_plugin_sync(app: FastAPI) -> asyncio.Task:
     """Install or refresh the shipped default marketplace in the background.
 
     Does not hold ``/v1/health`` readiness: ``PluginService`` serves installed and
     built-in plugins immediately while this task syncs marketplace plugins off the event
     loop, with bounded automatic retries on transient failure and visible status on
-    ``/v1/health``. It waits behind the first-chat gate, which a new conversation's first
-    message opens at once because that message waits for this sync
-    (``message_submission.await_toolset_upgrade``).
+    ``/v1/health``. When the bundled runtime ships the matching local ``bundle.zip`` (or
+    the marketplace is already installed), it adopts immediately at boot instead of
+    idling ~24 s behind the first-chat gate; remote git fetches still wait behind the
+    first-chat gate so they never compete with the first chat reply.
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
     plugins = app.state.plugin_service
     if hasattr(plugins, "mark_background_sync_started"):
         plugins.mark_background_sync_started()
+    local_fast = _can_adopt_marketplace_locally(plugins)
+    app.state.plugin_sync_local_prebuilt = local_fast
+    ready_event = asyncio.Event()
+    app.state.plugin_ready_event = ready_event
 
     async def _run_with_retries() -> None:
-        await asyncio.to_thread(plugins.ready)
-        for attempt, delay in enumerate(_MARKETPLACE_RETRY_BACKOFF_S, start=2):
+        try:
+            await asyncio.to_thread(plugins.ready)
+            for attempt, delay in enumerate(_MARKETPLACE_RETRY_BACKOFF_S, start=2):
+                if getattr(plugins, "ready_error", None) is None:
+                    break
+                logger.warning(
+                    "default marketplace sync failed; retrying in %.1fs (attempt %d/%d): %s",
+                    delay,
+                    attempt,
+                    len(_MARKETPLACE_RETRY_BACKOFF_S) + 1,
+                    plugins.ready_error.get("message", ""),
+                )
+                await asyncio.sleep(delay)
+                await asyncio.to_thread(plugins.retry_ready)
             if getattr(plugins, "ready_error", None) is None:
-                break
-            logger.warning(
-                "default marketplace sync failed; retrying in %.1fs (attempt %d/%d): %s",
-                delay,
-                attempt,
-                len(_MARKETPLACE_RETRY_BACKOFF_S) + 1,
-                plugins.ready_error.get("message", ""),
-            )
-            await asyncio.sleep(delay)
-            await asyncio.to_thread(plugins.retry_ready)
-        if getattr(plugins, "ready_error", None) is None:
-            from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
-                upgrade_bootstrap_sessions,
-            )
+                from clio_agent.gact import plugin_prebuild  # noqa: PLC0415
 
-            try:
-                await asyncio.to_thread(upgrade_bootstrap_sessions, app)
-            except Exception:  # noqa: BLE001 - never swallow background upgrade errors
-                logger.exception("bootstrap_session_upgrade_failed reason=unexpected_error")
+                # Release /v1/plugin-pages and start prebuilt page servers before
+                # upgrade_bootstrap_sessions, which may touch session state.
+                ready_event.set()
+                bus = getattr(app.state, "bus", None)
+                if bus is not None:
+                    from clio_agent.gact.events import (  # noqa: PLC0415
+                        GLOBAL_EVENT_STREAM,
+                        Event,
+                    )
+
+                    bus.publish(
+                        Event(
+                            type="plugins.updated",
+                            session_id=GLOBAL_EVENT_STREAM,
+                            payload={"reason": "marketplace_ready"},
+                        )
+                    )
+                plugin_prebuild.schedule_prebuilt_at_boot(app)
+
+                from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+                    upgrade_bootstrap_sessions,
+                )
+
+                try:
+                    await asyncio.to_thread(upgrade_bootstrap_sessions, app)
+                except Exception:  # noqa: BLE001 - never swallow background upgrade errors
+                    logger.exception("bootstrap_session_upgrade_failed reason=unexpected_error")
+        finally:
+            ready_event.set()
 
     async def _deferred_marketplace() -> None:
-        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+        if not local_fast:
+            from clio_agent.gact import first_chat_gate  # noqa: PLC0415
 
-        await first_chat_gate.wait_for_background_slot(app)
+            await first_chat_gate.wait_for_background_slot(app)
         await boot_timing.timed(
             app,
             "marketplace",

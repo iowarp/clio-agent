@@ -10,7 +10,7 @@ Give a Python agent its keys without writing them down, set a machine up once wi
 
 A script runs with nobody there to ask, so the keys and sign-ins it needs must be in place before it starts. You name each one in the agent's class. CLIO checks them all before a run, and `clio-agent setup` asks a person for what is missing, once per machine.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete agent
 

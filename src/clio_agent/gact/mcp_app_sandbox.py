@@ -226,6 +226,34 @@ iframe{border:0;flex:1;width:100%;height:100%;background:transparent}
         clioViewSnapshot(view, {...(event.data.params || {}), nudge}).then(reply, (error) =>
           reply({error: {reason: 'snapshot_failed', message: String(error && error.message || error)}}));
       } else {
+        const ctx =
+          event.data?.method === 'ui/notifications/host-context-changed'
+            ? event.data?.params
+            : event.data?.result?.hostContext;
+        if (ctx && typeof ctx === 'object') {
+          const theme = ctx.theme === 'dark' || ctx.theme === 'light' ? ctx.theme : null;
+          if (theme) {
+            document.documentElement.style.colorScheme = theme;
+            inner.style.colorScheme = theme;
+          }
+          let doc = null;
+          try { doc = inner.contentDocument; } catch { doc = null; }
+          if (doc && doc.documentElement) {
+            if (theme) {
+              doc.documentElement.style.colorScheme = theme;
+              doc.documentElement.dataset.theme = theme;
+              doc.documentElement.classList.toggle('dark', theme === 'dark');
+            }
+            const vars = ctx.styles && ctx.styles.variables;
+            if (vars && typeof vars === 'object') {
+              for (const [k, v] of Object.entries(vars)) {
+                if (typeof k === 'string' && k.startsWith('--') && typeof v === 'string') {
+                  doc.documentElement.style.setProperty(k, v);
+                }
+              }
+            }
+          }
+        }
         inner.contentWindow?.postMessage(event.data, '*');
       }
     } else if (event.source === inner.contentWindow

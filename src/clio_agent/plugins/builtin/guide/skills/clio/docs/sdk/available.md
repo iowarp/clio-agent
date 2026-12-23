@@ -18,11 +18,11 @@ These plugins ship inside CLIO, in the `clio-builtin` marketplace, and are alway
 |---|---|
 | `core` | Carried by every agent whose class does not drop it, and not removable from a conversation. Requires `fleet` and `streaming`. The `workflow` flow; the operating guidelines, rendering and task-lifecycle prompt fragments; the `planning` skill; the `clio-workspace` interactive catalog; and the conversation tools listed below. |
 | `memory` | Long-term memory of the person, their projects and how they work, and recall of past conversations. Carried by the base `Agent`, and removable. |
-| `guide` | CLIO's own documentation for the installed version, with its screenshots: the `clio` skill and the `clio-guide` subagent (fleet role `guide`). Carried by the base `Agent`, and removable. See [Ask CLIO how to use CLIO](docs/ask-clio.md). |
-| `builder` | Requires `guide`. `/optimize` and the `capture` skill (also `/capture`), which turn conversations into the person's plugins in the `private-local` marketplace; `make_plugin`, `session_record`, `optimize_scope` and `optimize_report_shown`; the `capture-reviewer` and `optimize-scanner` subagents and the `optimize-scan` flow. Carried by the base `Agent`, and removable. See [Turn your work into a plugin](docs/capture.md). |
+| `guide` | CLIO's own documentation for the installed version, with its screenshots: the `clio` skill and the `clio-guide` subagent (fleet role `guide`). Carried by the base `Agent`, and removable. See [Ask CLIO how to use CLIO](https://clio.iowarp.ai/docs/ask-clio/). |
+| `builder` | Requires `guide`. `/optimize` and the `capture` skill (also `/capture`), which turn conversations into the person's plugins in the `private-local` marketplace; `make_plugin`, `session_record`, `optimize_scope` and `optimize_report_shown`; the `capture-reviewer` and `optimize-scanner` subagents and the `optimize-scan` flow. Carried by the base `Agent`, and removable. See [Turn your work into a plugin](https://clio.iowarp.ai/docs/capture/). |
 | `fleet` | The models work can run on and what each account has left. The `update-models` skill. |
 | `orchestration` | Requires `delegation`. The `run_flow` and `run_workflow` tools that start flows and workflows as background work, and the `council` and `arena` flows. |
-| `streaming` | Required by `core`, so every agent has it. Streams: named tables whose newest rows a script writes many times a second and a dashboard shows live. The `open_stream`, `read_stream` and `stop_stream` tools, the `stream` [script binding](docs/sdk/plugins.md#script-bindings), the `live-status` skill and its prompt fragment. See [Watch something live](docs/live-sources.md). |
+| `streaming` | Required by `core`, so every agent has it. Streams: named tables whose newest rows a script writes many times a second and a dashboard shows live. The `open_stream`, `read_stream` and `stop_stream` tools, the `stream` [script binding](docs/sdk/plugins.md#script-bindings), the `live-status` skill and its prompt fragment. See [Watch something live](https://clio.iowarp.ai/docs/live-sources/). |
 
 ## Flows
 
@@ -49,9 +49,9 @@ The `clio` marketplace is installed by default and trusted at install.
 | `shell` | A shell in the workspace, with CLIO's managed execution runtime. | |
 | `ssh` | Run commands on a configured remote host over SSH. | `shell` |
 | `slurm` | Submit Slurm batch jobs, record their ids, wait in bounded steps, and read a failed job's output before resubmitting (skill). | `shell` |
-| `web` | Search the web and read pages: `web_search`, `web_fetch` (built into CLIO). See [Search the web](docs/web-search.md). | |
-| `literature` | Find scholarly works and follow their references, citations and versions: `literature_search`, `literature_lookup` (built into CLIO). See [Find papers and review the literature](docs/literature.md). | |
-| `browser` | The shared browser: open, read and act on web pages from a script, shown to you in the side panel. See [Use the browser](docs/browser.md). | |
+| `web` | Search the web and read pages: `web_search`, `web_fetch` (built into CLIO). See [Search the web](https://clio.iowarp.ai/docs/web-search/). | |
+| `literature` | Find scholarly works and follow their references, citations and versions: `literature_search`, `literature_lookup` (built into CLIO). See [Find papers and review the literature](https://clio.iowarp.ai/docs/literature/). | |
+| `browser` | The shared browser: open, read and act on web pages from a script, shown to you in the side panel. See [Use the browser](https://clio.iowarp.ai/docs/browser/). | |
 | `marimo` | Start a marimo notebook, open it in the shared browser, and work in its live Python session. Not in any agent by default. | `shell` |
 | `delegation` | Start general subagents: any installed agent, or one of this agent's defined subagents, with a task prompt. | |
 | `visuals` | Interactive analysis, dashboards, diagrams, 3D geometry, and rendered visual review in the side panel. | |
@@ -123,7 +123,7 @@ These carry one agent's mission and are rarely useful elsewhere: `factorio` (wit
 | `clio/clio-search` | CLIO Search | `Agent` | `clio-search` |
 | `clio/spotter-ai` | SPOTTER | `Agent` | `spotter` |
 
-An agent in your own marketplace can carry any of these plugins by id. To start from one of these agents without writing a class, change a conversation's plugins and [save it as your own agent](docs/agents-and-plugins.md#save-your-own-agent).
+An agent in your own marketplace can carry any of these plugins by id. To start from one of these agents without writing a class, change a conversation's plugins and [save it as your own agent](docs/plugins-and-connectors.md).
 
 ## Tools by plugin
 

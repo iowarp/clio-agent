@@ -417,12 +417,11 @@ class ClaudeCodeCatalogHandshake(CliCatalogHandshake):
     async def discover_model_config(
         self, client: Any, ctx: HandshakeContext, raw: dict[str, Any]
     ) -> DiscoveredModelFacts:
-        """Report the window Claude Code serves, not the catalog's largest.
+        """Report the window Claude Code serves for ``raw``.
 
-        The overlay row carries the catalog maximum (1M for models with an extended
-        window); Claude Code serves that only to a ``[1m]`` selection, so a plain row
-        reports :data:`~.dialects.claude_code.STANDARD_CONTEXT_WINDOW`. Reporting the
-        maximum let auto compaction wait for 80% of 1M while requests failed at 200k.
+        Claude Code serves the full catalog window (1M by default where supported)
+        unless :func:`~.dialects.claude_code.served_context_window` narrows it
+        (e.g. when ``CLAUDE_CODE_DISABLE_1M_CONTEXT=1`` is set in the environment).
         """
         from clio_agent.providers.capabilities.dialects import (  # noqa: PLC0415
             claude_code as claude_code_dialect,

@@ -6,11 +6,19 @@ is discarded on the next launch, so ``uv`` and other tools fail with *Access is 
 (os error 5). Setting them before the container starts does not help: MXC derives its
 profile from the incoming ``LOCALAPPDATA`` and the bootstrap then breaks (errors 3 and 267).
 
-CLIO therefore starts the child as ``python -I -S -B fence_container_env.py <json> <line>``
-inside the container. This sets the variables in ``<json>`` and runs ``<line>``, the
-child's command line quoted the way ``subprocess`` would quote it unfenced. Stdio is
-inherited, and the child's exit code is passed back. The same way, the child's proxy
-variables name its CLIO channel instead of Codex's (``sandbox_net.container_proxy_env``).
+``LOCALAPPDATA``, ``TEMP`` and ``TMP`` are therefore pointed into the granted workspace cache
+folder inside the container, while ``USERPROFILE`` remains on the real user profile so home
+configs and sign-ins stay readable. When ``CLIO_FENCE_HOME_STATE`` is set, this shim prepends
+the sibling ``_fence_site`` directory to ``PYTHONPATH`` so Python tools get a writable upper
+state directory for dot-folder lockfiles and runtime state without shadowing existing host
+files or the secret locations passed in ``CLIO_FENCE_HOME_EXCLUDED`` from ``read_rules`` and
+``report_redaction``.
+
+CLIO starts the child as ``python -I -S -B fence_container_env.py <json> <line>`` inside the
+container. This sets the variables in ``<json>`` and runs ``<line>``, the child's command line
+quoted the way ``subprocess`` would quote it unfenced. Stdio is inherited, and the child's
+exit code is passed back. The same way, the child's proxy variables name its CLIO channel
+instead of Codex's (``sandbox_net.container_proxy_env``).
 """
 
 from __future__ import annotations
@@ -19,6 +27,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 
 def _inherited(fd: int) -> int | None:
@@ -29,14 +38,29 @@ def _inherited(fd: int) -> int | None:
     return fd
 
 
+def _prepend_pythonpath(entry: str) -> None:
+    existing = os.environ.get("PYTHONPATH", "")
+    parts = [part for part in existing.split(os.pathsep) if part]
+    norm_entry = os.path.normcase(os.path.abspath(entry))
+    if any(os.path.normcase(os.path.abspath(part)) == norm_entry for part in parts):
+        return
+    os.environ["PYTHONPATH"] = f"{entry}{os.pathsep}{existing}" if existing else entry
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print("usage: fence_container_env.py <json env> <command line>", file=sys.stderr)
         return 2
     environment = json.loads(argv[0])
     os.environ.update({str(key): str(value) for key, value in environment.items()})
-    for folder in {os.environ.get("TEMP", ""), os.environ.get("TMP", "")} - {""}:
+    for folder in {
+        os.environ.get("TEMP", ""),
+        os.environ.get("TMP", ""),
+        os.environ.get("CLIO_FENCE_HOME_STATE", ""),
+    } - {""}:
         os.makedirs(folder, exist_ok=True)
+    if os.environ.get("CLIO_FENCE_HOME_STATE"):
+        _prepend_pythonpath(str(Path(__file__).with_name("_fence_site")))
     child = subprocess.Popen(
         argv[1], stdin=_inherited(0), stdout=_inherited(1), stderr=_inherited(2)
     )

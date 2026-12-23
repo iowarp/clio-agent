@@ -10,7 +10,7 @@ Every setting of a run, where to give it, which tools an agent may call, its mem
 
 Settings say how an agent runs: on which model, with which tools, within which limits. You state the ones you care about, and CLIO's own values apply to the rest.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete agent
 
@@ -147,7 +147,7 @@ class Batch(Standard):
     context = Context(compact_at=0.7)   # shorten the conversation when the window is 70% full
 ```
 
-- **By default** an agent reads and adds to [CLIO's memory](docs/long-term-memory.md) of its workspace, as in the app. `memory=False` turns that off for the conversation and its subagents, for good. Use it for a job whose result must not depend on earlier ones. (`without = [memory]` only takes the memory tools from the agent.)
+- **By default** an agent reads and adds to [CLIO's memory](https://clio.iowarp.ai/docs/long-term-memory/) of its workspace, as in the app. `memory=False` turns that off for the conversation and its subagents, for good. Use it for a job whose result must not depend on earlier ones. (`without = [memory]` only takes the memory tools from the agent.)
 - **Instruction files are not read by themselves.** CLIO does not load an `AGENTS.md`, a `CLAUDE.md` or a skills folder of the workspace, whatever `memory` says. The agent can open one like any other file. To have it followed, say so in the request, or give it as [instructions](docs/python/bring-your-own.md).
 - **`context`** says when CLIO replaces the older messages by a summary. `Context(auto_compact=False)` never does it by itself; `chat.compact()` does it now.
 

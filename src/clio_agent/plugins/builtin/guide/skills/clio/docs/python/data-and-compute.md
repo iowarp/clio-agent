@@ -10,7 +10,7 @@ Attach folders, buckets, repositories and accounts to a run from a Python script
 
 The data an agent needs is often not in its folder: it is in a bucket, in a repository, or on a cluster. A script names it, and CLIO attaches it before the agent starts.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete agent
 
@@ -67,7 +67,7 @@ For a file or two, [`files=[...]`](docs/python/run.md#files-and-images) is simpl
 
 ## Compute
 
-Work on a cluster goes through sites, which you add once in CLIO on [the Compute page](docs/compute.md). To let an agent use them, give it the `relay` plugin:
+Work on a cluster goes through sites, which you add once in CLIO on [the Compute page](https://clio.iowarp.ai/docs/compute/). To let an agent use them, give it the `relay` plugin:
 
 ```py
 from clio.marketplace.default import Standard, relay

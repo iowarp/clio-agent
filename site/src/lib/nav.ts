@@ -11,9 +11,9 @@ export interface NavItem {
 /** The primary destinations, in header order, shared by the home page and the docs. */
 export const primaryNav: readonly NavItem[] = [
 	{ label: 'Overview', href: '/', match: ['/'] },
-	{ label: 'Docs', href: '/docs/', match: ['/docs'], exclude: ['/docs/examples', '/docs/versions'] },
+	{ label: 'Docs', href: '/docs/', match: ['/docs'], exclude: ['/docs/examples', '/docs/sdk'] },
 	{ label: 'Examples', href: '/docs/examples/', match: ['/docs/examples', '/tutorials'] },
-	{ label: "What's new", href: '/docs/versions/', match: ['/docs/versions', '/versions'] },
+	{ label: 'SDK', href: '/docs/sdk/', match: ['/docs/sdk'] },
 ];
 
 const under = (pathname: string, prefix: string) =>

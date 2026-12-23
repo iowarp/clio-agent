@@ -10,7 +10,7 @@ Every error a Python script can get from CLIO, what it means and what to do, bef
 
 There are two kinds of trouble. What is wrong before the agent starts is raised as an exception, and nothing was spent. What goes wrong in a run is in its result, so that you keep what the agent did until then.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A script that handles both
 

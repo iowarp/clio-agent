@@ -35,15 +35,17 @@ from clio_agent.runtime import trace
 REASON_NOT_DECLARED_READ_ONLY = "native_tool_not_declared_read_only"
 #: Typed reason on a gate-routed tool the catalog says the read-only gate refuses.
 REASON_CATALOG_NOT_READ_ONLY = "gate_tool_not_read_only"
+#: Typed reason on a tool withheld from an ephemeral study-report side session.
+REASON_REPORT_WRITER_NOT_ALLOWED = "study_report_tool_not_allowed"
 
 
-def _catalog_refuses(name: str) -> bool:
+def _catalog_refuses(name: str, *, allow_fenced: bool = True) -> bool:
     """Whether the catalog knows ``name`` and the read-only gate would refuse it (a
-    fenced shell is allowed: ``plan_acl.read_only_fenced_allows``)."""
+    fenced shell is allowed in ordinary read-only sessions: ``plan_acl.read_only_fenced_allows``)."""
     from clio_agent.gact.runtime.plan_acl import read_only_fenced_allows  # noqa: PLC0415
     from clio_agent.tools.catalog import get_tool_entry  # noqa: PLC0415
 
-    if read_only_fenced_allows(name):
+    if allow_fenced and read_only_fenced_allows(name):
         return False
     entry = get_tool_entry(name)
     return entry is not None and not ("read" in entry.tags and "write" not in entry.tags)
@@ -68,21 +70,91 @@ def _gate_routed(func: Any) -> bool:
     )
 
 
+def _report_writer_tools(listed: list[Any], session: Any) -> list[Any]:
+    """Expose strictly read-only tools plus ``write_study_report`` to report side sessions."""
+
+    from clio_agent.gact.agents.tool_instrumentation import READ_ONLY_ATTR  # noqa: PLC0415
+    from clio_agent.gact.runtime.plan_acl import REPORT_WRITER_ALLOWED_TOOLS  # noqa: PLC0415
+    from clio_agent.gact.science_log.report import (  # noqa: PLC0415
+        WRITE_STUDY_REPORT_TOOL_NAME,
+        build_write_study_report_tool,
+    )
+    from clio_agent.gact.science_log.tools import (  # noqa: PLC0415
+        build_list_studies_tool,
+        build_query_log_tool,
+    )
+
+    allowed_extra = frozenset(REPORT_WRITER_ALLOWED_TOOLS)
+    kept: list[Any] = []
+    seen_names: set[str] = set()
+    withheld: dict[str, list[str]] = {}
+    for tool in listed:
+        func = getattr(tool, "func", None)
+        name = str(getattr(tool, "name", "") or "<unnamed>")
+        if name in allowed_extra:
+            kept.append(tool)
+            seen_names.add(name)
+        elif _gate_routed(func):
+            if _catalog_refuses(name, allow_fenced=False):
+                withheld.setdefault(REASON_REPORT_WRITER_NOT_ALLOWED, []).append(name)
+            else:
+                kept.append(tool)
+                seen_names.add(name)
+        elif bool(getattr(func, READ_ONLY_ATTR, False)):
+            kept.append(tool)
+            seen_names.add(name)
+        else:
+            withheld.setdefault(REASON_REPORT_WRITER_NOT_ALLOWED, []).append(name)
+
+    if "query_log" not in seen_names:
+        kept.append(build_query_log_tool())
+        seen_names.add("query_log")
+    if "list_studies" not in seen_names:
+        kept.append(build_list_studies_tool())
+        seen_names.add("list_studies")
+    if WRITE_STUDY_REPORT_TOOL_NAME not in seen_names:
+        kept.append(build_write_study_report_tool())
+        seen_names.add(WRITE_STUDY_REPORT_TOOL_NAME)
+
+    for reason, names in withheld.items():
+        trace.event(
+            "SIDE-SESSION",
+            "report_side_session_tools_withheld session=%s reason=%s tools=%s",
+            getattr(session, "id", ""),
+            reason,
+            ",".join(sorted(names)),
+        )
+    return kept
+
+
 def restrict_tools_to_session_posture(tools: Iterable[Any]) -> list[Any]:
     """Return the tools the active session's posture allows its agent to see."""
 
     from clio_agent.gact.agents.tool_instrumentation import READ_ONLY_ATTR  # noqa: PLC0415
-    from clio_agent.gact.side_sessions import is_read_only_side_session  # noqa: PLC0415
+    from clio_agent.gact.science_log.report import WRITE_STUDY_REPORT_TOOL_NAME  # noqa: PLC0415
+    from clio_agent.gact.side_sessions import (  # noqa: PLC0415
+        is_read_only_side_session,
+        is_report_writer_side_session,
+    )
 
     listed = list(tools)
     session = _active_session()
+    if is_report_writer_side_session(session):
+        return _report_writer_tools(listed, session)
     if not is_read_only_side_session(session):
-        return listed
+        return [
+            tool
+            for tool in listed
+            if str(getattr(tool, "name", "") or "") != WRITE_STUDY_REPORT_TOOL_NAME
+        ]
     kept: list[Any] = []
     withheld: dict[str, list[str]] = {}
     for tool in listed:
         func = getattr(tool, "func", None)
         name = str(getattr(tool, "name", "") or "<unnamed>")
+        if name == WRITE_STUDY_REPORT_TOOL_NAME:
+            withheld.setdefault(REASON_NOT_DECLARED_READ_ONLY, []).append(name)
+            continue
         if _gate_routed(func):
             if _catalog_refuses(name):
                 withheld.setdefault(REASON_CATALOG_NOT_READ_ONLY, []).append(name)
@@ -106,5 +178,6 @@ def restrict_tools_to_session_posture(tools: Iterable[Any]) -> list[Any]:
 __all__ = [
     "REASON_CATALOG_NOT_READ_ONLY",
     "REASON_NOT_DECLARED_READ_ONLY",
+    "REASON_REPORT_WRITER_NOT_ALLOWED",
     "restrict_tools_to_session_posture",
 ]

@@ -1,0 +1,189 @@
+{
+  "session_id": "sess_ce1a9fc1c322",
+  "in_study": true,
+  "study": "e_9f7d2b7578b9",
+  "root_session_id": "sess_ce1a9fc1c322",
+  "branches": [
+    {
+      "session_id": "sess_ce1a9fc1c322",
+      "title": "CQ8 conclusion with unvalidated line",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_32f05c34a1774be3acc2673b103a358e",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_9f7d2b7578b9",
+      "study": "e_9f7d2b7578b9",
+      "branch": "sess_ce1a9fc1c322",
+      "session": "sess_ce1a9fc1c322",
+      "type": "question",
+      "fields": {
+        "statement": "Can a study with no evidence check conclude when it states an unvalidated limitation?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T09:45:41.901160+00:00",
+      "invocation": "call_41120a51fa96",
+      "status_reason": "The conclusion was accepted without an evidence check when it stated what was unvalidated and why.",
+      "status_at": "2026-12-19T09:45:55.697350+00:00",
+      "status_branch": "sess_ce1a9fc1c322"
+    },
+    {
+      "id": "e_ee574394f380",
+      "study": "e_9f7d2b7578b9",
+      "branch": "sess_ce1a9fc1c322",
+      "session": "sess_ce1a9fc1c322",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "An explicit unvalidated line satisfies the third gate rule",
+        "refuting_prediction": "The log rejects the conclusion for lacking an evidence check despite the explicit unvalidated limitation.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_9f7d2b7578b9"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T09:45:43.740814+00:00",
+      "invocation": "call_f534fa429481",
+      "status_reason": "The log accepted the conclusion with an explicit unvalidated line and zero checks.",
+      "status_at": "2026-12-19T09:45:55.619595+00:00",
+      "status_branch": "sess_ce1a9fc1c322"
+    },
+    {
+      "id": "e_96c2984c5bca",
+      "study": "e_9f7d2b7578b9",
+      "branch": "sess_ce1a9fc1c322",
+      "session": "sess_ce1a9fc1c322",
+      "type": "experiment",
+      "fields": {
+        "method": "Single probe with no check"
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_ee574394f380"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T09:45:45.394273+00:00",
+      "invocation": "call_02231c518cb3",
+      "status_reason": "The single probe returned 42.5 and its observation was recorded.",
+      "status_at": "2026-12-19T09:45:55.654185+00:00",
+      "status_branch": "sess_ce1a9fc1c322"
+    },
+    {
+      "id": "e_dca4cacc4c4c",
+      "study": "e_9f7d2b7578b9",
+      "branch": "sess_ce1a9fc1c322",
+      "session": "sess_ce1a9fc1c322",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_ce1a9fc1c322/call_6c0927131d09"
+        ],
+        "result": "Extrapolated value 42.5",
+        "measurements": [],
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_6c0927131d09",
+            "tool": "run_python",
+            "args": {
+              "code": "42.5",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:45:47.075433+00:00",
+            "completed_at": "2026-12-19T09:45:48.972579+00:00",
+            "result_sha256": "d77e7881bbc866227d6345d759904db8591d3f76e4f81bc05ccb2a0567b97466",
+            "reference": "call:sess_ce1a9fc1c322/call_6c0927131d09",
+            "session": "sess_ce1a9fc1c322",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_96c2984c5bca"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:45:50.864699+00:00",
+      "invocation": "call_22bca1fc92cb"
+    },
+    {
+      "id": "e_4272b98a56d0",
+      "study": "e_9f7d2b7578b9",
+      "branch": "sess_ce1a9fc1c322",
+      "session": "sess_ce1a9fc1c322",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Extrapolated value is 42.5.",
+        "claims": [
+          {
+            "text": "Linear extrapolation predicts 42.5",
+            "cites": [
+              "e_dca4cacc4c4c"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "low",
+        "caveats": [],
+        "relation": "answers",
+        "unvalidated": [
+          "High-temperature regime above apparatus range could not be measured directly on this bench."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_9f7d2b7578b9"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:45:52.922094+00:00",
+      "invocation": "call_077e9b542a85",
+      "derived": {
+        "checks": [],
+        "targets": [],
+        "one_idea": null,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_9f7d2b7578b9/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 9,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

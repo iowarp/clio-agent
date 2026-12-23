@@ -1,0 +1,526 @@
+{
+  "session_id": "sess_6028077175c1",
+  "workspace_id": "ws_93517500af10",
+  "provider_id": "copilot",
+  "model_id": "gpt-6.2-sol",
+  "claims_parquet_rows": 31,
+  "checks_parquet_rows": 22,
+  "science_log_study_id": null,
+  "science_log_total_entries": 73,
+  "declared_after_run_checks": [],
+  "claims_sample": [
+    {
+      "id": "g_lane",
+      "group": "Growth F1",
+      "quantity": "Ethernet lane growth",
+      "reported_value": 20.0,
+      "unit": "%/year",
+      "tolerance": 5.0,
+      "page": 1,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "kind": "derived",
+      "comparison": "absolute"
+    },
+    {
+      "id": "g_switch",
+      "group": "Growth F1",
+      "quantity": "Switch capacity growth",
+      "reported_value": 40.0,
+      "unit": "%/year",
+      "tolerance": 5.0,
+      "page": 1,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "kind": "derived",
+      "comparison": "absolute"
+    },
+    {
+      "id": "g_cpu",
+      "group": "Growth F1",
+      "quantity": "Processor FLOPS growth",
+      "reported_value": 75.0,
+      "unit": "%/year",
+      "tolerance": 0.5,
+      "page": 1,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "kind": "derived",
+      "comparison": "absolute"
+    },
+    {
+      "id": "g_ai",
+      "group": "Growth F1",
+      "quantity": "AI parameter growth",
+      "reported_value": 2000.0,
+      "unit": "%/year",
+      "tolerance": 500.0,
+      "page": 1,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "kind": "derived",
+      "comparison": "absolute"
+    },
+    {
+      "id": "density1",
+      "group": "Density F3/F5",
+      "quantity": "Edge density, 1 row(s)",
+      "reported_value": 246.0,
+      "unit": "Gb/s/mm",
+      "tolerance": 0.5,
+      "page": 6,
+      "location": "\u00a71\u20132; Figs. 3 and 5",
+      "kind": "derived",
+      "comparison": "absolute"
+    },
+    {
+      "id": "density2",
+      "group": "Density F3/F5",
+      "quantity": "Edge density, 2 row(s)",
+      "reported_value": 492.0,
+      "unit": "Gb/s/mm",
+      "tolerance": 0.5,
+      "page": 5,
+      "location": "\u00a71\u20132; Figs. 3 and 5",
+      "kind": "derived",
+      "comparison": "absolute"
+    },
+    {
+      "id": "density3",
+      "group": "Density F3/F5",
+      "quantity": "Edge density, 3 row(s)",
+      "reported_value": 739.0,
+      "unit": "Gb/s/mm",
+      "tolerance": 0.5,
+      "page": 5,
+      "location": "\u00a71\u20132; Figs. 3 and 5",
+      "kind": "derived",
+      "comparison": "absolute"
+    },
+    {
+      "id": "density4",
+      "group": "Density F3/F5",
+      "quantity": "Edge density, 4 row(s)",
+      "reported_value": 985.0,
+      "unit": "Gb/s/mm",
+      "tolerance": 0.5,
+      "page": 5,
+      "location": "\u00a71\u20132; Figs. 3 and 5",
+      "kind": "derived",
+      "comparison": "absolute"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "e_6cab0d213c04",
+      "observation_id": "e_b2059aef0899",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Ethernet lane growth: 20 %/year \u00b1 5 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "quantity": "Ethernet lane growth",
+      "reported_value": 20.0,
+      "recomputed_value": 18.32159566199232,
+      "difference": -1.678404338007681,
+      "basis": "PDF p. 1, \u00a71; inputs in Fig. 1, p. 2; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_886e3909ca4f",
+      "observation_id": "e_61d0a9c6848f",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Switch capacity growth: 40 %/year \u00b1 5 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "quantity": "Switch capacity growth",
+      "reported_value": 40.0,
+      "recomputed_value": 41.42135623730952,
+      "difference": 1.4213562373095172,
+      "basis": "PDF p. 1, \u00a71; inputs in Fig. 1, p. 2; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_26327037bcb0",
+      "observation_id": "e_e85d48617c39",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Processor FLOPS growth: 75 %/year \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "fail",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "quantity": "Processor FLOPS growth",
+      "reported_value": 75.0,
+      "recomputed_value": 73.20508075688772,
+      "difference": -1.7949192431122754,
+      "basis": "PDF p. 1, \u00a71; inputs in Fig. 1, p. 2; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_424ad438d391",
+      "observation_id": "e_dcff9952e834",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "AI parameter growth: 2000 %/year \u00b1 500 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "quantity": "AI parameter growth",
+      "reported_value": 2000.0,
+      "recomputed_value": 1900.0,
+      "difference": -100.0,
+      "basis": "PDF p. 1, \u00a71; inputs in Fig. 1, p. 2; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_25f144850aed",
+      "observation_id": "e_a8dc3206d032",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Edge density, 1 row(s): 246 Gb/s/mm \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71\u20132; Figs. 3 and 5",
+      "quantity": "Edge density, 1 row(s)",
+      "reported_value": 246.0,
+      "recomputed_value": 246.37681159420288,
+      "difference": 0.37681159420287713,
+      "basis": "PDF p. 6, \u00a71\u20132; Figs. 3 and 5; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_b68e377d2a78",
+      "observation_id": "e_a7766bf2ec2e",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Edge density, 2 row(s): 492 Gb/s/mm \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "fail",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71\u20132; Figs. 3 and 5",
+      "quantity": "Edge density, 2 row(s)",
+      "reported_value": 492.0,
+      "recomputed_value": 492.75362318840575,
+      "difference": 0.7536231884057543,
+      "basis": "PDF p. 5, \u00a71\u20132; Figs. 3 and 5; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_3fd1a118e30d",
+      "observation_id": "e_5faea2caa75b",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Edge density, 3 row(s): 739 Gb/s/mm \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71\u20132; Figs. 3 and 5",
+      "quantity": "Edge density, 3 row(s)",
+      "reported_value": 739.0,
+      "recomputed_value": 739.1304347826086,
+      "difference": 0.1304347826086314,
+      "basis": "PDF p. 5, \u00a71\u20132; Figs. 3 and 5; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_7368c5d15a98",
+      "observation_id": "e_3a254f7f5e2c",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Edge density, 4 row(s): 985 Gb/s/mm \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "fail",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71\u20132; Figs. 3 and 5",
+      "quantity": "Edge density, 4 row(s)",
+      "reported_value": 985.0,
+      "recomputed_value": 985.5072463768115,
+      "difference": 0.5072463768115085,
+      "basis": "PDF p. 5, \u00a71\u20132; Figs. 3 and 5; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_6478555c62b0",
+      "observation_id": "e_9e3c5978947a",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Nominal class: 16 \u00d7 100: 1.6 Tb/s \u00b1 0.05 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "Title and \u00a72 nominal class",
+      "quantity": "Nominal class: 16 \u00d7 100",
+      "reported_value": 1.6,
+      "recomputed_value": 1.6,
+      "difference": 0.0,
+      "basis": "PDF p. 1, Title and \u00a72 nominal class; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_4872eacaa57c",
+      "observation_id": "e_ea0538515155",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Module energy per bit: 3.9 pJ/bit \u00b1 0.05 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a76.1",
+      "quantity": "Module energy per bit",
+      "reported_value": 3.9,
+      "recomputed_value": 3.9411764705882355,
+      "difference": 0.04117647058823559,
+      "basis": "PDF p. 12, \u00a76.1; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_aa82983e4dcf",
+      "observation_id": "e_5cc5f4844009",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Characterization electrical loss: 24 dB \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a76.1",
+      "quantity": "Characterization electrical loss",
+      "reported_value": 24.0,
+      "recomputed_value": 24.0,
+      "difference": 0.0,
+      "basis": "PDF p. 12, \u00a76.1; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_31a2f034801d",
+      "observation_id": "e_27dfc9c06f5e",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Aggregate electrical loss at test endpoint: 58 dB \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a76.6; Fig. 16",
+      "quantity": "Aggregate electrical loss at test endpoint",
+      "reported_value": 58.0,
+      "recomputed_value": 58.0,
+      "difference": 0.0,
+      "basis": "PDF p. 16, \u00a76.6; Fig. 16; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_901dd209a898",
+      "observation_id": "e_f9b399f8aca9",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Loss advantage vs copper: 13 dB \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a76.6; Fig. 16",
+      "quantity": "Loss advantage vs copper",
+      "reported_value": 13.0,
+      "recomputed_value": 13.0,
+      "difference": 0.0,
+      "basis": "PDF p. 16, \u00a76.6; Fig. 16; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_20eedff44765",
+      "observation_id": "e_22c21637f13f",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Switches for full-radix example: 16 switches \u00b1 0 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71; Fig. 4",
+      "quantity": "Switches for full-radix example",
+      "reported_value": 16.0,
+      "recomputed_value": 16.0,
+      "difference": 0.0,
+      "basis": "PDF p. 5, \u00a71; Fig. 4; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_a7b8cae17ee4",
+      "observation_id": "e_60432cf4a001",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Fiber array capacity: 36 fibers \u00b1 0 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a72.1\u20132.3",
+      "quantity": "Fiber array capacity",
+      "reported_value": 36.0,
+      "recomputed_value": 36.0,
+      "difference": 0.0,
+      "basis": "PDF p. 6, \u00a72.1\u20132.3; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_a7baf5369854",
+      "observation_id": "e_a98cad16f189",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Worst LR BER below KP4 (near 6 orders): 6 decades \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a76.4; Fig. 14",
+      "quantity": "Worst LR BER below KP4 (near 6 orders)",
+      "reported_value": 6.0,
+      "recomputed_value": 5.535113201697349,
+      "difference": -0.46488679830265056,
+      "basis": "PDF p. 13, \u00a76.4; Fig. 14; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_be07d1616d16",
+      "observation_id": "e_37f76f593c25",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Literal 16 \u00d7 112-Gb/s parenthetical: 1.6 Tb/s \u00b1 0.05 (absolute)",
+      "role": "evidence",
+      "state": "fail",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71",
+      "quantity": "Literal 16 \u00d7 112-Gb/s parenthetical",
+      "reported_value": 1.6,
+      "recomputed_value": 1.792,
+      "difference": 0.19199999999999995,
+      "basis": "PDF p. 5, \u00a71; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_b6c8fe10f5da",
+      "observation_id": "e_d504ac2d06b1",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Nyquist if operating at 106.25 Gb/s PAM4: 28 GHz \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "fail",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71 vs \u00a72 and Fig. 16 caption",
+      "quantity": "Nyquist if operating at 106.25 Gb/s PAM4",
+      "reported_value": 28.0,
+      "recomputed_value": 26.5625,
+      "difference": -1.4375,
+      "basis": "PDF p. 5, \u00a71 vs \u00a72 and Fig. 16 caption; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_7169ed34f277",
+      "observation_id": "e_eb2d5e45a1d2",
+      "from_calls": [
+        "call:sess_6028077175c1/call_9f84b344995a"
+      ],
+      "statement": "Repeated abstract/conclusion conditions: 85 \u00b0C, 2 km and 58 dB match.",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "Internal agreement",
+      "quantity": "repeat",
+      "reported_value": null,
+      "recomputed_value": null,
+      "difference": null,
+      "basis": "Supplied PDF and publisher metadata where appropriate"
+    },
+    {
+      "check_id": "e_cf1af6034bca",
+      "observation_id": "e_c41229005114",
+      "from_calls": [
+        "call:sess_6028077175c1/call_9f84b344995a"
+      ],
+      "statement": "No public source data stated on p. 17 and no embedded files.",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "Data",
+      "quantity": "no_data",
+      "reported_value": null,
+      "recomputed_value": null,
+      "difference": null,
+      "basis": "Supplied PDF and publisher metadata where appropriate"
+    },
+    {
+      "check_id": "e_26b77a159654",
+      "observation_id": "e_524144a2de7e",
+      "from_calls": [
+        "call:sess_6028077175c1/call_9f84b344995a"
+      ],
+      "statement": "PDN transfer sign for current drawn from a positive-resistance rail is negative (p. 9).",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "Mathematics",
+      "quantity": "sign",
+      "reported_value": null,
+      "recomputed_value": null,
+      "difference": null,
+      "basis": "Supplied PDF and publisher metadata where appropriate"
+    },
+    {
+      "check_id": "e_0684e5ea0d4e",
+      "observation_id": "e_2609c411a81c",
+      "from_calls": [
+        "call:sess_6028077175c1/call_9f84b344995a",
+        "call:sess_6028077175c1/call_6a1845abc2ca"
+      ],
+      "statement": "Ref. 24 title, author surname, year and publisher agree with DOI record (p. 17).",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "References",
+      "quantity": "ref24",
+      "reported_value": null,
+      "recomputed_value": null,
+      "difference": null,
+      "basis": "Supplied PDF and publisher metadata where appropriate"
+    }
+  ]
+}

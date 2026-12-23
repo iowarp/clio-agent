@@ -791,7 +791,7 @@ class PluginStore:
                 raise StoreError(
                     "user_agent_exists", f"Agent {agent.id!r} already exists; choose another name"
                 )
-            temporary = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+            temporary = path.parent / f".{uuid.uuid4().hex[:16]}.tmp"
             try:
                 temporary.write_text(json.dumps(agent.to_dict(), indent=1), encoding="utf-8")
                 os.replace(temporary, path)
@@ -812,7 +812,7 @@ class PluginStore:
         base.mkdir(parents=True, exist_ok=True)
         path = base / f"{digest}.json"
         if not path.is_file():
-            temporary = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+            temporary = path.parent / f".{uuid.uuid4().hex[:16]}.tmp"
             try:
                 temporary.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
                 with self.lock:

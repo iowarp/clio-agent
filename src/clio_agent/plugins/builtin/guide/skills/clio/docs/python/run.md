@@ -10,7 +10,7 @@ Run an agent once or in a conversation, give it files and images, follow and ste
 
 A run gives an agent a piece of work and brings back a result. This page covers one run, a conversation of several, and what you can do while one is going.
 
-Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+Needs CLIO newer than 0.9.7.8.
 
 ## A complete script
 

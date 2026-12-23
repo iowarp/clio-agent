@@ -292,6 +292,7 @@ def _remember_facts(tools: Mapping[str, Any]) -> None:
     the tools as built: read-only, whether it asks the gate itself, its own ``callers``."""
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
     from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
+        BOOKKEEPING_ATTR,
         READ_ONLY_ATTR,
         callable_title,
     )
@@ -309,6 +310,7 @@ def _remember_facts(tools: Mapping[str, Any]) -> None:
         facts[name] = {
             "title": callable_title(tool),
             "read_only": bool(getattr(func, READ_ONLY_ATTR, False)),
+            "bookkeeping": bool(getattr(func, BOOKKEEPING_ATTR, False)),
             "self_gated": bool(getattr(func, SELF_GATED_ATTR, False)),
             "callers": str(getattr(func, CALLERS_ATTR, "") or ""),
             "description": str(getattr(tool, "desc", "") or ""),

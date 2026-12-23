@@ -3,7 +3,12 @@ title: "Design a circuit board with KiCad"
 description: Turn on the KiCad connector, let the agent design a board from a brief, and watch and steer it in the board, schematic, BOM, checks, stackup and parts views.
 ---
 
-import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import Capture from '../../../components/overview/Capture';
+import { captureImage } from '../../../lib/captures';
+import kicadBoard50 from '../../../assets/captures/kicad-board-50.png';
+import kicad3d100 from '../../../assets/captures/kicad-3d-100.png';
+import kicadDrc100 from '../../../assets/captures/kicad-drc-100.png';
 
 The KiCad connector lets the agent design a printed circuit board in
 [KiCad](https://www.kicad.org/): choose parts, read their datasheets, draw the
@@ -49,6 +54,11 @@ the DXF, places and routes the board, and runs the design rule checks until they
 clean. It does not ask you to place or route anything. Preparing the release package for
 a board house is yours to approve.
 
+<Capture client:visible image={await captureImage(kicadBoard50)}
+  alt="Routed 50 by 35 mm USB-C ESP32-C3 temperature sensor PCB in the KiCad connector's interactive Board view alongside CLIO's conversation"
+  caption="The routed 50 × 35 mm USB-C ESP32-C3 + TMP100 sensor board inside the enclosure.dxf outline, opened in the KiCad connector's interactive Board view (20 footprints, 25 nets, 530 track segments, with PCB, 3D and BOM tabs)."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
 ## The views
 
 The agent opens the views as it works, each in a tab that follows every edit, whoever
@@ -70,6 +80,16 @@ At the start of a design the agent can open the **workbench**: the board, the BO
 the checks side by side, linked. Select a BOM row and its footprints light up on the
 board; select a violation and the board shows where it is; select a footprint and its
 BOM row is selected. A chart below follows the placement passes.
+
+<Capture client:visible image={await captureImage(kicad3d100)}
+  alt="Full-width 3D view of the populated USB-C ESP32-C3 temperature sensor board inside the KiCad connector's Board viewer"
+  caption="Switching the Board view to its 3D tab at full width shows the populated ESP32-C3-WROOM-02 module, antenna keepout, tactile boot button, AP2112K regulator, TMP100 sensor and ground pours."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
+
+<Capture client:visible image={await captureImage(kicadDrc100)}
+  alt="Full-width KiCad Checks view showing 0 ERC violations, 0 unconnected nets, and 10 silkscreen and library warnings grouped by rule"
+  caption="The Checks view expanded to full width: 0 ERC violations, 0 DRC errors and 0 unconnected nets, with the remaining 10 silkscreen and footprint-library warnings grouped by rule and board coordinates."
+  sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Steer it
 

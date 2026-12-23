@@ -1,0 +1,43 @@
+﻿{
+    "id":  "lean",
+    "name":  "Lean",
+    "description":  "State and prove mathematics in Lean 4 with Mathlib, checked on this computer",
+    "logo_url":  "/v1/connectors/lean/logo",
+    "logo_dark_url":  "/v1/connectors/lean/logo?theme=dark",
+    "source":  "catalog",
+    "group":  null,
+    "kit":  null,
+    "requires":  null,
+    "outside_sandbox":  null,
+    "desktop":  null,
+    "unavailable":  null,
+    "enabled":  true,
+    "plugin":  "lean",
+    "plugin_ref":  "clio/lean",
+    "tool_count":  22,
+    "state":  {
+                  "status":  "ready",
+                  "needs":  [
+
+                            ],
+                  "reason":  null,
+                  "error":  null
+              },
+    "needs":  [
+                  {
+                      "key":  "lean_project",
+                      "kind":  "value",
+                      "label":  "Lean project folder",
+                      "help":  "Leave empty to use the lean folder of the workspace. Otherwise the folder that holds lakefile and lean-toolchain.",
+                      "required":  false,
+                      "agent_settable":  true,
+                      "default":  null,
+                      "options":  [
+
+                                  ],
+                      "group":  null,
+                      "value":  null,
+                      "has_value":  false
+                  }
+              ]
+}

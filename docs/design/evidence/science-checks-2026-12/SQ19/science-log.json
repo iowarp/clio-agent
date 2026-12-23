@@ -1,0 +1,421 @@
+{
+  "session_id": "sess_a5dc7aac8540",
+  "in_study": true,
+  "study": "e_1fad86f44159",
+  "root_session_id": "sess_a5dc7aac8540",
+  "branches": [
+    {
+      "session_id": "sess_a5dc7aac8540",
+      "title": "SQ19 cross-idea outcome isolation",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_209ae547ba3d44e8981ae056f9ca220b",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_1fad86f44159",
+      "study": "e_1fad86f44159",
+      "branch": "sess_a5dc7aac8540",
+      "session": "sess_a5dc7aac8540",
+      "type": "question",
+      "fields": {
+        "statement": "Does a later failure under Idea 2 overwrite an earlier pass under Idea 1?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T09:50:32.414834+00:00",
+      "invocation": "call_ccd557b0700b",
+      "status_reason": "The conclusion citing Idea 1 passed validation despite the later failure under Idea 2.",
+      "status_at": "2026-12-19T09:51:04.711293+00:00",
+      "status_branch": "sess_a5dc7aac8540"
+    },
+    {
+      "id": "e_86171b84434a",
+      "study": "e_1fad86f44159",
+      "branch": "sess_a5dc7aac8540",
+      "session": "sess_a5dc7aac8540",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Idea 1 meets the target",
+        "refuting_prediction": "Idea 1 returns False",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_1fad86f44159"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T09:50:34.336969+00:00",
+      "invocation": "call_1d2f2957c025",
+      "status_reason": "O1_pass met target",
+      "status_at": "2026-12-19T09:50:55.530709+00:00",
+      "status_branch": "sess_a5dc7aac8540"
+    },
+    {
+      "id": "e_a7790ceddfd8",
+      "study": "e_1fad86f44159",
+      "branch": "sess_a5dc7aac8540",
+      "session": "sess_a5dc7aac8540",
+      "type": "experiment",
+      "fields": {
+        "method": "Run Idea 1"
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_86171b84434a"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T09:50:36.655515+00:00",
+      "invocation": "call_7c7fe46395f4",
+      "status_reason": "Idea 1 run recorded",
+      "status_at": "2026-12-19T09:50:55.469016+00:00",
+      "status_branch": "sess_a5dc7aac8540"
+    },
+    {
+      "id": "e_5cfe353135cb",
+      "study": "e_1fad86f44159",
+      "branch": "sess_a5dc7aac8540",
+      "session": "sess_a5dc7aac8540",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Idea 2 meets the target",
+        "refuting_prediction": "Idea 2 returns False",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_1fad86f44159"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_86171b84434a"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T09:50:36.671371+00:00",
+      "invocation": "call_598e90c60b12",
+      "status_reason": "O2_fail missed target",
+      "status_at": "2026-12-19T09:50:55.386664+00:00",
+      "status_branch": "sess_a5dc7aac8540"
+    },
+    {
+      "id": "e_0835709371f3",
+      "study": "e_1fad86f44159",
+      "branch": "sess_a5dc7aac8540",
+      "session": "sess_a5dc7aac8540",
+      "type": "experiment",
+      "fields": {
+        "method": "Run Idea 2"
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_5cfe353135cb"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T09:50:39.781302+00:00",
+      "invocation": "call_712b0e694615",
+      "status_reason": "Idea 2 run recorded",
+      "status_at": "2026-12-19T09:50:55.500991+00:00",
+      "status_branch": "sess_a5dc7aac8540"
+    },
+    {
+      "id": "e_0b83b89c551d",
+      "study": "e_1fad86f44159",
+      "branch": "sess_a5dc7aac8540",
+      "session": "sess_a5dc7aac8540",
+      "type": "check",
+      "fields": {
+        "statement": "Target reaches True",
+        "role": "objective",
+        "method": "run_python value",
+        "basis": "mechanism test",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_1fad86f44159"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:50:41.443148+00:00",
+      "invocation": "call_2a3113c7051d",
+      "derived": {
+        "state": "mixed",
+        "runs": 2,
+        "passes": 1,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_fb5ef9b5e6ee",
+            "value": "pass",
+            "hypothesis": "e_86171b84434a",
+            "experiment": "e_a7790ceddfd8",
+            "branch": "sess_a5dc7aac8540",
+            "at": "2026-12-19T09:50:48.627723+00:00"
+          },
+          {
+            "observation": "e_e87ce8585b82",
+            "value": "fail",
+            "hypothesis": "e_5cfe353135cb",
+            "experiment": "e_0835709371f3",
+            "branch": "sess_a5dc7aac8540",
+            "at": "2026-12-19T09:50:52.860730+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_86171b84434a",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_fb5ef9b5e6ee"
+            ]
+          },
+          {
+            "hypothesis": "e_5cfe353135cb",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_e87ce8585b82"
+            ]
+          }
+        ],
+        "newest_outcome": "e_e87ce8585b82",
+        "resolved_at": "2026-12-19T09:50:52.860730+00:00",
+        "question": "e_1fad86f44159"
+      }
+    },
+    {
+      "id": "e_fb5ef9b5e6ee",
+      "study": "e_1fad86f44159",
+      "branch": "sess_a5dc7aac8540",
+      "session": "sess_a5dc7aac8540",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_a5dc7aac8540/call_c7a8a96b2a40"
+        ],
+        "result": "Idea 1 passed",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_a5dc7aac8540/call_c7a8a96b2a40",
+          "field": "value",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_c7a8a96b2a40",
+            "tool": "run_python",
+            "args": {
+              "code": "True",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:50:44.759264+00:00",
+            "completed_at": "2026-12-19T09:50:46.538855+00:00",
+            "result_sha256": "f35424b23297100371cb03f6472042c2462110387aa39d0117d03278498abbf5",
+            "reference": "call:sess_a5dc7aac8540/call_c7a8a96b2a40",
+            "session": "sess_a5dc7aac8540",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_a7790ceddfd8"
+        },
+        {
+          "relation": "check",
+          "to": "e_0b83b89c551d"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:50:48.627723+00:00",
+      "invocation": "call_b63ba2ef25a8"
+    },
+    {
+      "id": "e_e87ce8585b82",
+      "study": "e_1fad86f44159",
+      "branch": "sess_a5dc7aac8540",
+      "session": "sess_a5dc7aac8540",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_a5dc7aac8540/call_0b2aed2b7977"
+        ],
+        "result": "Idea 2 failed",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_a5dc7aac8540/call_0b2aed2b7977",
+          "field": "value",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_0b2aed2b7977",
+            "tool": "run_python",
+            "args": {
+              "code": "False",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:50:50.171072+00:00",
+            "completed_at": "2026-12-19T09:50:50.227611+00:00",
+            "result_sha256": "c4e75cfa868fdb81a86c1386910a1d0ef7e951efbb14933e96e8fe11839755c6",
+            "reference": "call:sess_a5dc7aac8540/call_0b2aed2b7977",
+            "session": "sess_a5dc7aac8540",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_0835709371f3"
+        },
+        {
+          "relation": "check",
+          "to": "e_0b83b89c551d"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:50:52.860730+00:00",
+      "invocation": "call_924835f04537"
+    },
+    {
+      "id": "e_22be44c6b797",
+      "study": "e_1fad86f44159",
+      "branch": "sess_a5dc7aac8540",
+      "session": "sess_a5dc7aac8540",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Idea 1 meets the target despite Idea 2 failing.",
+        "claims": [
+          {
+            "text": "Idea 1 passed target while Idea 2 failed",
+            "cites": [
+              "e_fb5ef9b5e6ee"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [],
+        "relation": "answers",
+        "unvalidated": [
+          "Mechanism check only"
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_1fad86f44159"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:51:02.919172+00:00",
+      "invocation": "call_ed4c9305fe46",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_0b83b89c551d",
+            "role": "objective",
+            "status": "open",
+            "state": "mixed"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_0b83b89c551d",
+            "status": "open",
+            "cited": [
+              "e_fb5ef9b5e6ee"
+            ],
+            "hypothesis": "e_86171b84434a",
+            "verdict": "supported",
+            "verdict_reason": "O1_pass met target",
+            "others": [],
+            "elsewhere": [
+              {
+                "observation": "e_e87ce8585b82",
+                "value": "fail",
+                "hypothesis": "e_5cfe353135cb"
+              }
+            ],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [
+    {
+      "id": "e_e4dacb2b104f",
+      "kind": "stop",
+      "attempted": "conclusion",
+      "reason": "objective_unmet",
+      "message": "no claim cites a passing run of 1 target: e_0b83b89c551d (Target reaches True). The answer names the run it stands on: for each target a claim cites the observation whose outcome on that check is pass. Where no run passed, the ways forward are: run the check under an idea that can meet it (a new one, or one that combines others); ask the person to waive it (set_status waived, with the reason); or supersede it with a check the person agrees to.",
+      "checks": [
+        "e_0b83b89c551d"
+      ],
+      "approved": null,
+      "answered_by": null,
+      "question": "",
+      "branch": "sess_a5dc7aac8540",
+      "at": "2026-12-19T09:51:00.712043+00:00"
+    }
+  ],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_1fad86f44159/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 17,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

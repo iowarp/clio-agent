@@ -85,9 +85,9 @@ def note_startup_interruption(self: Conversations, sid: str) -> None:
         if self.history.mail_item(sid, identity) is not None:
             return
         message = (
-            "SessionStart observation hooks were interrupted. Their owned process work has settled, "
-            "but external effects may have occurred. Hooks were not replayed. Inspect the retained "
-            "startup evidence and environment before deliberately retrying or revising that work."
+            "Startup hooks for this conversation stopped before finishing when CLIO was "
+            "interrupted. CLIO did not run them again; check any setup steps they perform "
+            "before continuing."
         )
         content = (
             original.content

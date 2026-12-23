@@ -151,6 +151,46 @@ def publish(app: "FastAPI", payload: dict[str, Any]) -> None:
     app.state.bus.publish(Event(type="provider_catalog.refreshed", session_id="", payload=payload))
 
 
+def update_model_context_controls(
+    app: "FastAPI", provider_id: str, model_id: str, controls: dict[str, Any]
+) -> None:
+    """Patch one model's ``context_controls`` in the live catalog snapshot and notify clients.
+
+    Avoids re-running a provider handshake just because a user saved a working-context
+    choice, while ensuring ``GET /v1/provider-catalog`` and SSE subscribers reflect
+    the new choice immediately.
+    """
+    cached = getattr(app.state, "provider_catalog", None)
+    if not isinstance(cached, dict):
+        return
+    providers = cached.get("providers")
+    if not isinstance(providers, list):
+        return
+    changed = False
+    updated_providers: list[Any] = []
+    for provider in providers:
+        if not isinstance(provider, dict) or str(provider.get("id") or "") != provider_id:
+            updated_providers.append(provider)
+            continue
+        models = provider.get("models")
+        if not isinstance(models, list):
+            updated_providers.append(provider)
+            continue
+        updated_models: list[Any] = []
+        for row in models:
+            if isinstance(row, dict) and str(row.get("model_id") or "") == model_id:
+                updated_models.append({**row, "context_controls": controls})
+                changed = True
+            else:
+                updated_models.append(row)
+        updated_providers.append({**provider, "models": updated_models})
+    if not changed:
+        return
+    payload = {**cached, "providers": updated_providers}
+    app.state.provider_catalog = payload
+    publish(app, _with_checking_overlay(app, payload))
+
+
 def _payload(providers: list[dict[str, Any]]) -> dict[str, Any]:
     return {"catalog_id": "active", "providers": providers, "authoritative": "live_handshake"}
 

@@ -24,6 +24,12 @@ from typing import Any
 
 from clio_agent.arc.task_types import MailItem
 from clio_agent.gact.native_work import now
+from clio_agent.gact.task_interruption_messages import (
+    describe_task_subject,
+    humanize_task_message,
+    is_legacy_jargon_notice,
+    read_submission_arguments,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -118,8 +124,23 @@ def _describe_item(history: Any, item: MailItem) -> str:
             detail = " ".join(payload.split())
     except Exception:  # noqa: BLE001 - best-effort summary only
         detail = ""
-    if len(detail) > 140:
-        detail = detail[:137].rstrip() + "..."
+    if item.handle:
+        try:
+            task = history.task_snapshot(item.handle)
+        except Exception:  # noqa: BLE001 - best-effort summary only
+            task = None
+        if task is not None:
+            if not detail or is_legacy_jargon_notice(detail):
+                upgraded = humanize_task_message(history, task, detail)
+                if upgraded:
+                    detail = upgraded
+                elif item.kind == "task_result":
+                    args = read_submission_arguments(history, task)
+                    subject = describe_task_subject(task, args)
+                    status_words = task.status.replace("_", " ")
+                    detail = f"{subject} {status_words} before the restart."
+    if len(detail) > 240:
+        detail = detail[:237].rstrip() + "..."
     if detail:
         return f"- {detail}"
     fallback = _FALLBACK_DESCRIPTIONS.get(item.kind, "A pending update is waiting.")
@@ -141,22 +162,20 @@ def _build_pending_summary(history: Any, pending: Sequence[MailItem]) -> list[st
 def _format_marker_text(summary_lines: Sequence[str], *, interrupted: bool) -> str:
     """Plain-language transcript notice shown to the person after a backend restart."""
     header = (
-        "The CLIO service restarted while this conversation had pending work. "
-        "No new turn was started automatically."
+        "CLIO restarted while work in this conversation was still in progress, "
+        "so it paused here instead of continuing on its own."
     )
     if summary_lines:
         items_block = "\n".join(summary_lines)
         return (
             f"{header}\n\n"
-            f"Waiting from before the restart:\n{items_block}\n\n"
-            "Send a message to continue now, or they will be picked up automatically "
-            "when new work arrives."
+            f"From before the restart:\n{items_block}\n\n"
+            "Send a message whenever you want CLIO to continue."
         )
     if interrupted:
         return (
-            f"{header}\n\n"
-            "Your previous reply was interrupted before it finished. "
-            "Send a message to continue now, or it will resume when new work arrives."
+            "CLIO restarted while replying, so it paused here instead of continuing on its own.\n\n"
+            "Send a message whenever you want CLIO to continue."
         )
     return header
 
