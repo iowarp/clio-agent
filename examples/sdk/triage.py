@@ -16,7 +16,7 @@ import tempfile
 import textwrap
 from pathlib import Path
 
-from clio import ClaudeCode, Provider
+from clio import ClaudeCode, Conversation, Provider
 from clio.marketplace.default import Standard
 
 
@@ -24,7 +24,7 @@ class Triage(Standard):
     """A bug triager that reproduces a report, finds its root cause and fixes it with a test."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = "coding"
+    conversation = Conversation.coding
     max_turns = 60
 
 
@@ -118,7 +118,7 @@ def main() -> int:
     for change in result.changes:
         print(f"{change.kind}: {change.path} (+{change.lines_added} -{change.lines_removed})")
 
-    fixed = result.status == "completed" and check(repo, args.tests, demo)
+    fixed = result.completed and check(repo, args.tests, demo)
     cost = result.usage.cost_usd
     print(f"\nVERDICT: {'fixed and verified' if fixed else 'not verified'}", end=" ")
     print(f"(cost {'not reported' if cost is None else f'${cost:.2f}'})")

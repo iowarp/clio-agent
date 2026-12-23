@@ -22,7 +22,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-from clio import Allow, AskedPermission, AskedQuestion, Attended, ClaudeCode, Deny, Provider
+from clio import (
+    Allow,
+    Approval,
+    AskedPermission,
+    AskedQuestion,
+    Attended,
+    ClaudeCode,
+    Conversation,
+    Deny,
+    Provider,
+)
 from clio.marketplace.default import Standard
 
 FOLDER = Path(tempfile.mkdtemp(prefix="clio-attended-")).resolve()
@@ -31,7 +41,7 @@ class Migrator(Standard):
     """A database engineer who writes schema migrations."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = "coding"
+    conversation = Conversation.coding
     max_turns = 40
 
 def on_question(question: AskedQuestion) -> str:
@@ -54,7 +64,7 @@ Give the functions to the run:
         workspace=FOLDER,
         model=args.model,
         attended=Attended(question=on_question, permission=on_permission),
-        approval="ask",
+        approval=Approval.ask,
     )
 ```
 
@@ -67,7 +77,7 @@ The whole script is [`attended.py`](https://github.com/iowarp/clio-agent/blob/de
 | Function | Gets | Returns |
 |---|---|---|
 | `question` | `prompt`, `options`, `allow_text`, `session_id` | Text, or one of `options`. When `allow_text` is false, only an option counts. If the agent asks several questions at once, the function is called for each |
-| `permission` | `tool`, `summary`, `path`, `host`, `input`, `session_id` | `Allow()`, `Allow(scope="session")` for the rest of the session, or `Deny("why")` |
+| `permission` | `tool`, `summary`, `path`, `host`, `input`, `session_id` | `Allow()`, `Allow(for_session=True)` for the rest of the session, or `Deny("why")` |
 | `input` (optional) | `kind` (`form`, `url` or `connector`), `title`, `prompt`, `fields`, `url`, `tool`, `session_id` | The values as `{name: value}`, `Allow()` to accept without any, or `Deny("why")` |
 
 - The agent reads the reason you give to `Deny`, so say what it may do instead.
@@ -82,9 +92,9 @@ The whole script is [`attended.py`](https://github.com/iowarp/clio-agent/blob/de
 
 | `approval` | What is asked |
 |---|---|
-| `"ask"` (default) | Every call that can change something |
-| `"auto-edits"` | The same, except changes to files by the file tools |
-| `"ai-review"` | Only what CLIO's own reviewer does not settle by itself |
+| `Approval.ask` (default) | Every call that can change something |
+| `Approval.auto_edits` | The same, except changes to files by the file tools |
+| `Approval.ai_review` | Only what CLIO's own reviewer does not settle by itself |
 
 `approval` works only together with `attended`; on its own it raises a `ValueError`. Your own deny rules in CLIO apply in every mode, and what they deny is not asked.
 
@@ -115,6 +125,6 @@ Each entry of `result.refused` also has `what` was asked, `why` it was refused a
 
 `attended` and `approval` belong to a whole session, so give them to `session(...)`, not to a single `run` in it. A conversation you started in the app can be continued with `session(id=..., attended=...)`; it keeps the `approval` you give it. A session that a script made unattended stays that way, and giving it `attended` raises a `ValueError`.
 
-With `mode="plan"` the run ends with the agent's plan, and your functions are not asked to approve it. To carry it out, continue the session with `mode="edit"`.
+With `mode=Mode.plan` the run ends with the agent's plan, and your functions are not asked to approve it. To carry it out, continue the session with `mode=Mode.edit`.
 
 When the script closes the session or ends, the run is cancelled, so nothing is left waiting. Subagents still working when a run's session closes are stopped too, with a warning, because nobody is left to answer them.

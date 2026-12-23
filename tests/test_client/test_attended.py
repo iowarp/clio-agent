@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 import clio.running
-from clio import Agent
+from clio import Agent, Approval
 from clio_agent.client import ClioClient, ClioOptions, ModelUse
 from clio_agent.client.attended import Allow, Attended
 
@@ -59,7 +59,7 @@ def test_who_is_asked_is_fixed_by_how_the_session_was_made(
 ) -> None:
     before = {row.id for row in here.sessions.list()}
     with pytest.raises(ValueError, match="needs attended=Attended"):
-        Triage.run("hello", approval="ask", workspace=tmp_path)
+        Triage.run("hello", approval=Approval.ask, workspace=tmp_path)
     assert {row.id for row in here.sessions.list()} == before
 
     attended = Attended(question=str, permission=_allow)
@@ -69,7 +69,9 @@ def test_who_is_asked_is_fixed_by_how_the_session_was_made(
         Triage().session(id=unattended.session_id, attended=attended)
     assert here.sessions.get(unattended.session_id).approval_mode == "bypass"
 
-    answered = Triage.run("hello", workspace=tmp_path, attended=attended, approval="auto-edits")
+    answered = Triage.run(
+        "hello", workspace=tmp_path, attended=attended, approval=Approval.auto_edits
+    )
     assert answered.status == "completed", answered.error
     session = here.sessions.get(answered.session_id)
     assert not session.metadata.get("unattended")

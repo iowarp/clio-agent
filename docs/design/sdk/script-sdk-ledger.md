@@ -570,6 +570,70 @@ trust until the server stops, and the store shows it until the next server start
 the agent writes and adds to its own conversation stays trusted, as in a conversation that
 runs in bypass; so does what a script brings itself, which is in no plugin list.
 
+## After the plan: names in place of text
+
+The lead's rule, given after the phases were done: a word with a fixed set of values is
+never written as text, because text is checked only when the script runs. It is plan
+decision 14. Each is a `StrEnum` exported from `clio`: its value is the word the server
+reads, so nothing on the wire changed.
+
+| What | Before | Now | Text still accepted? |
+| --- | --- | --- | --- |
+| Conversation mode | `conversation = "coding"` | `Conversation.coding` | No: `TypeError` that says what to write |
+| Effort, mode | `effort="high"`, `mode="plan"` (names existed; text was also taken) | `Effort.high`, `Mode.plan` | No |
+| Approval of an attended run | `approval="ask"` | `Approval.ask`, `.auto_edits`, `.ai_review` | No |
+| Access to a data source | `data.folder(..., mode="working_copy")` | `access=Access.working_copy` | No |
+| MCP transport | `McpServer.http(transport="sse")` | `Transport.sse` | No |
+| Permission rule | `policies.add(tool="shell_bash", action="deny")` | `action=Action.deny`, and `tool=` takes a tool (`shell.tools.shell_bash`) or a pattern | No, for the action |
+| Permission answer | `Allow(scope="session")` | `Allow(for_session=True)` | Gone |
+| Cancel | `cancel(children="keep")` | `cancel(keep_children=True)` | Gone |
+| Hook event | `@hook("tool_call")` | `@hook(On.tool_call)` | Yes: released marketplaces write text, and must keep loading |
+| Hook tool filter | `tools="shell_.*"` | `tools=shell.tools` or a list of tools; a regular expression still works | Yes |
+| Subagent | `effects="read"`, `derive="caller"` | `Effects.read`, `Derive.caller` | Yes, for the same reason |
+| A tool's defaults | `permission="ask"`, `callers="code"` | `Action.ask`, `Callers.code` | Yes, for the same reason |
+| Model preference | `Prefers(effort="high")` | `Prefers(effort=Effort.high)` | Yes, for the same reason |
+| How a run ended | `result.status == "completed"` | `result.completed`; `result.status` is a `Status` | It compares equal to the text |
+| What happened to a file | `change.kind == "created"` | `ChangeKind.created` | It compares equal; a kind a newer server adds is kept as it came |
+
+Where text is still accepted, the parameter is typed as the name, so a type checker
+flags text in a new script while an older plugin still loads.
+
+- **Also changed:** the generated marketplace module writes a named setting as its name;
+  the marketplace's `Barebone`, its delegation roles, the science-log hook and two test
+  fixtures use the names; every example and page; the reference page lists the new names.
+- **What was run:** `ruff check`, `ruff format --check` and `mypy src/` (2,287 files) are
+  clean; the generated-file checks pass, the reference page and the markdown export
+  regenerated. Contract tests of the client, the SDK, the tools and the server: 739 passed,
+  8 skipped; one failed because its fixture read the marketplace before the boot had
+  installed it, and passes with the fixture waiting, as `test_agent_without_core` already
+  does. The 17 journeys that drive the SDK pass (47 cases), the scripted SSH one included.
+- **Live, plain requests:** `own_tools.py` (27 s: named hook events, a hook filtered by
+  `shell.tools`), `attended.py` (28 s: `Approval.ask`) and `settings.py` (31 s: `Mode.plan`,
+  `Effort.high`) exit 0. The first run of `settings.py` was stopped by its 420 s limit
+  while the model was still writing; the second, unchanged, finished in 31 s. The cause of
+  the long first run is not known.
+
+### Still text, by choice or not yet done
+
+| What | Why |
+| --- | --- |
+| Model ids, host names, bucket addresses, variable names, the request | Free text with no fixed vocabulary |
+| `result.error.code` | The server's error codes are an open list; the typed exceptions (`ProviderNotAllowed`, `SettingRefused`, ...) are the named form |
+| Setting names as keys: `result.settings["sandbox"]`, and `.source` (`"session"`, `"class:Triage"`) | Not done |
+| `Local(settings={"limits.lm_call_s": 3600})` | Keys of `config.yaml`, several hundred; not done |
+| `result.trace(scope="tool.")`, a task's `kind` and `status` | Event and task vocabularies of the server; not done |
+| The management namespaces (`client.sources`, `client.compute`, `client.sessions`, ...) | They mirror the HTTP surface with `Literal` types, which a type checker does check; `policies.add` is the one converted |
+| A flow's name (`flow = "react"`) | Flows are left for the work after this |
+| The marketplace's own agent files (`plugins = Agent.plugins + ["workspace", "shell", ...]`) | The names module is generated from these files, so they cannot import it |
+
+### The mode is about to change again
+
+The lead's direction, not built here: the `conversation` setting goes away. An agent that
+derives from a `CodingAgent` is in coding mode and every other agent is in science mode;
+science mode adds no plugins, and `scientific-method` and `science-log` come from
+deriving from `ScienceAgent`, which `develop` already has. No `CodingAgent` is on any
+pushed branch of clio-agent or the marketplace as of this entry.
+
 ## Notes from the lead for the work after this
 
 - **`core` is one plugin and should be several.** An agent without `core` that still has

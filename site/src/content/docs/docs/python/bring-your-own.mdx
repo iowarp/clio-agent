@@ -14,7 +14,7 @@ This agent writes up instrument runs. The skill says how the lab writes a report
 ```python
 import lab_report  # ./lab_report/SKILL.md
 
-from clio import ClaudeCode, McpServer, PluginRoot, Prefers, Provider, Subagent
+from clio import ClaudeCode, Effects, Effort, McpServer, PluginRoot, Prefers, Provider, Subagent
 from clio.marketplace.default import Standard, workspace
 
 stats = McpServer.stdio(
@@ -31,8 +31,8 @@ checker = Subagent(
     prompt="You check a run's report against its data. Say what is wrong, with the numbers.",
     description="Checks a finished report against the data it describes.",
     plugins=[workspace],
-    effects="read",  # it reads, and cannot write
-    prefers=Prefers(effort="high"),
+    effects=Effects.read,  # it reads, and cannot write
+    prefers=Prefers(effort=Effort.high),
 )
 
 
@@ -110,7 +110,7 @@ Paths in `files` and `Skill.dir` start at the folder of your script.
 
 ## Subagents
 
-A `Subagent` has a prompt of its own and the plugins you give it. The agent reads its description and decides when to use it. `effects="read"` keeps it from changing anything. It also gets the skills and MCP servers of the script, and not the `instructions`.
+A `Subagent` has a prompt of its own and the plugins you give it. The agent reads its description and decides when to use it. `effects=Effects.read` keeps it from changing anything. It also gets the skills and MCP servers of the script, and not the `instructions`.
 
 ## What CLIO does with it
 

@@ -19,7 +19,7 @@ class Builder(Standard):
     """Builds the project and reports what the build printed."""
 
     model = ClaudeCode("claude-sonnet-5-5")
-    conversation = "coding"
+    conversation = Conversation.coding
     sandbox = Sandbox(
         write=[CACHE],  # besides the workspace
         env=["CI", "CARGO_*"],  # besides PATH, HOME and the other basic ones

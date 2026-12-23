@@ -44,7 +44,7 @@ def main() -> int:
     result = agent.run(args.question, model=args.model)
 
     print(result.text or result.error)
-    return 0 if result.status == "completed" else 1
+    return 0 if result.completed else 1
 
 
 if __name__ == "__main__":

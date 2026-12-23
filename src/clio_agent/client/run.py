@@ -14,8 +14,8 @@ its preamble arrives, so no event of the run is missed. While it runs:
 The result (:mod:`clio_agent.client.results`) reads the server's own records: the final
 message, the session's usage (``GET /v1/sessions/{sid}/usage``) and, for a run that
 reached ``max_turns`` or ``max_budget_usd``, the limit it reached. A run that fails
-returns ``status="failed"`` with the server's typed error; it does not raise. One that is
-stopped (:mod:`clio_agent.client.control`) returns ``status="cancelled"``.
+returns ``Status.failed`` with the server's typed error; it does not raise. One that is
+stopped (:mod:`clio_agent.client.control`) returns ``Status.cancelled``.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 from clio_agent.client.control import Flight, RunStream
 from clio_agent.client.errors import RunInFlight
 from clio_agent.client.events import MessageCompleted, SessionSnapshot, StreamEvent
+from clio_agent.client.names import Status
 from clio_agent.client.results import (
     AGENT_KINDS,
     Artifact,
@@ -325,9 +326,9 @@ class RunEngine:
             )
         elif flight.stopping and (completed is None or error is not None):
             error = _stop_error(flight, error, confirmed=completed is not None)
-        status = "completed"
+        status = Status.completed
         if error is not None:
-            status = "cancelled" if error.code in _CANCELLED else "failed"
+            status = Status.cancelled if error.code in _CANCELLED else Status.failed
         return RunResult(
             status=status,
             text=text,

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import MODEL_ID, Clio, tool_turn
 
-from clio import LMStudio
+from clio import Conversation, LMStudio
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import Standard
 
@@ -34,7 +34,7 @@ Path("notes.txt").unlink()
 class Worker(Standard):
     """Runs the commands it is asked to."""
 
-    conversation = "coding"
+    conversation = Conversation.coding
 
 
 def _listed(result: object) -> dict[str, tuple[str, str]]:

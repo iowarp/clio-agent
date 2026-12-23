@@ -27,7 +27,7 @@ class Reader(Standard):
 QUESTION = "Why does a hash table need a good hash function?"
 
 async def ask_all(
-    models: list[Provider | None], question: str, effort: str | None
+    models: list[Provider | None], question: str, effort: Effort | None
 ) -> list[RunResult]:
     settings = {"effort": effort} if effort else {}  # else the class's
     return await asyncio.gather(
@@ -105,7 +105,7 @@ When a key or a sign-in is missing, the run stops before it starts with `SetupRe
 
 ## Effort and sampling
 
-`effort` is how hard the model thinks: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra`, as text or as `Effort.high`. A model offers some of these levels, and one it does not offer is refused. In a conversation it can change for one message: `chat.run("...", effort="max")`.
+`effort` is how hard the model thinks: `Effort.off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra`. A model offers some of these levels, and one it does not offer is refused. In a conversation it can change for one message: `chat.run("...", effort=Effort.max)`.
 
 `sampling` is how the model picks its words, for the agent and its subagents:
 
@@ -129,7 +129,7 @@ An agent's own model does not do everything. Two settings name the others, here 
 
 - **`fast_model`** does CLIO's helper work, such as titles and judging a goal. Without it, CLIO uses the fast model you chose in its settings, else the small model of the same account, else the agent's own.
 - **`subagent_models`** gives a subagent its model when the agent starts it without naming one. `Main` is the agent's own model, so it follows a run that changes `model`. A run's dict adds to the class's, key by key.
-- **A subagent you define** says what it would like where you define it: `Subagent(..., prefers=Prefers(effort="high"))`.
+- **A subagent you define** says what it would like where you define it: `Subagent(..., prefers=Prefers(effort=Effort.high))`.
 
 Both settings take a model that CLIO can reach by itself, or one of the agent's own provider. They take no `api_key=`: set the provider's variable, or save the key in CLIO.
 

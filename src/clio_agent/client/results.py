@@ -29,6 +29,7 @@ from clio_agent.client.errors import (
     RunFailed,
     error_from_response,
 )
+from clio_agent.client.names import ChangeKind, Status
 from clio_agent.client.types import ErrorInfo, Message
 
 if TYPE_CHECKING:
@@ -172,8 +173,8 @@ class Change:
 
     id: str
     path: str
-    #: ``created``, ``modified`` or ``deleted``.
-    kind: str
+    #: What happened to the file.
+    kind: ChangeKind
     #: The change as a unified diff; empty for a binary or large file, and for a file
     #: whose content the server did not keep.
     diff: str
@@ -417,7 +418,7 @@ def _change(row: dict[str, Any], session_id: str, client: ClioClient) -> Change:
     return Change(
         id=str(row.get("id") or ""),
         path=str(row.get("path") or ""),
-        kind=str(row.get("kind") or ""),
+        kind=ChangeKind(str(row.get("kind") or "")),
         diff=str(row.get("unified_diff") or ""),
         session_id=session_id,
         lines_added=int(row.get("lines_added") or 0),
@@ -503,8 +504,8 @@ class RunResult:
     call :meth:`raise_for_status`.
     """
 
-    #: ``completed``, ``failed`` or ``cancelled``.
-    status: str
+    #: How it ended.
+    status: Status
     #: The agent's final answer: what it wrote after its last step, without what it said
     #: on the way there (:attr:`transcript_text` has that too).
     text: str
@@ -548,10 +549,16 @@ class RunResult:
             raise OutputUnavailable(self)
         return self._output
 
+    @property
+    def completed(self) -> bool:
+        """Whether the run completed: it neither failed nor was cancelled."""
+
+        return self.status == Status.completed
+
     def raise_for_status(self) -> RunResult:
         """Raise :class:`RunFailed` unless the run completed; else return this result."""
 
-        if self.status != "completed":
+        if not self.completed:
             raise RunFailed(self)
         return self
 

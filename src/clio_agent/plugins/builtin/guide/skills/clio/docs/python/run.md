@@ -21,7 +21,7 @@ class Editor(Standard):
     """An editor who writes release notes for the people who use the program."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = "coding"
+    conversation = Conversation.coding
     max_turns = 40  # for the whole conversation
     max_budget_usd = 2.00
 ```
@@ -120,9 +120,9 @@ Leaving the loop early does not stop the run. `stream.cancel()` does, and the lo
 
 - `chat.start(...)` starts a run and returns at once. `run.done()` says whether it ended, and `run.result()` waits for it.
 - `chat.steer("...")` adds to the work under way. The agent reads it at its next step, and answers it separately if it was already done.
-- `chat.cancel()`, `run.cancel()` and `stream.cancel()` stop the run on the server, the subagents and background work it started too. `children="keep"` leaves those running.
+- `chat.cancel()`, `run.cancel()` and `stream.cancel()` stop the run on the server, the subagents and background work it started too. `keep_children=True` leaves those running.
 
-A stopped run returns a result whose `status` is `cancelled`. Leaving the `with` block of a conversation while a run is going stops it as well.
+A stopped run returns a result whose `status` is `Status.cancelled`. Leaving the `with` block of a conversation while a run is going stops it as well.
 
 Ctrl-C also stops the run on the server, but your script gets no result: `run` raises `KeyboardInterrupt`, as Python does everywhere. The conversation stays in CLIO.
 

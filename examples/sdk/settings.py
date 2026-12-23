@@ -69,7 +69,7 @@ def main() -> int:
 
     untouched = (folder / "mean.py").read_text(encoding="utf-8") == DEMO["mean.py"]
     print(f"\nVERDICT: {result.status}, mean.py {'unchanged' if untouched else 'CHANGED'}")
-    return 0 if result.status == "completed" and untouched else 1
+    return 0 if result.completed and untouched else 1
 
 
 if __name__ == "__main__":

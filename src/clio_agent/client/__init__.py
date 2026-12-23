@@ -104,6 +104,7 @@ from clio_agent.client.events import (
 )
 from clio_agent.client.launch import Telemetry
 from clio_agent.client.model_check import ModelUse, ProviderNotAllowed
+from clio_agent.client.names import Access, Action, ChangeKind, Status
 from clio_agent.client.options import ClioOptions
 from clio_agent.client.provider import Provider, ProviderParseError
 from clio_agent.client.providers import *  # noqa: F403 - generated from the provider catalog
@@ -156,6 +157,8 @@ from clio_agent.client.types import (
 # ``Agent`` (``AgentInfo``'s name through 0.9.7.1) still imports from here, but is not
 # exported: in ``clio`` that name is the SDK's agent class.
 __all__ = [
+    "Access",
+    "Action",
     "AgentInfo",
     "AgentNotAvailable",
     "Artifact",
@@ -222,6 +225,7 @@ __all__ = [
     "SessionStatusChanged",
     "SessionUpdated",
     "SessionsAPI",
+    "Status",
     "StreamEvent",
     "Tokens",
     "Tool",
@@ -235,6 +239,7 @@ __all__ = [
     "AsyncRunHandle",
     "AsyncRunStream",
     "Change",
+    "ChangeKind",
     "Context",
     "FileDiffApplied",
     "FileDiffReverted",

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from conftest import MODEL_ID, Clio, tool_turn, wait_for
 
-from clio import LMStudio, Ollama
+from clio import Conversation, LMStudio, Ollama
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import Standard, delegation
 from clio_agent.client.model_check import ProviderNotAllowed
@@ -25,7 +25,7 @@ pytestmark = pytest.mark.e2e
 class Worker(Standard):
     """Does what the script asks."""
 
-    conversation = "coding"
+    conversation = Conversation.coding
 
 
 def _allow(path: Path, *providers: str) -> None:

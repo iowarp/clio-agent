@@ -30,9 +30,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from clio_agent.client.api.sources import SourceMode
 from clio_agent.client.connection import ServerSetupError
 from clio_agent.client.errors import ClioAPIError
+from clio_agent.client.names import Access, named
 from clio_agent.client.secret import Secret
 
 if TYPE_CHECKING:
@@ -41,7 +41,6 @@ if TYPE_CHECKING:
 
 #: Seconds to wait for a folder's list of files.
 _LINK_S = 600.0
-_MODES = ("read_only", "working_copy", "write_enabled")
 #: The providers whose data needs a person's account.
 SIGN_INS = {"globus": "Globus", "google_drive": "Google Drive"}
 
@@ -68,7 +67,7 @@ class DataSource:
         provider: What it is, as the server names it.
         root: Where it is, as its provider names it.
         label: What people and agents see.
-        mode: ``read_only``, ``working_copy`` (edits stay in a copy) or ``write_enabled``.
+        access: What the agent may do with it (:class:`Access`); read only unless said.
         configuration: The provider's own settings.
         credentials: Its keys, each a ``Secret``.
         resources: For ``ndp``: the resources of the dataset, by name or id.
@@ -77,7 +76,7 @@ class DataSource:
     provider: str
     root: str
     label: str
-    mode: SourceMode = "read_only"
+    access: Access = Access.read_only
     configuration: Mapping[str, str] = field(default_factory=dict)
     credentials: Mapping[str, Secret] = field(default_factory=dict)
     resources: tuple[str, ...] = ()
@@ -91,15 +90,14 @@ def _source(
     root: str | os.PathLike[str],
     label: str | None,
     *,
-    mode: SourceMode = "read_only",
+    access: Access = Access.read_only,
     credentials: Mapping[str, Secret | None] | None = None,
     **configuration: str | None,
 ) -> DataSource:
     where = os.fspath(root).strip()
     if not where:
         raise ValueError(f"a {provider} source needs to say where it is")
-    if mode not in _MODES:
-        raise ValueError(f"mode is one of {', '.join(_MODES)}; got {mode!r}")
+    access = named("access", access, Access)
     keys = {name: value for name, value in (credentials or {}).items() if value is not None}
     for name, value in keys.items():
         if not isinstance(value, Secret):
@@ -109,18 +107,18 @@ def _source(
         provider,
         where,
         (label or name or provider)[:120],
-        mode,
+        access,
         {key: value for key, value in configuration.items() if value},
         keys,
     )
 
 
 def folder(
-    path: str | os.PathLike[str], *, label: str | None = None, mode: SourceMode = "read_only"
+    path: str | os.PathLike[str], *, label: str | None = None, access: Access = Access.read_only
 ) -> DataSource:
     """A folder of the machine CLIO runs on. ``~`` is your home folder when that is this one."""
 
-    return _source("local", path, label, mode=mode)
+    return _source("local", path, label, access=access)
 
 
 def s3(
@@ -166,7 +164,7 @@ def sftp(
     private_key: Secret | None = None,
     passphrase: Secret | None = None,
     label: str | None = None,
-    mode: SourceMode = "read_only",
+    access: Access = Access.read_only,
 ) -> DataSource:
     """A folder on another machine over SSH: ``polaris:/lus/grand/runs``.
 
@@ -185,7 +183,7 @@ def sftp(
         "sftp",
         path,
         label,
-        mode=mode,
+        access=access,
         credentials={"password": password, "private_key": private_key, "passphrase": passphrase},
         ssh_profile=profile or host,
         ssh_origin="clio",
@@ -194,7 +192,7 @@ def sftp(
 
 
 def github(
-    url: str, *, ref: str | None = None, label: str | None = None, mode: SourceMode = "read_only"
+    url: str, *, ref: str | None = None, label: str | None = None, access: Access = Access.read_only
 ) -> DataSource:
     """A GitHub repository, at a branch, a tag or a commit.
 
@@ -203,7 +201,7 @@ def github(
 
     if urlsplit(url).scheme not in ("http", "https"):
         raise ValueError(f"github takes the repository's address; got {url!r}")
-    return _source("github", url, label, mode=mode, github_ref=ref)
+    return _source("github", url, label, access=access, github_ref=ref)
 
 
 def globus(
@@ -211,19 +209,21 @@ def globus(
     path: str = "/",
     *,
     label: str | None = None,
-    mode: SourceMode = "read_only",
+    access: Access = Access.read_only,
 ) -> DataSource:
     """A folder of a Globus collection, by the collection's id. Needs the Globus sign-in."""
 
     if not collection.strip():
         raise ValueError("globus takes a collection's id")
-    return _source("globus", path, label or collection, mode=mode, collection_id=collection)
+    return _source("globus", path, label or collection, access=access, collection_id=collection)
 
 
-def drive(folder: str, *, label: str | None = None, mode: SourceMode = "read_only") -> DataSource:
+def drive(
+    folder: str, *, label: str | None = None, access: Access = Access.read_only
+) -> DataSource:
     """A Google Drive folder, by its address or id. Needs the Google Drive sign-in."""
 
-    return _source("google_drive", folder, label, mode=mode)
+    return _source("google_drive", folder, label, access=access)
 
 
 def obsidian(vault: str | os.PathLike[str], *, label: str | None = None) -> DataSource:
@@ -331,7 +331,7 @@ def _same(client: ClioClient, wanted: DataSource, row: Source) -> bool:
         return False  # the server gives the same selection the same source
     return (
         row.provider == wanted.provider
-        and row.mode == wanted.mode
+        and row.mode == wanted.access
         and row.root.rstrip("/") == _root(client, wanted).rstrip("/")
         and all(str(has.get(key) or "") == value for key, value in which.items())
     )
@@ -346,7 +346,7 @@ def _add(client: ClioClient, workspace_id: str, wanted: DataSource) -> Source:
         provider,
         _root(client, wanted),
         label=wanted.label,
-        mode=wanted.mode,
+        mode=wanted.access.value,
         configuration=wanted.configuration,
         credentials=dict(wanted.credentials) or None,
     )

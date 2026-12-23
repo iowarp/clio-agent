@@ -2432,6 +2432,7 @@ Settled with the lead on Dec 22, 2026.
 | 11 | Attended runs (7.8) | Unattended by default. Attended only through callbacks, and both must be given or it fails |
 | 12 | Hooks from a script (5.7) | In, with script tools |
 | 13 | Packaging (14) | One repository and one distribution; no separate SDK package |
+| 14 | Fixed words (decided after the plan was built) | A word with a fixed set of values is a name (`Conversation.coding`, `On.tool_call`, `Status.completed`), never text, so an editor completes it and a type checker catches a wrong one before the script runs. A two-valued word is a flag (`keep_children=True`). Free text stays text: model ids, hosts, addresses, variable names, the request. Where this plan's own samples write such a word as text, the name is meant; the ledger lists each |
 
 One point is still the lead's to confirm: which of the two local forms is the default
 (11.2). The plan assumes a process of its own.

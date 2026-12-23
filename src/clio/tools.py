@@ -12,11 +12,12 @@ Two forms are collected from each module:
 
       shell_bash = native_tool("shell_bash")
 
-Both forms take ``callers`` (``"direct"``, ``"code"`` or ``"both"``: who may call
-the tool; ``None`` keeps the tool's own default, ``both`` unless it says otherwise)
-and ``permission`` (``"allow"``, ``"ask"`` or ``"deny"``: the default permission,
-below the person's rules and above the approval mode; ``None`` follows the tool's
-annotations). An unknown value is an error when the plugin loads.
+Both forms take ``callers`` (a :class:`Callers`: who may call the tool; ``None`` keeps
+the tool's own default, ``Callers.both`` unless it says otherwise) and ``permission``
+(an :class:`~clio_agent.client.names.Action`: the default permission, below the
+person's rules and above the approval mode; ``None`` follows the tool's annotations).
+An unknown value is an error when the plugin loads. A plugin written before the names
+existed gives both as text, which still loads.
 
 :func:`tool` also takes ``timeout``: the most seconds one call may take. Past it the
 agent gets a failed call (``tool_timeout``) and goes on. An ``async`` function is
@@ -30,10 +31,22 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
 
+from clio_agent.client.names import Action
 from clio_agent.tools.declared_timeouts import check_timeout
 from clio_agent.tools.tool_settings import check_callers, check_permission
+
+
+class Callers(StrEnum):
+    """Who may call a tool."""
+
+    #: The agent, as a tool call.
+    direct = "direct"
+    #: Code the agent writes.
+    code = "code"
+    both = "both"
 
 
 @dataclass(frozen=True)
@@ -117,8 +130,8 @@ def tool(
     title: str = "",
     read_only: bool = False,
     defer: bool | None = None,
-    callers: str | None = None,
-    permission: str | None = None,
+    callers: Callers | None = None,
+    permission: Action | None = None,
     timeout: float | None = None,
 ) -> Any:
     """Declare a Python tool. Usable bare (``@tool``) or with options.
@@ -153,8 +166,8 @@ def native_tool(
     *,
     title: str = "",
     defer: bool | None = None,
-    callers: str | None = None,
-    permission: str | None = None,
+    callers: Callers | None = None,
+    permission: Action | None = None,
 ) -> NativeToolRef:
     """Claim the CLIO built-in tool ``name`` for this plugin.
 

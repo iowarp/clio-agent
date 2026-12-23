@@ -2,8 +2,8 @@
 
 A rule says what happens when an agent calls a tool, writes to a path or reaches a host::
 
-    client.policies.add(tool="shell_bash", action="deny", workspace=ws.id)
-    client.policies.add(host="*.example.org", action="allow", workspace="*")
+    client.policies.add(tool=shell.tools.shell_bash, action=Action.deny, workspace=ws.id)
+    client.policies.add(host="*.example.org", action=Action.allow, workspace="*")
 
 Rules outlive the script and apply to every agent, the app's too. A run that wants its
 own limits states them on the agent instead.
@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from clio_agent.client.api._base import Namespace, Row, given, segment
+from clio_agent.client.names import Action, named
 
 RuleAction = Literal["allow", "ask", "deny"]
 
@@ -53,8 +54,8 @@ class Policies(Namespace):
     def add(
         self,
         *,
-        action: RuleAction,
-        tool: str | None = None,
+        action: Action,
+        tool: Any = None,
         path: str | None = None,
         host: str | None = None,
         workspace: str | None = None,
@@ -70,8 +71,9 @@ class Policies(Namespace):
         somewhere else. A rule that is already there is not added twice.
 
         Args:
-            action: ``allow``, ``ask`` or ``deny``.
-            tool: The tools it is about, by name; ``*`` stands for any text.
+            action: What it does with a call it matches (:class:`Action`).
+            tool: The tool it is about (``shell.tools.shell_bash``), or a pattern over tool
+                names in which ``*`` stands for any text.
             path: The paths those tools are given, with the same ``*``. Alone, it is
                 about every tool.
             host: The hosts sandboxed commands and connections may reach, instead of a
@@ -89,6 +91,8 @@ class Policies(Namespace):
             InvalidRequestError: The server refuses the rule; ``.details`` says why.
         """
 
+        action = named("action", action, Action)
+        tool = str(tool) if tool is not None else None
         if (workspace is None) == (session is None):
             raise TypeError(
                 "policies.add() needs where the rule applies: workspace=<id>, workspace='*' for "

@@ -46,6 +46,24 @@ class Mode(StrEnum):
     plan = "plan"
 
 
+class Conversation(StrEnum):
+    """Which kind of conversation a session is."""
+
+    science = "science"
+    coding = "coding"
+
+
+class Approval(StrEnum):
+    """What an attended run asks its script about."""
+
+    #: Every call that is not a read.
+    ask = "ask"
+    #: Edits to files are made without asking.
+    auto_edits = "auto-edits"
+    #: A reviewing model decides, and asks only when it is unsure.
+    ai_review = "ai-review"
+
+
 #: The settings :mod:`clio.running` handles itself: which server, model and folder a run
 #: has, how long it may take, and whether it says so.
 BUILT_IN: dict[str, str] = {

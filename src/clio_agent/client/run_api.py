@@ -8,7 +8,7 @@ options' ``agent``, ``model``, ``max_turns`` and ``max_budget_usd`` apply unless
 overrides them. :class:`RunSession` runs and controls one conversation.
 
 A refused flow (an unknown flow, options that do not load) and every failed run
-return ``status="failed"`` with the server's typed error. Errors in the script's own
+return ``Status.failed`` with the server's typed error. Errors in the script's own
 use of the library raise: an agent no marketplace provides is
 :class:`AgentNotAvailable`, naming the agent and how to get it.
 """
@@ -34,6 +34,7 @@ from clio_agent.client.errors import (
     RetryRefused,
 )
 from clio_agent.client.model_check import ProviderNotAllowed
+from clio_agent.client.names import Status
 from clio_agent.client.provider import Provider
 from clio_agent.client.results import RunRecords, RunResult, RunTask
 from clio_agent.client.run import BUSY_STATUSES, RunEngine
@@ -299,12 +300,14 @@ class RunSession:
 
     # -- control ------------------------------------------------------------- #
 
-    def cancel(self, children: StopChildren = "stop") -> None:
+    def cancel(self, *, keep_children: bool = False) -> None:
         """Stop what this session is running, whoever started it; idle, it does nothing.
 
-        ``children="stop"`` also stops the subagents and background work it started;
-        ``"keep"`` leaves them running.
+        The subagents and background work it started stop too, unless
+        ``keep_children=True``.
         """
+
+        children: StopChildren = "keep" if keep_children else "stop"
 
         flight = self._engine.flight
         if flight is not None and not flight.over.is_set():
@@ -530,7 +533,7 @@ class RunAPI:
         except ClioAPIError as exc:
             if exc.error not in FLOW_REFUSALS:
                 raise
-            yield RunResult(status="failed", text="", session_id="", error=exc.info)
+            yield RunResult(status=Status.failed, text="", session_id="", error=exc.info)
             return
         yield from handle.stream(input, timeout=timeout)
 

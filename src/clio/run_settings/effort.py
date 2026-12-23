@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from clio.run_settings import Run, choice
+from clio.run_settings import Run
 from clio.settings import Effort
+from clio_agent.client.names import named
 
 SETTINGS = {"effort": "how hard the model thinks (Effort)"}
 
 
 def check(name: str, value: Any) -> Effort:
-    return Effort(choice(name, value, Effort))
+    return named(name, value, Effort)
 
 
 def message_fields(given: dict[str, Any]) -> dict[str, Any]:

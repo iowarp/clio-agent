@@ -59,7 +59,7 @@ def main() -> int:
     print(f"Trusted for this run: {', '.join(result.trusted) or 'nothing new'}")
     right = "20.65" in result.text or bool(args.offsets)
     print(f"\nVERDICT: {'the corrected reading' if right else 'not verified'}")
-    return 0 if result.status == "completed" and right else 1
+    return 0 if result.completed and right else 1
 
 
 if __name__ == "__main__":

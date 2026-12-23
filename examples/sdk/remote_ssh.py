@@ -57,7 +57,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(result.text)
     if result.error is not None:  # say why, when the run did not complete
         print(f"{result.status}: {result.error.code}: {result.error.message}", file=sys.stderr)
-    return 0 if result.status == "completed" else 1
+    return 0 if result.completed else 1
 
 
 if __name__ == "__main__":

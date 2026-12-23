@@ -12,8 +12,8 @@ Needs CLIO newer than 0.9.7.8. [Bring your own](/docs/python/bring-your-own/) ha
 This agent answers a customer's complaint from the customer list, and leaves a note for the team. Here the list is a dictionary; it stands for your database connection:
 
 ```python
-from clio import ClaudeCode, HookEvent, Provider, hook, tool
-from clio.marketplace.default import Standard
+from clio import ClaudeCode, HookEvent, On, Provider, hook, tool
+from clio.marketplace.default import Standard, shell
 
 CUSTOMERS = {
     "Ada Park": {"id": "c-17", "plan": "team", "export_limit_mb": 50},
@@ -40,14 +40,14 @@ def add_note(customer_id: str, note: str) -> str:
 The hooks check the agent's work, and the class names all four functions:
 
 ```python
-@hook("tool_call", tools="shell_.*", fail_closed=True)  # refuses when this script is gone
+@hook(On.tool_call, tools=shell.tools, fail_closed=True)  # refuses when this script is gone
 def no_force_push(call: HookEvent) -> dict | None:
     if "push --force" in call.args.get("command", ""):
         return hook.deny("Force pushes are not allowed in this job.")
     return None
 
 
-@hook("stop")
+@hook(On.stop)
 def a_note_is_written(_event: HookEvent) -> dict | None:
     return None if NOTES else hook.deny("There is no note yet. Write it before you finish.")
 
@@ -79,8 +79,8 @@ The agent sees a tool's name, its docstring and its arguments. The arguments com
 | `description` | What the agent reads, when it is not the docstring |
 | `read_only=True` | The tool changes nothing. It then also works in plan mode and for a subagent that may only read |
 | `timeout` | The most seconds one call may take |
-| `permission` | `"allow"`, `"ask"` or `"deny"`: the default for this tool |
-| `callers` | `"direct"`, `"code"` or `"both"`: whether the agent calls it itself, from code it writes, or both |
+| `permission` | `Action.allow`, `Action.ask` or `Action.deny`: the default for this tool |
+| `callers` | `Callers.direct`, `Callers.code` or `Callers.both`: whether the agent calls it itself, from code it writes, or both |
 | `defer=True` | The agent is told only the name, and looks up the rest when it needs the tool. For an agent with very many tools |
 
 - Return text, numbers, lists and dictionaries, or anything Pydantic can turn into them, such as a model, a dataclass or a date.
@@ -105,16 +105,16 @@ Raising `PermissionError("why")` refuses too.
 
 | Event | When | What a refusal does |
 |---|---|---|
-| `tool_call` | Before a call that can change something | The call is not made |
-| `tool_result` | After a call of a file, shell, web or MCP tool. `event.result` is what it returned | The reason is added to the result |
-| `prompt_submit` | Before each prompt | The run stops there |
-| `stop` | When the agent wants to finish | It works on, with your reason as its next instruction |
-| `answer` | When the final answer is there, in `event.answer` | Nothing: the answer is already written |
-| `before_model` | Before each request to the model, which is in `event.payload["request"]` | The request is not sent |
+| `On.tool_call` | Before a call that can change something | The call is not made |
+| `On.tool_result` | After a call of a file, shell, web or MCP tool. `event.result` is what it returned | The reason is added to the result |
+| `On.prompt_submit` | Before each prompt | The run stops there |
+| `On.stop` | When the agent wants to finish | It works on, with your reason as its next instruction |
+| `On.answer` | When the final answer is there, in `event.answer` | Nothing: the answer is already written |
+| `On.before_model` | Before each request to the model, which is in `event.payload["request"]` | The request is not sent |
 
 Hooks can also watch: `after_model`, `tool_batch`, `subagent_start`, `subagent_stop`, `pre_compact` and `prompt_expansion`.
 
-- `event.tool` is the tool's full name, such as `shell_bash` or `fs_write_file`, and `event.args` its arguments. `tools="shell_.*"` calls the hook for matching names only.
+- `event.tool` is the tool's full name, such as `shell_bash` or `fs_write_file`, and `event.args` its arguments. `tools=shell.tools` calls the hook for that plugin's tools only, and `tools=[shell.tools.shell_bash]` for the one. A regular expression over tool names works too.
 - `tool_call` does not see calls that only read, such as reading a file or running `ls`. CLIO never holds those up for a hook.
 - A `stop` hook can send the agent back at most 8 times in a row. Then the run ends as it is.
 - A hook can only refuse more. It cannot allow what a rule or `tool_policy` denies.

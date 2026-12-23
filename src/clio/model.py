@@ -9,7 +9,10 @@ resolved plugin, so removing a plugin can relax it.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, fields
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from clio.settings import Effort
 
 
 @dataclass(frozen=True)
@@ -56,7 +59,8 @@ class Prefers:
 
     model: str = ""
     provider: str = ""
-    effort: str = ""
+    #: How hard the model thinks (:class:`~clio.settings.Effort`).
+    effort: Effort | None = None
     role: str = ""
 
     def to_dict(self) -> dict[str, Any]:

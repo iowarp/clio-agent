@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
 
-from clio import LMStudio, SettingValue
+from clio import Conversation, Effort, LMStudio, Mode, SettingValue
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import Standard, browser
 
@@ -31,7 +31,7 @@ class Triage(Standard):
     """A bug triager that writes down what it finds."""
 
     without = [browser]
-    conversation = "coding"
+    conversation = Conversation.coding
     max_turns = 20
 
 
@@ -61,7 +61,7 @@ def test_a_script_runs_its_agent_and_reads_back_what_it_did(
         )
     )
 
-    result = triage.run("Read the log and write down the crash.", files=[log], effort="high")
+    result = triage.run("Read the log and write down the crash.", files=[log], effort=Effort.high)
 
     assert result.status == "completed", f"{result.error}{clio.explain()}"
     # The answer alone; what the agent said before its tool call is in the whole text.
@@ -175,7 +175,7 @@ def test_a_run_in_plan_mode_ends_with_its_plan(clio: Clio, triage: Triage) -> No
             ),
         ]
     )
-    result = triage.run("How would you fix the flaky test?", mode="plan")
+    result = triage.run("How would you fix the flaky test?", mode=Mode.plan)
     assert result.status == "completed", f"{result.error}{clio.explain()}"
     assert result.text.strip() == plan.strip(), clio.explain()
     assert result.changes == []

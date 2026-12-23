@@ -70,15 +70,15 @@ _DELIVERY_S = 30.0
 class Allow:
     """Let the agent do what it asked.
 
-    ``scope="session"`` also allows the same for the rest of the session. A folder outside
-    the workspace can only be allowed for the workspace, which either scope then does.
+    ``for_session=True`` also allows the same for the rest of the session. A folder outside
+    the workspace can only be allowed for the workspace, which either answer then does.
     """
 
-    scope: Literal["once", "session"] = "once"
+    for_session: bool = False
 
     def __post_init__(self) -> None:
-        if self.scope not in ("once", "session"):
-            raise ValueError(f"scope is 'once' or 'session'; got {self.scope!r}")
+        if not isinstance(self.for_session, bool):
+            raise TypeError(f"for_session is True or False; got {self.for_session!r}")
 
 
 @dataclass(frozen=True)
@@ -617,7 +617,7 @@ def _permission_reply(row: dict[str, Any], answer: Any) -> dict[str, Any]:
         raise _invalid("permission", "Allow() or Deny(reason)", answer)
     # A question that offers less than the answer asks for gets the nearest it offers.
     wanted = ["allow", "allow_session", "allow_workspace"]
-    if answer.scope == "session":
+    if answer.for_session:
         wanted = ["allow_session", "allow", "allow_workspace"]
     offered = row.get("actions") or wanted
     action = next((action for action in wanted if action in offered), "")

@@ -1,7 +1,7 @@
 """CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
-``619fa09fa48628744d415c5ad786e813997c7412``
+``0424aeacb7a768fb2c86f114e5a263b14bce1069``
 of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO's
 built-in plugins. CI fails when it is stale.
 
@@ -14,6 +14,7 @@ Example:
 
 from clio.agent import Agent
 from clio.marketplace.objects import MarketplacePlugin, PluginInput
+from clio.settings import Conversation
 
 abaqus = MarketplacePlugin(
     id="abaqus",
@@ -1472,7 +1473,7 @@ class Barebone(Agent):
         "small local models."
     )
     without = ["core", "memory", "guide", "builder"]
-    conversation = "coding"
+    conversation = Conversation.coding
 
 
 class ClioSearch(Agent):

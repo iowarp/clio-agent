@@ -18,7 +18,7 @@ from pathlib import Path
 
 import lab_report  # ./lab_report/SKILL.md
 
-from clio import ClaudeCode, McpServer, PluginRoot, Prefers, Provider, Subagent
+from clio import ClaudeCode, Effects, Effort, McpServer, PluginRoot, Prefers, Provider, Subagent
 from clio.marketplace.default import Standard, workspace
 
 stats = McpServer.stdio(
@@ -35,8 +35,8 @@ checker = Subagent(
     prompt="You check a run's report against its data. Say what is wrong, with the numbers.",
     description="Checks a finished report against the data it describes.",
     plugins=[workspace],
-    effects="read",  # it reads, and cannot write
-    prefers=Prefers(effort="high"),
+    effects=Effects.read,  # it reads, and cannot write
+    prefers=Prefers(effort=Effort.high),
 )
 
 
@@ -91,7 +91,7 @@ def main() -> int:
     print(f"\n== Agent ({result.status})\n{result.text}")
     if result.error:
         print(f"Error: {result.error.message}")
-    done = result.status == "completed" and check(folder)
+    done = result.completed and check(folder)
     print(f"\nVERDICT: {'written up, numbers correct' if done else 'not verified'}")
     return 0 if done else 1
 

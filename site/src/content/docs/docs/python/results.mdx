@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from clio import ClaudeCode, Provider
+from clio import ClaudeCode, Conversation, Provider
 from clio.marketplace.default import Standard
 
 
@@ -33,7 +33,7 @@ class Triage(Standard):
     """A bug triager that reproduces a report and finds its root cause without fixing it."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = "coding"
+    conversation = Conversation.coding
     output_schema = Report  # every run returns a Report
     output_retries = 5  # default 3; 0 fails on the first mismatch
 ```
@@ -67,7 +67,7 @@ It is a setting like any other, so it can sit on the class, on an instance or on
 The agent is told what does not match and tries again, up to `output_retries` times. It is also sent back when it ends without giving a result at all. After the last try the run fails, and `result.error` says why:
 
 ```python
-        if result.status != "completed":
+        if not result.completed:
             print(f"{result.error.code}: {result.error.message}\n{result.text}")
             return 1
 ```
@@ -76,7 +76,7 @@ The agent is told what does not match and tries again, up to `output_retries` ti
 output_schema_unmet: The agent did not return a valid output after 3 retries: line: 'forty' is not of type 'integer'
 ```
 
-In all three cases `result.status` is `failed`, so a `completed` run with an `output_schema` always has its `output`.
+In all three cases `result.status` is `Status.failed`, so a completed run with an `output_schema` always has its `output`.
 
 | `result.error.code` | What happened |
 |---|---|
@@ -134,7 +134,8 @@ The list is part of the session's record, so it is the same after the server res
 
 | Read | To get |
 |---|---|
-| `result.status` | `completed`, `failed` or `cancelled` |
+| `result.completed` | `True` when the run completed |
+| `result.status` | `Status.completed`, `Status.failed` or `Status.cancelled` |
 | `result.text` | The agent's final answer. `transcript_text` also has what it said on the way there |
 | `result.error` | `None` when it completed, else why it did not: `code`, `message` and `details`, which is always a dict, sometimes an empty one. [Errors](/docs/python/errors/#in-the-result) lists the codes |
 | `result.raise_for_status()` | A `RunFailed` exception unless the run completed; else the result itself |

@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
 
-from clio import LMStudio
+from clio import Conversation, LMStudio
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import Standard, core
 from clio.sandbox import Network, Sandbox
@@ -36,7 +36,7 @@ SERVER_ENV = {"BUILD_FLAVOUR": "release", "TEAM_NOTE": "internal", "OPENAI_API_K
 class Builder(Standard):
     """Builds and tests the project."""
 
-    conversation = "coding"
+    conversation = Conversation.coding
 
 
 @pytest.fixture(scope="module")

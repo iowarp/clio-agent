@@ -34,27 +34,49 @@ str}``) and ``answer`` (a replacement, shown as a revision with ``reason``)::
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
+
+
+class On(StrEnum):
+    """The moments a hook can run at, for :func:`hook`: ``@hook(On.tool_call)``."""
+
+    tool_call = "tool_call"
+    tool_result = "tool_result"
+    tool_batch = "tool_batch"
+    prompt_submit = "prompt_submit"
+    #: A typed command, before it reaches the model (``plugin:command`` in ``command_name``).
+    prompt_expansion = "prompt_expansion"
+    stop = "stop"
+    answer = "answer"
+    session_start = "session_start"
+    session_end = "session_end"
+    subagent_start = "subagent_start"
+    subagent_stop = "subagent_stop"
+    pre_compact = "pre_compact"
+    before_model = "before_model"
+    after_model = "after_model"
+
 
 #: SDK event names and the CLIO hook events they fire on.
 HOOK_EVENTS: dict[str, str] = {
-    "tool_call": "PreToolUse",
-    "tool_result": "PostToolUse",
-    "tool_batch": "PostToolBatch",
-    "prompt_submit": "UserPromptSubmit",
-    # A typed command, before it reaches the model (``plugin:command`` in ``command_name``).
-    "prompt_expansion": "UserPromptExpansion",
-    "stop": "Stop",
-    "answer": "Answer",
-    "session_start": "SessionStart",
-    "session_end": "SessionEnd",
-    "subagent_start": "SubagentStart",
-    "subagent_stop": "SubagentStop",
-    "pre_compact": "PreCompact",
-    "before_model": "BeforeModel",
-    "after_model": "AfterModel",
+    On.tool_call: "PreToolUse",
+    On.tool_result: "PostToolUse",
+    On.tool_batch: "PostToolBatch",
+    On.prompt_submit: "UserPromptSubmit",
+    On.prompt_expansion: "UserPromptExpansion",
+    On.stop: "Stop",
+    On.answer: "Answer",
+    On.session_start: "SessionStart",
+    On.session_end: "SessionEnd",
+    On.subagent_start: "SubagentStart",
+    On.subagent_stop: "SubagentStop",
+    On.pre_compact: "PreCompact",
+    On.before_model: "BeforeModel",
+    On.after_model: "AfterModel",
 }
 
 
@@ -101,7 +123,7 @@ class HookEvent:
 class HookSpec:
     """A hook declared with :func:`hook`."""
 
-    event: str
+    event: On
     function: Callable[[HookEvent], Any]
     id: str = ""
     before: tuple[str, ...] = ()
@@ -113,6 +135,23 @@ class HookSpec:
 
     def __call__(self, ev: HookEvent) -> Any:
         return self.function(ev)
+
+
+def _tool_pattern(tools: Any) -> str:
+    """``tools`` as the regular expression over tool names that the loader reads."""
+
+    if not tools:
+        return ""
+    if isinstance(tools, str):
+        return tools
+    items = tools if isinstance(tools, Iterable) else (tools,)
+    names = [str(getattr(item, "name", None) or getattr(item, "__name__", "")) for item in items]
+    if not all(names):
+        raise TypeError(
+            "tools takes the tools a hook is for, such as [shell.tools.shell_bash], "
+            f"or a regular expression over their names; got {tools!r}"
+        )
+    return "(?:" + "|".join(re.escape(name) for name in names) + ")"
 
 
 def _names(value: str | list[str] | tuple[str, ...] | None) -> tuple[str, ...]:
@@ -128,24 +167,30 @@ class _HookDecorator:
 
     def __call__(
         self,
-        event: str,
+        event: On,
         *,
         id: str = "",  # noqa: A002 - the design's public field name
         before: str | list[str] | tuple[str, ...] | None = None,
         after: str | list[str] | tuple[str, ...] | None = None,
-        tools: str = "",
+        tools: Any = "",
         fail_closed: bool | None = None,
     ) -> Callable[[Callable[..., Any]], HookSpec]:
-        """Declare a hook on ``event`` (one of :data:`HOOK_EVENTS`).
+        """Declare a hook on ``event``, a name of :class:`On`: ``@hook(On.tool_call)``.
 
-        ``tools`` is an anchored regular expression over tool names for the tool
-        events. ``fail_closed`` makes an exception inside a deny-capable hook deny
+        ``tools`` narrows a tool event to some tools: the tools themselves
+        (``tools=[shell.tools.shell_bash]``), or an anchored regular expression over
+        their names. ``fail_closed`` makes an exception inside a deny-capable hook deny
         the call instead of letting it through (see the module docstring).
+
+        A plugin written before the names existed gives the event as text, which still
+        loads.
         """
 
         if event not in HOOK_EVENTS:
-            known = ", ".join(sorted(HOOK_EVENTS))
+            known = ", ".join(f"On.{name}" for name in sorted(HOOK_EVENTS))
             raise ValueError(f"unknown hook event {event!r}; expected one of: {known}")
+        event = On(event)
+        tools = _tool_pattern(tools)
 
         def wrap(function: Callable[..., Any]) -> HookSpec:
             return HookSpec(

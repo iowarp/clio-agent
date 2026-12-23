@@ -51,7 +51,10 @@ SECTIONS: tuple[Section, ...] = (
         "/docs/python/bring-your-own/",
         "Tools and hooks have [a page of their own](/docs/python/tools-and-hooks/).",
         tuple(
-            "Skill McpServer PluginRoot PluginData Subagent tool hook HookEvent HOOK_EVENTS".split()
+            (
+                "Skill McpServer Transport PluginRoot PluginData Subagent Effects Derive "
+                "tool Callers hook On HookEvent HOOK_EVENTS"
+            ).split()
         ),
     ),
     Section(
@@ -64,7 +67,7 @@ SECTIONS: tuple[Section, ...] = (
         "/docs/python/run/",
         names=tuple(
             (
-                "AgentSession RunStream RunHandle Scratch Context SettingValue "
+                "AgentSession RunStream RunHandle Scratch Context SettingValue Conversation "
                 "AsyncRunSession AsyncRunStream AsyncRunHandle"
             ).split()
         ),
@@ -95,14 +98,17 @@ SECTIONS: tuple[Section, ...] = (
         "/docs/python/answer-the-agent/",
         names=tuple(
             (
-                "Attended Allow Deny AskedQuestion AskedPermission AskedInput UserQuestionOption"
+                "Attended Approval Allow Deny AskedQuestion AskedPermission AskedInput "
+                "UserQuestionOption"
             ).split()
         ),
     ),
     Section(
         "Results",
         "/docs/python/results/",
-        names=tuple("RunResult ErrorInfo Artifact Change RunTask Usage TraceEvent".split()),
+        names=tuple(
+            "RunResult Status ErrorInfo Artifact Change ChangeKind RunTask Usage TraceEvent".split()
+        ),
     ),
     Section(
         "Tools, sandbox and network",
@@ -114,7 +120,7 @@ SECTIONS: tuple[Section, ...] = (
         "/docs/python/data-and-compute/",
         "`from clio import data`, then `data.folder(...)` and its siblings. Each returns a "
         "`DataSource`, for the `data` setting.",
-        names=tuple("folder s3 sftp github globus drive ndp obsidian DataSource".split()),
+        names=tuple("folder s3 sftp github globus drive ndp obsidian DataSource Access".split()),
         module="clio.data",
     ),
     Section(
@@ -133,7 +139,7 @@ SECTIONS: tuple[Section, ...] = (
         "The client of a server",
         "/docs/python/manage-a-server/",
         "An agent connects by itself. These are for the rest of a server.",
-        names=tuple("ClioClient ClioOptions AsyncClioClient RunSession".split()),
+        names=tuple("ClioClient ClioOptions AsyncClioClient RunSession Action".split()),
     ),
     Section(
         "What the client returns",
@@ -417,7 +423,7 @@ ARGUMENTS: dict[str, dict[str, str]] = {
         "seed": "The same seed asks for the same choices.",
     },
     "Scratch": {},
-    "Allow": {"scope": "`once`, or `session` for the rest of the conversation."},
+    "Allow": {"for_session": "Also allow the same for the rest of the conversation."},
     "Deny": {"reason": "What the agent reads."},
     "AskedQuestion": {"prompt": "The question."},
     "AskedPermission": {

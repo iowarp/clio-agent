@@ -30,7 +30,7 @@ python settings.py
 
 ## Where to give a setting
 
-Give it on the class, on an instance (`Reviewer(effort="low")`), or for one run (`Reviewer.run("...", effort="low")`). The nearest wins. `result.settings` holds every value and who gave it:
+Give it on the class, on an instance (`Reviewer(effort=Effort.low)`), or for one run (`Reviewer.run("...", effort=Effort.low)`). The nearest wins. `result.settings` holds every value and who gave it:
 
 ```python
         setting = result.settings[name]
@@ -55,7 +55,7 @@ Give it on the class, on an instance (`Reviewer(effort="low")`), or for one run 
 | `tool_policy`, `mode` | Which tools it may call | below |
 | `sandbox` | What its commands may write, see and reach | [Sandbox and network](/docs/python/sandbox-and-network/) |
 | `memory`, `context` | What it remembers, and when a long conversation is shortened | below |
-| `conversation` | `"science"` or `"coding"` | [Define an agent](/docs/python/define-an-agent/#science-or-coding) |
+| `conversation` | `Conversation.science` or `Conversation.coding` | [Define an agent](/docs/python/define-an-agent/#science-or-coding) |
 | `output_schema`, `output_retries` | The type of its result | [Results](/docs/python/results/#a-typed-result) |
 | `configure` | Inputs of its plugins | [Plugins and marketplaces](/docs/python/plugins-and-marketplaces/#give-a-plugin-its-inputs) |
 | `data` | Data it must have | [Data and compute](/docs/python/data-and-compute/) |
@@ -151,7 +151,7 @@ class Batch(Standard):
 
 Settings belong to one conversation and its subagents. They never change your settings in the app.
 
-`tool_policy`, `fast_model`, `subagent_models`, `sampling` and `turn_timeout` can change during a conversation: `chat.change(tool_policy=ToolPolicy(deny=["web_search"]))`. The new value replaces the old one whole, and `None` leaves the setting to CLIO again. The model and the effort need no `change`: give them with a message, as in `chat.run("...", effort="max")`. `session(id=...)`, which continues an earlier conversation, applies those your agent gives and leaves the others as the conversation has them.
+`tool_policy`, `fast_model`, `subagent_models`, `sampling` and `turn_timeout` can change during a conversation: `chat.change(tool_policy=ToolPolicy(deny=["web_search"]))`. The new value replaces the old one whole, and `None` leaves the setting to CLIO again. The model and the effort need no `change`: give them with a message, as in `chat.run("...", effort=Effort.max)`. `session(id=...)`, which continues an earlier conversation, applies those your agent gives and leaves the others as the conversation has them.
 
 While a run is going, the models and the denied tools can change, and the agent's next step has them. The others are read when a turn starts, so they wait for the run to end. `sandbox`, `max_turns`, `max_budget_usd` and `memory` stay as they were when the conversation was made; giving `sandbox` to `session(id=...)` is an error.
 

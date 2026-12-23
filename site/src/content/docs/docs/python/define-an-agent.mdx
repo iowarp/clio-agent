@@ -106,10 +106,12 @@ They are classes like yours, so you can run one as it is (`Standard.run("...")`)
 A conversation is in `science` or `coding` mode, and `science` is CLIO's default. In science mode an agent also gets the `scientific-method` and `science-log` plugins, whatever its class carries. Set it on the class when your agent is not doing science:
 
 ```py
+from clio import Conversation
+
 class Fixer(Agent):
     """A developer that fixes one bug at a time."""
 
-    conversation = "coding"
+    conversation = Conversation.coding
 ```
 
 `Barebone` and its subclasses are in coding mode already. An agent with no plugins at all gets none from the mode either.

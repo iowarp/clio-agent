@@ -166,7 +166,7 @@ def test_a_new_definition_attribute_is_one_new_module(
 def test_a_session_takes_what_belongs_to_a_message_and_keeps_the_rest(
     client: ClioClient, workspace: Path
 ) -> None:
-    agent = Triage(workspace=workspace, mode="plan")
+    agent = Triage(workspace=workspace, mode=Mode.plan)
     with agent.session(max_turns=None) as chat:
         assert client.sessions.get(chat.id).mode == "plan"
         assert "run_limits" not in client.sessions.get(chat.id).metadata
@@ -212,7 +212,7 @@ def test_a_conversation_started_in_the_app_is_not_continued(
 @pytest.mark.parametrize(
     ("settings", "error", "says"),
     [
-        ({"mode": "read"}, ValueError, "'edit', 'plan'"),
+        ({"mode": "read"}, TypeError, "Mode.edit, Mode.plan"),
         ({"model": "ollama/qwen3"}, TypeError, "Provider.parse"),
         ({"max_turns": 0}, ValueError, "more than 0"),
         ({"timeout": "5"}, TypeError, "takes a number"),

@@ -31,7 +31,7 @@ Needs CLIO newer than 0.9.7.8.
     for refusal in result.refused:
         print(f"refused {refusal['what']}: {refusal['why']}", file=sys.stderr)
     print(result.text)
-    return 0 if result.status == "completed" else 1
+    return 0 if result.completed else 1
 ```
 
 The code is from [`nightly_job.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/nightly_job.py). When you would rather have an exception for a failed run too, call `result.raise_for_status()`, which raises `RunFailed`.
@@ -116,7 +116,7 @@ Codes for settings, in an `InvalidRequestError` or a `ConflictError` where the t
 
 ## In the result
 
-`result.status` is `completed`, `failed` or `cancelled`. When it is not `completed`, `result.error` has a `code`, a `message` and `details`, which is always a dict. With the code `cancelled` the status is `cancelled`; with every other code it is `failed`, `output_missing` and `output_invalid` included. The common codes:
+`result.status` is `Status.completed`, `Status.failed` or `Status.cancelled`. When `result.completed` is false, `result.error` has a `code`, a `message` and `details`, which is always a dict. With the code `cancelled` the status is `cancelled`; with every other code it is `failed`, `output_missing` and `output_invalid` included. The common codes:
 
 | Code | What it means | What to do |
 |---|---|---|

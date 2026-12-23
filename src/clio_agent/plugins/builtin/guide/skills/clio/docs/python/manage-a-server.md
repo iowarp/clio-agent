@@ -37,7 +37,7 @@ def set_up(client: clio.ClioClient, source: Path, folder: Path, timezone: str) -
         cron="0 7 * * 1-5",
         timezone=timezone,
     )
-    client.policies.add(tool="shell_*", action="deny", workspace=workspace.id)
+    client.policies.add(tool="shell_*", action=Action.deny, workspace=workspace.id)
 ```
 
 Run it with the marketplace's folder and the folder to watch:

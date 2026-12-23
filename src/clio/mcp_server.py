@@ -20,10 +20,12 @@ import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from clio._paths import beside_caller
+from clio_agent.client.names import named
 from clio_agent.client.secret import Secret
 
 
@@ -68,6 +70,14 @@ def _error(name: str, message: str) -> Exception:
     from clio.agent import AgentDefinitionError  # noqa: PLC0415 - import cycle
 
     return AgentDefinitionError(f"McpServer {name!r}: {message}")
+
+
+class Transport(StrEnum):
+    """How CLIO talks to a server that runs at a URL."""
+
+    streamable_http = "streamable-http"
+    #: The older protocol, for a server that only speaks it.
+    sse = "sse"
 
 
 @dataclass(frozen=True)
@@ -160,7 +170,7 @@ class McpServer:
         url: str,
         *,
         headers: Mapping[str, str | Secret] | None = None,
-        transport: Literal["streamable-http", "sse"] = "streamable-http",
+        transport: Transport = Transport.streamable_http,
         tools: Sequence[str] | None = None,
         optional: bool = False,
         start_timeout: float | None = None,
@@ -173,7 +183,7 @@ class McpServer:
             url: Its address, ``https`` unless it is on the machine CLIO runs on.
             headers: Sent with every request. A value may be a ``Secret``, which then is
                 the whole value: ``Secret("Bearer " + token)``.
-            transport: ``"sse"`` for a server that only speaks the older protocol.
+            transport: ``Transport.sse`` for a server that only speaks the older protocol.
             tools: See :meth:`stdio`, as for the arguments after it.
             optional: See :meth:`stdio`.
             start_timeout: See :meth:`stdio`.
@@ -185,7 +195,7 @@ class McpServer:
 
         return cls(
             name,
-            transport,
+            named("transport", transport, Transport).value,  # type: ignore[arg-type]
             url=url,
             values=_values(name, "headers", headers),
             **_common(name, tools, optional, start_timeout, timeout),

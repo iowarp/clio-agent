@@ -53,7 +53,7 @@ Import `data` from `clio`. `data = [...]` lists what the run's workspace must ha
 | `data.obsidian("~/notes")` | an Obsidian vault | nothing |
 
 - **Keys** are given as a [`Secret`](/docs/python/setup-and-secrets/#secrets). A sign-in is done once by a person, with `clio-agent setup` or in the app.
-- **Read only** is the default. `mode="working_copy"` lets the agent edit a copy, and `mode="write_enabled"` the source itself. Sending edits back to a remote source is a separate step that a run does not take.
+- **Read only** is the default. `access=Access.working_copy` lets the agent edit a copy, and `access=Access.write_enabled` the source itself. Sending edits back to a remote source is a separate step that a run does not take.
 - **Attaching copies nothing.** The files of a folder are listed for the agent before it starts. From a bucket, a repository or an account, the agent downloads the files it needs.
 - **A source belongs to the workspace,** so later conversations there have it too. `workspace=Scratch()` leaves none behind.
 - **The agent needs the tools for it,** which `Standard` and every agent built on it carry. `Barebone` and a plain `Agent` do not.

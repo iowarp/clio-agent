@@ -15,12 +15,13 @@ General subagents, launched at runtime with only a task prompt, come from the
 its plugins from whoever delegates to it instead of naming them::
 
     explore = Subagent("explore", prompt=PromptFile("prompt/explore.md"),
-                       derive="caller", effects="read")
+                       derive=Derive.caller, effects=Effects.read)
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 
 from clio.model import Prefers
@@ -34,13 +35,27 @@ class PromptFile:
     path: str
 
 
+class Derive(StrEnum):
+    """Where a subagent's plugins come from when it names none."""
+
+    #: The plugins of whoever delegates to it.
+    caller = "caller"
+
+
+class Effects(StrEnum):
+    """What a subagent's tools may do."""
+
+    #: Tools that declare no side effects run; every other tool is denied.
+    read = "read"
+
+
 @dataclass(frozen=True)
 class Subagent:
     """A subagent defined by a plugin.
 
     ``tools`` is an optional allowlist; every name must be provided by the
-    subagent's plugins. ``derive="caller"`` makes its plugins the delegating
-    agent's resolution (``plugins`` must then be empty). ``effects="read"`` runs it
+    subagent's plugins. ``derive=Derive.caller`` makes its plugins the delegating
+    agent's resolution (``plugins`` must then be empty). ``effects=Effects.read`` runs it
     under the read-only profile side sessions use: tools that declare no side effects
     run, every other tool is denied with a typed reason. ``description`` tells the delegating agent when to use it.
     ``internal`` marks a subagent the plugin's own server code starts (the memory
@@ -59,8 +74,8 @@ class Subagent:
     max_iters: int = 0
     structured_outputs: dict[str, Any] = field(default_factory=dict)
     internal: bool = False
-    derive: str = ""
-    effects: str = ""
+    derive: Derive | None = None
+    effects: Effects | None = None
 
     def describe(self) -> dict[str, Any]:
         """The declaration as data, read by the loader."""

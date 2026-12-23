@@ -59,7 +59,7 @@ def ask_the_house(address: str, model: Provider | None) -> int:
 
     result = Steward.run("Which lights are on, and what is the warmest room?", model=model)
     print(result.text or result.error)
-    return 0 if result.status == "completed" else 1
+    return 0 if result.completed else 1
 
 
 def demo_gauges() -> None:

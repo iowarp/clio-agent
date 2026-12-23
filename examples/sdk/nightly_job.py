@@ -13,7 +13,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from clio import ClaudeCode, ClioSDKError, Provider, SetupRequired
+from clio import ClaudeCode, ClioSDKError, Conversation, Provider, SetupRequired
 from clio.marketplace.default import Standard
 
 
@@ -21,7 +21,7 @@ class Nightly(Standard):
     """A maintainer who reports what changed in a repository and what looks risky."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = "coding"
+    conversation = Conversation.coding
 
 
 def main() -> int:
@@ -53,7 +53,7 @@ def main() -> int:
     for refusal in result.refused:
         print(f"refused {refusal['what']}: {refusal['why']}", file=sys.stderr)
     print(result.text)
-    return 0 if result.status == "completed" else 1
+    return 0 if result.completed else 1
 
 
 if __name__ == "__main__":

@@ -27,21 +27,21 @@ Pydantic, which some examples use for the type of a result, comes with it. The `
 An agent is a class. This one is a bug triager:
 
 ```python
-from clio import ClaudeCode, Provider
+from clio import ClaudeCode, Conversation, Provider
 from clio.marketplace.default import Standard
 
 class Triage(Standard):
     """A bug triager that reproduces a report, finds its root cause and fixes it with a test."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = "coding"
+    conversation = Conversation.coding
     max_turns = 60
 ```
 
 - `Standard` is CLIO's general agent. A subclass is a new agent with everything `Standard` carries. Add a plugin with `plugins = [...]` and drop one with `without = [...]`; both take names imported from `clio.marketplace.default`.
 - The docstring's first sentence tells the agent what it is.
 - `model` is one class per provider: `ClaudeCode`, `Anthropic`, `OpenAI`, `Ollama` and [so on](docs/python/models-and-keys.md). One that takes a key reads it from its usual variable, such as `ANTHROPIC_API_KEY`.
-- The other lines are [settings](docs/python/settings.md). `conversation = "coding"` leaves out the scientific-method plugins, and `max_turns` limits how many steps a run may take.
+- The other lines are [settings](docs/python/settings.md). `conversation = Conversation.coding` leaves out the scientific-method plugins, and `max_turns` limits how many steps a run may take.
 
 ## Run it
 

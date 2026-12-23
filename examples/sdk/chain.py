@@ -171,7 +171,7 @@ def main() -> int:
     cost = (result.usage or {}).get("cost_usd")
     print(f"\nCost: {f'${cost:.2f}' if cost is not None else 'not reported'}")
     print("\n== Independent check: RELEASE_NOTES.md")
-    passed = result.status == "completed" and check(repo, args.since)
+    passed = result.completed and check(repo, args.since)
     print(f"\nVERDICT: {'release notes written to the house style' if passed else 'not done'}")
     return 0 if passed else 1
 

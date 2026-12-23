@@ -17,6 +17,7 @@ from pydantic_core import SchemaError
 
 from clio.run_settings import Run
 from clio.settings import SettingValue
+from clio_agent.client.names import Status
 
 if TYPE_CHECKING:
     from clio_agent.client.results import RunResult
@@ -93,7 +94,7 @@ def after_result(run: Run, result: RunResult, given: dict[str, Any]) -> None:
                 ),
                 details={"value": submitted["value"], "errors": errors},
             )
-    result.status, result.error = "failed", error
+    result.status, result.error = Status.failed, error
 
 
 def show(name: str, value: Any) -> Any:

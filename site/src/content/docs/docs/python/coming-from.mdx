@@ -195,14 +195,14 @@ The CLIO and LangChain versions return typed data. The Flue and pi versions retu
 | LangChain `create_agent(model, tools, system_prompt=...)` | A class below `Standard`, with `model`, `tools` and [`instructions`](/docs/python/bring-your-own/) |
 | LangChain `agent.invoke(...)`, `agent.stream(...)` | `Hydrologist.run(...)`, `Hydrologist.stream(...)` |
 | LangChain `response_format`, `result["structured_response"]` | [`output_schema`](/docs/python/results/), `result.output` |
-| LangChain middleware around a tool call | [`@hook("tool_call")` and `@hook("tool_result")`](/docs/python/tools-and-hooks/#hooks) |
+| LangChain middleware around a tool call | [`@hook(On.tool_call)` and `@hook(On.tool_result)`](/docs/python/tools-and-hooks/#hooks) |
 | LangChain `HumanInTheLoopMiddleware` | [`Attended(question=..., permission=...)`](/docs/python/answer-the-agent/) |
 | LangChain checkpointer and thread | `Hydrologist.session()`, and `session(id=...)` to continue one |
 | Flue `useModel`, `useTool`, `useSkill` | `model`, `tools`, `skills` on the class |
 | Flue `useSandbox(local())` | `workspace=` and [`Sandbox(...)`](/docs/python/sandbox-and-network/) |
 | Flue `init(Agent, { id })`, then `dispatch` and `read` | `Hydrologist.session()`, then `run(...)` on it. CLIO makes the id |
 | Flue's returned string, pi's `systemPrompt` | The class's docstring for its role, and `instructions` for the rest |
-| pi `beforeToolCall`, `afterToolCall` | `@hook("tool_call")`, `@hook("tool_result")` |
+| pi `beforeToolCall`, `afterToolCall` | `@hook(On.tool_call)`, `@hook(On.tool_result)` |
 | pi `agent.subscribe(...)` | `Hydrologist.stream(...)`, which yields the run's events |
 
 To start without CLIO's tools and instructions, as LangChain and pi do, subclass [`Barebone`](/docs/python/define-an-agent/) instead of `Standard`.

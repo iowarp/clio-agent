@@ -19,6 +19,7 @@ import asyncio
 import functools
 import threading
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator
+from functools import partial
 from typing import Any
 
 from clio_agent.client.api import NAMESPACES
@@ -132,7 +133,7 @@ class AsyncRunStream:
             return self._sync
 
     def _stop(self, children: StopChildren = "stop") -> None:
-        self._open().cancel(children)
+        self._open().cancel(keep_children=children == "keep")
 
     @property
     def sync(self) -> RunStream:
@@ -152,10 +153,10 @@ class AsyncRunStream:
     async def __anext__(self) -> Any:
         return await anext(self._items)
 
-    async def cancel(self, children: StopChildren = "stop") -> None:
+    async def cancel(self, *, keep_children: bool = False) -> None:
         """See :meth:`RunStream.cancel`."""
 
-        await asyncio.to_thread(self._stop, children)
+        await asyncio.to_thread(self._stop, "keep" if keep_children else "stop")
 
     async def aclose(self) -> None:
         """Stop following the run. The run goes on."""
@@ -174,10 +175,10 @@ class AsyncRunHandle:
 
         return self.sync.done()
 
-    async def cancel(self, children: StopChildren = "stop") -> None:
+    async def cancel(self, *, keep_children: bool = False) -> None:
         """See :meth:`RunHandle.cancel`."""
 
-        await asyncio.to_thread(self.sync.cancel, children)
+        await asyncio.to_thread(partial(self.sync.cancel, keep_children=keep_children))
 
     async def result(self, timeout: float | None = None) -> RunResult:
         """See :meth:`RunHandle.result`. Cancelling this coroutine leaves the run going."""
@@ -213,10 +214,10 @@ class AsyncRunSession:
 
         return AsyncRunHandle(self.sync.start(prompt, **kwargs))
 
-    async def cancel(self, children: StopChildren = "stop") -> None:
+    async def cancel(self, *, keep_children: bool = False) -> None:
         """See :meth:`RunSession.cancel`."""
 
-        await asyncio.to_thread(self.sync.cancel, children)
+        await asyncio.to_thread(partial(self.sync.cancel, keep_children=keep_children))
 
     async def steer(self, text: str) -> PostMessageAck:
         """See :meth:`RunSession.steer`."""

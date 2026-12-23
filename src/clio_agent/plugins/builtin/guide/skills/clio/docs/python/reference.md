@@ -51,10 +51,10 @@ Settings that say how it runs. A class, an instance or a run can give them:
 | `banner` | Whether the start-up banner is printed |
 | `on` | Where CLIO runs |
 | `attended` | The functions that answer the agent (Attended) |
-| `approval` | What an attended run asks about: ask, auto-edits or ai-review |
+| `approval` | What an attended run asks about (Approval) |
 | `configure` | Inputs of the agent's plugins, by calling each: [ase(orca=...)] |
 | `context` | When the conversation is compacted (Context) |
-| `conversation` | Science or coding |
+| `conversation` | Science or coding (Conversation) |
 | `data` | Data the workspace must have (data.folder(...), data.s3(...), ...) |
 | `effort` | How hard the model thinks (Effort) |
 | `fast_model` | The model of CLIO's helper work |
@@ -107,7 +107,12 @@ What a model must support for the agent. What is left out requires nothing.
 ### `Prefers`
 
 ```py
-Prefers(model: str = "", provider: str = "", effort: str = "", role: str = "")
+Prefers(
+    model: str = "",
+    provider: str = "",
+    effort: Effort | None = None,
+    role: str = "",
+)
 ```
 
 What the agent would like of a model. It guides the choice and never stops a run.
@@ -208,18 +213,24 @@ Also: `name`, `transport`, `command`, `args`, `url`, `files`, `tools`, `optional
 | `start_timeout` | The most seconds a run waits for it to start. |
 | `timeout` | The most seconds one call of its tools may take. |
 
-- `http(name: str, url: str, *, headers: Mapping[str, str | Secret] | None = None, transport: Literal["streamable-http", "sse"] = "streamable-http", tools: Sequence[str] | None = None, optional: bool = False, start_timeout: float | None = None, timeout: float | None = None)`: A server that already runs somewhere, by its URL.
+- `http(name: str, url: str, *, headers: Mapping[str, str | Secret] | None = None, transport: Transport = ..., tools: Sequence[str] | None = None, optional: bool = False, start_timeout: float | None = None, timeout: float | None = None)`: A server that already runs somewhere, by its URL.
 
 | Argument | Meaning |
 |---|---|
 | `name` | Its name: lowercase letters, digits and `-`. |
 | `url` | Its address, `https` unless it is on the machine CLIO runs on. |
 | `headers` | Sent with every request. A value may be a `Secret`, which then is the whole value: `Secret("Bearer " + token)`. |
-| `transport` | `"sse"` for a server that only speaks the older protocol. |
+| `transport` | `Transport.sse` for a server that only speaks the older protocol. |
 | `tools` | See `stdio`, as for the arguments after it. |
 | `optional` | See `stdio`. |
 | `start_timeout` | See `stdio`. |
 | `timeout` | See `stdio`. |
+
+### `Transport`
+
+How CLIO talks to a server that runs at a URL.
+
+One of `Transport.streamable_http`, `Transport.sse`, or its name as text.
 
 ### `PluginRoot`
 
@@ -243,8 +254,8 @@ Subagent(
     max_iters: int = 0,
     structured_outputs: dict[str, Any] = ...,
     internal: bool = False,
-    derive: str = "",
-    effects: str = "",
+    derive: Derive | None = None,
+    effects: Effects | None = None,
 )
 ```
 
@@ -265,6 +276,18 @@ A helper with a prompt and plugins of its own, which the agent starts when its `
 | `derive` | `caller`: it carries what the agent that starts it carries. |
 | `effects` | `read`: it can read and not change anything. |
 
+### `Effects`
+
+What a subagent's tools may do.
+
+One of `Effects.read`, or its name as text.
+
+### `Derive`
+
+Where a subagent's plugins come from when it names none.
+
+One of `Derive.caller`, or its name as text.
+
 ### `tool`
 
 ```py
@@ -276,8 +299,8 @@ tool(
     title: str = "",
     read_only: bool = False,
     defer: bool | None = None,
-    callers: str | None = None,
-    permission: str | None = None,
+    callers: Callers | None = None,
+    permission: Action | None = None,
     timeout: float | None = None,
 )
 ```
@@ -295,16 +318,22 @@ Makes a function a tool of the agent. Usable bare (`@tool`) or with options.
 | `permission` | `allow`, `ask` or `deny`: the default for it. |
 | `timeout` | The most seconds one call may take. |
 
+### `Callers`
+
+Who may call a tool.
+
+One of `Callers.direct`, `Callers.code`, `Callers.both`, or its name as text.
+
 ### `hook`
 
 ```py
 hook(
-    event: str,
+    event: On,
     *,
     id: str = "",
     before: str | list[str] | tuple[str, ...] | None = None,
     after: str | list[str] | tuple[str, ...] | None = None,
-    tools: str = "",
+    tools = "",
     fail_closed: bool | None = None,
 )
 ```
@@ -319,6 +348,12 @@ Makes a function a hook on an event, one of `HOOK_EVENTS`. The function returns 
 | `after` | Hooks that this one goes after, by id. |
 | `tools` | A regular expression: only calls of tools whose whole name matches. |
 | `fail_closed` | `True`: an exception in it, or a script that has ended, refuses. |
+
+### `On`
+
+The moments a hook can run at, for `hook`: `@hook(On.tool_call)`.
+
+One of `On.tool_call`, `On.tool_result`, `On.tool_batch`, `On.prompt_submit`, `On.prompt_expansion`, `On.stop`, `On.answer`, `On.session_start`, `On.session_end`, `On.subagent_start`, `On.subagent_stop`, `On.pre_compact`, `On.before_model`, `On.after_model`, or its name as text.
 
 ### `HookEvent`
 
@@ -442,7 +477,7 @@ One conversation of an agent, from `Triage.session(...)`. Use it in a `with` blo
 - `stream(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: `run`, as an iterator of the run's typed events that ends with the result.
 - `start(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Start `prompt` and return at once; `result()` on what it returns waits.
 - `steer(text: str)`: Add `text` to the turn that is running; the agent reads it at its next step.
-- `cancel(children: "stop" | "keep" = "stop")`: Stop what this session is running, whoever started it; idle, it does nothing.
+- `cancel(*, keep_children: bool = False)`: Stop what this session is running, whoever started it; idle, it does nothing.
 - `change(**settings)`: Change settings of this session, for the rest of the conversation.
 - `.settings`: Every setting's value now, and who gave it. Asks the server.
 - `.tasks`: The subagents and background work of the session so far, as they are now.
@@ -459,7 +494,7 @@ One conversation of an agent, from `Triage.session(...)`. Use it in a `with` blo
 
 The events of a run, from `stream(...)`. Iterate it once; the last item is the `RunResult`.
 
-- `cancel(children: "stop" | "keep" = "stop")`: Stop the run on the server (from this loop or any thread).
+- `cancel(*, keep_children: bool = False)`: Stop the run on the server (from this loop or any thread).
 - `finish()`: Read the stream to its end and return the result; Ctrl-C cancels the run.
 - `close()`: Stop following the run and release its connection. The run goes on.
 
@@ -469,7 +504,7 @@ A run under way, from `chat.start(...)`.
 
 - `done()`: Whether the run has ended, so `result` returns at once.
 - `result(timeout: float | None = None)`: Wait for the run and return its result.
-- `cancel(children: "stop" | "keep" = "stop")`: Stop the run on the server; `result` then returns it as `cancelled`.
+- `cancel(*, keep_children: bool = False)`: Stop the run on the server; `result` then returns it as `cancelled`.
 
 ### `Scratch`
 
@@ -497,6 +532,12 @@ When a conversation is compacted, which puts a summary in place of its older mes
 A setting's value and who gave it: `run`, `instance`, `class:<name>`, `session`, `server`, or `default` for what the script's side fills in.
 
 Attributes: `value`, `source`.
+
+### `Conversation`
+
+Which kind of conversation a session is.
+
+One of `Conversation.science`, `Conversation.coding`, or its name as text.
 
 ### `AsyncRunSession`
 
@@ -577,17 +618,23 @@ The functions that answer an agent during a run, instead of a person.
 | `input` | Answers a tool's own form or a connector's set-up. Without it they are declined. |
 | `timeout` | Seconds a function may take before it counts as a refusal. |
 
+### `Approval`
+
+What an attended run asks its script about.
+
+One of `Approval.ask`, `Approval.auto_edits`, `Approval.ai_review`, or its name as text.
+
 ### `Allow`
 
 ```py
-Allow(scope: Literal["once", "session"] = "once")
+Allow(for_session: bool = False)
 ```
 
 Let the agent do what it asked.
 
 | Argument | Meaning |
 |---|---|
-| `scope` | `once`, or `session` for the rest of the conversation. |
+| `for_session` | Also allow the same for the rest of the conversation. |
 
 ### `Deny`
 
@@ -651,7 +698,7 @@ What a run returns (and what a stream ends with).
 
 | Attribute | Meaning |
 |---|---|
-| `status` | `completed`, `failed` or `cancelled`. |
+| `status` | How it ended. |
 | `text` | The agent's final answer: what it wrote after its last step, without what it said on the way there (`transcript_text` has that too). |
 | `session_id` | The conversation, which can be opened in CLIO or continued. |
 | `error` | Why the run did not complete (`ErrorInfo`), else `None`. |
@@ -673,6 +720,12 @@ What a run returns (and what a stream ends with).
 - `trace(scope: str | None = None, limit: int = 500)`: The session's newest `limit` trace events (at most 2000), oldest first.
 - `provenance()`: The session tree's execution provenance: what ran, on what, with what.
 - `context_frames()`: What the model was given on each of the session's turns (the newest 200).
+
+### `Status`
+
+How a run ended.
+
+One of `Status.completed`, `Status.failed`, `Status.cancelled`, or its name as text.
 
 ### `ErrorInfo`
 
@@ -702,7 +755,7 @@ One change the run's agents made to a file, whichever tool or command made it.
 
 | Attribute | Meaning |
 |---|---|
-| `kind` | `created`, `modified` or `deleted`. |
+| `kind` | What happened to the file. |
 | `diff` | The change as a unified diff; empty for a binary or large file, and for a file whose content the server did not keep. |
 | `session_id` | The session whose agent made it (a subagent's, or the run's own). |
 | `detected_by` | How the server saw it: `content_hash`, or `metadata_hash` (size and modification time) for a file too large to hash. |
@@ -713,6 +766,12 @@ One change the run's agents made to a file, whichever tool or command made it.
 Also: `id`, `path`, `lines_added`, `lines_removed`.
 
 - `revert()`: Undo this change: put back what the file held, or delete a file it created.
+
+### `ChangeKind`
+
+What happened to a file.
+
+One of `ChangeKind.created`, `ChangeKind.modified`, `ChangeKind.deleted`, or its name as text.
 
 ### `RunTask`
 
@@ -837,12 +896,7 @@ A host the run may reach.
 ### `folder`
 
 ```py
-folder(
-    path: str | os.PathLike[str],
-    *,
-    label: str | None = None,
-    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
-)
+folder(path: str | os.PathLike[str], *, label: str | None = None, access: Access = ...)
 ```
 
 A folder of the machine CLIO runs on. `~` is your home folder when that is this one.
@@ -875,7 +929,7 @@ sftp(
     private_key: Secret | None = None,
     passphrase: Secret | None = None,
     label: str | None = None,
-    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
+    access: Access = ...,
 )
 ```
 
@@ -889,7 +943,7 @@ github(
     *,
     ref: str | None = None,
     label: str | None = None,
-    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
+    access: Access = ...,
 )
 ```
 
@@ -903,7 +957,7 @@ globus(
     path: str = "/",
     *,
     label: str | None = None,
-    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
+    access: Access = ...,
 )
 ```
 
@@ -912,12 +966,7 @@ A folder of a Globus collection, by the collection's id. Needs the Globus sign-i
 ### `drive`
 
 ```py
-drive(
-    folder: str,
-    *,
-    label: str | None = None,
-    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
-)
+drive(folder: str, *, label: str | None = None, access: Access = ...)
 ```
 
 A Google Drive folder, by its address or id. Needs the Google Drive sign-in.
@@ -953,10 +1002,16 @@ One source, as `folder`, `s3` and their siblings make it.
 | `provider` | What it is, as the server names it. |
 | `root` | Where it is, as its provider names it. |
 | `label` | What people and agents see. |
-| `mode` | `read_only`, `working_copy` (edits stay in a copy) or `write_enabled`. |
+| `access` | What the agent may do with it (`Access`); read only unless said. |
 | `configuration` | The provider's own settings. |
 | `credentials` | Its keys, each a `Secret`. |
 | `resources` | For `ndp`: the resources of the dataset, by name or id. |
+
+### `Access`
+
+What an agent may do with an attached data source.
+
+One of `Access.read_only`, `Access.working_copy`, `Access.write_enabled`, or its name as text.
 
 ## Where CLIO runs
 
@@ -1225,6 +1280,12 @@ The settings of a `ClioClient` made without `clio.connect()`.
 ### `RunSession`
 
 A conversation from `client.session(...)`. It has the methods of `AgentSession` except `change` and `settings`.
+
+### `Action`
+
+What a permission rule does with a call it matches.
+
+One of `Action.allow`, `Action.ask`, `Action.deny`, or its name as text.
 
 ## What the client returns
 

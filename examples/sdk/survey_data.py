@@ -68,10 +68,10 @@ def main() -> int:
     list_compute()
     if args.bucket:  # the script knows nothing of a bucket it was given, so it checks nothing
         print("\nVERDICT: not checked; read the agent's answer above")
-        return 0 if result.status == "completed" else 1
+        return 0 if result.completed else 1
     right = "payette" in result.text.lower()
     print(f"\nVERDICT: {'answered from the data' if right else 'not verified'}")
-    return 0 if result.status == "completed" and right else 1
+    return 0 if result.completed and right else 1
 
 
 if __name__ == "__main__":

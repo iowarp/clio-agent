@@ -198,14 +198,14 @@ class RunStream(Iterator[Any]):
             self.result = item
         return item
 
-    def cancel(self, children: StopChildren = "stop") -> None:
+    def cancel(self, *, keep_children: bool = False) -> None:
         """Stop the run on the server (from this loop or any thread).
 
-        ``children="stop"`` also stops the subagents and background work it started;
-        ``"keep"`` leaves them running. Keep iterating: the events end with the result.
+        The subagents and background work it started stop too, unless
+        ``keep_children=True``. Keep iterating: the events end with the result.
         """
 
-        self._flight.cancel(children)
+        self._flight.cancel("keep" if keep_children else "stop")
 
     def close(self) -> None:
         """Stop following the run and release its connection. The run goes on."""
@@ -251,10 +251,10 @@ class RunHandle:
 
         return self._ended.is_set()
 
-    def cancel(self, children: StopChildren = "stop") -> None:
+    def cancel(self, *, keep_children: bool = False) -> None:
         """Stop the run on the server; :meth:`result` then returns it as ``cancelled``."""
 
-        self._stream.cancel(children)
+        self._stream.cancel(keep_children=keep_children)
 
     def result(self, timeout: float | None = None) -> RunResult:
         """Wait for the run and return its result.

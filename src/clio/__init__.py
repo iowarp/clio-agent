@@ -34,19 +34,19 @@ from typing import TYPE_CHECKING
 from clio import data
 from clio.agent import Agent, AgentDefinitionError, AgentSpec
 from clio.data import DataSource, DataSourceUnavailable
-from clio.hooks import HOOK_EVENTS, HookEvent, hook
+from clio.hooks import HOOK_EVENTS, HookEvent, On, hook
 from clio.marketplace import Marketplace, MarketplaceNotInstalled
-from clio.mcp_server import McpServer, PluginData, PluginRoot
+from clio.mcp_server import McpServer, PluginData, PluginRoot, Transport
 from clio.model import Prefers, Requires
 from clio.plugin import Pack, Plugin
 from clio.policy import All, Main, Sampling, ToolPolicy
 from clio.sandbox import Host, Network, Sandbox
 from clio.script_plugin import SecretNotDelivered
-from clio.settings import Effort, Mode, SettingValue
+from clio.settings import Approval, Conversation, Effort, Mode, SettingValue
 from clio.setup_check import Missing, MissingSetting, Question, SetupRequired, check, setup
 from clio.skill import Skill
-from clio.subagent import PromptFile, Subagent
-from clio.tools import host_call, native_tool, tool
+from clio.subagent import Derive, Effects, PromptFile, Subagent
+from clio.tools import Callers, host_call, native_tool, tool
 from clio.url import Url
 from clio.versions import PluginRef
 from clio.workflow import Step, Workflow, WorkflowError
@@ -60,6 +60,13 @@ if TYPE_CHECKING:
     from clio.running import SessionAttended as SessionAttended
 
 __all__ = [
+    "Approval",
+    "Callers",
+    "Conversation",
+    "Derive",
+    "Effects",
+    "On",
+    "Transport",
     "HOOK_EVENTS",
     "Agent",
     "AgentDefinitionError",

@@ -13,8 +13,8 @@ from __future__ import annotations
 import argparse
 import sys
 
-from clio import ClaudeCode, HookEvent, Provider, hook, tool
-from clio.marketplace.default import Standard
+from clio import ClaudeCode, HookEvent, On, Provider, hook, tool
+from clio.marketplace.default import Standard, shell
 
 CUSTOMERS = {
     "Ada Park": {"id": "c-17", "plan": "team", "export_limit_mb": 50},
@@ -38,14 +38,14 @@ def add_note(customer_id: str, note: str) -> str:
     return f"The note is on {customer_id}."
 
 
-@hook("tool_call", tools="shell_.*", fail_closed=True)  # refuses when this script is gone
+@hook(On.tool_call, tools=shell.tools, fail_closed=True)  # refuses when this script is gone
 def no_force_push(call: HookEvent) -> dict | None:
     if "push --force" in call.args.get("command", ""):
         return hook.deny("Force pushes are not allowed in this job.")
     return None
 
 
-@hook("stop")
+@hook(On.stop)
 def a_note_is_written(_event: HookEvent) -> dict | None:
     return None if NOTES else hook.deny("There is no note yet. Write it before you finish.")
 
@@ -76,7 +76,7 @@ def main() -> int:
         print(f"Error: {result.error.message}")
     note = NOTES.get("c-17", "")
     print(f"\n== Note on c-17\n{note or '(none)'}")
-    done = result.status == "completed" and "50" in note
+    done = result.completed and "50" in note
     print(f"\nVERDICT: {'the note names the 50 MB limit' if done else 'not verified'}")
     return 0 if done else 1
 

@@ -15,7 +15,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-from clio import ClaudeCode, MessagePartDelta, Provider, RunResult, TaskStarted, ToolCallStarted
+from clio import (
+    ClaudeCode,
+    Conversation,
+    MessagePartDelta,
+    Provider,
+    RunResult,
+    TaskStarted,
+    ToolCallStarted,
+)
 from clio.marketplace.default import Standard
 
 
@@ -23,7 +31,7 @@ class Editor(Standard):
     """An editor who writes release notes for the people who use the program."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = "coding"
+    conversation = Conversation.coding
     max_turns = 40  # for the whole conversation
     max_budget_usd = 2.00
 

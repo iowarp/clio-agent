@@ -19,7 +19,17 @@ from pathlib import Path
 import pytest
 from conftest import MODEL_ID, REPO, Clio, part_text, tool_parts, tool_turn
 
-from clio import Allow, AskedPermission, AskedQuestion, Attended, Deny, LMStudio, SettingValue
+from clio import (
+    Allow,
+    Approval,
+    AskedPermission,
+    AskedQuestion,
+    Attended,
+    Conversation,
+    Deny,
+    LMStudio,
+    SettingValue,
+)
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import Standard, browser
 
@@ -31,7 +41,7 @@ class Migrator(Standard):
     """A database engineer who writes migrations."""
 
     without = [browser]
-    conversation = "coding"
+    conversation = Conversation.coding
 
 
 @pytest.fixture
@@ -78,7 +88,7 @@ def test_a_refused_permission_is_what_the_agent_reads(
     result = migrator.run(
         "Please copy the schema.",
         attended=Attended(question=_unasked, permission=on_permission),
-        approval="ask",
+        approval=Approval.ask,
     )
 
     assert result.status == "completed", f"{result.error}{clio.explain()}"

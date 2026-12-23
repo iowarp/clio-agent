@@ -279,7 +279,7 @@ def run_graph(state: State, rt: Runtime, start: str = "classify") -> State:
 
 def spend(state: State, result: RunResult) -> RunResult:
     state.cost_usd += float((result.usage or {}).get("cost_usd") or 0.0)
-    if result.status != "completed":
+    if not result.completed:
         raise RuntimeError(f"{state.path[-1]} did not complete: {result.error}")
     return result
 

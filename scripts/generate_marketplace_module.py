@@ -23,6 +23,7 @@ import subprocess
 import sys
 import textwrap
 from collections.abc import Iterator
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -51,8 +52,8 @@ Example:
 """
 
 from clio.agent import Agent
-{model_import}from clio.marketplace.objects import MarketplacePlugin, PluginInput
-'''
+from clio.marketplace.objects import MarketplacePlugin, PluginInput
+{model_import}'''
 
 
 def _literal(text: str) -> str:
@@ -287,8 +288,16 @@ def _agent(klass: type[Any], marketplace: str, classes: list[type[Any]]) -> str:
     settings = resolve(klass)
     for key, setting in settings.items():
         if setting != resolve(parent).get(key):
-            lines.append(f"    {key} = {setting.value!r}")
+            lines.append(f"    {key} = {_setting(setting.value)}")
     return "\n".join(lines) + "\n"
+
+
+def _setting(value: Any) -> str:
+    """A setting's value as the Python that writes it: a name for a named value."""
+
+    if isinstance(value, Enum):
+        return f"{type(value).__name__}.{value.name}"
+    return repr(value)
 
 
 def _commit(root: Path) -> str:
@@ -335,10 +344,13 @@ def render(marketplace_root: Path) -> str:
     if len(set(names)) != len(names):
         raise SystemExit("two marketplace entries share a Python name")
     used = [name for name in ("Prefers", "Requires") if f"{name}(" in agents]
+    settings = ("Approval", "Conversation", "Effort", "Mode")
+    named = [name for name in settings if re.search(rf"= {name}\.\w+$", agents, re.M)]
     header = HEADER.format(
         commit=_commit(marketplace_root),
         marketplace=marketplace,
-        model_import=f"from clio.model import {', '.join(used)}\n" if used else "",
+        model_import=(f"from clio.model import {', '.join(used)}\n" if used else "")
+        + (f"from clio.settings import {', '.join(named)}\n" if named else ""),
     )
     exported = "".join(f"{json.dumps(name)},\n" for name in sorted(names))
     text = f"{header}\n{constants}\n{agents}\n__all__ = [\n{exported}]\n"

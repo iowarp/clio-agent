@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import clio
+from clio import Action
 
 
 def set_up(client: clio.ClioClient, source: Path, folder: Path, timezone: str) -> bool:
@@ -37,7 +38,7 @@ def set_up(client: clio.ClioClient, source: Path, folder: Path, timezone: str) -
         cron="0 7 * * 1-5",
         timezone=timezone,
     )
-    client.policies.add(tool="shell_*", action="deny", workspace=workspace.id)
+    client.policies.add(tool="shell_*", action=Action.deny, workspace=workspace.id)
 
     # Everything below is read back from the server.
     (schedule,) = client.schedules.list(session.id)

@@ -69,10 +69,10 @@ def _problem(subagent: Subagent) -> str:
         return "needs an id of lowercase letters, digits and single hyphens"
     if isinstance(subagent.prompt, PromptFile) or not str(subagent.prompt or "").strip():
         return "needs its prompt as text: a script has no plugin folder to read it from"
-    if subagent.derive not in ("", "caller") or (subagent.derive and subagent.plugins):
-        return "can name plugins or derive='caller', and nothing else for derive"
-    if subagent.effects not in ("", "read"):
-        return f"has effects={subagent.effects!r}; use 'read', or leave it out"
+    if (subagent.derive or "") not in ("", "caller") or (subagent.derive and subagent.plugins):
+        return "can name plugins or derive=Derive.caller, and nothing else for derive"
+    if (subagent.effects or "") not in ("", "read"):
+        return f"has effects={subagent.effects!r}; use Effects.read, or leave it out"
     try:
         subagent.describe()
     except (VersionRangeError, TypeError, ValueError) as exc:

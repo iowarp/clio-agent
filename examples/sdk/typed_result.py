@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from clio import ClaudeCode, Provider
+from clio import ClaudeCode, Conversation, Provider
 from clio.marketplace.default import Standard
 
 
@@ -36,7 +36,7 @@ class Triage(Standard):
     """A bug triager that reproduces a report and finds its root cause without fixing it."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = "coding"
+    conversation = Conversation.coding
     output_schema = Report  # every run returns a Report
     output_retries = 5  # default 3; 0 fails on the first mismatch
 
@@ -66,7 +66,7 @@ def main() -> int:
 
     with Triage(workspace=folder, model=args.model).session() as chat:
         result = chat.run(f"Find the cause of this bug, but do not fix it. {ISSUE}")
-        if result.status != "completed":
+        if not result.completed:
             print(f"{result.error.code}: {result.error.message}\n{result.text}")
             return 1
         report = result.output  # a Report

@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from clio import ClaudeCode, Network, Provider, Sandbox
+from clio import ClaudeCode, Conversation, Network, Provider, Sandbox
 from clio.marketplace.default import Standard
 
 CACHE = "~/.cache/clio-sandbox-demo"
@@ -25,7 +25,7 @@ class Builder(Standard):
     """Builds the project and reports what the build printed."""
 
     model = ClaudeCode("claude-sonnet-5-5")
-    conversation = "coding"
+    conversation = Conversation.coding
     sandbox = Sandbox(
         write=[CACHE],  # besides the workspace
         env=["CI", "CARGO_*"],  # besides PATH, HOME and the other basic ones
@@ -72,7 +72,7 @@ def main() -> int:
     print("may write:", ", ".join(sandbox["write"]))
     print("network:", sandbox["network"]["allow"], "enforced:", sandbox["network"]["enforced"])
     print(f"VERDICT: {result.status}, the cache is {'filled' if built.exists() else 'empty'}")
-    return 0 if result.status == "completed" and built.exists() else 1
+    return 0 if result.completed and built.exists() else 1
 
 
 if __name__ == "__main__":

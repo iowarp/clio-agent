@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from clio import Conversation, Effort, Mode
 from clio_agent.client import ClioClient, ClioOptions
 from clio_agent.client.aio import AsyncClioClient
 from clio_agent.client.control import Context
@@ -199,12 +200,12 @@ def test_rewind_retry_fork_and_export(client: ClioClient, turns: Turns, tmp_path
 
 def test_what_a_session_is_created_with(client: ClioClient, turns: Turns) -> None:
     session = client.session(
-        mode="plan",
-        conversation="coding",
+        mode=Mode.plan,
+        conversation=Conversation.coding,
         title="settings",
         metadata={"ticket": "T-1"},
         memory=False,
-        effort="high",
+        effort=Effort.high,
         context=Context(auto_compact=False, compact_at=0.5),
     )
     stored = client.sessions.get(session.id)
@@ -215,14 +216,14 @@ def test_what_a_session_is_created_with(client: ClioClient, turns: Turns) -> Non
 
     session.run("one")
     parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-    session.run("two", effort="low", traceparent=parent)
+    session.run("two", effort=Effort.low, traceparent=parent)
     asked = [m for m in reversed(client.messages.list(session.id)) if m.role == "user"]
     assert [m.metadata["behavior"]["reasoning_effort"] for m in asked] == ["high", "low"]
     assert [m.metadata.get("traceparent") for m in asked] == [None, parent]
     with pytest.raises(ValueError, match="W3C trace context"):
         session.run("three", traceparent="4bf92f35")
 
-    kept = client.session(id=session.id, title="renamed", mode="edit")
+    kept = client.session(id=session.id, title="renamed", mode=Mode.edit)
     assert kept.id == session.id and client.sessions.get(session.id).title == "renamed"
     with pytest.raises(ValueError, match="memory can only be set when a session is made"):
         client.session(id=session.id, memory=False)
@@ -231,7 +232,7 @@ def test_what_a_session_is_created_with(client: ClioClient, turns: Turns) -> Non
 def test_new_sessions_take_the_servers_defaults(client: ClioClient, app: Any) -> None:
     client._request("PATCH", "/v1/session-defaults", json={"mode": "plan"})
     assert client.sessions.create(title="default").mode == "plan"
-    assert client.sessions.create(title="given", mode="edit").mode == "edit"
+    assert client.sessions.create(title="given", mode=Mode.edit).mode == "edit"
 
 
 def test_a_message_sent_twice_under_one_key_starts_one_turn(

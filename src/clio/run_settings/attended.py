@@ -6,15 +6,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from clio.run_settings import Run, choice
-from clio.settings import SettingValue
+from clio.run_settings import Run
+from clio.settings import Approval, SettingValue
+from clio_agent.client.names import named
 
 SETTINGS = {
     "attended": "the functions that answer the agent (Attended)",
-    "approval": "what an attended run asks about: ask, auto-edits or ai-review",
+    "approval": "what an attended run asks about (Approval)",
 }
 #: What an attended session asks about when nobody says: every call that is not a read.
-DEFAULT_APPROVAL = "ask"
+DEFAULT_APPROVAL = Approval.ask
 _ATTENDANT = "attendant"
 
 
@@ -22,7 +23,7 @@ def check(name: str, value: Any) -> Any:
     from clio_agent.client.attended import Attended  # noqa: PLC0415 - the client's code
 
     if name == "approval":
-        return choice(name, value, (DEFAULT_APPROVAL, "auto-edits", "ai-review"))
+        return named(name, value, Approval)
     if not isinstance(value, Attended):
         raise TypeError(
             "attended takes the functions that answer the agent: "

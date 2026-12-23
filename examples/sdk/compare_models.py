@@ -29,7 +29,7 @@ QUESTION = "Why does a hash table need a good hash function?"
 
 
 async def ask_all(
-    models: list[Provider | None], question: str, effort: str | None
+    models: list[Provider | None], question: str, effort: Effort | None
 ) -> list[RunResult]:
     settings = {"effort": effort} if effort else {}  # else the class's
     return await asyncio.gather(
@@ -41,7 +41,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("models", nargs="*", type=Provider.parse, metavar="PROVIDER/MODEL")
     parser.add_argument("--question", default=QUESTION)
-    parser.add_argument("--effort", choices=[str(level) for level in Effort])
+    parser.add_argument("--effort", type=Effort, choices=list(Effort))
     args = parser.parse_args()
 
     results = asyncio.run(ask_all(args.models or [None], args.question, args.effort))
@@ -52,7 +52,7 @@ def main() -> int:
         print(f"{result.duration_s:.1f} s, {used.tokens_output} tokens written", end=", ")
         print("cost not reported" if cost is None else f"${cost:.4f}")
         print(result.text or result.error)
-    return 0 if all(result.status == "completed" for result in results) else 1
+    return 0 if all(result.completed for result in results) else 1
 
 
 if __name__ == "__main__":

@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from clio.run_settings import Run, choice
+from clio.run_settings import Run
 from clio.settings import Mode
+from clio_agent.client.names import named
 
 SETTINGS = {"mode": "edit or plan (Mode)"}
 
 
 def check(name: str, value: Any) -> Mode:
-    return Mode(choice(name, value, Mode))
+    return named(name, value, Mode)
 
 
 def session_fields(given: dict[str, Any]) -> dict[str, Any]:

@@ -15,7 +15,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-from clio import Allow, AskedPermission, AskedQuestion, Attended, ClaudeCode, Deny, Provider
+from clio import (
+    Allow,
+    Approval,
+    AskedPermission,
+    AskedQuestion,
+    Attended,
+    ClaudeCode,
+    Conversation,
+    Deny,
+    Provider,
+)
 from clio.marketplace.default import Standard
 
 FOLDER = Path(tempfile.mkdtemp(prefix="clio-attended-")).resolve()
@@ -25,7 +35,7 @@ class Migrator(Standard):
     """A database engineer who writes schema migrations."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = "coding"
+    conversation = Conversation.coding
     max_turns = 40
 
 
@@ -59,7 +69,7 @@ def main() -> int:
         workspace=FOLDER,
         model=args.model,
         attended=Attended(question=on_question, permission=on_permission),
-        approval="ask",
+        approval=Approval.ask,
     )
 
     print(f"\n{result.text}\n")
@@ -68,7 +78,7 @@ def main() -> int:
     if result.error:
         print(f"Error: {result.error.message}")
     written = (FOLDER / "migration.sql").is_file()
-    return 0 if result.status == "completed" and written and not copy.exists() else 1
+    return 0 if result.completed and written and not copy.exists() else 1
 
 
 if __name__ == "__main__":
