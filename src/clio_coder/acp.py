@@ -12,6 +12,7 @@ from typing import Any, BinaryIO
 
 from clio_coder import __version__, engines, fx_adapter
 from clio_coder.checkpoints import CHECKPOINT_ERRORS, Checkpoints
+from clio_coder.progress import Progress
 from clio_coder.types import CoderError
 
 
@@ -40,10 +41,8 @@ class CodingSession:
         sid: str,
         workspace: dict[str, Any],
         command: tuple[str, ...],
-        engine: engines.Engine,
         model: str,
     ) -> None:
-        self.engine = engine
         self.model = model
         self.setup: dict[str, Any] | None = None
         self.setting: tuple[str, dict[str, Any]] | None = None
@@ -53,6 +52,7 @@ class CodingSession:
         self.workspace = workspace
         self.points = Checkpoints(sid, workspace, command)
         self.pending: dict[int | str, str] = {}
+        self.progress = Progress()
         self.remote = ""
         self.session_params: dict[str, Any] = {}
         self.steering = False
@@ -64,9 +64,7 @@ class CodingSession:
         if "configOptions" not in result:
             return
         owned = {"mode", "provider"} | ({"model"} if self.model else set())
-        self.owned_options.update(
-            engines.control_id(result["configOptions"], key, self.engine) for key in owned
-        )
+        self.owned_options.update(owned)
         result["configOptions"] = [
             opt for opt in result["configOptions"] if opt["id"] not in self.owned_options
         ]
@@ -93,19 +91,16 @@ class CodingSession:
                 result["models"]["currentModelId"] = params["modelId"]
             frame["result"] = result
             self.setting = None
-        if self.engine == engines.FX:
-            options = frame["result"].get("configOptions") or []
-            if not any(
-                opt.get("id") == "provider" and opt.get("currentValue") == "clio_proxy"
-                for opt in options
-            ):
-                raise CoderError("Engine did not select clio_proxy", reason="provider_unconfirmed")
-        for category, value in (("mode", self.engine.ask_mode), ("model", self.model)):
+        options = frame["result"].get("configOptions") or []
+        if not any(
+            opt.get("id") == "provider" and opt.get("currentValue") == "clio_proxy"
+            for opt in options
+        ):
+            raise CoderError("Engine did not select clio_proxy", reason="provider_unconfirmed")
+        for category, value in (("mode", "ask"), ("model", self.model)):
             if not value:
                 continue
-            change = engines.setting_request(
-                frame["result"], remote, category, value, engine=self.engine
-            )
+            change = engines.setting_request(frame["result"], remote, category, value)
             if change:
                 if category in self.applied:
                     raise CoderError(
@@ -123,14 +118,13 @@ class CodingSession:
                 }
         self.setup = None
         self._options(frame["result"])
-        if self.engine == engines.FX:
-            meta = frame["result"].setdefault("_meta", {})
-            version = meta.get("fx", {}).get("hooksVersion")
-            meta["hooks"] = (
-                {"version": 1, "captureContent": False}
-                if type(version) is int and version == 1
-                else {"reason": "engine_hooks_not_negotiated"}
-            )
+        meta = frame["result"].setdefault("_meta", {})
+        version = meta.get("fx", {}).get("hooksVersion")
+        meta["hooks"] = (
+            {"version": 1, "captureContent": False}
+            if type(version) is int and version == 1
+            else {"reason": "engine_hooks_not_negotiated"}
+        )
         return None
 
     def from_client(self, frame: dict[str, Any]) -> tuple[bool, dict[str, Any] | None]:
@@ -144,7 +138,7 @@ class CodingSession:
         params = frame.setdefault("params", {})
         if identity in self.pending:
             raise CoderError("Duplicate request id", reason="duplicate_request")
-        if method == "initialize" and self.engine == engines.FX:
+        if method == "initialize":
             caps = params.setdefault("clientCapabilities", {})
             caps.setdefault("_meta", {})["fx"] = {"configOptionUpdates": True}
             caps.setdefault("session", {})["notices"] = {}
@@ -154,8 +148,7 @@ class CodingSession:
             self.requested = params["sessionId"] if method != "session/new" else ""
             self.applied.clear()
             self.session_params = {"cwd": params["cwd"], "mcpServers": params.get("mcpServers", [])}
-            if self.engine == engines.FX:
-                fx_adapter.session_params(params, self.workspace, new=method == "session/new")
+            fx_adapter.session_params(params, self.workspace, new=method == "session/new")
         elif method.startswith("session/") and (
             not self.remote or params.get("sessionId") != self.remote or self.rewind or self.setup
         ):
@@ -176,12 +169,12 @@ class CodingSession:
                 or "session/prompt" not in self.pending.values()
             ):
                 return False, _reply(identity, {"outcome": "promptRequired"})
-            if self.engine == engines.FX:
-                frame["method"] = "session/prompt"
-                fx_adapter.steer_params(params)
+            frame["method"] = "session/prompt"
+            fx_adapter.steer_params(params)
         elif method == "session/prompt":
             if "session/prompt" in self.pending.values():
                 raise CoderError("Session is not idle or has changed", reason="session_busy")
+            self.progress.start(identity, params["prompt"])
         elif method in ("_session/prepare_rewind", "_session/rewind"):
             if self.pending or not self.remote or params.get("sessionId") != self.remote:
                 raise CoderError("Rewind requires the idle session", reason="checkpoint_busy")
@@ -218,7 +211,7 @@ class CodingSession:
     def from_engine(self, frame: dict[str, Any]) -> dict[str, Any] | None:
         """Expose safe hook facts and translate engine extensions to the client contract."""
         if "method" in frame:
-            if frame["method"] == "libfx/hook" and self.engine == engines.FX:
+            if frame["method"] == "libfx/hook":
                 if "session/prompt" not in self.pending.values():
                     return None
                 return {
@@ -232,7 +225,7 @@ class CodingSession:
                 update = frame["params"]["update"]
                 if update.get("sessionUpdate") == "config_option_update":
                     self._options(update)
-                elif self.engine == engines.FX and "command_result" in update:
+                elif "command_result" in update:
                     fx_adapter.command_output(update)
             return frame
         method = self.pending.pop(frame["id"], None)
@@ -269,20 +262,16 @@ class CodingSession:
         if method == "initialize":
             result["agentInfo"] = {"name": "clio-coder", "version": __version__}
             caps = result.get("agentCapabilities", {}).get("_meta", {}).get("fx", {})
-            self.steering = (
-                caps.get("steering") is True
-                if self.engine == engines.FX
-                else result.get("_meta", {}).get("steering", {}).get("supported") is True
-            )
+            self.steering = caps.get("steering") is True
             meta = result.setdefault("_meta", {})
-            meta["engine"] = self.engine.name
+            meta["engine"] = "fx"
             meta["steering"] = {"supported": self.steering}
             meta["checkpoints"] = {"supported": bool(self.workspace)}
         elif method in ("session/new", "session/load", "session/resume"):
             self.remote = result.get("sessionId") or self.requested
         elif method == "session/set_config_option":
             self._options(result)
-        elif method == "_session/steering" and self.engine == engines.FX:
+        elif method == "_session/steering":
             delivery = fx_adapter.steer_result(result)
             frame["result"] = delivery
             if delivery["outcome"] == "startedNewTurn":
@@ -293,7 +282,7 @@ class CodingSession:
                     )
         elif method == "session/prompt":
             reason = result.get("stopReason")
-            if self.engine == engines.FX and reason in fx_adapter.STOP_REASONS:
+            if reason in fx_adapter.STOP_REASONS:
                 result["stopReason"] = fx_adapter.STOP_REASONS[reason]
             if self.workspace and reason:
                 result.setdefault("_meta", {})["checkpoint"] = self.points.capture(self.remote)
@@ -314,13 +303,12 @@ def serve(
     workspace: dict[str, Any],
     *,
     env: dict[str, str] | None = None,
-    engine_spec: engines.Engine = engines.FX,
     model: str = "",
 ) -> int:
     """Serve full-duplex ACP on stdio. The host's fence also covers the engine child."""
     # Retain the full verified engine command, including the guest write fence, for forks.
-    command = tuple(argv[:-1]) if engine_spec == engines.FX and argv[-1] == "acp" else ()
-    session = CodingSession(sid, workspace, command, engine_spec, model)
+    command = tuple(argv[:-1]) if argv[-1] == "acp" else ()
+    session = CodingSession(sid, workspace, command, model)
     frames: queue.Queue[tuple[bool, bytes]] = queue.Queue(maxsize=128)
     with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as engine:
         assert engine.stdin and engine.stdout
@@ -339,6 +327,27 @@ def serve(
                     if incoming:
                         to_engine, outgoing = session.from_client(frame)
                     else:
+                        notice = None
+                        if frame.get("method") == "session/update" and not session.rewind:
+                            update = frame["params"]["update"]
+                            notice = session.progress.update(update)
+                            if notice is not None and update.get("sessionUpdate") in (
+                                "tool_call",
+                                "tool_call_update",
+                            ):
+                                if not notice:
+                                    continue
+                                frame["params"]["update"], notice = notice, None
+                        elif "method" not in frame:
+                            notice = session.progress.finish(frame)
+                        if notice:
+                            notification = {
+                                "jsonrpc": "2.0",
+                                "method": "session/update",
+                                "params": {"sessionId": session.remote, "update": notice},
+                            }
+                            sys.stdout.buffer.write(json.dumps(notification).encode() + b"\n")
+                            sys.stdout.buffer.flush()
                         outgoing = session.from_engine(frame)
                         to_engine = (
                             outgoing is not None and "method" not in frame and "method" in outgoing

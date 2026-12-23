@@ -89,6 +89,7 @@ RESERVED_CLIENT_METADATA_KEYS: frozenset[str] = frozenset(
         "plan_reminder",  # plan_reminder.py — open-plan reminder at turn end
         "stop_defer_redrive",  # hooks/defer.py — Stop-defer redrive
         "recipient_input",  # derived from confirmed Core input; never a client claim
+        "external_command_receipt",  # trusted command dispatch, not a client assertion
         "goal_redrive",  # goal.py (P4) — goal redrive
         "goal_id",  # goal.py (P4)
         "goal_iters",  # goal.py (P4)

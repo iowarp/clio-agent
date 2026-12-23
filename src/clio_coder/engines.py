@@ -1,38 +1,11 @@
-"""Engine-specific ACP options. Never infer a different provider from a failed launch."""
+"""Negotiate fx's ACP options by ID: provider and speed also have category model."""
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
 from clio_coder.types import CoderError
-
-
-@dataclass(frozen=True)
-class Engine:
-    """The engine's native asking mode and authentication contract."""
-
-    name: str
-    ask_mode: str
-    auth_mode: str
-    commands: tuple[str, ...]
-
-
-FX = Engine("fx", "ask", "proxy", ("fx",))
-CLAUDE = Engine("claude-code", "default", "native", ("claude-agent-acp", "claude-code-acp"))
-
-
-def claude_command() -> tuple[list[str], dict[str, str]]:
-    """Resolve only an explicitly requested native adapter, with the CLI it uses."""
-    cli = shutil.which("claude")
-    if not cli:
-        raise CoderError("Claude Code CLI is not installed", reason="claude_cli_not_found")
-    for name in CLAUDE.commands:
-        if adapter := shutil.which(name):
-            return [adapter], {"CLAUDE_CODE_EXECUTABLE": cli}
-    raise CoderError("Install claude-agent-acp or claude-code-acp", reason="claude_acp_not_found")
 
 
 def _values(options: list[dict[str, Any]]) -> list[str]:
@@ -44,29 +17,20 @@ def _values(options: list[dict[str, Any]]) -> list[str]:
     ]
 
 
-def control_id(options: list[dict[str, Any]], category: str, engine: Engine) -> str:
-    """Resolve a control by ID first. fx also categorizes provider and speed as model."""
-    if engine == FX or any(o.get("id") == category for o in options):
-        return category
-    matches = [o["id"] for o in options if o.get("category") == category]
-    return matches[0] if len(matches) == 1 else category
-
-
 def setting_request(
-    result: Mapping[str, Any], remote: str, category: str, want: str, *, engine: Engine
+    result: Mapping[str, Any], remote: str, category: str, want: str
 ) -> tuple[str, dict[str, Any]] | None:
     """Prefer the advertised option over legacy modes/models, including grouped selects."""
     options = result.get("configOptions") or []
-    control = control_id(options, category, engine)
     for option in options:
-        if option.get("id") != control:
+        if option.get("id") != category:
             continue
         values = _values(option.get("options") or [])
         if category == "model" and want not in values and f"clio_proxy/{want}" in values:
             want = f"clio_proxy/{want}"
         if option.get("currentValue") == want:
             return None
-        if want not in values and not (category == "model" and engine.auth_mode == "native"):
+        if want not in values:
             raise CoderError(
                 f"Engine does not offer {category} {want!r}", reason=f"{category}_unmapped"
             )

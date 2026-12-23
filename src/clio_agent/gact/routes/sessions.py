@@ -569,6 +569,19 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         """
 
         sess_data = blob.get("session", {})
+        metadata = sess_data.get("metadata") or {}
+        binding = metadata.get("external_agent")
+        if isinstance(binding, Mapping) and "command_profile" in binding:
+            raise HTTPException(
+                status_code=422,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="command_profile_not_portable",
+                        message="Remove command_profile and register permissions in the new session.",
+                        recoverable=True,
+                    )
+                ).model_dump(exclude_none=True),
+            )
         title = sess_data.get("title") or "imported"
         wid = "ws_default"
         if blob.get("workspace") and app.state.workspaces.get(blob["workspace"].get("id", "")):
@@ -576,7 +589,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         new_sess = app.state.sessions.create(
             workspace_id=wid,
             title=title,
-            metadata=sess_data.get("metadata") or {},
+            metadata=metadata,
         )
         msg_rows: list[Message] = []
         for m in blob.get("messages", []):

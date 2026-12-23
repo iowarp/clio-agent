@@ -950,6 +950,10 @@ class ExternalAgentManager:
                     binding = merged
                 try:
                     await self.settle_workspace(agent, binding)
+                    if "external_command_receipt" in user_message.metadata:
+                        from clio_agent.gact.external_agents.commands import settle_command
+
+                        outcome = await settle_command(agent, sid, user_message, outcome, ledger)
                 except ExternalAgentError as exc:
                     outcome = replace(
                         outcome, status="failed", stop_reason=exc.reason, error=exc.to_error_dict()
