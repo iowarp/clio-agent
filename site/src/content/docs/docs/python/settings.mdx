@@ -26,7 +26,7 @@ python settings.py
 
 ## Where to give a setting
 
-Give it on the class, on an instance (`Reviewer(effort="low")`), or for one run (`Reviewer.run("...", effort="low")`). The nearest wins. `result.settings` holds every value and its source: `run`, `instance`, `class:<name>`, or `server` for CLIO's own.
+Give it on the class, on an instance (`Reviewer(effort="low")`), or for one run (`Reviewer.run("...", effort="low")`). The nearest wins. `result.settings` holds every value and its source: `run`, `instance`, `class:<name>`, `session` for a value the conversation has from elsewhere (you set it in the app, or an earlier script did), or `server` for CLIO's own.
 
 ```python
         setting = result.settings[name]
@@ -93,7 +93,16 @@ If that model is unavailable, or lacks something the subagent needs, when the su
 
 The settings on this page belong to one conversation. CLIO keeps them with it, and they apply to its subagents. They never change your settings in the app.
 
-`tool_policy`, `fast_model`, `subagent_models`, `sampling`, `turn_timeout` and `sandbox` are fixed when the conversation starts. Giving one to `session(id=...)`, which continues an earlier conversation, is an error.
+`tool_policy`, `fast_model`, `subagent_models`, `sampling` and `turn_timeout` can change during a conversation: `chat.change(tool_policy=ToolPolicy(deny=["web_search"]))`. The new value replaces the old one whole, and `None` leaves the setting to CLIO again. `session(id=...)`, which continues an earlier conversation, applies those your agent gives and leaves the others as the conversation has them.
+
+While a run is going, the models and the denied tools can change, and the agent's next step has them. The others are read when a turn starts, so they wait for the run to end. `sandbox`, `max_turns`, `max_budget_usd` and `memory` stay as they were when the conversation was made; giving `sandbox` to `session(id=...)` is an error.
+
+## The same settings in the app
+
+A conversation has one set of settings, whoever gave them. Open the conversation in the app and choose **Agent**: the window shows the agent's plugins first, then these settings, each with its value and where it comes from: this conversation, CLIO's own settings, or your organization, whose values you can read but not change.
+
+- **What a script gave shows there.** A tool your `ToolPolicy` denies reads "Blocked" and "This conversation".
+- **What you change there reaches the script.** The next `result.settings`, and `chat.settings`, show the new value with the source `session`.
 
 ## When a setting is refused
 
@@ -102,4 +111,5 @@ The settings on this page belong to one conversation. CLIO keeps them with it, a
 | `TypeError` or `ValueError` where you wrote it | The message says what the setting takes |
 | `ModelNotReachable` | CLIO has no sign-in or key for that model. Add it in CLIO's provider settings, or set the provider's variable |
 | `session_setting_tool_unknown` | `tool_policy` names a tool the agent does not have. Use one of the nearest names in the message, or add the plugin that brings the tool |
+| `session_setting_turn_running` | The agent is working and this setting is read when a turn starts. Wait for the run to end, or cancel it, then change it |
 | `session_setting_locked` | Your organization fixed this setting. Leave it out; the message gives the reason |

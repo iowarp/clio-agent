@@ -10,7 +10,7 @@ from clio.run_settings import Run, _session
 from clio.settings import SettingValue
 
 SETTINGS = {"sampling": "how the model picks its words (Sampling)"}
-FIXED = ("sampling",)
+SESSION_KEYS = ("sampling",)
 
 
 def check(name: str, value: Any) -> Sampling:

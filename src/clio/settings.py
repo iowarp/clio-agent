@@ -111,8 +111,10 @@ def _is_definition(name: str) -> bool:
 class SettingValue:
     """A setting's value and who gave it.
 
-    ``source`` is ``"run"``, ``"instance"``, ``"class:<ClassName>"``, ``"server"``, or
-    ``"default"`` for what the script's side fills in, such as the current folder. A
+    ``source`` is ``"run"``, ``"instance"``, ``"class:<ClassName>"``, ``"session"`` for
+    what the session has without this script having given it (a person set it in the app, or
+    an earlier script did), ``"server"``, or ``"default"`` for what the script's side fills
+    in, such as the current folder. A
     setting merged from several layers names each: ``"run, class:Triage"``.
     """
 

@@ -1,17 +1,26 @@
 """What the settings kept by the server for one session tree share.
 
-Such a setting is sent once, in the ``settings`` block of the session's create request
-(:func:`block`), so it is ``FIXED``. The server answers for the ones nobody gave
-(:func:`effective`, :func:`for_new_session`).
+Such a setting is sent in the ``settings`` block of the session's create request
+(:func:`block`), and its module names the server's keys for it in ``SESSION_KEYS``, so an
+existing session can change it (:func:`changes`, :func:`change`). The server answers for
+the ones nobody gave (:func:`effective`, :func:`for_new_session`), and a person can change
+them in the app while the script goes on, so what the session itself sets is read again
+after each run (:func:`refresh`).
 """
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
-from clio.run_settings import Run
+from clio.run_settings import Run, given, modules
+from clio.settings import SettingValue
 from clio_agent.client.model_check import check_model
 from clio_agent.client.provider import Provider
+
+if TYPE_CHECKING:
+    from clio_agent.client.client import ClioClient
 
 
 def block(settings: dict[str, Any]) -> dict[str, Any]:
@@ -20,13 +29,53 @@ def block(settings: dict[str, Any]) -> dict[str, Any]:
     return {"settings": settings} if settings else {}
 
 
+def kept_by_session() -> list[tuple[ModuleType, tuple[str, ...]]]:
+    """Every module whose settings an existing session can change, with its server keys."""
+
+    found = [(module, getattr(module, "SESSION_KEYS", ())) for module in modules()]
+    return [(module, keys) for module, keys in found if keys]
+
+
+def changes(settings: Mapping[str, SettingValue]) -> dict[str, Any]:
+    """The body that gives a session exactly ``settings``.
+
+    A setting given as ``None`` is cleared, and so is a key its new value no longer sets.
+    """
+
+    body: dict[str, Any] = {}
+    for module, keys in kept_by_session():
+        if values := given(module, settings):
+            body |= dict.fromkeys(keys)
+            body |= module.session_fields(values).get("settings", {})
+    return body
+
+
+def change(client: ClioClient, session_id: str, body: Mapping[str, Any]) -> None:
+    """Send :func:`changes` to a session that exists.
+
+    Raises:
+        ConflictError: A turn is running, and one of the settings is read when a turn starts.
+        InvalidRequestError: The server cannot use a value, or an operator locked it.
+    """
+
+    if body:
+        client._request("PATCH", f"/v1/sessions/{session_id}/settings", json=dict(body))
+
+
+def refresh(run: Run) -> dict[str, Any]:
+    """Read the session's settings again; what the session itself sets, by server key."""
+
+    assert run.session is not None
+    answer = run.client._request("GET", f"/v1/sessions/{run.session.id}/settings").json()
+    run.state["session_settings"] = answer["settings"]
+    return dict(answer["own"])
+
+
 def effective(run: Run, key: str) -> Any:
-    """The value ``key`` has in the run's session. Read once for all settings."""
+    """The value ``key`` had in the run's session at the last :func:`refresh`."""
 
     if "session_settings" not in run.state:
-        assert run.session is not None
-        answer = run.client._request("GET", f"/v1/sessions/{run.session.id}/settings")
-        run.state["session_settings"] = answer.json()["settings"]
+        refresh(run)
     return run.state["session_settings"][key]["value"]
 
 

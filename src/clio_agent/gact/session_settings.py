@@ -16,7 +16,8 @@ server's own value.
 switch its reader to the lookup. A value is refused when it is sent, never dropped later.
 
 ``GET /v1/sessions/{sid}/settings`` reports every key's effective value and its source
-(:mod:`clio_agent.gact.routes.session_settings`).
+(:mod:`clio_agent.gact.routes.session_settings`), and ``PATCH`` there changes them
+(:mod:`clio_agent.gact.session_settings_change`).
 """
 
 from __future__ import annotations

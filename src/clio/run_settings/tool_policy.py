@@ -9,7 +9,7 @@ from clio.run_settings import Run, _session
 from clio.settings import SettingValue
 
 SETTINGS = {"tool_policy": "which tools the agent may call, and how (ToolPolicy)"}
-FIXED = ("tool_policy",)
+SESSION_KEYS = ("tools.callers", "tools.permissions")
 
 
 def check(name: str, value: Any) -> ToolPolicy:

@@ -17,7 +17,7 @@ from clio.settings import SettingValue
 from clio.subagent import Subagent
 
 SETTINGS = {"subagent_models": "the model of each subagent, by subagent"}
-FIXED = ("subagent_models",)
+SESSION_KEYS = ("fleet.subagents",)
 
 
 def _by_id(name: str, value: Any) -> dict[str, Any]:

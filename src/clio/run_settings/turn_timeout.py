@@ -9,7 +9,7 @@ from clio.run_settings import Run, _session, positive
 from clio.settings import SettingValue
 
 SETTINGS = {"turn_timeout": "the most seconds a turn may go without progress"}
-FIXED = ("turn_timeout",)
+SESSION_KEYS = ("limits.turn_timeout_s",)
 
 
 def check(name: str, value: Any) -> int | float:

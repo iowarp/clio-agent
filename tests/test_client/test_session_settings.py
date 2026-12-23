@@ -262,9 +262,6 @@ def test_a_scripts_settings_reach_the_session_and_come_back_with_their_source(
     banner = capfd.readouterr().err
     assert "denied: shell_bash" in banner and "lm_studio/tiny" in banner
 
-    with pytest.raises(ValueError, match="can only be set when a session is made"):
-        Reviewer().session(id=result.session_id, sampling=Sampling(seed=1))
-
 
 @pytest.mark.parametrize(
     ("policy", "callers", "permissions"),

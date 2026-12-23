@@ -236,7 +236,7 @@ class AsyncRunSession:
     async def fork(self, title: str | None = None) -> AsyncRunSession:
         """See :meth:`RunSession.fork`."""
 
-        return AsyncRunSession(await asyncio.to_thread(self.sync.fork, title))
+        return type(self)(await asyncio.to_thread(self.sync.fork, title))
 
     async def export(self, mode: ExportMode = "full") -> bytes:
         """See :meth:`RunSession.export`."""

@@ -89,7 +89,7 @@ def store_settings(app: Any, req: Any, metadata: dict[str, Any]) -> None:
         settings = requested_settings(req.settings, unattended=req.unattended)
         _refuse_denied_folder(app, req, settings)
     except SettingRefused as exc:
-        raise HTTPException(status_code=422, detail=setting_refused_envelope(exc)) from exc
+        raise HTTPException(status_code=422, detail=refused_envelope(exc)) from exc
     if settings:
         metadata[SESSION_SETTINGS_KEY] = settings
 
@@ -112,8 +112,8 @@ def _refuse_denied_folder(app: Any, req: Any, settings: dict[str, Any]) -> None:
         )
 
 
-def setting_refused_envelope(exc: SettingRefused) -> dict[str, Any]:
-    """The 422 body for a refused session setting."""
+def refused_envelope(exc: SettingRefused) -> dict[str, Any]:
+    """The body for a refused setting: its typed reason, and the key at fault."""
 
     return ErrorEnvelope(
         error=ErrorInfo(error=exc.code, message=str(exc), details=exc.details, recoverable=True)
@@ -295,6 +295,6 @@ __all__ = [
     "prepare_run",
     "record_run_trust",
     "refuse_reserved_metadata",
-    "setting_refused_envelope",
+    "refused_envelope",
     "store_settings",
 ]
