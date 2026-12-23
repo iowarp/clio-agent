@@ -49,6 +49,8 @@ def http(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[httpx.Clie
     )
     transport = StreamingASGITransport(app)
     with httpx.Client(transport=transport, base_url="http://testserver", timeout=60) as client:
+        # Boot installs the marketplace behind the first chat; these tests read it at once.
+        app.state.plugin_service.ready()
         yield client
     transport.close()
 
