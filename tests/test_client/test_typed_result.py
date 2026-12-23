@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -129,7 +128,7 @@ def test_coding_result_reads_launcher_evidence_not_the_peers_claim() -> None:
     task = CodeTask(task="Fix parsing", files=["a.py"], acceptance=["pytest -q"])
     text, payload = ClioCoder.task_input(task)
     assert text == task.task and payload is not None
-    brief = prepare_task({}, json.dumps(payload))
+    brief = prepare_task({}, payload)
     assert brief["files"] == task.files
     evidence = task_report(
         {"brief": brief},
@@ -146,11 +145,12 @@ def test_coding_result_reads_launcher_evidence_not_the_peers_claim() -> None:
         },
     )
     wire = {"external_agent_id": "clio-coder", "child_session_id": "child", **evidence}
-    result = CallResult(wire, handle="task_1")
+    result = CallResult(wire, handle="task_1", target="coder")
     result.load_report(ClioCoder)
     assert isinstance(result.report, CodeReport)
     assert result.report.commands[0].exit_code == 1 and result.report.acceptance == task.acceptance
-    assert result.report.changes_unavailable and result.to_dict() == wire
+    assert result.report.changes_unavailable
+    assert result.to_dict() == {**wire, "handle": "task_1", "target": "coder"}
     with pytest.raises(CallFailed) as refused:
         CallResult({**wire, "code": None}, handle="task_1").load_report(ClioCoder)
     assert refused.value.handle == "task_1"

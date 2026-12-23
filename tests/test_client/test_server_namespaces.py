@@ -258,7 +258,15 @@ def test_sessions_waiting_on_a_person_and_a_copy_of_one(client: ClioClient) -> N
         sessions.import_transcript(sessions.transcript(quiet.id), workspace_id="ws_none")
 
 
-def test_a_key_is_kept_in_the_vault_and_never_shown(client: ClioClient) -> None:
+def test_a_key_is_kept_in_the_vault_and_never_shown(
+    client: ClioClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from clio_agent.auth.adapters import model_probe
+
+    async def fake_catalog(_app: Any, *, refresh: bool, provider_id: str) -> dict[str, Any]:
+        return {"providers": [{"id": provider_id, "health": "ready"}]}
+
+    monkeypatch.setattr(model_probe, "read_catalog", fake_catalog)
     auth = Auth(client)
     subject = "model:openrouter:default"
     assert auth.get(subject).is_authenticated is False
