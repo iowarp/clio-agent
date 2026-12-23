@@ -422,8 +422,8 @@ def build_set_status_tool() -> Any:
         "superseded experiment: abandoned or superseded), with the reason. For a conflict, use "
         "resolved with the evidence that reconciled it, or open while the disagreement stands. An "
         "incorrect observation can be superseded by a corrected reading of the same run; "
-        "a later run does not supersede an earlier failure. Experiment running, awaiting_verdict "
-        "and done states come automatically from run records and verdicts. The entry "
+        "a later run does not supersede an earlier failure. Experiment running, unknown, "
+        "awaiting_verdict and done states come automatically from run records and verdicts. The entry "
         "itself is never edited. Waiving a check (status waived) asks the person first and "
         "records who answered; so does withdrawing a check that already has an outcome. A "
         "no returns not_approved and the check stays open.",

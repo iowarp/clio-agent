@@ -1,12 +1,12 @@
 """What a study still shows as open or undecided when a conclusion is written.
 
 A conclusion says the study reached an answer, yet the question it answers, the
-hypotheses it weighed, and any methods (experiments) still marked ``planned`` or
-``running`` keep those open statuses until ``set_status`` records how they ended (or a
-standing observation records a run). A reader of the Science log would otherwise see a
-concluded study holding stale planned work or an open question. The log does not decide
-those outcomes; it reports, in the app's own words and with helper-branch attribution,
-which entries still wait to be closed.
+hypotheses it weighed, and any methods (experiments) still marked ``planned``,
+``running`` or ``unknown`` keep those open statuses until ``set_status`` records how
+they ended (or a standing observation records a run). A reader of the Science log would
+otherwise see a concluded study holding stale planned work or an open question. The log
+does not decide those outcomes; it reports, in the app's own words and with helper-branch
+attribution, which entries still wait to be closed.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from clio_agent.gact.science_log.entries import SET_ASIDE
 UNSETTLED: dict[str, frozenset[str]] = {
     "question": frozenset({"open"}),
     "hypothesis": frozenset({"open"}),
-    "experiment": frozenset({"planned", "running"}),
+    "experiment": frozenset({"planned", "running", "unknown"}),
 }
 LABEL_CHARS = 60
 
@@ -111,6 +111,8 @@ def _experiment_detail(
     status = str(entry.get("status") or "")
     if status == "running":
         return "run still in progress"
+    if status == "unknown":
+        return "run state unknown; CLIO cannot tell whether it is still running"
     exp_id = str(entry.get("id") or "")
     aside: list[tuple[str, str]] = []
     for candidate in all_entries:

@@ -682,8 +682,8 @@ class ScienceLog:
                         f"a {changed['type']} is one of {', '.join(sorted(allowed))}"
                         if changed["type"] != "experiment"
                         else (
-                            "an experiment's running, awaiting_verdict and done states come "
-                            "from its runs and verdict; set_status only records "
+                            "an experiment's running, unknown, awaiting_verdict and done states "
+                            "come from its runs and verdict; set_status only records "
                             f"{', '.join(sorted(allowed))}"
                         )
                     )
