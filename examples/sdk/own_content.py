@@ -57,10 +57,10 @@ class Reporter(Standard):
 READINGS = [20.113, 20.127, 20.098, 20.131, 20.104, 20.119, 20.122, 20.109, 20.115, 20.126]
 
 
-def demo_run() -> Path:
-    """A folder with one run in it."""
+def demo_run(within: Path | None = None) -> Path:
+    """A new folder with one run in it."""
 
-    folder = Path(tempfile.mkdtemp(prefix="clio-run-"))
+    folder = Path(tempfile.mkdtemp(prefix="clio-run-", dir=within))
     rows = [f"{i},{value}" for i, value in enumerate(READINGS)]
     (folder / "run42.csv").write_text("\n".join(["index,kelvin", *rows]) + "\n", encoding="utf-8")
     return folder

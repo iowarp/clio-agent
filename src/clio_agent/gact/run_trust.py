@@ -6,19 +6,22 @@ rest of its marketplace. What a script's agent brings itself
 (:mod:`clio_agent.plugins.script_content`) is trusted the same way, and every run that uses
 it says so, because the person running the script wrote it and may change it between runs.
 
-An update a person has not reviewed stays held. The exception is a plugin the script names
-together with its marketplace (``Marketplace(...).plugin("spectra")``): the script asks for
-that marketplace as it is now.
+An update a person has not reviewed stays held. The exception is what the script names
+together with its marketplace (``Marketplace(...).plugin("spectra")``, or the agent
+``acme/chemist``): the script asks for that marketplace as it is now.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from clio.versions import PluginRef
 from clio_agent.plugins import script_content
+from clio_agent.plugins.loader import tree_digests
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE
+from clio_agent.plugins.store import AGENTS_DIGEST
 
 _REASON = "unattended_run"
 
@@ -40,6 +43,9 @@ def trust_for_run(app: Any, ref: str, delta: Any, mode: str | None) -> list[Trus
 
     service = plugin_service(app)
     trusted: list[Trusted] = []
+    if market := _held_agents(service.store, ref):
+        service.store.trust(market, reason=_REASON, plugins=frozenset({AGENTS_DIGEST}))
+        trusted.append((market, market))
     try:
         for plugin, market in _held_and_named(service, ref):
             service.store.trust(market, reason=_REASON, plugins=frozenset({plugin}))
@@ -73,6 +79,18 @@ def brought_by_script(resolution: Any) -> list[Trusted]:
     running = {str(row["plugin"]) for row in resolution.mcp_servers.values()}
     running |= {str(row["plugin"]) for row in resolution.subagents}
     return [(plugin, SCRIPT_MARKETPLACE) for plugin in ids if plugin in running]
+
+
+def _held_agents(store: Any, ref: str) -> str:
+    """The trusted marketplace of the agent ``ref`` when its agents changed since, or ''."""
+
+    market = ref.partition("/")[0] if "/" in ref else ""
+    entry = store.marketplaces().get(market) if market else None
+    if entry is None or not entry.get("trusted"):
+        return ""  # an untrusted one is trusted whole (session_run_setup)
+    folder = Path(str(entry.get("snapshot") or "")) / "agents"
+    known = (entry.get("trusted_digests") or {}).get(AGENTS_DIGEST)
+    return market if folder.is_dir() and tree_digests(folder)[0] != known else ""
 
 
 def _held_and_named(service: Any, ref: str) -> list[Trusted]:

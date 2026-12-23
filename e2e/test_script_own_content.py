@@ -11,6 +11,7 @@ import json
 import re
 import sys
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -43,9 +44,9 @@ def call(name: str, arguments: dict[str, Any], say: str) -> dict[str, Any]:
 # Boots one real server, and uv downloads the MCP server's packages on its first start.
 @pytest.mark.timeout(900)
 def test_an_agent_uses_the_skill_and_the_server_its_script_brings(
-    clio: Clio, target: Remote, capfd: pytest.CaptureFixture[str]
+    clio: Clio, target: Remote, tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    folder = own_content.demo_run()
+    folder = own_content.demo_run(tmp_path)
     data = str(folder / "run42.csv")
     report = (
         "# Run 42\n\n## Readings\n\nCount: 10\nMean: 20.116\nStandard deviation: 0.011\n\n"

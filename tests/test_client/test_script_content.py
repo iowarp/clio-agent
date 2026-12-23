@@ -21,7 +21,17 @@ from clio_agent.client.run_api import AgentNotAvailable
 from clio_agent.gact.app import build_app
 from tests._plugin_fixtures import custom_marketplace
 from tests.test_client.conftest import StubAgent, _fresh_arc
-from tests.test_plugins.helpers import plugin
+from tests.test_plugins.helpers import plugin, write
+
+CHEMIST = """
+from clio import Agent
+
+
+class Chemist(Agent):
+    id = "chemist"
+    version = "1.0.0"
+    role = "a chemist"
+"""
 
 
 @pytest.fixture()
@@ -228,6 +238,10 @@ def test_a_marketplace_folder_is_checked_at_once_and_installed_with_the_agent(
     )
     changed, _sid = session_agent(client, client._agent_ref(Lab) or "")
     assert "refit" in {row["name"] for row in changed["tools"]}
+
+    write(folder / "agents" / "chemist.py", CHEMIST)
+    agent, _sid = session_agent(client, client._agent_ref(ours.agent("chemist")) or "")
+    assert (agent["agent"]["ref"], agent["agent"]["role"]) == ("our-plugins/chemist", "a chemist")
 
     gone = Marketplace("https://127.0.0.1:9/acme/lab-plugins.git", ref="v1")
     with pytest.raises(MarketplaceNotInstalled, match="127.0.0.1:9"):
