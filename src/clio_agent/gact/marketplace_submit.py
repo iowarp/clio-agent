@@ -99,7 +99,7 @@ class ValidationResult:
     warnings: tuple[ValidationIssue, ...]
     own_skills: tuple[str, ...]
     declared_requires: tuple[str, ...]
-    missing_skills: tuple[dict[str, Any], ...]
+    missing_skills: tuple[str, ...]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -939,7 +939,7 @@ def validate_plugin_for_marketplace(plugin_dir: Path, *, store: PluginStore) -> 
         warnings=tuple(warnings),
         own_skills=tuple(own_skills),
         declared_requires=tuple(declared_requires),
-        missing_skills=tuple(missing_skills_seen.values()),
+        missing_skills=tuple(sorted({str(item["skill"]) for item in missing_skills_seen.values()})),
     )
 
 
@@ -1446,7 +1446,10 @@ def submit_to_marketplace(
                 422,
                 "validation_failed",
                 summary,
-                details={"errors": [asdict(err) for err in validation.errors]},
+                details={
+                    "errors": [asdict(err) for err in validation.errors],
+                    "validation": validation.to_dict(),
+                },
             )
         )
 
