@@ -242,7 +242,9 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
 
     def delegate() -> tuple[str, str, str]:
         with clio.client() as client:
-            parent = client.sessions.create(approval_mode="bypass").id
+            parent = client.sessions.create(
+                model=f"lm_studio/{MODEL_ID}", approval_mode="bypass"
+            ).id
             response = httpx.patch(
                 f"{clio.url}/v1/sessions/{parent}/agent",
                 headers={"Authorization": f"Bearer {clio.token}"},
@@ -251,11 +253,18 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
             )
             response.raise_for_status()
             client.messages.post(parent, "Get a rain forecast.")
-            tasks = wait_for(
-                lambda: clio.get(f"/v1/sessions/{parent}/agent-tasks")["tasks"],
-                90,
-                "a weather task",
-            )
+            try:
+                tasks = wait_for(
+                    lambda: clio.get(f"/v1/sessions/{parent}/agent-tasks")["tasks"],
+                    90,
+                    "a weather task",
+                )
+            except pytest.fail.Exception:
+                print("Parent:", client.sessions.get(parent).status)
+                print("Messages:", client.messages.list(parent))
+                print("Permissions:", client.permissions.list(session_id=parent, status="pending"))
+                print(clio.explain())
+                raise
             (task,) = tasks
             child = task["child_session_id"]
             wait_for(

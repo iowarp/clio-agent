@@ -11,7 +11,7 @@ the shell tool's own 16,000-character command limit). Windows runners have no ss
 the journey connects to a closed port and checks that ssh itself ran and reported the
 connection, not the shell's argument limit.
 
-A loopback host needs the person's consent even in an unattended run, so the journey
+A loopback host needs the person's consent, so this attended journey
 answers CLIO's "Connect to 127.0.0.1" card through the public API, as the person would.
 
 CI sets ``CLIO_E2E_SSH=1`` once the host is prepared; without it the journey is skipped
@@ -24,7 +24,7 @@ import os
 import threading
 
 import pytest
-from conftest import Clio, tool_turn
+from conftest import Clio, tool_turn, wait_for
 
 pytestmark = pytest.mark.e2e
 
@@ -50,7 +50,7 @@ def _ssh_command() -> str:
 class _Person:
     """Answers CLIO's "Connect to 127.0.0.1" card the way the person does, in the app.
 
-    A loopback host always needs the person's consent, even in an unattended run, so the
+    An unattended run would refuse this connection. In an attended session the
     card appears while ssh waits on CLIO's proxy; ssh's own ConnectTimeout keeps running.
     """
 
@@ -96,9 +96,18 @@ def test_long_ssh_argument_reaches_ssh(clio: Clio) -> None:
         )
     )
     with _Person(clio) as person, clio.client() as client:
-        result = client.run("Please count the characters remotely.")
-    assert result.status == "completed", f"{result.status}: {result.error}{clio.explain()}"
-    output = result.text
+        sid = client.sessions.create(approval_mode="bypass").id
+        client.messages.post(sid, "Please count the characters remotely.")
+        result = wait_for(
+            lambda: next(
+                (m for m in client.messages.list(sid) if m.role == "assistant" and m.stop_reason),
+                None,
+            ),
+            180,
+            "the remote count",
+        )
+    assert not result.error_info, f"{result.error_info}{clio.explain()}"
+    output = result.text()
     if os.name != "nt":
         assert [row.get("title") for row in person.answered] == [
             "Connect to 127.0.0.1 on port 22"
