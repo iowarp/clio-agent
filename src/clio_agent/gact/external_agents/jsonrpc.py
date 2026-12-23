@@ -21,7 +21,7 @@ from clio_agent.runtime import sandbox, trace
 logger = logging.getLogger(__name__)
 
 NotificationHandler = Callable[[str, dict[str, Any]], Awaitable[None] | None]
-RequestHandler = Callable[[str, dict[str, Any]], Awaitable[Any]]
+RequestHandler = Callable[[int | str, str, dict[str, Any]], Awaitable[Any]]
 
 _MAX_STDERR_LINES = 80
 _STDIO_LIMIT = 16 * 1024 * 1024
@@ -399,7 +399,7 @@ class JsonRpcClient:
                 )
             return
         try:
-            result = await self._on_request(method, params)
+            result = await self._on_request(req_id, method, params)
             await self._send({"jsonrpc": "2.0", "id": req_id, "result": result})
         except Exception as exc:  # noqa: BLE001
             code = -32000

@@ -52,6 +52,7 @@ class CodingSession:
         self.workspace = workspace
         self.points = Checkpoints(sid, workspace, command)
         self.pending: dict[int | str, str] = {}
+        self.questions: dict[int | str, str] = {}
         self.progress = Progress()
         self.remote = ""
         self.session_params: dict[str, Any] = {}
@@ -131,6 +132,8 @@ class CodingSession:
         """Return (to_engine, frame). Permission replies keep the engine's id untouched."""
         method = frame.get("method")
         if not method:
+            if "id" in frame:
+                self.questions.pop(frame["id"], None)
             return True, frame
         if "id" not in frame:
             return (True, frame) if method == "session/cancel" else (False, None)
@@ -211,6 +214,20 @@ class CodingSession:
     def from_engine(self, frame: dict[str, Any]) -> dict[str, Any] | None:
         """Expose safe hook facts and translate engine extensions to the client contract."""
         if "method" in frame:
+            if frame["method"] == "elicitation/create" and "id" in frame:
+                if token := frame["params"].pop("elicitationId", None):
+                    self.questions[frame["id"]] = token
+            if frame["method"] == "elicitation/complete":
+                # fx closes URL prompts by token; clients know only the original RPC id.
+                token = frame["params"].get("elicitationId")
+                for request_id, pending in self.questions.items():
+                    if pending == token:
+                        return {
+                            "jsonrpc": "2.0",
+                            "method": "notifications/cancelled",
+                            "params": {"requestId": request_id},
+                        }
+                return None
             if frame["method"] == "libfx/hook":
                 if "session/prompt" not in self.pending.values():
                     return None
