@@ -407,6 +407,7 @@ def _hook_dict(hook: Any) -> dict[str, Any]:
         "before": list(hook.before),
         "after": list(hook.after),
         "fail_closed": hook.fail_closed,
+        **({"offline": hook.offline} if hook.kind == "script" else {}),
     }
 
 
@@ -551,6 +552,11 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     else record.disclosure.get("defer"),
                     "callers": tool.callers,
                     "permission": tool.permission,
+                    **(
+                        {"input_schema": tool.input_schema, "timeout_s": tool.timeout_s}
+                        if tool.kind == "script"
+                        else {}
+                    ),
                 }
             )
         for name, spec in record.mcp_servers.items():

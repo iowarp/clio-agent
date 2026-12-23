@@ -3,7 +3,7 @@
 No list is kept: :func:`modules` finds every module of this package, and
 ``Agent(**settings)``, ``run(...)``, the banner and ``result.settings`` know its names from
 then on. A module is plain constants and functions, called by :mod:`clio.running`. Only
-``SETTINGS`` is required::
+``SETTINGS`` is required; it is empty in a module that only takes part in a session::
 
     # src/clio/run_settings/effort.py
     SETTINGS = {"effort": "how hard the model thinks (Effort)"}      # name: one-line meaning

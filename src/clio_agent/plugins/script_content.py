@@ -12,9 +12,10 @@ It is a plugin of a marketplace of its own, ``script``, that is not in the insta
 nothing that lists, offers or updates installed plugins reads it. Resolution finds it only
 through a ``script/<id>`` reference, so it reaches the agent it came with and nothing else.
 
-Every file of it is data. The parts the server would import (tools, hooks, flows,
-``plugin.py``) are refused, and subagents come as JSON (:mod:`.subagent_files`), so the
-server never runs a script's Python. An MCP server it declares starts inside the write
+Every file of it is data. Python the server would import (tools, hooks, flows,
+``plugin.py``) is refused. Subagents come as JSON (:mod:`.subagent_files`), and so do the
+script's own tools and hooks (:mod:`.script_declarations`), whose functions stay in the
+script. So the server never runs a script's Python. An MCP server it declares starts inside the write
 fence like any plugin's, once an unattended run has trusted it (:func:`trust`).
 
 Layout under the plugin store::
@@ -50,7 +51,7 @@ if TYPE_CHECKING:
 
 _DIRECTORY = Path("script-agents") / "plugins"
 #: The parts of the CLIO extension folder a script may send: text and data.
-_EXTENSION_PARTS = {"prompt": ".md", "subagents": ".json"}
+_EXTENSION_PARTS = {"prompt": ".md", "subagents": ".json", "tools": ".json", "hooks": ".json"}
 #: Files the loader reads as executable declarations or trusts as facts about a server.
 _REFUSED_FILES = frozenset({"hooks/hooks.json", "tools.json", ".mcp.json"})
 #: The keys a script plugin's CLIO extension may hold.
@@ -170,7 +171,7 @@ def _unsupported(path: str) -> str:
         return ""
     return (
         f"{path} is not one of the parts a script can send ({NAMESPACE}/prompt/*.md, "
-        f"{NAMESPACE}/subagents/*.json). Put it in a plugin of a marketplace folder, and name "
+        f"{NAMESPACE}/subagents/*.json, tools/*.json, hooks/*.json). Put it in a plugin of a marketplace folder, and name "
         "that with Marketplace.path"
     )
 

@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from clio import Agent, Workflow
     from clio_agent.client.client import ClioClient
     from clio_agent.client.options import ClioOptions
+    from clio_agent.client.script_host import ScriptHost
     from clio_agent.client.types import Session
 
 #: How hard the model thinks on a turn; each model offers some of these.
@@ -129,6 +130,8 @@ class RunSession:
         self.effort = effort
         self._engine = RunEngine(client, session.id, workspace_root, announces=announces)
         self._handle: RunHandle | None = None
+        #: Answers the calls to the agent class's own tools and hooks, when it has any.
+        self._script_host: ScriptHost | None = None
 
     def __enter__(self) -> RunSession:
         return self
@@ -367,6 +370,13 @@ class RunSession:
     def close(self) -> None:
         """Let go of the session, cancelling a run that is still in flight."""
 
+        try:
+            self._stop_run()
+        finally:
+            if self._script_host is not None:
+                self._script_host.close()
+
+    def _stop_run(self) -> None:
         flight = self._engine.flight
         if flight is None or flight.settled:
             return
@@ -415,7 +425,8 @@ class RunAPI:
         """
 
         settings.setdefault("title", prompt)
-        return self.session(**settings).run(prompt, files=files, images=images, timeout=timeout)
+        with self.session(**settings) as opened:
+            return opened.run(prompt, files=files, images=images, timeout=timeout)
 
     def run_flow(
         self,
@@ -573,7 +584,12 @@ class RunAPI:
             max_budget_usd=chosen.max_budget_usd,
             metadata=own,
         )
-        return self._opened(created, root, effort, context)
+        opened = self._opened(created, root, effort, context)
+        if isinstance(chosen.agent, type):
+            from clio.script_functions import host  # noqa: PLC0415 - with the class
+
+            opened._script_host = host(opened.client, opened.id, chosen.agent)
+        return opened
 
     def _create_session(self, agent_ref: str | None, **fields: Any) -> Session:
         """An unattended session for a run; ``fields`` are :meth:`SessionsAPI.create`'s.

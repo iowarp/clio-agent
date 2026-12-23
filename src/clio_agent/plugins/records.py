@@ -48,10 +48,11 @@ class SkillRecord:
 
 @dataclass(frozen=True)
 class ToolRecord:
-    """A tool the plugin contributes: a CLIO built-in it claims, or a Python tool."""
+    """A tool the plugin contributes: a CLIO built-in it claims, a Python tool, or one
+    whose function stays in the script that brought the plugin."""
 
     name: str
-    kind: Literal["native", "python"]
+    kind: Literal["native", "python", "script"]
     module: str = ""
     attr: str = ""
     description: str = ""
@@ -62,15 +63,19 @@ class ToolRecord:
     callers: str | None = None
     #: Declared default permission ``allow`` / ``ask`` / ``deny``; None: not declared.
     permission: str | None = None
+    #: A script's tool only: its arguments' JSON schema, and the most seconds a call may take.
+    input_schema: dict[str, Any] | None = None
+    timeout_s: float | None = None
 
 
 @dataclass(frozen=True)
 class HookRecord:
-    """A hook: an SDK ``@hook`` function, or a command from an imported hooks file."""
+    """A hook: an SDK ``@hook`` function, a command from an imported hooks file, or a
+    function that stays in the script that brought the plugin."""
 
     id: str
     event: str
-    kind: Literal["python", "command"]
+    kind: Literal["python", "command", "script"]
     module: str = ""
     attr: str = ""
     command: str = ""
@@ -82,6 +87,8 @@ class HookRecord:
     fail_closed: bool = False
     #: ``claude-code``: a ``hooks/hooks.json`` command, run on Claude Code's wire.
     dialect: str = ""
+    #: A script's hook only: ``refuse`` or ``skip`` when the script is not running.
+    offline: str = ""
 
 
 @dataclass(frozen=True)
@@ -249,10 +256,13 @@ class PluginRecord:
     @property
     def has_executable_parts(self) -> bool:
         # Native packages declare tools, subagents and flows in imported Python.
+        # A script's tools and hooks run in the script: the server runs nothing of them.
+        tools = [tool for tool in self.tools if tool.kind != "script"]
+        hooks = [hook for hook in self.hooks if hook.kind != "script"]
         python = self.format == "agent-plugins" and bool(
-            self.tools or self.subagents or self.python_pending
+            tools or self.subagents or self.python_pending
         )
-        return bool(self.mcp_servers or self.hooks or self.flows or python)
+        return bool(self.mcp_servers or hooks or self.flows or python)
 
     def tool_names(self) -> list[str]:
         return [tool.name for tool in self.tools]

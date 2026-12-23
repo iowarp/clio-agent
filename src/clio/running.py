@@ -35,6 +35,7 @@ from clio_agent.client.launch import require
 from clio_agent.client.model_check import ModelUse, check_model
 from clio_agent.client.provider import Provider
 from clio_agent.client.run_api import RunSession
+from clio_agent.client.script_host import from_this_loop
 
 if TYPE_CHECKING:
     from clio.agent import Agent
@@ -145,20 +146,21 @@ async def arun(agent: Agent, prompt: str, **kwargs: Any) -> RunResult:
     """:func:`run` for async code. Cancelling it cancels the run."""
 
     return await _finish(
-        await asyncio.to_thread(functools.partial(stream, agent, prompt, **kwargs))
+        await asyncio.to_thread(from_this_loop(functools.partial(stream, agent, prompt, **kwargs)))
     )
 
 
 def astream(agent: Agent, prompt: str, **kwargs: Any) -> AsyncRunStream:
     """:func:`stream` for async code: ``async for event in Triage.astream("...")``."""
 
-    return AsyncRunStream(functools.partial(stream, agent, prompt, **kwargs))
+    return AsyncRunStream(from_this_loop(functools.partial(stream, agent, prompt, **kwargs)))
 
 
 async def asession(agent: Agent, **kwargs: Any) -> AsyncRunSession:
     """:func:`session` for async code: ``async with await Triage().asession() as chat``."""
 
-    return AsyncRunSession(await asyncio.to_thread(functools.partial(session, agent, **kwargs)))
+    opening = from_this_loop(functools.partial(session, agent, **kwargs))
+    return AsyncRunSession(await asyncio.to_thread(opening))
 
 
 class AgentSession(RunSession):

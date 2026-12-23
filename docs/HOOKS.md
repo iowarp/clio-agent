@@ -95,7 +95,7 @@ annotation reads as the most-restrictive shape).
 | event              | deny-capable | notes                                                                 |
 | ------------------ | ------------ | --------------------------------------------------------------------- |
 | `PreToolUse`       | ✔            | the tool gate; `modify`/`synthesize`/`defer` route the interceptor    |
-| `PostToolUse`      | —            | after a result; `deny` is feedback, `updatedToolOutput` rewrites view |
+| `PostToolUse`      | —            | after a result (`payload.result`); `deny` is feedback, `updatedToolOutput` rewrites view |
 | `PostToolBatch`    | —            | after a turn's tool round resolves (observation)                      |
 | `UserPromptSubmit` | ✔            | prompt boundary; `deny` vetoes the turn, `defer` suspends it          |
 | `UserPromptExpansion` | ✔         | a typed slash command expanded, before its turn; the matcher runs against `payload.command_name` (`plugin:command`); `deny` stops the command, added context reaches the model with it |

@@ -33,7 +33,7 @@ def load_modules(package: str, declares: str, hooks: frozenset[str]) -> tuple[Mo
             continue
         module = importlib.import_module(f"{package}.{name}")
         owned = getattr(module, declares, None)
-        if not isinstance(owned, dict) or not owned:
+        if not isinstance(owned, dict):  # empty: it owns no name and only takes part
             raise TypeError(f"{module.__name__} must define {declares}, a dict of name: meaning")
         for key in owned:
             if key in owners:
