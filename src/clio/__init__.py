@@ -33,10 +33,14 @@ from typing import TYPE_CHECKING
 
 from clio.agent import Agent, AgentDefinitionError, AgentSpec
 from clio.hooks import HOOK_EVENTS, HookEvent, hook
+from clio.marketplace import Marketplace, MarketplaceNotInstalled
+from clio.mcp_server import McpServer, PluginData, PluginRoot
 from clio.model import Prefers, Requires
 from clio.plugin import Pack, Plugin
 from clio.policy import All, Main, Sampling, ToolPolicy
+from clio.script_plugin import SecretNotDelivered
 from clio.settings import Effort, Mode, SettingValue
+from clio.skill import Skill
 from clio.subagent import PromptFile, Subagent
 from clio.tools import host_call, native_tool, tool
 from clio.versions import PluginRef
@@ -57,6 +61,13 @@ __all__ = [
     "AgentSession",
     "All",
     "Main",
+    "Marketplace",
+    "MarketplaceNotInstalled",
+    "McpServer",
+    "PluginData",
+    "PluginRoot",
+    "SecretNotDelivered",
+    "Skill",
     "Sampling",
     "SessionAttended",
     "ToolPolicy",

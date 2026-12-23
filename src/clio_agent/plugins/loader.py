@@ -6,7 +6,8 @@ extension, then the folder conventions::
     plugin.json, skills/, mcp.json
     ai.iowarp.clio/plugin.py, tools/, hooks/, subagents/, commands/, flows/, prompt/, a2ui/
 
-Python in ``ai.iowarp.clio/`` is imported only when the plugin is trusted. An
+A subagent may also be data, ``subagents/<id>.json`` (:mod:`.subagent_files`), which needs
+no import. Python in ``ai.iowarp.clio/`` is imported only when the plugin is trusted. An
 untrusted plugin still loads its text parts and digests, so the trust step can
 show what it would run.
 """
@@ -62,9 +63,10 @@ from clio_agent.plugins.records import (
     SubagentRecord,
     ToolRecord,
 )
+from clio_agent.plugins.skill_rules import skill_identity, skill_problem
+from clio_agent.plugins.subagent_files import read_subagents
 from clio_agent.plugins.workflows import read_workflows
 
-_SKILL_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$")
 _PYTHON_DIRS = ("tools", "hooks", "subagents", "flows")
 #: Files whose change needs the trust step again (design: executable parts).
 _EXECUTABLE_GLOBS = ("mcp.json", ".mcp.json", "hooks/hooks.json", f"{NAMESPACE}/**/*.py")
@@ -352,20 +354,11 @@ def _skills(
                 Diagnostic("warning", "skill_invalid", f"skill {child.name}: {exc}", plugin)
             )
             continue
-        meta = meta or {}
-        name = str(meta.get("name") or "")
-        description = str(meta.get("description") or "").strip()
-        problem = ""
-        if not name:
-            problem = "SKILL.md has no name"
-        elif name != child.name and child.resolve() != root.resolve():
-            # A skill installed on its own is the plugin's root, held in a folder
-            # named by its content digest: only skills under skills/ match a folder.
-            problem = f"name {name!r} does not match its directory {child.name!r}"
-        elif len(name) > 64 or not _SKILL_NAME_RE.match(name):
-            problem = f"name {name!r} must be lowercase letters, digits and single hyphens"
-        elif not description:
-            problem = "SKILL.md has no description"
+        name, description = skill_identity(meta)
+        # A skill installed on its own is the plugin's root, held in a folder
+        # named by its content digest: only skills under skills/ match a folder.
+        own_root = child.resolve() == root.resolve()
+        problem = skill_problem(name, description, folder=None if own_root else child.name)
         if problem:
             diagnostics.append(
                 Diagnostic("warning", "skill_invalid", f"skill {child.name}: {problem}", plugin)
@@ -1012,6 +1005,7 @@ class _StaticParts:
     commands: tuple[Any, ...]
     workflows: tuple[Any, ...]
     file_hooks: tuple[HookRecord, ...]
+    subagents: tuple[SubagentRecord, ...]
     diagnostics: tuple[Diagnostic, ...]
     has_python: bool
 
@@ -1088,8 +1082,12 @@ def _read_static_parts(root: Path) -> _StaticParts:
 
     file_hooks, hook_diags, _scripts = hooks_file(root, plugin)
     diagnostics += skill_diags + server_diags + fragment_diags + command_diags + hook_diags
+    declared, subagent_diags = read_subagents(clio_dir, plugin)
+    parts = _PythonParts()
+    records = [_subagent_record(row, texts, root, plugin, parts) for row in declared]
+    diagnostics += subagent_diags + parts.diagnostics
     has_python = (
-        any((clio_dir / name).is_dir() for name in _PYTHON_DIRS)
+        any(_python_files(clio_dir, name) for name in _PYTHON_DIRS)
         or (clio_dir / "plugin.py").is_file()
     )
     return _StaticParts(
@@ -1106,6 +1104,7 @@ def _read_static_parts(root: Path) -> _StaticParts:
         commands=tuple(commands),
         workflows=tuple(workflows),
         file_hooks=tuple(file_hooks),
+        subagents=tuple(record for record in records if record is not None),
         diagnostics=tuple(diagnostics),
         has_python=has_python,
     )
@@ -1215,7 +1214,7 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
         mcp_servers=servers,
         tools=tuple(parts.tools),
         hooks=(*parts.hooks, *file_hooks),
-        subagents=tuple(parts.subagents),
+        subagents=(*static.subagents, *parts.subagents),
         flows=tuple(parts.flows),
         fragments=tuple(fragments),
         commands=tuple(commands),

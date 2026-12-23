@@ -15,7 +15,11 @@ A class that inherits from an agent a marketplace ships is sent as that agent pl
 changes instead (:class:`ScriptVariation`: ``extends``, ``add``, ``remove``), so it follows
 the parent this server has installed, not the copy the script was written against.
 
-Stored as ``<store>/script-agents/<id>.json`` (the body sent, with its checksum) and
+Either form may carry ``content``: the instructions, skills, MCP servers and subagents the
+class brings itself, which become the agent's script plugin
+(:mod:`clio_agent.plugins.script_content`).
+
+Stored as ``<store>/script-agents/<id>.json`` (the body sent, without its content) and
 addressed as ``script/<id>``. Sending the same id again replaces it: the script is the
 source of truth, and a session pins the resolution it started with.
 """
@@ -33,20 +37,22 @@ from clio.agent import CORE_PLUGIN, AgentDefinitionError, AgentSpec
 from clio.model import Prefers, Requires
 from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.platform_paths import atomic_write_text
-from clio_agent.plugins.records import Diagnostic
+from clio_agent.plugins import script_content
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
 from clio_agent.plugins.resolve import ResolutionError
+from clio_agent.plugins.script_content import ScriptContent
 
 if TYPE_CHECKING:
     from clio_agent.plugins.service import AgentEntry, AgentNotFound, PluginService
 
-#: The marketplace name script agents are listed and addressed under.
-SCRIPT_MARKETPLACE = "script"
 _DIRECTORY = "script-agents"
 
 #: The text keys of a :class:`ScriptVariation`; ``role`` is the parent's when absent.
 _TEXT_KEYS = ("id", "version", "name", "description", "role", "extends", "source", "checksum")
 _LIST_KEYS = ("add", "remove")
 _MAPPING_KEYS = ("flow", "requires", "prefers")
+#: What a record carries beside the agent's definition.
+_CONTENT_KEY = "content"
 
 
 @dataclass(frozen=True)
@@ -88,7 +94,7 @@ class ScriptVariation:
                 "script_agent_unknown_key",
                 f"agent {agent_id!r} extends another agent and has key(s) CLIO does not know: "
                 f"{', '.join(unknown)}. Send only id, version, name, description, role, extends, "
-                "add, remove, flow, requires, prefers, source and checksum",
+                "add, remove, flow, requires, prefers, source, content and checksum",
             )
         for keys, kind, wanted in (
             (_TEXT_KEYS, str, "text"),
@@ -98,13 +104,8 @@ class ScriptVariation:
             for key in keys:
                 if key in body and not isinstance(body[key], kind):
                     raise AgentDefinitionError(f"agent {agent_id!r}: {key} must be {wanted}")
-        unsigned = {key: value for key, value in body.items() if key != "checksum"}
-        blob = json.dumps(unsigned, sort_keys=True, separators=(",", ":"))
-        if hashlib.sha256(blob.encode("utf-8")).hexdigest() != body.get("checksum"):
-            raise StoreError(
-                "script_agent_checksum_mismatch",
-                f"agent {agent_id!r}: the checksum is not the sha256 of the record without it",
-            )
+        if _checksum(body) != body.get("checksum"):
+            raise _checksum_mismatch(agent_id)
         parent = PluginRef.parse(body["extends"])
         if not parent.marketplace:
             raise AgentDefinitionError(
@@ -165,6 +166,40 @@ class ScriptVariation:
 ScriptAgent = AgentSpec | ScriptVariation
 
 
+def _checksum(body: Mapping[str, Any]) -> str:
+    unsigned = {key: value for key, value in body.items() if key != "checksum"}
+    blob = json.dumps(unsigned, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _checksum_mismatch(agent_id: str) -> Exception:
+    from clio_agent.plugins.store import StoreError  # noqa: PLC0415 - import cycle
+
+    return StoreError(
+        "script_agent_checksum_mismatch",
+        f"agent {agent_id!r}: the checksum is not the sha256 of the record without it",
+    )
+
+
+def _split_content(body: dict[str, Any]) -> tuple[dict[str, Any], ScriptContent | None]:
+    """``body`` as the definition alone, signed again, and the content it carried.
+
+    Raises:
+        StoreError: The checksum does not cover the record, or the content is refused.
+    """
+
+    if _CONTENT_KEY not in body:
+        return body, None
+    agent_id = str(body.get("id") or "")
+    if _checksum(body) != body.get("checksum"):
+        raise _checksum_mismatch(agent_id)
+    content = ScriptContent.parse(agent_id, body[_CONTENT_KEY])
+    definition = {
+        key: value for key, value in body.items() if key not in (_CONTENT_KEY, "checksum")
+    }
+    return {**definition, "checksum": _checksum(definition)}, content
+
+
 def _directory(store_root: Path) -> Path:
     return store_root / _DIRECTORY
 
@@ -201,15 +236,19 @@ def script_entry(
 
     from clio_agent.plugins.service import AgentEntry  # noqa: PLC0415 - import cycle
 
+    agent_id = ref.partition("/")[2]
+    brings = script_content.current(service.store.root, agent_id) is not None
+    own = script_content.script_ref(agent_id) if brings else ""
     if isinstance(record, AgentSpec):
-        return AgentEntry(ref, SCRIPT_MARKETPLACE, record)
+        return AgentEntry(ref, SCRIPT_MARKETPLACE, record, script_plugin=own)
     parent = service.lookup(record.extends, _seen=seen | {ref})
     spec = record.spec_over(parent.spec)
-    return AgentEntry(ref, SCRIPT_MARKETPLACE, spec, script_variation=record)
+    return AgentEntry(ref, SCRIPT_MARKETPLACE, spec, script_variation=record, script_plugin=own)
 
 
-def parse_script_agent(body: dict[str, Any]) -> ScriptAgent:
-    """What a client sent, checked: a valid id, a matching checksum, plugin refs."""
+def parse_script_agent(body: dict[str, Any]) -> tuple[ScriptAgent, ScriptContent | None]:
+    """What a client sent, checked: a valid id, a matching checksum, plugin refs, and the
+    files of the plugin the script brings, if any."""
 
     if not isinstance(body, dict):
         raise AgentDefinitionError("send the agent's spec: Agent.spec().to_dict()")
@@ -220,8 +259,9 @@ def parse_script_agent(body: dict[str, Any]) -> ScriptAgent:
         )
     if not body.get("checksum"):
         raise AgentDefinitionError("the spec has no checksum: send Agent.spec().to_dict()")
+    definition, content = _split_content(body)
     try:
-        return _parse(body)
+        return _parse(definition), content
     except (KeyError, TypeError, ValueError) as exc:
         raise AgentDefinitionError(f"agent spec {agent_id!r} is not valid: {exc}") from exc
 
@@ -247,14 +287,17 @@ def save_script_agent(service: PluginService, body: dict[str, Any]) -> AgentEntr
         AgentDefinitionError: The spec is malformed.
         ResolutionError: Its parent, plugins or flow do not resolve on this server (the
             previous definition under the same id, if any, stays).
-        StoreError: It has a key CLIO does not know, its checksum does not match, or it
-            would inherit from itself.
+        StoreError: It has a key CLIO does not know, its checksum does not match, it
+            would inherit from itself, or what it brings itself is refused.
+
+    A plugin that is installed and not trusted yet does not refuse the definition: the run
+    that uses the agent trusts it, or is refused, when its session is made.
     """
 
     from clio_agent.plugins.service import AgentNotFound  # noqa: PLC0415 - import cycle
     from clio_agent.plugins.store import StoreError  # noqa: PLC0415 - import cycle
 
-    record = parse_script_agent(body)
+    record, content = parse_script_agent(body)
     service.ready()
     ref = f"{SCRIPT_MARKETPLACE}/{record.id}"
     with service.store.lock:
@@ -265,8 +308,17 @@ def save_script_agent(service: PluginService, body: dict[str, Any]) -> AgentEntr
                 service.refuse_cycle(ref, service.lookup(record.extends))
             except AgentNotFound as exc:
                 raise _parent_unavailable(service, record, exc) from exc
-        entry = script_entry(service, ref, record)
-        service.resolve_entry(entry, pin=False)
+        plugin: PluginRecord | None = None
+        if content is not None:
+            plugin = script_content.install(service.store, record.id, content)
+        entry = replace(
+            script_entry(service, ref, record),
+            script_plugin=script_content.script_ref(record.id) if plugin is not None else "",
+        )
+        service.resolve_entry(
+            entry, pin=False, untrusted=[], extra=[plugin] if plugin is not None else None
+        )
+        script_content.save(service.store, record.id, plugin)
         target = _directory(service.store.root) / f"{record.id}.json"
         target.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(target, json.dumps(record.to_dict(), indent=2))
@@ -274,7 +326,8 @@ def save_script_agent(service: PluginService, body: dict[str, Any]) -> AgentEntr
 
 
 def delete_script_agent(store: Any, agent_id: str) -> bool:
-    """Remove ``script/<agent_id>``; ``False`` when there is none."""
+    """Remove ``script/<agent_id>`` and the plugin it brought; ``False`` when there is
+    none. Conversations that run it keep the copy they started with."""
 
     if not valid_plugin_id(agent_id):
         return False
@@ -283,6 +336,7 @@ def delete_script_agent(store: Any, agent_id: str) -> bool:
         if not target.is_file():
             return False
         target.unlink()
+        script_content.save(store, agent_id, None)
         return True
 
 

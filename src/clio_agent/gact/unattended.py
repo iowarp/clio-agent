@@ -248,16 +248,28 @@ def record_refused(app: Any, session_id: str, what: str, why: str) -> None:
     app.state.sessions.update(root.id, metadata_patch={REFUSED_KEY: rows})
 
 
-def _settings(app: Any, marketplace: str) -> list[dict[str, Any]]:
-    """What each plugin of ``marketplace`` reads from the environment, and its state."""
+def _settings(app: Any, plugin: str, marketplace: str) -> list[dict[str, Any]]:
+    """What ``plugin`` reads from the environment, and its state; every plugin of
+    ``marketplace`` when that is what was trusted."""
 
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+    from clio_agent.plugins import script_content  # noqa: PLC0415
+    from clio_agent.plugins.records import SCRIPT_MARKETPLACE  # noqa: PLC0415
     from clio_agent.plugins.settings_report import plugin_settings  # noqa: PLC0415
 
+    store = plugin_service(app).store
+    if marketplace == SCRIPT_MARKETPLACE:
+        brought = script_content.current(store.root, plugin)
+        records = [brought] if brought is not None else []
+    else:
+        records = [
+            record
+            for record in store.records()
+            if record.marketplace == marketplace and plugin in (record.id, marketplace)
+        ]
     return [
         {"plugin": record.id, **setting}
-        for record in plugin_service(app).store.records()
-        if record.marketplace == marketplace
+        for record in records
         for setting in plugin_settings(record.mcp_servers)
     ]
 
@@ -277,7 +289,7 @@ def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str =
             "marketplace": marketplace or plugin,
             "session_id": session_id,
             "trusted_at": datetime.now(timezone.utc).isoformat(),
-            "settings": _settings(app, marketplace or plugin),
+            "settings": _settings(app, plugin, marketplace or plugin),
         }
     )
     logger.warning(

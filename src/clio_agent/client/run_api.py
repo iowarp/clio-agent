@@ -608,8 +608,9 @@ class RunAPI:
         to the server first.
 
         The record is data (``Agent.wire()`` imports nothing): its plugins and flow are
-        ids the server resolves against what it has installed. Each distinct record is
-        sent once per client.
+        ids the server resolves against what it has installed, and what the class brings
+        itself travels as files. The marketplaces it names are installed first. A record
+        is sent again only when it changed.
         """
 
         if agent is None or isinstance(agent, str):
@@ -618,7 +619,10 @@ class RunAPI:
 
         if not (isinstance(agent, type) and issubclass(agent, Agent)):
             raise TypeError(f"agent must be an agent id or an Agent class; got {agent!r}")
+        from clio.script_plugin import before_sending  # noqa: PLC0415 - with the class
+
         client: ClioClient = self  # type: ignore[assignment]
+        before_sending(client, agent)
         if shipped := agent.__dict__.get("__shipped__"):
             return str(shipped)
         record = agent.wire()
@@ -630,8 +634,12 @@ class RunAPI:
             entry = client._request("PUT", "/v1/agents/script", json=record).json()
         except ClioAPIError as exc:
             raise AgentNotAvailable(_script_agent_fix(agent.__name__, exc)) from exc
-        client._script_agents[checksum] = str(entry["ref"])
-        return client._script_agents[checksum]
+        ref = str(entry["ref"])
+        # The server keeps one record per id: what this replaced must be sent again.
+        for replaced in [key for key, held in client._script_agents.items() if held == ref]:
+            del client._script_agents[replaced]
+        client._script_agents[checksum] = ref
+        return ref
 
     # -- workspace ----------------------------------------------------------- #
 
@@ -690,9 +698,11 @@ def _script_agent_fix(name: str, exc: ClioAPIError) -> str:
         if isinstance(row, dict)
     ]
     listed = "".join(f"\n  - {problem}" for problem in problems)
+    refused = f"The server cannot run the agent {name} defines: {exc.info.message}{listed}"
+    if exc.error.startswith("script_content"):
+        return refused
     return (
-        f"The server cannot run the agent {name} defines: {exc.info.message}{listed}\n"
-        "Its plugins and flow must be ones this CLIO has installed: list them with "
+        f"{refused}\nIts plugins and flow must be ones this CLIO has installed: list them with "
         "GET /v1/plugins (or the + menu in CLIO)."
     )
 

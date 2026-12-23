@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager, suppress
 from functools import partial
 from typing import Any
 
+from clio_agent.plugins.server_limits import narrow, narrow_prefixed
 from clio_agent.runtime import trace
 from clio_agent.tools.mcp_task_routing import (
     MCP_PLAIN_SERVER_ON_PROXY,
@@ -332,7 +333,8 @@ class AsyncNamespacePreparationMixin:
         before the first model request.
         """
 
-        del namespace
+        spec = (getattr(self, "_clio_namespace_specs", None) or {}).get(namespace)
+        tools = narrow_prefixed(namespace, spec, tools)
         added = any(name not in self._mcp_tools for name in tools)
         self._mcp_tools = {**self._mcp_tools, **tools}
         if added:
@@ -411,7 +413,8 @@ class AsyncNamespacePreparationMixin:
                     exc,
                 )
                 continue
-            tools = changed.prefixed_namespace_tools(namespace, listed)
+            spec = (getattr(self, "_clio_namespace_specs", None) or {}).get(namespace)
+            tools = changed.prefixed_namespace_tools(namespace, narrow(namespace, spec, listed))
             table, added, removed = changed.replace_namespace_entries(
                 self._mcp_tools, namespace, tools
             )

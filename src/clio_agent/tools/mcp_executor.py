@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
 
+from clio_agent.plugins.server_limits import offers
 from clio_agent.tools import (
     declared_timeouts,
     mcp_stderr,
@@ -450,6 +451,10 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
 
         from clio_agent.gact import context
 
+        named, _, _bare = name.partition("_")
+        limits = getattr(self, "_clio_namespace_specs", {}).get(named)
+        if not offers(named, limits, name):
+            raise ValueError(f"unknown tool {name!r}: its plugin does not offer it")
         try:
             app = context.active_app()
             loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)

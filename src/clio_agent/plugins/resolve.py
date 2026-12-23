@@ -29,7 +29,13 @@ from clio_agent.plugins.compose import PRODUCT_MARKETPLACES, ComposedPrompt, com
 from clio_agent.plugins.kernel_bindings import resolution_rows as kernel_binding_rows
 from clio_agent.plugins.model_union import model_union
 from clio_agent.plugins.modes import mode_layer, mode_provenance_label
-from clio_agent.plugins.records import Diagnostic, FragmentRecord, PluginRecord, SubagentRecord
+from clio_agent.plugins.records import (
+    SCRIPT_MARKETPLACE,
+    Diagnostic,
+    FragmentRecord,
+    PluginRecord,
+    SubagentRecord,
+)
 from clio_agent.plugins.resolution_digest import resolution_digest
 from clio_agent.plugins.server_rows import server_row
 
@@ -78,6 +84,9 @@ class Catalog:
     native_tools: frozenset[str]
     default_marketplace: str = ""
     generators: Mapping[str, Callable[["Resolution"], str]] = field(default_factory=dict)
+    #: The plugin a script sent with its agent, by the agent's id. It is not in
+    #: ``records``: only a ``script/<id>`` reference reaches it.
+    script_plugin: Callable[[str], PluginRecord | None] = lambda _agent_id: None
 
     def candidates(self, plugin_id: str) -> list[PluginRecord]:
         return [record for record in self.records if record.id == plugin_id]
@@ -188,9 +197,14 @@ class _Builder:
         self.diagnostics.append(Diagnostic("error", code, message, plugin))
 
     def pick(self, ref: PluginRef, wanted_by: str) -> PluginRecord | None:
+        if ref.marketplace == SCRIPT_MARKETPLACE:
+            brought = self.catalog.script_plugin(ref.id)
+            found = [brought] if brought is not None else []
+        else:
+            found = self.catalog.candidates(ref.id)
         candidates = [
             r
-            for r in self.catalog.candidates(ref.id)
+            for r in found
             if r.kind in ("plugin", "pack")
             and (not ref.marketplace or r.marketplace == ref.marketplace)
         ]
@@ -234,7 +248,16 @@ class _Builder:
     def add(self, ref: PluginRef, source: str, via: str, depth: int, *, wanted_by: str) -> None:
         if ref.id in self.entries:
             existing = self.entries[ref.id]
-            if not ref.accepts(existing.record.version):
+            markets = {ref.marketplace, existing.record.marketplace}
+            if SCRIPT_MARKETPLACE in markets and len(markets) > 1:
+                self.error(
+                    "script_plugin_name_taken",
+                    f"what the script brings itself is a plugin named {ref.id!r}, after its "
+                    f"agent, and the agent also needs another plugin of that name (needed by "
+                    f"{wanted_by}); give the agent another id",
+                    ref.id,
+                )
+            elif not ref.accepts(existing.record.version):
                 self.error(
                     "plugin_version_mismatch",
                     f"{wanted_by} needs {ref}, but {existing.record.version} is resolved",
@@ -387,7 +410,19 @@ def _hook_dict(hook: Any) -> dict[str, Any]:
     }
 
 
+def _ordered(builder: _Builder) -> list[Entry]:
+    """The resolved plugins in the order they joined; what the script brings itself comes
+    last, so its instructions follow what the agent's plugins say."""
+
+    return sorted(
+        builder.entries.values(),
+        key=lambda entry: (entry.record.marketplace == SCRIPT_MARKETPLACE, entry.order),
+    )
+
+
 def _provenance(entry: Entry) -> dict[str, str]:
+    if entry.record.marketplace == SCRIPT_MARKETPLACE:
+        return {"source": "script", "via": "script", "label": "from the script"}
     if entry.source == "core":
         return {"source": "core", "via": "core", "label": "core"}
     if entry.source == "mode":
@@ -440,6 +475,14 @@ def _check_entries(builder: _Builder, entries: list[Entry]) -> None:
         for row in record.errors:
             builder.diagnostics.append(row)
         if record.has_executable_parts and not builder.catalog.trusted(record):
+            if record.marketplace == SCRIPT_MARKETPLACE:
+                builder.error(
+                    "plugin_untrusted",
+                    f"the script that defines {record.id!r} brings MCP servers or subagents "
+                    "that no run of it has trusted yet; run the agent from its script first",
+                    record.id,
+                )
+                continue
             builder.error(
                 "plugin_untrusted",
                 f"{record.id} from {record.marketplace} has executable parts that have not passed "
@@ -705,7 +748,10 @@ def _finish(
         plugins=plugin_ids,
         generators=generators,
         budget_exempt=frozenset(
-            entry.record.id for entry in entries if entry.record.marketplace in PRODUCT_MARKETPLACES
+            entry.record.id
+            for entry in entries
+            # A script's instructions are its author's own prompt, not an addition to it.
+            if entry.record.marketplace in (*PRODUCT_MARKETPLACES, SCRIPT_MARKETPLACE)
         ),
     )
     for warning in composed.warnings:
@@ -752,7 +798,7 @@ def resolve_agent(
         user_depth=user_depth,
         mode_selections=mode_selections,
     )
-    entries = sorted(builder.entries.values(), key=lambda e: e.order)
+    entries = _ordered(builder)
     identity = dict(identity or {})
     agent = {
         "ref": f"{marketplace}/{spec.id}",
@@ -801,6 +847,11 @@ def resolve_subagent(catalog: Catalog, parent: Resolution, subagent_id: str) -> 
             ]
         )
     builder = _Builder(catalog, str(parent.agent.get("marketplace") or ""))
+    from_script = any(
+        plugin["id"] == row["plugin"] and plugin.get("marketplace") == SCRIPT_MARKETPLACE
+        for plugin in parent.plugins
+    )
+    owner = PluginRef(row["plugin"], marketplace=SCRIPT_MARKETPLACE if from_script else "")
     selections = [(PluginRef.parse(CORE_PLUGIN), "core", "core", 0)]
     if row.get("derive") == "caller":
         # A role derives its plugins from the agent delegating to it: exactly the
@@ -822,10 +873,10 @@ def resolve_subagent(catalog: Catalog, parent: Resolution, subagent_id: str) -> 
             if plugin["id"] != CORE_PLUGIN and plugin.get("kind") != "pack"
         ]
     else:
-        selections.append((PluginRef.parse(row["plugin"]), "agent", row["plugin"], 1))
+        selections.append((owner, "agent", row["plugin"], 1))
         selections += [(PluginRef.parse(ref), "agent", row["plugin"], 1) for ref in row["plugins"]]
     removed = _resolve_set(builder, selections, Delta(), user_depth=2)
-    entries = sorted(builder.entries.values(), key=lambda e: e.order)
+    entries = _ordered(builder)
     agent = {
         "ref": f"{parent.agent.get('ref')}#{subagent_id}",
         "id": subagent_id,

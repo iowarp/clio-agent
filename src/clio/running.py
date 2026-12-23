@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from clio import run_settings, workspaces
 from clio.banner import print_run, print_server
 from clio.run_settings import Run
+from clio.script_plugin import server_env
 from clio.settings import SettingValue, check_settings, known_settings, resolve
 from clio_agent.client.aio import AsyncRunSession, AsyncRunStream, _finish
 from clio_agent.client.connection import ServerSetupError, SettingRefused
@@ -362,7 +363,9 @@ def _open(
 
     named = chosen["model"].value if "model" in chosen else None
     client = _connect(
-        cls.__name__, chosen, server_env=named.server_env() if named is not None else None
+        cls.__name__,
+        chosen,
+        server_env={**(named.server_env() if named is not None else {}), **server_env(cls)},
     )
     banner = chosen["banner"].value if "banner" in chosen else True
     printing = banner and state.first()

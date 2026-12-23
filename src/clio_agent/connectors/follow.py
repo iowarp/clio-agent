@@ -130,6 +130,7 @@ def drop_off(delta: Any, records: Iterable[Any]) -> tuple[Any, list[dict[str, st
     """
 
     from clio.versions import PluginRef  # noqa: PLC0415
+    from clio_agent.plugins.records import SCRIPT_MARKETPLACE  # noqa: PLC0415
     from clio_agent.plugins.resolve import Delta  # noqa: PLC0415
 
     if not delta.add:
@@ -141,7 +142,11 @@ def drop_off(delta: Any, records: Iterable[Any]) -> tuple[Any, list[dict[str, st
     kept: list[str] = []
     dropped: list[dict[str, str]] = []
     for ref in delta.add:
-        plugin_id = PluginRef.parse(ref).id
+        plugin = PluginRef.parse(ref)
+        if plugin.marketplace == SCRIPT_MARKETPLACE:
+            kept.append(ref)  # a script's own plugin follows no connector
+            continue
+        plugin_id = plugin.id
         connector_id = connector_of(plugin_id, rows)
         # A plugin that follows a connector only because its own server is the
         # connector's clio-kit server keeps its skills; :mod:`.server_gate` drops just

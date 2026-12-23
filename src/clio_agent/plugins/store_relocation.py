@@ -67,12 +67,15 @@ def relocate_plugin_store(root: Path, lock: Any) -> dict[str, Any] | None:
     old = _recorded_root(state_path)
     if old is None or old == str(root):
         return None  # the usual case: no lock taken
+    from clio_agent.plugins.script_content import stored_files  # noqa: PLC0415 - import cycle
+
     with lock:
         old = _recorded_root(state_path)  # another process may have relocated it meanwhile
         if old is None or old == str(root):
             return None
         files = path_relocation.relocate_json_files(
-            [state_path, *sorted((root / "resolved").glob("*.json"))], [(old, str(root))]
+            [state_path, *stored_files(root), *sorted((root / "resolved").glob("*.json"))],
+            [(old, str(root))],
         )
     entry = {"reason": PLUGIN_STORE_RELOCATED, "from": old, "to": str(root), "files": len(files)}
     path_relocation.record(entry)

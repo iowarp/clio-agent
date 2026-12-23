@@ -2,7 +2,8 @@
 
 :func:`server_row` is what ``resolve`` records under ``mcp_servers`` for each
 server: its owning plugin, spec, disclosure (defer, description, callers,
-permission, time limit, per-tool settings) and, when the plugin declares any, the host
+permission, time limit, per-tool settings), its limits (:mod:`.server_limits`) and, when the
+plugin declares any, the host
 semantics slice that server gets (``host``, see :mod:`.host_semantics`).
 """
 
@@ -11,7 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 from clio_agent.plugins.host_semantics import server_host
-from clio_agent.plugins.records import PluginRecord
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE, PluginRecord
+from clio_agent.plugins.server_limits import declared_limits
 
 
 def server_row(record: PluginRecord, name: str, spec: Any) -> dict[str, Any]:
@@ -27,9 +29,12 @@ def server_row(record: PluginRecord, name: str, spec: Any) -> dict[str, Any]:
         "callers": disclosed.get("callers"),
         "permission": disclosed.get("permission"),
         "tools": dict(disclosed.get("tools") or {}),
+        **declared_limits(disclosed),
     }
     if disclosed.get("timeout_s") is not None:
         row["timeout_s"] = disclosed["timeout_s"]
+    if record.marketplace == SCRIPT_MARKETPLACE:
+        row["from_script"] = True
     if host := server_host(record, name):
         row["host"] = host
     return row

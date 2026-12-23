@@ -53,7 +53,7 @@ def bound_connectors(resolution: Any) -> set[str]:
     return {
         cid
         for row in (resolution.mcp_servers or {}).values()
-        if (cid := bound_connector(row.get("spec") or {}, entries))
+        if not row.get("from_script") and (cid := bound_connector(row.get("spec") or {}, entries))
     }
 
 
@@ -92,6 +92,8 @@ def gate(resolution: Any) -> bool:
     on: set[str] | None = None
     removed: list[dict[str, Any]] = []
     for name, row in sorted(servers.items()):
+        if row.get("from_script"):
+            continue  # a script's own server is no connector's, whatever program it runs
         cid = bound_connector(row.get("spec") or {}, entries)
         if not cid:
             continue

@@ -54,6 +54,12 @@ class Secret:
         secret._value = None
         return secret
 
+    @property
+    def variable(self) -> str:
+        """The environment variable it names; empty for a value the script gave."""
+
+        return self._name or ""
+
     def reveal(self) -> str:
         """The value itself.
 

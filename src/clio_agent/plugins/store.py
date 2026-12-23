@@ -64,7 +64,7 @@ from clio_agent.plugins.marketplace import (
     read_marketplace,
 )
 from clio_agent.plugins.package_files import outside_link, source_stamp
-from clio_agent.plugins.records import Diagnostic, PluginRecord
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
 from clio_agent.plugins.sources import (
     FetchedSource,
     SourceError,
@@ -326,7 +326,7 @@ class PluginStore:
             raise StoreError(
                 "marketplace_name_invalid", f"marketplace name {market!r} is not a valid id"
             )
-        if market in (BUILTIN_MARKETPLACE, USER_MARKETPLACE):
+        if market in (BUILTIN_MARKETPLACE, USER_MARKETPLACE, SCRIPT_MARKETPLACE):
             raise StoreError("marketplace_name_reserved", f"{market!r} is reserved")
         if not default:
             # Checked again under the lock; this only spares a refused install its fetches.

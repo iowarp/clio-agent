@@ -40,6 +40,8 @@ def follow_installed(
         installed.setdefault(record.id, []).append(record)
     moved: dict[str, PluginRecord] = {}
     for row in mcp_servers.values():
+        if row.get("from_script"):
+            continue  # a script's own server; an installed plugin of that name is another
         plugin = str(row.get("plugin") or "")
         copies = installed.get(plugin) or []
         if len(copies) != 1 or any(copy.root == str(row.get("root") or "") for copy in copies):

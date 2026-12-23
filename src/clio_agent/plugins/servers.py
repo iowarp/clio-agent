@@ -43,6 +43,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from clio_agent.plugins.server_limits import gateway_limits
+
 PROVENANCE_CONFIG_VAR = "CLIO_PROVENANCE_CONFIG"
 RANGE_ORIGIN_VAR = "CLIO_SOURCE_RANGE_ORIGIN"
 SAVED_SSH_CONFIG_VAR = "CLIO_SAVED_SSH_CONFIG"
@@ -156,7 +158,12 @@ def server_declarations(
                 overlay = (connector_values or {}).get(str(spec["connector"]))
                 spec = fill_declaration(spec, overlay, from_entry=True)
         root = str(row["root"])
-        data = str(plugin_data_dir(str(row["plugin"])))
+        owner = str(row["plugin"])
+        # A script's plugin may have the name of an installed one: its data is its own.
+        data = str(plugin_data_dir(f"@script/{owner}" if row.get("from_script") else owner))
+        extra = gateway_limits(row)
+        if row.get("from_script"):
+            extra["from_script"] = True
         if spec.get("type") == "stdio" or spec.get("command"):
             accounts = _account_files(str(row["plugin"]), row.get("host") or {})
             env = {
@@ -178,6 +185,7 @@ def server_declarations(
                 ],
                 "env": env,
                 **({"connector": spec["connector"]} if spec.get("connector") else {}),
+                **extra,
             }
         else:
             out.setdefault(str(row["plugin"]), {})[name] = {
@@ -186,6 +194,7 @@ def server_declarations(
                 "headers": dict(spec.get("headers") or {}),
                 **({"auth": spec["auth"]} if spec.get("auth") else {}),
                 **({"connector": spec["connector"]} if spec.get("connector") else {}),
+                **extra,
             }
     return out
 
