@@ -136,6 +136,11 @@ def test_a_person_can_be_asked_and_metadata_cannot_carry_the_block(client: ClioC
         with pytest.raises(InvalidRequestError) as refused:
             call()
         assert refused.value.error == "metadata_reserved"
+    # Nor what the server writes there itself: a person's consent to a paid account is one.
+    for key in ("fleet_spending_consent", "model_choice", "model_role", "memory_curator"):
+        with pytest.raises(InvalidRequestError) as refused:
+            _create(client, {}, metadata={key: ["openai"]})
+        assert refused.value.details["keys"] == [key]
 
 
 def test_an_operators_lock_wins_before_and_after_the_session(

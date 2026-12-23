@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from clio_agent.connectors.follow import carrying
-from clio_agent.gact import session_inputs, session_warmup
+from clio_agent.gact import run_trust, session_inputs, session_warmup
 from clio_agent.gact.agents.resolution import SessionAgentUnavailable
 from clio_agent.gact.off_loop import join_on
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
@@ -80,13 +80,16 @@ def register_session_creation_route(app: FastAPI) -> None:
             else defaults.conversation_mode
         )
 
-        def prepare_and_create() -> StoredSession:
-            # One off-loop job on the creation executor: each hop through the shared
-            # pool waited behind every queued read, which multiplied a flood's delay.
+        def create_for(run: str) -> StoredSession:
             inputs = accept_inputs(app, req, metadata)
             with carrying(inputs.connectors):  # on for this conversation alone
                 prepared = prepare_run(
-                    app, req, metadata, requested, conversation_mode=conversation_mode
+                    app,
+                    req,
+                    metadata,
+                    requested,
+                    conversation_mode=conversation_mode,
+                    run=run,
                 )
             resolution = prepared.resolution
             session_inputs.refuse_not_carried(inputs, resolution)
@@ -113,8 +116,14 @@ def register_session_creation_route(app: FastAPI) -> None:
             # Session creation inherits territory and emits no fabricated grant (#979.2).
             sync_watcher_for_mode(app, sess)
             timer.end_phase("session.create")
-            record_run_trust(app, sess.id, prepared)
+            record_run_trust(app, sess.id, prepared, run)
             return sess
+
+        def prepare_and_create() -> StoredSession:
+            # One off-loop job on the creation executor: each hop through the shared
+            # pool waited behind every queued read, which multiplied a flood's delay.
+            with run_trust.starting(app) as run:
+                return create_for(run)
 
         try:
             sess = await join_on(creation_executor(app), prepare_and_create)

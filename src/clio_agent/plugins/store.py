@@ -44,7 +44,7 @@ from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.platform_paths import (
     _replace_with_backoff,
 )
-from clio_agent.plugins import marketplace_updates
+from clio_agent.plugins import marketplace_updates, run_holds
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE, builtin_records
 from clio_agent.plugins.claude_code import import_claude_plugin
 from clio_agent.plugins.loader import (
@@ -214,6 +214,11 @@ class PluginStore:
 
     def pending(self) -> list[PluginRecord]:
         return [PluginRecord.from_dict(row) for row in self.read_state()["pending"].values()]
+
+    def holds_run_trust(self) -> bool:
+        """Whether an unattended run holds trust here (:mod:`clio_agent.plugins.run_holds`)."""
+
+        return bool(self._view().state.get("run_trust"))
 
     def trusted(self, record: PluginRecord) -> bool:
         if record.marketplace == BUILTIN_MARKETPLACE:
@@ -627,6 +632,7 @@ class PluginStore:
         reason: str = "explicit_trust_step",
         snapshot: str = "",
         plugins: frozenset[str] = frozenset(),
+        run: str = "",
     ) -> dict[str, Any]:
         """The explicit trust step: trust the marketplace's current executable parts.
 
@@ -637,6 +643,8 @@ class PluginStore:
         whose installed content changed since is refused, never trusted unseen.
         ``plugins``, when given, trusts only those plugins of the marketplace (a plugin
         Clio wrote in the person's private marketplace); the others keep their state.
+        ``run``, when given, is the unattended run that trusts them: it holds the trust
+        until it ends (:mod:`clio_agent.plugins.run_holds`).
         """
 
         with self.lock:
@@ -652,10 +660,15 @@ class PluginStore:
                     f"marketplace {market!r} changed after it was reviewed; review it again",
                 )
             current = Path(entry["snapshot"])
+            before = run_holds.before_trust(state, market, run) if run else None
             entry["trusted"] = True
             entry["trust_reason"] = reason
             summary = self._apply(state, market, current, entry, approve=True, only=plugins)
             entry["trusted_at"] = _now()
+            if before is not None:
+                run_holds.after_trust(state, market, plugins, before)
+            else:
+                run_holds.person_trusted(state, market, plugins)
             self._write_state(state)
         summary.pop("federated_pins", None)
         return summary

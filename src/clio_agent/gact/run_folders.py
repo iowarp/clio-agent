@@ -17,6 +17,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from clio_agent.gact.run_end import when_ended
+
 logger = logging.getLogger(__name__)
 
 _LOCK = threading.RLock()
@@ -51,7 +53,7 @@ def grant(app: Any, session_id: str, row: dict[str, Any], folder: str) -> dict[s
         elif not had:
             _HELD[workspace_root, folder] = {run}
             sandbox_roots.register_write_root_grant(workspace_root, folder)
-    app.state.turn_runner.run_when_released(run, lambda: _released(app, run))
+    when_ended(app, run, "clio-run-folders", end)
     if had:  # another run holds it, or the workspace has it for good
         return {"granted": True, "pattern": folder, "reason": grants.REASON_GRANT_LIVE}
     reason = grants.applied_reason(app, workspace_root, Path(folder))
@@ -72,21 +74,6 @@ def grant(app: Any, session_id: str, row: dict[str, Any], folder: str) -> dict[s
         "reason": reason,
         "restart_deferred": reason == grants.REASON_GRANT_DEFERRED_BUSY,
     }
-
-
-def _released(app: Any, run: str) -> None:
-    """A turn of ``run`` ended: end its grants, or wait for the next of its turns to end."""
-
-    from clio_agent.gact.unattended import run_root  # noqa: PLC0415
-
-    runner = app.state.turn_runner
-    for session_id in runner.active_sessions():
-        root = run_root(app, session_id)
-        if root is not None and root.id == run:
-            runner.run_when_released(session_id, lambda: _released(app, run))
-            return
-    # A callback runs on the application's loop, and ending a grant may restart servers.
-    threading.Thread(target=end, args=(app, run), name="clio-run-folders", daemon=True).start()
 
 
 def end(app: Any, run: str) -> None:

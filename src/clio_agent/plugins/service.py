@@ -23,7 +23,7 @@ from clio.agent import (
     AgentSpec,
 )
 from clio.versions import PluginRef
-from clio_agent.plugins import script_content
+from clio_agent.plugins import run_holds, script_content
 from clio_agent.plugins.prebuilt import adopt_prebuilt
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
 from clio_agent.plugins.resolution_digest import resolution_digest
@@ -281,6 +281,8 @@ class PluginService:
                             len(result.get("plugins") or []),
                             len(result.get("diagnostics") or []),
                         )
+                if back := run_holds.release_dead(self.store):
+                    logger.info("run trust ended reason=server_gone plugins=%s", ",".join(back))
                 self._migrate_authored()
                 if not self._install_default:
                     self._ready = True
@@ -675,10 +677,11 @@ class PluginService:
             self.store.save_resolution(resolution.digest, resolution.to_dict())
         return resolution
 
-    def untrusted_plugins(
+    def with_untrusted(
         self, ref: str, *, delta: Delta = NO_DELTA, mode: str | None = None
-    ) -> list[PluginRecord]:
-        """The plugins of an agent that need the trust step before a session can run it.
+    ) -> tuple[Resolution, list[PluginRecord]]:
+        """An agent as it would resolve, and its plugins that need the trust step before a
+        session can run it (their Python parts are not loaded). Nothing is pinned.
 
         Raises:
             AgentNotFound: No installed agent answers to ``ref``.
@@ -686,8 +689,10 @@ class PluginService:
         """
 
         found: list[PluginRecord] = []
-        self.resolve_entry(self.lookup(ref), delta=delta, mode=mode, pin=False, untrusted=found)
-        return found
+        resolution = self.resolve_entry(
+            self.lookup(ref), delta=delta, mode=mode, pin=False, untrusted=found
+        )
+        return resolution, found
 
     def resolve_subagent(
         self, parent: Resolution, subagent_id: str, *, pin: bool = True
