@@ -869,6 +869,29 @@ def _remove_owned_scratch_dir(scratch_dir: Path | None) -> str:
     return ""
 
 
+def _wsl_import_lock_path(target_distro: str) -> Path:
+    """Return a stable per-user, per-distro lock path independent of scratch or install dirs."""
+    safe_distro = re.sub(r"[^A-Za-z0-9._-]+", "_", target_distro.lower()).strip("._") or "distro"
+    if sys.platform == "win32":
+        base = (
+            os.environ.get("CLIO_RUNTIME_STATE_DIR", "").strip()
+            or os.environ.get("LOCALAPPDATA", "").strip()
+            or str(Path.home() / "AppData" / "Local")
+        )
+    else:
+        base = (
+            os.environ.get("CLIO_RUNTIME_STATE_DIR", "").strip()
+            or os.environ.get("XDG_STATE_HOME", "").strip()
+            or str(Path.home() / ".local" / "state")
+        )
+    return (
+        Path(base).expanduser().resolve()
+        / "clio-coder"
+        / "locks"
+        / f"wsl-import-{safe_distro}.lock"
+    )
+
+
 def provision_wsl_distro(
     install_dir: Path | str,
     *,
@@ -892,8 +915,7 @@ def provision_wsl_distro(
         )
     dest_dir = Path(install_dir).expanduser().resolve()
     scratch_parent = _select_rootfs_scratch_parent(dest_dir)
-    safe_distro = re.sub(r"[^A-Za-z0-9._-]+", "_", target_distro.lower()).strip("._") or "distro"
-    lock_path = scratch_parent / f".clio-wsl-import-{safe_distro}.lock"
+    lock_path = _wsl_import_lock_path(target_distro)
 
     with _wsl_import_lock(lock_path, distro=target_distro):
         return _provision_wsl_distro_locked(
@@ -914,7 +936,7 @@ def _reconcile_failed_wsl_import(
     dest_dir: Path,
     import_succeeded: bool,
 ) -> tuple[list[str], dict[str, Any]]:
-    """Non-destructively verify ownership via Lxss ``BasePath`` and unregister only our own distro."""
+    """Verify ownership via Lxss ``BasePath``; only unregister a confirmed post-import failure."""
     rollback_errors: list[str] = []
     meta: dict[str, Any] = {}
     expected_norm = _normalize_windows_fs_path(str(dest_dir))
@@ -930,9 +952,9 @@ def _reconcile_failed_wsl_import(
 
     reg_base_path, reg_error = _read_wsl_distro_base_path(target_distro)
     reg_norm = _normalize_windows_fs_path(reg_base_path) if reg_base_path else ""
-    owned_by_run = bool(reg_norm) and reg_norm == expected_norm
+    matches_dest = bool(reg_norm) and reg_norm == expected_norm
 
-    if owned_by_run:
+    if import_succeeded and matches_dest:
         meta["ownership_verified"] = True
         try:
             unreg = _run([wsl, "--unregister", target_distro], timeout_s=60.0)
@@ -972,6 +994,20 @@ def _reconcile_failed_wsl_import(
             meta["leftover_distro"] = target_distro
         else:
             meta["registration_status"] = "unregistered"
+    elif not import_succeeded and matches_dest:
+        # Never unregister after a failed or timed-out import: another caller targeting the same
+        # name and directory may own the registration. Leave it intact and report unverified.
+        meta["ownership_verified"] = False
+        meta["registration_status"] = "unverified"
+        meta["leftover_distro"] = target_distro
+        meta["registered_base_path"] = reg_base_path
+        if dest_dir.exists():
+            meta["leftover_install_path"] = str(dest_dir)
+        rollback_errors.append(
+            f"left WSL distro {target_distro!r} untouched after unsuccessful import because "
+            f"creation ownership cannot be confirmed for {dest_dir} "
+            f"(registered BasePath: {reg_base_path})"
+        )
     elif reg_base_path is not None:
         # Positive proof that the registered distro belongs to a different BasePath: never unregister!
         meta["ownership_verified"] = False
