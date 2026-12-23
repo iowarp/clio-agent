@@ -303,7 +303,20 @@ def part_to_v3_block(part: Mapping[str, Any]) -> dict[str, Any]:
     if part_type == "notice":
         # A UI/provenance record the model was never told (a failed compaction, or
         # what an answer hook did: which hook, and the answer part a revision replaces).
-        attributed = {k: str(metadata[k]) for k in ("hook", "revises") if metadata.get(k)}
+        attributed: dict[str, Any] = {
+            k: str(metadata[k]) for k in ("hook", "revises") if metadata.get(k)
+        }
+        if part.get("source") == "model_stream_stall":
+            # The typed stall record (providers/stream_stall.py): how the call stopped,
+            # its tries and how the episode settled. Clients write the row from it in
+            # the person's language and show it under Technical details.
+            attributed.update(
+                {
+                    k: v
+                    for k, v in metadata.items()
+                    if isinstance(k, str) and isinstance(v, (str, int, float, bool))
+                }
+            )
         return {
             "id": part_id,
             "type": "notice",
