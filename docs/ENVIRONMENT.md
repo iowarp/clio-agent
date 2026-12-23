@@ -506,6 +506,8 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_PERSON_GIT_SSH_COMMAND` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PROVENANCE_PROVIDERS` | unmigrated | `src/clio_agent/provenance_config.py` |
+| `CLIO_PUBLIC_MARKETPLACE_BRANCH` | unmigrated | `src/clio_agent/gact/marketplace_submit.py` |
+| `CLIO_PUBLIC_MARKETPLACE_REPO` | unmigrated | `src/clio_agent/gact/marketplace_submit.py` |
 | `CLIO_RELAY_BIN` | unmigrated | `src/clio_agent/gact/relay_carrier.py` |
 | `CLIO_RELAY_CONFIG_DIR` | unmigrated | `src/clio_agent/gact/relay_carrier.py` |
 | `CLIO_RELAY_HOME` | unmigrated | `src/clio_agent/gact/relay_carrier.py` |
