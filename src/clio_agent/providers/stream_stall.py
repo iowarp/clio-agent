@@ -28,6 +28,7 @@ only: a call that keeps streaming output is never cut off.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -155,9 +156,43 @@ def stall_notice(
         logger.warning("reason=model_stream_stall_notice_failed", exc_info=True)
 
 
-def tries(count: int) -> str:
-    """``", 3 tries"`` after a duration when a failure repeated; nothing for one try."""
-    return f", {count} tries" if count > 1 else ""
+def call_tries() -> int:
+    """How many times one model call is tried: the first try plus DSPy's retries."""
+    from clio_agent.lm.policy import lm_retries  # noqa: PLC0415
+
+    return lm_retries() + 1
+
+
+_GPT_FAMILY = re.compile(r"^gpt-(\d+(?:\.\d+)*)-([a-z]+)$")
+_CLAUDE_FAMILY = re.compile(r"^claude-([a-z]+)-(\d+)(?:[-.](\d{1,2}))?(?:-\d{8})?$")
+
+
+def model_name(model: str) -> str:
+    """A model id as people read it: ``gpt-6.2-sol`` is ``GPT-6.2 Sol``.
+
+    Only spelling: an id outside the known families is shown as it is.
+    """
+    concise = model.rsplit("/", 1)[-1]
+    lowered = concise.lower()
+    if gpt := _GPT_FAMILY.match(lowered):
+        return f"GPT-{gpt[1]} {gpt[2].capitalize()}"
+    if claude := _CLAUDE_FAMILY.match(lowered):
+        version = f"{claude[2]}.{claude[3]}" if claude[3] else claude[2]
+        return f"Claude {claude[1].capitalize()} {version}"
+    return concise or model
+
+
+def retry_notice_text(waiting: str, ended: str, tried: int, limit: int) -> str:
+    """One stall notice for a call that is tried up to ``limit`` times, after ``tried`` tries.
+
+    ``waiting`` says what happened while another try follows ("GPT-6.2 Sol has sent
+    nothing for 12 s"); ``ended`` says it once the tries are spent ("GPT-6.2 Sol sent
+    nothing for 12 s"). The reply's own failure row says that the reply stopped and
+    offers Retry, so the last notice only counts the tries.
+    """
+    if tried < limit:
+        return f"{waiting}. Trying again ({tried + 1} of {limit})…"
+    return f"{ended} on {tried} tries." if tried > 1 else f"{ended}."
 
 
 __all__ = [
@@ -166,11 +201,13 @@ __all__ = [
     "STALL_MAX_WAIT_S",
     "STREAM_SILENCE_LIMIT_S",
     "StreamSilence",
+    "call_tries",
     "duration",
+    "model_name",
+    "retry_notice_text",
     "stall_first_wait_s",
     "stall_notice",
     "stall_waiting",
     "stall_waits",
     "stream_silence_limit_s",
-    "tries",
 ]

@@ -73,10 +73,11 @@ class _StallLadder:
         self.attempt += 1
         wait = self._advance()
         _stall_notice(
-            f"Claude Code sent nothing for {_duration(exc.idle_s)}. Retrying the request "
-            f"(attempt {self.attempt}) and waiting up to {_duration(wait)}. "
-            "Stop the turn to cancel.",
+            f"Claude Code has sent nothing for {_duration(exc.idle_s)}. "
+            f"Trying again (try {self.attempt})…",
             repeat_key="claude_code:resend",
+            stall="resend",
+            provider_label="Claude Code",
             silent_s=exc.idle_s,
             next_wait_s=wait,
             retry_attempt=self.attempt,
