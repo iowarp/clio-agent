@@ -3,17 +3,28 @@
 An experiment's status comes from facts, never from a stored running/done flag:
 
 * ``abandoned`` and ``superseded`` remain explicit acts recorded via ``set_status``.
-* ``running`` holds only while one of the experiment's linked runs or jobs is
-  actively executing in live task history, an active session turn, or a non-final
-  remote job record.
-* ``awaiting_verdict`` holds once its runs have ended and no linked run or job is
-  active, with results waiting to be read until the agent records the verdict.
-* ``done`` holds once its runs have ended, no linked run or job is active, and the
-  verdict has been recorded (the tested hypothesis has status ``supported``,
-  ``refuted`` or ``superseded``, a standing ``conclusion``/``reframe`` cites the
-  experiment's results, or standing ``evidence`` has read its observations and a
-  later experiment on the same hypothesis has taken over).
+* ``running`` holds while any of the experiment's linked runs or jobs is active: its
+  call's own execution task is live, its relay operation is non-final, or its session
+  turn is still running.
+* ``unknown`` holds when no linked run is active but at least one could not be
+  resolved: the tool accepted it as running and CLIO can no longer find, or no longer
+  has contact with, the task or relay operation that owns it. An unknown run is never
+  counted as ended.
+* ``awaiting_verdict`` holds once every linked run has ended, with results waiting to
+  be read until the agent records the verdict.
+* ``done`` holds once every linked run has ended and the verdict has been recorded (the
+  tested hypothesis has status ``supported``, ``refuted`` or ``superseded``, a standing
+  ``conclusion``/``reframe`` cites the experiment's results, or standing ``evidence``
+  has read its observations and a later experiment on the same hypothesis has taken
+  over).
 * ``planned`` holds when no run or job has started or ended yet.
+
+A run's state is read from one place for every compute shape (local or remote, CPU or
+GPU, serial or MPI, one node or many): the call's own execution task in ``TaskHistory``
+(never a Question its elicitation opened under the same invocation) and, when that task
+carries a relay job card, the relay operation document the job card itself is read
+from. The operation outranks the task: a job keeps running after the task that
+submitted it is done, and ends when its operation does.
 """
 
 from __future__ import annotations
@@ -21,13 +32,17 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 
 from clio_agent.gact.science_log.entries import SET_ASIDE
 from clio_agent.gact.science_log.lineage import parse_reference
+from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META
 
 EXPLICIT_EXPERIMENT_STATUSES: frozenset[str] = frozenset({"abandoned", "superseded"})
 VERDICT_HYPOTHESIS_STATUSES: frozenset[str] = frozenset({"supported", "refuted", "superseded"})
+
+#: A run's state. ``""`` means no fact was found at all (the run is not counted).
+ACTIVE, ENDED, UNKNOWN = "active", "ended", "unknown"
 
 ACTIVE_TASK_STATUSES: frozenset[str] = frozenset(
     {
@@ -122,6 +137,17 @@ class _RunFact:
     handle: str = ""
     operation_id: str = ""
     job_id: str = ""
+    unknown: bool = False
+
+
+class _FactFlags(TypedDict):
+    active: bool
+    ended: bool
+    unknown: bool
+
+
+def _fact_flags(state: str) -> _FactFlags:
+    return {"active": state == ACTIVE, "ended": state == ENDED, "unknown": state == UNKNOWN}
 
 
 def _part_get(part: Any, key: str) -> Any:
@@ -392,37 +418,79 @@ def _turn_is_live(app: Any, session_id: str) -> bool:
     return str(getattr(session, "status", "") or "").strip().lower() in ACTIVE_TASK_STATUSES
 
 
-def _snapshot_fields(snap: Any) -> tuple[bool, bool, str]:
-    """Return ``(active, ended, created_at)`` from an already-fetched ``TaskSnapshot``."""
-    if snap is None:
-        return False, False, ""
+_NON_EXECUTION_KINDS: frozenset[str] = frozenset({"question", "session", "approval", "elicitation"})
+_FINAL_RELAY_STATES: frozenset[str] = TERMINAL_RELAY_STATES | frozenset({"complete", "ended"})
+
+
+def _is_execution_snapshot(snap: Any) -> bool:
+    """Whether ``snap`` is work a call executes, not a Question or conversation it opened."""
+    kind = str(getattr(snap, "kind", "") or "").strip().lower()
+    if kind in _NON_EXECUTION_KINDS:
+        return False
+    backend = getattr(snap, "backend", None)
+    owner = str(getattr(backend, "owner", "") or "").strip().lower() if backend else ""
+    return owner != "question"
+
+
+def _snapshot_is_terminal(snap: Any) -> bool:
     status = str(getattr(snap, "status", "") or "").strip().lower()
-    terminal_at = getattr(snap, "terminal_at", None)
-    ended_at = getattr(snap, "ended_at", None)
-    created_at = str(getattr(snap, "created_at", "") or "")
-    if terminal_at is not None or ended_at is not None or status in TERMINAL_TASK_STATUSES:
-        return False, True, created_at
-    if status in ACTIVE_TASK_STATUSES:
-        return True, False, created_at
-    return False, False, created_at
+    return (
+        getattr(snap, "terminal_at", None) is not None
+        or getattr(snap, "ended_at", None) is not None
+        or status in TERMINAL_TASK_STATUSES
+    )
 
 
-def _snapshot_state(
-    history: Any, handle: str, snap_by_handle: Mapping[str, Any] | None = None
-) -> tuple[bool, bool, str]:
-    """Return ``(active, ended, created_at)`` for a ``TaskHistory`` handle."""
-    if not handle:
-        return False, False, ""
-    if snap_by_handle is not None and handle in snap_by_handle:
-        return _snapshot_fields(snap_by_handle[handle])
-    if history is None:
-        return False, False, ""
-    snap = None
-    if hasattr(history, "task_snapshot"):
-        snap = history.task_snapshot(handle)
-    elif hasattr(history, "get"):
-        snap = history.get(handle)
-    return _snapshot_fields(snap)
+def _relay_state(raw: Any) -> str:
+    """Classify a relay operation or job state; an unrecognized state is unknown."""
+    state = str(raw or "").strip().lower()
+    if not state:
+        return ""
+    if state in ACTIVE_RELAY_STATES:
+        return ACTIVE
+    if state in _FINAL_RELAY_STATES:
+        return ENDED
+    return UNKNOWN
+
+
+def _relay_card(snap: Any) -> Mapping[str, Any]:
+    meta = getattr(snap, "metadata", None)
+    card = meta.get(RELAY_JOB_META) if isinstance(meta, Mapping) else None
+    return card if isinstance(card, Mapping) else {}
+
+
+def _card_job_id(card: Mapping[str, Any]) -> str:
+    jobs = card.get("jobs")
+    for row in jobs if isinstance(jobs, list) else ():
+        if isinstance(row, Mapping) and str(row.get("job_id") or "").strip():
+            return str(row["job_id"]).strip()
+    return str(card.get("job_id") or "").strip()
+
+
+def _payload_reports_active(payload: Mapping[str, Any]) -> bool:
+    """Whether a tool result says the work it started is accepted and still going."""
+    status = str(payload.get("status") or payload.get("state") or "").strip().lower()
+    if status in TERMINAL_TASK_STATUSES or status in _FINAL_RELAY_STATES:
+        return False
+    return (
+        status in ACTIVE_TASK_STATUSES
+        or status in ACTIVE_RELAY_STATES
+        or payload.get("accepted") is True
+    )
+
+
+def _read_relay_operation(app: Any, operation_id: str) -> Mapping[str, Any] | None:
+    if app is None or not operation_id:
+        return None
+    from clio_agent.gact.routes._compute_operations import read_operation_doc  # noqa: PLC0415
+
+    return read_operation_doc(app, operation_id)
+
+
+def _operation_job_id(doc: Mapping[str, Any]) -> str:
+    from clio_agent.gact.routes._compute_operations import operation_job_id  # noqa: PLC0415
+
+    return operation_job_id(doc)
 
 
 def _index_study_snapshots(
@@ -476,11 +544,20 @@ def _index_study_snapshots(
                 if snap is not None:
                     snap_by_handle[h] = snap
 
+    # A call's own execution task, never a Question its elicitation opened under the same
+    # invocation: an answered Question would otherwise stand in for a still-running job.
     for snap in snap_by_handle.values():
+        if not _is_execution_snapshot(snap):
+            continue
         owner = getattr(snap, "owner", None)
         owner_sid = str(getattr(owner, "session_id", "") or getattr(snap, "session_id", "") or "")
         inv_id = str(getattr(snap, "invocation_id", "") or "")
-        if owner_sid and inv_id:
+        if not owner_sid or not inv_id:
+            continue
+        previous = snap_by_call.get((owner_sid, inv_id))
+        if previous is None or (
+            _snapshot_is_terminal(previous) and not _snapshot_is_terminal(snap)
+        ):
             snap_by_call[(owner_sid, inv_id)] = snap
 
     return snap_by_handle, snap_by_call
@@ -513,22 +590,54 @@ def _collect_study_runs(
     relay_ops: dict[str, dict[str, str]] = {}
     relay_jobs: dict[str, str] = {}
     raw_calls: list[dict[str, Any]] = []
+    op_docs: dict[str, Mapping[str, Any] | None] = {}
 
-    compute_ops = getattr(app.state, "compute_operations", None) if app is not None else None
-    if isinstance(compute_ops, Mapping):
-        for op_key, op_obj in compute_ops.items():
-            op_id_str = str(getattr(op_obj, "operation_id", None) or op_key or "").strip()
-            op_state_str = str(getattr(op_obj, "state", "") or "").strip().lower()
-            op_job_str = str(getattr(op_obj, "job_id", "") or "").strip()
-            if op_id_str:
-                relay_ops[op_id_str] = {
-                    "branch": branch_list[0] if branch_list else "",
-                    "started_at": str(getattr(op_obj, "created_at", "") or ""),
-                    "state": op_state_str,
-                    "job_id": op_job_str,
-                }
-            if op_job_str and op_state_str:
-                relay_jobs[op_job_str] = op_state_str
+    def _op_doc(op_id: str) -> Mapping[str, Any] | None:
+        if op_id not in op_docs:
+            op_docs[op_id] = _read_relay_operation(app, op_id)
+        return op_docs[op_id]
+
+    def _lookup_snapshot(handle: str) -> Any:
+        if not handle:
+            return None
+        if handle in snap_by_handle:
+            return snap_by_handle[handle]
+        if history is None:
+            return None
+        snap = None
+        if hasattr(history, "task_snapshot"):
+            snap = history.task_snapshot(handle)
+            if snap is None and hasattr(history, "resolve_handle"):
+                resolved = history.resolve_handle(handle)
+                if resolved and resolved != handle:
+                    snap = history.task_snapshot(resolved)
+        elif hasattr(history, "get"):
+            snap = history.get(handle)
+        return snap
+
+    def _task_state(snap: Any) -> str:
+        """One run state from a task and the relay operation its job card names."""
+        if snap is None:
+            return ""
+        op_id = str(_relay_card(snap).get("operation_id") or "").strip()
+        doc = _op_doc(op_id) if op_id else None
+        if doc is not None:
+            op_state = _relay_state(doc.get("state"))
+            if op_state in {ACTIVE, ENDED}:
+                return op_state
+        if _snapshot_is_terminal(snap):
+            return ENDED
+        status = str(getattr(snap, "status", "") or "").strip().lower()
+        return ACTIVE if status in ACTIVE_TASK_STATUSES else UNKNOWN
+
+    def _snap_ids(snap: Any) -> tuple[str, str]:
+        card = _relay_card(snap) if snap is not None else {}
+        op_id = str(card.get("operation_id") or "").strip()
+        job_id = _card_job_id(card)
+        if op_id and not job_id:
+            doc = _op_doc(op_id)
+            job_id = _operation_job_id(doc) if doc is not None else ""
+        return op_id, job_id
 
     if app is not None:
         for sid in branch_list:
@@ -602,9 +711,7 @@ def _collect_study_runs(
                                     "job_id": "",
                                 },
                             )
-                            if op_state and op_id not in (compute_ops or {}):
-                                entry_op["state"] = op_state
-                            elif op_state and not entry_op.get("state"):
+                            if op_state:
                                 entry_op["state"] = op_state
                             if job_id:
                                 entry_op["job_id"] = job_id
@@ -623,6 +730,21 @@ def _collect_study_runs(
             for cid, cinfo in calls_by_id.items():
                 rinfo = results_by_id.get(cid)
                 raw_calls.append({**cinfo, "result": rinfo, "live_turn": live_turn})
+
+    # A tool result's state is the moment it returned; the relay operation store is the
+    # job's current state, the same record the job card reads.
+    for op_id, op_info in relay_ops.items():
+        doc = _op_doc(op_id)
+        if doc is None:
+            continue
+        doc_state = str(doc.get("state") or "").strip().lower()
+        if doc_state:
+            op_info["state"] = doc_state
+        doc_job = _operation_job_id(doc)
+        if doc_job:
+            op_info["job_id"] = doc_job
+            if doc_state:
+                relay_jobs[doc_job] = doc_state
 
     facts: list[_RunFact] = []
     by_call: dict[str, _RunFact] = {}
@@ -647,9 +769,12 @@ def _collect_study_runs(
         handle = str(
             snap_handle or payload_map.get("handle") or payload_map.get("task_id") or ""
         ).strip()
-        op_id = str(payload_map.get("operation_id") or "").strip()
+        handle_snap = snap_call if snap_handle else _lookup_snapshot(handle)
+        card_op, card_job = _snap_ids(handle_snap)
+        op_id = str(payload_map.get("operation_id") or card_op or "").strip()
         job_id = str(
             payload_map.get("job_id")
+            or card_job
             or (relay_ops.get(op_id, {}).get("job_id") if op_id else "")
             or ""
         ).strip()
@@ -662,22 +787,31 @@ def _collect_study_runs(
         op_id for _, handle, op_id, _, is_exec in resolved_calls if op_id and (is_exec or handle)
     }
 
-    def _op_active_ended(op_id: str, job_id: str) -> tuple[bool, bool]:
-        saw_active_handle = False
-        for h in op_handles.get(op_id, ()):
-            h_active, h_ended, _ = _snapshot_state(history, h, snap_by_handle)
-            if h_ended and not h_active:
-                return False, True
-            if h_active:
-                saw_active_handle = True
+    def _op_state(op_id: str, job_id: str) -> str:
+        """The run state of a relay operation; its operation document outranks everything."""
         op_info = relay_ops.get(op_id, {})
-        op_state = op_info.get("state", "")
-        job_state = relay_jobs.get(job_id, "") if job_id else ""
-        if op_state in TERMINAL_RELAY_STATES or job_state in TERMINAL_RELAY_STATES:
-            return False, True
-        if saw_active_handle or op_state in ACTIVE_RELAY_STATES or job_state in ACTIVE_RELAY_STATES:
-            return True, False
-        return False, False
+        doc = _op_doc(op_id)
+        if doc is not None:
+            doc_state = _relay_state(doc.get("state"))
+            if doc_state in {ACTIVE, ENDED}:
+                return doc_state
+        handle_states = {_task_state(_lookup_snapshot(h)) for h in op_handles.get(op_id, ())}
+        op_state = _relay_state(op_info.get("state", ""))
+        job_state = _relay_state(relay_jobs.get(job_id, "")) if job_id else ""
+        if ENDED in {op_state, job_state}:
+            return ENDED
+        if ACTIVE in {op_state, job_state}:
+            # A task that settled at submission says nothing about the job it submitted.
+            return UNKNOWN if ENDED in handle_states and ACTIVE not in handle_states else ACTIVE
+        for state in (ACTIVE, ENDED, UNKNOWN):
+            if state in handle_states:
+                return state
+        return UNKNOWN if UNKNOWN in {op_state, job_state} else ""
+
+    def _unresolved_state(payload: Mapping[str, Any]) -> str:
+        # Work the tool reported accepted or running whose task cannot be read is not
+        # known to have ended.
+        return UNKNOWN if _payload_reports_active(payload) else ENDED
 
     for cinfo, handle, op_id, job_id, is_exec in resolved_calls:
         sid = cinfo["sid"]
@@ -717,37 +851,34 @@ def _collect_study_runs(
                 continue
 
         if rinfo is None:
-            if handle:
-                active, ended, _ = _snapshot_state(history, handle, snap_by_handle)
-                if not active and not ended and cinfo["live_turn"]:
-                    active, ended = True, False
-                elif not active and not ended:
-                    continue
-            elif not cinfo["live_turn"]:
+            state = _task_state(_lookup_snapshot(handle)) if handle else ""
+            if state in {"", UNKNOWN} and cinfo["live_turn"]:
+                state = ACTIVE
+            elif not state:
                 continue
-            else:
-                active, ended = True, False
-        elif handle:
-            active, ended, _ = _snapshot_state(history, handle, snap_by_handle)
-            if not active and not ended:
-                active, ended = False, True
-        elif op_id and op_id in relay_ops:
-            active, ended = _op_active_ended(op_id, job_id)
-            if not active and not ended:
-                active, ended = False, True
         else:
-            active, ended = False, True
+            payload_now: Mapping[str, Any] = (
+                rinfo["payload"] if isinstance(rinfo.get("payload"), Mapping) else {}
+            )
+            state = _task_state(_lookup_snapshot(handle)) if handle else ""
+            if op_id:
+                # The relay operation is the job's own record; it outranks the call's task,
+                # which may settle at submission while the job is still queued or running.
+                op_now = _op_state(op_id, job_id)
+                if op_now:
+                    state = op_now
+            if not state:
+                state = _unresolved_state(payload_now)
 
         fact = _RunFact(
             key=call_ref,
             branch=sid,
             started_at=started_at,
-            active=active,
-            ended=ended,
             call_ref=call_ref,
             handle=handle,
             operation_id=op_id,
             job_id=job_id,
+            **_fact_flags(state),
         )
         facts.append(fact)
         by_call[call_ref] = fact
@@ -759,11 +890,9 @@ def _collect_study_runs(
             by_job[job_id] = fact
 
     for handle, snap in snap_by_handle.items():
-        if handle in by_handle:
+        if handle in by_handle or not _is_execution_snapshot(snap):
             continue
         kind = str(getattr(snap, "kind", "") or "").strip().lower()
-        if kind in {"session", "question", "approval", "elicitation"}:
-            continue
         owner = getattr(snap, "owner", None)
         owner_sid = str(getattr(owner, "session_id", "") or getattr(snap, "session_id", "") or "")
         inv_id = str(getattr(snap, "invocation_id", "") or "")
@@ -783,7 +912,8 @@ def _collect_study_runs(
                 continue
 
         call_ref = f"call:{branch_sid}/{inv_id}" if inv_id else ""
-        if call_ref and call_ref in by_call:
+        existing = by_call.get(call_ref) if call_ref else None
+        if existing is not None and existing.active:
             continue
 
         snap_tool = str(getattr(snap, "tool", None) or getattr(snap, "tool_name", None) or "")
@@ -814,39 +944,59 @@ def _collect_study_runs(
             ):
                 continue
 
-        active, ended, created_at = _snapshot_fields(snap)
-        if not active and not ended:
+        state = _task_state(snap)
+        if not state:
             continue
+        snap_op, snap_job = _snap_ids(snap)
+        if snap_op and snap_op in by_op:
+            continue
+        if snap_op:
+            op_now = _op_state(snap_op, snap_job)
+            if op_now:
+                state = op_now
+        if existing is not None:
+            # The call is already a run; this task only matters if it shows that run is live.
+            if state != ACTIVE:
+                continue
+            facts.remove(existing)
         fact = _RunFact(
             key=f"task:{handle}",
             branch=branch_sid,
-            started_at=created_at,
-            active=active,
-            ended=ended,
+            started_at=str(getattr(snap, "created_at", "") or ""),
             call_ref=call_ref,
             handle=handle,
+            operation_id=snap_op,
+            job_id=snap_job,
+            **_fact_flags(state),
         )
         facts.append(fact)
         by_handle[handle] = fact
+        if existing is not None:
+            for index in (by_handle, by_op, by_job):
+                for key in [k for k, v in index.items() if v is existing]:
+                    index[key] = fact
         if call_ref:
-            by_call.setdefault(call_ref, fact)
+            by_call[call_ref] = fact
+        if snap_op:
+            by_op[snap_op] = fact
+        if snap_job:
+            by_job.setdefault(snap_job, fact)
 
     for op_id, op_info in relay_ops.items():
         if op_id in by_op:
             continue
         job_id = str(op_info.get("job_id") or "").strip()
-        active, ended = _op_active_ended(op_id, job_id)
-        if not active and not ended:
+        state = _op_state(op_id, job_id)
+        if not state:
             continue
         branch_sid = str(op_info.get("branch") or (branch_list[0] if branch_list else ""))
         fact = _RunFact(
             key=f"op:{op_id}",
             branch=branch_sid,
             started_at=str(op_info.get("started_at") or ""),
-            active=active,
-            ended=ended,
             operation_id=op_id,
             job_id=job_id,
+            **_fact_flags(state),
         )
         facts.append(fact)
         by_op[op_id] = fact
@@ -1078,22 +1228,24 @@ def apply_experiment_statuses(
         if not candidates:
             continue
         chosen: dict[str, Any] | None = None
+        # A run not known to have ended is treated like a live one.
+        live = fact.active or fact.unknown
         if fact.started_at:
             eligible = []
             for exp in candidates:
                 eid_cand = str(exp.get("id") or "")
-                if not fact.active and str(exp.get("created_at") or "") > fact.started_at:
+                if not live and str(exp.get("created_at") or "") > fact.started_at:
                     continue
                 if eid_cand in verdict_done_ids:
                     v_at = verdict_at_by_exp.get(eid_cand, "")
-                    if fact.active or (v_at and fact.started_at > v_at):
+                    if live or (v_at and fact.started_at > v_at):
                         continue
                 eligible.append(exp)
             if eligible:
                 chosen = eligible[-1]
         elif len(candidates) == 1:
             eid_only = str(candidates[0].get("id") or "")
-            if not (eid_only in verdict_done_ids and fact.active):
+            if not (eid_only in verdict_done_ids and live):
                 chosen = candidates[0]
         if chosen is not None:
             exp_runs[str(chosen["id"])].append(fact)
@@ -1112,11 +1264,17 @@ def apply_experiment_statuses(
         linked_obs = obs_by_exp.get(exp_id) or []
         runs = exp_runs.get(exp_id) or []
 
+        # One set of run facts decides the status the card, the Method panel and the API
+        # all show: any live run keeps the experiment running, and a run whose state CLIO
+        # cannot read keeps it unknown, so neither can read as ended.
         has_active_run = any(r.active for r in runs)
+        has_unknown_run = any(r.unknown for r in runs)
         has_ended_run = bool(linked_obs) or any(r.ended for r in runs)
 
         if has_active_run:
             derived_status = "running"
+        elif has_unknown_run:
+            derived_status = "unknown"
         elif has_ended_run:
             if _verdict_recorded(
                 entry,
