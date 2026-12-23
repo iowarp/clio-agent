@@ -347,3 +347,60 @@ they were resumed. No agent called a live model.
   source but a folder, compute against a real site, the browser rules and URL MCP servers
   under a host list.
 
+## Phase 13: documentation
+
+Built by two agents running as `claude-opus-5-6` (the website category; the README, the
+examples index and the comparison page), merged and verified by the session that wrote
+the plan.
+
+### What was run on the merged tree
+
+| "Done when" (plan 16.2, item 13) | What was run | Result | Kind |
+| --- | --- | --- | --- |
+| The website builds with the new category | The steps of `pages.yml`: the widget gallery built from gact-tui at the commit that workflow pins and staged, then `pnpm check`, `pnpm test` and `pnpm build` in `site/` | 185 pages built; 0 errors from the check; the site's tests pass. A plain checkout stops at `/docs/widgets` until the gallery is staged, as in CI | Build |
+| The exported copy for the guide plugin is up to date | `node site/scripts/export-docs-markdown.mjs --check` | Passed (180 pages) | Generated-file check |
+| Every example on those pages is a file a journey runs | `scripts/gen_sdk_reference.py --check` (new, in CI's static job): fails on a `python` block that is in no script of `examples/sdk/`, on a public name of `clio` with no reference entry, and on a stale reference page; `e2e/test_docs_examples.py` (5), `e2e/test_quickstart.py` (1) and the journeys of the earlier phases | Passed | Generated-file check and journeys: mechanism |
+| The README's quick start, pasted into an empty folder, runs live on `claude_code` | `examples/sdk/quickstart.py` copied alone into an empty folder | Exit 0 in 21 s; the typed result was returned | Live, plain request |
+| A coding agent given only the published pages writes a working script for a task it was not shown | An agent given the 19 exported pages and nothing else, forbidden to run anything, wrote a script for a task no example covers (a typed result per CSV file, no shell, the folder as workspace, a five-minute limit, the cost). The integrator ran it on three demo files | Exit 0 in 20 s on the first run: the right row counts and maxima, the right file, as typed data; $0.16 | Live, plain request |
+
+Contract tests after the last merge: `tests/test_client`, `tests/test_serve`,
+`tests/test_core/test_launch_settings.py`, `tests/test_core/test_shared_home_vault.py`:
+367 passed.
+
+### The pages
+
+Start here, Define an agent, Plugins and marketplaces, Bring your own, Tools and hooks,
+Models and keys, Run, Answer the agent yourself, Results, Settings, Sandbox and network,
+Data and compute, Where CLIO runs, Another machine over SSH, Set-up, secrets and CI,
+Manage a server, Errors, Coming from LangChain, Flue or pi, Reference. "Bring your own"
+and "Where CLIO runs" are each a pair of pages, where the plan has one.
+
+### What the pages-only reader was unsure of
+
+The agent that wrote the script listed where the pages left it unsure: whether denying
+`shell_bash` stops the agent from running programs; whether to use `without` or a tool
+policy and what each does to subagents; whether Claude Code reports a cost; what
+`timeout` covers; what Ctrl-C does; which one exception class catches everything; the
+status of a run whose typed result is missing; plan mode with a typed result. A follow-up
+checks each against the code and corrects the pages.
+
+### Not verified by a run
+
+On the pages and checked against the code only: the GitHub Actions workflow on "Set-up,
+secrets and CI"; the public S3 bucket in `survey_data.py`; the data sources other than a
+folder; compute with real sites; `retry`, `fork`, `compact`, `schedule` and `images`. In
+the comparison page the LangChain, Flue and pi programs were checked against their
+published packages and none was run against a model.
+
+### Release steps still owed
+
+- The pages say "Needs CLIO newer than 0.9.7.8", and the README says to use a checkout of
+  `develop` until the release. Both are true only once `sdk-work` is merged: replace the
+  version text in the pages, `docs/versions` and the header in
+  `scripts/gen_sdk_reference.py` when the release number is known, then regenerate the
+  reference and the docs export.
+- The marketplace's `min_clio_version` and clio-agent's `DEFAULT_MARKETPLACE_COMMIT`, as
+  recorded under the second wave.
+- clio-agent pins gact-tui at a commit on gact-tui's `sdk-work`; move the pin when that
+  branch is merged.
+
