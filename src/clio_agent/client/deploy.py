@@ -11,8 +11,10 @@ elsewhere::
 
     clio.use(Remote("https://clio.lab.example", token=Secret.env("CLIO_TOKEN")))
 
-A server this script starts stops when its last client leaves; one it attached to is
-never stopped. :mod:`clio_agent.client.connection` does the attaching and starting.
+A server this script starts stops when its last client leaves (with ``linger=``, that many
+seconds later); one it attached to is never stopped. ``settings=`` and ``telemetry=`` are
+launch settings (:mod:`clio_agent.client.launch`): they hold for a server started with
+them, so a target that has any gets a server of its own. :mod:`clio_agent.client.connection` does the attaching and starting.
 """
 
 from __future__ import annotations
@@ -23,9 +25,10 @@ import socket
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from clio_agent.client.launch import Telemetry, frozen_settings, key_of, settings_of
 from clio_agent.client.options import ClioOptions
 from clio_agent.client.secret import Secret
 
@@ -47,6 +50,12 @@ class Local:
             sign-ins instead of reading the person's.
         in_process: Run the server inside this process: no second process and no port.
         launch: Start a server when none is running. ``False`` only attaches.
+        settings: Config values for the server this starts, by key, such as
+            ``{"limits.lm_call_s": 3600}``. They win over the person's ``config.yaml``,
+            which is not changed, and lose to an operator's managed locks.
+        telemetry: Where the server this starts sends its spans and metrics.
+        linger: Seconds the server this starts stays up after its last client leaves, so
+            the next script attaches to it at once.
     """
 
     port: int | None = None
@@ -55,6 +64,9 @@ class Local:
     own_vault: bool = False
     in_process: bool = False
     launch: bool = True
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    telemetry: Telemetry | None = None
+    linger: float | None = None
 
     def __post_init__(self) -> None:
         if self.port is not None and not 1 <= self.port <= 65535:
@@ -76,6 +88,15 @@ class Local:
             )
         if self.in_process and self.port is not None:
             raise ValueError("Local(in_process=True) has no port: leave port= out")
+        object.__setattr__(self, "settings", frozen_settings(self.settings))
+        if self.telemetry is not None:
+            if not isinstance(self.telemetry, Telemetry):
+                raise TypeError(f"telemetry takes Telemetry(...); got {self.telemetry!r}")
+            for key, value in self.telemetry.settings().items():
+                if self.settings.get(key, value) != value:
+                    raise ValueError(f"telemetry= and settings= give {key} different values")
+        if self.linger is not None:
+            self._check_linger(self.linger)
         if not self.launch:
             if self.in_process or self.isolated:
                 option = "in_process" if self.in_process else "isolated"
@@ -87,11 +108,32 @@ class Local:
                     "Local(home=..., launch=False) attaches to a running server: give its port="
                 )
 
+    def _check_linger(self, linger: object) -> None:
+        if isinstance(linger, bool) or not isinstance(linger, int | float):
+            raise TypeError(f"Local(linger=...) takes a number of seconds; got {linger!r}")
+        if not linger > 0:
+            raise ValueError(f"Local(linger=...) must be more than 0 seconds; got {linger!r}")
+        for option, why in (
+            ("in_process", "runs a server that stops with this script"),
+            ("isolated", "removes the server's home when this script ends (use home=...)"),
+        ):
+            if getattr(self, option):
+                raise ValueError(f"Local({option}=True) {why}: leave linger= out")
+        if not self.launch:
+            raise ValueError("linger= is for a server this starts: leave launch=False out")
+
     @property
     def separate_home(self) -> bool:
         """Whether the server has a home other than the person's."""
 
         return self.home is not None or self.isolated
+
+    @property
+    def own_server(self) -> bool:
+        """Whether this needs a server beside the one on CLIO's own port: one with its own
+        home, or with launch settings."""
+
+        return self.separate_home or bool(settings_of(self))
 
 
 @dataclass(frozen=True)
@@ -175,6 +217,19 @@ def free_port() -> int:
         return int(probe.getsockname()[1])
 
 
+def _own_port(on: Local) -> int:
+    """The port of a server beside the person's: that of one an earlier script left up
+    with the same settings, else a free one."""
+
+    if on.linger is not None:
+        from clio_agent.serve_lookup import server_with  # noqa: PLC0415 - server code, lazy
+
+        found = server_with(key_of(on))
+        if found is not None:
+            return found
+    return free_port()  # never the person's server on CLIO's own port
+
+
 def target_options(on: Local | Remote, base: ClioOptions) -> ClioOptions:
     """``base`` pointed at the server ``on`` names."""
 
@@ -183,8 +238,8 @@ def target_options(on: Local | Remote, base: ClioOptions) -> ClioOptions:
     if on.in_process:
         return replace(base, url="http://127.0.0.1", token=None, launch=True)
     port = on.port
-    if port is None and on.separate_home:
-        port = free_port()  # never the person's server on CLIO's own port
+    if port is None and on.own_server and on.launch:
+        port = _own_port(on)
     url = "" if port is None else f"http://127.0.0.1:{port}"
     return replace(base, url=url, token=None, launch=on.launch)
 
@@ -253,7 +308,7 @@ def _identity(on: Local | Remote) -> Local | Remote:
     """``on`` with CLIO's configured port filled in: ``Local()`` and ``Local(port=17800)``
     are one server."""
 
-    if isinstance(on, Local) and on.port is None and not on.separate_home and not on.in_process:
+    if isinstance(on, Local) and on.port is None and not on.own_server and not on.in_process:
         from clio_agent.server_port import configured_port  # noqa: PLC0415 - light, lazy
 
         return replace(on, port=configured_port())
@@ -324,6 +379,7 @@ def shared_client(
 __all__ = [
     "Local",
     "Remote",
+    "Telemetry",
     "connect",
     "default_target",
     "shared_client",

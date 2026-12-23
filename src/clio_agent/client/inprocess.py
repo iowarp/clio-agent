@@ -46,6 +46,7 @@ _OWNER_MARKERS = (
     "CLIO_DESKTOP_MANAGED",
     "CLIO_SERVE_MANAGED",
     "CLIO_STOP_WITH_LAST_CLIENT",
+    "CLIO_LINGER_S",
     # The API port. clio-core reads the same name for its own (``clio_agent.server_port``).
     "CLIO_PORT",
 )
@@ -359,8 +360,10 @@ def _apply_environment(env: Mapping[str, str], unset: tuple[str, ...]) -> Callab
     own (its storage client's configuration, for one).
     """
 
+    touched = {*env, *unset}
+
     def snapshot() -> dict[str, str]:
-        return {k: v for k, v in os.environ.items() if k.startswith("CLIO_") or k in env}
+        return {k: v for k, v in os.environ.items() if k.startswith("CLIO_") or k in touched}
 
     before = snapshot()
     log = logging.getLogger("clio_agent")
