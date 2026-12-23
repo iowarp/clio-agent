@@ -10,6 +10,11 @@ agents, and prints a verdict.
 | [`own_server.py`](own_server.py) | an agent on a server of its own | runs without the write fence, with its own settings, and leaves the server up for the next run |
 | [`barebone.py`](barebone.py) | a model with nothing added | answers a question with no tools and no CLIO instructions, in one model call |
 | [`own_content.py`](own_content.py) | one agent with its own instructions, [skill](lab_report/SKILL.md), [MCP server](stats_server/main.py) and subagent | writes up an instrument run the way the lab's skill says |
+| [`typed_result.py`](typed_result.py) | one agent with a typed result | returns a Python object checked against a type, and shows what a result that cannot be met looks like |
+| [`settings.py`](settings.py) | one agent with its own settings | sets which tools the model may call, the helper model and sampling for one run, and prints where each value came from |
+| [`attended.py`](attended.py) | one agent the script answers | answers the agent's questions and permission requests from two functions in the script |
+| [`remote_ssh.py`](remote_ssh.py) | an agent on another machine | starts CLIO on a host over SSH, runs there, and stops it |
+| [`manage_server.py`](manage_server.py) | no agent: the server itself | installs a marketplace, lists what the server can run, adds a schedule and a permission rule |
 | [`chain.py`](chain.py) | a chain (LangChain's `a \| b \| c`) | survey, draft and edit agents write release notes from git history |
 | [`graph.py`](graph.py) | a graph (LangGraph's `StateGraph`) | routes a request to a bug, feature or question branch, reviews in parallel, revises until approved |
 

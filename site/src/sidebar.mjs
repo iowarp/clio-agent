@@ -165,6 +165,14 @@ export const sidebar = [
 		collapsed: true,
 		items: [
 			{ label: 'Start here', slug: 'docs/python' },
+			{ label: 'Define an agent', slug: 'docs/python/define-an-agent' },
+			{ label: 'Bring your own content', slug: 'docs/python/bring-your-own' },
+			{ label: 'Settings', slug: 'docs/python/settings' },
+			{ label: 'Results', slug: 'docs/python/results' },
+			{ label: 'Answer the agent', slug: 'docs/python/answer-the-agent' },
+			{ label: 'Where CLIO runs', slug: 'docs/python/where-clio-runs' },
+			{ label: 'Another machine over SSH', slug: 'docs/python/remote-ssh' },
+			{ label: 'Manage a server', slug: 'docs/python/manage-a-server' },
 		],
 	},
 	{

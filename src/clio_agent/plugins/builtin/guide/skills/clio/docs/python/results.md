@@ -1,0 +1,123 @@
+---
+title: "Results"
+description: "Get a run's result as a Python object of your own type, and read the files, changes, cost and trace of a run."
+source: https://clio.iowarp.ai/docs/python/results/
+---
+
+# Results
+
+Get a run's result as a Python object of your own type, and read the files, changes, cost and trace of a run.
+
+A run returns its answer as text. When the next line of your script needs data instead, give the run a type: the agent returns a value of that type, and CLIO has it correct one that does not fit.
+
+## A typed result
+
+```python
+class Report(BaseModel):
+    """What was found out about a bug report."""
+
+    reproduced: bool
+    root_cause: str
+    file: str
+    line: int
+    severity: Literal["low", "medium", "high"]
+    tests_passed: bool = False  # a default makes the field optional
+
+class Triage(Standard):
+    """A bug triager that reproduces a report and finds its root cause without fixing it."""
+
+    model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
+    conversation = "coding"
+    output_schema = Report  # every run returns a Report
+    output_retries = 5  # default 3; 0 fails on the first mismatch
+```
+
+```python
+        report = result.output  # a Report
+        print(f"{report.file}:{report.line} ({report.severity}) {report.root_cause}")
+        print(result.text)  # the answer in prose, unchanged
+```
+
+The code is from [`typed_result.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/typed_result.py), which runs on a bug it makes itself:
+
+```bash
+python typed_result.py
+```
+
+### Which types
+
+`output_schema` takes a Pydantic model, a dataclass, a `TypedDict`, an `Enum`, or a plain type such as `list[Row]` or `Literal["bug", "feature"]`. The agent sees the type as a JSON Schema: its field names, their types, and any description you give. Name the fields well, and use Pydantic's `Field(description="...")` where a name is not enough.
+
+It is a setting like any other, so it can sit on the class, on an instance or on one run. The nearest wins:
+
+```python
+        names = chat.run("Which functions does that file define?", output_schema=list[str]).output
+```
+
+`output_schema=None` on a run lifts the class's type, and that run returns prose only.
+
+### When the output does not match
+
+The agent is told what does not match and tries again, up to `output_retries` times. It is also sent back when it ends without giving a result at all. After the last try the run fails, and says why:
+
+```python
+        if result.status != "completed":
+            print(f"{result.error.code}: {result.error.message}\n{result.text}")
+            return 1
+```
+
+```text
+output_schema_unmet: The agent did not return a valid output after 3 retries: line: 'forty' is not of type 'integer'
+```
+
+| `result.error.code` | What happened |
+|---|---|
+| `output_schema_unmet` | The agent gave no valid output in all its tries. `result.error.details` has the count (`retries`) and the last errors (`last_errors`) |
+| `output_invalid` | The value fits the JSON Schema, but your type refused it. A rule that only Python checks, such as a Pydantic validator, is not in the schema, so the agent never saw it. The value is in `details["value"]` |
+| `output_missing` | The run completed and the server returned no value for it |
+
+In each case `result.text` still has the answer in prose, and reading `result.output` raises `OutputUnavailable` with the same error. So does reading it on a run without an `output_schema`.
+
+A type that cannot be written as a JSON Schema is a `TypeError` before anything runs.
+
+An agent that runs a flow of its own, such as deep research, returns what its flow returns. If that has no typed output, the run fails with `output_schema_unmet` at once, because trying again would repeat the whole flow.
+
+## Files the run made or changed
+
+`result.artifacts` lists the files the agent registered as its products, newest first. They are read over the network, so this works with a CLIO on another machine:
+
+```text
+for artifact in result.artifacts:
+    artifact.save("out/")          # a folder, or a file path
+```
+
+Each has a `name`, a `path` on the machine where CLIO runs, a `version`, a `media_type` and `read_bytes()`.
+
+`result.changes` lists the files it created or modified with its file tools, oldest first, subagents' changes included:
+
+```text
+for change in result.changes:
+    print(change.kind, change.path, change.lines_added, change.lines_removed)
+    print(change.diff)
+result.changes[-1].revert()        # undo it on disk
+```
+
+The server refuses to undo a change when the file was changed again since. Of several changes to one file, undo the last one first. What a shell command wrote is not in this list.
+
+## Usage
+
+`result.usage` counts the run's whole tree, subagents included: `tokens_input`, `tokens_output`, `tokens_cached`, `turns`, `sessions`, and the same per model in `by_model`. `cost_usd` is `None` when the provider reports no cost, as with a subscription or a local model. `result.duration_s` is how long you waited.
+
+## Tasks
+
+`result.tasks` lists the subagents and background work the run started. Each has a `kind`, `label`, `status` and `result()`.
+
+## What happened, step by step
+
+| Read | To get |
+|---|---|
+| `result.trace()` | The newest 500 events of the session, oldest first. `scope="tool."` keeps one kind, and `limit` takes up to 2000 |
+| `result.provenance()` | What ran, on what, with what, over the whole tree |
+| `result.context_frames()` | What the model was given on each turn |
+
+Artifacts, changes, tasks and the trace are fetched when you read them, so read them while the script is still connected. Once the connection is closed, reading them raises `ResultUnavailable`.

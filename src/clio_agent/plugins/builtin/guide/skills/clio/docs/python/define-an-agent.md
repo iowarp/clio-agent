@@ -1,0 +1,137 @@
+---
+title: "Define an agent"
+description: "What an agent class says, how a subclass adds and drops plugins, the agents CLIO ships, and an agent with nothing added at all."
+source: https://clio.iowarp.ai/docs/python/define-an-agent/
+---
+
+# Define an agent
+
+What an agent class says, how a subclass adds and drops plugins, the agents CLIO ships, and an agent with nothing added at all.
+
+An agent is a Python class: what it is called, what it is told it is, and which plugins it carries. You define it in your script, and CLIO's server runs it.
+
+This one answers a question with the model alone. It is from [`barebone.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/barebone.py):
+
+```python
+from clio import ClaudeCode, Provider
+from clio.marketplace.default import Barebone
+
+class Explainer(Barebone):
+    """A patient explainer who answers in two sentences."""
+
+    model = ClaudeCode("claude-haiku-5-5")  # the Claude Code CLI signed in on this machine
+```
+
+```python
+    result = agent.run(args.question, model=args.model)
+```
+
+## What a class says
+
+| Attribute | Default | Meaning |
+|---|---|---|
+| `id` | the class name in kebab case: `BugTriage` gives `bug-triage` | Its address on the server is `script/<id>`. Sending the same id again replaces the earlier definition |
+| `role` | the docstring's first sentence | Completes "You are {name}, {role}." at the top of the system prompt |
+| `name` | the class name | Shown in CLIO, and used in that sentence |
+| `description` | the whole docstring | Shown where you pick an agent |
+| `version` | `"0.0.0"` | Matched when something names the agent with a version range |
+| `flow` | `"react"` | What each message runs: the agent's own loop, or a [flow](docs/sdk/flows.md) from a plugin it carries |
+| `plugins` | none of its own | Added to what the parent class carries |
+| `without` | none | Dropped from what the parent class carries |
+| `requires`, `prefers` | empty | What the agent needs of a model, and what it would like |
+
+A class may also set how it runs, such as `model`, `max_turns` or `conversation`. Those are settings: an instance or a single run can give another value. What an agent *is* takes a new class, so `Explainer(plugins=[...])` is a `TypeError` that says to subclass.
+
+## Add and drop plugins
+
+A subclass carries everything its parent does. `plugins` adds to that, and `without` drops from it:
+
+```text
+from clio import Agent
+from clio.marketplace.default import Science, browser, hdf5, pandas, shell, web, workspace
+
+class Fixer(Agent):
+    """A developer that fixes one bug at a time."""
+
+    plugins = [workspace, shell]          # added to what every Agent carries
+
+class Reader(Science):
+    """Reads HDF5 files and reports what they hold."""
+
+    plugins = [hdf5, pandas]              # added to everything Science carries
+    without = [browser, web]              # dropped from what Science carries
+```
+
+Every plugin of CLIO's marketplace is a name in `clio.marketplace.default`, so your editor completes it and a wrong name fails as an import. A string works too, for a plugin from another marketplace: `"my-market/notes@^2"`. `hdf5 >= "2.1"` asks for a version.
+
+Some plugins need others: `builder` needs `guide`, and `document-runtime` needs `shell`. When you drop a plugin, drop the ones that need it too.
+
+A plain `Agent` carries four plugins:
+
+| Plugin | What it brings |
+|---|---|
+| `core` | CLIO's working guidelines, tasks, questions, planning, and the facts CLIO adds to a conversation |
+| `memory` | Long-term memory and searching earlier conversations |
+| `guide` | CLIO's own documentation |
+| `builder` | Turning a conversation into a plugin of yours |
+
+## Start from an agent CLIO ships
+
+| Class | For |
+|---|---|
+| `Standard` | General work: files, a shell, the web, documents, charts, a browser, delegation |
+| `Science` | `Standard` plus the scientific method and a science log |
+| `Ndp`, `Earthscope`, `ClioData`, `Alembic`, `Factorio`, ... | One domain or data source each |
+| `Barebone` | The model alone, described below |
+
+They are classes like yours, so you can run one as it is (`Standard.run("...")`) or subclass it. A subclass is sent to the server as the shipped agent plus your changes. If the server has a newer `Standard`, yours gains its improvements.
+
+## Science or coding
+
+A conversation is in `science` or `coding` mode, and `science` is CLIO's default. In science mode an agent also gets the `scientific-method` and `science-log` plugins, whatever its class carries. Set it on the class when your agent is not doing science:
+
+```text
+class Fixer(Agent):
+    """A developer that fixes one bug at a time."""
+
+    conversation = "coding"
+```
+
+`Barebone` and its subclasses are in coding mode already. An agent with no plugins at all gets none from the mode either.
+
+## An agent without `core`
+
+`core` can be dropped like any other plugin. An agent without it still runs in the same loop and keeps the tools of the plugins it does carry, but it gets none of CLIO's guidelines, tasks, questions or planning. CLIO also stops adding its own notes to the conversation: the workspace's facts, the plan, the to-do list, memory. It still says when something was cut from what the model reads, such as a tool result too long to fit.
+
+`Barebone` is `Agent` without all four plugins. It has no tools and its system prompt is its role alone, so it answers like a chat model, in one model call. That suits a plain question, a small local model with little room for instructions, and experiments on the model itself.
+
+With an empty role there is no system message either, and the model sees only the person's text:
+
+```python
+class Raw(Explainer):
+    """For attention attribution: the model sees only the person's text."""
+
+    role = ""  # no system message at all
+```
+
+`Barebone` cannot read a file or run a command. Give it plugins, or start from `Standard`, when the work needs that.
+
+Only a class can leave `core` out. In the app, taking `core` out of a conversation or a saved agent is refused with `core_not_removable`.
+
+## When a class is wrong
+
+A mistake that can be seen without a server fails at the `class` statement, with an `AgentDefinitionError`:
+
+```text
+clio.AgentDefinitionError: Fixer.without names 'browser', which Fixer does not inherit.
+It inherits: core, memory, guide, builder.
+```
+
+| Message | Fix |
+|---|---|
+| `... which Fixer does not inherit` | Drop only what the parent carries; the message lists it |
+| `... in both plugins and without; keep it in one` | Remove one of the two |
+| `... an agent id is lowercase letters and digits` | Write an `id`, or leave it out and take the one from the class name |
+| `... sets bare, which is gone` | Subclass `Barebone`, with `role = ""` for a model that sees only the conversation |
+
+Whether a plugin named by a string exists is known only to the server. A run with one that does not stops before any model call, with an `AgentNotAvailable` that names it.
