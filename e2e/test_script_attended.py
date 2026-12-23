@@ -19,10 +19,9 @@ from pathlib import Path
 import pytest
 from conftest import MODEL_ID, REPO, Clio, part_text, tool_parts, tool_turn
 
-from clio import LMStudio, SettingValue
+from clio import Allow, AskedPermission, AskedQuestion, Attended, Deny, LMStudio, SettingValue
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import Standard, browser
-from clio_agent.client.attended import Allow, AskedPermission, AskedQuestion, Attended, Deny
 
 # Boots one real server (clio-core daemon included) before the first run.
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(600)]

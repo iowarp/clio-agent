@@ -15,9 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from clio import ClaudeCode, Provider
+from clio import Allow, AskedPermission, AskedQuestion, Attended, ClaudeCode, Deny, Provider
 from clio.marketplace.default import Standard
-from clio_agent.client.attended import Allow, AskedPermission, AskedQuestion, Attended, Deny
 
 FOLDER = Path(tempfile.mkdtemp(prefix="clio-attended-")).resolve()
 

@@ -19,6 +19,14 @@ from clio_agent.client.aio import (
     AsyncRunSession,
     AsyncRunStream,
 )
+from clio_agent.client.attended import (
+    Allow,
+    AskedInput,
+    AskedPermission,
+    AskedQuestion,
+    Attended,
+    Deny,
+)
 from clio_agent.client.client import (
     ClioClient,
     DocumentsAPI,
@@ -246,6 +254,12 @@ __all__ = [
     "RunInFlight",
     "RunStream",
     "RunTask",
+    "Allow",
+    "AskedInput",
+    "AskedPermission",
+    "AskedQuestion",
+    "Attended",
+    "Deny",
     "OutputUnavailable",
     "Secret",
     "ServerClaimFailed",

@@ -410,7 +410,9 @@ def _continued(
     """An earlier session, set up with those of ``chosen`` it can still take on."""
 
     existing = client.sessions.get(session_id)
-    _refuse_attended(client, existing)
+    answering = chosen.get("attended")
+    if answering is None or answering.value is None:  # nobody here answers the agent
+        _refuse_attended(client, existing)
     if named is not None or not (existing.model.provider_id and existing.model.model_id):
         model = check_model(client, named, agent_name=cls.__name__)
     else:
@@ -454,8 +456,8 @@ def _say_what_stays(opened: AgentSession, chosen: Mapping[str, SettingValue]) ->
 def _refuse_attended(client: ClioClient, session: Session) -> None:
     """Refuse to continue a conversation in which the server asks a person.
 
-    The one place that does: a script that answers the agent itself (plan 7.8,
-    ``attended=``) is let through here.
+    A script that answers the agent itself (``attended=``) is not sent here: see
+    :func:`_continued`.
 
     A fork is what the conversation it came from is, so the root's flag decides, as on the
     server (``gact/unattended.py::is_unattended``). That is also why the message does not
