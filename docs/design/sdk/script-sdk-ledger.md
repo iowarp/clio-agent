@@ -263,7 +263,8 @@ they were resumed. No agent called a live model.
 | 8 | With no key and no terminal a script stops before its session with `SetupRequired` listing everything | `python examples/sdk/outside_world.py < /dev/null` on an empty home; `clio-agent setup ... --check` | Exit 2 in 10 s with the missing key named and the command that fixes it; `--check` lists the same | Live (no model call is made) |
 | 8 | Under a pseudo-terminal `clio-agent setup` asks for each | `clio-agent setup examples/sdk/outside_world.py` under a pty, typing a demo key | It asked once, hidden, and saved it | Live (no model call is made) |
 | 8 | A `data.folder` source is attached and used from a plain request | `python examples/sdk/outside_world.py` after set-up | Exit 0 in 31 s; the agent read the three gauge files from the attached folder and looked up each keeper in the server that needs the key; the typed key is in neither output | Live, plain request |
-| 8 | A public `data.s3` source; sign-ins that need a browser | Not run | Only `data.folder` was exercised. No sign-in was exercised | Not verified live |
+| 8 | A public `data.s3` source is attached and used from a plain request | `python examples/sdk/survey_data.py --bucket s3://noaa-gsod-pds/1929 --region us-east-1` | Exit 0 in 39 s; the agent listed the folder's 21 files, read one and described its columns. The example's first bucket (`s3://noaa-ghcn-pds/csv`) holds more than 100,000 objects, which the server refuses to list (`s3_listing_over_cap`), and the script still printed a passing verdict; the example now names the small folder and claims no check for a bucket | Live, plain request |
+| 8 | Sign-ins that need a browser | Not run | No sign-in was exercised | Not verified live |
 | 9 | Screenshots at desktop and phone widths | The builder's browser check with the scripted model; the integrator read the desktop and phone screenshots | The window shows the composition, then the conversation's settings with each value's source in words | Browser check: mechanism |
 | 9 | A value changed in the dialog is what a script reading the same session sees | The same check, and `e2e/test_script_settings.py` (a case changes a conversation from the script and through the app's route) | Blocking a tool in the window appeared over HTTP as the session's own setting; a Python session with `ToolPolicy(deny=[...])` showed "Blocked, This conversation" | Journey and browser check: mechanism |
 | 13 | The README's quick start, pasted into an empty folder, runs live | `examples/sdk/quickstart.py` copied alone into an empty folder, `claude_code/claude-sonnet-5-5` | Exit 0 in 21 s; the agent called the script's function and returned the typed result `{'boise_change_m': 0.8, 'payette_change_m': -0.2}` | Live, plain request |
@@ -344,8 +345,8 @@ they were resumed. No agent called a live model.
 - On this machine the vault keeps secrets in a plain file, because no secret service is
   available; the app says so.
 - Not exercised anywhere: macOS and Windows, a real HPC login node, any sign-in, any data
-  source but a folder, compute against a real site, the browser rules and URL MCP servers
-  under a host list.
+  source but a folder and a public S3 folder, compute against a real site, the browser rules
+  and URL MCP servers under a host list.
 
 ## Phase 13: documentation
 

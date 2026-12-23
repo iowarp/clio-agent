@@ -34,7 +34,7 @@ The whole script is [`survey_data.py`](https://github.com/iowarp/clio-agent/blob
 
 ```bash
 python survey_data.py
-python survey_data.py --bucket s3://noaa-ghcn-pds/csv --region us-east-1
+python survey_data.py --bucket s3://noaa-gsod-pds/1929 --region us-east-1
 ```
 
 ## Data sources
@@ -44,7 +44,7 @@ Import `data` from `clio`. `data = [...]` lists what the run's workspace must ha
 | Write | What it is | Needs |
 | --- | --- | --- |
 | `data.folder("/data/gauges")` | a folder on the machine CLIO runs on | nothing |
-| `data.s3("s3://noaa-goes16", region="us-east-1")` | a bucket, or a folder of one; read only | nothing when it is public; else `access_key` and `secret_key`, or a `profile` |
+| `data.s3("s3://noaa-gsod-pds/1929", region="us-east-1")` | a bucket, or a folder of one; read only. Name a folder with at most 100,000 objects under it: CLIO lists a source before the agent can read it, and a larger one fails with `s3_listing_over_cap` | nothing when it is public; else `access_key` and `secret_key`, or a `profile` |
 | `data.sftp("polaris:/lus/grand/runs")` | a folder over SSH | an SSH key that asks for nothing, or `password` or `private_key` |
 | `data.github("https://github.com/acme/models", ref="v2.1")` | a repository | the GitHub sign-in when it is private |
 | `data.globus(collection, "/runs")` | a folder of a Globus collection, by the collection's id | the Globus sign-in |

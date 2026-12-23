@@ -1,7 +1,7 @@
 """Give an agent data that is not in its folder, and look at the clusters it could use.
 
     python survey_data.py                                             # a demo folder
-    python survey_data.py --bucket s3://noaa-ghcn-pds/csv --region us-east-1
+    python survey_data.py --bucket s3://noaa-gsod-pds/1929 --region us-east-1
 
 The agent reads the source and never changes it. The script checks the demo's answer, then
 lists the compute sites that this CLIO reaches and the jobs running on them.
@@ -66,7 +66,10 @@ def main() -> int:
     if result.error:
         print(f"Error: {result.error.message}")
     list_compute()
-    right = "payette" in result.text.lower() or bool(args.bucket)
+    if args.bucket:  # the script knows nothing of a bucket it was given, so it checks nothing
+        print("\nVERDICT: not checked; read the agent's answer above")
+        return 0 if result.status == "completed" else 1
+    right = "payette" in result.text.lower()
     print(f"\nVERDICT: {'answered from the data' if right else 'not verified'}")
     return 0 if result.status == "completed" and right else 1
 
