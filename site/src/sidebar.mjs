@@ -168,6 +168,7 @@ export const sidebar = [
 			{ label: 'Define an agent', slug: 'docs/python/define-an-agent' },
 			{ label: 'Bring your own content', slug: 'docs/python/bring-your-own' },
 			{ label: 'Settings', slug: 'docs/python/settings' },
+			{ label: 'Sandbox and network', slug: 'docs/python/sandbox-and-network' },
 			{ label: 'Results', slug: 'docs/python/results' },
 			{ label: 'Answer the agent', slug: 'docs/python/answer-the-agent' },
 			{ label: 'Where CLIO runs', slug: 'docs/python/where-clio-runs' },

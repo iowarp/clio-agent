@@ -15,9 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from clio import ClaudeCode, Provider
+from clio import ClaudeCode, Network, Provider, Sandbox
 from clio.marketplace.default import Standard
-from clio.sandbox import Network, Sandbox
 
 CACHE = "~/.cache/clio-sandbox-demo"
 

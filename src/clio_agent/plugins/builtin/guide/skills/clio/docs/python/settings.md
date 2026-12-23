@@ -87,11 +87,15 @@ If that model is unavailable, or lacks something the subagent needs, when the su
 | `timeout` | The most seconds a whole run may take |
 | `max_turns`, `max_budget_usd` | The most model steps, and the most money, a run may use |
 
+## The sandbox and the network
+
+`sandbox` says which folders the agent's commands may write, which environment variables they see and which hosts they reach. [Sandbox and network](docs/python/sandbox-and-network.md) shows how.
+
 ## Where settings are kept
 
 The settings on this page belong to one conversation. CLIO keeps them with it, and they apply to its subagents. They never change your settings in the app.
 
-`tool_policy`, `fast_model`, `subagent_models`, `sampling` and `turn_timeout` are fixed when the conversation starts. Giving one to `session(id=...)`, which continues an earlier conversation, is an error.
+`tool_policy`, `fast_model`, `subagent_models`, `sampling`, `turn_timeout` and `sandbox` are fixed when the conversation starts. Giving one to `session(id=...)`, which continues an earlier conversation, is an error.
 
 ## When a setting is refused
 

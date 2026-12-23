@@ -130,6 +130,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/python/define-an-agent.md`: **Define an agent**. What an agent class says, how a subclass adds and drops plugins, the agents CLIO ships, and an agent with nothing added at all.
 - `docs/python/bring-your-own.md`: **Bring your own instructions, skills and MCP servers**. Give an agent instructions, skills, MCP servers and subagents of its own from a Python script, and use plugins from your own marketplace.
 - `docs/python/settings.md`: **Settings**. Choose which tools an agent may call, the models of its helpers and subagents, and how long it may take.
+- `docs/python/sandbox-and-network.md`: **Sandbox and network**. Choose the folders an agent's commands may write, the environment variables they see and the hosts they reach.
 - `docs/python/results.md`: **Results**. Get a run's result as a Python object of your own type, and read the files, changes, cost and trace of a run.
 - `docs/python/answer-the-agent.md`: **Answer the agent from your script**. Let a script decide what its agent may do and answer its questions, through functions you write.
 - `docs/python/where-clio-runs.md`: **Where CLIO runs**. Run your script's agents on the CLIO you have open, on a server of their own, inside your script, or on another machine.

@@ -82,7 +82,7 @@ Builder asks for sandbox=False. The CLIO server at http://127.0.0.1:17800 was no
 
 You get the same error when the organization that manages the machine has fixed the setting. A script cannot override that.
 
-`result.settings["sandbox"]` says whether the fence was on, and who chose it.
+`result.settings["sandbox"].value["state"]` says whether the fence was on, and `source` who chose it. A sandbox can also [allow more folders, choose the variables commands see and list the hosts they reach](docs/python/sandbox-and-network.md).
 
 ## Keep the server up between runs
 

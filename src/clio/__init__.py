@@ -38,6 +38,7 @@ from clio.mcp_server import McpServer, PluginData, PluginRoot
 from clio.model import Prefers, Requires
 from clio.plugin import Pack, Plugin
 from clio.policy import All, Main, Sampling, ToolPolicy
+from clio.sandbox import Host, Network, Sandbox
 from clio.script_plugin import SecretNotDelivered
 from clio.settings import Effort, Mode, SettingValue
 from clio.skill import Skill
@@ -60,12 +61,15 @@ __all__ = [
     "AgentDefinitionError",
     "AgentSession",
     "All",
+    "Host",
     "Main",
     "Marketplace",
     "MarketplaceNotInstalled",
     "McpServer",
     "PluginData",
     "PluginRoot",
+    "Network",
+    "Sandbox",
     "SecretNotDelivered",
     "Skill",
     "Sampling",
