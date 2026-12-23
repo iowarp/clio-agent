@@ -483,11 +483,26 @@ branches. On that tree:
 - **Live, plain requests, on the merged tree:** `quickstart.py` (20 s), `triage.py` (33 s,
   $0.23), `own_marketplace.py` (25 s), `own_tools.py` (21 s), `chain.py` (132 s) and
   `graph.py` (117 s, approved) all exit 0 with their own checks passing.
-- **Website:** built before the merge (185 pages). After it, `develop`'s reorganised
-  sidebar has "CLIO from Python" as its own category before "Extend & build"; the three
-  pages `develop` removed are gone and the Python pages no longer link to the versions
-  page. The website was not built again after the merge.
-- **Branches:** `sdk-work` in clio-agent, clio-agent-marketplace and gact-tui, pushed.
+- **Website:** built again after the merge, the way `pages.yml` builds it: 140 pages, 0
+  errors from the check, the site's tests pass. `develop`'s reorganised sidebar has "CLIO
+  from Python" as its own category before "Extend & build"; the three pages `develop`
+  removed are gone and the Python pages no longer link to the versions page.
+- **Phase 1's remaining items, on a real model** (plain requests, 39 s in all): a log
+  file from outside the workspace reached the agent, which quoted its identifier; a report
+  the agent wrote came back as an artifact with its bytes, and as a `created` change; a
+  subclass with `without = [shell]` ran and its session's agent has neither the plugin nor
+  a shell tool; `timeout=5` returned `cancelled` with the reason `timeout` after 5.2 s.
+- **The app's settings window, on the merged tree with a real model** (the local stack and
+  the app's production build, driven in a browser at 1440 by 900 and at 390 by 844 with
+  touch): blocking "Run Bash" in the window appeared over HTTP as the conversation's own
+  setting; a change sent over HTTP, as a script's `chat.change` sends it, appeared in the
+  open window as "Temperature 0.2, This conversation". The integrator read the
+  screenshots. The three sandbox settings, which the window shows and does not edit, had
+  raw keys for names; they now have names a person can read, translated.
+- **Branches:** `sdk-work` in clio-agent, clio-agent-marketplace and gact-tui, pushed. They
+  are work branches: nothing was merged into the marketplace's `main`, which waits for the
+  release number in `min_clio_version`, as the rule says. `develop`'s marketplace commit was
+  merged into the marketplace's `sdk-work`, not the other way round.
 - **Not verified live, as the plan allows:** a real HPC login node, sign-ins that need a
   browser, macOS and Windows. `remote_ssh.py` ran once on a real model and its turn did not
   complete; the cause is not known (see "The examples, live").
