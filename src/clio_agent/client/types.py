@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _WireModel(BaseModel):
@@ -525,12 +525,14 @@ class AgentInfo(_WireModel):
     Anything richer on the wire (e.g. ``capability_refs``, ``module``,
     ``signature``) is preserved via ``extra="allow"``.
 
-    The wire key of :attr:`title` is ``name``, as the app reads it too.
+    The server sends the agent's name as ``name``, as the app reads it too; :attr:`title`
+    is that name unless the row carries a title of its own.
     """
 
     id: str
     source: str = "builtin"
-    title: str = Field(default="", validation_alias=AliasChoices("name", "title"))
+    name: str = ""
+    title: str = ""
     description: str = ""
     parent_id: str = ""
     tier: int = 0
@@ -541,6 +543,12 @@ class AgentInfo(_WireModel):
     commands: list[str] = Field(default_factory=list)
     enabled: bool = True
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _title_from_name(self) -> AgentInfo:
+        if not self.title:
+            self.title = self.name
+        return self
 
 
 #: The name ``AgentInfo`` had through 0.9.7.1. ``clio.Agent`` is the SDK's agent class.
