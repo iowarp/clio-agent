@@ -352,7 +352,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         assert check1["derived"]["approved_in_plan"] is True
         assert check1["derived"]["state"] == "fail"
         assert (
-            check1["derived"]["runs"],
+            check1["derived"]["results"],
             check1["derived"]["passes"],
             check1["derived"]["failures"],
         ) == (
@@ -379,7 +379,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         row1 = _first_row(table1)
         assert row1["id"] == check_id
         assert row1["state"] == "fail"
-        assert (row1["runs"], row1["passes"], row1["failures"]) == (1, 0, 1)
+        assert (row1["results"], row1["passes"], row1["failures"]) == (1, 0, 1)
         assert row1["approved_in_plan"] is True
 
         work1 = clio.get(f"/v1/sessions/{sid}/work")
@@ -406,7 +406,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         check2 = entries2[check_id]
         assert check2["derived"]["state"] == "mixed"
         assert (
-            check2["derived"]["runs"],
+            check2["derived"]["results"],
             check2["derived"]["passes"],
             check2["derived"]["failures"],
         ) == (2, 1, 1)
@@ -428,7 +428,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         row2 = _first_row(table2)
         assert row2["id"] == check_id
         assert row2["state"] == "mixed"
-        assert (row2["runs"], row2["passes"], row2["failures"]) == (2, 1, 1)
+        assert (row2["results"], row2["passes"], row2["failures"]) == (2, 1, 1)
         assert row2["newest_outcome"] == obs2_id
         assert row2["approved_in_plan"] is True
 

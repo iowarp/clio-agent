@@ -54,8 +54,8 @@ Nothing in the log is edited in place. When an idea is supported or refuted, or 
 
 Checks separate a goal the work was tuned to reach from an independent test of whether the result holds up:
 
-- **Targets (`objective`)** state conditions the answer must meet, such as a period within `18.0 ± 0.15 s` or a defect fraction below a specification limit. A target reads **Met**, **Not met**, or **No run**.
-- **Evidence checks (`evidence`)** test whether the finding can be trusted—an invariant, grid or mesh convergence, reproduction of a known case, a second solver, or a prediction at held-out conditions not used to fit the model. An evidence check reads **Passed**, **Failed**, **Inconclusive**, or **No run**.
+- **Targets (`objective`)** state conditions the answer must meet, such as a period within `18.0 ± 0.15 s` or a defect fraction below a specification limit. A target reads **Met**, **Not met**, or **No result**.
+- **Evidence checks (`evidence`)** test whether the finding can be trusted—an invariant, grid or mesh convergence, reproduction of a known case, a second solver, or a prediction at held-out conditions not used to fit the model. An evidence check reads **Passed**, **Failed**, **Inconclusive**, or **No result**.
 
 **Verdicts come from recorded runs, never from prose.** When an agent resolves a check on a run, it names the cited call and the result field (`ok`, `verdict`, `exit_code`, or a nested JSON field). CLIO copies `pass`, `fail`, or `inconclusive` straight from that recorded call result. Every outcome is kept under the idea its run belongs to, so a failure under another idea never overwrites a passing run, and a lucky run elsewhere never hides a failing repeat on the same inputs.
 
@@ -116,13 +116,13 @@ Select any claim or check row to open **How we know** beside the list. It walks 
   caption="Findings at 50% split view beside the conversation, summarizing the answer, evidence checks, and ideas tried."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
-## Compare runs in Checks
+## Compare results in Checks
 
-Choose **Checks** to inspect every check across every run. Check names and state tags stay pinned on the left while runs scroll horizontally, opening at the newest run. Stops and approval decisions appear on the timeline row above the checks. Select any cell to open that run in the drawer below—showing the measured value, which result field supplied the verdict, whether the check was written before the run or approved in a plan, and links to **Open run**, **How we know**, and **Show in conversation**. Every divider between panes drags, steps with arrow keys, and resets on double-click.
+Choose **Checks** to inspect every check across every result. Check names and state tags stay pinned on the left while results scroll horizontally, opening at the newest result. Stops and approval decisions appear on the timeline row above the checks. Select any cell to open that result in the drawer below—showing the measured value, which result field supplied the verdict, whether the check was written before its run or approved in a plan, and links to **Open result**, **How we know**, and **Show in conversation**. Every divider between panes drags, steps with arrow keys, and resets on double-click.
 
 <Capture client:visible image={await captureImage(checks100)}
-  alt="Science log Checks matrix maximized to 100% showing passed, failed, inconclusive, and unrun checks across runs"
-  caption="Checks matrix maximized to 100%, comparing every target and evidence check across runs."
+  alt="Science log Checks matrix maximized to 100% showing passed, failed, inconclusive, and unrun checks across results"
+  caption="Checks matrix maximized to 100%, comparing every target and evidence check across results."
   sizes="(min-width: 50rem) 46rem, 100vw" />
 
 ## Write and comment on a study report

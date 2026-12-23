@@ -9,7 +9,7 @@ study already records, so a view shows new entries without being rebuilt:
   law, the rows of its measured metric gain ``law_value`` and every row ``law``.
 * ``entries``: one row per entry, with its type, branch, status, time and summary.
 * ``checks``: one row per check, with its statement, role, method, basis, status and
-  what the log derives for it: its state, how many runs it has and how they came out,
+  what the log derives for it: its state, how many results it has and how they came out,
   the ideas they sit under, and the reader's facts.
 * ``records/<view>``: every plugin record row of that view name across the study's
   sessions (``_meta["ai.iowarp.clio/ui_event"]`` on tool results), the newest event
@@ -174,7 +174,7 @@ def _check_rows(entries: list[dict[str, Any]], titles: dict[str, str]) -> list[d
                 "basis": str(fields.get("basis") or ""),
                 "status": entry.get("status", ""),
                 "state": derived.get("state", ""),
-                "runs": int(derived.get("runs") or 0),
+                "results": int(derived.get("results") or 0),
                 "passes": int(derived.get("passes") or 0),
                 "failures": int(derived.get("failures") or 0),
                 "inconclusive": int(derived.get("inconclusive") or 0),

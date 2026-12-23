@@ -268,7 +268,15 @@ def study_summary(log: Any, study: str) -> dict[str, Any]:
             entry["type"] == "conclusion" and entry["status"] == "recorded" for entry in entries
         ),
         "ideas": count("hypothesis"),
-        "runs": count("observation"),
+        "runs": len(
+            {
+                run.get("call")
+                for entry in entries
+                if entry["type"] == "experiment"
+                for run in entry.get("runs") or ()
+            }
+        ),
+        "results": count("observation"),
         "checks": count("check"),
         "last_written": str(everything[-1].get("created_at") or "") if everything else "",
     }
@@ -454,7 +462,7 @@ def build_query_log_tool() -> Any:
             "experiments, observations, conclusions, conflicts, and checks), branch, status, "
             "ids, links_to (with relation), text and limit. Observations' measurements also "
             "come back as rows. A check comes back with what the log derives for it (derived: "
-            "its state, its runs, its outcomes grouped by idea, and whether it was written "
+            "its state, its results, its outcomes grouped by idea, and whether it was written "
             "after a run or changed after a result), a conclusion with the checks in its "
             "scope, and stops lists the writes the log refused and the person's decisions. "
             "Table views can also read study://<study>/checks alongside /measurements, "
@@ -475,8 +483,9 @@ def build_list_studies_tool() -> Any:
         title="List studies",
         desc=(
             "List the studies of this workspace: each one's id, its root question, whether "
-            "it is concluded, how many ideas, runs and checks it holds and when it was last "
-            "written. Read one with query_log and filter.study."
+            "it is concluded, how many ideas, runs (calls linked to an experiment as ran), "
+            "results (observations) and checks it holds and when it was last written. Read "
+            "one with query_log and filter.study."
         ),
         args={},
         read_only=True,

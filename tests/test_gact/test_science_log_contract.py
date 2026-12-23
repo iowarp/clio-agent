@@ -268,7 +268,7 @@ def test_a_check_keeps_every_outcome_under_its_idea(study: Study) -> None:
         "pass",
     ]
     derived = entries[check]["derived"]
-    assert (derived["state"], derived["runs"]) == ("mixed", 3)
+    assert (derived["state"], derived["results"]) == ("mixed", 3)
     assert derived["ideas"] == [
         {
             "hypothesis": ids["idea"],
@@ -518,7 +518,7 @@ def test_the_log_read_carries_every_entry_type(study: Study) -> None:
     # The agent's read returns the same checks, and its type filter takes "check".
     queried = study.tool("query_log", {"type": "check"})
     assert [entry["id"] for entry in queried["entries"]] == [target]
-    assert queried["entries"][0]["derived"]["runs"] == 1
+    assert queried["entries"][0]["derived"]["results"] == 1
 
 
 def test_the_study_sources_have_their_rows(study: Study) -> None:
@@ -553,7 +553,7 @@ def test_the_study_sources_have_their_rows(study: Study) -> None:
             "kind",
             "status",
             "state",
-            "runs",
+            "results",
             "passes",
             "failures",
             "declared_after_run",
@@ -567,7 +567,7 @@ def test_the_study_sources_have_their_rows(study: Study) -> None:
         "kind": "target",
         "status": "open",
         "state": "pass",
-        "runs": 1,
+        "results": 1,
         "passes": 1,
         "failures": 0,
         "declared_after_run": False,
@@ -706,13 +706,15 @@ def test_a_study_reads_another_study_of_its_workspace_and_cites_only_its_own(
     assert listed["own_study"] == ""
     [row] = listed["studies"]
     assert {
-        key: row[key] for key in ("study", "question", "concluded", "ideas", "runs", "checks")
+        key: row[key]
+        for key in ("study", "question", "concluded", "ideas", "runs", "results", "checks")
     } == {
         "study": ids["question"],
         "question": "What sets the period?",
         "concluded": True,
         "ideas": 1,
-        "runs": 1,
+        "runs": 0,
+        "results": 1,
         "checks": 1,
     }
     assert study.tool("query_log", None, sid=later.id)["reason"] == "study_missing"
@@ -1767,7 +1769,7 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
         {"question": q2},
     )
     assert concl["accepted"], concl
-    # Add a pending evidence check before compiling v1 so ## Checks exercises the "No run" row
+    # Add a pending evidence check before compiling v1 so ## Checks exercises the "No result" row
     # without tripping the conclusion gate's unresolved-check refusal.
     ev_pending = _check(
         study,
@@ -1801,7 +1803,7 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
     assert "Agent tried to fake this" not in text_v1
     assert "*Filled in from the log. The agent did not write this table.*" in text_v1
     assert "| Cruise lift at least 120 N | Target | 1 | Met |" in text_v1
-    assert "| Old mass target under 2.5 kg | Target, replaced | 0 | No run |" in text_v1
+    assert "| Old mass target under 2.5 kg | Target, replaced | 0 | No result |" in text_v1
     assert (
         "| Wind-tunnel smoke test | Target | 0 | Waived (by person: tunnel booked next month) |"
         in text_v1
@@ -1810,7 +1812,7 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
         "| Grid convergence within 1% | Evidence (Convergence) | 1 | "
         "Failed — Coarse mesh diverged by 3.2% |" in text_v1
     )
-    assert "| NACA 2412 benchmark match | Evidence (Known case) | 0 | No run |" in text_v1
+    assert "| NACA 2412 benchmark match | Evidence (Known case) | 0 | No result |" in text_v1
     assert "## Not checked" in text_v1
     assert "- Full-scale aeroelastic flutter test" in text_v1
     assert f"[Run 1](science-entry://{q1}/{obs_pass})" in text_v1

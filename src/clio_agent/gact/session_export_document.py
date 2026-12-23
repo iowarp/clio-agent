@@ -364,7 +364,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
                     standing_targets[str(item["check"])] = item
         rows_html: list[str] = [
             '<table class="science-table"><thead><tr>'
-            "<th>Check</th><th>Kind</th><th>Runs</th><th>Result</th><th>Basis</th>"
+            "<th>Check</th><th>Kind</th><th>Results</th><th>Result</th><th>Basis</th>"
             "</tr></thead><tbody>"
         ]
         for check in checks:
@@ -376,7 +376,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
             )
             statement = _clean(fields.get("statement"))
             kind_text = check_kind_label(check, current_targets=current_targets)
-            runs_count = int(derived.get("runs") or 0)
+            results_count = int(derived.get("results") or 0)
             result_text = _clean(
                 check_result_label(
                     entries,
@@ -390,7 +390,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
                 "<tr>"
                 f"<td>{escape(statement)}</td>"
                 f"<td>{escape(kind_text)}</td>"
-                f"<td>{runs_count}</td>"
+                f"<td>{results_count}</td>"
                 f"<td>{escape(result_text)}</td>"
                 f"<td>{escape(basis_text)}</td>"
                 "</tr>"
