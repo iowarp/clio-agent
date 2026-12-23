@@ -220,6 +220,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
     if not isinstance(science_log, dict) or not science_log.get("in_study"):
         return ""
     from clio_agent.gact.science_log import checks as _checks  # noqa: PLC0415
+    from clio_agent.gact.science_log.experiment_status import run_count  # noqa: PLC0415
     from clio_agent.gact.science_log.report import (  # noqa: PLC0415
         active_target_ids,
         check_kind_label,
@@ -261,7 +262,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
     )
 
     ideas = [e for e in entries if e.get("type") == "hypothesis"]
-    runs = [e for e in entries if e.get("type") == "observation"]
+    results = [e for e in entries if e.get("type") == "observation"]
     checks = [e for e in entries if e.get("type") == "check"]
     conclusions = [e for e in entries if e.get("type") == "conclusion"]
     reframes = [e for e in entries if e.get("type") == "reframe"]
@@ -270,7 +271,8 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
         '<section id="science-log" class="export-section">',
         "<h2>Science log</h2>",
         f"<h3>{escape(study_title)}</h3>",
-        f'<p class="meta">{len(ideas)} ideas, {len(runs)} runs, {len(checks)} checks, '
+        f'<p class="meta">{len(ideas)} ideas, {run_count(entries)} runs, '
+        f"{len(results)} results, {len(checks)} checks, "
         f"{len(conclusions)} conclusions" + (f", {len(stops)} stops" if stops else "") + "</p>",
     ]
 
@@ -429,11 +431,11 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
             )
         blocks.append("</ul>")
 
-    if runs:
-        blocks.append("<h4>Runs</h4><ul>")
-        for run in runs:
-            rlabel = labels.get(str(run.get("id") or ""), "Run")
-            fields = run.get("fields") or {}
+    if results:
+        blocks.append("<h4>Results</h4><ul>")
+        for result_entry in results:
+            rlabel = labels.get(str(result_entry.get("id") or ""), "Result")
+            fields = result_entry.get("fields") or {}
             result = _clean(fields.get("result"))
             outcome = fields.get("outcome")
             verdict = (
@@ -441,17 +443,17 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
             )
             check_names = [
                 labels.get(str(lk.get("to") or ""), "")
-                for lk in run.get("links") or ()
+                for lk in result_entry.get("links") or ()
                 if lk.get("relation") == "check" and str(lk.get("to") or "") in by_id
             ]
             check_names = [c for c in check_names if c]
             tag = f" [{verdict}]" if verdict else ""
             for_check = f" ({', '.join(check_names)})" if check_names else ""
-            run_status = str(run.get("status") or "")
-            run_reason = _clean(run.get("status_reason"), as_status_reason=True)
+            result_status = str(result_entry.get("status") or "")
+            result_reason = _clean(result_entry.get("status_reason"), as_status_reason=True)
             status_meta = (
-                f" — {run_status}" + (f": {run_reason}" if run_reason else "")
-                if run_status and run_status != "recorded"
+                f" — {result_status}" + (f": {result_reason}" if result_reason else "")
+                if result_status and result_status != "recorded"
                 else ""
             )
             blocks.append(
@@ -675,6 +677,7 @@ _FALLBACK_MAX_CONCLUSIONS = 5
 
 def _bounded_science_log_summary(science_log: dict[str, Any]) -> str:
     """Render a compact Science log summary when a study has too many entries for static DOM."""
+    from clio_agent.gact.science_log.experiment_status import run_count  # noqa: PLC0415
     from clio_agent.gact.science_log.report import human_entry_labels  # noqa: PLC0415
 
     entries = [e for e in science_log.get("entries") or () if isinstance(e, dict)]
@@ -707,7 +710,7 @@ def _bounded_science_log_summary(science_log: dict[str, Any]) -> str:
         else "Study"
     )
     ideas = sum(1 for e in entries if e.get("type") == "hypothesis")
-    runs = sum(1 for e in entries if e.get("type") == "observation")
+    results = sum(1 for e in entries if e.get("type") == "observation")
     checks = sum(1 for e in entries if e.get("type") == "check")
     conclusions = [e for e in entries if e.get("type") == "conclusion"]
 
@@ -715,7 +718,8 @@ def _bounded_science_log_summary(science_log: dict[str, Any]) -> str:
         '<section id="science-log" class="export-section">',
         "<h2>Science log</h2>",
         f"<h3>{escape(study_title)}</h3>",
-        f'<p class="meta">{ideas} ideas, {runs} runs, {checks} checks, '
+        f'<p class="meta">{ideas} ideas, {run_count(entries)} runs, {results} results, '
+        f"{checks} checks, "
         f"{len(conclusions)} conclusions" + (f", {len(stops)} stops" if stops else "") + "</p>",
     ]
     if conclusions:

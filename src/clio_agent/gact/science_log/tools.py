@@ -18,6 +18,7 @@ from typing import Any
 from uuid import uuid4
 
 from clio_agent.gact.science_log.entries import ENTRY_TYPES, EntryRejected, type_signatures
+from clio_agent.gact.science_log.experiment_status import run_count
 from clio_agent.gact.science_log.finish_state import undecided_after_conclusion
 from clio_agent.gact.science_log.unsettled import open_conflicts, said, said_conflicts
 
@@ -268,14 +269,7 @@ def study_summary(log: Any, study: str) -> dict[str, Any]:
             entry["type"] == "conclusion" and entry["status"] == "recorded" for entry in entries
         ),
         "ideas": count("hypothesis"),
-        "runs": len(
-            {
-                run.get("call")
-                for entry in entries
-                if entry["type"] == "experiment"
-                for run in entry.get("runs") or ()
-            }
-        ),
+        "runs": run_count(entries),
         "results": count("observation"),
         "checks": count("check"),
         "last_written": str(everything[-1].get("created_at") or "") if everything else "",
