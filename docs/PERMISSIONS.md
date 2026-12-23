@@ -367,7 +367,7 @@ person gave.
 
 Each successful write is recorded as an applied `file_diff`: a part in the turn's
 transcript where the change happened, and a row on the session's change ledger
-listed by `GET /v1/sessions/{sid}/diffs`. The diff panel shows that list with an
+(`diffs`) listed by `GET /v1/sessions/{sid}/diffs`. The diff panel shows that list with an
 Undo action, `POST /v1/sessions/{sid}/diffs/revert` with body `{"id": ...}`. Undo
 restores the previous content (or deletes a file the write created) only while the
 file is still exactly what the agent wrote. It goes through the same boundary as
@@ -385,8 +385,28 @@ an audited permission row (`reason: user_requested_revert`) and publishes
 | `path_outside_workspace`, `file_policy`, `policy_denied` | 403 | The write boundary refused the restore |
 
 The previous content is captured at the call boundary and kept on the server, not
-in the tool result the model reads. The ledger lives in memory: after a server
-restart the transcript still shows each change, but it can no longer be undone.
+in the tool result the model reads. That ledger (`diffs`) lives in memory and covers the
+two file tools only.
+
+The same response has `changes`, the whole record: created, modified and deleted files,
+whichever tool or command changed them. It is kept with the session's artifact record, so
+it outlives a restart. Nothing scans the workspace: CLIO looks at the files a call names
+and at the files the session already knows, before and after each call. A row has the
+`diffs` fields and:
+
+| Field | Meaning |
+|---|---|
+| `kind` | `created`, `modified` or `deleted` |
+| `detected_by` | `content_hash`, or `metadata_hash` (size and modification time) for a file over `artifacts.hash_max_file_bytes` (64 MiB) |
+| `made_by` | `agent`, or `unknown` when a known file changed while no call of the session ran, or while another session was working in the same workspace |
+| `before`, `after` | The file's versions: `sha256` or `metadata_hash`, `size_bytes`, `mtime`, and `artifact_id` when the version is registered. `null` when there was no file |
+
+Undo takes the `id` of either list. It can undo a command's change, a deletion included,
+and works after a restart, when the earlier bytes are in the artifact store: the file was
+an artifact, or is of an artifact type and was at most 256 KiB. Otherwise the row has
+`undo_available: false` and says why: `previous_content_too_large`,
+`previous_content_not_captured`, `earlier_version_unknown` (registered after the fact) or
+`not_made_by_this_session`.
 
 To see the interactive path, ask the agent to edit a file in a session in `ask`
 mode:

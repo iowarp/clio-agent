@@ -126,6 +126,13 @@ class SessionRecordsAPI:
         body = self._client._request("GET", f"/v1/sessions/{session_id}/diffs").json()
         return list(body.get("diffs") or [])
 
+    def changes(self, session_id: str) -> list[dict[str, Any]]:
+        """GET /v1/sessions/{sid}/diffs — every recorded change of this one session's
+        files, oldest first: what commands wrote and deletions included."""
+
+        body = self._client._request("GET", f"/v1/sessions/{session_id}/diffs").json()
+        return list(body.get("changes") or [])
+
     def revert_diff(self, session_id: str, change_id: str) -> dict[str, Any]:
         """POST /v1/sessions/{sid}/diffs/revert — undo one change; returns its row."""
 

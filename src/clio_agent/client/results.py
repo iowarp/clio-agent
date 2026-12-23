@@ -168,18 +168,24 @@ class Artifact:
 
 @dataclass
 class Change:
-    """One change the run's agents made to a file with their file tools."""
+    """One change the run's agents made to a file, whichever tool or command made it."""
 
     id: str
     path: str
-    #: ``created`` or ``modified``.
+    #: ``created``, ``modified`` or ``deleted``.
     kind: str
-    #: The change as a unified diff.
+    #: The change as a unified diff; empty for a binary or large file, and for a file
+    #: whose content the server did not keep.
     diff: str
     #: The session whose agent made it (a subagent's, or the run's own).
     session_id: str
     lines_added: int = 0
     lines_removed: int = 0
+    #: How the server saw it: ``content_hash``, or ``metadata_hash`` (size and
+    #: modification time) for a file too large to hash.
+    detected_by: str = ""
+    #: The tool whose call made it, such as ``fs_edit_file`` or ``shell_bash``.
+    tool: str = ""
     #: ``applied``, or ``reverted`` once undone.
     status: str = "applied"
     #: Why the server can not undo it, when it can not.
@@ -187,7 +193,7 @@ class Change:
     _client: ClioClient | None = field(default=None, repr=False, compare=False)
 
     def revert(self) -> None:
-        """Undo this change: restore what the file held, or delete a file it created.
+        """Undo this change: put back what the file held, or delete a file it created.
 
         The server refuses, with a typed reason, when the file changed since
         (``file_changed_since_write``) or its earlier content was not kept
@@ -383,14 +389,18 @@ class RunRecords:
         return found
 
     def changes(self) -> list[Change]:
-        """The file changes of the run's session and of every subagent's, oldest first."""
+        """The file changes of the run's session and of every subagent's, oldest first.
+
+        A row the server could not attribute (a known file changed while none of the
+        session's calls ran) is not the run's and is left out.
+        """
 
         client = _open_client(self.client, "changes")
         children = [t.session_id for t in self._tree_tasks() if t.kind in AGENT_KINDS]
         found: list[tuple[str, Change]] = []
         for sid in dict.fromkeys([self.session_id, *filter(None, children)]):
             try:
-                rows = client.sessions.diffs(sid)
+                rows = client.sessions.changes(sid)
             except NotFoundError:
                 if sid == self.session_id:
                     raise
@@ -398,7 +408,7 @@ class RunRecords:
                 continue
             for row in rows:
                 at = str(row.get("recorded_at") or "")
-                if self.in_run(at):
+                if row.get("made_by") == "agent" and self.in_run(at):
                     found.append((at, _change(row, sid, self.client)))
         return [change for _at, change in sorted(found, key=lambda pair: pair[0])]
 
@@ -407,11 +417,13 @@ def _change(row: dict[str, Any], session_id: str, client: ClioClient) -> Change:
     return Change(
         id=str(row.get("id") or ""),
         path=str(row.get("path") or ""),
-        kind="created" if row.get("created") else "modified",
+        kind=str(row.get("kind") or ""),
         diff=str(row.get("unified_diff") or ""),
         session_id=session_id,
         lines_added=int(row.get("lines_added") or 0),
         lines_removed=int(row.get("lines_removed") or 0),
+        detected_by=str(row.get("detected_by") or ""),
+        tool=str(row.get("tool_name") or ""),
         status=str(row.get("status") or "applied"),
         undo_unavailable_reason=str(row.get("undo_unavailable_reason") or ""),
         _client=client,
@@ -551,8 +563,9 @@ class RunResult:
         """The files the run changed, its subagents' included, oldest change first
         (fetched when first read).
 
-        These are the changes made with the agent's file tools. What a shell command wrote
-        is not in the server's change record.
+        These are the files the agent's calls named and the artifacts the session already
+        knew, whether a file tool, a command or code changed them. A file that code wrote
+        without the call naming it is listed once it is registered as an artifact.
         """
 
         return self._records.changes() if self._records else []
