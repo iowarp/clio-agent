@@ -24,7 +24,9 @@ from clio_agent.plugins.sources import (
     _check_revision,
     _git,
     cache_key,
+    current_github_token,
     fetch_cache_names,
+    git_with_optional_github_auth,
     is_local,
     normalize_git_url,
 )
@@ -199,15 +201,27 @@ def _https_get_json(url: str, *, timeout: int = 15) -> dict[str, Any]:
     import truststore  # noqa: PLC0415
 
     context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    request = urllib.request.Request(
-        url,
-        headers={"User-Agent": "clio-agent", "Accept": "application/vnd.github+json"},
-    )
-    with urllib.request.urlopen(request, timeout=timeout, context=context) as response:  # noqa: S310
-        data = json.loads(response.read().decode("utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("unexpected JSON response")
-    return data
+    base_headers = {"User-Agent": "clio-agent", "Accept": "application/vnd.github+json"}
+
+    def _fetch(headers: dict[str, str]) -> dict[str, Any]:
+        request = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(request, timeout=timeout, context=context) as response:  # noqa: S310
+            data = json.loads(response.read().decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("unexpected JSON response")
+        return data
+
+    try:
+        return _fetch(base_headers)
+    except urllib.error.HTTPError as exc:
+        token = current_github_token()
+        if (
+            exc.code in (401, 403, 404)
+            and token
+            and url.startswith(("https://api.github.com/", "https://raw.githubusercontent.com/"))
+        ):
+            return _fetch({**base_headers, "Authorization": f"Bearer {token}"})
+        raise
 
 
 def _github_owner_repo(url: str) -> tuple[str, str] | None:
@@ -226,7 +240,9 @@ def ls_remote_head(url: str, ref: str = "", *, timeout: int = 15) -> tuple[str, 
     norm = normalize_git_url(url)
     target_ref = f"refs/heads/{ref}" if ref else "HEAD"
     try:
-        output = _git([*_PROTOCOLS, "ls-remote", "--", norm, target_ref], timeout=timeout)
+        output = git_with_optional_github_auth(
+            [*_PROTOCOLS, "ls-remote", "--", norm, target_ref], norm, timeout=timeout
+        )
     except GitMissingError:
         gh = _github_owner_repo(norm)
         if gh is None:
@@ -253,7 +269,9 @@ def ls_remote_head(url: str, ref: str = "", *, timeout: int = 15) -> tuple[str, 
             return parts[0], "", ""
     if ref:
         try:
-            output = _git([*_PROTOCOLS, "ls-remote", "--", norm, ref], timeout=timeout)
+            output = git_with_optional_github_auth(
+                [*_PROTOCOLS, "ls-remote", "--", norm, ref], norm, timeout=timeout
+            )
         except SourceError as exc:
             return "", "remote_unreachable", str(exc)
         for line in output.splitlines():
@@ -291,8 +309,9 @@ def _ensure_check_repo(cache: Path, url: str, ref: str, *, depth: int) -> Path:
         _git(["remote", "add", "--", "origin", url], cwd=repo, timeout=15)
     else:
         _git(["remote", "set-url", "--", "origin", url], cwd=repo, timeout=15)
-    _git(
+    git_with_optional_github_auth(
         [*_PROTOCOLS, "fetch", "-q", "--depth", str(depth), "--", "origin", ref or "HEAD"],
+        url,
         cwd=repo,
         timeout=60,
     )

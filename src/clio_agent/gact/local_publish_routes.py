@@ -8,10 +8,9 @@ import httpx
 from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact.agents.resolution import plugin_service
+from clio_agent.gact.github_vault import github_vault_account, github_vault_token
 from clio_agent.gact.local_publish import PublishError, publish, status
 from clio_agent.gact.storage.github_oauth import account_url
-
-GITHUB = "github"
 
 
 def publish_error(exc: PublishError) -> HTTPException:
@@ -29,16 +28,9 @@ def publish_error(exc: PublishError) -> HTTPException:
     )
 
 
-def _account(app: FastAPI) -> tuple[Any, bool, str]:
-    storage = app.state.connected_storage
-    signed_in = storage.auth.account_connected(storage.principal, storage.store.clio_id, GITHUB)
-    name = storage.auth.account_name(storage.principal, storage.store.clio_id, GITHUB)
-    return storage, signed_in, name if signed_in else ""
-
-
 def publish_status(app: FastAPI) -> dict[str, Any]:
     """Who is signed in to GitHub here, and the last publication."""
-    _storage, signed_in, name = _account(app)
+    signed_in, name = github_vault_account(app)
     try:
         current = status(plugin_service(app))
     except PublishError as exc:
@@ -55,11 +47,8 @@ def publish_status(app: FastAPI) -> dict[str, Any]:
 
 def publish_to_github(app: FastAPI, repository: str, allow_public: bool) -> dict[str, Any]:
     """Publish with the person's own GitHub sign-in on this CLIO."""
-    storage = app.state.connected_storage
     try:
-        token, _expires = storage.auth.account_token(
-            storage.principal, storage.store.clio_id, GITHUB
-        )
+        token = github_vault_token(app)
     except PermissionError as exc:
         raise publish_error(
             PublishError(409, "github_sign_in_required", "Sign in to GitHub to publish.")
