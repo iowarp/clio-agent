@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # The desktop's Deep Research execution mode is a product-level overlay.  Keep
 # the marketplace artifact id at the message-contract boundary so every client
@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 DEEP_RESEARCH_AGENT = "clio/deep-researcher"
 
 from clio_agent.gact.types import ModelRef, Part
+from clio_agent.traceparent import parse_traceparent
 
 
 class MessageBehavior(BaseModel):
@@ -78,6 +79,16 @@ class PostMessageRequest(BaseModel):
     #: The most seconds the run this message starts may take, everything it starts
     #: included (``gact.run_clock``). Ignored on a message that steers a running turn.
     timeout_s: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    #: The W3C trace context of the program that sends the message: the spans of the run it
+    #: starts are exported under it (``gact.run_trace``). Ignored on a steering message.
+    traceparent: Optional[str] = None
+
+    @field_validator("traceparent")
+    @classmethod
+    def _w3c_traceparent(cls, value: str | None) -> str | None:
+        if value is not None:
+            parse_traceparent(value)
+        return value
 
     @model_validator(mode="before")
     @classmethod

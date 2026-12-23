@@ -118,6 +118,7 @@ The server refuses to undo a change when the file was changed again since. Of se
 |---|---|
 | `result.trace()` | The newest 500 events of the session, oldest first. `scope="tool."` keeps one kind, and `limit` takes up to 2000 |
 | `result.provenance()` | What ran, on what, with what, over the whole tree |
+| `result.trace_id` | The run's trace at your OpenTelemetry collector, empty when CLIO [sends none](docs/python/where-clio-runs.md#launch-settings) |
 | `result.context_frames()` | What the model was given on each turn |
 
 Artifacts, changes, tasks and the trace are fetched when you read them, so read them while the script is still connected. Once the connection is closed, reading them raises `ResultUnavailable`.

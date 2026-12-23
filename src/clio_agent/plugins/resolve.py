@@ -257,6 +257,14 @@ class _Builder:
                     f"{wanted_by}); give the agent another id",
                     ref.id,
                 )
+            elif ref.marketplace and ref.marketplace != existing.record.marketplace:
+                held = f"{existing.record.marketplace}/{ref.id}"
+                self.error(
+                    "plugin_name_taken",
+                    f"an agent has one plugin of a name, and this one gets two: {held!r}, which it "
+                    f"carries, and {str(ref)!r}, added by {wanted_by}. Keep one of them",
+                    ref.id,
+                )
             elif not ref.accepts(existing.record.version):
                 self.error(
                     "plugin_version_mismatch",
@@ -440,6 +448,21 @@ def _provenance(entry: Entry) -> dict[str, str]:
     return {"source": "agent", "via": entry.via, "label": entry.via}
 
 
+def _with_requirements(builder: _Builder, ids: set[str]) -> set[str]:
+    """``ids`` and every installed plugin they require, directly or not."""
+
+    found: set[str] = set()
+    waiting = list(ids)
+    while waiting:
+        plugin_id = waiting.pop()
+        if plugin_id in found:
+            continue
+        found.add(plugin_id)
+        for record in builder.catalog.candidates(plugin_id):
+            waiting += _ids(record.requires)
+    return found
+
+
 def _resolve_set(
     builder: _Builder,
     selections: Sequence[tuple[PluginRef, str, str, int]],
@@ -447,6 +470,7 @@ def _resolve_set(
     user_depth: int,
     *,
     mode_selections: Sequence[tuple[PluginRef, str, int, str]] = (),
+    dropped: Sequence[str] = (),
 ) -> dict[str, dict[str, str]]:
     for ref, source, via, depth in selections:
         builder.add(ref, source, via, depth, wanted_by=f"agent level {via}")
@@ -455,7 +479,10 @@ def _resolve_set(
     for raw in delta.add:
         builder.add(PluginRef.parse(raw), "user", "user", user_depth, wanted_by="the user")
     removals = _ids(delta.remove)
-    removed = _expand_remove(builder, removals)
+    # What the agent's class dropped stays out, and so does what requires it, unless an
+    # addition is one of them or needs it.
+    left_out = set(dropped) - {CORE_PLUGIN} - _with_requirements(builder, _ids(delta.add))
+    removed = _expand_remove(builder, removals | left_out)
     # A removal that targets a plugin the set never had is reported, not ignored.
     for plugin_id in removals - set(removed):
         builder.diagnostics.append(
@@ -797,6 +824,7 @@ def resolve_agent(
         delta,
         user_depth=user_depth,
         mode_selections=mode_selections,
+        dropped=spec.dropped,
     )
     entries = _ordered(builder)
     identity = dict(identity or {})

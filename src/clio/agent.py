@@ -98,6 +98,9 @@ class AgentSpec:
     requires: dict[str, Any] = field(default_factory=dict)
     prefers: dict[str, Any] = field(default_factory=dict)
     source: str = ""
+    #: What a class dropped with ``without`` and carries no more, so that a plugin that
+    #: requires one of them does not bring it back.
+    dropped: tuple[str, ...] = ()
 
     def body(self) -> dict[str, Any]:
         return {
@@ -112,6 +115,7 @@ class AgentSpec:
             "requires": self.requires,
             "prefers": self.prefers,
             "source": self.source,
+            **({"dropped": list(self.dropped)} if self.dropped else {}),
         }
 
     @property
@@ -147,6 +151,7 @@ class AgentSpec:
             requires=dict(data.get("requires") or {}),
             prefers=dict(data.get("prefers") or {}),
             source=str(data.get("source") or ""),
+            dropped=tuple(str(plugin) for plugin in data.get("dropped") or []),
         )
         bare = {"bare": True} if data.get("bare") else {}
         expected = str(data.get("checksum") or "")
@@ -253,6 +258,13 @@ def _flatten(chain: list[type]) -> tuple[dict[str, PluginSelection], list[str]]:
                 # Restating a plugin with a range or marketplace narrows it; bare adds nothing.
                 carried[ref.id] = PluginSelection(ref, previous.layer)
     return carried, layers
+
+
+def _dropped(chain: list[type], carried: dict[str, PluginSelection]) -> tuple[str, ...]:
+    """What the classes of ``chain`` drop, less what one of them added again."""
+
+    ids = {ref.id for klass in chain for ref in _refs(klass, "without")}
+    return tuple(sorted(ids - set(carried)))
 
 
 def _provider(cls: type, attribute: str) -> type:
@@ -447,6 +459,7 @@ class Agent:
             requires=requires.to_dict(),
             prefers=prefers.to_dict(),
             source=_source_name(cls),
+            dropped=_dropped(cls._chain(), carried),
         )
 
     @classmethod

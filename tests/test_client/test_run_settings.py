@@ -19,6 +19,7 @@ from clio import Agent, AgentDefinitionError, Mode, Ollama, Scratch, SettingValu
 from clio.running import SessionAttended
 from clio.settings import known_settings
 from clio_agent.client import ClioClient, ClioOptions, ModelUse, ServerSetupError
+from clio_agent.client.attended import Allow, Attended
 
 pytestmark = pytest.mark.usefixtures("host_agent_executor")
 
@@ -191,6 +192,12 @@ def test_a_conversation_started_in_the_app_is_not_continued(
         fork = chat.fork()  # a script's own fork has nobody to ask either
     with agent.session(id=fork.id) as again:
         assert again.run("and now?").status == "completed"
+    # Nor can a script start answering in one that asks nobody.
+    answers = Attended(question=lambda _q: "yes", permission=lambda _p: Allow())
+    with pytest.raises(ValueError, match="was made unattended, for good"):
+        agent.session(id=fork.id, attended=answers, model=Ollama("other"), title="mine")
+    kept = client.sessions.get(fork.id)
+    assert (kept.title, kept.model) == (fork.session.title, fork.session.model)
 
     folder = client.sessions.get(chat.id).workspace_id
     started_in_the_app = client.sessions.create(workspace_id=folder)
@@ -198,6 +205,8 @@ def test_a_conversation_started_in_the_app_is_not_continued(
         with pytest.raises(SessionAttended, match="was started in the app") as refused:
             agent.session(id=attended.id, title="mine")
         assert isinstance(refused.value, ServerSetupError)
+        with pytest.raises(SessionAttended, match="was started in the app"):
+            client.session(id=attended.id, title="mine")
         after = client.sessions.get(attended.id)
         assert (after.title, after.message_count) == (attended.title, attended.message_count)
 

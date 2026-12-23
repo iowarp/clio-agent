@@ -147,14 +147,14 @@ CHAIN = Workflow(steps=[
     Step("draft", ReleaseWriter, input="Draft release notes for users from these findings:\n\n$survey", after=["survey"]),
     Step("edit", ReleaseEditor, input="Edit these release notes to the house style ...\n\n$draft", after=["draft"]),
 ])
-with clio.connect() as client:
+with clio.connect(workspace=repo) as client:
     for event in client.stream_workflow(CHAIN, "Release notes ...", model=MODEL, max_turns=40):
         ...
 ```
 
 Unlike a LangChain chain, which runs in the script, the CLIO server runs the workflow as
 one job, so the script needs a client: `clio.connect()` attaches to CLIO or starts it, and
-a client's runs work in the folder the script is in. Each step is a task you can watch in
+`workspace=` is the folder the client's runs work in. Each step is a task you can watch in
 CLIO, stop, or resume after a restart, and steps with no dependency between them run at
 the same time. `run_workflow` returns the result. `stream_workflow` also yields each step
 as it starts and finishes:

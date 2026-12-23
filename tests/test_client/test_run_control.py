@@ -183,8 +183,10 @@ def test_rewind_retry_fork_and_export(client: ClioClient, turns: Turns, tmp_path
     session.rewind(to=first.message_id)
     assert client.messages.list(session.id)[0].id == first.message_id
 
-    again = session.retry()
+    again = session.retry(timeout=90)
     assert again.status == "completed" and turns.asked == ["one", "two", "one"]
+    # The server keeps the limit too, for a script that is gone by then.
+    assert client.sessions.get(session.id).metadata["run_clock"]["timeout_s"] == 90
 
     fork = session.fork(title="the other fix")
     assert fork.id != session.id and fork.session.title == "the other fix"
@@ -212,9 +214,13 @@ def test_what_a_session_is_created_with(client: ClioClient, turns: Turns) -> Non
     assert preferences == {"automatic_compaction": False, "autocompact_pct": 0.5}
 
     session.run("one")
-    session.run("two", effort="low")
+    parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    session.run("two", effort="low", traceparent=parent)
     asked = [m for m in reversed(client.messages.list(session.id)) if m.role == "user"]
     assert [m.metadata["behavior"]["reasoning_effort"] for m in asked] == ["high", "low"]
+    assert [m.metadata.get("traceparent") for m in asked] == [None, parent]
+    with pytest.raises(ValueError, match="W3C trace context"):
+        session.run("three", traceparent="4bf92f35")
 
     kept = client.session(id=session.id, title="renamed", mode="edit")
     assert kept.id == session.id and client.sessions.get(session.id).title == "renamed"
@@ -231,7 +237,7 @@ def test_new_sessions_take_the_servers_defaults(client: ClioClient, app: Any) ->
 def test_a_message_sent_twice_under_one_key_starts_one_turn(
     client: ClioClient, turns: Turns
 ) -> None:
-    sid = client.sessions.create(title="retried").id
+    sid = client.sessions.create(title="retried", unattended=True).id
     first = client.messages.post(sid, "one", idempotency_key="k")
     second = client.messages.post(sid, "one", idempotency_key="k")
     assert second.message_id == first.message_id and second.idempotent_replay

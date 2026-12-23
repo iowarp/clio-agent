@@ -14,15 +14,18 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException
 
-from clio_agent.gact import context_reference_retry
+from clio_agent.gact import context_reference_retry, run_clock, run_trace
 from clio_agent.gact.agents.typed_output import repeated_request
 from clio_agent.gact.events import Event
-from clio_agent.gact.message_submission import _apply_a2ui_client_metadata_guards
+from clio_agent.gact.message_submission import (
+    _apply_a2ui_client_metadata_guards,
+    open_assignment,
+)
 from clio_agent.gact.message_submission_errors import session_not_found
 from clio_agent.gact.messaging import raise_on_reserved_metadata
 from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.providers.config import _model_ref_dict, _model_ref_is_empty
-from clio_agent.gact.runtime.globals import _new_attempt_id
+from clio_agent.gact.runtime.globals import _new_attempt_id, _new_message_id
 from clio_agent.gact.runtime.retention import enforce_dict_bound
 from clio_agent.gact.types import (
     ErrorEnvelope,
@@ -112,7 +115,6 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                 "different tool or reasoning behavior."
             )
         execution_blocked_reason = ""
-        retry_user_msg: Message | None = None
         source_user = _retry_source_user_message(messages, source)
         if req.execute:
             if app.state.agent is None:
@@ -169,6 +171,10 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                     status_code=422,
                     detail=envelope.model_dump(exclude_none=True),
                 )
+        # The last turn's release starts a check for pending input, which holds the slot
+        # and runs nothing: an idle session must not be refused for it.
+        if req.execute and not execution_blocked_reason:
+            await app.state.turn_runner.settle_admission(sid)
         # Refuse concurrent retry execution; preserve the attempt's blocked reason.
         if req.execute and not execution_blocked_reason and app.state.turn_runner.busy(sid):
             execution_blocked_reason = "session_busy"
@@ -207,28 +213,48 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                 context_reference_retry.message_text(source_user), req.notes
             )
             assert retry_parts is not None
-            retry_user_msg = await join_off_loop(
-                deps.start_background_user_turn,
-                sid,
-                sess,
-                retry_text,
-                metadata={
-                    **req.metadata,
-                    "retry_attempt_id": attempt.id,
-                    "retry_source_message_id": message_id,
-                    "retry_source_user_message_id": source_user.id,
-                    "retry_notes": req.notes,
-                    **repeated_request(source_user),
-                },
-                prev_status=sess.status,
-                request_parts=retry_parts,
-                supersedes_input=source_user.id,
-            )
+            source_id, parts = source_user.id, retry_parts
+            repeated = repeated_request(source_user)
+
+            def accept() -> tuple[Message, str]:
+                """The retried input, and the assignment its turn works on."""
+
+                owner = app.state.conversations
+                identity = _new_message_id("user")
+                with owner.history.serialized():
+                    assignment = open_assignment(owner, sid, retry_text, identity)
+                    accepted = deps.start_background_user_turn(
+                        sid,
+                        sess,
+                        retry_text,
+                        metadata={
+                            **req.metadata,
+                            "retry_attempt_id": attempt.id,
+                            "retry_source_message_id": message_id,
+                            "retry_source_user_message_id": source_id,
+                            "retry_notes": req.notes,
+                            **repeated,
+                            **(
+                                {run_trace.TRACEPARENT_KEY: req.traceparent}
+                                if req.traceparent
+                                else {}
+                            ),
+                        },
+                        prev_status=sess.status,
+                        request_parts=parts,
+                        supersedes_input=source_id,
+                        user_msg_id=identity,
+                    )
+                return accepted, assignment.handle
+
+            queued, assignment_handle = await join_off_loop(accept)
+            # Without a limit too: an earlier run's must not end or explain this one.
+            await run_clock.start(app, sid, assignment_handle, req.timeout_s)
             attempt = attempt.model_copy(
                 update={
                     "metadata": {
                         **attempt.metadata,
-                        "queued_user_message_id": retry_user_msg.id,
+                        "queued_user_message_id": queued.id,
                     }
                 }
             )

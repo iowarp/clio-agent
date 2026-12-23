@@ -23,8 +23,10 @@ from clio_agent.gact.session_run_setup import (
     prepare_run,
     record_run_trust,
     refuse_reserved_metadata,
+    setting_refused_envelope,
     store_settings,
 )
+from clio_agent.gact.session_settings import SettingRefused
 from clio_agent.gact.spotter_watcher import sync_watcher_for_mode
 from clio_agent.gact.types import CreateSessionRequest, ErrorEnvelope, ErrorInfo, Session
 
@@ -111,6 +113,8 @@ def register_session_creation_route(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail=agent_unavailable_envelope(exc)) from exc
         except FlowRefused as exc:
             raise HTTPException(status_code=422, detail=flow_refused_envelope(exc)) from exc
+        except SettingRefused as exc:
+            raise HTTPException(status_code=422, detail=setting_refused_envelope(exc)) from exc
         # Start the session's servers now, not on its first message.
         session_warmup.start_session_warmup(app, sess.id, trigger="session_created")
         return project_for_request(

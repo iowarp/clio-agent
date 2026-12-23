@@ -46,7 +46,7 @@ python manage_server.py ~/src/lab-plugins --workspace ~/data/gauges
 
 ## Get a client
 
-`clio.connect()` gives a client for the server on your machine, and starts one when none runs. `connect(on=Remote(url))` gives one for a server elsewhere. Use it in a `with` block:
+`clio.connect()` gives a client for the server on your machine, and starts one when none runs. `connect(on=Remote(url))` gives one for a server elsewhere. What you run with the client works in the folder your script runs from; `connect(workspace="~/src/app")` names another. Use it in a `with` block:
 
 ```python
     with clio.connect() as client:

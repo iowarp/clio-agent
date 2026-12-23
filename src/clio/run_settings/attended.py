@@ -51,11 +51,6 @@ def on_session(run: Run, given: dict[str, Any]) -> None:
         return
     assert run.session is not None
     session = run.session.session
-    if session.metadata.get("unattended"):
-        raise ValueError(
-            f"session {session.id} was made unattended, for good: its permissions are granted "
-            "and nobody is asked. Leave attended out, or start a new session (without id=)."
-        )
     approval = given.get("approval") or DEFAULT_APPROVAL
     if getattr(session, "approval_mode", None) != approval:
         run.session.session = run.client.sessions.update(session.id, approval_mode=approval)

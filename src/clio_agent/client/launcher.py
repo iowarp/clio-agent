@@ -162,19 +162,11 @@ def open_launched(
         connection.port = urlsplit(address.url).port or 0
         if address.token:
             http.headers["Authorization"] = f"Bearer {address.token}"
-        _await_answer(address.url, address.token or options.resolved_token(), launcher.place)
-        conn._check_version(http, connection)
-        conn.hold(connection, http, conn._register(http, pid=address.holder_pid))
-        try:
+        with conn.setting_up(lambda: f"on {launcher.place}"):
+            _await_answer(address.url, address.token or options.resolved_token(), launcher.place)
+            conn._check_version(http, connection)
+            conn.hold(connection, http, conn._register(http, pid=address.holder_pid))
             connection.lm = conn._await_ready(http)
-        except httpx.RemoteProtocolError:  # a busy server closed the idle connection it was on
-            connection.lm = conn._await_ready(http)
-    except httpx.TransportError as exc:
-        conn.close_connection(connection, http)
-        raise conn.ServerUnavailable(
-            f"The connection to the CLIO server on {launcher.place} broke while it was being "
-            f"set up ({exc}). Run the script again; if it goes on, read that server's log."
-        ) from exc
     except BaseException:
         conn.close_connection(connection, http)
         raise

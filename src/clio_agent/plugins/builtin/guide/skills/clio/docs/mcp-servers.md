@@ -126,7 +126,7 @@ The keys:
 | `headers` | Remote | A mapping of HTTP headers. |
 | `auth` | Remote | An OAuth block, with `type: oauth` and `client_metadata`. |
 | `type` | Both | `stdio`, `http`, `streamable-http`, or `sse`. If omitted, a mapping with a `url` and no `command` is remote and any other mapping is local. |
-| `timeout` | Both | A time limit in milliseconds. |
+| `timeout` | Both | The most time one call of the server's tools may take, in milliseconds. CLIO stops waiting for a call that passes it, asks the server to cancel it, and tells the agent that it timed out. Without it, or with 0, a call waits until it is answered or stopped. |
 | `probe_timeout_retries` | Both | How many times to retry when the first check of the server times out. A whole number, 0 or more. |
 | `always_load` | Both | `true` to load the server's tools up front. `alwaysLoad` also works. |
 

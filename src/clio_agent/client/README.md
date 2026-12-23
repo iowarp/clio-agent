@@ -202,7 +202,7 @@ with ClioClient(options=options) as c:
     first = s.run("Summarize bracket.inp")
     for event in s.stream("Now lighten it"):
         print(type(event).__name__)     # MessagePartDelta, ToolCallStarted, ... then RunResult
-    again = c.session(id=first.session_id)   # continue one made earlier, here or in the UI
+    again = c.session(id=first.session_id)   # continue one a script made earlier
 
     for event in c.stream_flow("deep-research", "...", options={"max_rounds": 1}):
         if isinstance(event, TaskStarted):

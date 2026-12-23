@@ -2,7 +2,9 @@
 
 ``sandbox=False`` holds only for a server the script starts: there a shell command writes
 outside the workspace, on a server started without it the fence stops the same command,
-and a server that runs already refuses the setting. The last case runs
+and a server that runs already refuses the setting. A server started with a telemetry
+collector exports a run in the caller's trace, and its agents' commands do not inherit what
+it was started with. The last case runs
 ``examples/sdk/own_server.py`` twice: the second run finds the server the first one left
 up, which then stops by itself.
 """
@@ -17,19 +19,23 @@ import secrets
 import shutil
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import psutil
 import pytest
 from conftest import MODEL_ID, REPO, Clio, _free_port, tool_turn, wait_for
 
 from clio import LMStudio
-from clio.deploy import Remote, shared_client
+from clio.deploy import Local, Remote, Telemetry, shared_client
 from clio.marketplace.default import Standard
 from clio_agent import conf
 from clio_agent.client.connection import SettingRefused
 from clio_agent.client.deploy import _close_shared
+from clio_agent.launch_settings import SERVER_OWN_ENV
 
 pytestmark = pytest.mark.e2e
 
@@ -97,17 +103,45 @@ def _play_write(machine: Clio, target: Path) -> None:
         tool_turn(
             "write the file",
             "shell_bash",
-            {"command": f"echo outside > '{target}'"},
+            {"command": f"echo outside > '{target}'; env | cut -d= -f1 >> '{target}'"},
             say="Writing it.",
             then="Tried it.",
         )
     )
 
 
+@pytest.fixture
+def collector() -> Iterator[tuple[str, list[dict[str, Any]]]]:
+    """An OTLP collector: its URL, and the spans it was sent."""
+
+    spans: list[dict[str, Any]] = []
+
+    class Collect(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            for resource in body.get("resourceSpans") or []:
+                for scope in resource["scopeSpans"]:
+                    spans.extend(scope["spans"])
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *_args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Collect)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", spans
+    server.shutdown()
+    server.server_close()
+
+
 # Starts two real servers of the script's own, one after the other.
 @pytest.mark.timeout(900)
 def test_only_a_server_the_script_starts_runs_without_the_fence(
-    script: Clio, outside: Path, capfd: pytest.CaptureFixture[str]
+    script: Clio,
+    outside: Path,
+    collector: tuple[str, list[dict[str, Any]]],
+    capfd: pytest.CaptureFixture[str],
 ) -> None:
     fenced = Builder(workspace=script.workspace)
     row = shared_client()._request("GET", "/v1/system/sandbox", timeout=180).json()
@@ -120,16 +154,30 @@ def test_only_a_server_the_script_starts_runs_without_the_fence(
     fenced = result.settings["sandbox"]
     assert (fenced.value["state"], fenced.source) == (f"on ({row['mechanism']})", "server")
 
-    free = Builder(sandbox=False, workspace=script.workspace)
+    url, spans = collector
+    on = Local(telemetry=Telemetry(url))
+    free = Builder(sandbox=False, workspace=script.workspace, on=on)
     _play_write(script, outside / "free.txt")
-    result = free.run("Please write the file.")
+    trace, span = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+    result = free.run("Please write the file.", traceparent=f"00-{trace}-{span}-01")
     assert result.status == "completed", f"{result.error}{script.explain()}"
-    assert (outside / "free.txt").read_text(encoding="utf-8").strip() == "outside"
+    wrote = (outside / "free.txt").read_text(encoding="utf-8").splitlines()
+    assert wrote[0].strip() == "outside"
+    # What the server was started with is its own: a CLIO this command started has its own.
+    assert not [name for name in wrote[1:] if name in SERVER_OWN_ENV], wrote
     unfenced = result.settings["sandbox"]
     assert (unfenced.value["state"], unfenced.source) == ("off", "instance")
     assert result.settings["on"].value != shared_client().options.base_url  # two servers
     banner = capfd.readouterr().err
     assert re.search(r"sandbox +off +instance", banner), banner
+
+    # The run ended moments ago: its spans leave as the server stops.
+    assert result.trace_id == trace
+    _close_shared(in_process=False)
+    (turn,) = [row for row in spans if row["name"] == "clio.turn" and row["traceId"] == trace]
+    assert turn["parentSpanId"] == span
+    inside = [row for row in spans if row["parentSpanId"] == turn["spanId"]]
+    assert any(row["name"].startswith("execute_tool") for row in inside), spans
 
 
 @pytest.mark.timeout(600)

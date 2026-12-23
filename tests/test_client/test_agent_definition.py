@@ -52,6 +52,9 @@ def test_plugins_add_and_without_drops_along_the_class_chain() -> None:
     kept = [*base[:1], *base[2:], ("workspace", "Triage"), ("hdf5@^2", "careful")]
     assert _carried(Careful) == kept
     assert _carried(Again) == [*kept, ("shell", "Again")]
+    # The server is told what was dropped, so that no other plugin brings it back.
+    assert Careful.wire()["dropped"] == ["memory", "shell"]
+    assert Again.wire()["dropped"] == ["memory"] and "dropped" not in Triage.wire()
 
 
 def test_a_class_says_what_it_is_from_its_name_and_docstring() -> None:

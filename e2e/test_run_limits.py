@@ -38,7 +38,7 @@ def test_steps_are_counted_across_a_restart_and_time_without_a_client(
         limited = client.session(max_turns=2, title="Two steps")
         assert limited.run("One.").status == "completed", clio.explain()
         # Only the message says how long: nobody follows this run.
-        timed = client.sessions.create(title="Timed").id
+        timed = client.sessions.create(title="Timed", unattended=True).id
         client.messages.post(timed, "Please hang.", fields={"timeout_s": 4})
         reached = wait_for(
             lambda: client.sessions.get(timed).metadata.get("run_limit_reached"), 60, "the limit"

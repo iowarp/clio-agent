@@ -186,8 +186,10 @@ def key_of(on: Local) -> str:
 
 
 def _body(http: httpx.Client, path: str) -> dict[str, Any]:
+    from clio_agent.client.connection import read  # noqa: PLC0415
+
     # A server still busy with its own start can take a while over its first answers.
-    response = http.get(path, timeout=_READ_TIMEOUT_S)
+    response = read(http, path, timeout=_READ_TIMEOUT_S)
     if not response.is_success:
         raise error_from_response(response)
     return dict(response.json())

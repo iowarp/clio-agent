@@ -71,6 +71,16 @@ def begin(app: Any, sid: str, assignment: str, timeout_s: float | None) -> dict[
     return clock
 
 
+async def start(app: Any, sid: str, assignment: str, timeout_s: float | None) -> None:
+    """:func:`begin` and :func:`arm`, for a route that accepted a run's message."""
+
+    from clio_agent.gact.off_loop import join_off_loop  # noqa: PLC0415
+
+    clock = await join_off_loop(begin, app, sid, assignment, timeout_s)
+    if clock is not None:
+        arm(app, sid, clock)
+
+
 def remaining_s(clock: dict[str, Any]) -> float:
     """Seconds until ``clock`` runs out (negative once it has)."""
 
@@ -154,4 +164,14 @@ def stopped_by(app: Any, sid: str) -> dict[str, Any] | None:
     return dict(reached)
 
 
-__all__ = ["LIMIT", "arm", "begin", "current", "elapsed_s", "rearm", "remaining_s", "stopped_by"]
+__all__ = [
+    "LIMIT",
+    "arm",
+    "begin",
+    "current",
+    "elapsed_s",
+    "rearm",
+    "remaining_s",
+    "start",
+    "stopped_by",
+]

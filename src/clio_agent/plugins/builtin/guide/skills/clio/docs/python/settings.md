@@ -63,7 +63,7 @@ class Analyst(Standard):
 - **A denied tool is not there.** The model is not told of it and cannot call it. `deny` wins over the other two.
 - **With `model` or `code`, the policy covers every tool.** One you list on neither is denied, for example with `ToolPolicy(model=[workspace.tools.fs_read_file])`.
 - **Subagents follow the same policy.** One that cannot run scripts gets the tools meant for scripts directly.
-- **Prefer imported tools to names.** A misspelled `shell.tools.shell_bash` stops the script. A misspelled name in quotes denies nothing, and only the server's log says so.
+- **Prefer imported tools to names.** A misspelled `shell.tools.shell_bash` stops the script. A name in quotes is checked when the conversation starts: one the agent has no tool for is refused, with the nearest names. Only a tool of an MCP server whose tools CLIO cannot know yet is taken as you wrote it.
 - **There is no "ask".** Nobody watches a script's run, so a tool is allowed or denied. Your own deny rules in CLIO always hold.
 
 `mode = Mode.plan` is broader: the agent reads and proposes, and cannot change files.
@@ -86,6 +86,7 @@ If that model is unavailable, or lacks something the subagent needs, when the su
 | `turn_timeout` | The most seconds the agent may go without any progress; `None` for no limit |
 | `timeout` | The most seconds a whole run may take |
 | `max_turns`, `max_budget_usd` | The most model steps, and the most money, a run may use |
+| `traceparent` | The trace of the program that runs the agent, when CLIO [exports telemetry](docs/python/where-clio-runs.md#launch-settings) |
 
 ## The sandbox and the network
 
@@ -103,4 +104,5 @@ The settings on this page belong to one conversation. CLIO keeps them with it, a
 |---|---|
 | `TypeError` or `ValueError` where you wrote it | The message says what the setting takes |
 | `ModelNotReachable` | CLIO has no sign-in or key for that model. Add it in CLIO's provider settings, or set the provider's variable |
+| `session_setting_tool_unknown` | `tool_policy` names a tool the agent does not have. Use one of the nearest names in the message, or add the plugin that brings the tool |
 | `session_setting_locked` | Your organization fixed this setting. Leave it out; the message gives the reason |

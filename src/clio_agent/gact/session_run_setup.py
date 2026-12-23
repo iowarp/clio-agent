@@ -14,7 +14,7 @@ agent's-own-flow branch of :func:`clio_agent.flows.runner.run_agent_flow`),
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
@@ -26,6 +26,9 @@ from clio_agent.gact.unattended import (
     record_trusted,
     reserved_keys,
 )
+
+if TYPE_CHECKING:
+    from clio_agent.gact.session_settings import SettingRefused
 
 
 class FlowRefused(RuntimeError):
@@ -84,14 +87,7 @@ def store_settings(app: Any, req: Any, metadata: dict[str, Any]) -> None:
         settings = requested_settings(req.settings, unattended=req.unattended)
         _refuse_denied_folder(app, req, settings)
     except SettingRefused as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=ErrorEnvelope(
-                error=ErrorInfo(
-                    error=exc.code, message=str(exc), details=exc.details, recoverable=True
-                )
-            ).model_dump(exclude_none=True),
-        ) from exc
+        raise HTTPException(status_code=422, detail=setting_refused_envelope(exc)) from exc
     if settings:
         metadata[SESSION_SETTINGS_KEY] = settings
 
@@ -112,6 +108,14 @@ def _refuse_denied_folder(app: Any, req: Any, settings: dict[str, Any]) -> None:
             key=run_sandbox.WRITE_KEY,
             folder=denied,
         )
+
+
+def setting_refused_envelope(exc: SettingRefused) -> dict[str, Any]:
+    """The 422 body for a refused session setting."""
+
+    return ErrorEnvelope(
+        error=ErrorInfo(error=exc.code, message=str(exc), details=exc.details, recoverable=True)
+    ).model_dump(exclude_none=True)
 
 
 def flow_refused_envelope(exc: FlowRefused) -> dict[str, Any]:
@@ -194,6 +198,7 @@ def prepare_run(
         SessionAgentUnavailable: The agent (or the agent with the flow's plugin) does
             not resolve.
         FlowRefused: ``flow`` cannot start; carries ``run_flow``'s typed refusal.
+        SettingRefused: The session's settings name a tool the agent does not have.
     """
 
     from clio_agent.flows.values import _plain  # noqa: PLC0415
@@ -241,6 +246,9 @@ def prepare_run(
         if refusal is not None:
             raise FlowRefused(refusal)
         metadata["agent_flow"] = {"id": req.flow.id, "options": _plain(req.flow.options)}
+    from clio_agent.gact.session_tool_names import refuse_unknown_tools  # noqa: PLC0415
+
+    refuse_unknown_tools(app, metadata, resolution)
     if req.unattended:
         metadata[UNATTENDED_KEY] = True
         trusted += [row for row in brought_by_script(resolution) if row not in trusted]
@@ -263,5 +271,6 @@ __all__ = [
     "prepare_run",
     "record_run_trust",
     "refuse_reserved_metadata",
+    "setting_refused_envelope",
     "store_settings",
 ]

@@ -280,8 +280,14 @@ def _parent_unavailable(
     return ResolutionError([Diagnostic("error", exc.reason, message)])
 
 
-def save_script_agent(service: PluginService, body: dict[str, Any]) -> AgentEntry:
+def save_script_agent(
+    service: PluginService, body: dict[str, Any]
+) -> tuple[AgentEntry, list[dict[str, str]]]:
     """Store a script's agent once it resolves; a spec that does not resolve is not kept.
+
+    Returns:
+        The agent, and what it goes without although its class did not say so: the plugins
+        that require one the class drops, as ``{"id", "reason", "because"}``.
 
     Raises:
         AgentDefinitionError: The spec is malformed.
@@ -315,14 +321,14 @@ def save_script_agent(service: PluginService, body: dict[str, Any]) -> AgentEntr
             script_entry(service, ref, record),
             script_plugin=script_content.script_ref(record.id) if plugin is not None else "",
         )
-        service.resolve_entry(
+        resolution = service.resolve_entry(
             entry, pin=False, untrusted=[], extra=[plugin] if plugin is not None else None
         )
         script_content.save(service.store, record.id, plugin)
         target = _directory(service.store.root) / f"{record.id}.json"
         target.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(target, json.dumps(record.to_dict(), indent=2))
-        return entry
+        return entry, [row for row in resolution.removed if row.get("reason") == "cascade"]
 
 
 def delete_script_agent(store: Any, agent_id: str) -> bool:

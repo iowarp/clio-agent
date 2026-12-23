@@ -156,11 +156,24 @@ def _accepts_structure(schema: Mapping[str, Any]) -> bool:
     return "array" in kinds or "object" in kinds
 
 
+def _accepts_null(schema: Mapping[str, Any]) -> bool:
+    kind = schema.get("type")
+    if kind is None:
+        options = schema.get("anyOf") or schema.get("oneOf") or []
+        listed = None in (schema.get("enum") or ())
+        return listed or any(_accepts_null(o) for o in options if isinstance(o, Mapping))
+    return kind == "null" or (isinstance(kind, list) and "null" in kind)
+
+
 def _value(raw: str, schema: Mapping[str, Any]) -> Any:
     text = raw[1:] if raw.startswith("\n") else raw
     text = text[:-1] if text.endswith("\n") else text
     if not _accepts_string(schema):
         return json.loads(text)
+    if text.strip() == "null" and _accepts_null(schema):
+        # An optional string left empty: ``null`` is its JSON, as :func:`render_invoke`
+        # writes one, and not the word.
+        return None
     if _accepts_structure(schema) and text.lstrip()[:1] in ("[", "{"):
         # A string-or-structure parameter written as a JSON array or object is that
         # structure; read as text it reaches the tool as the string '["v(out)"]'.

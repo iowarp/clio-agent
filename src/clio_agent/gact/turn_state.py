@@ -255,6 +255,8 @@ class TurnState:
     trigger_metadata: dict[str, Any] = field(default_factory=dict)
     #: The typed result this turn is asked for (``agents/typed_output.py``), if any.
     typed_output: "TypedOutput | None" = None
+    #: The trace this turn's spans are exported in (``run_trace.py``), if any.
+    otel_trace_id: str = ""
 
     @property
     def carried_metadata(self) -> dict[str, Any]:

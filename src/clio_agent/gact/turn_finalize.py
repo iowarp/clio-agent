@@ -12,6 +12,7 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.gact import run_trace
 from clio_agent.gact.agents import typed_output
 from clio_agent.gact.artifacts.cas_gc import finalize_cas_budget_check
 from clio_agent.gact.artifacts.grounding import ground_answer_artifacts
@@ -246,6 +247,8 @@ def finalize_turn(
 
     state.assistant_metadata = dict(state.carried_metadata)  # a recovery's resumes_turn
     stamp_summon_outcome(state.app, state.turn_id, state.assistant_metadata)
+    if state.otel_trace_id:
+        state.assistant_metadata[run_trace.TRACE_ID_KEY] = state.otel_trace_id
     typed_output.settle(state, pred)  # the requested output, or what its absence means
     if state.turn_agent_id:
         state.assistant_metadata["turn_agent"] = {

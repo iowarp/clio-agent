@@ -310,6 +310,7 @@ def default_target() -> Local | Remote:
 def connect(
     on: Local | Remote | None = None,
     *,
+    workspace: str | os.PathLike[str] = ".",
     banner: bool = True,
     server_env: Mapping[str, str] | None = None,
 ) -> ClioClient:
@@ -319,7 +320,10 @@ def connect(
 
     Args:
         on: Where CLIO runs. Default: :func:`default_target`.
-        banner: Print the connection line to stderr.
+        workspace: The folder the client's runs work in, on the server's machine.
+            Default: the one the script runs from.
+        banner: Print the connection line to stderr, once per server however many clients
+            and agents this process has.
         server_env: Environment for a server this call starts (a model provider's key,
             for example). Ignored when the server already runs:
             ``client.connection.started`` says which happened.
@@ -331,8 +335,11 @@ def connect(
 
     from clio_agent.client.client import ClioClient  # noqa: PLC0415 - client imports this
 
+    folder = os.fspath(workspace)
+    if not folder.strip():
+        raise ValueError("connect(workspace=...) must name a folder")
     client = ClioClient(
-        ClioOptions(banner=banner),
+        ClioOptions(banner=banner, workspace=folder),
         on=on if on is not None else default_target(),
         server_env=server_env,
     )

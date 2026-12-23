@@ -508,6 +508,8 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         body = await json_body(request, route="POST /v1/sessions/{sid}/compact")
         focus = (body.get("focus") or "").strip()
         compact = compact_session_context
+        # The check for pending input that a turn's release starts is not a running turn.
+        await app.state.turn_runner.settle_admission(sid)
         try:
             return await run_off_loop(
                 lambda: compact(app, sid, trigger="manual", focus=focus, scope=scope)

@@ -1,46 +1,27 @@
 """The start-up banner: what a script's agent runs as, and who chose each value.
 
-The connection line comes first, once per server however many agents use it
-(:func:`print_server`); the rest is printed once per agent instance. All of it goes to
+The connection line comes first, once per server however many agents and clients use it
+(:func:`clio_agent.client.connection.print_connection`); the rest is printed once per agent instance. All of it goes to
 stderr.
 """
 
 from __future__ import annotations
 
 import sys
-import threading
-import weakref
 from typing import TYPE_CHECKING
 
 from clio import definition, run_settings
 from clio.settings import SettingValue
-from clio_agent.client.connection import print_connection
 
 if TYPE_CHECKING:
     from clio.agent import Agent
     from clio.run_settings import Run
-    from clio_agent.client.client import ClioClient
     from clio_agent.client.types import Session
 
 _FROM = {"default": "the folder this script runs from"}
 NOBODY_ASKED = (
     'nobody is asked: permissions are granted (deny rules apply), questions get "not available".'
 )
-
-_lock = threading.Lock()
-#: The open clients whose server's line was printed.
-_printed: weakref.WeakSet[ClioClient] = weakref.WeakSet()
-
-
-def print_server(client: ClioClient) -> None:
-    """Print how this script holds ``client``'s server, unless it said so already."""
-
-    with _lock:
-        url = client.options.base_url
-        if any(not known.closed and known.options.base_url == url for known in _printed):
-            return
-        _printed.add(client)
-    print_connection(client)
 
 
 def composition(cls: type[Agent]) -> str:
@@ -82,8 +63,12 @@ def print_run(
     """
 
     made_of = composition(run.agent) if earlier is None else "the earlier session's agent"
-    rows = [
-        ("agent", f"{agent_ref}  ({made_of})", ""),
+    rows = [("agent", f"{agent_ref}  ({made_of})", "")]
+    if earlier is None and (gone := run.client._left_out.get(agent_ref)):
+        # ``without`` takes what requires a dropped plugin along: say so.
+        why = ", ".join(f"{row['id']} (it requires {row['because']})" for row in gone)
+        rows.append(("left out", why, ""))
+    rows += [
         ("model", str(model.value), model.source),
         ("workspace", str(workspace.value), _FROM.get(workspace.source, workspace.source)),
     ]
@@ -98,4 +83,4 @@ def print_run(
     print("\n".join(text), file=sys.stderr, flush=True)
 
 
-__all__ = ["NOBODY_ASKED", "composition", "print_run", "print_server"]
+__all__ = ["NOBODY_ASKED", "composition", "print_run"]
