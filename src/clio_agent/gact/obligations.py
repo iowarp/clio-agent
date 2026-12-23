@@ -97,6 +97,21 @@ class Obligations:
             self._wanted.add(session_id)
             self._wake.set()
 
+    async def wait_for_slot(self) -> None:
+        """A held conversation may need recovery before it can give the first reply."""
+        from clio_agent.gact import first_chat_gate
+
+        async with asyncio.TaskGroup() as group:
+            background = group.create_task(
+                first_chat_gate.wait_for_background_slot(self.conversations.app)
+            )
+            wanted = group.create_task(self._wake.wait())
+            _, pending = await asyncio.wait(
+                (background, wanted), return_when=asyncio.FIRST_COMPLETED
+            )
+            for task in pending:
+                task.cancel()
+
     async def run(self) -> None:
         """Recover every held conversation without auto-starting turns from pre-restart mail."""
         conversations = self.conversations
