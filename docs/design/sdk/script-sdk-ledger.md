@@ -429,9 +429,10 @@ the last merge. Each request is plain: it names no tool and no steps.
 | `nightly_job.py` | Exit 0 in 24 s |
 | `own_server.py`, twice | Exit 0 in 11 s, then 3 s on the lingering server |
 | `chain.py` | Hung until a server defect was fixed (below); then exit 0 in 140 s, its own check passed ($0.42) |
-| `graph.py` (bug) | Exit 1 in 101 s: the bug was fixed and the script's own checks pass, and the two reviewer agents did not approve within 3 rounds ($1.53). The agents' judgement, as the examples index describes |
+| `graph.py` (bug) | First run: exit 1 in 101 s, the bug fixed and not approved in 3 rounds ($1.53). That was a server defect, not the reviewers' judgement (below). After the fix: exit 0 in 57 s, approved in one round ($0.28) |
 | `graph.py --demo question`, `--demo feature` | Exit 0 in 28 s and 118 s |
-| `remote_ssh.py`, `manage_server.py` | Not run on a real model: `e2e/test_remote_ssh.py` and `e2e/test_manage_server.py` run them with the scripted model |
+| `manage_server.py` | Exit 0 in 14 s against a server the script started: the marketplace installed, the agents listed, the schedule and the deny rule added. It runs no model |
+| `remote_ssh.py` | Not run on a real model: a real run installs CLIO from PyPI on the other machine, and no release carries this work yet. `e2e/test_remote_ssh.py` runs it against a real `sshd` on loopback with the scripted model, as plan 16.2 item 11 asks |
 
 **The defect `chain.py` found.** The lane that restores work a shutdown left open starts
 behind the first chat (`gact/task_runtime.py`, `gact/obligations.py`). A workflow run does
@@ -441,6 +442,41 @@ workflow's first step, took it for work a restart had interrupted, and held it
 before the server started. `e2e/test_restart.py` passes; `tests/test_gact`,
 `tests/test_client` and `tests/test_serve` after the fix: 656 passed, 8 skipped. No
 scripted journey reaches it, because a scripted run ends long before the lane starts.
+
+**The defect `graph.py` found.** One reviewer reported that it could not find the code.
+Its shell commands had all failed with `default_permissions requires a [permissions]
+table`: two commands that start at the same moment in one workspace share a fence profile
+file (`runtime/sandbox_codex_layers.py::write_codex_layer`), and one rewrote it while the
+other's sandbox read it. The file is now written whole and is not rewritten while a
+command holds it. `e2e/test_script_parallel_runs.py` (two agents in one folder, each
+running commands at once) fails without the fix and passes with it. The example's two
+deciding nodes now return typed results (`output_schema`) in place of JSON read out of
+text.
+
+**Hooks on a real model.** A plain request ("Add a line to audit.log saying the Q3 report
+was reviewed today") to an agent with a `tool_call` hook and a `stop` hook, both functions
+of the script: the first refused the write, the file was unchanged and the agent gave the
+hook's reason; the second sent the agent back once, and its answer then carried what the
+hook asked for. Exit 0 in 23 s. Live, plain request. A hook's refusal is not listed in
+`result.refused`, which holds permission refusals.
+
+## Final state of the branch
+
+- **Static checks, in the environment CI's static job installs** (`uv sync --python 3.14
+  --extra dev --extra claude-code --extra copilot`): `ruff check`, `ruff format --check`,
+  `mypy src/` (no issues in 2,263 files, after taking develop's fixes for the six errors in
+  three server modules) and the generated-file checks: the marketplace module, the
+  environment reference, the Python reference, the model overlay, the docs export.
+- **Contract tests:** `tests/test_runtime`, `test_gact`, `test_client`, `test_serve`,
+  `test_tools`, `test_plugins`: 737 passed, 9 skipped.
+- **Journeys:** every file in `e2e/`, one at a time: 58 cases passed, 3 skipped
+  (`test_ssh_fence`, `test_store_upgrade`, `test_ui_first_chat`).
+- **Website:** 185 pages built.
+- **Branches:** `sdk-work` in clio-agent, clio-agent-marketplace and gact-tui. `develop`
+  has moved 276 commits since it was last merged into `sdk-work`; it has not been merged
+  again.
+- **Not verified live, as the plan allows:** a real HPC login node, sign-ins that need a
+  browser, `remote_ssh.py` on a real model, macOS and Windows.
 
 ## Notes from the lead for the work after this
 
