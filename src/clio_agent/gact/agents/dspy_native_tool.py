@@ -45,7 +45,8 @@ _PARSED_LOCK = threading.Lock()
 def _parse_key(func: Callable[..., Any], arg_desc: dict[str, str] | None) -> tuple[Any, ...] | None:
     """Everything ``dspy.Tool._parse_function`` reads from ``func``; ``None`` when the
     callable has no code object to key on (it is then parsed every time)."""
-    target: Any = func
+    # A wrapper (a tool's time limit) shares one code object among every function it wraps.
+    target: Any = inspect.unwrap(func)
     if not (inspect.isfunction(func) or inspect.ismethod(func)):
         target = type(func).__call__
     code = getattr(target, "__code__", None)

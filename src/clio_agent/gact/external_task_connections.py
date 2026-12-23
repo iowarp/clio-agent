@@ -26,7 +26,12 @@ from clio_agent.gact import (
 )
 from clio_agent.gact.native_work import now
 from clio_agent.runtime import net_refusals
-from clio_agent.tools import fleet_close_listeners, namespace_instances, shared_direct_connections
+from clio_agent.tools import (
+    declared_timeouts,
+    fleet_close_listeners,
+    namespace_instances,
+    shared_direct_connections,
+)
 from clio_agent.tools.mcp_runtime import enter_connection
 from clio_agent.tools.mcp_stderr import format_failure_reason, uncertain_fields  # noqa: F401
 from clio_agent.tools.namespace_holders import add_holder
@@ -545,8 +550,10 @@ SCRIPT_CALL_CANCELLED_TEXT = (
 
 
 def _cut_off_text(self: ExternalTasks, sid: str) -> str:
-    """Why a plain call is cut off now: its view's request went, its turn stopped, or
-    the script that made it was stopped."""
+    """Why a plain call is cut off now: its view's request went, its turn stopped, the
+    script that made it was stopped, or it passed the limit its plugin declares."""
+    if limit := declared_timeouts.expired_text():
+        return limit
     if view_call_cancel.requested():
         return view_call_cancel.VIEW_CALL_CANCELLED_TEXT
     from clio_agent.gact.cancellation_check import turn_stop_requested  # noqa: PLC0415

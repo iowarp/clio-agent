@@ -2,7 +2,7 @@
 
 :func:`server_row` is what ``resolve`` records under ``mcp_servers`` for each
 server: its owning plugin, spec, disclosure (defer, description, callers,
-permission, per-tool settings) and, when the plugin declares any, the host
+permission, time limit, per-tool settings) and, when the plugin declares any, the host
 semantics slice that server gets (``host``, see :mod:`.host_semantics`).
 """
 
@@ -28,6 +28,8 @@ def server_row(record: PluginRecord, name: str, spec: Any) -> dict[str, Any]:
         "permission": disclosed.get("permission"),
         "tools": dict(disclosed.get("tools") or {}),
     }
+    if disclosed.get("timeout_s") is not None:
+        row["timeout_s"] = disclosed["timeout_s"]
     if host := server_host(record, name):
         row["host"] = host
     return row
