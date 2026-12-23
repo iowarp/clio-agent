@@ -514,8 +514,26 @@ def apply_experiment_statuses(
     return out
 
 
+def run_count(entries: Iterable[Mapping[str, Any]]) -> int:
+    """How many distinct calls the study's experiments link as ``ran``: its runs.
+
+    Results (observations) are not runs; every surface that says "N runs" counts this.
+    """
+
+    return len(
+        {
+            str(run.get("call") or "")
+            for entry in entries
+            if entry.get("type") == "experiment"
+            for run in entry.get("runs") or ()
+            if isinstance(run, Mapping) and run.get("call")
+        }
+    )
+
+
 __all__ = [
     "EXPLICIT_EXPERIMENT_STATUSES",
     "VERDICT_HYPOTHESIS_STATUSES",
     "apply_experiment_statuses",
+    "run_count",
 ]

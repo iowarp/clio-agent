@@ -268,7 +268,7 @@ def test_a_check_keeps_every_outcome_under_its_idea(study: Study) -> None:
         "pass",
     ]
     derived = entries[check]["derived"]
-    assert (derived["state"], derived["runs"]) == ("mixed", 3)
+    assert (derived["state"], derived["results"]) == ("mixed", 3)
     assert derived["ideas"] == [
         {
             "hypothesis": ids["idea"],
@@ -513,12 +513,13 @@ def test_the_log_read_carries_every_entry_type(study: Study) -> None:
     assert check["status"] == "open" and check["fields"]["kind"] == "target"
     assert check["derived"]["state"] == "pass" and check["derived"]["question"] == ids["question"]
     assert check["derived"]["newest_outcome"] == observation["id"]
-    assert by_type["experiment"][0]["status"] == "awaiting_verdict"
+    # Its run ended and the conclusion cites its observation, which records the verdict.
+    assert by_type["experiment"][0]["status"] == "done"
     assert read["stops"] == []
     # The agent's read returns the same checks, and its type filter takes "check".
     queried = study.tool("query_log", {"type": "check"})
     assert [entry["id"] for entry in queried["entries"]] == [target]
-    assert queried["entries"][0]["derived"]["runs"] == 1
+    assert queried["entries"][0]["derived"]["results"] == 1
 
 
 def test_the_study_sources_have_their_rows(study: Study) -> None:
@@ -553,7 +554,7 @@ def test_the_study_sources_have_their_rows(study: Study) -> None:
             "kind",
             "status",
             "state",
-            "runs",
+            "results",
             "passes",
             "failures",
             "declared_after_run",
@@ -567,7 +568,7 @@ def test_the_study_sources_have_their_rows(study: Study) -> None:
         "kind": "target",
         "status": "open",
         "state": "pass",
-        "runs": 1,
+        "results": 1,
         "passes": 1,
         "failures": 0,
         "declared_after_run": False,
@@ -706,13 +707,15 @@ def test_a_study_reads_another_study_of_its_workspace_and_cites_only_its_own(
     assert listed["own_study"] == ""
     [row] = listed["studies"]
     assert {
-        key: row[key] for key in ("study", "question", "concluded", "ideas", "runs", "checks")
+        key: row[key]
+        for key in ("study", "question", "concluded", "ideas", "runs", "results", "checks")
     } == {
         "study": ids["question"],
         "question": "What sets the period?",
         "concluded": True,
         "ideas": 1,
-        "runs": 1,
+        "runs": 0,
+        "results": 1,
         "checks": 1,
     }
     assert study.tool("query_log", None, sid=later.id)["reason"] == "study_missing"
@@ -1473,8 +1476,8 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     assert "conflict" not in undecided_types
     assert "check" not in undecided_types
 
-    # Settle question and hypotheses; exp transitions automatically from awaiting_verdict -> done.
-    assert study.entries()[exp]["status"] == "awaiting_verdict"
+    # The conclusion's claim cites the experiment's observation: that is its verdict.
+    assert study.entries()[exp]["status"] == "done"
     assert study.tool("set_status", h, "supported", "9.4 N <= 12 N")["accepted"]
     assert study.entries()[exp]["status"] == "done"
     assert study.tool("set_status", h2, "refuted", "9.4 N < 10 N")["accepted"]
@@ -1767,7 +1770,7 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
         {"question": q2},
     )
     assert concl["accepted"], concl
-    # Add a pending evidence check before compiling v1 so ## Checks exercises the "No run" row
+    # Add a pending evidence check before compiling v1 so ## Checks exercises the "No result" row
     # without tripping the conclusion gate's unresolved-check refusal.
     ev_pending = _check(
         study,
@@ -1801,7 +1804,7 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
     assert "Agent tried to fake this" not in text_v1
     assert "*Filled in from the log. The agent did not write this table.*" in text_v1
     assert "| Cruise lift at least 120 N | Target | 1 | Met |" in text_v1
-    assert "| Old mass target under 2.5 kg | Target, replaced | 0 | No run |" in text_v1
+    assert "| Old mass target under 2.5 kg | Target, replaced | 0 | No result |" in text_v1
     assert (
         "| Wind-tunnel smoke test | Target | 0 | Waived (by person: tunnel booked next month) |"
         in text_v1
@@ -1810,10 +1813,10 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
         "| Grid convergence within 1% | Evidence (Convergence) | 1 | "
         "Failed — Coarse mesh diverged by 3.2% |" in text_v1
     )
-    assert "| NACA 2412 benchmark match | Evidence (Known case) | 0 | No run |" in text_v1
+    assert "| NACA 2412 benchmark match | Evidence (Known case) | 0 | No result |" in text_v1
     assert "## Not checked" in text_v1
     assert "- Full-scale aeroelastic flutter test" in text_v1
-    assert f"[Run 1](science-entry://{q1}/{obs_pass})" in text_v1
+    assert f"[Result 1](science-entry://{q1}/{obs_pass})" in text_v1
     assert "bare Idea 1" in text_v1
     # No raw entry id leaked outside URLs / header comment.
     body_without_header = text_v1.split("\n\n", 1)[1]
@@ -2001,7 +2004,7 @@ def test_session_export_includes_science_log_section_in_sl1_words(study: Study) 
     assert "Not checked" in html_out
     assert "High-temperature creep over 100 hours" in html_out
     assert "Idea 1" in html_out
-    assert "Run 1" in html_out
+    assert "Result 1" in html_out
     # Raw entry IDs must not appear in visible Science log section HTML.
     science_section = html_out.split('<section id="science-log"', 1)[1].split("</section>", 1)[0]
     for eid in (q, target, waived, ev_chk, idea, exp, obs1):
@@ -2031,6 +2034,7 @@ def test_experiment_status_comes_only_from_runs_linked_to_it(
     history = study.app.state.task_history
     owner = TaskOwner(human_id="local", session_id=study.sid, assignment_id="assign_exp_status")
     clock = [datetime.now(timezone.utc)]
+    created: dict[str, str] = {}
 
     def task(
         handle: str,
@@ -2053,7 +2057,8 @@ def test_experiment_status_comes_only_from_runs_linked_to_it(
                 description_missing=False,
                 invocation_id=call,
                 tool=tool,
-                created_at=now,
+                # A handle's creation time is part of its identity; only its state moves.
+                created_at=created.setdefault(handle, now),
                 updated_at=now,
                 status=status,
                 raw_status=status,
@@ -2242,6 +2247,7 @@ def test_closeout_surfaces_planned_helper_methods_and_report_excludes_stale_work
         "id"
     ]
     main_call = study.call("run_python", {"ok": True, "slope": 0.42})
+    assert study.tool("link", main_exp, "ran", f"call:{study.sid}/{main_call}")["accepted"]
     main_obs = study.entry(
         "observation",
         {
