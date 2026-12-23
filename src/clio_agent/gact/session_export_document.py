@@ -214,13 +214,31 @@ def _format_criterion(fields: dict[str, Any]) -> str:
     return " — ".join(parts)
 
 
+def _science_log_counts(entries: list[dict[str, Any]], stops: int) -> str:
+    """The Science log header's counts, each with its singular or plural noun."""
+    from clio_agent.gact.science_log.experiment_status import run_count  # noqa: PLC0415
+
+    def kind(name: str) -> int:
+        return sum(1 for e in entries if e.get("type") == name)
+
+    counts = [
+        (kind("hypothesis"), "idea", "ideas"),
+        (run_count(entries), "run", "runs"),
+        (kind("observation"), "result", "results"),
+        (kind("check"), "check", "checks"),
+        (kind("conclusion"), "conclusion", "conclusions"),
+    ]
+    if stops:
+        counts.append((stops, "stop", "stops"))
+    return ", ".join(f"{n} {one if n == 1 else many}" for n, one, many in counts)
+
+
 def _science_log_section(science_log: dict[str, Any] | None) -> str:
     """Render the Science log archive section (CQ20) using SL1 plain-language vocabulary."""
 
     if not isinstance(science_log, dict) or not science_log.get("in_study"):
         return ""
     from clio_agent.gact.science_log import checks as _checks  # noqa: PLC0415
-    from clio_agent.gact.science_log.experiment_status import run_count  # noqa: PLC0415
     from clio_agent.gact.science_log.report import (  # noqa: PLC0415
         active_target_ids,
         check_kind_label,
@@ -271,9 +289,7 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
         '<section id="science-log" class="export-section">',
         "<h2>Science log</h2>",
         f"<h3>{escape(study_title)}</h3>",
-        f'<p class="meta">{len(ideas)} ideas, {run_count(entries)} runs, '
-        f"{len(results)} results, {len(checks)} checks, "
-        f"{len(conclusions)} conclusions" + (f", {len(stops)} stops" if stops else "") + "</p>",
+        f'<p class="meta">{_science_log_counts(entries, len(stops))}</p>',
     ]
 
     if conclusions:
@@ -677,7 +693,6 @@ _FALLBACK_MAX_CONCLUSIONS = 5
 
 def _bounded_science_log_summary(science_log: dict[str, Any]) -> str:
     """Render a compact Science log summary when a study has too many entries for static DOM."""
-    from clio_agent.gact.science_log.experiment_status import run_count  # noqa: PLC0415
     from clio_agent.gact.science_log.report import human_entry_labels  # noqa: PLC0415
 
     entries = [e for e in science_log.get("entries") or () if isinstance(e, dict)]
@@ -709,18 +724,13 @@ def _bounded_science_log_summary(science_log: dict[str, Any]) -> str:
         if title_entry is not None
         else "Study"
     )
-    ideas = sum(1 for e in entries if e.get("type") == "hypothesis")
-    results = sum(1 for e in entries if e.get("type") == "observation")
-    checks = sum(1 for e in entries if e.get("type") == "check")
     conclusions = [e for e in entries if e.get("type") == "conclusion"]
 
     blocks: list[str] = [
         '<section id="science-log" class="export-section">',
         "<h2>Science log</h2>",
         f"<h3>{escape(study_title)}</h3>",
-        f'<p class="meta">{ideas} ideas, {run_count(entries)} runs, {results} results, '
-        f"{checks} checks, "
-        f"{len(conclusions)} conclusions" + (f", {len(stops)} stops" if stops else "") + "</p>",
+        f'<p class="meta">{_science_log_counts(entries, len(stops))}</p>',
     ]
     if conclusions:
         blocks.append("<h3>Answer</h3>")
