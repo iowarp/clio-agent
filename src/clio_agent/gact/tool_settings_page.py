@@ -33,6 +33,7 @@ from typing import Any, get_args
 from clio_agent import conf
 from clio_agent.gact.code_mode.grants import covering_postures
 from clio_agent.gact.runtime import tool_permission_layers as layers
+from clio_agent.gact.runtime.permission_policies import POLICY_LOCK
 from clio_agent.tools.tool_settings import (
     CALLERS,
     CALLERS_BOTH,
@@ -651,7 +652,8 @@ def save_tool_settings(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
         value = body["permission"]
         if value is not None and value not in PERMISSIONS:
             raise ValueError(f"permission must be one of {', '.join(PERMISSIONS)} or null")
-        _save_rules(app, names, value)
+        with POLICY_LOCK:
+            _save_rules(app, names, value)
     if "callers" in body:
         value = body["callers"]
         if value is not None and value not in CALLERS:
@@ -715,19 +717,20 @@ def remove_rule(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("tool is required")
     keys = ("scope", "scope_id", "action", "path_pattern")
     want = {key: str(body.get(key) or "") for key in keys}
-    policies = list(getattr(app.state, "permission_policies", []) or [])
-    kept = [
-        p
-        for p in policies
-        if not (
-            isinstance(p, Mapping)
-            and p.get("tool_name_pattern") == name
-            and all(str(p.get(key) or "") == want[key] for key in keys)
-        )
-    ]
-    if len(kept) == len(policies):
-        raise LookupError("No saved rule matches")
-    _store(app, kept)
+    with POLICY_LOCK:
+        policies = list(getattr(app.state, "permission_policies", []) or [])
+        kept = [
+            p
+            for p in policies
+            if not (
+                isinstance(p, Mapping)
+                and p.get("tool_name_pattern") == name
+                and all(str(p.get(key) or "") == want[key] for key in keys)
+            )
+        ]
+        if len(kept) == len(policies):
+            raise LookupError("No saved rule matches")
+        _store(app, kept)
     return {"removed": len(policies) - len(kept)}
 
 
