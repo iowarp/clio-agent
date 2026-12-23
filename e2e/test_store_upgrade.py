@@ -19,7 +19,7 @@ import subprocess
 from collections.abc import Callable
 
 import pytest
-from conftest import Clio, wait_for
+from conftest import MODEL_ID, Clio, wait_for
 
 from clio_agent.client import Message
 
@@ -52,10 +52,16 @@ def test_update_keeps_the_conversation(own_clio: Callable[..., Clio]) -> None:
     old = own_clio("store", python=python)
     old.model.play([{"when": {"user": "remember the code"}, "reply": {"text": "Noted."}}])
     old.start()
-    # Use the public wire API: the current SDK requires a server of its own version.
+    # The current SDK requires a matching server. Naming the scripted model on the
+    # old wire API also makes the first message wait for the host being built at boot.
     sid = old.post(
         "/v1/sessions",
-        {"workspace_id": "ws_default", "title": "Update journey", "unattended": True},
+        {
+            "workspace_id": "ws_default",
+            "title": "Update journey",
+            "unattended": True,
+            "model": {"provider_id": "lm_studio", "model_id": MODEL_ID},
+        },
     )["id"]
     endpoint = f"/v1/sessions/{sid}/messages"
     old.post(endpoint, {"parts": [{"type": "text", "text": f"Please remember the code {code}."}]})
