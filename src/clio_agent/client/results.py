@@ -22,6 +22,7 @@ import httpx
 
 from clio_agent.client.errors import (
     ClioConnectionError,
+    ClioSDKError,
     NotFoundError,
     ResultUnavailable,
     RunFailed,
@@ -418,6 +419,28 @@ def _written_by_run(row: dict[str, Any]) -> bool:
 # --------------------------------------------------------------------------- #
 
 
+class OutputUnavailable(ClioSDKError):
+    """``result.output`` was read on a run that produced none.
+
+    Attributes:
+        result: The run's :class:`RunResult`.
+        error: Why the run failed; ``None`` when it did not, and no type was asked for.
+    """
+
+    def __init__(self, result: RunResult) -> None:
+        self.result = result
+        self.error = result.error
+        if self.error is not None:
+            why = f"it ended {result.status} ({self.error.code}): {self.error.message}"
+        else:
+            why = "no output_schema was given. Give one: run(..., output_schema=Report)"
+        super().__init__(f"The run has no typed output: {why}")
+
+
+#: What ``RunResult`` holds until a typed output is set.
+_NO_OUTPUT: Any = object()
+
+
 @dataclass
 class RunResult:
     """What a run returns (and what a stream ends with).
@@ -447,6 +470,22 @@ class RunResult:
     #: Every setting the run had, with its value and where it came from.
     settings: dict[str, Any] = field(default_factory=dict)
     _records: RunRecords | None = field(default=None, repr=False, compare=False)
+    #: The server's record of the typed result: ``{"value": ..., "corrections": 0}``.
+    _submitted: dict[str, Any] | None = field(default=None, repr=False, compare=False)
+    _output: Any = field(default=_NO_OUTPUT, repr=False, compare=False)
+
+    @property
+    def output(self) -> Any:
+        """The typed result: a value of the run's ``output_schema``.
+
+        Raises:
+            OutputUnavailable: The run produced none: it failed (``error`` says why), or no
+                ``output_schema`` was given.
+        """
+
+        if self._output is _NO_OUTPUT:
+            raise OutputUnavailable(self)
+        return self._output
 
     def raise_for_status(self) -> RunResult:
         """Raise :class:`RunFailed` unless the run completed; else return this result."""
@@ -510,6 +549,7 @@ class RunResult:
 __all__ = [
     "Artifact",
     "Change",
+    "OutputUnavailable",
     "RunRecords",
     "RunResult",
     "RunTask",
