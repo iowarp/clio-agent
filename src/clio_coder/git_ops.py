@@ -792,16 +792,29 @@ def _untracked_lines(wt_root: Path, rel_path: str) -> tuple[int, int]:
     return (lines + (last != b"\n"), 0)
 
 
-def _parse_numstat(raw: bytes) -> dict[str, tuple[int, int]]:
-    stats: dict[str, tuple[int, int]] = {}
-    for line in raw.decode("utf-8", errors="replace").splitlines():
-        parts = line.split("\t", 2)
-        if len(parts) == 3:
-            ins_s, del_s, path = parts
-            stats[path] = (
-                int(ins_s) if ins_s.isdigit() else 0,
-                int(del_s) if del_s.isdigit() else 0,
-            )
+def _diff_stats(raw: bytes) -> dict[str, tuple[str, int, int]]:
+    """Join Git's --raw and --numstat -z sections by destination path."""
+    statuses: dict[str, str] = {}
+    stats: dict[str, tuple[str, int, int]] = {}
+    fields = iter(raw.decode("utf-8", errors="replace").split("\0"))
+    for field in fields:
+        if not field:
+            continue
+        if field.startswith(":"):
+            status = field.rsplit(" ", 1)[1][0]
+            if status in {"R", "C"}:
+                next(fields)  # source path
+            statuses[next(fields)] = status
+            continue
+        ins, dels, path = field.split("\t", 2)
+        if not path:
+            next(fields)  # rename/copy source
+            path = next(fields)
+        stats[path] = (
+            statuses[path],
+            int(ins) if ins != "-" else 0,
+            int(dels) if dels != "-" else 0,
+        )
     return stats
 
 
@@ -821,18 +834,22 @@ def worktree_status(worktree_path: Path | str, *, base_commit: str | None = None
     porcelain = _parse_porcelain_z(out_st)
     num_args = [
         "diff",
+        "--raw",
         "--numstat",
+        "-z",
         *([base_commit] if base_commit else ["HEAD"] if has_head else []),
     ]
-    rc_n, out_n, _ = _run_git(wt_root, num_args)
-    numstats = _parse_numstat(out_n) if rc_n == 0 else {}
+    stats = _diff_stats(_git_checked(wt_root, num_args, "git_diff_failed", "git diff failed"))
 
     files: list[ChangedFile] = []
     seen: set[str] = set()
     for xy, rel in porcelain:
         seen.add(rel)
         untracked = xy == "??"
-        ins, dels = numstats.get(rel) or (_untracked_lines(wt_root, rel) if untracked else (0, 0))
+        if rel in stats:
+            _, ins, dels = stats[rel]
+        else:
+            ins, dels = _untracked_lines(wt_root, rel) if untracked else (0, 0)
         files.append(
             ChangedFile(
                 path=rel,
@@ -845,9 +862,9 @@ def worktree_status(worktree_path: Path | str, *, base_commit: str | None = None
             )
         )
     if base_commit is not None:
-        for rel, (ins, dels) in numstats.items():
+        for rel, (status, ins, dels) in stats.items():
             if rel not in seen:
-                files.append(ChangedFile(rel, "M", False, False, False, ins, dels))
+                files.append(ChangedFile(rel, status, False, False, False, ins, dels))
     return WorktreeStatus(wt_root, head, branch, base_commit, bool(porcelain), files)
 
 
