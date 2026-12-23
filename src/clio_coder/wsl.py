@@ -23,10 +23,12 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path, PureWindowsPath
+from typing import Any
 
 from clio_coder import git_ops
 from clio_coder.fx_packaging import (
@@ -662,6 +664,152 @@ def provision_wsl_fx(distro: str = "") -> str:
     return _text(proc.stdout).splitlines()[-1]
 
 
+_LXSS_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Lxss"
+_ERROR_NO_MORE_ITEMS = 259
+
+
+def _normalize_windows_fs_path(raw: str) -> str:
+    """Normalize a Windows path (including ``\\\\?\\`` extended prefixes) for equality checks."""
+    text = raw.strip()
+    if not text:
+        return ""
+    if text.startswith("\\\\?\\UNC\\"):
+        text = "\\\\" + text[8:]
+    elif text.startswith("\\\\?\\"):
+        text = text[4:]
+    elif text.startswith("//?/UNC/"):
+        text = "//" + text[8:]
+    elif text.startswith("//?/"):
+        text = text[4:]
+    try:
+        resolved = str(Path(text).expanduser().resolve())
+    except OSError:
+        resolved = os.path.normpath(text)
+    if resolved.startswith("\\\\?\\UNC\\"):
+        resolved = "\\\\" + resolved[8:]
+    elif resolved.startswith("\\\\?\\"):
+        resolved = resolved[4:]
+    return os.path.normcase(os.path.normpath(resolved)).rstrip("\\/")
+
+
+def _read_wsl_distro_base_path(distro: str) -> tuple[str | None, str]:
+    """Read ``BasePath`` for ``distro`` from ``HKCU\\...\\Lxss``.
+
+    Returns ``(base_path, error)``:
+    - ``(str, "")`` when one matching Lxss entry has a non-empty ``BasePath``.
+    - ``(None, "")`` when Lxss was read cleanly and ``distro`` is not registered.
+    - ``(None, reason)`` when ownership cannot be determined reliably.
+    """
+    target = distro.strip().lower()
+    if not target:
+        return None, "empty distro name"
+    if sys.platform != "win32":
+        return None, "Lxss registry lookup is only available on Windows"
+    import winreg  # noqa: PLC0415
+
+    try:
+        lxss_key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, _LXSS_REG_PATH)
+    except FileNotFoundError:
+        return None, ""
+    except OSError as exc:
+        return None, f"failed to open HKCU\\{_LXSS_REG_PATH}: {exc}"
+
+    matches: list[str] = []
+    errors: list[str] = []
+    with lxss_key:
+        idx = 0
+        while True:
+            try:
+                sub_name = winreg.EnumKey(lxss_key, idx)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) not in (None, _ERROR_NO_MORE_ITEMS):
+                    errors.append(f"failed to enumerate HKCU\\{_LXSS_REG_PATH}: {exc}")
+                break
+            idx += 1
+            try:
+                with winreg.OpenKey(lxss_key, sub_name) as sub:
+                    dist_name, _ = winreg.QueryValueEx(sub, "DistributionName")
+                    if not isinstance(dist_name, str) or dist_name.strip().lower() != target:
+                        continue
+                    base_path, _ = winreg.QueryValueEx(sub, "BasePath")
+                    if isinstance(base_path, str) and base_path.strip():
+                        matches.append(base_path.strip())
+                    else:
+                        errors.append(f"Lxss entry {sub_name} for {distro!r} has empty BasePath")
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                errors.append(f"failed to read Lxss subkey {sub_name}: {exc}")
+
+    if len(matches) == 1 and not errors:
+        return matches[0], ""
+    if len(matches) > 1:
+        return None, f"multiple Lxss entries found for {distro!r}"
+    if errors:
+        return None, "; ".join(errors)
+    return None, ""
+
+
+@contextmanager
+def _wsl_import_lock(lock_path: Path, *, distro: str) -> Iterator[None]:
+    """Acquire a non-blocking cross-process lock file around WSL check-and-import."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    locked = False
+    try:
+        if sys.platform == "win32":
+            import msvcrt  # noqa: PLC0415
+
+            if os.fstat(fd).st_size == 0:
+                os.write(fd, b"0")
+            os.lseek(fd, 0, os.SEEK_SET)
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise CoderError(
+                    f"Another WSL import for {distro!r} is already running (lock: {lock_path})",
+                    reason="wsl_import_locked",
+                    distro=distro,
+                    lock_path=str(lock_path),
+                ) from exc
+            locked = True
+        else:
+            import fcntl  # noqa: PLC0415
+
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise CoderError(
+                    f"Another WSL import for {distro!r} is already running (lock: {lock_path})",
+                    reason="wsl_import_locked",
+                    distro=distro,
+                    lock_path=str(lock_path),
+                ) from exc
+            locked = True
+        yield
+    finally:
+        if locked:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt  # noqa: PLC0415
+
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl  # noqa: PLC0415
+
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError as exc:
+                logger.warning("wsl_import_lock_release_failed path=%s error=%s", lock_path, exc)
+        os.close(fd)
+        if sys.platform == "win32":
+            # Windows refuses to unlink files held open by another process, so cleanup is race-free.
+            try:
+                lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def _select_rootfs_scratch_parent(dest_dir: Path) -> Path:
     """Choose a parent directory outside ``dest_dir`` for this run's owned download temp dir."""
     env_scratch = os.environ.get("CLIO_CODER_SCRATCH_DIR", "").strip()
@@ -742,6 +890,139 @@ def provision_wsl_distro(
             reason=UNAVAILABLE_FOR_PLATFORM,
             platform_key=key,
         )
+    dest_dir = Path(install_dir).expanduser().resolve()
+    scratch_parent = _select_rootfs_scratch_parent(dest_dir)
+    safe_distro = re.sub(r"[^A-Za-z0-9._-]+", "_", target_distro.lower()).strip("._") or "distro"
+    lock_path = scratch_parent / f".clio-wsl-import-{safe_distro}.lock"
+
+    with _wsl_import_lock(lock_path, distro=target_distro):
+        return _provision_wsl_distro_locked(
+            wsl=wsl,
+            dest_dir=dest_dir,
+            scratch_parent=scratch_parent,
+            target_distro=target_distro,
+            asset=asset,
+            rootfs_archive=rootfs_archive,
+            timeout_s=timeout_s,
+        )
+
+
+def _reconcile_failed_wsl_import(
+    *,
+    wsl: str,
+    target_distro: str,
+    dest_dir: Path,
+    import_succeeded: bool,
+) -> tuple[list[str], dict[str, Any]]:
+    """Non-destructively verify ownership via Lxss ``BasePath`` and unregister only our own distro."""
+    rollback_errors: list[str] = []
+    meta: dict[str, Any] = {}
+    expected_norm = _normalize_windows_fs_path(str(dest_dir))
+
+    listed: bool | None
+    list_error = ""
+    try:
+        current_versions = _wsl_distro_versions_strict(wsl, timeout_s=30.0)
+        listed = target_distro.lower() in current_versions
+    except CoderError as exc:
+        listed = None
+        list_error = str(exc)
+
+    reg_base_path, reg_error = _read_wsl_distro_base_path(target_distro)
+    reg_norm = _normalize_windows_fs_path(reg_base_path) if reg_base_path else ""
+    owned_by_run = bool(reg_norm) and reg_norm == expected_norm
+
+    if owned_by_run:
+        meta["ownership_verified"] = True
+        try:
+            unreg = _run([wsl, "--unregister", target_distro], timeout_s=60.0)
+            if unreg.returncode != 0:
+                unreg_err = _text(unreg.stderr or unreg.stdout) or f"exit {unreg.returncode}"
+                rollback_errors.append(
+                    f"wsl --unregister {target_distro!r} failed (rc={unreg.returncode}): {unreg_err}"
+                )
+        except (OSError, subprocess.TimeoutExpired) as unreg_exc:
+            rollback_errors.append(f"wsl --unregister {target_distro!r} failed: {unreg_exc}")
+
+        still_listed: bool | None
+        try:
+            post_versions = _wsl_distro_versions_strict(wsl, timeout_s=30.0)
+            still_listed = target_distro.lower() in post_versions
+        except CoderError as check_exc:
+            still_listed = None
+            rollback_errors.append(
+                f"could not verify WSL distro removal for {target_distro!r}: {check_exc}"
+            )
+        post_base, post_reg_err = _read_wsl_distro_base_path(target_distro)
+        if post_reg_err:
+            rollback_errors.append(
+                f"could not verify Lxss removal for {target_distro!r}: {post_reg_err}"
+            )
+        if still_listed is True or (
+            post_base is not None and _normalize_windows_fs_path(post_base) == expected_norm
+        ):
+            meta["registration_status"] = "still_registered"
+            meta["leftover_distro"] = target_distro
+            if not rollback_errors:
+                rollback_errors.append(
+                    f"WSL distro {target_distro!r} is still registered after rollback"
+                )
+        elif still_listed is None or post_reg_err:
+            meta["registration_status"] = "unverified"
+            meta["leftover_distro"] = target_distro
+        else:
+            meta["registration_status"] = "unregistered"
+    elif reg_base_path is not None:
+        # Positive proof that the registered distro belongs to a different BasePath: never unregister!
+        meta["ownership_verified"] = False
+        meta["registration_status"] = "owned_elsewhere"
+        meta["registered_base_path"] = reg_base_path
+        if import_succeeded:
+            meta["leftover_distro"] = target_distro
+            rollback_errors.append(
+                f"refused to unregister {target_distro!r} because Lxss BasePath "
+                f"({reg_base_path}) does not match install_dir ({dest_dir})"
+            )
+    elif listed is False and not reg_error:
+        meta["registration_status"] = "not_registered"
+    else:
+        # Uncertain registration or ownership: never unregister blindly; report distro and path.
+        meta["ownership_verified"] = False
+        meta["registration_status"] = "unverified"
+        meta["leftover_distro"] = target_distro
+        if dest_dir.exists():
+            meta["leftover_install_path"] = str(dest_dir)
+        reasons = [part for part in (list_error, reg_error) if part]
+        if listed is True and not reasons:
+            reasons.append(
+                f"distro {target_distro!r} is listed by wsl -l -v without a verifiable Lxss BasePath"
+            )
+        detail = "; ".join(reasons) if reasons else "registration state could not be confirmed"
+        rollback_errors.append(
+            f"left WSL distro {target_distro!r} untouched because ownership could not be verified "
+            f"for {dest_dir}: {detail}"
+        )
+
+    vhdx_path = dest_dir / "ext4.vhdx"
+    if vhdx_path.exists():
+        meta["leftover_install_path"] = str(dest_dir)
+        rollback_errors.append(f"install disk still present at {vhdx_path}")
+    elif meta.get("leftover_distro") and dest_dir.exists():
+        meta["leftover_install_path"] = str(dest_dir)
+
+    return rollback_errors, meta
+
+
+def _provision_wsl_distro_locked(
+    *,
+    wsl: str,
+    dest_dir: Path,
+    scratch_parent: Path,
+    target_distro: str,
+    asset: WslRootfsAsset,
+    rootfs_archive: Path | str | None,
+    timeout_s: float,
+) -> WslFxProbe:
     versions = _wsl_distro_versions_strict(wsl)
     if target_distro.lower() in versions:
         raise CoderError(
@@ -749,12 +1030,12 @@ def provision_wsl_distro(
             reason="wsl_distro_already_exists",
             distro=target_distro,
         )
-    dest_dir = Path(install_dir).expanduser().resolve()
     dest_dir_created_by_run = not dest_dir.exists()
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     scratch_dir: Path | None = None
-    registered_by_run = False
+    import_attempted = False
+    import_succeeded = False
     try:
         if rootfs_archive is not None:
             archive_path = Path(rootfs_archive).expanduser().resolve()
@@ -772,39 +1053,51 @@ def provision_wsl_distro(
                     expected=asset.sha256,
                 )
         else:
-            scratch_parent = _select_rootfs_scratch_parent(dest_dir)
             scratch_dir = Path(
                 tempfile.mkdtemp(dir=scratch_parent, prefix=".clio-wsl-rootfs.")
             ).resolve()
             archive_path = _download_verified_rootfs(asset, scratch_dir, timeout_s=timeout_s)
 
-        imp = _run(
-            [wsl, "--import", target_distro, str(dest_dir), str(archive_path), "--version", "2"],
-            timeout_s=timeout_s,
-        )
+        # Re-check immediately before --import in case another installer outside this parent won.
+        pre_import_versions = _wsl_distro_versions_strict(wsl)
+        if target_distro.lower() in pre_import_versions:
+            raise CoderError(
+                f"WSL distro {target_distro!r} was registered concurrently; refusing to overwrite or unregister it.",
+                reason="wsl_distro_already_exists",
+                distro=target_distro,
+                install_dir=str(dest_dir),
+            )
+
+        import_attempted = True
+        try:
+            imp = _run(
+                [
+                    wsl,
+                    "--import",
+                    target_distro,
+                    str(dest_dir),
+                    str(archive_path),
+                    "--version",
+                    "2",
+                ],
+                timeout_s=timeout_s,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise CoderError(
+                f"wsl --import timed out after {timeout_s}s for {target_distro!r}",
+                reason="wsl_import_timeout",
+                distro=target_distro,
+                install_dir=str(dest_dir),
+            ) from exc
         if imp.returncode != 0:
-            # Because target_distro was verified absent before --import, a partial registration
-            # belongs to this run and must be rolled back.
-            import_probe_error = ""
-            try:
-                after_imp = _wsl_distro_versions_strict(wsl, timeout_s=30.0)
-                if target_distro.lower() in after_imp:
-                    registered_by_run = True
-            except CoderError as probe_exc:
-                import_probe_error = str(probe_exc)
             err = _text(imp.stderr or imp.stdout) or f"exit {imp.returncode}"
-            imp_details: dict[str, str] = {
-                "distro": target_distro,
-                "install_dir": str(dest_dir),
-            }
-            if import_probe_error:
-                imp_details["post_import_check_error"] = import_probe_error
             raise CoderError(
                 f"wsl --import failed for {target_distro!r}: {err}",
                 reason="wsl_import_failed",
-                details=imp_details,
+                distro=target_distro,
+                install_dir=str(dest_dir),
             )
-        registered_by_run = True
+        import_succeeded = True
 
         # Archive is no longer needed once wsl --import finishes; remove our owned scratch now.
         early_scratch_err = _remove_owned_scratch_dir(scratch_dir)
@@ -813,16 +1106,35 @@ def provision_wsl_distro(
         else:
             logger.warning("wsl_rootfs_scratch_cleanup_failed %s", early_scratch_err)
 
-        boot = _run(
-            [wsl, "-d", target_distro, "-u", "root", "-e", "sh", "-c", _ROOTFS_BOOTSTRAP_SCRIPT],
-            timeout_s=timeout_s,
-        )
+        try:
+            boot = _run(
+                [
+                    wsl,
+                    "-d",
+                    target_distro,
+                    "-u",
+                    "root",
+                    "-e",
+                    "sh",
+                    "-c",
+                    _ROOTFS_BOOTSTRAP_SCRIPT,
+                ],
+                timeout_s=timeout_s,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise CoderError(
+                f"Bootstrapping git/python3 inside {target_distro!r} timed out after {timeout_s}s",
+                reason="wsl_bootstrap_timeout",
+                distro=target_distro,
+                install_dir=str(dest_dir),
+            ) from exc
         if boot.returncode != 0:
             err = _text(boot.stderr or boot.stdout) or f"exit {boot.returncode}"
             raise CoderError(
                 f"Bootstrapping git/python3 inside {target_distro!r} failed: {err}",
                 reason="wsl_bootstrap_failed",
                 distro=target_distro,
+                install_dir=str(dest_dir),
             )
         guest_git = wsl_git_version(target_distro)
         if not git_ops.git_version_meets_minimum(guest_git):
@@ -834,6 +1146,7 @@ def provision_wsl_distro(
                 ),
                 reason=WSL_GIT_UNSUPPORTED,
                 distro=target_distro,
+                install_dir=str(dest_dir),
                 wsl_git=guest_git,
                 min_version=min_label,
             )
@@ -847,89 +1160,78 @@ def provision_wsl_distro(
                 reason=probe.reason or WSL_PROBE_FAILED,
                 fix=probe.fix,
                 distro=target_distro,
+                install_dir=str(dest_dir),
             )
         return probe
     except Exception as exc:
         rollback_errors: list[str] = []
-        leftover_distro = ""
-        leftover_install_path = ""
-        leftover_scratch_path = ""
+        rollback_meta: dict[str, Any] = {}
 
-        if registered_by_run:
-            try:
-                unreg = _run([wsl, "--unregister", target_distro], timeout_s=60.0)
-                if unreg.returncode != 0:
-                    unreg_err = _text(unreg.stderr or unreg.stdout) or f"exit {unreg.returncode}"
-                    rollback_errors.append(
-                        f"wsl --unregister {target_distro!r} failed (rc={unreg.returncode}): {unreg_err}"
-                    )
-            except (OSError, subprocess.TimeoutExpired) as unreg_exc:
-                rollback_errors.append(f"wsl --unregister {target_distro!r} failed: {unreg_exc}")
+        if import_attempted:
+            rec_errors, rec_meta = _reconcile_failed_wsl_import(
+                wsl=wsl,
+                target_distro=target_distro,
+                dest_dir=dest_dir,
+                import_succeeded=import_succeeded,
+            )
+            rollback_errors.extend(rec_errors)
+            rollback_meta.update(rec_meta)
 
-            try:
-                post_versions = _wsl_distro_versions_strict(wsl, timeout_s=30.0)
-                if target_distro.lower() in post_versions:
-                    leftover_distro = target_distro
-                    if not rollback_errors:
-                        rollback_errors.append(
-                            f"WSL distro {target_distro!r} is still registered after rollback"
-                        )
-            except CoderError as check_exc:
-                leftover_distro = target_distro
-                rollback_errors.append(
-                    f"could not verify WSL distro removal for {target_distro!r}: {check_exc}"
-                )
-
-            vhdx_path = dest_dir / "ext4.vhdx"
-            if vhdx_path.exists():
-                leftover_install_path = str(dest_dir)
-                rollback_errors.append(f"install disk still present at {vhdx_path}")
-            elif leftover_distro and dest_dir.exists():
-                leftover_install_path = str(dest_dir)
-
-        if dest_dir_created_by_run and dest_dir.exists() and not leftover_install_path:
+        if (
+            dest_dir_created_by_run
+            and dest_dir.exists()
+            and not rollback_meta.get("leftover_install_path")
+        ):
             try:
                 dest_dir.rmdir()
             except OSError as rm_exc:
-                leftover_install_path = str(dest_dir)
+                rollback_meta["leftover_install_path"] = str(dest_dir)
                 rollback_errors.append(
                     f"created install directory still present at {dest_dir}: {rm_exc}"
                 )
 
         scratch_err = _remove_owned_scratch_dir(scratch_dir)
         if scratch_err:
-            leftover_scratch_path = str(scratch_dir)
+            rollback_meta["leftover_scratch_path"] = str(scratch_dir)
             rollback_errors.append(scratch_err)
         else:
             scratch_dir = None
 
-        if rollback_errors:
+        if rollback_errors or rollback_meta.get("registration_status") == "owned_elsewhere":
             base_details = dict(exc.details) if isinstance(exc, CoderError) else {}
-            base_details["rollback_verified"] = False
-            base_details["rollback_errors"] = rollback_errors
-            if leftover_distro:
-                base_details["leftover_distro"] = leftover_distro
-            if leftover_install_path:
-                base_details["leftover_install_path"] = leftover_install_path
-            if leftover_scratch_path:
-                base_details["leftover_scratch_path"] = leftover_scratch_path
-            leftover_parts: list[str] = []
-            if leftover_distro:
-                leftover_parts.append(f"remaining distro={leftover_distro}")
-            if leftover_install_path:
-                leftover_parts.append(f"remaining install_path={leftover_install_path}")
-            if leftover_scratch_path:
-                leftover_parts.append(f"remaining scratch_path={leftover_scratch_path}")
-            extra = "; ".join(rollback_errors + leftover_parts)
+            base_details.setdefault("distro", target_distro)
+            base_details.setdefault("install_dir", str(dest_dir))
+            base_details.update(rollback_meta)
+            base_details["rollback_verified"] = not rollback_errors
+            if rollback_errors:
+                base_details["rollback_errors"] = rollback_errors
+
+            notes: list[str] = list(rollback_errors)
+            if rollback_meta.get("registration_status") == "owned_elsewhere":
+                other_path = rollback_meta.get("registered_base_path", "")
+                if not any("refused to unregister" in n for n in notes):
+                    notes.append(
+                        f"existing registration for {target_distro!r} at {other_path} left untouched"
+                    )
+            if rollback_meta.get("leftover_distro"):
+                notes.append(f"remaining distro={rollback_meta['leftover_distro']}")
+            if rollback_meta.get("leftover_install_path"):
+                notes.append(f"remaining install_path={rollback_meta['leftover_install_path']}")
+            if rollback_meta.get("leftover_scratch_path"):
+                notes.append(f"remaining scratch_path={rollback_meta['leftover_scratch_path']}")
+            if rollback_meta.get("registration_status") == "unverified":
+                notes.append("registration_status=unverified")
+            extra = "; ".join(notes)
+            label = "rollback incomplete" if rollback_errors else "registration preserved"
             if isinstance(exc, CoderError):
                 raise CoderError(
-                    f"{exc} (rollback incomplete: {extra})",
+                    f"{exc} ({label}: {extra})",
                     reason=exc.reason,
                     fix=exc.fix,
                     details=base_details,
                 ) from exc
             raise CoderError(
-                f"{exc} (rollback incomplete: {extra})",
+                f"{exc} ({label}: {extra})",
                 reason="wsl_provision_failed",
                 details=base_details,
             ) from exc
