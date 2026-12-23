@@ -63,6 +63,7 @@ from clio_agent.gact.tap_step_verdicts import resolve_tap_step_verdict
 from clio_agent.gact.transcript_call_index import ToolCallIndex
 from clio_agent.gact.transcript_drops import report_dropped_empty_part
 from clio_agent.gact.types import Message, Part
+from clio_agent.lm import call_timing
 from clio_agent.runtime.stream_audit import stream_audit
 
 #: The seal sink (#1337): ``(message_id, part_dump, part_index, source)`` for a part that
@@ -166,7 +167,7 @@ class TurnTranscript:
         sink: Optional[PartSink] = None,
     ) -> None:
         self.session_id = session_id
-        self._reasoning_clock = ReasoningClock()
+        self._reasoning_clock = ReasoningClock(session_id)
         self.turn_id = turn_id
         self.message_id: str = ""
         # The reply starts when its turn opens: the assistant message's created_at is
@@ -340,6 +341,7 @@ class TurnTranscript:
                 self._audit_late_op("append_part", part_id=part.id, part_type=part.type)
                 return None
             self._close_open_text_locked()
+            self._reasoning_clock.mark()
             # The atomic append IS the runtime boundary (legacy: the
             # cross-module boundary hook reset ``streamed_assistant_part_id``).
             self._current_stream_part_id = None
@@ -488,6 +490,7 @@ class TurnTranscript:
                 self._open_announced = False
                 self._current_stream_part_id = part.id
             self._buffers[part.id].append(chunk)
+            self._reasoning_clock.mark()
             self._streamed.setdefault((agent_id, field), []).append(chunk)
             self._raw_stream.append(chunk)
             if not self._open_announced:
@@ -946,3 +949,4 @@ class TurnTranscriptRegistry:
 
         with self._lock:
             self._by_session.pop(sid, None)
+        call_timing.forget(sid)
