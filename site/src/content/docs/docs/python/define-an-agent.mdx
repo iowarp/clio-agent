@@ -68,10 +68,10 @@ class Reader(Science):
 
 Every plugin of CLIO's marketplace is a name in `clio.marketplace.default`. [Plugins and marketplaces](/docs/python/plugins-and-marketplaces/) covers versions, plugins from elsewhere, and plugins that need an address or a key.
 
-Some plugins need others: `builder` needs `guide`, and `document-runtime` needs `shell`. Dropping a plugin also drops the ones that need it, and the banner says which:
+Some plugins need others: `builder` needs `guide`, and `document-runtime` needs `shell`. Dropping a plugin also drops the ones that need it, and the banner says which. With `without = [guide]`:
 
 ```text
-clio: agent      script/reader  (core agent - guide)
+clio: agent      script/fixer  (core agent + workspace, shell - guide)
 clio: left out   builder (it requires guide)
 ```
 
@@ -134,7 +134,7 @@ Only a class can leave `core` out. In the app, taking `core` out of a conversati
 A mistake that can be seen without a server fails at the `class` statement, with an `AgentDefinitionError`:
 
 ```text
-clio.AgentDefinitionError: Fixer.without names 'browser', which Fixer does not inherit.
+AgentDefinitionError: Fixer.without names 'browser', which Fixer does not inherit.
 It inherits: core, memory, guide, builder.
 ```
 

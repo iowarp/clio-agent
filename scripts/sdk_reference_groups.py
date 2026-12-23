@@ -439,6 +439,27 @@ ARGUMENTS: dict[str, dict[str, str]] = {
         "recoverable": "Whether trying again can work.",
         "retry_after_s": "Seconds to wait before that, when the server knows.",
     },
+    "ClioClient": {
+        "options": "Settings for the whole client. Default: CLIO on this machine.",
+        "timeout": "The most seconds an ordinary request may take.",
+        "stream_read_timeout": "Seconds without a sign of life after which a stream is dead.",
+        "retries": "How often a request that only reads is sent again when the connection broke.",
+        "transport": "For tests: serves the requests in place of a server.",
+        "on": "Where CLIO runs, as for `clio.connect`.",
+    },
+    "ClioOptions": {
+        "url": "The server's address. Default: CLIO on this machine.",
+        "token": "The server's token. Default: the one this machine has for it, else the "
+        "variable `CLIO_GACT_BEARER_TOKEN`.",
+        "launch": "Start a server on this machine when none answers.",
+        "workspace": "The folder that runs work in. Default: the current one.",
+        "agent": "An agent class, or the id of an agent the server has.",
+        "model": "The model as text: `<provider>/<model>`.",
+        "max_turns": "The most model steps a run may take, subagents included.",
+        "max_budget_usd": "The most a run may spend, subagents included.",
+        "banner": "Print what is about to run, to stderr.",
+        "provider": "The model as a provider class. `model` wins over it.",
+    },
     "connect": {"on": "Where CLIO runs. Default: what `clio.use` set, else `Local()`."},
 }
 
@@ -460,6 +481,19 @@ METHOD_SAYS: dict[str, str] = {
     "Usage.tokens_output": "Tokens the models wrote",
     "Usage.turns": "Times an agent took up a message",
     "ErrorInfo.code": "The kind of error, such as `run_limit_reached`. Test for this one.",
+}
+
+#: Names of types in signatures that say nothing to a reader, spelled out.
+TYPES: dict[str, str] = {
+    "FileArg": "str | os.PathLike[str]",
+    "StopChildren": '"stop" | "keep"',
+    "ExportMode": '"transcript" | "effects" | "full"',
+    "SourceMode": '"read_only" | "working_copy" | "write_enabled"',
+    "SessionMode": '"edit" | "plan"',
+    "Conversation": '"science" | "coding"',
+    "Text": "str | PluginPath",
+    "AllTools": "All",
+    "Iterable\\[Tool\\]": "list of tools",
 }
 
 #: Providers whose key is neither CLIO's to hold nor a sign-in.
@@ -518,5 +552,6 @@ __all__ = [
     "OTHER_KEYS",
     "SAYS",
     "SECTIONS",
+    "TYPES",
     "Section",
 ]

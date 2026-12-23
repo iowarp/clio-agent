@@ -1,14 +1,16 @@
 ---
-title: "Bring your own instructions, skills and MCP servers"
-description: "Give an agent instructions, skills, MCP servers and subagents of its own from a Python script, and use plugins from your own marketplace."
+title: "Bring your own"
+description: "Give an agent instructions, skills, MCP servers and subagents of its own from a Python script."
 source: https://clio.iowarp.ai/docs/python/bring-your-own/
 ---
 
-# Bring your own instructions, skills and MCP servers
+# Bring your own
 
-Give an agent instructions, skills, MCP servers and subagents of its own from a Python script, and use plugins from your own marketplace.
+Give an agent instructions, skills, MCP servers and subagents of its own from a Python script.
 
-A script can give its agent more than CLIO's plugins: text for its prompt, skill folders, MCP servers and subagents. You write them in the class, next to `plugins`. There is no plugin folder to make and nothing to install.
+A script can give its agent more than CLIO's plugins: text for its prompt, skill folders, MCP servers and subagents. You write them in the class, next to `plugins`. There is no plugin folder to make and nothing to install. Functions of your script are the subject of the next page, [Tools and hooks](docs/python/tools-and-hooks.md).
+
+Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
 
 ## A complete agent
 
@@ -79,7 +81,7 @@ description: How our lab writes up an instrument run. Use it whenever someone as
 The agent sees the name and the description, and reads the rest when the work calls for it. The whole folder goes with it, so `SKILL.md` can point to templates and other files in it.
 
 - **Import it** from where it is: `import lab_report`, or `from team.skills import release_notes` for `team/skills/release_notes/`. The folder needs a Python name (`lab_report`, not `lab-report`) and no `__init__.py`. A misspelled name is an `ImportError`. Editors do not know these imports and offer no completion.
-- **Or name the folder**, whatever it is called: `Skill.dir("~/shared/house-style")`, from `clio.skill`.
+- **Or name the folder**, whatever it is called: `Skill.dir("~/shared/house-style")`.
 
 A `SKILL.md` without a name or a description is an error where the class is defined.
 
@@ -87,7 +89,9 @@ A `SKILL.md` without a name or a description is an error where the class is defi
 
 `McpServer.stdio(...)` is a program CLIO starts. `McpServer.http(...)` is a server that already runs somewhere:
 
-```text
+```py
+from clio import McpServer, Secret
+
 docs = McpServer.http("docs", "https://mcp.example.org/mcp",
                       headers={"Authorization": Secret.env("DOCS_AUTHORIZATION")})
 ```
@@ -104,39 +108,26 @@ docs = McpServer.http("docs", "https://mcp.example.org/mcp",
 
 - **Where it runs.** CLIO starts a `stdio` server on the machine CLIO runs on, in the folder the agent works in. It can write only where the agent can. `PluginRoot` is the folder that holds what `files` shipped, and `PluginData` is a folder where the server can keep something between runs.
 - **When it does not start,** the run fails before the model is asked anything, and `result.error` names the server and why. `optional=True` lets the run go on without it.
-- **Secrets** go in `env` and `headers`, as `Secret.env("NAME")` or `Secret(value)`. A header's secret is its whole value, with `Bearer` in front if the server wants that. A secret is never written into the agent. It goes with each session, to any CLIO server, which holds it in memory for that conversation alone. See [Secrets, set-up and data](docs/python/secrets-and-data.md).
+- **Secrets** go in `env` and `headers`, as `Secret.env("NAME")` or `Secret(value)`. A header's secret is its whole value, with `Bearer` in front if the server wants that. See [Set-up, secrets and CI](docs/python/setup-and-secrets.md#secrets).
 
-Paths in `files`, `Skill.dir` and `Marketplace.path` start at the folder of your script.
+Paths in `files` and `Skill.dir` start at the folder of your script.
 
 ## Subagents
 
 A `Subagent` has a prompt of its own and the plugins you give it. The agent reads its description and decides when to use it. `effects="read"` keeps it from changing anything. It also gets the skills and MCP servers of the script, and not the `instructions`.
 
-## Plugins from your own marketplace
-
-The agent can also call functions of your script, and your script can check what it does: see [Tools and hooks of your own](docs/python/tools-and-hooks.md). What several scripts share, and flows or commands, go in a plugin of a marketplace: a git repository, or a folder.
-
-```text
-from clio import Marketplace
-
-ours = Marketplace.path("../our-plugins")
-acme = Marketplace("github.com/acme/lab-plugins", ref="v1.4.0")
-
-class Lab(Standard):
-    """Runs our lab's spectra analysis."""
-
-    plugins = [ours.plugin("fitting"), acme.plugin("spectra")]
-
-Chemist = acme.agent("chemist")          # an agent that marketplace ships
-Chemist.run("Fit the peaks in run42.h5")
-```
-
-CLIO installs each marketplace before the run. It then stays installed, as if you had added it in the app. If you already have another version of it, this one takes its place unless you give it a name: `Marketplace(..., name="acme-pinned")`. A folder is read when the script starts, so a wrong name fails at once: `../our-plugins has no plugin 'fiting'. It has: fitting, spectra.` An agent from `Marketplace.agent` can be run and configured, but not subclassed.
-
 ## What CLIO does with it
 
 What a class brings is packed into one plugin, named after the agent and sent with it. It does not appear among your installed plugins. The conversation in CLIO shows it as "from the script". When a file changes, the next run uses the new one, and earlier conversations keep theirs.
 
-- **Trust.** A run of a script trusts what its agent needs, because nobody is there to ask: its own servers and subagents, and the plugins it names. `result.trusted` lists them.
-- **Size.** At most 128 files and 2 MiB. Leave out data and models, or put them in a marketplace folder.
+- **Trust.** CLIO runs what your class brings without asking, because you wrote it. `result.trusted` lists it under the agent's name.
+- **Size.** At most 128 files and 2 MiB. Leave out data and models, or put them in [a marketplace](docs/python/plugins-and-marketplaces.md#another-marketplace), which is also the place for what several scripts share.
 - **Names.** The agent's id cannot be the name of a plugin it carries, such as `shell`.
+
+## Errors
+
+| Error | What to do |
+|---|---|
+| `ImportError` | There is no skill folder of that name beside your script or on Python's path |
+| `AgentDefinitionError` | The message names the class, and the skill, server or subagent that is wrong |
+| `required_mcp_server_failed` in `result.error` | A server did not start, or lacks a tool that `tools` lists. The message says why |

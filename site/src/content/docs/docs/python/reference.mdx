@@ -5,7 +5,9 @@ description: Every public name of the Python module clio, with its arguments, gr
 
 {/* Do not edit: scripts/gen_sdk_reference.py writes this page. */}
 
-Everything here is imported from `clio` unless its section says otherwise. The heading of each section links to the page that explains its names. This needs a CLIO release later than 0.9.7.8.
+Everything here is imported from `clio` unless its section says otherwise. Each section links to the page that explains its names.
+
+Needs CLIO newer than 0.9.7.8 ([check your version](/docs/versions/)).
 
 ## Agents
 
@@ -70,8 +72,8 @@ Settings that say how it runs. A class, an instance or a run can give them:
 
 Methods, on the class and on an instance:
 
-- `run(prompt: str, *, files: Sequence[FileArg] | None = None, images: Sequence[FileArg] | None = None, **settings)`: Do `prompt` in a new conversation, wait, and return the `RunResult`.
-- `stream(prompt: str, *, files: Sequence[FileArg] | None = None, images: Sequence[FileArg] | None = None, **settings)`: The same, as an iterator of events that ends with the result (`RunStream`).
+- `run(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Do `prompt` in a new conversation, wait, and return the `RunResult`.
+- `stream(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: The same, as an iterator of events that ends with the result (`RunStream`).
 - `session(*, id: str | None = None, **settings)`: One conversation for several runs (`AgentSession`); `id` continues an earlier one.
 - `close()`: Let go of the agent's conversations, stopping a run that is going, and remove its scratch folder.
 - `arun(prompt: str, **kwargs)`: `run`, awaited. Cancelling the task cancels the run.
@@ -189,7 +191,7 @@ One MCP server; make it with `stdio` or `http`.
 
 Also: `name`, `transport`, `command`, `args`, `url`, `files`, `tools`, `optional`, `start_timeout`, `timeout`.
 
-- `stdio(name: str, command: Text, args: Sequence[Text | os.PathLike[str]] = (), *, env: Mapping[str, Text | Secret] | None = None, files: Sequence[str | os.PathLike[str]] = (), tools: Sequence[str] | None = None, optional: bool = False, start_timeout: float | None = None, timeout: float | None = None)`: A server CLIO starts as a program and talks to over its standard streams.
+- `stdio(name: str, command: str | PluginPath, args: Sequence[str | PluginPath | os.PathLike[str]] = (), *, env: Mapping[str, str | PluginPath | Secret] | None = None, files: Sequence[str | os.PathLike[str]] = (), tools: Sequence[str] | None = None, optional: bool = False, start_timeout: float | None = None, timeout: float | None = None)`: A server CLIO starts as a program and talks to over its standard streams.
 
 | Argument | Meaning |
 |---|---|
@@ -433,11 +435,11 @@ Explained in [Run](/docs/python/run/).
 
 One conversation of an agent, from `Triage.session(...)`. Use it in a `with` block: leaving the block stops a run that is still going.
 
-- `run(prompt: str, *, files: Sequence[FileArg] | None = None, images: Sequence[FileArg] | None = None, **settings)`: Run `prompt` in this session and return its result.
-- `stream(prompt: str, *, files: Sequence[FileArg] | None = None, images: Sequence[FileArg] | None = None, **settings)`: `run`, as an iterator of the run's typed events that ends with the result.
-- `start(prompt: str, *, files: Sequence[FileArg] | None = None, images: Sequence[FileArg] | None = None, **settings)`: Start `prompt` and return at once; `result()` on what it returns waits.
+- `run(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Run `prompt` in this session and return its result.
+- `stream(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: `run`, as an iterator of the run's typed events that ends with the result.
+- `start(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, **settings)`: Start `prompt` and return at once; `result()` on what it returns waits.
 - `steer(text: str)`: Add `text` to the turn that is running; the agent reads it at its next step.
-- `cancel(children: StopChildren = "stop")`: Stop what this session is running, whoever started it; idle, it does nothing.
+- `cancel(children: "stop" | "keep" = "stop")`: Stop what this session is running, whoever started it; idle, it does nothing.
 - `change(**settings)`: Change settings of this session, for the rest of the conversation.
 - `.settings`: Every setting's value now, and who gave it. Asks the server.
 - `.tasks`: The subagents and background work of the session so far, as they are now.
@@ -446,7 +448,7 @@ One conversation of an agent, from `Triage.session(...)`. Use it in a `with` blo
 - `retrying(*, timeout: float | None = None)`: `retry` as a stream of the turn's events, ending with its result.
 - `fork(title: str | None = None)`: A new session that continues from here on its own, with the same settings.
 - `compact()`: Summarize the conversation so far now, to free the context window. Returns the server's record of it.
-- `export(mode: ExportMode = "full")`: The session as a file: a ZIP archive for `full` and `effects`, an HTML page for `transcript`.
+- `export(mode: "transcript" | "effects" | "full" = "full")`: The session as a file: a ZIP archive for `full` and `effects`, an HTML page for `transcript`.
 - `schedule(prompt: str, *, cron: str | None = None, at: datetime | str | None = None, after: timedelta | float | None = None, timezone: str | None = None)`: Send a prompt to the conversation later: once, or on a schedule.
 - `close()`: Let go of the session, cancelling a run that is still in flight.
 
@@ -454,7 +456,7 @@ One conversation of an agent, from `Triage.session(...)`. Use it in a `with` blo
 
 The events of a run, from `stream(...)`. Iterate it once; the last item is the `RunResult`.
 
-- `cancel(children: StopChildren = "stop")`: Stop the run on the server (from this loop or any thread).
+- `cancel(children: "stop" | "keep" = "stop")`: Stop the run on the server (from this loop or any thread).
 - `finish()`: Read the stream to its end and return the result; Ctrl-C cancels the run.
 - `close()`: Stop following the run and release its connection. The run goes on.
 
@@ -464,7 +466,7 @@ A run under way, from `chat.start(...)`.
 
 - `done()`: Whether the run has ended, so `result` returns at once.
 - `result(timeout: float | None = None)`: Wait for the run and return its result.
-- `cancel(children: StopChildren = "stop")`: Stop the run on the server; `result` then returns it as `cancelled`.
+- `cancel(children: "stop" | "keep" = "stop")`: Stop the run on the server; `result` then returns it as `cancelled`.
 
 ### `Scratch`
 
@@ -755,9 +757,9 @@ Explained in [Settings](/docs/python/settings/).
 
 ```py
 ToolPolicy(
-    model: AllTools | Iterable[Tool] | None | _NotGiven = ...,
-    code: AllTools | Iterable[Tool] | None | _NotGiven = ...,
-    deny: Iterable[Tool] = (),
+    model: All | list of tools | None = ...,
+    code: All | list of tools | None = ...,
+    deny: list of tools = (),
 )
 ```
 
@@ -836,7 +838,7 @@ folder(
     path: str | os.PathLike[str],
     *,
     label: str | None = None,
-    mode: SourceMode = "read_only",
+    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
 )
 ```
 
@@ -870,7 +872,7 @@ sftp(
     private_key: Secret | None = None,
     passphrase: Secret | None = None,
     label: str | None = None,
-    mode: SourceMode = "read_only",
+    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
 )
 ```
 
@@ -884,7 +886,7 @@ github(
     *,
     ref: str | None = None,
     label: str | None = None,
-    mode: SourceMode = "read_only",
+    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
 )
 ```
 
@@ -898,7 +900,7 @@ globus(
     path: str = "/",
     *,
     label: str | None = None,
-    mode: SourceMode = "read_only",
+    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
 )
 ```
 
@@ -907,7 +909,12 @@ A folder of a Globus collection, by the collection's id. Needs the Globus sign-i
 ### `drive`
 
 ```py
-drive(folder: str, *, label: str | None = None, mode: SourceMode = "read_only")
+drive(
+    folder: str,
+    *,
+    label: str | None = None,
+    mode: "read_only" | "working_copy" | "write_enabled" = "read_only",
+)
 ```
 
 A Google Drive folder, by its address or id. Needs the Google Drive sign-in.
@@ -1163,15 +1170,16 @@ A client of one CLIO server. `clio.connect()` makes one.
 
 | Argument | Meaning |
 |---|---|
-| `options` | What the script sets once (`ClioOptions`); the default attaches to (or starts) the configured local server. |
-| `timeout` | Per-request timeout in seconds for plain REST calls. SSE streams use `stream_read_timeout` for reads instead (heartbeats arrive at least every 15 s, so the default of 60 s only fires when the connection is genuinely dead). |
-| `retries` | Bounded retry budget for *connection-level* failures on idempotent GETs: never for HTTP errors, never for writes, and every retry is logged. 0 (default) disables. |
-| `transport` | Optional `httpx.BaseTransport` that serves the API in-process (the test-suite drives an ASGI app with it). With one, nothing is attached, started or registered. |
-| `on` | Where CLIO runs (`deploy`), in place of the options' `url`, `token` and `launch`. `connect` passes it. |
+| `options` | Settings for the whole client. Default: CLIO on this machine. |
+| `timeout` | The most seconds an ordinary request may take. |
+| `retries` | How often a request that only reads is sent again when the connection broke. |
+| `transport` | For tests: serves the requests in place of a server. |
+| `on` | Where CLIO runs, as for `clio.connect`. |
 | `server_env` | Environment for a server this client starts; not used when one already runs. |
+| `stream_read_timeout` | Seconds without a sign of life after which a stream is dead. |
 
-- `run(prompt: str, *, files: Sequence[FileArg] | None = None, images: Sequence[FileArg] | None = None, timeout: float | None = None, traceparent: str | None = None, **settings: Unpack[SessionSettings])`: Run an agent on `prompt` in a new session and wait for it to finish.
-- `session(*, id: str | None = None, agent: str | type[Agent] | None = None, model: str | Provider | None = None, max_turns: int | None = None, max_budget_usd: float | None = None, mode: SessionMode | None = None, conversation: Conversation | None = None, title: str = "", metadata: dict[str, Any] | None = None, memory: bool | None = None, effort: Effort | None = None, context: Context | None = None, flow: dict[str, Any] | None = None)`: A new session for several runs, or `id`: continue a session a script made earlier. What is not given takes the server's default.
+- `run(prompt: str, *, files: Sequence[str | os.PathLike[str]] | None = None, images: Sequence[str | os.PathLike[str]] | None = None, timeout: float | None = None, traceparent: str | None = None, **settings: Unpack[SessionSettings])`: Run an agent on `prompt` in a new session and wait for it to finish.
+- `session(*, id: str | None = None, agent: str | type[Agent] | None = None, model: str | Provider | None = None, max_turns: int | None = None, max_budget_usd: float | None = None, mode: "edit" | "plan" | None = None, conversation: "science" | "coding" | None = None, title: str = "", metadata: dict[str, Any] | None = None, memory: bool | None = None, effort: Effort | None = None, context: Context | None = None, flow: dict[str, Any] | None = None)`: A new session for several runs, or `id`: continue a session a script made earlier. What is not given takes the server's default.
 - `request(method: str, path: str, *, json: Any | None = None, params: Mapping[str, Any] | None = None, content: bytes | None = None, headers: Mapping[str, str] | None = None, timeout: float | None = None)`: Send a request to any route of the server, with this client's sign-in, retries and typed errors. The arguments are those of `request`.
 - `close()`: Let go of the server (stopping one this client started when it was the last one attached) and release the connection pool.
 
@@ -1196,16 +1204,16 @@ The settings of a `ClioClient` made without `clio.connect()`.
 
 | Argument | Meaning |
 |---|---|
-| `url` | Where to look for a CLIO server. Default: the configured local port. |
-| `token` | Bearer token for that server, as text or a `Secret`. Default: the server's credential record for that port, then `CLIO_GACT_BEARER_TOKEN`. |
-| `launch` | Start a local server when none answers (never for a remote `url`). |
-| `workspace` | Folder the runs work in (on the server's machine for a remote `url`). Default: the current folder. |
-| `agent` | Agent id such as `"factorio"` (or `marketplace/id`), or an `Agent` class defined in the script itself: its spec is sent to the server, which runs it as `script/<id>`. Default: the server's default agent. |
-| `model` | `account/model` id, as `list_models` gives it. Default: the session default. |
-| `max_turns` | Most model turns (model steps) a run may take, over its whole session tree. Unset: no limit. |
-| `max_budget_usd` | Most a run may spend, over its whole session tree. |
-| `banner` | Print the one startup banner (and each plugin trusted) to stderr. |
-| `provider` | The model provider and model the script's runs use (`Provider`). Every session the script creates runs on it (`model`, when set, wins); a server this client starts also gets it, with its key, as its default. Default: the server's model. |
+| `url` | The server's address. Default: CLIO on this machine. |
+| `token` | The server's token. Default: the one this machine has for it, else the variable `CLIO_GACT_BEARER_TOKEN`. |
+| `launch` | Start a server on this machine when none answers. |
+| `workspace` | The folder that runs work in. Default: the current one. |
+| `agent` | An agent class, or the id of an agent the server has. |
+| `model` | The model as text: `<provider>/<model>`. |
+| `max_turns` | The most model steps a run may take, subagents included. |
+| `max_budget_usd` | The most a run may spend, subagents included. |
+| `banner` | Print what is about to run, to stderr. |
+| `provider` | The model as a provider class. `model` wins over it. |
 
 ### `AsyncClioClient`
 

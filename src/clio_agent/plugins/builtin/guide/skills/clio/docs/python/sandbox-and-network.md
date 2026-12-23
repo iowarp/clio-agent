@@ -10,6 +10,10 @@ Choose the folders an agent's commands may write, the environment variables they
 
 An agent runs commands and scripts of its own. By default they can write only the workspace and temporary folders, see your environment without its credentials, and reach any host. `Sandbox` changes each of these for one agent or one run.
 
+Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+
+## A complete agent
+
 ```python
 class Builder(Standard):
     """Builds the project and reports what the build printed."""
@@ -94,9 +98,9 @@ The start-up banner says so too when the list is not enforced.
 
 ## No fence
 
-`sandbox=False` turns the write fence off, on a server the script starts. See [where CLIO runs](docs/python/where-clio-runs.md).
+`sandbox=False` turns the write fence off. That holds for a whole CLIO server, so the script starts one of its own for it. See [Launch settings](docs/python/where-clio-runs.md#launch-settings).
 
-## When something is refused
+## Errors
 
 | You see | What to do |
 |---|---|

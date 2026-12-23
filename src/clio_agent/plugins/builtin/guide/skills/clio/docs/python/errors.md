@@ -1,0 +1,152 @@
+---
+title: "Errors"
+description: "Every error a Python script can get from CLIO, what it means and what to do, before a run, during one and when reading its result."
+source: https://clio.iowarp.ai/docs/python/errors/
+---
+
+# Errors
+
+Every error a Python script can get from CLIO, what it means and what to do, before a run, during one and when reading its result.
+
+There are two kinds of trouble. What is wrong before the agent starts is raised as an exception, and nothing was spent. What goes wrong in a run is in its result, so that you keep what the agent did until then.
+
+Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+
+## A script that handles both
+
+```python
+    try:
+        result = Nightly.run(
+            "Report on the last day's commits.",
+            workspace=args.folder,
+            model=args.model,
+            max_turns=args.turns,
+            max_budget_usd=args.budget,
+            timeout=1800,
+        )
+    except SetupRequired as missing:  # a key, a sign-in or an input is not there
+        print(missing, file=sys.stderr)
+        return 2
+    except ServerSetupError as error:  # nothing ran, and nothing was spent
+        print(f"{type(error).__name__}: {error}", file=sys.stderr)
+        return 3
+    except (ClioAPIError, ClioConnectionError) as error:  # CLIO refused, or went away
+        print(f"{type(error).__name__}: {error}", file=sys.stderr)
+        return 3
+
+    if result.error is not None:
+        print(f"{result.status} ({result.error.code}): {result.error.message}", file=sys.stderr)
+    for refusal in result.refused:
+        print(f"refused {refusal['what']}: {refusal['why']}", file=sys.stderr)
+    print(result.text)
+    return 0 if result.status == "completed" else 1
+```
+
+The code is from [`nightly_job.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/nightly_job.py). When you would rather have an exception for a failed run too, call `result.raise_for_status()`, which raises `RunFailed`.
+
+Every message says what is wrong and what to do. All the exceptions are in `clio`, and those made by CLIO are a `ClioSDKError`, except the few that are a `ValueError`.
+
+## When the script loads
+
+| Error | What it means | What to do |
+|---|---|---|
+| `ImportError` | There is no plugin, agent or skill of that name | Check the spelling; [What's available](docs/sdk/available.md) lists the plugins |
+| `AgentDefinitionError` | A class is wrong: a plugin dropped that it does not have, a skill without a description, a plain function in `tools` | The message names the class and the attribute |
+| `TypeError` | An argument that does not exist or is of the wrong kind, such as `plugins=` on an instance, or `Attended` without one of its two functions | Follow the message; another set of plugins takes a new class |
+| `ProviderParseError` | The text given to `Provider.parse` is not `<provider>/<model>` | The message lists the providers |
+
+`AgentDefinitionError` and `ProviderParseError` are a `ValueError`.
+
+## Before a run
+
+All of these are a `ServerSetupError`.
+
+| Error | What it means | What to do |
+|---|---|---|
+| `SetupRequired` | Keys, sign-ins or secrets are missing; `.missing` lists them all | `clio-agent setup <script>` |
+| `MissingSetting` | Only inputs of plugins are missing. It is a `SetupRequired` too | [Give them](docs/python/plugins-and-marketplaces.md#give-a-plugin-its-inputs), or run `clio-agent setup` |
+| `MissingModel` | Neither the script nor CLIO names a model | [Name one](docs/python/models-and-keys.md#name-a-model) |
+| `ModelNotReachable` | CLIO cannot use the model with the key or address the script names | The message says why |
+| `AgentNotAvailable` | CLIO cannot run the agent: a plugin that does not exist, two plugins with one name, a tool that two plugins bring | The message lists each problem |
+| `MarketplaceNotInstalled` | A marketplace could not be installed, or lacks the plugin you named | Check its address, `ref` and the plugin's name. A folder must be on CLIO's machine |
+| `DataSourceUnavailable` | A data source could not be attached or read | The message says which and why |
+| `SessionAttended` | The conversation was started in the app, where a person answers | Go on with it in the app, start a new one, or [answer it yourself](docs/python/answer-the-agent.md) |
+| `SettingRefused` | A [launch setting](docs/python/where-clio-runs.md#launch-settings) was asked of a CLIO the script did not start, or the organization fixed it | Leave `on=` out, or give `on=Local()` |
+| `ServerUnavailable` | No CLIO answers there, it refused your token, or it is stopping | Check the address and the token |
+| `ServerStartFailed` | A CLIO could not be started | The message names its log |
+| `VersionMismatch` | The script and the server are different CLIO versions | Install the server's version of `clio-agent`, or update the server |
+| `SshUnavailable` | The machine cannot be reached with `ssh`. It is a `ServerUnavailable` too | `reason` says why: see [Another machine over SSH](docs/python/remote-ssh.md#errors) |
+| `ServerClaimFailed` | The port on that machine is taken by something else | Choose another `port` |
+| `SecretNotDelivered` | An agent that is a step of a workflow needs a secret, and the server was started without it | Run the agent by itself, or give the workflow `Local(isolated=True)` |
+
+## Asking CLIO for something
+
+A request that CLIO refuses raises a `ClioAPIError`. A run can get one as it starts, and so can `chat.change(...)` and [the client](docs/python/manage-a-server.md). `error.error` is a short code to test for, and `error.details` has more.
+
+| Error | What it means |
+|---|---|
+| `InvalidRequestError` | CLIO cannot use a value |
+| `ConflictError` | Something is busy, or changed meanwhile |
+| `NotFoundError` | There is no such conversation, rule, plugin and so on |
+| `PermissionDeniedError` | A rule, or the server's sign-in, refuses it |
+| `UnsupportedError` | CLIO cannot do this, such as run a model the provider does not list |
+| `ModelCannotSeeImages` | Images were given to a model that takes none. It is an `UnsupportedError` too |
+| `ServiceUnavailableError` | A part of CLIO, or a service it uses, is not there now. Try again |
+| `InternalServerError` | CLIO failed. Its log says more |
+
+`ClioConnectionError` is raised when the server does not answer at all, or the connection broke for good. The run may still be going there.
+
+Codes for settings, in an `InvalidRequestError` or a `ConflictError`:
+
+| Code | What to do |
+|---|---|
+| `session_setting_invalid` | The message says which value CLIO cannot use |
+| `session_setting_tool_unknown` | `tool_policy` names a tool the agent does not have. Use one of the names in the message, or add the plugin |
+| `session_setting_locked` | Your organization fixed this setting. Leave it out |
+| `session_setting_turn_running` | The setting is read when a turn starts. Change it after the run |
+
+## A conversation in use
+
+| Error | What it means | What to do |
+|---|---|---|
+| `RunInFlight` | The conversation is still working on its last message | Wait for the result, `steer` it or `cancel` it |
+| `NothingRunning` | `steer` was called and nothing is going on | Use `run` |
+| `RetryRefused` | CLIO did not run the message again | `reason` says why |
+| `UploadFailed` | A file could not be given to the agent | `path` and `state` say which and how |
+| `FileNotFoundError`, `IsADirectoryError` | A path in `files` does not exist, or is a folder | List files. For a folder, use `workspace` or a data source |
+| `TimeoutError` | `run.result(timeout=...)` waited so long. The run goes on | Wait again, or `cancel` it |
+
+## In the result
+
+`result.status` is `completed`, `failed` or `cancelled`. When it is not `completed`, `result.error` has a `code`, a `message` and `details`. The common codes:
+
+| Code | What it means | What to do |
+|---|---|---|
+| `run_limit_reached` | `max_turns` or `max_budget_usd` was reached; `details["limit"]` says which | Raise it, and start a new conversation |
+| `cancelled` | The run was stopped; `details["reason"]` is `cancel`, `timeout`, `interrupt` (Ctrl-C) or `closed` (the `with` block was left) | |
+| `output_schema_unmet` | The agent gave no [typed result](docs/python/results.md#when-the-output-does-not-match) that fits, in all its tries | Simplify the type, or describe its fields |
+| `output_invalid` | The result fits the JSON Schema, and your type refuses it | Check it yourself, or say the rule in a field's description |
+| `output_missing` | The run completed and no typed result came back | Run again |
+| `required_mcp_server_failed` | An MCP server of the agent did not start; `details["servers"]` says why | Fix it, raise `start_timeout`, or make it `optional` |
+| `provider_error` | The model's provider refused or failed. `details["reason"]` names the known cases, such as `provider_auth_required` or `claude_code_plan_limit` | Sign in again, wait for the limit to pass, or use another model |
+| `provider_timeout` | Nothing happened for as long as `turn_timeout` allows | Try again, or raise it |
+| `context_window_exceeded` | The conversation does not fit the model any more | Start a new one, or `chat.compact()` earlier |
+| `agent_unavailable` | A plugin of the agent can no longer be used | `details["errors"]` lists each problem |
+| `stream_ended` | The connection was lost before the run ended | Open the conversation to see how it ended |
+
+Other codes exist. Print the message for one you do not know.
+
+Reading a result can raise two errors of its own. `OutputUnavailable` means that the run has no `output`, and why. `ResultUnavailable` means that `artifacts`, `changes`, `tasks` or the trace were read after the connection was closed, or a task's result before it ended.
+
+## What the agent reads
+
+Some refusals do not stop a run. The agent reads them in place of a tool's result and goes on, so you find them in what it says and in the conversation:
+
+| Code | What it means | What to do |
+|---|---|---|
+| `script_tool_failed` | Your function raised, or returned something that is not plain data | The message says which |
+| `tool_timeout` | A call took longer than the tool's `timeout` | Raise it, or make the call faster |
+| `script_tools_offline` | A tool of your script was called after the script ended | Continue the conversation from the script |
+| `script_hooks_offline` | The same for a hook that has to answer | Continue it from the script, or make the hook `fail_closed=False` |
+| `egress_not_allowed` | The host is not one the run may reach | Add it to [the sandbox's `network`](docs/python/sandbox-and-network.md#hosts-to-reach) |
+| `unattended_no_person` | Something needed a person, and nobody is there. It is in `result.refused` too | Set it up beforehand, or [answer the agent yourself](docs/python/answer-the-agent.md) |

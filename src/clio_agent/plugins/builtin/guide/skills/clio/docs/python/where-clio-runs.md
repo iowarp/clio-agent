@@ -10,6 +10,10 @@ Run your script's agents on the CLIO you have open, on a server of their own, in
 
 An agent runs on a CLIO server. If you say nothing, your script uses the one on this machine: the CLIO you have open, or one the script starts and stops. This page is for when you want something else: other settings, no write fence, a clean home, or another machine.
 
+Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
+
+## A complete script
+
 This script gives its agent a server of its own and leaves it up for the next run:
 
 ```python
@@ -47,6 +51,7 @@ Give `on=` to an agent, or call `clio.use(...)` once for every agent in the scri
 | `Local(isolated=True)` | A server with a temporary home, removed when the script ends |
 | `Local(in_process=True)` | Inside your script: no second process and no port |
 | `Remote("https://clio.example.org", token=...)` | A CLIO that already runs on another machine |
+| `Remote(Ssh("polaris"))` | A machine you [reach with `ssh`](docs/python/remote-ssh.md), where one is started if none runs |
 
 The first line your script prints says which one it got, and whether the script owns it. A server the script started stops when the last script using it ends. One that was already running is never stopped.
 
@@ -58,9 +63,14 @@ The script and the server must be the same CLIO version. Otherwise connecting ra
 
 ### On another machine
 
-```text
+```py
+from clio import Secret
+from clio.deploy import Remote
+
 lab = Remote("https://clio.example.org", token=Secret.env("CLIO_TOKEN"))
 ```
+
+This connects to a CLIO that runs there already. To reach a machine with `ssh`, and start one when there is none, use `Remote(Ssh(...))`: see [Another machine over SSH](docs/python/remote-ssh.md).
 
 `workspace=` is then a folder on that machine. Files you give a run are uploaded, and `result.artifacts` are downloaded when you read them.
 

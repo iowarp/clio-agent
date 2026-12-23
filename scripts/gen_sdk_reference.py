@@ -39,6 +39,7 @@ from sdk_reference_groups import (
     OTHER_KEYS,
     SAYS,
     SECTIONS,
+    TYPES,
     Section,
 )
 
@@ -56,7 +57,9 @@ description: Every public name of the Python module clio, with its arguments, gr
 
 {/* Do not edit: scripts/gen_sdk_reference.py writes this page. */}
 
-Everything here is imported from `clio` unless its section says otherwise. The heading of each section links to the page that explains its names. This needs a CLIO release later than 0.9.7.8.
+Everything here is imported from `clio` unless its section says otherwise. Each section links to the page that explains its names.
+
+Needs CLIO newer than 0.9.7.8 ([check your version](/docs/versions/)).
 """
 
 
@@ -156,6 +159,9 @@ def _parameter(parameter: inspect.Parameter) -> str:
         if parameter.annotation is not parameter.empty
         else ""
     )
+    kind = kind.replace(" | _NotGiven", "")
+    for alias, meaning in TYPES.items():
+        kind = re.sub(rf"(?<!\w){alias}(?!\w)", lambda _: meaning, kind)  # noqa: B023
     if kind and kind != "Any":
         text += f": {kind.replace(chr(39), chr(34))}"
     if parameter.default is parameter.empty:

@@ -10,7 +10,7 @@ Install CLIO, define an agent in a Python script, run it, and read what it did.
 
 A Python script can define a CLIO agent, give it work and read back the answer, the files it changed and what it cost. The agent is the same kind you use in the app: it works in a folder, with a shell, the web and CLIO's other tools, and on any model CLIO supports.
 
-This needs a CLIO release later than 0.9.7. Until it is out, use a checkout of CLIO's `develop` branch, as the [examples' README](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/README.md) shows.
+Needs CLIO newer than 0.9.7.8 ([check your version](docs/versions.md)).
 
 ## Install
 
@@ -40,8 +40,8 @@ class Triage(Standard):
 
 - `Standard` is CLIO's general agent. A subclass is a new agent with everything `Standard` carries. Add a plugin with `plugins = [...]` and drop one with `without = [...]`; both take names imported from `clio.marketplace.default`.
 - The docstring's first sentence tells the agent what it is.
-- `model` is one class per provider: `ClaudeCode`, `Anthropic`, `OpenAI`, `Ollama` and so on. One that takes a key reads it from its usual variable, such as `ANTHROPIC_API_KEY`.
-- The other lines are settings. `conversation = "coding"` leaves out the scientific-method plugins, and `max_turns` limits how many steps a run may take.
+- `model` is one class per provider: `ClaudeCode`, `Anthropic`, `OpenAI`, `Ollama` and [so on](docs/python/models-and-keys.md). One that takes a key reads it from its usual variable, such as `ANTHROPIC_API_KEY`.
+- The other lines are [settings](docs/python/settings.md). `conversation = "coding"` leaves out the scientific-method plugins, and `max_turns` limits how many steps a run may take.
 
 ## Run it
 
@@ -65,7 +65,6 @@ A result says what happened:
 | `result.changes` | The files it changed, each with its diff and `revert()` |
 | `result.artifacts` | The files it produced, each with `read_bytes()` and `save(folder)` |
 | `result.usage.cost_usd` | What the run cost, or `None` when the provider reports no cost |
-| `result.settings` | Every setting of the run, with its value and who gave it |
 | `result.session_id` | The conversation, which you can open in CLIO |
 
 ## Try the whole script
@@ -96,25 +95,27 @@ clio: agent      script/triage  (standard)
 clio: model      claude_code/claude-sonnet-5-5          class:Triage
 clio: workspace  /tmp/clio-triage-x1y2                  run
 clio: limits     60 turns                               class:Triage
+clio: sandbox    on (codex)                             server
 clio: nobody is asked: permissions are granted (deny rules apply), questions get "not available".
 ```
 
 - **The server.** CLIO does the work in a server. If one already runs on your machine, such as the app's, the script attaches to it, and leaves it running. Otherwise the script starts one, which stops when the script ends.
 - **Who chose each value.** The right-hand column is `run`, `instance`, `class:<name>`, or `server` for CLIO's own setting. The nearest wins, in that order.
-- **Nobody is asked.** A script's run never waits for a person. Permissions are granted, but your own deny rules still apply, and a question the agent asks is answered "the user is not available".
+- **The sandbox** is the fence around the agent's commands: they can write only the workspace and temporary folders. [You can change it](docs/python/sandbox-and-network.md).
+- **Nobody is asked.** A script's run never waits for a person. Permissions are granted, but your own deny rules still apply, and a question the agent asks is answered "the user is not available". A script can also [answer the agent itself](docs/python/answer-the-agent.md).
 
 `Triage.run(..., banner=False)` prints none of it.
 
-## Keep a conversation, or a configuration
+## Where to go next
 
-Each `run` is a new conversation. A session keeps one, and `Triage(...)` makes a configured agent:
-
-```text
-careful = Triage(max_turns=20, workspace="~/src/app")
-
-with careful.session() as chat:
-    chat.run("Read durations.py and tell me what it does")
-    chat.run("Fix the bug you found", timeout=600)
-```
-
-A run that is out of time is stopped, and its status is `cancelled`. `result.changes`, `result.artifacts` and `result.tasks` are read from the server when you first use them, so read them before the script lets go of it: they stay readable until the script exits, except for an agent with `workspace=Scratch()`, whose folder and sessions are removed when its `with` block ends.
+| To | Read |
+|---|---|
+| Say what an agent is and carries | [Define an agent](docs/python/define-an-agent.md), [Plugins and marketplaces](docs/python/plugins-and-marketplaces.md) |
+| Give it your own instructions, skills, servers and functions | [Bring your own](docs/python/bring-your-own.md), [Tools and hooks](docs/python/tools-and-hooks.md) |
+| Choose its model | [Models and keys](docs/python/models-and-keys.md) |
+| Hold a conversation, follow it, limit it, stop it | [Run](docs/python/run.md) |
+| Get a result as a Python object, and the files | [Results](docs/python/results.md) |
+| Say what it may do | [Settings](docs/python/settings.md), [Sandbox and network](docs/python/sandbox-and-network.md) |
+| Give it data, or a cluster | [Data and compute](docs/python/data-and-compute.md) |
+| Run it elsewhere, or in CI | [Where CLIO runs](docs/python/where-clio-runs.md), [Set-up, secrets and CI](docs/python/setup-and-secrets.md) |
+| Understand an error | [Errors](docs/python/errors.md) |
