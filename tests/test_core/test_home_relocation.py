@@ -163,7 +163,10 @@ def test_a_plugin_store_in_place_is_untouched(tmp_path: Path) -> None:
     assert {k: v for k, v in _tree(root).items() if k != "l"} == before
 
 
-def test_upgrade_preserves_short_store_pins_on_the_home_drive(tmp_path: Path) -> None:
+@pytest.mark.parametrize("destination", ["absent", "empty", "owned"])
+def test_upgrade_preserves_short_store_pins_on_the_home_drive(
+    tmp_path: Path, destination: str
+) -> None:
     from clio_agent.plugins.store import PluginStore
 
     owner = tmp_path / "home" / "config" / "plugins"
@@ -174,7 +177,12 @@ def test_upgrade_preserves_short_store_pins_on_the_home_drive(tmp_path: Path) ->
     with pytest.raises(OSError, match="does not belong"):
         store_relocation.adopt_short_store(old, new, tmp_path / "other")
     assert not new.exists()
+    if destination != "absent":
+        new.mkdir(parents=True)
+    if destination == "owned":
+        (new / "owner.txt").write_text(f"{owner}\n", encoding="utf-8")
     store_relocation.adopt_short_store(old, new, owner)
+    assert (new / "owner.txt").read_text(encoding="utf-8").strip() == str(owner)
     store = PluginStore(new)
     pin = json.loads((new / "resolved" / "d1.json").read_text())
     assert pin["plugins"][0]["root"] == str(new / "snapshots/clio/f13d1acffb2d0c1e/plugins/web")
@@ -182,6 +190,28 @@ def test_upgrade_preserves_short_store_pins_on_the_home_drive(tmp_path: Path) ->
     assert (old / "resolved" / "d1.json").read_bytes() == original
     store_relocation.adopt_short_store(old, new, owner)
     assert json.loads((new / "resolved" / "d1.json").read_text()) == pin
+
+
+@pytest.mark.parametrize("destination", ["foreign", "unknown", "initialized"])
+def test_short_store_upgrade_leaves_other_contents_alone(tmp_path: Path, destination: str) -> None:
+    owner, old, new = tmp_path / "plugins", tmp_path / "old", tmp_path / "new"
+    _plugin_store(old)
+    (old / "owner.txt").write_text(str(owner), encoding="utf-8")
+    new.mkdir()
+    (new / "owner.txt").write_text(
+        str(tmp_path / "other" if destination == "foreign" else owner), encoding="utf-8"
+    )
+    if destination == "initialized":
+        _plugin_store(new)
+    elif destination == "unknown":
+        (new / "unrelated").write_bytes(b"preserve")
+    before = _tree(new)
+    if destination == "initialized":
+        store_relocation.adopt_short_store(old, new, owner)
+    else:
+        with pytest.raises(FileExistsError):
+            store_relocation.adopt_short_store(old, new, owner)
+    assert _tree(new) == before
 
 
 # ---- MCP environments -------------------------------------------------------------------

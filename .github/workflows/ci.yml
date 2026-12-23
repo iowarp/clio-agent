@@ -245,6 +245,9 @@ jobs:
       - run: uv sync --python 3.14 --extra dev --extra claude-code --extra copilot
       - name: Install the pinned ripgrep the file search tools run
         run: dirname "$(uv run python -m clio_agent.runtime.ripgrep)" >> "$GITHUB_PATH"
+      - name: Verify short-store upgrade destinations on Windows
+        if: runner.os == 'Windows'
+        run: uv run --no-sync python -B scripts/run_tests.py tests/test_core/test_home_relocation.py -k short_store -v
       - name: Install the older release for the update journey
         run: |
           set -euo pipefail

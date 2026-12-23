@@ -32,6 +32,26 @@ _checked: set[str] = set()
 _checked_lock = threading.Lock()
 
 
+def _remove_placeholder(root: Path, owner: Path) -> None:
+    """Windows cannot rename over even an empty directory. Never remove a tree."""
+    if root.is_symlink() or root.is_junction():
+        raise OSError(f"Refusing linked plugin store: {root}")
+    if not root.exists():
+        return
+    marker = root / "owner.txt"
+    entries = list(root.iterdir())
+    if entries:
+        if (
+            entries != [marker]
+            or marker.is_symlink()
+            or not marker.is_file()
+            or Path(marker.read_text(encoding="utf-8").strip()) != owner
+        ):
+            raise FileExistsError(f"Refusing to replace plugin store contents: {root}")
+        marker.unlink()
+    root.rmdir()
+
+
 def adopt_short_store(previous: Path, root: Path, owner: Path) -> None:
     """Copy an older Windows short store once, leaving the original for rollback.
 
@@ -58,6 +78,7 @@ def adopt_short_store(previous: Path, root: Path, owner: Path) -> None:
         with tempfile.TemporaryDirectory(dir=root.parent) as scratch:
             staged = Path(scratch) / "store"
             shutil.copytree(previous, staged, ignore=ignore)
+            _remove_placeholder(root, owner)
             staged.rename(root)
     path_relocation.record(
         {"reason": "plugin_short_store_adopted", "from": str(previous), "to": str(root)}
