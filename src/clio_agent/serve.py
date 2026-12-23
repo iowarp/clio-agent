@@ -32,7 +32,8 @@ The pidfile lives under the canonical per-user data dir
 ``~/.local/share/clio-agent`` on Linux), named ``gact-server-<port>.pid``, so distinct
 ports never clobber each other's record. It is a small JSON blob guarded by a sibling
 ``filelock`` lock, carrying the PID, the process creation-time (a PID-reuse guard), the
-host/port, and a ``spawned_by_us`` marker.
+host/port, a ``spawned_by_us`` marker, and for a script's server what it was started with
+(:mod:`clio_agent.serve_lookup`).
 """
 
 from __future__ import annotations
@@ -54,6 +55,8 @@ from typing import Any
 import httpx
 from filelock import FileLock
 
+from clio_agent import launch_settings as launch_settings_file
+from clio_agent.launch_settings import LAUNCH_SETTINGS_ENV
 from clio_agent.paths import user_state_dir
 from clio_agent.server_port import configured_port
 
@@ -70,12 +73,18 @@ _SERVER_BIN = "clio-agent"
 #: Set on a server a script starts: it stops when its last attached client leaves
 #: (``gact/attached_clients.py``).
 _STOP_WITH_LAST_CLIENT_ENV = "CLIO_STOP_WITH_LAST_CLIENT"
+#: Seconds such a server stays up after its last client left.
+_LINGER_ENV = "CLIO_LINGER_S"
+#: What one server is told about itself: never inherited by a server it starts.
+_OWN_ENV = frozenset({_STOP_WITH_LAST_CLIENT_ENV, _LINGER_ENV, LAUNCH_SETTINGS_ENV})
 #: HTTP status codes that mean "the server process is answering" (up), even when it
 #: reports a degraded/unavailable subsystem. ``/v1/health`` returns 200 (ready/degraded)
 #: or 503 (unavailable) — both prove the process is alive and serving.
 _HEALTHY_STATUS = frozenset({200, 503})
 #: Seconds between health probes of a server that is starting.
 _HEALTH_POLL_S = 0.1
+#: Seconds between looks at a server of ours that neither answers nor has exited.
+_SETTLE_POLL_S = 0.25
 
 
 # --- structured reason catalog (mirrors gact.streaming stream_fallback) -------
@@ -301,14 +310,19 @@ def _write_pidfile(
     host: str,
     port: int,
     spawned_by_us: bool,
+    extra: Mapping[str, Any] | None = None,
 ) -> None:
-    """Atomically record a managed server in the pidfile (filelock-guarded)."""
+    """Atomically record a managed server in the pidfile (filelock-guarded).
+
+    ``extra`` is what :mod:`clio_agent.serve_lookup` finds a script's server by.
+    """
     record = {
         "pid": pid,
         "create_time": create_time,
         "host": host,
         "port": port,
         "spawned_by_us": spawned_by_us,
+        **(extra or {}),
     }
     with _pidfile_lock(pidfile):
         pidfile.write_text(json.dumps(record), encoding="utf-8")
@@ -345,13 +359,19 @@ def server_home(port: int) -> str | None:
     return None
 
 
+def launch_settings_path(port: int) -> Path:
+    """The file that holds the launch settings of the server started on ``port``."""
+    return user_state_dir() / f"gact-server-{port}.launch.json"
+
+
 def forget_server(port: int) -> None:
-    """Remove the log and lock files of a server that has stopped and will not come back
+    """Remove the log, lock and launch-settings files of a server that has stopped and will not come back
     on ``port`` (one started on a free port for a home of its own)."""
     pidfile = _pidfile_path(port)
     if pidfile.exists():
         return  # still recorded: its files are in use
-    for leftover in (user_state_dir() / f"gact-server-{port}.log", Path(f"{pidfile}.lock")):
+    log = user_state_dir() / f"gact-server-{port}.log"
+    for leftover in (log, launch_settings_path(port), Path(f"{pidfile}.lock")):
         with contextlib.suppress(OSError):
             leftover.unlink()
 
@@ -389,6 +409,9 @@ def ensure_server(
     stop_with_last_client: bool = False,
     env: Mapping[str, str] | None = None,
     unset: Iterable[str] = (),
+    launch_settings: Mapping[str, Any] | None = None,
+    linger_s: float = 0.0,
+    record: Mapping[str, Any] | None = None,
 ) -> str:
     """Connect to a running gact server on ``host``/``port``, or spawn one if none is up.
 
@@ -409,6 +432,10 @@ def ensure_server(
             provider); never applied to a server that is already running.
         unset: Variables of this process a server this call spawns must not inherit (a
             server with a home of its own ignores the paths this process was given).
+        launch_settings: Config values a server this call spawns reads above every
+            ``config.yaml`` (:mod:`clio_agent.launch_settings`).
+        linger_s: With ``stop_with_last_client``: seconds it stays up after that client.
+        record: More fields for a spawned server's pidfile.
 
     Returns:
         The server base URL (``http://<host>:<port>``). Inspect :func:`last_action` for the
@@ -437,11 +464,11 @@ def ensure_server(
             _record_action(_serve_reason("attached_external", base_url=base_url))
         return base_url
 
-    # A single failed probe is not proof the server is down: a healthy server WE manage can
-    # stall briefly (GC pause / load spike) within the probe timeout. Before discarding a
-    # managed record and spawning a duplicate (which would fail to bind the still-held port
-    # and orphan the original), re-probe with a bounded retry when the pidfile still points
-    # at a live process we spawned.
+    # A failed probe is not proof the server is down: a server WE manage can stall briefly,
+    # still be starting (another script's) or be writing out what it holds before it exits
+    # (its last client left). Before discarding a managed record and spawning a duplicate
+    # (which would fail to bind the still-held port and orphan the original), re-probe for
+    # as long as a start may take, while the pidfile points at a live process we spawned.
     stale = _read_pidfile(pidfile)
     if (
         stale is not None
@@ -449,16 +476,18 @@ def ensure_server(
         and isinstance(stale.get("pid"), int)
         and _pid_alive(int(stale["pid"]), stale.get("create_time"))
     ):
-        for _ in range(3):
-            time.sleep(1.0)
+        settle_by = time.monotonic() + timeout_s
+        while time.monotonic() < settle_by and _pid_alive(
+            int(stale["pid"]), stale.get("create_time")
+        ):
+            time.sleep(_SETTLE_POLL_S)
             if _probe_health(base_url, timeout_s=2.0):
                 _record_action(
                     _serve_reason("already_running", base_url=base_url, pid=stale["pid"])
                 )
                 return base_url
-        # Still unhealthy after retries against a live managed PID: the process is wedged,
-        # not merely slow. Tear it down (identity verified via create_time) before spawning a
-        # replacement so the new server can bind the port.
+        # Gone by now, or wedged rather than slow: tear a live one down (identity verified via
+        # create_time) before spawning a replacement so the new server can bind the port.
         _terminate_tree(int(stale["pid"]), record_create_time=stale.get("create_time"))
 
     # No healthy server and no live managed process — drop any stale pidfile before spawning.
@@ -469,13 +498,19 @@ def ensure_server(
     # The owner contract the desktop launcher also uses: a one-use bearer the server
     # enforces (and publishes in its owner-only credential record), plus the marker
     # that exposes the graceful shutdown route stop_server calls.
-    dropped = frozenset(unset)
+    dropped = _OWN_ENV.union(unset)
+    settings_path = launch_settings_path(port)
+    settings_path.unlink(missing_ok=True)  # an earlier server's on this port
+    if launch_settings:
+        launch_settings_file.write(settings_path, launch_settings)
     child_env = {
         **{name: value for name, value in os.environ.items() if name not in dropped},
         _AUTH_TOKEN_ENV: secrets.token_urlsafe(32),
         _SERVE_MANAGED_ENV: "1",
         **({_STOP_WITH_LAST_CLIENT_ENV: "1"} if stop_with_last_client else {}),
+        **({_LINGER_ENV: f"{linger_s:g}"} if stop_with_last_client and linger_s > 0 else {}),
         **(env or {}),
+        **({LAUNCH_SETTINGS_ENV: str(settings_path)} if launch_settings else {}),
     }
     log_fh = open(log_path, "ab")  # noqa: SIM115 - closed in finally after Popen
     try:
@@ -497,6 +532,7 @@ def ensure_server(
         host=host,
         port=port,
         spawned_by_us=True,
+        extra=record,
     )
     logger.info(
         "spawned gact server: %s --port %s (pid %s, log: %s)",

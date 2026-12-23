@@ -75,6 +75,9 @@ class PostMessageRequest(BaseModel):
     delivery: Literal["start", "steer", "auto"] = "auto"
     behavior: MessageBehavior = Field(default_factory=MessageBehavior)
     output: Optional[OutputRequest] = None
+    #: The most seconds the run this message starts may take, everything it starts
+    #: included (``gact.run_clock``). Ignored on a message that steers a running turn.
+    timeout_s: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
 
     @model_validator(mode="before")
     @classmethod

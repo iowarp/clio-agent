@@ -165,6 +165,7 @@ def _python_tools(resolution: "Resolution", sources: dict[str, str]) -> list[Any
 
     from clio_agent.gact.agents.tool_instrumentation import plugin_tool  # noqa: PLC0415
     from clio_agent.plugins.loader import load_attribute  # noqa: PLC0415
+    from clio_agent.tools.declared_timeouts import limited  # noqa: PLC0415
 
     tools = []
     for row in resolution.tools:
@@ -173,7 +174,12 @@ def _python_tools(resolution: "Resolution", sources: dict[str, str]) -> list[Any
         spec = load_attribute(row["root"], row["module"], row["attr"])
         tools.append(
             plugin_tool(
-                spec.function,
+                limited(
+                    spec.function,
+                    row["name"],
+                    getattr(spec, "timeout", None),
+                    read_only=bool(row.get("read_only")),
+                ),
                 name=row["name"],
                 desc=row["description"] or None,
                 read_only=bool(row.get("read_only")),

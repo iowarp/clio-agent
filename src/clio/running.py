@@ -27,9 +27,10 @@ from clio.banner import print_run, print_server
 from clio.run_settings import Run
 from clio.settings import SettingValue, check_settings, known_settings, resolve
 from clio_agent.client.aio import AsyncRunSession, AsyncRunStream, _finish
-from clio_agent.client.connection import ServerSetupError
-from clio_agent.client.deploy import Local, Remote, shared_client
+from clio_agent.client.connection import ServerSetupError, SettingRefused
+from clio_agent.client.deploy import Local, Remote, default_target, shared_client
 from clio_agent.client.errors import NotFoundError
+from clio_agent.client.launch import require
 from clio_agent.client.model_check import ModelUse, check_model
 from clio_agent.client.provider import Provider
 from clio_agent.client.run_api import RunSession
@@ -360,10 +361,8 @@ def _open(
         chosen["title"] = SettingValue(_check("title", title), "default")
 
     named = chosen["model"].value if "model" in chosen else None
-    client = shared_client(
-        chosen["on"].value if "on" in chosen else None,
-        banner=False,  # printed below, once per server
-        server_env=named.server_env() if named is not None else None,
+    client = _connect(
+        cls.__name__, chosen, server_env=named.server_env() if named is not None else None
     )
     banner = chosen["banner"].value if "banner" in chosen else True
     printing = banner and state.first()
@@ -379,6 +378,8 @@ def _open(
             workspace_id, folder = workspaces.place(chosen.get("workspace"), client, state.scratch)
         chosen["workspace"] = folder
         setup, opened = Run(cls, client, chosen, model, workspace_id, str(folder.value)), None
+    for module, act in run_settings.defining("launched"):
+        act(setup, run_settings.given(module, setup.settings))
     if printing:
         shown = _readable(setup, setup.settings)
         print_run(setup, agent_ref, shown["model"], shown["workspace"], earlier=opened)
@@ -398,6 +399,37 @@ def _open(
     if session_id is not None:
         _say_what_stays(result, chosen)
     return result
+
+
+def _connect(
+    name: str, chosen: Mapping[str, SettingValue], *, server_env: Mapping[str, str] | None
+) -> ClioClient:
+    """The client for a run's server: one started with what the settings ask of it, or one
+    that runs already and has it.
+
+    Raises:
+        SettingRefused: The server cannot be started with them, and has other values.
+    """
+
+    wanted: dict[str, Any] = {}
+    asks: dict[str, str] = {}
+    for module, launch in run_settings.defining("launch_settings"):
+        values = run_settings.given(module, chosen)
+        needs = launch(values)
+        run_settings.merge(wanted, needs, module.__name__)
+        asks |= dict.fromkeys(needs, ", ".join(f"{key}={v!r}" for key, v in values.items()))
+    on = chosen["on"].value if "on" in chosen else default_target()
+    if wanted and isinstance(on, Local):
+        settings = dict(on.settings)
+        run_settings.merge(settings, wanted, "on=Local(settings=...)")
+        on = dataclasses.replace(on, settings=settings)
+    try:
+        client = shared_client(on, banner=False, server_env=server_env)  # printed by the caller
+        if wanted and client.connection is not None and not isinstance(on, Local):
+            require(client.connection, client._http, wanted)
+    except SettingRefused as refused:
+        raise refused.asked_by(name, asks) from None
+    return client
 
 
 def _continued(

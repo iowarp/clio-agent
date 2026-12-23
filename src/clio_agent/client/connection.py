@@ -9,6 +9,9 @@ Opening a :class:`~clio_agent.client.ClioClient`:
    (:mod:`clio_agent.client.inprocess`). A remote URL that does not answer, or
    ``launch=False`` with nothing running, raises :class:`ServerUnavailable` naming the
    URL and the fix.
+   A server started for ``Local(settings=..., telemetry=...)`` gets those as launch
+   settings; one that already runs must have them (:func:`~clio_agent.client.launch.
+   require`), or :class:`SettingRefused` is raised.
 3. **Compare versions**: a script runs against a server of its own CLIO version
    (:class:`VersionMismatch` otherwise).
 4. **Register** with the server's attached-client count (``/v1/server/clients``), so
@@ -20,7 +23,9 @@ known (:mod:`clio_agent.client.model_check`): a server needs no model of its own
 
 Closing releases the registration. A server this client started is stopped only when
 no other client is attached; it then stops itself, and this waits for its process
-tree to exit (``clio_agent.serve_exit``). An attached server is never stopped.
+tree to exit (``clio_agent.serve_exit``). One started with ``Local(linger=...)`` stays up
+that long for the next script, and nothing waits for it. An attached server is never
+stopped, whoever started it.
 """
 
 from __future__ import annotations
@@ -34,6 +39,7 @@ import tempfile
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -56,6 +62,8 @@ PROVIDER_SETTLE_S = 60.0
 READY_TIMEOUT_S = 300.0
 #: Seconds one provider read may take (it can probe the provider's sign-in).
 PROVIDER_READ_TIMEOUT_S = 180.0
+#: Seconds a server that takes the connection may be too busy to answer health.
+BUSY_ANSWER_S = 30.0
 #: Seconds between reads of a server that is still starting.
 POLL_S = 0.25
 #: Seconds an isolated home's files may stay in use after its server has exited.
@@ -87,6 +95,52 @@ class ModelNotReachable(ServerSetupError):
     """The server cannot reach the model a run would use."""
 
 
+class SettingRefused(ServerSetupError):
+    """A setting of the server's process was asked of a server that cannot take it: one
+    this script did not start, or one whose operator's policy holds it.
+
+    Attributes:
+        key: The config key.
+        value: The value asked for.
+    """
+
+    def __init__(
+        self,
+        key: str,
+        value: Any,
+        url: str,
+        has: str = "",
+        *,
+        who: str = "This script",
+        asked: str = "",
+    ) -> None:
+        self.key, self.value, self._url, self._has = key, value, url, has
+        asks = f"{who} asks for {asked or f'{key}={value!r}'}"
+        if has:
+            text = (
+                f"{asks}. The CLIO server at {url} was not started by this script with that "
+                f"setting, and {has}. A script can set it only on a server it starts: leave "
+                "out on=, or give on=Local()."
+            )
+        else:
+            text = (
+                f"{asks}, and the operator's policy on this machine sets {key} to another "
+                "value (a managed lock). A script cannot change it: leave the setting out, or "
+                "ask whoever manages this machine."
+            )
+        super().__init__(text)
+
+    def asked_by(self, who: str, asks: Mapping[str, str]) -> SettingRefused:
+        """This refusal, naming the agent and the setting as its script wrote it."""
+
+        asked = asks.get(self.key, "")
+        return SettingRefused(self.key, self.value, self._url, self._has, who=who, asked=asked)
+
+
+class _ServerStopping(Exception):
+    """The server was on its way out when this script attached."""
+
+
 #: Deprecated name of :class:`MissingModel`: connecting no longer requires the server to
 #: have a model, so nothing raises this for a server without one.
 ProviderNotConfigured = MissingModel
@@ -107,6 +161,10 @@ class Connection:
         isolated_home: The temporary home to remove once the server has exited.
         own_port: The port was picked for this server alone.
         log: The log file of a server inside this process.
+        script_started: A script started it and only scripts use it. ``started`` says
+            whether it was this one.
+        launched_with: The launch settings it is known to have been started with.
+        launch_file: The file they are in, when the server runs in this process.
         lm: The server's own model configuration, as read when it was ready.
         launcher: What found or started it, for a target with one (``Remote(Ssh(...))``).
         place: The server as messages name it, when ``base_url`` is only a way to it.
@@ -121,6 +179,9 @@ class Connection:
     isolated_home: str | None = None
     own_port: bool = False
     log: str = ""
+    script_started: bool = False
+    launched_with: Mapping[str, Any] = field(default_factory=dict)
+    launch_file: str | None = None
     lm: dict[str, Any] = field(default_factory=dict, repr=False)
     launcher: Launcher | None = field(default=None, repr=False)
     place: str = ""
@@ -139,10 +200,16 @@ def _answers(base_url: str, token: str | None) -> bool:
     """
 
     headers = {"Authorization": f"Bearer {token}"} if token else {}
-    try:
-        response = httpx.get(base_url + "/v1/health", headers=headers, timeout=2.0)
-    except httpx.HTTPError:
-        return False
+    give_up_at = time.monotonic() + BUSY_ANSWER_S
+    while True:
+        try:
+            response = httpx.get(base_url + "/v1/health", headers=headers, timeout=2.0)
+            break
+        except httpx.ReadTimeout:  # something took the connection: a busy server, not none
+            if time.monotonic() > give_up_at:
+                return False
+        except httpx.HTTPError:
+            return False
     if response.status_code in (401, 403):
         given = "refused this script's token" if token else "needs a token, and none was given"
         raise ServerUnavailable(
@@ -165,25 +232,43 @@ def _launch_env(
 
     from clio_agent.client.deploy import TEMPORARY_HOME_ENV, home_environment  # noqa: PLC0415
 
-    if on is None or not on.separate_home:
+    if on is None:
         return dict(given), ()
+    from clio_agent.client.launch import environment_of  # noqa: PLC0415
+
+    launched, drop = environment_of(on)
+    if not on.separate_home:
+        return {**given, **launched}, drop
     if on.isolated:
         connection.isolated_home = tempfile.mkdtemp(prefix="clio-home-")
     home = on.home or connection.isolated_home or ""
     env, unset = home_environment(home, own_vault=on.own_vault)
-    return {**(TEMPORARY_HOME_ENV if on.isolated else {}), **given, **env}, unset
+    env = {**(TEMPORARY_HOME_ENV if on.isolated else {}), **given, **env, **launched}
+    return env, (*unset, *drop)
 
 
-def _start(options: ClioOptions, env: Mapping[str, str], unset: tuple[str, ...] = ()) -> bool:
+def _start(
+    options: ClioOptions, on: Local | None, env: Mapping[str, str], unset: tuple[str, ...] = ()
+) -> bool:
     """Start a local server on the options' port; True when this call spawned it."""
 
     from clio_agent import serve  # noqa: PLC0415
 
     host = urlsplit(options.base_url).hostname or "127.0.0.1"
     host = "127.0.0.1" if host == "localhost" else host
+    more: dict[str, Any] = {}
+    if on is not None:
+        from clio_agent.client.launch import key_of, settings_of  # noqa: PLC0415
+        from clio_agent.serve_lookup import LAUNCH_KEY, OWN_PORT  # noqa: PLC0415
+
+        more = {
+            "launch_settings": settings_of(on),
+            "linger_s": on.linger or 0.0,
+            "record": {LAUNCH_KEY: key_of(on), OWN_PORT: on.own_server and on.port is None},
+        }
     try:
         serve.ensure_server(
-            options.port, host, stop_with_last_client=True, env=env or None, unset=unset
+            options.port, host, stop_with_last_client=True, env=env or None, unset=unset, **more
         )
     except serve.ServeError as exc:
         payload = exc.payload if isinstance(exc.payload, dict) else {}
@@ -225,6 +310,15 @@ def _check_home(on: Local, port: int) -> None:
     )
 
 
+def _known_settings(on: Local, port: int) -> dict[str, Any]:
+    """``on``'s launch settings, when the server on ``port`` was started with them."""
+
+    from clio_agent.client.launch import key_of, required_by  # noqa: PLC0415
+    from clio_agent.serve_lookup import launch_key  # noqa: PLC0415
+
+    return required_by(on) if on.own_server and launch_key(port) == key_of(on) else {}
+
+
 def _attach_or_start(
     options: ClioOptions,
     http: httpx.Client,
@@ -236,6 +330,7 @@ def _attach_or_start(
     if _answers(base_url, options.resolved_token()):
         if on is not None:
             _check_home(on, options.port)
+            connection.launched_with = _known_settings(on, options.port)
         return connection
     if not options.is_local:
         raise ServerUnavailable(
@@ -250,18 +345,53 @@ def _attach_or_start(
         )
     given = _given_env(options, server_env)
     env, unset = _launch_env(on, given, connection)
-    connection.own_port = on is not None and on.separate_home and on.port is None
+    connection.own_port = on is not None and on.own_server and on.port is None
     try:
-        connection.started = _start(options, env, unset)
+        connection.started = _start(options, on, env, unset)
     except BaseException:
         _remove_home(connection)
         raise
     if connection.started:
         connection.server_env = given
+    if on is not None:  # one another script started a moment earlier is attached to
+        connection.launched_with = _known_settings(on, options.port)
     token = options.resolved_token()  # the started server's own record
     if token:
         http.headers["Authorization"] = f"Bearer {token}"
     return connection
+
+
+def _launch_file(on: Local, connection: Connection) -> dict[str, str]:
+    """Write ``on``'s launch settings for a server in this process; the variable naming
+    the file. ``serve.ensure_server`` does it for one in a process of its own."""
+
+    from clio_agent import launch_settings  # noqa: PLC0415
+    from clio_agent.client.launch import required_by, settings_of  # noqa: PLC0415
+
+    connection.launched_with = required_by(on)
+    settings = settings_of(on)
+    if not settings:
+        return {launch_settings.LAUNCH_SETTINGS_ENV: ""}  # not one inherited from outside
+    handle, path = tempfile.mkstemp(prefix="clio-launch-", suffix=".json")
+    os.close(handle)
+    connection.launch_file = path
+    launch_settings.write(Path(path), settings)
+    return {launch_settings.LAUNCH_SETTINGS_ENV: path}
+
+
+def _check_launched(view: Mapping[str, Any], on: Local | None, connection: Connection) -> None:
+    """Refuse a server this script started when a managed lock overrode what it was given.
+
+    Raises:
+        SettingRefused: The lock holds a launch setting at another value.
+    """
+
+    locked = (view.get("launch_settings") or {}).get("locked") or []
+    if on is None or not connection.started or not locked:
+        return
+    from clio_agent.client.launch import settings_of  # noqa: PLC0415
+
+    raise SettingRefused(locked[0], settings_of(on).get(locked[0]), connection.base_url)
 
 
 def _start_in_process(
@@ -279,9 +409,10 @@ def _start_in_process(
     connection = Connection(options.base_url, started=True, in_process=True, server_env=given)
     env, unset = _launch_env(on, given, connection)
     try:
-        server.start(env=env, unset=unset)
+        server.start(env={**env, **_launch_file(on, connection)}, unset=unset)
         connection.log = server.log_path
         connection.lm = _await_ready(http)
+        _check_launched(http.get("/v1/server/clients").json(), on, connection)
     except InProcessUnavailable as exc:
         close_connection(connection, http)
         raise ServerStartFailed(f"Could not start CLIO inside this process: {exc}.") from exc
@@ -347,6 +478,13 @@ def _check_version(http: httpx.Client, connection: Connection) -> None:
     )
 
 
+def _error_tag(response: httpx.Response) -> str:
+    try:
+        return str(response.json()["error"]["error"])
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
 def _start_failure(response: httpx.Response) -> str | None:
     """Why the server's services will never start, from a 503 that says so."""
 
@@ -372,7 +510,7 @@ def _until_started(http: httpx.Client, send: Any) -> httpx.Response:
     announced = False
     while True:
         response: httpx.Response = send()
-        if response.status_code != 503:
+        if response.status_code != 503 or _error_tag(response) == "server_stopping":
             return response
         failure = _start_failure(response)
         if failure is not None:
@@ -388,10 +526,13 @@ def _until_started(http: httpx.Client, send: Any) -> httpx.Response:
         time.sleep(POLL_S)
 
 
-def _register(http: httpx.Client, *, pid: int | None = None) -> str | None:
+def _register(http: httpx.Client, *, pid: int | None = None) -> dict[str, Any]:
     """Register with the attached-client count, once the server's services are up.
 
     ``pid`` stands for this script on the server's machine, when that is another one.
+
+    Raises:
+        _ServerStopping: Its last client just left, and it is on its way out.
     """
 
     body: dict[str, Any] = {"kind": "sdk", "label": " ".join(sys.argv)[:200]}
@@ -404,9 +545,11 @@ def _register(http: httpx.Client, *, pid: int | None = None) -> str | None:
     response = attach(here if local else body)
     if response.status_code == 422:  # a forwarded port: this process runs elsewhere
         response = attach(body)
+    if _error_tag(response) == "server_stopping":
+        raise _ServerStopping
     if not response.is_success:
         raise error_from_response(response)
-    return str(response.json()["client_id"])
+    return dict(response.json())
 
 
 def _await_ready(http: httpx.Client) -> dict[str, Any]:
@@ -462,11 +605,48 @@ def open_connection(
         return open_launched(options, http, server_env)
     if server is not None and on is not None:
         return _start_in_process(server, on, options, http, server_env)
+    try:
+        return _open(options, http, on, server_env)
+    except _ServerStopping:
+        if not options.is_local or not options.launch:
+            raise ServerUnavailable(
+                f"The CLIO server at {options.base_url} is stopping. Run this again once it "
+                "has stopped, or start CLIO there."
+            ) from None
+    from clio_agent.serve_exit import await_server_exit  # noqa: PLC0415
+
+    await_server_exit(options.port)  # it writes out what it holds; then start a new one
+    try:
+        return _open(options, http, on, server_env)
+    except _ServerStopping:
+        raise ServerUnavailable(
+            f"The CLIO server at {options.base_url} is still stopping. Run this again."
+        ) from None
+
+
+def _open(
+    options: ClioOptions,
+    http: httpx.Client,
+    on: Local | None,
+    server_env: Mapping[str, str] | None,
+) -> Connection:
     connection = _attach_or_start(options, http, on, server_env)
     try:
-        _check_version(http, connection)
-        connection.client_id = _register(http)
+        try:
+            _check_version(http, connection)
+            view = _register(http)
+        except httpx.ConnectError:
+            if connection.started:
+                raise
+            raise _ServerStopping from None  # it answered a moment ago
+        connection.client_id = str(view["client_id"])
+        connection.script_started = bool(view.get("script_started"))
         connection.lm = _await_ready(http)
+        _check_launched(view, on, connection)
+        if on is not None:
+            from clio_agent.client.launch import require, required_by  # noqa: PLC0415
+
+            require(connection, http, required_by(on))
     except BaseException:
         close_connection(connection, http)
         raise
@@ -481,12 +661,20 @@ def open_connection(
 def close_connection(connection: Connection, http: httpx.Client) -> dict[str, Any]:
     """Release this client; stop a server it started once no one else is attached.
 
-    Returns what happened: ``{"released", "attached", "stopped"}``.
+    Returns what happened: ``{"released", "attached", "stopped", "lingers_s"}``.
     """
 
-    outcome: dict[str, Any] = {"released": True, "attached": None, "stopped": None}
+    outcome: dict[str, Any] = {
+        "released": True,
+        "attached": None,
+        "stopped": None,
+        "lingers_s": None,
+    }
     if connection.in_process:
         http.close()  # runs the server's shutdown: its transport is the server
+        if connection.launch_file is not None:
+            Path(connection.launch_file).unlink(missing_ok=True)
+            connection.launch_file = None
         _remove_home(connection)
         return outcome
     remaining: int | None = None
@@ -494,7 +682,10 @@ def close_connection(connection: Connection, http: httpx.Client) -> dict[str, An
         try:
             response = http.delete(f"/v1/server/clients/{connection.client_id}")
             if response.is_success:
-                remaining = int(response.json().get("attached", 0))
+                body = response.json()
+                remaining = int(body.get("attached", 0))
+                if remaining == 0 and not body.get("stopping") and body.get("linger_s"):
+                    outcome["lingers_s"] = float(body["linger_s"])
         except httpx.HTTPError:
             remaining = None  # the server is gone: there is nothing left to release
         connection.client_id = None
@@ -502,6 +693,8 @@ def close_connection(connection: Connection, http: httpx.Client) -> dict[str, An
     if connection.launcher is not None:
         outcome["stopped"] = connection.launcher.stop(in_use=bool(remaining))
         return outcome
+    if outcome["lingers_s"] is not None:
+        return outcome  # it stops by itself once that has passed without a client
     if connection.started and remaining == 0:
         from clio_agent.serve_exit import await_server_exit  # noqa: PLC0415
 
@@ -591,6 +784,7 @@ class ConnectionFacts:
 
     Attributes:
         started: This script started it, and so owns it.
+        script_started: An earlier script did, and only scripts use it.
         in_process: It runs inside this process.
         url: Where it answers; empty when ``in_process``.
         port: Its port; 0 when ``in_process``.
@@ -607,6 +801,7 @@ class ConnectionFacts:
     ready_s: float | None
     place: str = ""
     log: str = ""
+    script_started: bool = False
 
     def __str__(self) -> str:
         took = f" in {self.ready_s:.1f} s" if self.ready_s is not None else ""
@@ -619,7 +814,10 @@ class ConnectionFacts:
             return f"{did} CLIO server on {self.place} (this script {owns}){took}"
         if self.started:
             return f"started a CLIO server on port {self.port} (this script owns it){took}"
-        return f"attached to the CLIO server at {self.url} (this script does not own it)"
+        whose = (
+            "an earlier script started it" if self.script_started else "this script does not own it"
+        )
+        return f"attached to the CLIO server at {self.url} ({whose})"
 
 
 def _ready_seconds(client: ClioClient) -> float | None:
@@ -650,6 +848,7 @@ def connection_facts(client: ClioClient) -> ConnectionFacts:
         ready_s=_ready_seconds(client) if connection.started else None,
         place=connection.place,
         log=connection.log,
+        script_started=connection.script_started and not connection.started,
     )
 
 
@@ -711,6 +910,7 @@ __all__ = [
     "ServerSetupError",
     "ServerStartFailed",
     "ServerUnavailable",
+    "SettingRefused",
     "VersionMismatch",
     "close_connection",
     "connection_facts",

@@ -43,6 +43,7 @@ from clio_agent.client.connection import (
     ServerSetupError,
     ServerStartFailed,
     ServerUnavailable,
+    SettingRefused,
     VersionMismatch,
 )
 from clio_agent.client.control import Context, RunHandle, RunStream
@@ -101,6 +102,7 @@ from clio_agent.client.events import (
     UserQuestionExpired,
     UserQuestionUpdated,
 )
+from clio_agent.client.launch import Telemetry
 from clio_agent.client.model_check import ModelUse
 from clio_agent.client.options import ClioOptions
 from clio_agent.client.provider import Provider, ProviderParseError
@@ -263,6 +265,8 @@ __all__ = [
     "OutputUnavailable",
     "Secret",
     "ServerClaimFailed",
+    "SettingRefused",
+    "Telemetry",
     "SshUnavailable",
     "SecretUnavailable",
     "SessionCleared",

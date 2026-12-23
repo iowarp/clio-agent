@@ -37,6 +37,10 @@ UNATTENDED_KEY = "unattended"
 RUN_LIMITS_KEY = "run_limits"
 TRUSTED_KEY = "unattended_trusted"
 LIMIT_REACHED_KEY = "run_limit_reached"
+#: The model steps a limited run has taken, over its whole session tree.
+RUN_STEPS_KEY = "run_limit_steps"
+#: The wall-clock limit of the run the session is on (:mod:`clio_agent.gact.run_clock`).
+RUN_CLOCK_KEY = "run_clock"
 APPROVED_KEY = "unattended_approved"
 REFUSED_KEY = "unattended_refused"
 _ELICITATION_SOURCE = "mcp_elicitation"
@@ -49,6 +53,8 @@ RESERVED_METADATA_KEYS = frozenset(
         RUN_LIMITS_KEY,
         TRUSTED_KEY,
         LIMIT_REACHED_KEY,
+        RUN_STEPS_KEY,
+        RUN_CLOCK_KEY,
         APPROVED_KEY,
         REFUSED_KEY,
         "session_settings",  # checked at creation (session_settings.SESSION_SETTINGS_KEY)
@@ -283,6 +289,8 @@ def record_trusted(app: Any, session_id: str, plugin: str, *, marketplace: str =
 __all__ = [
     "APPROVED_KEY",
     "LIMIT_REACHED_KEY",
+    "RUN_CLOCK_KEY",
+    "RUN_STEPS_KEY",
     "NOT_AVAILABLE_REPLY",
     "REASON_NO_PERSON",
     "REFUSED_KEY",

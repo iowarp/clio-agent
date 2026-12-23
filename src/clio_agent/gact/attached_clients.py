@@ -9,15 +9,23 @@ mistaken for it).
 A server a script started (``clio_agent.serve.ensure_server`` sets
 :data:`STOP_WITH_LAST_CLIENT_ENV`) stops itself when its last client leaves, by
 release or by exit: the normal graceful shutdown (turn drain, clio-core release),
-the same as ``POST /v1/server/shutdown``. Any other server (``clio-agent serve``,
+the same as ``POST /v1/server/shutdown``. With :data:`LINGER_ENV` it first stays up that
+many seconds, for the next script; a client that attaches meanwhile keeps it, and the
+wait starts again when that one leaves. Any other server (``clio-agent serve``,
 ``clio start``, the desktop's own) only counts.
+
+An answer also says what a script may ask of this server: whether it is a script's
+(``script_started``: one started it, and no other kind of client is attached) and which of
+the launch settings it was started with a managed lock overrode.
 
 Routes (loopback needs no token; elsewhere the server's bearer applies, as for every
 route):
 
-* ``POST /v1/server/clients`` ``{"kind", "pid", "label"}`` → ``{"client_id", "attached"}``
-* ``DELETE /v1/server/clients/{client_id}`` → ``{"attached", "stopping"}``
-* ``GET /v1/server/clients`` → ``{"attached", "clients", "stop_with_last_client"}``
+* ``POST /v1/server/clients`` ``{"kind", "pid", "label"}`` → ``{"client_id", "attached",
+  "script_started", "launch_settings": {"set", "locked"}}``
+* ``DELETE /v1/server/clients/{client_id}`` → ``{"attached", "stopping", "linger_s"}``
+* ``GET /v1/server/clients`` → ``{"attached", "clients", "stop_with_last_client",
+  "linger_s", "script_started", "launch_settings"}``
 """
 
 from __future__ import annotations
@@ -38,6 +46,10 @@ logger = logging.getLogger(__name__)
 
 #: Set (to ``1``) on a server a script started: it stops when its last client leaves.
 STOP_WITH_LAST_CLIENT_ENV = "CLIO_STOP_WITH_LAST_CLIENT"
+#: Seconds such a server stays up after that (``Local(linger=300)``).
+LINGER_ENV = "CLIO_LINGER_S"
+#: The kind of client a script is.
+SCRIPT_KIND = "sdk"
 #: How often clients whose process is gone are pruned.
 PRUNE_INTERVAL_S = 2.0
 
@@ -45,7 +57,7 @@ PRUNE_INTERVAL_S = 2.0
 class AttachRequest(BaseModel):
     """A client registering: what it is and, on this machine, its process."""
 
-    kind: str = Field(default="sdk", max_length=40)
+    kind: str = Field(default=SCRIPT_KIND, max_length=40)
     pid: int | None = Field(default=None, ge=1)
     label: str = Field(default="", max_length=200)
 
@@ -54,6 +66,29 @@ def stops_with_last_client() -> bool:
     """Whether this server stops itself when its last client leaves."""
 
     return os.environ.get(STOP_WITH_LAST_CLIENT_ENV) == "1"
+
+
+def linger_s() -> float:
+    """Seconds a script's server stays up after its last client left (0: none)."""
+
+    raw = os.environ.get(LINGER_ENV, "").strip()
+    try:
+        return max(0.0, float(raw)) if raw else 0.0
+    except ValueError:
+        logger.warning("%s=%r is not a number of seconds reason=linger_invalid", LINGER_ENV, raw)
+        return 0.0
+
+
+def launch_settings_view() -> dict[str, list[str]]:
+    """The keys this server was started with, and those a managed lock overrode.
+
+    Keys only: a value is the launcher's.
+    """
+
+    from clio_agent import conf  # noqa: PLC0415
+
+    store = conf.store()
+    return {"set": sorted(store.launch_settings()), "locked": store.launch_settings_locked()}
 
 
 def _create_time(pid: int) -> float | None:
@@ -81,6 +116,14 @@ class AttachedClients:
         self.rows: dict[str, dict[str, Any]] = {}
         self.stopping = False
         self._pruner: asyncio.Task[None] | None = None
+        self._lingering: asyncio.Task[None] | None = None
+
+    @property
+    def script_started(self) -> bool:
+        """Whether this server is a script's: one started it and only scripts use it."""
+
+        kinds = {row["kind"] for row in self.rows.values()}
+        return stops_with_last_client() and kinds <= {SCRIPT_KIND}
 
     def attach(self, request: AttachRequest) -> dict[str, Any]:
         client_id = "client_" + uuid.uuid4().hex[:16]
@@ -95,17 +138,26 @@ class AttachedClients:
             "label": request.label,
             "attached_at": datetime.now(timezone.utc).isoformat(),
         }
+        if self._lingering is not None:
+            self._lingering.cancel()
+            self._lingering = None
         logger.info("client attached: %s (%d attached)", self.rows[client_id], len(self.rows))
         if self._pruner is None or self._pruner.done():
             self._pruner = asyncio.get_running_loop().create_task(self._prune_loop())
-        return {"client_id": client_id, "attached": len(self.rows)}
+        return {
+            "client_id": client_id,
+            "attached": len(self.rows),
+            "script_started": self.script_started,
+            "launch_settings": launch_settings_view(),
+        }
 
     def release(self, client_id: str) -> dict[str, Any]:
         row = self.rows.pop(client_id, None)
         if row is None:
             raise KeyError(client_id)
         logger.info("client released: %s (%d attached)", client_id, len(self.rows))
-        return {"attached": len(self.rows), "stopping": self._stop_if_last("released")}
+        stopping = self._stop_if_last("released")
+        return {"attached": len(self.rows), "stopping": stopping, "linger_s": linger_s()}
 
     def view(self) -> dict[str, Any]:
         return {
@@ -113,6 +165,9 @@ class AttachedClients:
             "clients": list(self.rows.values()),
             "stop_with_last_client": stops_with_last_client(),
             "stopping": self.stopping,
+            "linger_s": linger_s(),
+            "script_started": self.script_started,
+            "launch_settings": launch_settings_view(),
         }
 
     def dead(self) -> list[str]:
@@ -132,6 +187,23 @@ class AttachedClients:
     def _stop_if_last(self, why: str) -> bool:
         if self.rows or self.stopping or not stops_with_last_client():
             return self.stopping
+        stay = linger_s()
+        if stay > 0:
+            if self._lingering is not None:
+                self._lingering.cancel()
+            self._lingering = asyncio.get_running_loop().create_task(self._linger(why, stay))
+            logger.info("last client left (%s): staying up for %g s", why, stay)
+            return False
+        return self._stop(why)
+
+    async def _linger(self, why: str, stay: float) -> None:
+        """Stop once ``stay`` seconds passed without a client."""
+
+        await asyncio.sleep(stay)
+        if not self.rows and not self.stopping:
+            self._stop(f"{why}, {stay:g} s ago")
+
+    def _stop(self, why: str) -> bool:
         from clio_agent.gact import desktop_lifecycle  # noqa: PLC0415
 
         self.stopping = True
@@ -194,10 +266,14 @@ def register_attached_client_routes(app: FastAPI) -> None:
 
 
 __all__ = [
+    "LINGER_ENV",
+    "SCRIPT_KIND",
     "STOP_WITH_LAST_CLIENT_ENV",
     "AttachRequest",
     "AttachedClients",
     "register_attached_client_routes",
+    "launch_settings_view",
+    "linger_s",
     "registry",
     "stops_with_last_client",
 ]

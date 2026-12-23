@@ -14,10 +14,20 @@ from clio_agent.client.deploy import (
     Local,
     Remote,
     Ssh,
+    Telemetry,
     connect,
     default_target,
     shared_client,
     use,
 )
 
-__all__ = ["Local", "Remote", "Ssh", "connect", "default_target", "shared_client", "use"]
+__all__ = [
+    "Local",
+    "Remote",
+    "Ssh",
+    "Telemetry",
+    "connect",
+    "default_target",
+    "shared_client",
+    "use",
+]

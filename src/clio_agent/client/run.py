@@ -346,7 +346,12 @@ class RunEngine:
                 message="The event stream ended before the run's turn completed.",
             )
         reached = (session.metadata or {}).get("run_limit_reached")
-        if isinstance(reached, dict) and reached.get("limit"):
+        if isinstance(reached, dict) and reached.get("limit") == "timeout_s":
+            # The script's clock and the server's are one limit, whichever ran out first.
+            flight.stop_reason = "timeout"
+            flight.timeout = flight.timeout or float(reached["value"])
+            error = _stop_error(flight, error, confirmed=completed is not None)
+        elif isinstance(reached, dict) and reached.get("limit"):
             error = ErrorInfo(
                 error="run_limit_reached",
                 message=f"The run reached its {reached['limit']} limit ({reached.get('value')}).",

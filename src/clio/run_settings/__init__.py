@@ -24,6 +24,17 @@ What it may define:
 ``session_fields(given)``
     Fields of the session's create request (``POST /v1/sessions``), and of its change
     request (``PATCH``) when an earlier session is continued.
+``launch_settings(given)``
+    ``{config key: value}``: what the server has to be started with, for a setting that
+    belongs to the server's process and not to a session. Called before anything is
+    connected. With any, the run gets a server started with them (one per distinct set);
+    where ``on=`` names a server the script cannot start, the run is refused with
+    :class:`~clio_agent.client.connection.SettingRefused` unless that server already has
+    those values. Return ``{}`` when the server's own value will do.
+``launched(run, given)``
+    Runs once the server and the workspace are known, before the banner is printed. It may
+    replace the module's row in ``run.settings`` with what the server really has, which
+    the banner, ``result.settings`` and the session's record then show.
 ``message_fields(given)``
     Fields of each message's request. Defining it also lets a session's ``run`` take the
     module's settings: ``chat.run("...", effort="high")``.
@@ -82,6 +93,8 @@ HOOKS = frozenset(
         "before_session",
         "check",
         "combine",
+        "launch_settings",
+        "launched",
         "message_fields",
         "on_close",
         "on_session",

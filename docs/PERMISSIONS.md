@@ -414,7 +414,9 @@ and `clio restart` print a security warning once the server has resolved its
 backend. On an interactive terminal they ask
 `Continue without protected execution? [y/N]`; anything but yes stops a server
 the command started and exits 1. Runs without a terminal only warn, and
-`CLIO_ACCEPT_UNSANDBOXED=1` acknowledges without the prompt. Desktop and Web
+`CLIO_ACCEPT_UNSANDBOXED=1` acknowledges without the prompt. A Python script that
+asks for `sandbox=False` gets a server of its own started without the fence, with
+that variable set; a server that already runs refuses it (`SettingRefused`). Desktop and Web
 show the same verdict as a banner.
 
 `GET /v1/system/sandbox` carries the verdict. It answers during start-up,

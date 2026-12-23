@@ -204,8 +204,10 @@ def register_server_set(
     if not mcp_servers:
         return ""
     from clio_agent.plugins.host_semantics import remember  # noqa: PLC0415
+    from clio_agent.tools import declared_timeouts  # noqa: PLC0415
 
     remember(mcp_servers)
+    declared_timeouts.remember(mcp_servers)
     declarations = server_declarations(
         mcp_servers, supplied, connections=connections, connector_values=connector_values
     )

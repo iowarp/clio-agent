@@ -18,6 +18,10 @@ and ``permission`` (``"allow"``, ``"ask"`` or ``"deny"``: the default permission
 below the person's rules and above the approval mode; ``None`` follows the tool's
 annotations). An unknown value is an error when the plugin loads.
 
+:func:`tool` also takes ``timeout``: the most seconds one call may take. Past it the
+agent gets a failed call (``tool_timeout``) and goes on. An ``async`` function is
+cancelled; a plain one cannot be stopped, and is left to finish with its result dropped.
+
 Tool names are global: two resolved plugins exposing the same name is a
 resolution error naming both.
 """
@@ -28,6 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from clio_agent.tools.declared_timeouts import check_timeout
 from clio_agent.tools.tool_settings import check_callers, check_permission
 
 
@@ -46,10 +51,13 @@ class ToolSpec:
     callers: str | None = None
     #: Default permission: ``allow``, ``ask`` or ``deny``; None: from ``read_only``.
     permission: str | None = None
+    #: The most seconds one call may take; None: no limit.
+    timeout: float | None = None
 
     def __post_init__(self) -> None:
         check_callers(self.callers, f"tool {self.name!r}")
         check_permission(self.permission, f"tool {self.name!r}")
+        check_timeout(self.timeout, f"tool {self.name!r}: timeout")
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         return self.function(*args, **kwargs)
@@ -111,13 +119,15 @@ def tool(
     defer: bool | None = None,
     callers: str | None = None,
     permission: str | None = None,
+    timeout: float | None = None,
 ) -> Any:
     """Declare a Python tool. Usable bare (``@tool``) or with options.
 
     ``title`` is an optional plain human title shown in Settings, approvals and the
     transcript (when empty, the tool's real name is shown). ``defer=True`` offers it
     by name only until ``search_tools`` loads its schema. ``callers`` and
-    ``permission`` are the plugin's defaults (see the module docstring).
+    ``permission`` are the plugin's defaults and ``timeout`` is the most seconds a call
+    may take (see the module docstring).
     """
 
     def wrap(fn: Callable[..., Any]) -> ToolSpec:
@@ -130,6 +140,7 @@ def tool(
             defer=defer,
             callers=callers,
             permission=permission,
+            timeout=timeout,
         )
 
     if function is not None:

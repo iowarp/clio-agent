@@ -557,6 +557,27 @@ async def stop_producers(*tasks: asyncio.Task[Any] | None) -> None:
     await asyncio.gather(*pending, return_exceptions=True)
 
 
+def report_launch_settings() -> None:
+    """Log the settings whoever started this server gave it, and which a lock overrode.
+
+    Raises:
+        LaunchSettingsUnreadable: They were given and cannot be read: the server must not
+            run without them.
+    """
+    from clio_agent.gact.attached_clients import launch_settings_view  # noqa: PLC0415
+    from clio_agent.launch_settings import LAUNCH_SETTING_LOCKED  # noqa: PLC0415
+
+    view = launch_settings_view()
+    if view["set"]:
+        logger.info("started with launch settings %s", ", ".join(view["set"]))
+    if view["locked"]:
+        logger.warning(
+            "launch settings not applied reason=%s keys=%s: the operator's policy sets them",
+            LAUNCH_SETTING_LOCKED,
+            ",".join(view["locked"]),
+        )
+
+
 def mark_real_server(app: "FastAPI") -> None:
     """Mark the app ``run_server`` serves: it attaches clio-core and runs the boot doctor
     (``server_boot``), and it owns its process (``owns_process``), so only it may be
@@ -568,6 +589,7 @@ def mark_real_server(app: "FastAPI") -> None:
     from clio_agent.runtime.log_sources import ensure_server_file_log  # noqa: PLC0415
 
     ensure_server_file_log()
+    report_launch_settings()
     from clio_agent.gact.runtime.default_network_rules import (  # noqa: PLC0415
         seed_default_network_rules,
     )
