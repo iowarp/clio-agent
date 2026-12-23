@@ -15,6 +15,7 @@ one that already ran is left alone either way.
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Sequence
 
 from clio import Anthropic, Provider
@@ -54,6 +55,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         model=args.model,
     )
     print(result.text)
+    if result.error is not None:  # say why, when the run did not complete
+        print(f"{result.status}: {result.error.code}: {result.error.message}", file=sys.stderr)
     return 0 if result.status == "completed" else 1
 
 

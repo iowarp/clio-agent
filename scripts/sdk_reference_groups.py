@@ -158,7 +158,7 @@ SECTIONS: tuple[Section, ...] = (
         table=tuple(
             (
                 "ClioSDKError ServerSetupError SetupRequired MissingSetting MissingModel "
-                "ModelNotReachable ProviderNotConfigured AgentNotAvailable MarketplaceNotInstalled "
+                "ModelNotReachable ProviderNotAllowed ProviderNotConfigured AgentNotAvailable MarketplaceNotInstalled "
                 "DataSourceUnavailable SecretNotDelivered SessionAttended SettingRefused "
                 "ServerUnavailable ServerStartFailed VersionMismatch SshUnavailable "
                 "ServerClaimFailed AgentDefinitionError ProviderParseError SecretUnavailable "
@@ -308,6 +308,7 @@ SAYS: dict[str, str] = {
     "MissingSetting": "Only inputs of the agent's plugins are missing",
     "MissingModel": "Neither the script nor the server names a model",
     "ModelNotReachable": "The server cannot use the model",
+    "ProviderNotAllowed": "The organization's policy does not allow the model's provider",
     "ProviderNotConfigured": "Another name of `MissingModel`",
     "AgentNotAvailable": "The server cannot run the agent; the message lists why",
     "MarketplaceNotInstalled": "A marketplace could not be installed, or lacks the plugin named",

@@ -1278,6 +1278,7 @@ Explained in [Errors](docs/python/errors.md).
 | `MissingSetting` | Only inputs of the agent's plugins are missing | `SetupRequired` |
 | `MissingModel` | Neither the script nor the server names a model | `ServerSetupError` |
 | `ModelNotReachable` | The server cannot use the model | `ServerSetupError` |
+| `ProviderNotAllowed` | The organization's policy does not allow the model's provider | `ModelNotReachable` |
 | `ProviderNotConfigured` | Another name of `MissingModel` | `ServerSetupError` |
 | `AgentNotAvailable` | The server cannot run the agent; the message lists why | `ServerSetupError` |
 | `MarketplaceNotInstalled` | A marketplace could not be installed, or lacks the plugin named | `ServerSetupError` |
