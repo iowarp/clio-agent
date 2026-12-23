@@ -28,7 +28,7 @@ only: a call that keeps streaming output is never cut off.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -133,17 +133,31 @@ def stall_waiting(provider: str, **metadata: Any) -> None:
     note_progress(active_session_id() or "")
 
 
-def stall_notice(provider: str, text: str, **metadata: Any) -> None:
+def stall_notice(
+    provider: str, text: str | Callable[[int], str], *, repeat_key: str = "", **metadata: Any
+) -> None:
     """Show a call that was ended or resent to the person (and on the record), never to
-    the model. A silence the call keeps waiting through is :func:`stall_waiting`."""
-    _record(provider, logging.WARNING, metadata)
-    try:
-        from clio_agent.gact.model_notices import post_model_notice  # noqa: PLC0415
+    the model. A silence the call keeps waiting through is :func:`stall_waiting`.
 
-        post_model_notice("model_stream_stall", text, provider=provider, **metadata)
+    With a ``repeat_key``, the same failure on the call's next try updates the row
+    instead of adding one: ``text(n)`` is the row after ``n`` tries in a row.
+    """
+    _record(provider, logging.WARNING, metadata)
+    text_for = text if callable(text) else (lambda _tries: text)
+    try:
+        from clio_agent.gact.model_notices import post_repeated_model_notice  # noqa: PLC0415
+
+        post_repeated_model_notice(
+            "model_stream_stall", repeat_key, text_for, provider=provider, **metadata
+        )
     except (RuntimeError, TimeoutError):
         # after_live_chunks: the emitter loop is gone, or busy past its wait.
         logger.warning("reason=model_stream_stall_notice_failed", exc_info=True)
+
+
+def tries(count: int) -> str:
+    """``", 3 tries"`` after a duration when a failure repeated; nothing for one try."""
+    return f", {count} tries" if count > 1 else ""
 
 
 __all__ = [
@@ -158,4 +172,5 @@ __all__ = [
     "stall_waiting",
     "stall_waits",
     "stream_silence_limit_s",
+    "tries",
 ]
