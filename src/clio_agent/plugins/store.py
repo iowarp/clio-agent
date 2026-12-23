@@ -505,7 +505,9 @@ class PluginStore:
                     pending_updates[f"{market}/{record.id}"] = record.to_dict()
                     continue
             records.append(record)
-        agent_specs = self._prepare_agents(market, snapshot, entry, digests, approve, diagnostics)
+        # Trust in some plugins of a marketplace is none in its agents' Python.
+        agents = approve and (not only or AGENTS_DIGEST in only)
+        agent_specs = self._prepare_agents(market, snapshot, entry, digests, agents, diagnostics)
         return {
             "trusted": trusted,
             "digests": digests,

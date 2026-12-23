@@ -12,9 +12,11 @@ from clio_agent.client import ClioClient
 from clio_agent.client.api.tasks import Tasks
 from clio_agent.client.errors import ServiceUnavailableError
 from clio_agent.gact.app import build_app
+from clio_agent.plugins import run_holds
+from clio_agent.plugins.store import AGENTS_DIGEST, PluginStore
 from tests._plugin_fixtures import custom_marketplace
 from tests.test_client.conftest import StubAgent, _fresh_arc
-from tests.test_plugins.helpers import plugin
+from tests.test_plugins.helpers import plugin, write
 
 TOOL = """
 from clio import tool
@@ -128,3 +130,64 @@ def test_a_plugin_of_kernel_code_alone_needs_the_trust_step(client: ClioClient) 
     with pytest.raises(ServiceUnavailableError, match="trust step"):
         start(client, "bound", unattended=False)
     assert recorded(client, start(client, "bound")) == [("bound", "lab")]
+
+
+AGENT = """
+from clio import Agent
+
+
+class Chemist(Agent):
+    id = "chemist"
+    version = "1.0.0"
+    role = "{role}"
+"""
+
+
+def installed(store: PluginStore) -> dict[str, Any]:
+    """What the store holds of ``lab`` that a run's trust can change."""
+
+    state = store.read_state()
+    entry = state["marketplaces"]["lab"]
+    return {
+        "tools": {k: [t["name"] for t in v["tools"]] for k, v in state["plugins"].items()},
+        "roots": {k: v["root"] for k, v in state["plugins"].items()},
+        "pending": sorted(state["pending"]),
+        "roles": {k: v["role"] for k, v in state["agents"].items()},
+        "trust": (entry["trusted"], entry["trust_reason"], entry["trusted_digests"]),
+    }
+
+
+def test_the_store_is_as_it_was_once_the_last_run_ends(tmp_path: Path) -> None:
+    lab, store = tmp_path / "lab", PluginStore(tmp_path / "store")
+
+    def install(tool: str, role: str) -> dict[str, Any]:
+        files = {"ai.iowarp.clio/tools/fit.py": TOOL.replace("def fit", f"def {tool}")}
+        plugin(lab / "plugins", "fitting", files=files)
+        write(lab / "agents" / "chemist.py", AGENT.format(role=role))
+        store.install(str(lab), name="lab")
+        return installed(store)
+
+    # Never trusted, and the server that ran it was killed.
+    untrusted = install("fit", "a chemist")
+    store.trust("lab", reason="unattended_run", run="killed")
+    assert installed(store)["roles"] == {"lab/chemist": "a chemist"}
+    state = store.read_state()
+    state["run_trust"]["lab"]["runs"]["killed"]["pid_created"] = 1.0
+    store._write_state(state)
+    assert run_holds.release_dead(store)
+    assert installed(store) == untrusted and not store.holds_run_trust()
+
+    # Trusted by a person, with an update nobody reviewed that two runs use.
+    store.trust("lab")
+    waiting = install("refit", "a new chemist")
+    assert (waiting["tools"], waiting["pending"]) == ({"lab/fitting": ["fit"]}, ["lab/fitting"])
+    store.trust("lab", reason="unattended_run", plugins=frozenset({"fitting"}), run="one")
+    used = installed(store)
+    assert used["tools"] == {"lab/fitting": ["refit"]} and used["roles"] == waiting["roles"]
+    store.trust("lab", reason="unattended_run", plugins=frozenset({AGENTS_DIGEST}), run="one")
+    assert installed(store)["roles"] == {"lab/chemist": "a new chemist"}
+    assert run_holds.join(store, "two", [("lab", "fitting")]) == [("lab", "fitting")]
+    assert run_holds.release(store, "one") == [f"lab/{AGENTS_DIGEST}"]
+    assert installed(store) == used
+    assert run_holds.release(store, "two") == ["lab/fitting"]
+    assert installed(store) == waiting
