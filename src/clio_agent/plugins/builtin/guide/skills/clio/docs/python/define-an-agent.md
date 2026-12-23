@@ -68,11 +68,14 @@ if result.completed:
 `acceptance` lists requested checks. `commands` records observed commands; a missing exit
 code is not a pass. `changes_unavailable` explains missing Git evidence. A missing or
 invalid report fails the typed result rather than asking a model to reconstruct it.
+If the sandbox isolates the peer from required CLIO services, session creation refuses
+with `reason="peer_services_isolated"` before creating a worktree. A flow receives
+`CallRefused` with that `reason_code` in its details.
 
 To give an ordinary agent the choice to delegate, add the plugin as in
 [`coding_peer.py`](https://github.com/iowarp/clio-agent/blob/develop/examples/sdk/coding_peer.py):
 
-```python
+```py
 class Maintainer(Standard):
     """A general agent that can also delegate a task to coder."""
 

@@ -114,7 +114,11 @@ class SessionAttended(ServerSetupError):
 
 
 class AgentNotAvailable(ServerSetupError):
-    """The requested agent is not installed in any trusted marketplace."""
+    """The server cannot run the requested agent or peer."""
+
+    def __init__(self, message: str, *, reason: str = "") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class RunSession:
@@ -723,7 +727,13 @@ class RunAPI:
             return client.sessions.create(agent=agent_ref, unattended=True, **fields)
         except ClioAPIError as exc:
             if exc.error == "agent_unavailable":
-                raise AgentNotAvailable(_agent_fix(agent_ref, exc)) from exc
+                reason = str(exc.details.get("reason") or exc.error)
+                message = (
+                    exc.info.message
+                    if fields.get("external_agent_id")
+                    else _agent_fix(agent_ref, exc)
+                )
+                raise AgentNotAvailable(message, reason=reason) from exc
             raise
 
     def _opened(

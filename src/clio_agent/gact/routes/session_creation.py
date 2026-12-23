@@ -98,7 +98,10 @@ def register_session_creation_route(app: FastAPI) -> None:
             resolution = prepared.resolution
             session_inputs.refuse_not_carried(inputs, resolution)
             if req.external_agent_id:
-                from clio_agent.gact.external_agents.binding import peer_binding  # noqa: PLC0415
+                from clio_agent.gact.external_agents.binding import (  # noqa: PLC0415
+                    PeerUnavailable,
+                    peer_binding,
+                )
 
                 try:
                     if req.flow is not None:
@@ -107,8 +110,9 @@ def register_session_creation_route(app: FastAPI) -> None:
                         app, resolution, req.external_agent_id, wid
                     )
                 except ValueError as exc:
+                    reason = exc.code if isinstance(exc, PeerUnavailable) else "peer_unavailable"
                     raise SessionAgentUnavailable(
-                        requested, "peer_unavailable", [{"message": str(exc)}]
+                        requested, reason, [{"message": str(exc)}]
                     ) from exc
             sess = app.state.sessions.create(
                 workspace_id=wid,

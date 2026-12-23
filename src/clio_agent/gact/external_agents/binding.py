@@ -7,6 +7,14 @@ from typing import Any
 from clio_agent.plugins.resolve import Resolution
 
 
+class PeerUnavailable(ValueError):
+    """A transport refusal shared by session creation and child admission."""
+
+    def __init__(self, peer_id: str, code: str, message: str) -> None:
+        self.code = code or "peer_unavailable"
+        super().__init__(f"Peer {peer_id!r} unavailable ({self.code}): {message}")
+
+
 def peer_binding(
     app: Any,
     resolution: Resolution,
@@ -36,7 +44,7 @@ def peer_binding(
         raise ValueError(f"The plugin that owns peer {peer_id!r} changed")
     available = manager.check_availability_sync(peer_id)
     if not available.available:
-        raise ValueError(f"Peer {peer_id!r} unavailable: {available.message or available.reason}")
+        raise PeerUnavailable(peer_id, available.reason, available.message)
     workspace = app.state.workspaces.get(workspace_id) if workspace_id else None
     if workspace and workspace.root_path:
         cwd = str(workspace.root_path)

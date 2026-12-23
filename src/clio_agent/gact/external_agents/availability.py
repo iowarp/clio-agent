@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from clio_agent import conf
-from clio_agent.gact.external_agents.acp import load_launcher
+from clio_agent.gact.external_agents.acp import load_launcher, service_refusal
 from clio_agent.gact.external_agents.types import (
     ExternalAgentAvailability,
     ExternalAgentDeclaration,
@@ -171,6 +171,8 @@ def check_plugin_availability_sync(
     if decl is None:
         return ExternalAgentAvailability(available=True, route="local")
     if decl.protocol == "acp":
+        if refusal := service_refusal(decl):
+            return refusal
         if decl.launcher_module:
             try:
                 launcher = load_launcher(decl)

@@ -53,6 +53,7 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
     clio = own_clio()
     clio.start()
     market = _install_notebook(clio, tmp_path / "notebook")
+    assert clio.get("/v1/external-agents/notebook/availability")["available"]
     created = clio.post("/v1/external-agents/notebook/sessions", {"workspace_id": "ws_default"})
     sid = created["session"]["id"]
     remote = created["external_agent"]["remote_session_id"]

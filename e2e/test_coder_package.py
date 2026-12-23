@@ -18,6 +18,7 @@ from conftest import MODEL_ID, Clio, tool_turn, wait_for
 from clio import CodeReport, CodeTask, LMStudio
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import ClioCoder, Standard, coding
+from clio_agent.client import AgentNotAvailable
 
 pytestmark = [
     pytest.mark.e2e,
@@ -94,6 +95,15 @@ def coding_server(own_clio: Callable[..., Clio]) -> Clio:
     return clio
 
 
+def _blocked(clio: Clio, before: int) -> None:
+    """A confined worker cannot reach its services. It must not have been started."""
+    availability = clio.get("/v1/external-agents/clio-coder/availability")["availability"]
+    assert not availability["available"] and availability["reason"] == "peer_services_isolated"
+    assert not (clio.workspace / ".git" / "worktrees").exists()
+    assert len(clio.model.requests()) == before
+    pytest.skip(f"BLOCKED: {availability['reason']}: {availability['message']}")
+
+
 def _report(clio: Clio, sid: str, receipt: str) -> dict[str, Any]:
     with clio.client() as client:
         try:
@@ -150,6 +160,15 @@ def test_installed_coder(coding_server: Clio) -> None:
         ]
     )
     with clio.client() as client:
+        before = len(clio.model.requests())
+        availability = clio.get("/v1/external-agents/clio-coder/availability")["availability"]
+        if availability["reason"] == "peer_services_isolated":
+            with pytest.raises(httpx.HTTPStatusError) as refused:
+                clio.post("/v1/external-agents/clio-coder/sessions", {"workspace_id": "ws_default"})
+            response = refused.value.response
+            assert response.status_code == 503
+            assert response.json()["error"]["error"] == availability["reason"]
+            _blocked(clio, before)
         try:
             created = clio.post(
                 "/v1/external-agents/clio-coder/sessions",
@@ -199,6 +218,7 @@ def test_sdk_peer_session(coding_server: Clio) -> None:
     sdk = uuid4().hex
     clio.model.play([{"when": {"user": "sdk receipt"}, "reply": {"text": sdk}}])
     target = Remote(clio.url, token=clio.token)
+    before = len(clio.model.requests())
     try:
         with ClioCoder(on=target, model=LMStudio(MODEL_ID), workspace=clio.workspace) as coder:
             brief = CodeTask(
@@ -214,6 +234,10 @@ def test_sdk_peer_session(coding_server: Clio) -> None:
             messages = shared_client(target).messages.list(run.session_id)
             user = next(m for m in messages if m.role == "user")
             assert user.text() == brief.task and user.metadata["peer_task"]["task"] == brief.task
+    except AgentNotAvailable as exc:
+        if exc.reason == "peer_services_isolated":
+            _blocked(clio, before)
+        raise
     finally:
         shared_client(target).close()
 
@@ -236,9 +260,14 @@ def test_sdk_peer_flow(coding_server: Clio, tmp_path: Path) -> None:
         ]
     )
     target = Remote(clio.url, token=clio.token)
+    before = len(clio.model.requests())
     try:
         with Maintainer(on=target, model=LMStudio(MODEL_ID), workspace=clio.workspace) as agent:
             run = agent.run("Collect receipts.", timeout=180)
+        if run.error and run.error.details.get("reason_code") == "peer_services_isolated":
+            assert run.error.code == "call_refused"
+            assert not clio.get(f"/v1/sessions/{run.session_id}/agent-tasks")["tasks"]
+            _blocked(clio, before)
         assert run.completed and flow in run.text, f"{run.error}{clio.explain()}"
         tasks = clio.get(f"/v1/sessions/{run.session_id}/agent-tasks")["tasks"]
         assert len(tasks) == 2 and all(t["task_id"] in run.text for t in tasks)
