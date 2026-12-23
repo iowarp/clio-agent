@@ -141,7 +141,7 @@ def resolve_fx_binary(
     manifest: Mapping[str, FxReleaseAsset] | None = None,
     platform_key: str | None = None,
 ) -> tuple[Path | None, str]:
-    """Resolve ``(binary, source)`` from verified cache, ``CLIO_FX_BIN``, or ``PATH``."""
+    """Resolve ``(binary, source)`` from verified cache or an explicit override."""
     environ = os.environ if env is None else env
     if env_val := environ.get("CLIO_FX_BIN", "").strip():
         override = Path(env_val).expanduser()
@@ -159,8 +159,6 @@ def resolve_fx_binary(
                 return cached, f"packaged:{asset.version}"
             logger.warning("fx_packaged_checksum_mismatch path=%s", cached)
             return None, "packaged_checksum_mismatch"
-    if found := shutil.which("fx"):
-        return Path(found), "path"
     return (
         None,
         f"Pinned fx {FX_RELEASE_VERSION} not installed; run {sys.executable} -m clio_coder.fx_packaging",

@@ -36,7 +36,7 @@ def prepare_fx_home(
     session_id: str,
     *,
     proxy_url: str,
-    proxy_token: str,
+    proxy_token: str | None,
     model_id: str,
     protocol: str = "openai-chat-completions",
     proxy_token_env: str = PROXY_TOKEN_ENV,
@@ -68,7 +68,7 @@ def prepare_fx_home(
         "protocol": protocol,
         "base_url": proxy_url,
         "fetch_models": True,
-        "auth": {"type": "bearer", "env": token_env},
+        "auth": {"type": "none"} if proxy_token is None else {"type": "bearer", "env": token_env},
     }
     if model_metadata:
         clean_meta = {
@@ -102,7 +102,6 @@ def prepare_fx_home(
         "FX_PROVIDER": "clio_proxy",
         "FX_MODEL": model_id,
         "FX_PERMISSION_MODE": "ask",
-        token_env: proxy_token,
         "XDG_CACHE_HOME": cache_str,
         "TMPDIR": tmp_str,
         "TMP": tmp_str,
@@ -110,6 +109,8 @@ def prepare_fx_home(
         "NO_PROXY": "127.0.0.1,localhost",
         "no_proxy": "127.0.0.1,localhost",
     }
+    if proxy_token is not None:
+        env[token_env] = proxy_token
     return fx_home, env
 
 
