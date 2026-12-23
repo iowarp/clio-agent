@@ -9,8 +9,6 @@ from typing import Any
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from clio_agent.gact.artifacts.raster_overlay import load_raster_overlay, resample_overlay
-from clio_agent.gact.artifacts.raster_query import RasterQueryError, load_raster, resample_raster
 from clio_agent.gact.artifacts.registry import get_registry
 from clio_agent.gact.routes.artifact_table_preview import _error
 from clio_agent.gact.routes.table_route_shared import table_source
@@ -56,6 +54,8 @@ def register_artifact_raster_query_routes(app: FastAPI) -> None:
                 404, "not_found", f"artifact not found: {artifact_id}", artifact_id=artifact_id
             )
         record, version = found
+        from clio_agent.gact.artifacts.raster_query import RasterQueryError  # noqa: PLC0415
+
         try:
             path = await asyncio.to_thread(table_source, app, record, version)
             if await request.is_disconnected():
@@ -95,6 +95,15 @@ async def _run_bounded_query(
 
 def _query(path: Path, name: str, body: RasterQueryRequest) -> dict[str, Any]:
     """Keep source decoding and sampling on the bounded worker pool."""
+    from clio_agent.gact.artifacts.raster_overlay import (  # noqa: PLC0415
+        load_raster_overlay,
+        resample_overlay,
+    )
+    from clio_agent.gact.artifacts.raster_query import (  # noqa: PLC0415
+        RasterQueryError,
+        load_raster,
+        resample_raster,
+    )
 
     grid = load_raster(path, name=name, variable=body.variable, band=body.band, select=body.select)
     result = resample_raster(grid, width=body.width, height=body.height, extent=body.extent)

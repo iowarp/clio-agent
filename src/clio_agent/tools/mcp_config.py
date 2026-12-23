@@ -650,23 +650,22 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
 
         diet = spawn_diet.diet_transport_args(spec.name, resolved, tuple(resolved_args), env)
         direct = None
+        needs_deferred_provision = False
         if diet is None and bundled is None:
             from clio_agent.tools.uv_provisioned_launch import provisioned_launch  # noqa: PLC0415
 
             # A provisioned ``uv run --project`` server starts from its environment,
-            # so no spawn re-checks or re-syncs the project.
+            # so no spawn re-checks or re-syncs the project. When not yet provisioned,
+            # defer outside-fence provisioning to actual spawn (connect) so building a
+            # fleet never blocks on servers the caller does not start.
             direct = provisioned_launch(spec, resolved, resolved_args, env)
             if direct is None:
                 from clio_agent.tools import mcp_prepare  # noqa: PLC0415
 
-                # On Windows, launcher builds cannot run inside the AppContainer write
-                # fence (uv fails creating Python/venv links with Access is denied).
-                # Provision outside the fence before confining any unprovisioned server.
-                if mcp_prepare.builds_outside_fence() and isinstance(
+                if isinstance(
                     mcp_prepare.provision_plan(spec, resolved), mcp_prepare.ProvisionPlan
                 ):
-                    mcp_prepare.provision(spec.name, spec, cwd=cwd)
-                    direct = provisioned_launch(spec, resolved, resolved_args, env)
+                    needs_deferred_provision = True
         if diet is not None:
             diet_command, diet_args, env = diet
             final_command, final_args = diet_command, diet_args
@@ -686,7 +685,9 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
             source=spec.source or "",
         )
         # A dieted launch re-declares itself once its plan is dropped (VF-D9).
-        transport = spawn_diet_transport.stdio_transport(spec, cwd, diet is not None)(
+        transport = spawn_diet_transport.stdio_transport(
+            spec, cwd, diet is not None, deferred_provision=needs_deferred_provision
+        )(
             command=confined.command,
             args=confined.args,
             env={**env, **confined.env_overlay},

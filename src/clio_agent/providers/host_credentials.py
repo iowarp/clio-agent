@@ -96,10 +96,44 @@ _AWS_CONTAINER_ENV = (
 )
 
 
+#: Environment variables whose presence means botocore's offline providers could
+#: resolve a credential (or a custom credential file path) and therefore justify
+#: importing ``botocore``.
+_AWS_HINT_ENV = (
+    "AWS_ACCESS_KEY_ID",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "AWS_SHARED_CREDENTIALS_FILE",
+    "AWS_CONFIG_FILE",
+    "AWS_CREDENTIAL_FILE",
+    "BOTO_CONFIG",
+    "BOTO_PATH",
+)
+
+
 def _aws_instance_metadata_opted_in() -> bool:
     """Whether the user explicitly asked for the EC2 instance-metadata lookup."""
 
     return os.environ.get("AWS_EC2_METADATA_DISABLED", "").strip().lower() == "false"
+
+
+def _aws_local_hint_present() -> bool:
+    """Whether any local AWS env var or config file exists before importing botocore."""
+
+    if _aws_instance_metadata_opted_in():
+        return True
+    if any(os.environ.get(name, "").strip() for name in _AWS_HINT_ENV):
+        return True
+    home = Path.home()
+    candidates = (
+        home / ".aws" / "credentials",
+        home / ".aws" / "config",
+        home / ".aws" / "sso" / "cache",
+        home / ".aws" / "login" / "cache",
+        home / ".boto",
+    )
+    if any(path.exists() for path in candidates):
+        return True
+    return os.name != "nt" and Path("/etc/boto.cfg").is_file()
 
 
 def _aws_present() -> bool:
@@ -110,6 +144,8 @@ def _aws_present() -> bool:
 
     if any(os.environ.get(name, "").strip() for name in _AWS_CONTAINER_ENV):
         return True
+    if not _aws_local_hint_present():
+        return False
 
     import botocore.exceptions  # noqa: PLC0415 - heavy import, only for Bedrock checks
     import botocore.session  # noqa: PLC0415

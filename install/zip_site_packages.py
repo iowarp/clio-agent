@@ -104,13 +104,25 @@ class _ClioMixedZipFinder:
         return self._importer(parent).find_spec(fullname, target)
 
 
-def _install() -> None:
-    archive = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clio-mixed.zip")
-    if not os.path.isfile(archive):
-        return
-    if any(type(f).__name__ == "_ClioMixedZipFinder" for f in sys.meta_path):
-        return
-    sys.meta_path.append(_ClioMixedZipFinder(archive))
+def _install(sitedir: str | None = None) -> None:
+    candidates: list[str] = []
+    if sitedir:
+        candidates.append(os.path.join(os.path.abspath(sitedir), "clio-mixed.zip"))
+    candidates.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "clio-mixed.zip"))
+    for entry in sys.path:
+        if entry:
+            candidates.append(os.path.join(os.path.abspath(entry), "clio-mixed.zip"))
+    seen: set[str] = {
+        os.path.normcase(os.path.abspath(getattr(f, "_archive", "")))
+        for f in sys.meta_path
+        if type(f).__name__ == "_ClioMixedZipFinder" and getattr(f, "_archive", "")
+    }
+    for archive in candidates:
+        norm = os.path.normcase(os.path.abspath(archive))
+        if norm in seen or not os.path.isfile(archive):
+            continue
+        seen.add(norm)
+        sys.meta_path.append(_ClioMixedZipFinder(archive))
 
 
 _install()
@@ -368,7 +380,7 @@ def main() -> None:
     # executes ``import ...`` lines at startup.
     pth_lines = [ARCHIVE]
     if mixed_count > 0:
-        pth_lines.append("import _clio_mixed_zip")
+        pth_lines.append("import _clio_mixed_zip; _clio_mixed_zip._install(sitedir)")
     (site / "clio-pure.pth").write_text("\n".join(pth_lines) + "\n", encoding="utf-8")
     print(f"[zip-site] wrote {archive} ({archive.stat().st_size // 2**20} MB)", flush=True)
 

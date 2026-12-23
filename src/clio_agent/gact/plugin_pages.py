@@ -49,6 +49,25 @@ def page_context(app: Any, session_id: str) -> tuple[str, str] | None:
     return page_of(session) if session is not None else None
 
 
+def page_server(app: Any, session_id: str) -> str | None:
+    """The declared MCP server namespace of the page whose context ``session_id`` is."""
+
+    page = page_context(app, session_id)
+    if page is None:
+        return None
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+
+    plugin_id, page_id = page
+    for record in plugin_service(app).store.records():
+        if record.id != plugin_id:
+            continue
+        navigation = (record.host or {}).get("navigation") or {}
+        if str(navigation.get("id") or "") == page_id:
+            server = str(navigation.get("server") or "").strip()
+            return server or None
+    return None
+
+
 def page_event(
     app: Any, session_id: str, event_type: str, payload: dict[str, Any]
 ) -> tuple[str, dict[str, Any]]:
@@ -108,14 +127,17 @@ def declared_pages(app: Any) -> list[dict[str, Any]]:
     return list(pages.values())
 
 
-def page_contexts(app: Any) -> dict[tuple[str, str], str]:
+def page_contexts(app: Any, *, wait_for_store: bool = True) -> dict[tuple[str, str], str]:
     """``(plugin, page) -> context session id`` of every live page context."""
 
     from clio_agent.gact.session_records import PageQuery  # noqa: PLC0415
 
+    sessions = getattr(getattr(app, "state", None), "sessions", None)
+    if sessions is None or (not wait_for_store and not getattr(sessions, "readable", True)):
+        return {}
     query = PageQuery(archived=False, kinds=frozenset({"page"}), limit=1000)
     out: dict[tuple[str, str], str] = {}
-    for session in app.state.sessions.select(query):
+    for session in sessions.select(query):
         page = page_of(session)
         if page is not None and page not in out:
             out[page] = session.id
@@ -195,6 +217,29 @@ def _lock(app: Any) -> asyncio.Lock:
     return lock
 
 
+async def _await_local_prebuilt_sync(app: Any) -> None:
+    """Wait briefly when boot is adopting the local prebuilt marketplace bundle."""
+
+    if not getattr(app.state, "plugin_sync_local_prebuilt", False):
+        return
+    ready_event = getattr(app.state, "plugin_ready_event", None)
+    if isinstance(ready_event, asyncio.Event):
+        if ready_event.is_set():
+            return
+        try:
+            await asyncio.wait_for(ready_event.wait(), timeout=15.0)
+        except (TimeoutError, asyncio.CancelledError):
+            pass
+        return
+    sync_task = getattr(app.state, "plugin_sync_task", None)
+    if sync_task is None or sync_task.done():
+        return
+    try:
+        await asyncio.wait_for(asyncio.shield(sync_task), timeout=15.0)
+    except (TimeoutError, asyncio.CancelledError, Exception):  # noqa: BLE001
+        pass
+
+
 class PluginPages:
     """The app's navigation pages, each opened in its own host-owned context."""
 
@@ -204,8 +249,9 @@ class PluginPages:
     async def list(self) -> list[dict[str, Any]]:
         from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
 
+        await _await_local_prebuilt_sync(self._app)
         pages = await run_off_loop(declared_pages, self._app)
-        contexts = await run_off_loop(page_contexts, self._app)
+        contexts = await run_off_loop(page_contexts, self._app, wait_for_store=False)
         tabs = plugin_tabs(self._app)
         for row in pages:
             context = contexts.get((row["plugin"], row["page"]))
@@ -221,6 +267,7 @@ class PluginPages:
     async def _row(self, plugin: str, page: str) -> dict[str, Any]:
         from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
 
+        await _await_local_prebuilt_sync(self._app)
         for row in await run_off_loop(declared_pages, self._app):
             if row["plugin"] == plugin and row["page"] == page:
                 if not row["available"]:
@@ -229,7 +276,13 @@ class PluginPages:
         raise PluginTabError(404, "plugin_page_not_found", f"no page {plugin}/{page}")
 
     async def context(
-        self, plugin: str, page: str, *, create: bool, row: Mapping[str, Any] | None = None
+        self,
+        plugin: str,
+        page: str,
+        *,
+        create: bool,
+        row: Mapping[str, Any] | None = None,
+        warmup_trigger: str | None = "session_created",
     ) -> str:
         """The page's context session id; created on first open when ``create``.
 
@@ -269,19 +322,23 @@ class PluginPages:
                 server,
                 context,
             )
-        else:
-            session_warmup.start_session_warmup(self._app, context, trigger="session_created")
+        elif warmup_trigger:
+            session_warmup.start_session_warmup(self._app, context, trigger=warmup_trigger)
         return context
 
     async def open(self, plugin: str, page: str) -> dict[str, Any]:
+        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
         from clio_agent.gact.plugin_page_startup import page_startups  # noqa: PLC0415
 
+        first_chat_gate.note_page_open_started(self._app)
         startups = page_startups(self._app)
         startups.begin(plugin, page)
         try:
             declared = await self._row(plugin, page)
             startups.attach(plugin, page, namespace=str(declared["server"]))
-            context = await self.context(plugin, page, create=True, row=declared)
+            context = await self.context(
+                plugin, page, create=True, row=declared, warmup_trigger=None
+            )
             startups.attach(plugin, page, context=context)
             tabs = plugin_tabs(self._app)
             opened = await tabs.open(context, plugin, page)
@@ -294,6 +351,8 @@ class PluginPages:
         except Exception as exc:
             startups.fail(plugin, page, f"{type(exc).__name__}: {exc}")
             raise
+        finally:
+            first_chat_gate.note_page_open_finished(self._app)
         tab = dict(opened["tab"])
         if tab.get("available", True):
             startups.ready(plugin, page)

@@ -104,6 +104,18 @@ def _console_script(environment: Path, entrypoint: str) -> Path | None:
     return None
 
 
+#: Run a console-script ``module:attr`` entry point via the venv's Python without a
+#: build-host-path-tainted ``.exe``/shebang shim (used for relocated prebuilt envs).
+_ENTRY_POINT_RUNNER = (
+    "import functools, importlib, sys; "
+    "prog, target, rest = sys.argv[1], sys.argv[2], sys.argv[3:]; "
+    "sys.argv = [prog, *rest]; "
+    "mod, attr = target.split(':', 1); "
+    "fn = functools.reduce(getattr, attr.split('.'), importlib.import_module(mod)); "
+    "raise SystemExit(fn())"
+)
+
+
 def _with_environment(env: Mapping[str, str], environment: Path, scripts: Path) -> dict[str, str]:
     launched = dict(env)
     path_key = next((key for key in launched if key.upper() == "PATH"), "PATH")
@@ -152,14 +164,33 @@ def provisioned_launch(
         return None
     environment = Path(plan.marker_dir)
     script = _console_script(environment, entrypoint)
-    if script is None:
-        keep("console_script_missing")
-        return None
-    trace.event(
-        "TOOLS",
-        "mcp_spawn_provisioned_direct namespace=%s entrypoint=%s environment=%s",
-        name,
-        entrypoint,
-        environment,
-    )
-    return str(script), server_args, _with_environment(env, environment, script.parent)
+    if script is not None:
+        trace.event(
+            "TOOLS",
+            "mcp_spawn_provisioned_direct namespace=%s entrypoint=%s environment=%s",
+            name,
+            entrypoint,
+            environment,
+        )
+        return str(script), server_args, _with_environment(env, environment, script.parent)
+    from clio_agent.tools.mcp_environment_repair import interpreter_path  # noqa: PLC0415
+    from clio_agent.tools.prebuilt_plugin_envs import console_script_entry  # noqa: PLC0415
+
+    target = console_script_entry(environment, entrypoint)
+    interp = interpreter_path(environment)
+    if target is not None and interp.is_file():
+        trace.event(
+            "TOOLS",
+            "mcp_spawn_provisioned_direct namespace=%s entrypoint=%s target=%s environment=%s",
+            name,
+            entrypoint,
+            target,
+            environment,
+        )
+        return (
+            str(interp),
+            ["-B", "-c", _ENTRY_POINT_RUNNER, entrypoint, target, *server_args],
+            _with_environment(env, environment, interp.parent),
+        )
+    keep("console_script_missing")
+    return None

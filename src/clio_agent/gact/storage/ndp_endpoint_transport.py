@@ -6,10 +6,12 @@ import http.client
 import io
 from collections.abc import Iterator
 from itertools import chain
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
-import paramiko
+
+if TYPE_CHECKING:
+    import paramiko
 
 from clio_agent.gact.infrastructure.models import SshRoute
 from clio_agent.gact.storage.ndp_endpoint_models import EndpointConnectionInput

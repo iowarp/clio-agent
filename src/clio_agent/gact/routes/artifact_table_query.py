@@ -395,17 +395,12 @@ def register_artifact_table_query_routes(app: FastAPI) -> None:
 
     register_stream_routes(app)
 
-    # Eager, on the MAIN thread, at route-registration time (app startup) --
-    # see `table_route_shared.import_table_engine_once` (#1551 review item
-    # 6). The (now-cached, cheap) import inside `_table_query` below is
-    # unchanged.
-    import_table_engine_once()
-
     @app.post("/v1/artifacts/{artifact_id}/table-query")
     async def artifact_table_query(
         artifact_id: str, body: TableQueryRequest, request: Request
     ) -> dict[str, Any]:
         """Filter -> aggregate -> downsample -> sort -> offset/limit over a CSV/Parquet artifact."""
+        await asyncio.to_thread(import_table_engine_once)
 
         from clio_agent.gact.artifacts.table_query import QueryCancellation  # noqa: PLC0415
         from clio_agent.gact.artifacts.table_query_models import (  # noqa: PLC0415

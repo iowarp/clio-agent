@@ -47,8 +47,26 @@ def _connected_namespaces(tool_executor: Any) -> set[str]:
     """Namespaces whose connection has already succeeded on ``tool_executor``."""
 
     inner = getattr(tool_executor, "_async_executor", None) or tool_executor
-    connected = getattr(inner, "_connected_namespaces", None)
-    return set(connected) if connected else set()
+    connected = set(getattr(inner, "_connected_namespaces", None) or ())
+    clients = getattr(inner, "_namespace_clients", None)
+    if isinstance(clients, Mapping):
+        connected.update(clients)
+    return connected
+
+
+def _supports_connection_check(tool_executor: Any) -> bool:
+    """Whether ``tool_executor`` tracks live per-namespace connections."""
+
+    inner = getattr(tool_executor, "_async_executor", None) or tool_executor
+    return getattr(inner, "_connected_namespaces", None) is not None or isinstance(
+        getattr(inner, "_namespace_clients", None), Mapping
+    )
+
+
+def is_namespace_connected(tool_executor: Any, namespace: str) -> bool:
+    """Whether ``namespace`` already has a live connection on ``tool_executor``."""
+
+    return namespace in _connected_namespaces(tool_executor)
 
 
 def adopt_cached_listing(tool_executor: Any, namespace: str, spec: Any) -> bool:
@@ -309,9 +327,12 @@ def ensure_namespace_ready_for_call(
         inflight = _inflight.get(key)
         has_inflight = inflight is not None and not inflight.done()
     row = mcp_prepare.preparation_state(namespace) or {}
-    if not has_inflight and (
-        namespace in _connected_namespaces(tool_executor) or row.get("state") == mcp_prepare.READY
-    ):
+    already_ready = (
+        is_namespace_connected(tool_executor, namespace)
+        if _supports_connection_check(tool_executor)
+        else row.get("state") == mcp_prepare.READY
+    )
+    if not has_inflight and already_ready:
         return
 
     future = prepare_in_background(tool_executor, namespace, spec, background=False)
@@ -376,6 +397,7 @@ __all__ = [
     "ensure_namespace_ready_for_call",
     "failure_reason",
     "has_definitions",
+    "is_namespace_connected",
     "prepare_for_turn",
     "prepare_in_background",
     "schedule_for_turn",
