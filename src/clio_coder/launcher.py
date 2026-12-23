@@ -55,6 +55,50 @@ class FxCoderLauncher:
         override = Path(env_bin).expanduser()
         return override if override.is_file() else None
 
+    @staticmethod
+    def _probe_windows_host_git(cwd: str | None = None) -> tuple[str, str, str]:
+        """Return ``(version_line, probe_reason, probe_error)`` without raising on missing/broken Git."""
+        try:
+            return git_ops.host_git_version(cwd), "", ""
+        except CoderError as exc:
+            return "", exc.reason or "git_probe_failed", str(exc)
+        except OSError as exc:
+            return "", "git_exec_failed", str(exc)
+
+    @staticmethod
+    def _windows_host_git_unavailable(
+        host_git: str,
+        probe_reason: str,
+        probe_error: str,
+    ) -> dict[str, Any]:
+        min_label = git_ops.min_relative_worktree_git_label()
+        found_label = git_ops.format_git_version_found(host_git)
+        if found_label != "none":
+            message = f"Needs Git {min_label} or newer on Windows (found {found_label})"
+        elif probe_reason == "git_not_found":
+            message = f"Needs Git {min_label} or newer on Windows (not found)"
+        elif probe_reason:
+            message = f"Needs Git {min_label} or newer on Windows (probe failed)"
+        else:
+            message = f"Needs Git {min_label} or newer on Windows"
+        details: dict[str, Any] = {
+            "side": "host",
+            "host_git": host_git,
+            "min_version": min_label,
+        }
+        if probe_reason:
+            details["probe_reason"] = probe_reason
+        if probe_error:
+            details["probe_error"] = probe_error
+        return {
+            "available": False,
+            "reason": HOST_GIT_UNSUPPORTED,
+            "message": message,
+            "fix": _HOST_GIT_FIX,
+            "route": "unavailable",
+            "details": details,
+        }
+
     def check_availability(self) -> dict[str, Any]:
         """Return availability and concise hover reason for the Plugins UI."""
         if self._is_windows():
@@ -68,26 +112,11 @@ class FxCoderLauncher:
                     "route": "local",
                     "details": {"route": "local", "binary": str(override)},
                 }
-            host_git = git_ops.host_git_version()
-            min_label = git_ops.min_relative_worktree_git_label()
+            host_git, git_probe_reason, git_probe_error = self._probe_windows_host_git()
             if not git_ops.git_version_meets_minimum(host_git):
-                found_label = git_ops.format_git_version_found(host_git)
-                return {
-                    "available": False,
-                    "reason": HOST_GIT_UNSUPPORTED,
-                    "message": (
-                        f"Needs Git {min_label} or newer on Windows (found {found_label})"
-                        if found_label != "none"
-                        else f"Needs Git {min_label} or newer on Windows"
-                    ),
-                    "fix": _HOST_GIT_FIX,
-                    "route": "unavailable",
-                    "details": {
-                        "side": "host",
-                        "host_git": host_git,
-                        "min_version": min_label,
-                    },
-                }
+                return self._windows_host_git_unavailable(
+                    host_git, git_probe_reason, git_probe_error
+                )
             probe = probe_wsl_fx(self._explicit_distro)
             if probe.available:
                 return {
@@ -329,17 +358,16 @@ class FxCoderLauncher:
         extra_env: Mapping[str, str] | None,
         distro: str = "",
     ) -> dict[str, Any]:
-        host_git = git_ops.host_git_version(cwd or None)
-        min_label = git_ops.min_relative_worktree_git_label()
+        host_git, git_probe_reason, git_probe_error = self._probe_windows_host_git(cwd or None)
         if not git_ops.git_version_meets_minimum(host_git):
-            found_label = git_ops.format_git_version_found(host_git)
+            unavail = self._windows_host_git_unavailable(
+                host_git, git_probe_reason, git_probe_error
+            )
             raise CoderError(
-                f"Needs Git {min_label} or newer on Windows (found {found_label})",
+                str(unavail["message"]),
                 reason=HOST_GIT_UNSUPPORTED,
                 fix=_HOST_GIT_FIX,
-                side="host",
-                host_git=host_git,
-                min_version=min_label,
+                details=dict(unavail["details"]),
             )
         probe = probe_wsl_fx(distro or self._explicit_distro)
         if not probe.available:

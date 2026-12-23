@@ -211,7 +211,22 @@ class AcpExternalAgent(ExternalAgent):
                     route="unavailable",
                 )
             if launcher is not None:
-                return coerce_availability(await asyncio.to_thread(launcher.check_availability))
+                try:
+                    return coerce_availability(await asyncio.to_thread(launcher.check_availability))
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "acp_availability_probe_failed agent=%s error=%s",
+                        self.declaration.id,
+                        exc,
+                    )
+                    return ExternalAgentAvailability(
+                        available=False,
+                        reason=str(getattr(exc, "reason", "") or "availability_probe_failed"),
+                        message=str(exc) or "External agent availability probe failed",
+                        fix=str(getattr(exc, "fix", "") or ""),
+                        route="unavailable",
+                        details={"error_type": type(exc).__name__},
+                    )
         cmd = self.declaration.command.strip()
         if not cmd:
             return ExternalAgentAvailability(
@@ -796,8 +811,14 @@ class AcpExternalAgent(ExternalAgent):
             if not call_id:
                 return
             existing: dict[str, Any] = dict(turn.tool_calls.get(call_id) or {"toolCallId": call_id})
+            already_declined = existing.get("status") == "denied" and bool(
+                existing.get("declined_reason")
+            )
             for field_name in ("title", "kind", "status"):
                 if field_name in update and update[field_name] is not None:
+                    if field_name == "status" and already_declined:
+                        existing["peer_status"] = update[field_name]
+                        continue
                     existing[field_name] = update[field_name]
             distro = str(
                 rec.launch_metadata.get("wsl_distro") or rec.launch_metadata.get("distro") or ""

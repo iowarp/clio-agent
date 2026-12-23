@@ -21,6 +21,13 @@ and CLIO's generic `ExternalAgent` ACP runtime loads it dynamically.
 ## Provisioning Pinned `fx`
 
 ```bash
-python -m clio_coder.fx_packaging          # Linux / macOS
-python -m clio_coder.fx_packaging --wsl    # Windows WSL2 distro
+python -m clio_coder.fx_packaging                        # Linux / macOS
+python -m clio_coder.fx_packaging --wsl                  # Install pinned fx into an existing WSL2 distro
+python -m clio_coder.fx_packaging --wsl-import D:\clio-wsl-distro  # Import pinned Ubuntu 26.04.1 LTS WSL2 distro (bootstraps Git >= 2.48 via apt + pinned fx)
 ```
+
+`--wsl-import <DIR>` downloads (or verifies via `--rootfs-archive <TAR_GZ>`) the
+pinned Ubuntu 26.04.1 LTS `ubuntu-base` rootfs tarball, imports it as a WSL2
+distro (`clio-coder` by default, override with `--distro <NAME>`), installs
+`git`, `python3`, and `ca-certificates` via `apt-get` (requires package repo
+access even with a local archive), and installs the pinned Linux `fx` binary.

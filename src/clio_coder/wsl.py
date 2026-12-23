@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import os
 import platform as std_platform
 import re
@@ -37,6 +38,8 @@ from clio_coder.fx_packaging import (
 )
 from clio_coder.types import CoderError
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_WSL_DISTRO = "clio-coder"
 WSL_ROOTFS_VERSION = "26.04.1"
 
@@ -57,7 +60,7 @@ CONFINEMENT_ERROR_EXIT_CODE = 125
 
 @dataclass(frozen=True)
 class WslRootfsAsset:
-    """Pinned Linux rootfs tarball for CLIO's dedicated WSL2 distro (ships Git >= 2.48)."""
+    """Pinned Linux rootfs tarball for CLIO's dedicated WSL2 distro (bootstrapped via apt with Git >= 2.48)."""
 
     platform_key: str
     url: str
@@ -65,7 +68,7 @@ class WslRootfsAsset:
     distro_label: str
 
 
-# Official Canonical Ubuntu 26.04.1 LTS ubuntu-base rootfs tarballs (glibc, apt Git >= 2.48).
+# Official Canonical Ubuntu 26.04.1 LTS ubuntu-base rootfs tarballs (glibc; bootstrap installs Git >= 2.48 via apt).
 WSL_ROOTFS_MANIFEST: dict[str, WslRootfsAsset] = {
     "linux-x86_64": WslRootfsAsset(
         platform_key="linux-x86_64",
@@ -405,16 +408,9 @@ def _text(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace").strip()
 
 
-def _wsl_distro_versions(wsl: str) -> dict[str, int]:
-    """Read authoritative distro VERSION (1 or 2) from ``wsl.exe -l -v``."""
-    try:
-        proc = _run([wsl, "-l", "-v"])
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
-    if proc.returncode != 0:
-        return {}
+def _parse_wsl_distro_versions(output: str) -> dict[str, int]:
     versions: dict[str, int] = {}
-    for raw_line in _text(proc.stdout).splitlines():
+    for raw_line in output.splitlines():
         line = raw_line.strip()
         if not line:
             continue
@@ -423,6 +419,36 @@ def _wsl_distro_versions(wsl: str) -> dict[str, int]:
             continue
         versions[match.group("name").strip().lower()] = int(match.group("version"))
     return versions
+
+
+def _wsl_distro_versions_strict(wsl: str, *, timeout_s: float = _PROBE_TIMEOUT_S) -> dict[str, int]:
+    """Read distro VERSIONs from ``wsl.exe -l -v``, raising ``CoderError`` if listing fails."""
+    try:
+        proc = _run([wsl, "-l", "-v"], timeout_s=timeout_s)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CoderError(
+            f"wsl.exe -l -v failed while inspecting WSL distros: {exc}",
+            reason=WSL_PROBE_FAILED,
+        ) from exc
+    out = _text(proc.stdout)
+    err = _text(proc.stderr)
+    combined = f"{out}\n{err}".strip()
+    if proc.returncode != 0:
+        if "no installed distributions" in combined.lower():
+            return {}
+        raise CoderError(
+            f"wsl.exe -l -v exited {proc.returncode}: {combined or 'unknown error'}",
+            reason=WSL_PROBE_FAILED,
+        )
+    return _parse_wsl_distro_versions(out)
+
+
+def _wsl_distro_versions(wsl: str) -> dict[str, int]:
+    """Read authoritative distro VERSION (1 or 2) from ``wsl.exe -l -v``."""
+    try:
+        return _wsl_distro_versions_strict(wsl)
+    except CoderError:
+        return {}
 
 
 def _missing(
@@ -636,29 +662,63 @@ def provision_wsl_fx(distro: str = "") -> str:
     return _text(proc.stdout).splitlines()[-1]
 
 
+def _select_rootfs_scratch_parent(dest_dir: Path) -> Path:
+    """Choose a parent directory outside ``dest_dir`` for this run's owned download temp dir."""
+    env_scratch = os.environ.get("CLIO_CODER_SCRATCH_DIR", "").strip()
+    if env_scratch:
+        candidate = Path(env_scratch).expanduser().resolve()
+        if candidate != dest_dir and dest_dir not in candidate.parents:
+            candidate.mkdir(parents=True, exist_ok=True)
+            return candidate
+    parent = dest_dir.parent
+    if parent != dest_dir:
+        parent.mkdir(parents=True, exist_ok=True)
+        return parent
+    fallback = Path(tempfile.gettempdir()).resolve()
+    if fallback == dest_dir or dest_dir in fallback.parents:
+        raise CoderError(
+            f"Cannot allocate temporary download directory outside {dest_dir}",
+            reason="wsl_rootfs_scratch_unavailable",
+            install_dir=str(dest_dir),
+        )
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
 def _download_verified_rootfs(
     asset: WslRootfsAsset,
-    dest: Path,
+    scratch_dir: Path,
     *,
     timeout_s: float = 300.0,
 ) -> Path:
+    """Download and SHA-256-verify ``asset`` inside a run-owned ``scratch_dir``."""
     req = urllib.request.Request(asset.url, headers={"User-Agent": "clio-coder/1"})
-    part = dest.with_suffix(".part")
+    part = scratch_dir / "rootfs.tar.gz.part"
+    dest = scratch_dir / "rootfs.tar.gz"
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp, part.open("wb") as out:  # noqa: S310
+        shutil.copyfileobj(resp, out, length=1024 * 1024)
+    if not verify_file_sha256(part, asset.sha256):
+        raise CoderError(
+            f"Downloaded rootfs SHA-256 mismatch for {asset.distro_label}",
+            reason="wsl_rootfs_checksum_mismatch",
+            url=asset.url,
+            expected=asset.sha256,
+        )
+    os.replace(part, dest)
+    return dest
+
+
+def _remove_owned_scratch_dir(scratch_dir: Path | None) -> str:
+    """Delete ``scratch_dir`` and return an error message if anything remains."""
+    if scratch_dir is None or not scratch_dir.exists():
+        return ""
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp, part.open("wb") as out:  # noqa: S310
-            shutil.copyfileobj(resp, out, length=1024 * 1024)
-        if not verify_file_sha256(part, asset.sha256):
-            raise CoderError(
-                f"Downloaded rootfs SHA-256 mismatch for {asset.distro_label}",
-                reason="wsl_rootfs_checksum_mismatch",
-                url=asset.url,
-                expected=asset.sha256,
-            )
-        os.replace(part, dest)
-        return dest
-    except Exception:
-        part.unlink(missing_ok=True)
-        raise
+        shutil.rmtree(scratch_dir)
+    except OSError as exc:
+        return f"temporary download directory still present at {scratch_dir}: {exc}"
+    if scratch_dir.exists():
+        return f"temporary download directory still present at {scratch_dir}"
+    return ""
 
 
 def provision_wsl_distro(
@@ -669,7 +729,7 @@ def provision_wsl_distro(
     rootfs_archive: Path | str | None = None,
     timeout_s: float = 300.0,
 ) -> WslFxProbe:
-    """Import CLIO's pinned Ubuntu 26.04.1 LTS WSL2 distro into ``install_dir`` with Git >= 2.48 and pinned ``fx``."""
+    """Import CLIO's pinned Ubuntu 26.04.1 LTS WSL2 distro into ``install_dir``, bootstrap Git >= 2.48 via apt, and install pinned ``fx``."""
     wsl = wsl_executable()
     if wsl is None:
         raise CoderError("wsl.exe was not found", reason=WSL_UNAVAILABLE, fix="wsl --install")
@@ -682,7 +742,7 @@ def provision_wsl_distro(
             reason=UNAVAILABLE_FOR_PLATFORM,
             platform_key=key,
         )
-    versions = _wsl_distro_versions(wsl)
+    versions = _wsl_distro_versions_strict(wsl)
     if target_distro.lower() in versions:
         raise CoderError(
             f"WSL distro {target_distro!r} is already registered; unregister it first or choose a new --distro name.",
@@ -690,10 +750,11 @@ def provision_wsl_distro(
             distro=target_distro,
         )
     dest_dir = Path(install_dir).expanduser().resolve()
+    dest_dir_created_by_run = not dest_dir.exists()
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    downloaded_temp: Path | None = None
-    imported = False
+    scratch_dir: Path | None = None
+    registered_by_run = False
     try:
         if rootfs_archive is not None:
             archive_path = Path(rootfs_archive).expanduser().resolve()
@@ -711,22 +772,46 @@ def provision_wsl_distro(
                     expected=asset.sha256,
                 )
         else:
-            downloaded_temp = dest_dir / f".{target_distro}-rootfs.tar.gz"
-            archive_path = _download_verified_rootfs(asset, downloaded_temp, timeout_s=timeout_s)
+            scratch_parent = _select_rootfs_scratch_parent(dest_dir)
+            scratch_dir = Path(
+                tempfile.mkdtemp(dir=scratch_parent, prefix=".clio-wsl-rootfs.")
+            ).resolve()
+            archive_path = _download_verified_rootfs(asset, scratch_dir, timeout_s=timeout_s)
 
         imp = _run(
             [wsl, "--import", target_distro, str(dest_dir), str(archive_path), "--version", "2"],
             timeout_s=timeout_s,
         )
         if imp.returncode != 0:
+            # Because target_distro was verified absent before --import, a partial registration
+            # belongs to this run and must be rolled back.
+            import_probe_error = ""
+            try:
+                after_imp = _wsl_distro_versions_strict(wsl, timeout_s=30.0)
+                if target_distro.lower() in after_imp:
+                    registered_by_run = True
+            except CoderError as probe_exc:
+                import_probe_error = str(probe_exc)
             err = _text(imp.stderr or imp.stdout) or f"exit {imp.returncode}"
+            imp_details: dict[str, str] = {
+                "distro": target_distro,
+                "install_dir": str(dest_dir),
+            }
+            if import_probe_error:
+                imp_details["post_import_check_error"] = import_probe_error
             raise CoderError(
                 f"wsl --import failed for {target_distro!r}: {err}",
                 reason="wsl_import_failed",
-                distro=target_distro,
-                install_dir=str(dest_dir),
+                details=imp_details,
             )
-        imported = True
+        registered_by_run = True
+
+        # Archive is no longer needed once wsl --import finishes; remove our owned scratch now.
+        early_scratch_err = _remove_owned_scratch_dir(scratch_dir)
+        if not early_scratch_err:
+            scratch_dir = None
+        else:
+            logger.warning("wsl_rootfs_scratch_cleanup_failed %s", early_scratch_err)
 
         boot = _run(
             [wsl, "-d", target_distro, "-u", "root", "-e", "sh", "-c", _ROOTFS_BOOTSTRAP_SCRIPT],
@@ -764,13 +849,97 @@ def provision_wsl_distro(
                 distro=target_distro,
             )
         return probe
-    except Exception:
-        if imported:
-            _run([wsl, "--unregister", target_distro], timeout_s=60.0)
+    except Exception as exc:
+        rollback_errors: list[str] = []
+        leftover_distro = ""
+        leftover_install_path = ""
+        leftover_scratch_path = ""
+
+        if registered_by_run:
+            try:
+                unreg = _run([wsl, "--unregister", target_distro], timeout_s=60.0)
+                if unreg.returncode != 0:
+                    unreg_err = _text(unreg.stderr or unreg.stdout) or f"exit {unreg.returncode}"
+                    rollback_errors.append(
+                        f"wsl --unregister {target_distro!r} failed (rc={unreg.returncode}): {unreg_err}"
+                    )
+            except (OSError, subprocess.TimeoutExpired) as unreg_exc:
+                rollback_errors.append(f"wsl --unregister {target_distro!r} failed: {unreg_exc}")
+
+            try:
+                post_versions = _wsl_distro_versions_strict(wsl, timeout_s=30.0)
+                if target_distro.lower() in post_versions:
+                    leftover_distro = target_distro
+                    if not rollback_errors:
+                        rollback_errors.append(
+                            f"WSL distro {target_distro!r} is still registered after rollback"
+                        )
+            except CoderError as check_exc:
+                leftover_distro = target_distro
+                rollback_errors.append(
+                    f"could not verify WSL distro removal for {target_distro!r}: {check_exc}"
+                )
+
+            vhdx_path = dest_dir / "ext4.vhdx"
+            if vhdx_path.exists():
+                leftover_install_path = str(dest_dir)
+                rollback_errors.append(f"install disk still present at {vhdx_path}")
+            elif leftover_distro and dest_dir.exists():
+                leftover_install_path = str(dest_dir)
+
+        if dest_dir_created_by_run and dest_dir.exists() and not leftover_install_path:
+            try:
+                dest_dir.rmdir()
+            except OSError as rm_exc:
+                leftover_install_path = str(dest_dir)
+                rollback_errors.append(
+                    f"created install directory still present at {dest_dir}: {rm_exc}"
+                )
+
+        scratch_err = _remove_owned_scratch_dir(scratch_dir)
+        if scratch_err:
+            leftover_scratch_path = str(scratch_dir)
+            rollback_errors.append(scratch_err)
+        else:
+            scratch_dir = None
+
+        if rollback_errors:
+            base_details = dict(exc.details) if isinstance(exc, CoderError) else {}
+            base_details["rollback_verified"] = False
+            base_details["rollback_errors"] = rollback_errors
+            if leftover_distro:
+                base_details["leftover_distro"] = leftover_distro
+            if leftover_install_path:
+                base_details["leftover_install_path"] = leftover_install_path
+            if leftover_scratch_path:
+                base_details["leftover_scratch_path"] = leftover_scratch_path
+            leftover_parts: list[str] = []
+            if leftover_distro:
+                leftover_parts.append(f"remaining distro={leftover_distro}")
+            if leftover_install_path:
+                leftover_parts.append(f"remaining install_path={leftover_install_path}")
+            if leftover_scratch_path:
+                leftover_parts.append(f"remaining scratch_path={leftover_scratch_path}")
+            extra = "; ".join(rollback_errors + leftover_parts)
+            if isinstance(exc, CoderError):
+                raise CoderError(
+                    f"{exc} (rollback incomplete: {extra})",
+                    reason=exc.reason,
+                    fix=exc.fix,
+                    details=base_details,
+                ) from exc
+            raise CoderError(
+                f"{exc} (rollback incomplete: {extra})",
+                reason="wsl_provision_failed",
+                details=base_details,
+            ) from exc
         raise
     finally:
-        if downloaded_temp is not None:
-            downloaded_temp.unlink(missing_ok=True)
+        # Defensive cleanup if a non-Exception BaseException (e.g. KeyboardInterrupt) exits early.
+        if scratch_dir is not None and scratch_dir.exists():
+            final_err = _remove_owned_scratch_dir(scratch_dir)
+            if final_err:
+                logger.warning("wsl_rootfs_scratch_cleanup_failed %s", final_err)
 
 
 def _decode_file_uri_path(uri: str) -> tuple[str, bool]:

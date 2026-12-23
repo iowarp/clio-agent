@@ -8,6 +8,7 @@ mode display a uniform disabled state with a hover reason.
 from __future__ import annotations
 
 import asyncio
+import logging
 import platform as std_platform
 import shutil
 import sys
@@ -23,6 +24,8 @@ from clio_agent.gact.external_agents.types import (
     coerce_availability,
 )
 from clio_agent.plugins.records import PluginRecord
+
+logger = logging.getLogger(__name__)
 
 _PLATFORM_LABELS = {
     "linux": "Linux",
@@ -122,7 +125,23 @@ def check_plugin_availability_sync(
                     route="unavailable",
                 )
             if launcher is not None:
-                return coerce_availability(launcher.check_availability())
+                try:
+                    return coerce_availability(launcher.check_availability())
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "external_agent_availability_probe_failed plugin=%s agent=%s error=%s",
+                        record.id,
+                        decl.id,
+                        exc,
+                    )
+                    return ExternalAgentAvailability(
+                        available=False,
+                        reason=str(getattr(exc, "reason", "") or "availability_probe_failed"),
+                        message=str(exc) or "External agent availability probe failed",
+                        fix=str(getattr(exc, "fix", "") or ""),
+                        route="unavailable",
+                        details={"error_type": type(exc).__name__},
+                    )
         if not decl.command:
             return ExternalAgentAvailability(
                 available=False,

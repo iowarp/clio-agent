@@ -64,7 +64,7 @@ def format_git_version_found(raw: str) -> str:
 
 
 def host_git_version(cwd: Path | str | None = None) -> str:
-    """Return the host ``git --version`` string (empty string if unavailable)."""
+    """Return host ``git --version`` output (empty on non-zero exit); raises ``CoderError`` if git cannot run."""
     target = Path(cwd) if cwd else Path.cwd()
     rc, out, _err = _run_git(target, ["--version"])
     if rc != 0:
@@ -129,6 +129,12 @@ def _run_git(
                 path=str(cwd),
             ) from exc
         raise CoderError("git executable not found on PATH", reason="git_not_found") from exc
+    except OSError as exc:
+        raise CoderError(
+            f"git {args[0] if args else ''} failed to execute: {exc}",
+            reason="git_exec_failed",
+            cwd=str(cwd),
+        ) from exc
     return proc.returncode, proc.stdout, proc.stderr
 
 
