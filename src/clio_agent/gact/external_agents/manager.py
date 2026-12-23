@@ -15,7 +15,7 @@ import subprocess
 from collections.abc import Collection, Mapping
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from clio_agent import paths
@@ -713,6 +713,12 @@ class ExternalAgentManager:
             await self.ensure_session(sid, agent_id=agent_id)
             agent = self.get_agent(agent_id)
         except ExternalAgentError as exc:
+            if await run_off_loop(self._is_trigger_withdrawn, segment):
+                return await self._settle_uncommitted(
+                    sid=sid,
+                    agent_id=agent_id,
+                    status="withdrawn",
+                )
             err = exc.to_error_dict()
             return await self._finish_turn(
                 segment=segment,
@@ -726,7 +732,17 @@ class ExternalAgentManager:
                 cwd=str(binding.get("cwd") or ""),
             )
 
-        await run_off_loop(self._commit_segment_input, segment, model_text)
+        runner = getattr(getattr(self._app, "state", None), "turn_runner", None)
+        if runner is not None and runner.cancellation(sid).is_set():
+            raise asyncio.CancelledError
+
+        commit_state = await run_off_loop(self._commit_segment_input, segment, model_text)
+        if commit_state != "committed":
+            return await self._settle_uncommitted(
+                sid=sid,
+                agent_id=agent_id,
+                status=commit_state,
+            )
         assistant_announced = False
 
         def _announce_assistant() -> None:
@@ -832,46 +848,161 @@ class ExternalAgentManager:
             cwd=str(refreshed_binding.get("cwd") or ""),
         )
 
-    def _commit_segment_input(self, segment: Any, model_text: str) -> None:
-        """Commit the segment's trigger mail item through Core's recipient-input boundary."""
+    def _is_trigger_withdrawn(self, segment: Any) -> bool:
+        """Return whether Core already withdrew ``segment.trigger``."""
+        owner = getattr(getattr(self._app, "state", None), "conversations", None)
+        sid = str(getattr(segment, "session_id", "") or "")
+        trigger = getattr(segment, "trigger", None)
+        trigger_id = str(getattr(trigger, "id", "") or "")
+        if owner is None or not sid or not trigger_id:
+            return False
+        with owner.history.serialized():
+            return bool(owner.history.mail_withdrawn(sid, trigger_id))
+
+    async def _settle_uncommitted(
+        self,
+        *,
+        sid: str,
+        agent_id: str,
+        status: Literal["withdrawn", "recheck", "already_consumed", "unavailable"],
+    ) -> ConversationOutcome:
+        """Restore idle session status and return control to Core without peer dispatch."""
+        await run_off_loop(self._app.state.sessions.update, sid, status="idle")
+        self._app.state.bus.publish(
+            Event(
+                type="session.status_changed",
+                session_id=sid,
+                payload={"session_id": sid, "status": "idle"},
+            )
+        )
+        base_outputs: dict[str, Any] = {
+            "external_agent_id": agent_id,
+            "child_session_id": sid,
+        }
+        if status == "withdrawn":
+            return ConversationOutcome(
+                outputs={
+                    **base_outputs,
+                    "status": "cancelled",
+                    "stop_reason": "trigger_withdrawn",
+                },
+                disposition="complete",
+                error={
+                    "error": "cancelled",
+                    "message": "Pending prompt was withdrawn before dispatch",
+                },
+            )
+        if status == "recheck":
+            return ConversationOutcome(
+                outputs={
+                    **base_outputs,
+                    "status": "deferred",
+                    "stop_reason": "input_recheck",
+                },
+                disposition="yield",
+            )
+        if status == "already_consumed":
+            return ConversationOutcome(
+                outputs={
+                    **base_outputs,
+                    "status": "deferred",
+                    "stop_reason": "trigger_already_consumed",
+                },
+                disposition=None,
+            )
+        return ConversationOutcome(
+            outputs={
+                **base_outputs,
+                "status": "failed",
+                "stop_reason": "input_commit_unavailable",
+            },
+            disposition="complete",
+            error={
+                "error": "input_commit_unavailable",
+                "message": "Core input commit boundary unavailable before dispatch",
+            },
+        )
+
+    def _commit_segment_input(
+        self, segment: Any, model_text: str
+    ) -> Literal["committed", "withdrawn", "recheck", "already_consumed", "unavailable"]:
+        """Atomically verify and commit the exact admitted trigger before peer dispatch.
+
+        Serializes on ``owner.history.serialized()`` alongside pending-steer
+        cancellation (``DELETE /v1/sessions/{sid}/pending-steers/{id}``):
+        - If cancellation won first, ``mail_withdrawn`` is True -> returns
+          ``"withdrawn"`` and ``run_segment`` makes no peer call.
+        - If this commit wins first, ``owner.mail.commit`` records ``trigger.id``
+          in ``acknowledged_notifications`` so any later cancel sees
+          ``state == "consumed"`` and returns HTTP 409.
+        - If the trigger was edited, held, gated, or the admitted context epoch
+          changed during cold reconnect, returns ``"recheck"`` so Core regains
+          control without sending stale text.
+        """
         from clio_agent.arc.task_types import ContextBoundary  # noqa: PLC0415
         from clio_agent.gact.session_mail import StagedInput  # noqa: PLC0415
         from clio_agent.gact.session_store import project_accepted_mail_messages  # noqa: PLC0415
 
         owner = getattr(getattr(self._app, "state", None), "conversations", None)
         if owner is None:
-            return
+            return "unavailable"
         sid = str(getattr(segment, "session_id", "") or "")
         trigger = getattr(segment, "trigger", None)
         trigger_id = str(getattr(trigger, "id", "") or "")
         assignment = str(getattr(getattr(segment, "assignment", None), "handle", "") or "")
-        if not sid or not trigger_id or not assignment:
-            return
+        if not sid or trigger is None or not trigger_id or not assignment:
+            return "unavailable"
+
+        context_epoch = str(getattr(segment, "context_epoch", "") or "")
+        scope = f"external_agent#epoch:{context_epoch}" if context_epoch else "external_agent"
         caller = owner.caller(sid)
-        staged = owner.mail.stage(caller, collected=(trigger_id,))
-        trigger_items = tuple(item for item in staged.items if item.id == trigger_id)
-        if not trigger_items:
-            return
-        staged_trigger = StagedInput(trigger_items, (), (trigger_id,))
-        project_accepted_mail_messages(self._app, owner.history, sid, staged_trigger.items)
-        rendered_refs = tuple(
-            owner.history.write_content(sid, {"text": model_text, "source": "external_agent"})
-            for _ in staged_trigger.items
-        )
-        boundary = ContextBoundary(
-            session_id=sid,
-            scope="external_agent",
-            logical_time=0,
-        )
-        owner.mail.commit(
-            caller,
-            staged_trigger,
-            assignment_id=assignment,
-            iteration_id=f"{segment.turn_id}:external:0",
-            boundary=boundary,
-            turn_id=str(getattr(segment, "turn_id", "") or ""),
-            rendered_content=rendered_refs,
-        )
+        staged_trigger = StagedInput((trigger,), (), (trigger_id,))
+
+        with owner.history.serialized():
+            if owner.history.mail_withdrawn(sid, trigger_id):
+                return "withdrawn"
+            if trigger_id in owner.history.acknowledged_notifications(sid):
+                return "already_consumed"
+            current = owner.history.mail_item(sid, trigger_id)
+            if current is None:
+                return "withdrawn"
+            pending = {item.id: item for item in owner.history.pending_mail(sid)}
+            if pending.get(trigger_id) != trigger:
+                return "recheck"
+
+            rendered_refs = tuple(
+                owner.history.write_content(sid, {"text": model_text, "source": "external_agent"})
+                for _ in staged_trigger.items
+            )
+            boundary = ContextBoundary(
+                session_id=sid,
+                scope=scope,
+                logical_time=0,
+            )
+            try:
+                owner.mail.commit(
+                    caller,
+                    staged_trigger,
+                    assignment_id=assignment,
+                    iteration_id=f"{segment.turn_id}:external:0",
+                    boundary=boundary,
+                    turn_id=str(getattr(segment, "turn_id", "") or ""),
+                    rendered_content=rendered_refs,
+                )
+            except ValueError as exc:
+                logger.info(
+                    "External agent input commit deferred for session %s trigger %s: %s",
+                    sid,
+                    trigger_id,
+                    exc,
+                )
+                if owner.history.mail_withdrawn(sid, trigger_id):
+                    return "withdrawn"
+                if trigger_id in owner.history.acknowledged_notifications(sid):
+                    return "already_consumed"
+                return "recheck"
+            project_accepted_mail_messages(self._app, owner.history, sid, staged_trigger.items)
+            return "committed"
 
     async def _finish_turn(
         self,

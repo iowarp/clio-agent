@@ -3,6 +3,8 @@
 * ``GET  /v1/external-agents`` — catalog of installed external-agent plugins with
   live platform/runtime availability (hover reasons) and A2A Agent Cards.
 * ``GET  /v1/external-agents/{agent_id}/availability`` — live availability probe.
+* ``GET  /v1/external-agents/{agent_id}/sessions`` — cursor-paged sessions bound
+  to an external agent (optional ``workspace_id`` filter).
 * ``POST /v1/external-agents/{agent_id}/sessions`` — create a CLIO session bound
   to an external agent and start its connection.
 * ``GET  /v1/sessions/{sid}/external-agent/settings`` — unified ACP/A2A settings.
@@ -23,7 +25,9 @@ from clio_agent.gact.external_agents.manager import (
     ExternalAgentManager,
 )
 from clio_agent.gact.external_agents.types import ExternalAgentError
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.routes._body import json_body
+from clio_agent.gact.session_records import InvalidCursorError, PageQuery, encode_cursor
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 if TYPE_CHECKING:
@@ -98,6 +102,70 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
             "available": avail.available,
             "route": avail.route,
             "unavailable": avail.to_unavailable_dict(),
+        }
+
+    @app.get("/v1/external-agents/{agent_id}/sessions")
+    async def list_external_agent_sessions(
+        agent_id: str,
+        workspace_id: str = "",
+        limit: int = 20,
+        cursor: str = "",
+    ) -> dict[str, Any]:
+        mgr = _manager(app)
+        if mgr.get_declaration(agent_id) is None:
+            raise _http_error(
+                ExternalAgentError(
+                    f"External agent {agent_id!r} is not installed",
+                    reason="external_agent_not_found",
+                    agent_id=agent_id,
+                )
+            )
+        if limit < 1 or limit > 100:
+            raise HTTPException(status_code=422, detail="limit must be between 1 and 100")
+
+        ws_filter = workspace_id.strip() or None
+        initial_cursor = cursor.strip() or None
+
+        def _page_agent_sessions() -> tuple[list[dict[str, Any]], str | None]:
+            store = app.state.sessions
+            scan_cursor = initial_cursor
+            batch_size = max(limit * 2, 50)
+            matched: list[Any] = []
+            while len(matched) <= limit:
+                rows, batch_next, _total = store.page(
+                    PageQuery(
+                        workspace_id=ws_filter,
+                        archived=False,
+                        limit=batch_size,
+                        cursor=scan_cursor,
+                    )
+                )
+                for row in rows:
+                    meta = row.metadata if isinstance(row.metadata, dict) else {}
+                    ext = meta.get(EXTERNAL_AGENT_METADATA_KEY)
+                    if isinstance(ext, dict) and str(ext.get("id") or "").strip() == agent_id:
+                        matched.append(row)
+                        if len(matched) > limit:
+                            break
+                if len(matched) > limit or not batch_next:
+                    break
+                scan_cursor = batch_next
+            has_more = len(matched) > limit
+            page_rows = matched[:limit]
+            next_cur: str | None = None
+            if has_more and page_rows:
+                last = page_rows[-1]
+                next_cur = encode_cursor(last.last_interaction_at or last.created_at, last.id)
+            return [row.to_wire() for row in page_rows], next_cur
+
+        try:
+            sessions_wire, next_cursor = await run_off_loop(_page_agent_sessions)
+        except InvalidCursorError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {
+            "sessions": sessions_wire,
+            "next_cursor": next_cursor,
+            "has_more": bool(next_cursor),
         }
 
     @app.post("/v1/external-agents/{agent_id}/sessions", status_code=201)
