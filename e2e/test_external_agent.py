@@ -165,12 +165,13 @@ def _install_weather(clio: Clio, root: Path) -> None:
     namespace = root / "ai.iowarp.clio"
     (namespace / "peers").mkdir(parents=True)
     (namespace / "plugin.py").write_text(
-        'from clio import Plugin\nplugin = Plugin("weather")\n', encoding="utf-8"
+        'from clio import Plugin\nplugin = Plugin("station-forecast")\n', encoding="utf-8"
     )
     declaration = (
         "from clio import A2aExternalAgent\n"
         "class Weather(A2aExternalAgent):\n"
         "    id = 'weather'\n"
+        "    plugins = ['station-forecast']\n"
         "    title = 'Weather'\n"
         "    subagent = 'weather'\n"
         "    required_skills = ('forecast',)\n"
@@ -191,7 +192,7 @@ def _install_weather(clio: Clio, root: Path) -> None:
         json.dumps(
             {
                 "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-                "name": "weather",
+                "name": "station-forecast",
                 "version": "1.0.0",
                 "description": "Weather forecast",
             }
@@ -202,7 +203,7 @@ def _install_weather(clio: Clio, root: Path) -> None:
     assert not installed["trusted"]
     assert not any(row["id"] == "weather" for row in clio.get("/v1/external-agents")["agents"])
     trusted = clio.post(f"/v1/plugins/marketplaces/{installed['marketplace']}/trust")
-    assert "weather" in trusted["plugins"], trusted["diagnostics"]
+    assert "station-forecast" in trusted["plugins"], trusted["diagnostics"]
 
 
 @pytest.fixture
@@ -216,11 +217,12 @@ def weather_server(own_clio: Callable[..., Clio], tmp_path: Path, weather: Weath
         encoding="utf-8",
     )
     clio.start()
-    _install_weather(clio, tmp_path / "weather")
+    _install_weather(clio, tmp_path / "station-forecast")
     assert not weather.cards
     agents = clio.get("/v1/external-agents")["agents"]
     assert weather.token not in json.dumps(agents)
     station = next(row for row in agents if row["id"] == "weather")
+    assert station["plugin_id"] == "station-forecast"
     assert station["available"] and station["agent_card"]["skills"][0]["id"] == "forecast"
     assert weather.cards
     return clio
@@ -248,7 +250,7 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
             response = httpx.patch(
                 f"{clio.url}/v1/sessions/{parent}/agent",
                 headers={"Authorization": f"Bearer {clio.token}"},
-                json={"add": ["delegation", "weather"]},
+                json={"add": ["delegation", "station-forecast"]},
                 timeout=30,
             )
             response.raise_for_status()
@@ -342,11 +344,12 @@ def test_weather_sdk(weather_server: Clio, weather: Weather) -> None:
 
     class Forecast(A2aExternalAgent):
         id = "weather"
+        plugins = ["station-forecast"]
         subagent = "weather"
         required_skills = ("forecast",)
 
     class Desk(Agent):
-        plugins = ["weather"]
+        plugins = ["station-forecast"]
         flow = "forecast-flow"
 
     target = Remote(clio.url, token=clio.token)

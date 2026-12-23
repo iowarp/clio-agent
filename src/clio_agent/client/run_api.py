@@ -730,7 +730,7 @@ class RunAPI:
                 reason = str(exc.details.get("reason") or exc.error)
                 message = (
                     exc.info.message
-                    if fields.get("external_agent_id")
+                    if (fields.get("fields") or {}).get("external_agent_id")
                     else _agent_fix(agent_ref, exc)
                 )
                 raise AgentNotAvailable(message, reason=reason) from exc

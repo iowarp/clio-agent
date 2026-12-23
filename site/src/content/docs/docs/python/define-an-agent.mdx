@@ -88,7 +88,7 @@ not a model provider or a target of the Code tab.
 ### Declare a peer
 
 Put one concrete `AcpExternalAgent` or `A2aExternalAgent` in a trusted plugin's
-`ai.iowarp.clio/peers/` directory, not in `plugin.json`. For example, in the `weather`
+`ai.iowarp.clio/peers/` directory, not in `plugin.json`. For example, in the `station-forecast`
 plugin's `peers/weather.py`:
 
 ```py
@@ -96,6 +96,7 @@ from clio import A2aExternalAgent
 
 class Weather(A2aExternalAgent):
     id = "weather"
+    plugins = ["station-forecast"]
     subagent = "weather"
     description = "Get a city forecast."
     required_skills = ("forecast",)
