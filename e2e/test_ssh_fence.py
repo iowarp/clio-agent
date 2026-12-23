@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import threading
+from collections.abc import Callable
 
 import pytest
 from conftest import Clio, tool_turn, wait_for
@@ -82,10 +83,12 @@ class _Person:
                 self.answered.append(row)
 
 
-# Boots the shared server on first use; ssh runs as a fenced child through the shim.
+# The loopback consent must start with no earlier grants or unattended shell calls.
 @pytest.mark.timeout(600)
-def test_long_ssh_argument_reaches_ssh(clio: Clio) -> None:
+def test_long_ssh_argument_reaches_ssh(own_clio: Callable[..., Clio]) -> None:
     _require_ssh()
+    clio = own_clio()
+    clio.start()
     clio.model.play(
         tool_turn(
             "count the characters remotely",
@@ -100,7 +103,11 @@ def test_long_ssh_argument_reaches_ssh(clio: Clio) -> None:
         client.messages.post(sid, "Please count the characters remotely.")
         result = wait_for(
             lambda: next(
-                (m for m in client.messages.list(sid) if m.role == "assistant" and m.stop_reason),
+                (
+                    m
+                    for m in client.messages.list(sid)
+                    if m.role == "assistant" and (m.stop_reason == "end_turn" or m.error_info)
+                ),
                 None,
             ),
             180,
@@ -111,7 +118,10 @@ def test_long_ssh_argument_reaches_ssh(clio: Clio) -> None:
     if os.name != "nt":
         assert [row.get("title") for row in person.answered] == [
             "Connect to 127.0.0.1 on port 22"
-        ], f"the person was not asked once about the loopback host: {person.answered}"
+        ], (
+            f"the person was not asked once about the loopback host: {person.answered}\n"
+            f"{output}{clio.explain()}"
+        )
     assert "too long" not in output.lower(), f"the shell's argument limit stopped ssh: {output}"
     if os.name == "nt":
         assert "127.0.0.1" in output or "port 1" in output, (
