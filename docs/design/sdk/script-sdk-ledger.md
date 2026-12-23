@@ -218,9 +218,9 @@ client registered without a pid is never dropped; `end_timeout_stop` leaves the 
 token set and `cancel_attempts` is never written; `mcp.yaml`'s `timeout` has no reader; a
 server's detached document download outlives its stop.
 
-`result.changes` lists only what the file tools wrote. The lead refused a git comparison
+`result.changes` listed only what the file tools wrote. The lead refused a git comparison
 and asked for change tracking on artifacts (a content hash for small files, a metadata
-hash for large ones); an agent is finding where that drifted.
+hash for large ones). It was restored in the third wave.
 
 ### Release steps still owed
 
@@ -231,4 +231,119 @@ hash for large ones); an agent is finding where that drifted.
 - `CHANGELOG.md`: agents may drop `core`; `bare` is removed; `Barebone` sends its role.
 - gact-tui: `GET /v1/settings/runtime` can return the source `launch`, and a child's model
   choice the source `script`.
+
+## Third wave: phases 5, 7, 8 and 9, the defects, and the change record
+
+Built by seven agents running as `claude-opus-5-6`, each on a branch of its own, merged
+into `sdk-work` and verified there. The account's usage limit stopped six of them partway
+and the container restarted; their uncommitted work was intact in their checkouts and
+they were resumed. No agent called a live model.
+
+### What was run on the merged tree
+
+- **Static checks:** `ruff check` and `ruff format --check` clean; `mypy src/` reports the
+  6 errors that `develop` has and no other; the generated-file checks pass.
+- **Contract tests:** `tests/test_client`, `tests/test_serve`,
+  `tests/test_core/test_launch_settings.py`, `tests/test_core/test_shared_home_vault.py`:
+  366 passed, 1 failed. The failure was a real race (see "Found while merging"); its file
+  passed twice after the fix. The suite was not rerun whole after that fix.
+- **Journeys**, every file in `e2e/`, one at a time: 25 files, 51 cases passed, 3 skipped
+  (`test_ssh_fence`, `test_store_upgrade`, `test_ui_first_chat`: they need what a cloud
+  session lacks). One case failed and passed after its fix (see "Found while merging").
+- **gact-tui** on its merged `sdk-work`: `pnpm lint`, `pnpm typecheck` and `pnpm test`
+  pass; the translation catalogs are unchanged by a fresh extract.
+
+| Phase | "Done when" (plan 16.2) | What was run | Result | Kind |
+| --- | --- | --- | --- | --- |
+| 5 | A plain request makes the agent call the script's own function | `python examples/sdk/own_tools.py`: a customer's complaint, naming no tool | Exit 0 in 21 s; the agent read the customer's record and left a note on it, both through functions of the script; the script's own check of the note passed | Live, plain request |
+| 5 | The call is one readable row in chat and Evidence; after the script exits the row says the script is not running | The builder's browser check with the scripted model at desktop and phone widths; `e2e/test_script_own_tools.py` | Passed; the offline row reads "script not running" | Journey and browser check: mechanism |
+| 5 | A `tool_call` hook refuses a command and the agent sees the reason; a `stop` hook sends the agent back once | `e2e/test_script_own_tools.py` | Passed. The live run above does not show a hook firing | Journey: mechanism |
+| 7 | With `Sandbox(write=[cache])` a build that writes the cache succeeds, and without it the fence refuses | `e2e/test_script_sandbox.py` (5 cases, none skipped) | Passed | Journey: mechanism |
+| 7 | A plain request that needs a host outside the list fails at once, and the result says whether the machine enforces the rule | `python examples/sdk/sandbox.py` | Exit 0 in 58 s; the cache was filled, a variable off the list was hidden, the call to the unlisted host failed; `result.settings` reports `enforced: True`. The command saw `HTTP Error 403` from the proxy, not the typed `egress_not_allowed`, which only CLIO's own tools receive | Live, plain request |
+| 8 | With no key and no terminal a script stops before its session with `SetupRequired` listing everything | `python examples/sdk/outside_world.py < /dev/null` on an empty home; `clio-agent setup ... --check` | Exit 2 in 10 s with the missing key named and the command that fixes it; `--check` lists the same | Live (no model call is made) |
+| 8 | Under a pseudo-terminal `clio-agent setup` asks for each | `clio-agent setup examples/sdk/outside_world.py` under a pty, typing a demo key | It asked once, hidden, and saved it | Live (no model call is made) |
+| 8 | A `data.folder` source is attached and used from a plain request | `python examples/sdk/outside_world.py` after set-up | Exit 0 in 31 s; the agent read the three gauge files from the attached folder and looked up each keeper in the server that needs the key; the typed key is in neither output | Live, plain request |
+| 8 | A public `data.s3` source; sign-ins that need a browser | Not run | Only `data.folder` was exercised. No sign-in was exercised | Not verified live |
+| 9 | Screenshots at desktop and phone widths | The builder's browser check with the scripted model; the integrator read the desktop and phone screenshots | The window shows the composition, then the conversation's settings with each value's source in words | Browser check: mechanism |
+| 9 | A value changed in the dialog is what a script reading the same session sees | The same check, and `e2e/test_script_settings.py` (a case changes a conversation from the script and through the app's route) | Blocking a tool in the window appeared over HTTP as the session's own setting; a Python session with `ToolPolicy(deny=[...])` showed "Blocked, This conversation" | Journey and browser check: mechanism |
+| 13 | The README's quick start, pasted into an empty folder, runs live | `examples/sdk/quickstart.py` copied alone into an empty folder, `claude_code/claude-sonnet-5-5` | Exit 0 in 21 s; the agent called the script's function and returned the typed result `{'boise_change_m': 0.8, 'payette_change_m': -0.2}` | Live, plain request |
+
+### Where the code contradicted the plan
+
+| Plan | Code | What was done |
+| --- | --- | --- |
+| 5.4: a script tool call is one more interaction kind | An interaction is a request to a person: it counts as attention and may wait for days | A sibling surface, `/v1/sessions/{root}/script-calls`, a long poll that fails when the script is gone |
+| 5.7: an offline hook is skipped unless `fail_closed=True` | A hook written to refuse something would silently allow it | Refusing is the default for `tool_call` hooks only; the others are skipped, each with a recorded reason. Not yet confirmed by the lead |
+| 5.7: `session_start` and `session_end` hooks | The session exists before its script can answer | Refused at the class statement |
+| 9.5: refuse a run with a host list on a workspace whose servers are less strict | That would refuse nearly every run in an ordinary workspace | The list holds while a call of the run uses a shared server, and the strictest caller wins. A server's connections between calls are not covered |
+| 9.5: an unlisted host fails with `egress_not_allowed` | A command's connection is refused by the proxy | CLIO's own tools get the typed reason; a command sees the proxy's refusal (HTTP 403) |
+| 9.4: `env=` | A value would be stored in the session record | `env=` takes names and patterns only |
+| 10.1: `github` and `jarvis` plugin objects | The default marketplace has neither | Any plugin object is callable with its declared inputs; a wrong input is a `TypeError` |
+| 10.3: a missing key is `ModelNotReachable` | One error should list everything | A missing key ends in `SetupRequired`, with `MissingSetting` a subclass for plugin inputs |
+| 10.3: the loopback receiver for a browser sign-in | Not built | Set-up takes a pasted code or address, or watches a device code |
+| 9.2: session settings are fixed at creation | The app's window needs to change them | `PATCH /v1/sessions/{sid}/settings`; `tool_policy`, `fast_model`, `subagent_models`, `sampling` and `turn_timeout` can change, `sandbox`, `max_turns`, `max_budget_usd` and `memory` cannot |
+| 8.3: `result.changes` from the session's diffs | The diff ledger held file-tool writes only, in memory | Read from the artifact record: commands and deletions included, kept across a restart. A new file a program writes without its command naming it is not listed |
+| 3.2: `without` drops a plugin | A plugin another requires would come back | The requiring plugin is left out too, and the banner and the answer say so |
+| 9.7: the trace id comes from the session id | It is per turn, or the caller's | `result.trace_id` is reported by the server; a `traceparent` on a message joins the caller's trace (S14) |
+
+### Effects outside the SDK
+
+- **Commands no longer see provider keys**, in every session (decision 8); the app has no
+  setting to bring one back.
+- **A shell command's connections count for its own conversation.** Before, none was
+  recorded, and a command in a restricted run could reach hosts off its list.
+- **In deny-mode workspaces** web search and fetch, weather and MCP servers given by URL
+  now ask about their hosts.
+- **Files a command names and writes** become artifacts when they are data, report or
+  image files, so they appear in a session's artifacts. An existing file's original is
+  registered before its first change, so its first edit is version 2.
+- **A failed tool call** reaches the agent as its reason, not a stack trace.
+- **An unattended run in plan mode** ends with its plan as the answer and stays in plan
+  mode.
+- **Session import** drops reserved metadata and reports what it dropped or skipped; a
+  malformed file is a 422, not a 500.
+- **Deleting a conversation** deletes its schedules.
+- **A client without a process id** holds a 120-second lease it renews.
+- **`mcp.yaml`'s `timeout`** is enforced; nothing read it before.
+- **A turn that times out** settles as a timeout, where it settled as cancelled.
+- **The server flushes telemetry when it stops**; up to 15 seconds of spans were lost.
+- **The app:** the Agent tab is a window; the `agent` workbench tab kind is gone and saved
+  ones are dropped.
+- **Stored specs of marketplace agents that use `without`** get a new checksum (the
+  `dropped` key).
+- **`client.session(id=...)`** refuses a session that was not created unattended.
+
+### Found while merging
+
+- **A script that left was brought back by a watch still on its way**
+  (`gact/script_calls.py`): the server forgot the script on `leave`, so a late watch
+  registered it again and the next call waited out the 5-second grace. The server now
+  remembers which script last left each conversation.
+- **A plan kept in CLIO's state was listed as a change of the run**
+  (`gact/session_changes.py`): the change list now holds the session's workspace and
+  granted folders only.
+- **A no-core contract test depended on test order**: it read the agent list before the
+  server's background marketplace install finished. The fixture waits for the install.
+- **The client's agent row lost its `name`** when `title` was made to read it; it keeps
+  both.
+
+### Not fixed
+
+- A permission answered by a script's function is recorded as granted by the user.
+- After a blocked write in an unattended run a "folder access" card is left pending; it
+  does not block the run.
+- A plugin trusted by an unattended run stays trusted (plan section 18, item 4).
+- A message that arrives while the previous turn is closing does not start the server's
+  run clock; the client's own timeout applies.
+- Artifact names are file basenames, so two files of one name in different folders share
+  a version chain.
+- The app's diff panel does not show the new change rows, has no label for an answer
+  given by a script, and labels any argument named `limit` "Line limit".
+- `request.is_disconnected()` misses closed connections behind the middlewares in the
+  table, raster and document routes, as it did in the script-call watch.
+- On this machine the vault keeps secrets in a plain file, because no secret service is
+  available; the app says so.
+- Not exercised anywhere: macOS and Windows, a real HPC login node, any sign-in, any data
+  source but a folder, compute against a real site, the browser rules and URL MCP servers
+  under a host list.
 
