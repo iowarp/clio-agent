@@ -2006,104 +2006,115 @@ def test_session_export_includes_science_log_section_in_sl1_words(study: Study) 
         assert eid not in science_section
 
 
-def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> None:
-    """Experiment status comes from active/ended run records and hypothesis verdicts across
-    TaskHistory, relay operation state, cold message ledgers, and legacy stored status records."""
-    from types import SimpleNamespace
+def test_experiment_status_comes_only_from_runs_linked_to_it(
+    study: Study, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An experiment's runs are the calls linked to it with ``ran`` or cited by its
+    observations. Their tasks and relay operations make it running, awaiting_verdict and
+    done; any other call, whatever its tool, leaves it planned."""
+    from clio_agent.arc.task_types import TaskKind, TaskOwner, TaskSnapshot, TaskStatus
+    from clio_agent.gact.routes import _compute_operations
+    from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META
 
-    from clio_agent.arc.task_types import TaskOwner, TaskSnapshot
+    relay = tmp_path / "relay"
+    operations = relay / "state" / "operations"
+    operations.mkdir(parents=True)
+    monkeypatch.setattr(_compute_operations, "sites_file", lambda: relay / "config" / "sites.yaml")
+    monkeypatch.setattr(_compute_operations, "_relay_record", lambda app: None)
+
+    def operation(op_id: str, state: str, jobs: list[dict[str, Any]]) -> None:
+        doc = {"operation_id": op_id, "kind": "run", "site": "ares", "state": state, "jobs": jobs}
+        (operations / f"{op_id}.json").write_text(json.dumps(doc), encoding="utf-8")
 
     history = study.app.state.task_history
     owner = TaskOwner(human_id="local", session_id=study.sid, assignment_id="assign_exp_status")
+    clock = [datetime.now(timezone.utc)]
+
+    def task(
+        handle: str,
+        call: str,
+        tool: str,
+        status: TaskStatus,
+        kind: TaskKind = "Shell",
+        card: Any = None,
+    ) -> None:
+        clock[0] += timedelta(seconds=10)
+        now = clock[0].isoformat()
+        ended = status in {"completed", "failed"}
+        history.record_snapshot(
+            TaskSnapshot(
+                handle=handle,
+                kind=kind,
+                owner=owner,
+                label=tool,
+                description=tool,
+                description_missing=False,
+                invocation_id=call,
+                tool=tool,
+                created_at=now,
+                updated_at=now,
+                status=status,
+                raw_status=status,
+                terminal_at=now if ended else None,
+                settlement="confirmed" if ended else "unknown",
+                metadata={RELAY_JOB_META: card} if card else None,
+            ),
+            observation_id=f"obs_{handle}_{status}",
+        )
+
+    def ran(experiment: str, call: str) -> dict[str, Any]:
+        return study.tool("link", experiment, "ran", f"call:{study.sid}/{call}")
 
     q = study.entry("question", {"statement": "Does porosity stay below 0.5%?"})["id"]
-    h = study.entry(
-        "hypothesis",
-        {"claim": "Bulk porosity < 0.5%", "refuting_prediction": "Bulk porosity >= 0.5%"},
-        {"question": q},
-    )["id"]
-    exp = study.entry("experiment", {"method": "64-slice pilot"}, {"hypothesis": h})["id"]
+    hyps = [
+        study.entry(
+            "hypothesis",
+            {"claim": f"Claim {n}", "refuting_prediction": f"Not {n}"},
+            {"question": q},
+        )["id"]
+        for n in range(4)
+    ]
+    exp, exp2, exp3, exp4 = (
+        study.entry("experiment", {"method": f"Method {n}"}, {"hypothesis": hyps[n]})["id"]
+        for n in range(4)
+    )
     assert study.entries()[exp]["status"] == "planned"
 
-    # Authoring files or listing paths does not make an experiment running or awaiting_verdict.
+    # Calls nobody linked to the experiment, finished or still running, are not its runs.
     study.call("fs_write_file", {"status": "written"})
     study.call("bash", {"entries": ["pilot.py"]}, args={"command": "ls"})
-    assert study.entries()[exp]["status"] == "planned"
+    study.call("run_python", {"status": "completed", "value": {"slices": 934}})
+    loose = study.call("shell_bash", {"handle": "task_loose"}, args={"command": "sleep 600"})
+    task("task_loose", loose, "shell_bash", "running")
+    assert {study.entries()[e]["status"] for e in (exp, exp2, exp3, exp4)} == {"planned"}
 
-    # Active background TaskSnapshot -> running.
+    # Only an experiment has runs, and only a recorded call can be one.
+    refused = ran(hyps[0], loose)
+    assert (refused["accepted"], refused["reason"]) == (False, "run_link_needs_experiment")
+    missing = ran(exp, "call_absent")
+    assert (missing["accepted"], missing["reason"]) == (False, "lineage_call_unknown")
+
+    # A linked background run: running while its task runs, then awaiting the verdict.
     bg_handle = "task_exp_pilot_1"
     bg_call = study.call("shell_bash", {"handle": bg_handle}, args={"command": "python pilot.py"})
-    t_start = (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat()
-    history.record_snapshot(
-        TaskSnapshot(
-            handle=bg_handle,
-            kind="Shell",
-            owner=owner,
-            label="pilot run",
-            description="python pilot.py",
-            description_missing=False,
-            invocation_id=bg_call,
-            tool="shell_bash",
-            created_at=t_start,
-            updated_at=t_start,
-            status="running",
-            raw_status="running",
-        ),
-        observation_id="obs_exp_pilot_start",
-    )
-    assert study.entries()[exp]["status"] == "running"
-
-    # Once the run ends, experiment shows awaiting_verdict even before observation is written.
-    t_done = (datetime.now(timezone.utc) + timedelta(seconds=90)).isoformat()
-    result_ref = history.write_content(
-        study.sid,
-        {
-            "status": "completed",
-            "value": {"porosity_pct": 0.18, "ok": True},
-            "value_repr": "{'porosity_pct': 0.18, 'ok': True}",
-        },
-    )
-    history.record_snapshot(
-        TaskSnapshot(
-            handle=bg_handle,
-            kind="Shell",
-            owner=owner,
-            label="pilot run",
-            description="python pilot.py",
-            description_missing=False,
-            invocation_id=bg_call,
-            tool="shell_bash",
-            created_at=t_start,
-            updated_at=t_done,
-            terminal_at=t_done,
-            status="completed",
-            raw_status="completed",
-            settlement="confirmed",
-            result=result_ref,
-        ),
-        observation_id="obs_exp_pilot_done",
-    )
+    task(bg_handle, bg_call, "shell_bash", "running")
+    assert ran(exp, bg_call)["accepted"]
+    linked = study.entries()[exp]
+    assert [run["call"] for run in linked["runs"]] == [f"call:{study.sid}/{bg_call}"]
+    assert all(link["relation"] != "ran" for link in linked["links"])
+    assert linked["status"] == "running"
+    task(bg_handle, bg_call, "shell_bash", "completed")
     assert study.entries()[exp]["status"] == "awaiting_verdict"
 
-    # Logging the observation keeps awaiting_verdict while hypothesis h is still open.
     obs = study.entry(
         "observation",
-        {
-            "from_calls": [bg_call],
-            "measurements": [
-                {
-                    "metric": "porosity_pct",
-                    "source": {"call": bg_call, "field": "value.porosity_pct"},
-                }
-            ],
-        },
+        {"from_calls": [bg_call], "result": "porosity 0.18%"},
         {"experiment": exp},
     )
     assert obs["accepted"], obs
     assert study.entries()[exp]["status"] == "awaiting_verdict"
 
-    # Cold ResidentLedgerSet-style store (peek_resident -> None) must still derive status
-    # from TaskHistory without calling get() to rehydrate multi-MB transcripts.
+    # Status reads never rehydrate a cold message ledger.
     class _ColdLedgerProxy:
         def __init__(self, inner: dict[str, Any]) -> None:
             self._inner = inner
@@ -2121,108 +2132,52 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
     finally:
         study.app.state.messages = orig_messages
 
-    # Recording the hypothesis verdict transitions the experiment to done.
-    assert study.tool("set_status", h, "supported", "0.18% < 0.5%")["accepted"]
+    assert study.tool("set_status", hyps[0], "supported", "0.18% < 0.5%")["accepted"]
     assert study.entries()[exp]["status"] == "done"
 
-    # Active relay operation -> running; completed -> awaiting_verdict; legacy stored
-    # status="running" meta-entry in log never traps the experiment in running.
-    h2 = study.entry(
-        "hypothesis",
-        {"claim": "Near-surface enriched", "refuting_prediction": "Flat profile"},
-        {"question": q},
-    )["id"]
-    exp2 = study.entry("experiment", {"method": "Ares full job"}, {"hypothesis": h2})["id"]
-    op_id = "op_ares_934"
-    study.app.state.compute_operations = {
-        op_id: SimpleNamespace(
-            operation_id=op_id,
-            kind="job_submit",
-            site_id="ares",
-            state="running",
-            created_at=(datetime.now(timezone.utc) + timedelta(seconds=120)).isoformat(),
-        )
-    }
-    study.call("mcp_clio-relay_jobs", {"operation_id": op_id, "job_id": "slurm_99"})
-    assert study.entries()[exp2]["status"] == "running"
-    study.app.state.compute_operations[op_id].state = "completed"
-    # Inject a historical stored status="running" record directly into ScienceLog.
-    study.log._record(
-        study.sid,
-        q,
-        {
-            "id": "e_legacy_running",
-            "study": q,
-            "branch": study.sid,
-            "session": study.sid,
-            "type": "status",
-            "fields": {"entry": exp2, "status": "running", "reason": "first run recorded"},
-            "links": [],
-            "status": None,
-            "created_at": (datetime.now(timezone.utc) + timedelta(seconds=130)).isoformat(),
-            "invocation": "c_legacy",
-        },
+    # A linked relay run follows its job: its operation outranks the task that submitted it.
+    relay_handle, op_id = "task_relay_33717", "op_ares_33717"
+    relay_call = study.call(
+        "relay_run", {"handle": relay_handle, "accepted": True, "status": "running"}
     )
+    card = {"operation_id": op_id, "site": "ares"}
+    task(relay_handle, relay_call, "relay_run", "running", kind="MCP", card=card)
+    operation(op_id, "running", [{"job_id": "33717", "state": "running"}])
+    assert ran(exp2, relay_call)["accepted"]
+    assert study.entries()[exp2]["status"] == "running"
+    task(relay_handle, relay_call, "relay_run", "completed", kind="MCP", card=card)
+    assert study.entries()[exp2]["status"] == "running"
+    operation(op_id, "completed", [{"job_id": "33717", "state": "completed"}])
     assert study.entries()[exp2]["status"] == "awaiting_verdict"
 
-    # An intermediate relay_describe snapshot that saw state="running" (without a handle)
-    # must not trap an experiment in "running" once the relay_run task handle settles in TaskHistory.
-    h3 = study.entry(
-        "hypothesis",
-        {"claim": "Local contrast separates pores", "refuting_prediction": "Follows texture"},
-        {"question": q},
-    )["id"]
-    exp3 = study.entry(
-        "experiment", {"method": "Ares full local-contrast job"}, {"hypothesis": h3}
-    )["id"]
-    relay_handle = "task_relay_full_33352"
-    relay_op = "op_ares_full_33352"
-    relay_call = study.call(
+    # A relay run that settled without a job is no run: relay's card says so, or its
+    # operation document ended with no job the scheduler got.
+    unsent = study.call("relay_run", {"handle": "task_relay_unsent", "status": "completed"})
+    task(
+        "task_relay_unsent",
+        unsent,
         "relay_run",
-        {"handle": relay_handle, "operation_id": relay_op, "state": "submitted"},
+        "completed",
+        kind="MCP",
+        card={"operation_id": "op_unsent", "outcome": "not_submitted"},
     )
-    study.call("relay_describe", {"operation_id": relay_op, "state": "running", "job_id": "33352"})
-    t_relay_start = (datetime.now(timezone.utc) + timedelta(seconds=200)).isoformat()
-    history.record_snapshot(
-        TaskSnapshot(
-            handle=relay_handle,
-            kind="MCP",
-            owner=owner,
-            label="relay_run",
-            description="relay_run",
-            description_missing=False,
-            invocation_id=relay_call,
-            tool="relay_run",
-            created_at=t_relay_start,
-            updated_at=t_relay_start,
-            status="running",
-            raw_status="running",
-        ),
-        observation_id="obs_relay_start",
+    refused_op = study.call("relay_run", {"handle": "task_relay_refused", "status": "failed"})
+    operation("op_refused", "failed", [])
+    task(
+        "task_relay_refused",
+        refused_op,
+        "relay_run",
+        "failed",
+        kind="MCP",
+        card={"operation_id": "op_refused"},
     )
-    assert study.entries()[exp3]["status"] == "running"
+    assert ran(exp3, unsent)["accepted"] and ran(exp3, refused_op)["accepted"]
+    assert study.entries()[exp3]["status"] == "planned"
 
-    t_relay_done = (datetime.now(timezone.utc) + timedelta(seconds=260)).isoformat()
-    history.record_snapshot(
-        TaskSnapshot(
-            handle=relay_handle,
-            kind="MCP",
-            owner=owner,
-            label="relay_run",
-            description="relay_run",
-            description_missing=False,
-            invocation_id=relay_call,
-            tool="relay_run",
-            created_at=t_relay_start,
-            updated_at=t_relay_done,
-            terminal_at=t_relay_done,
-            status="completed",
-            raw_status="completed",
-            settlement="confirmed",
-        ),
-        observation_id="obs_relay_done",
-    )
-    assert study.entries()[exp3]["status"] == "awaiting_verdict"
+    # A local study's linked run_python is a run like any other.
+    local = study.call("run_python", {"status": "completed", "value": {"porosity_pct": 0.2}})
+    assert ran(exp4, local)["accepted"]
+    assert study.entries()[exp4]["status"] == "awaiting_verdict"
 
 
 def test_closeout_surfaces_planned_helper_methods_and_report_excludes_stale_work(
