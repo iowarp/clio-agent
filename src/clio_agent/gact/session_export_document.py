@@ -41,6 +41,58 @@ def _output_key(path: str) -> str:
     return value.lower() if len(value) > 1 and value[1] == ":" else value
 
 
+def _ended_on_stall(parts: list[dict[str, Any]]) -> bool:
+    """Whether a model-stall notice already says why the reply stopped (its last try)."""
+    for part in parts:
+        meta = part.get("metadata")
+        if part.get("type") != "notice" or part.get("source") != "model_stream_stall":
+            continue
+        if not isinstance(meta, dict) or meta.get("settled") == "answered":
+            continue
+        max_tries, tries = meta.get("max_tries"), meta.get("tries")
+        tries = max(1, tries) if isinstance(tries, int) else 1
+        if meta.get("action") != "resend" and isinstance(max_tries, int) and 0 < max_tries <= tries:
+            return True
+    return False
+
+
+def reply_ending(message: dict[str, Any]) -> str:
+    """The row saying a reply did not finish, as the app shows it under the reply.
+
+    A reply the person cancelled, or one whose error is already a part of its own, gets
+    none. When a stall notice already says the model sent nothing, the row does not
+    repeat it.
+    """
+    info = message.get("error_info")
+    if message.get("role") != "assistant" or not isinstance(info, dict):
+        return ""
+    reason = str(info.get("message") or "").strip()
+    parts = [p for p in message.get("parts") or () if isinstance(p, dict)]
+    if not reason or any(p.get("type") == "error" for p in parts):
+        return ""
+    error = str(info.get("error") or "")
+    details = info.get("details")
+    stopped = (
+        error == "cancelled"
+        and isinstance(details, dict)
+        and details.get("reason") == "server_shutdown"
+    )
+    if not stopped and (error == "cancelled" or reason.lower() == "turn cancelled by client"):
+        return ""
+    restarted = error == "server_restart_interrupted"
+    title = "This reply was interrupted" if stopped or restarted else "This reply didn’t finish"
+    if stopped:
+        reason = "The agent service stopped before this reply finished."
+    elif restarted:
+        reason = "The agent service restarted before this reply finished."
+    elif _ended_on_stall(parts):
+        reason = "Steps that already finished are kept."
+    return (
+        f'<p class="notice failure" data-part="reply_ending"><strong>{escape(title)}</strong>'
+        f"<br>{escape(reason)}</p>"
+    )
+
+
 class DocumentRenderer:
     """Format saved content, resolving only captured or included file references."""
 
@@ -577,6 +629,8 @@ def document_body(
                     content.append(
                         f'<p class="meta">Recorded {escape(kind.replace("_", " "))}. The exact record is in Evidence.</p>'
                     )
+            if ending := reply_ending(message):
+                content.append(ending)
             parts.append(
                 f'<article class="{escape(message["role"])}" id="{escape(message["id"])}"><h3>'
                 + (
@@ -793,6 +847,8 @@ def enhanced_fallback_body(transcript: dict[str, Any], manifest: dict[str, Any])
             if len(raw_text) > _FALLBACK_MAX_PART_CHARS:
                 raw_text = raw_text[:_FALLBACK_MAX_PART_CHARS] + "\n\n..."
             prose_blocks.append(renderer.text(raw_text))
+        if ending := reply_ending(message):
+            prose_blocks.append(ending)
         if not prose_blocks:
             continue
         role = str(message.get("role") or "")
