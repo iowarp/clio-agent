@@ -599,9 +599,7 @@ async def start(app: Any) -> None:
 
         async def _run_obligations() -> None:
             if getattr(app.state, "server_boot", False):
-                from clio_agent.gact import first_chat_gate  # noqa: PLC0415
-
-                await first_chat_gate.wait_for_background_slot(app)
+                await obligations.wait_for_slot()
             await boot_timing.timed(app, "obligations", obligations.run())
 
         app.state.obligations_task = asyncio.create_task(
