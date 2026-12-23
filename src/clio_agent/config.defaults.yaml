@@ -562,6 +562,12 @@ fleet.usage_poll_seconds: 300
 # unset, the fast model runs.
 # goal.judge_model:  # default unset; resolved in code
 
+# CLIO_PEERS  (mapping)  <- src/clio_agent/gact/external_agents/availability.py
+# Operator-only A2A bindings by peer ID. Set card to the Agent Card URL and
+# optional auth.bearer_env to a CLIO_PEER_ variable name, never to the
+# credential itself.
+# peers:  # computed at runtime: {}
+
 # CLIO_DEFAULT_MARKETPLACE  (str)  <- src/clio_agent/plugins/service.py
 # Source of the shipped default marketplace (a folder or git URL); unset
 # uses the bundled marketplace, else the pinned default URL. Point it at a

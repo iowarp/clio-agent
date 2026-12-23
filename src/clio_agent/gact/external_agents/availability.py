@@ -68,8 +68,12 @@ def declaration_from_plugin(
     headers: dict[str, str] = {}
     if protocol == "a2a":
         # A workspace must not redirect a peer or receive its configured headers.
-        peers = conf.resolve(
-            "peers", env="CLIO_PEERS", default={}, cast=conf.as_mapping, user_only=True
+        peers: dict[str, Any] = conf.resolve(
+            "peers",
+            env="CLIO_PEERS",
+            default={},
+            cast=conf.as_mapping,
+            user_only=True,
         )
         binding = peers.get(agent_id)
         card = binding.get("card") if isinstance(binding, Mapping) else None

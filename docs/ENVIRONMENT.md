@@ -287,6 +287,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_MODEL_DB` | `paths.model_db` | str | _(unset)_ | `src/clio_agent/providers/handshake/sources/db.py` |
 | `CLIO_NATIVE_ARTIFACT_STORE` | `provenance.artifacts.native.storage` | str | `file` | `src/clio_agent/gact/artifacts/provenance/factory.py` |
 | `CLIO_OBLIGATION_CONCURRENCY` | `agent_tasks.obligation_concurrency` | int | `4` | `src/clio_agent/gact/obligations.py` |
+| `CLIO_PEERS` | `peers` | mapping | `{}` _(computed)_ | `src/clio_agent/gact/external_agents/availability.py` |
 | `CLIO_PLAN_REVIEW_CHARS` | `limits.plan_review_chars` | int | `256000` | `src/clio_agent/gact/plan_review.py` |
 | `CLIO_PLUGINS_JOIN_SET_UP` | `plugins.join_set_up` | bool | `true` | `src/clio_agent/gact/plugin_join.py` |
 | `CLIO_PLUGINS_OFFER_LISTED` | `plugins.offer_listed` | int | `20` | `src/clio_agent/gact/plugin_offer.py` |
@@ -501,6 +502,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_LOG` | unmigrated | `src/clio_agent/runtime/log_sources.py` |
 | `CLIO_MANAGED_POLICY_PATH` | unmigrated | `src/clio_agent/policy/loader.py` |
 | `CLIO_MCP_APP_MAX_KEPT_FRAMES` | unmigrated | `src/clio_agent/gact/mcp_app_closed_views.py` |
+| `CLIO_MODEL_PROXY_URL` | unmigrated | `src/clio_agent/gact/external_agents/acp.py` |
 | `CLIO_PERMISSION_POLICIES` | unmigrated | `src/clio_agent/runtime/read_rules.py` |
 | `CLIO_PERSON_GIT_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_GIT_SSH_COMMAND` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |

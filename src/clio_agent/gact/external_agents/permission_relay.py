@@ -143,6 +143,7 @@ def select_permission_outcome(
     if not normalized and allowed is not None:
         normalized = "allow" if allowed else "deny"
 
+    targets: tuple[str, ...]
     if normalized in _ALLOW_PERSISTENT_ACTIONS:
         targets = ("allow_always", "allow_once", "allow")
     elif normalized in _ALLOW_ONCE_ACTIONS:

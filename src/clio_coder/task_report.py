@@ -22,9 +22,10 @@ def prepare_task(binding: Mapping[str, Any], assignment: str) -> dict[str, Any]:
     if isinstance(value, dict) and set(value).intersection(
         {"task", "prompt", "instructions", "inputs"}
     ):
-        task = value.get("task", value.get("prompt", ""))
-        if not isinstance(task, str) or ("task" in value and "prompt" in value):
+        requested = value.get("task", value.get("prompt", ""))
+        if not isinstance(requested, str) or ("task" in value and "prompt" in value):
             raise CoderError("A coding brief needs a task", reason="invalid_coding_brief")
+        task = requested
         for key in ("repo_path", "branch_name", "base_ref", "title", "instructions"):
             field = value.get(key, "")
             if key == "base_ref" and field is None:

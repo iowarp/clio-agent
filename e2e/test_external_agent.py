@@ -166,6 +166,7 @@ def _install_weather(clio: Clio, root: Path) -> None:
     (root / "plugin.json").write_text(
         json.dumps(
             {
+                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
                 "name": "weather",
                 "version": "1.0.0",
                 "description": "Weather forecast",
@@ -177,7 +178,8 @@ def _install_weather(clio: Clio, root: Path) -> None:
     installed = clio.post("/v1/plugins/marketplaces", {"source": str(root)})
     assert not installed["trusted"]
     assert not any(row["id"] == "weather" for row in clio.get("/v1/external-agents")["agents"])
-    clio.post(f"/v1/plugins/marketplaces/{installed['marketplace']}/trust")
+    trusted = clio.post(f"/v1/plugins/marketplaces/{installed['marketplace']}/trust")
+    assert "weather" in trusted["plugins"], trusted["diagnostics"]
 
 
 # Two real server starts exercise durable continuation, not just an in-memory adapter.

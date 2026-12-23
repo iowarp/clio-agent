@@ -220,7 +220,7 @@ def list_provider_models(provider_id: str, *, default_model_id: str = "") -> lis
             if not mid:
                 continue
             try:
-                proto = copilot_vault_wire._choose_protocol(mid, row)
+                proto: str = copilot_vault_wire._choose_protocol(mid, row)
             except copilot_vault_wire.VaultWireError as exc:
                 if exc.reason == "model_protocol_unsupported":
                     proto = ""
