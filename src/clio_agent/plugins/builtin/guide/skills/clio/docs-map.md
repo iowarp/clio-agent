@@ -171,6 +171,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 ## Other pages
 
 - `docs/examples/copper-co2.md`: **Why copper turns CO₂ into fuel**. A recorded conversation, still running. A Cu(100) surface with CO₂ and its first intermediates, relaxed with Quantum ESPRESSO on Ares and shown live in CLIO, on the way to a reaction barrier.
+- `docs/python/coming-from.md`: **Coming from LangChain, Flue or pi**. The same small agent written with CLIO, LangChain, Flue and pi, and what differs between them.
 - `docs/widgets/action-card.md`: **Action card**. A short pitch with up to six labeled actions.
 - `docs/widgets/approval.md`: **Approval**. A gated decision with one to four actions.
 - `docs/widgets/artifact.md`: **Artifact**. A reference card for one registered artifact.
