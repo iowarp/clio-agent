@@ -433,7 +433,7 @@ the last merge. Each request is plain: it names no tool and no steps.
 | `graph.py` (bug) | First run: exit 1 in 101 s, the bug fixed and not approved in 3 rounds ($1.53). That was a server defect, not the reviewers' judgement (below). After the fix: exit 0 in 57 s, approved in one round ($0.28) |
 | `graph.py --demo question`, `--demo feature` | Exit 0 in 28 s and 118 s |
 | `manage_server.py` | Exit 0 in 14 s against a server the script started: the marketplace installed, the agents listed, the schedule and the deny rule added. It runs no model |
-| `remote_ssh.py` | Run once on a real model, with the lead's approval to let the second account use this session's Claude Code sign-in: a real `sshd` on loopback, the checkout installed as the journey installs it. The script installed CLIO, started it in 5.9 s, forwarded the port, passed the model check and created its session; the turn then did not complete, and the example printed no reason, because it printed only the answer. It now prints the error. The cause is not known: the approval covered one run, and a second was not approved. What was established without it, on a real model: the example's own agent (`RunReader`) with the example's request and a run folder completes locally (21 s), also when the server's home folder is new and empty, and also without the certificate variable the test driver did not hand over. So the agent, its tools and a fresh home are not the cause; what is left is how the driver handed this session's Claude sign-in to the second account, which is the driver's doing and not the example's. Also seen: closing could not stop the server, because the test driver had already removed its ssh configuration; the server was ended with the machine. `e2e/test_remote_ssh.py` runs the example against a real `sshd` on loopback (install, start, forward, run, stop) with the scripted model, as plan 16.2 item 11 asks |
+| `remote_ssh.py` | Exit 0 in 43 s on a real model, with the lead's approval to let the second account use this session's Claude Code sign-in: a real `sshd` on loopback, the checkout installed as the journey installs it. The script installed CLIO, started it in 13 s, forwarded the port, ran its turn on the other account's CLIO, and stopped that server at close. The agent read both files of the run folder and said the run reported finishing but its output file was missing. Two earlier runs failed: the Claude CLI refuses `--dangerously-skip-permissions` for a root account, and the test driver had not handed over the marker (`IS_SANDBOX`) that allows it in this container. That was the driver's omission; the error reached the script in full once the example printed errors. Live, plain request |
 
 **The defect `chain.py` found.** The lane that restores work a shutdown left open starts
 behind the first chat (`gact/task_runtime.py`, `gact/obligations.py`). A workflow run does
@@ -516,9 +516,10 @@ branches. On that tree:
   are work branches: nothing was merged into the marketplace's `main`, which waits for the
   release number in `min_clio_version`, as the rule says. `develop`'s marketplace commit was
   merged into the marketplace's `sdk-work`, not the other way round.
+- **Every example in `examples/sdk/` has passed on a real model,** `remote_ssh.py` included
+  (see "The examples, live").
 - **Not verified live, as the plan allows:** a real HPC login node, sign-ins that need a
-  browser, macOS and Windows. `remote_ssh.py` ran once on a real model and its turn did not
-  complete; the cause is not known (see "The examples, live").
+  browser, macOS and Windows.
 
 ## The plan's list of defects (section 18)
 
