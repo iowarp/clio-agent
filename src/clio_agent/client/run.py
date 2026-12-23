@@ -98,6 +98,11 @@ class RunEngine:
         self._tasks: dict[str, str] = {}
         #: The session's latest run.
         self.flight: Flight | None = None
+        #: Called with each run as it begins (:mod:`clio_agent.client.attended` watches it).
+        self.on_flight: Callable[[Flight], None] | None = None
+        #: Given a run and the turns that completed: the turns still to come for answers the
+        #: script gave to questions the agent did not wait for.
+        self.turns_due: Callable[[Flight, set[str]], set[str]] | None = None
         self._records: RunRecords | None = None
 
     # -- the run ------------------------------------------------------------- #
@@ -122,6 +127,8 @@ class RunEngine:
                 "add to it, wait for its result, or cancel() it first."
             )
         self.flight = flight
+        if current is not flight and self.on_flight is not None:
+            self.on_flight(flight)
 
     def _follow(self, flight: Flight, prepare: Callable[[], Callable[[], str]]) -> Iterator[Any]:
         """Send the message and yield the run's events, then its :class:`RunResult`."""
@@ -187,7 +194,8 @@ class RunEngine:
                         redriven = bool(event.payload.get("stop_hook_redrive"))
                         if redriven:
                             continue
-                        waiting = self._end_turn(flight, done)
+                        waiting = self.turns_due(flight, done) if self.turns_due else set()
+                        waiting = waiting or self._end_turn(flight, done)
                         if not waiting:
                             yield _End(event)
                             return
