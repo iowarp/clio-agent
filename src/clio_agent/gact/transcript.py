@@ -449,17 +449,21 @@ class TurnTranscript:
     ) -> Optional[Part]:
         """Show a repeated event as one row that counts its repeats.
 
-        ``build(n)`` makes the row for the ``n``-th consecutive occurrence of ``key``.
-        While the row is still the turn's latest, a repeat replaces it in place
-        (``message.part.updated``, same id and position); once anything else follows
-        it, the next occurrence starts a new row at 1. A call retried after the same
-        failure is then one row saying how many tries failed, not one row per try.
+        ``build(n)`` makes the row for the ``n``-th occurrence of ``key`` in one episode;
+        a repeat replaces the row in place (``message.part.updated``, same id and
+        position). A call retried after the same failure is then one row saying how
+        many tries failed, not one row per try.
 
-        With ``settle``, the row says what is still happening ("trying again") until
-        :meth:`settle_repeat` rewrites it in the past tense: ``settle(n, outcome)`` is
-        the row after ``n`` repeats once the episode is over (``None`` keeps the row as
-        it is). A row still open when the turn ends, or when a later occurrence starts
-        a new row, is settled ``"closed"``, so no finished reply keeps a present-tense row.
+        Without ``settle``, the episode lasts while the row is the turn's latest: once
+        anything else follows it, the next occurrence starts a new row at 1. With
+        ``settle``, the episode has explicit ends, so a try that streams something
+        (its thinking) before failing the same way still counts on the same row. The
+        row says what is still happening ("trying again") until :meth:`settle_repeat`
+        rewrites it in the past tense: ``settle(n, outcome)`` is the row after ``n``
+        repeats once the episode is over. ``None`` keeps the row as it is: that row is
+        already final (the call's tries are spent), so the next occurrence starts a
+        new row. A row still open when the turn ends is settled ``"closed"``, so no
+        finished reply keeps a present-tense row.
         """
 
         with self._lock:
@@ -469,25 +473,39 @@ class TurnTranscript:
             previous = self._repeats.get(key)
             if (
                 previous is not None
-                and self._parts
-                and self._parts[-1] is previous[0]
                 and previous[0].id not in self._sealed
+                and any(p is previous[0] for p in self._parts)
+                and (key in self._repeat_settles or self._parts[-1] is previous[0])
             ):
                 existing, count = previous
                 part = build(count + 1)
                 self._replace_locked(existing, part)
-                self._repeats[key] = (part, count + 1)
-                if settle is not None:
-                    self._repeat_settles[key] = settle
+                self._track_repeat_locked(key, part, count + 1, settle)
                 return part
             if previous is not None:
                 self._settle_repeat_locked(key, "closed")
             appended = self.append_part(build(1))
             if appended is not None:
-                self._repeats[key] = (appended, 1)
-                if settle is not None:
-                    self._repeat_settles[key] = settle
+                self._track_repeat_locked(key, appended, 1, settle)
             return appended
+
+    def _track_repeat_locked(
+        self,
+        key: str,
+        part: Part,
+        count: int,
+        settle: Callable[[int, str], Optional[Part]] | None,
+    ) -> None:
+        """Keep ``part`` as ``key``'s open row, unless its ``settle`` says it is final."""
+
+        settle = settle if settle is not None else self._repeat_settles.get(key)
+        if settle is not None and settle(count, "closed") is None:
+            self._repeats.pop(key, None)
+            self._repeat_settles.pop(key, None)
+            return
+        self._repeats[key] = (part, count)
+        if settle is not None:
+            self._repeat_settles[key] = settle
 
     def settle_repeat(self, key: str, outcome: str) -> Optional[Part]:
         """Rewrite ``key``'s open repeated row in the past tense, wherever it now is.

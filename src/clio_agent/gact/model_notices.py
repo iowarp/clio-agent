@@ -33,14 +33,17 @@ def post_repeated_model_notice(
     settled_text: Callable[[int, str], str | None] | None = None,
     **metadata: Any,
 ) -> bool:
-    """Show a notice that repeats under ``key`` as one row while nothing else follows it.
+    """Show a notice that repeats under ``key`` as one row that counts the tries.
 
-    ``text(n)`` is the row for the ``n``-th try in a row; the row's metadata carries
-    ``tries``. An empty ``key`` appends a row every time. With ``settled_text``, the
-    row is rewritten once the episode is over (:func:`settle_model_notices`, or the
-    turn's end): ``settled_text(n, outcome)`` is its past-tense text, and its metadata
-    carries ``settled`` (``"answered"`` adds ``answered_try``). Returns whether a turn
-    was active to show it.
+    ``text(n)`` is the row for the ``n``-th try; the row's metadata carries ``tries``.
+    An empty ``key`` appends a row every time. Without ``settled_text`` the row counts
+    only while nothing else follows it. With ``settled_text`` it counts until the
+    episode is over, so a try that streamed thinking before failing the same way stays
+    on the row: it is rewritten once a try answers (:func:`settle_model_notices`) or the
+    turn ends, and ``settled_text(n, outcome)`` is its past-tense text (``None``: the row
+    is already final, and the next failure starts a new row). Its metadata then carries
+    ``settled`` (``"answered"`` adds ``answered_try``). Returns whether a turn was
+    active to show it.
     """
     from clio_agent.gact import context as ctx  # noqa: PLC0415
     from clio_agent.gact.parts import Part  # noqa: PLC0415
