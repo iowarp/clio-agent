@@ -178,12 +178,24 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
         ) from exc
     await run_off_loop(deps.delete_session_messages, app, sid)  # clio-core first: 503 keeps it
     session = await run_off_loop(app.state.sessions.get, sid)  # its plan file, read first
+    ext_meta = getattr(session, "metadata", None) if session is not None else None
+    ext_binding = (
+        dict(ext_meta["external_agent"])
+        if isinstance(ext_meta, dict) and isinstance(ext_meta.get("external_agent"), dict)
+        else None
+    )
     # Every store keyed by the conversation, before its record: a store that refuses
     # raises the typed 503 and the conversation is kept, so a retry finishes the erase.
     await run_off_loop(erase_session_stores, app, sid, session, workspace_id)
     existed = await run_off_loop(app.state.sessions.delete, sid)  # trusted: off-loop only
     if not existed:
         return False
+    ext_mgr = getattr(app.state, "external_agents", None)
+    if ext_mgr is not None and (ext_binding is not None or hasattr(ext_mgr, "close_session")):
+        try:
+            await ext_mgr.close_session(sid, binding_snapshot=ext_binding)
+        except Exception:  # noqa: BLE001
+            logger.warning("external_agent_session_close_failed session=%s", sid, exc_info=True)
     forget_session_reasoning(app, sid)
     await run_off_loop(close_session_model_clients, app, sid)
     deps.delete_session_context_files(app, sid)

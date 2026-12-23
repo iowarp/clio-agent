@@ -35,11 +35,60 @@ _READ_ONLY_ANNOTATIONS: dict[str, bool] = {
     "idempotentHint": True,
     "openWorldHint": False,
 }
+_PATH_VALUE_KEYS = frozenset(
+    {
+        "path",
+        "file_path",
+        "filepath",
+        "target",
+        "destination",
+        "cwd",
+        "workdir",
+        "directory",
+        "dir",
+        "root",
+        "root_path",
+        "repo_root",
+        "worktree_path",
+        "old_path",
+        "new_path",
+        "from_path",
+        "to_path",
+    }
+)
+_URI_VALUE_KEYS = frozenset({"uri", "file_uri"})
+_PATH_LIST_KEYS = frozenset({"paths", "files", "file_paths", "targets"})
 
 
 def _is_engine_owned(tool_name: str) -> bool:
     head = tool_name.partition("_")[0]
     return tool_name in _ENGINE_OWNED_PREFIXES or head in _ENGINE_OWNED_PREFIXES
+
+
+def _session_effective_cwd(app: Any, session_id: str) -> str:
+    """Return the session's bound worktree/cwd if present."""
+    sessions = getattr(getattr(app, "state", None), "sessions", None)
+    session = sessions.get(session_id) if sessions is not None else None
+    meta = getattr(session, "metadata", None)
+    if isinstance(meta, Mapping):
+        ea = meta.get("external_agent")
+        if isinstance(ea, Mapping):
+            for key in ("worktree_path", "cwd"):
+                val = str(ea.get(key) or "").strip()
+                if val:
+                    return val
+    return ""
+
+
+def _is_root_session(app: Any, session_id: str) -> bool:
+    """Return True only for root user sessions (never delegated/child sessions)."""
+    from clio_agent.gact.runtime.tool_session import _tree_root  # noqa: PLC0415
+
+    sessions = getattr(getattr(app, "state", None), "sessions", None)
+    session = sessions.get(session_id) if sessions is not None else None
+    if getattr(session, "parent_session_id", None):
+        return False
+    return _tree_root(app, session_id) == session_id
 
 
 @contextmanager
@@ -50,11 +99,21 @@ def _bound_session_executor(app: Any, session_id: str) -> Iterator[Any]:
         _gact_app_context,
         _tool_session_context,
     )
+    from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
+    from clio_agent.tools.write_scope import tool_write_root_context  # noqa: PLC0415
 
+    effective_cwd = _session_effective_cwd(app, session_id)
     tok = gact_context.set_session_id(session_id)
     try:
         with _gact_app_context(app), _tool_session_context(session_id):
-            yield _bound_executor(app, session_id)
+            if effective_cwd:
+                with (
+                    tool_workspace_context(effective_cwd),
+                    tool_write_root_context(effective_cwd),
+                ):
+                    yield _bound_executor(app, session_id)
+            else:
+                yield _bound_executor(app, session_id)
     finally:
         gact_context.reset(tok)
 
@@ -80,13 +139,53 @@ def _allowed_session_tools(app: Any, session_id: str) -> dict[str, Any]:
         )
         namespaces = sorted(n for n in resolution.mcp_servers if not _is_engine_owned(n))
         picked, failures = _gateway_and_namespace_tools(executor, gateway_names, namespaces)
-        attach_person_servers(executor, picked, failures, [])
+        # Personal MCP servers are root-session-only; delegated coder sessions never inherit them.
+        if _is_root_session(app, session_id):
+            attach_person_servers(executor, picked, failures, [])
         definitions = executor.get_all_tool_definitions()
     return {
         name: definitions[name]
         for name in picked
         if name in definitions and not _is_engine_owned(name)
     }
+
+
+def _map_uri(raw_uri: str, mapper: Any) -> str:
+    if not raw_uri or not raw_uri.startswith("file://"):
+        return raw_uri
+    rest = raw_uri[len("file://") :]
+    mapped = str(mapper(rest))
+    if mapped == rest:
+        return raw_uri
+    norm = mapped.replace("\\", "/")
+    return f"file:///{norm}" if not norm.startswith("/") else f"file://{norm}"
+
+
+def _map_payload_paths(value: Any, mapper: Any) -> Any:
+    """Recursively translate path and ``file://`` URI fields in tool arguments/results."""
+    if isinstance(value, list):
+        return [_map_payload_paths(item, mapper) for item in value]
+    if isinstance(value, Mapping):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            key_l = str(key).lower()
+            if key_l in _PATH_VALUE_KEYS and isinstance(item, str) and item.strip():
+                out[key] = mapper(item)
+            elif key_l in _URI_VALUE_KEYS and isinstance(item, str) and item.strip():
+                out[key] = _map_uri(item, mapper)
+            elif key_l in _PATH_LIST_KEYS and isinstance(item, list):
+                out[key] = [
+                    mapper(entry)
+                    if isinstance(entry, str) and entry.strip()
+                    else _map_payload_paths(entry, mapper)
+                    for entry in item
+                ]
+            elif isinstance(item, (Mapping, list)):
+                out[key] = _map_payload_paths(item, mapper)
+            else:
+                out[key] = item
+        return out
+    return value
 
 
 def _memory_search(app: Any, session: Any, query: str, category: str, limit: int) -> dict[str, Any]:
@@ -165,17 +264,61 @@ class ExternalMcpBridge(LoopbackService):
                 return self._app.state.sessions.get(sid)
         return None
 
+    def _session_path_mappers(self, session: Any) -> tuple[Any, Any]:
+        """Return ``(to_agent, from_agent)`` path mappers for ``session``."""
+        identity = lambda p: p  # noqa: E731
+        meta = getattr(session, "metadata", None)
+        raw_binding = meta.get("external_agent") if isinstance(meta, Mapping) else None
+        if not isinstance(raw_binding, Mapping):
+            return identity, identity
+        route = str(raw_binding.get("route") or "local").strip()
+        if route == "local":
+            return identity, identity
+        agent_id = str(raw_binding.get("id") or "").strip()
+        distro = str(raw_binding.get("wsl_distro") or raw_binding.get("distro") or "").strip()
+        mgr = getattr(getattr(self._app, "state", None), "external_agents", None)
+        if mgr is None or not agent_id:
+            return identity, identity
+        try:
+            agent = mgr.get_agent(agent_id)
+        except Exception:  # noqa: BLE001
+            return identity, identity
+        to_fn = getattr(agent, "map_path_to_agent", None)
+        from_fn = getattr(agent, "map_path_from_agent", None)
+        if not callable(to_fn) or not callable(from_fn):
+            return identity, identity
+        return (
+            lambda p: to_fn(p, route=route, distro=distro),
+            lambda p: from_fn(p, route=route, distro=distro),
+        )
+
     async def clio_workspace_context(self) -> dict[str, Any]:
         """Return this session's CLIO workspace, repository, worktree, and branch context."""
         session = self._caller_session()
         if session is None:
             return {"available": False, "reason": "bridge_token_unknown"}
+        to_agent, _from_agent = self._session_path_mappers(session)
         meta = dict(getattr(session, "metadata", None) or {})
         raw_binding = meta.get("external_agent")
         binding: Mapping[str, Any] = raw_binding if isinstance(raw_binding, Mapping) else {}
         wid = str(getattr(session, "workspace_id", "") or "")
         workspaces = getattr(self._app.state, "workspaces", None)
         ws = workspaces.get(wid) if workspaces is not None and wid else None
+        root_path = str(getattr(ws, "root_path", "") or "")
+        repo_payload = {
+            k: str(binding.get(k) or "")
+            for k in (
+                "repo_root",
+                "worktree_path",
+                "branch",
+                "base_commit",
+                "base_branch",
+                "cwd",
+            )
+        }
+        for path_key in ("repo_root", "worktree_path", "cwd"):
+            if repo_payload[path_key]:
+                repo_payload[path_key] = str(to_agent(repo_payload[path_key]))
         return {
             "available": True,
             "session_id": session.id,
@@ -183,19 +326,9 @@ class ExternalMcpBridge(LoopbackService):
             "workspace": {
                 "id": wid,
                 "name": str(getattr(ws, "name", "") or ""),
-                "root_path": str(getattr(ws, "root_path", "") or ""),
+                "root_path": str(to_agent(root_path)) if root_path else "",
             },
-            "repository": {
-                k: str(binding.get(k) or "")
-                for k in (
-                    "repo_root",
-                    "worktree_path",
-                    "branch",
-                    "base_commit",
-                    "base_branch",
-                    "cwd",
-                )
-            },
+            "repository": repo_payload,
         }
 
     async def clio_memory_search(
@@ -227,9 +360,13 @@ class ExternalMcpBridge(LoopbackService):
                 else getattr(defn, "description", "")
             )
             schema = (
-                defn.get("inputSchema") or defn.get("parameters")
+                defn.get("input_schema") or defn.get("inputSchema") or defn.get("parameters")
                 if isinstance(defn, Mapping)
-                else getattr(defn, "inputSchema", None) or getattr(defn, "parameters", None)
+                else (
+                    getattr(defn, "input_schema", None)
+                    or getattr(defn, "inputSchema", None)
+                    or getattr(defn, "parameters", None)
+                )
             )
             rows.append(
                 {
@@ -257,9 +394,12 @@ class ExternalMcpBridge(LoopbackService):
         if name not in allowed:
             return {"available": False, "reason": "tool_not_authorized", "tool_name": name}
 
+        to_agent, from_agent = self._session_path_mappers(session)
+        host_args = _map_payload_paths(dict(arguments or {}), from_agent)
+
         def _invoke() -> Any:
             with _bound_session_executor(self._app, session.id) as executor:
-                return executor.call_tool_result(name, dict(arguments or {}))
+                return executor.call_tool_result(name, host_args)
 
         try:
             result = await asyncio.to_thread(_invoke)
@@ -270,11 +410,21 @@ class ExternalMcpBridge(LoopbackService):
                 "tool_name": name,
                 "error": str(exc),
             }
-        return {"available": True, "tool_name": name, "result": result}
+        mapped_result = _map_payload_paths(result, to_agent)
+        return {"available": True, "tool_name": name, "result": mapped_result}
 
     @property
     def endpoint_url(self) -> str:
         return f"http://127.0.0.1:{self.port}/mcp"
+
+    def mcp_entry(self, token: str) -> dict[str, Any]:
+        """Return the canonical ACP HTTP MCP server entry for ``token``."""
+        return {
+            "type": "http",
+            "name": SERVER_NAME,
+            "url": self.endpoint_url,
+            "headers": [{"name": "Authorization", "value": f"Bearer {token}"}],
+        }
 
     def _http_app(self) -> Starlette:
         mcp = self._ensure_mcp()
@@ -303,13 +453,7 @@ class ExternalMcpBridge(LoopbackService):
         self.release(session_id)
         token = secrets.token_urlsafe(32)
         self._tokens[token] = session_id
-        entry = {
-            "type": "http",
-            "name": SERVER_NAME,
-            "url": f"http://127.0.0.1:{self.port}/mcp",
-            "headers": [{"name": "Authorization", "value": f"Bearer {token}"}],
-        }
-        return [entry], token
+        return [self.mcp_entry(token)], token
 
     def has_valid_token(self, session_id: str, token: str) -> bool:
         if not self.running or not token:

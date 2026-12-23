@@ -312,7 +312,7 @@ class ExternalAgentManager:
         """Remove a newly provisioned worktree when session startup fails."""
         if not worktree_path:
             return
-        with contextlib.suppress(Exception):
+        try:
             agent_inst = self.get_agent(decl.id)
             launcher = (
                 agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
@@ -321,21 +321,44 @@ class ExternalAgentManager:
             if callable(remove_wt):
                 remove_wt(repo_root, worktree_path, branch_name=branch_name)
                 return
-            subprocess.run(
+            wt_proc = subprocess.run(
                 ["git", "-C", repo_root, "worktree", "remove", "--force", worktree_path],
                 capture_output=True,
                 text=True,
                 timeout=15,
                 check=False,
             )
+            if wt_proc.returncode != 0:
+                logger.warning(
+                    "external_agent_worktree_rollback_failed agent=%s path=%s rc=%s stderr=%s",
+                    decl.id,
+                    worktree_path,
+                    wt_proc.returncode,
+                    (wt_proc.stderr or "").strip(),
+                )
             if branch_name:
-                subprocess.run(
+                br_proc = subprocess.run(
                     ["git", "-C", repo_root, "branch", "-D", branch_name],
                     capture_output=True,
                     text=True,
                     timeout=10,
                     check=False,
                 )
+                if br_proc.returncode != 0:
+                    logger.warning(
+                        "external_agent_branch_rollback_failed agent=%s branch=%s rc=%s stderr=%s",
+                        decl.id,
+                        branch_name,
+                        br_proc.returncode,
+                        (br_proc.stderr or "").strip(),
+                    )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "external_agent_worktree_rollback_error agent=%s path=%s error=%s",
+                decl.id,
+                worktree_path,
+                exc,
+            )
 
     def _persist_binding(
         self,
@@ -384,13 +407,18 @@ class ExternalAgentManager:
         if not model_id:
             model_id = str(getattr(session, "model_id", "") or meta.get("model_id") or "").strip()
         if (not provider_id or not model_id) and hasattr(self._app.state, "session_defaults"):
-            defaults = getattr(self._app.state, "session_defaults", None)
-            default_model = getattr(defaults, "model", None)
-            if isinstance(default_model, Mapping):
-                if not provider_id:
-                    provider_id = str(default_model.get("provider_id") or "").strip()
-                if not model_id:
-                    model_id = str(default_model.get("model_id") or "").strip()
+            defaults_store = getattr(self._app.state, "session_defaults", None)
+            get_defaults = getattr(defaults_store, "get", None)
+            if callable(get_defaults):
+                try:
+                    defaults = get_defaults()
+                except Exception:  # noqa: BLE001
+                    defaults = None
+                if defaults is not None:
+                    if not provider_id:
+                        provider_id = str(getattr(defaults, "provider_id", "") or "").strip()
+                    if not model_id:
+                        model_id = str(getattr(defaults, "model_id", "") or "").strip()
         if not model_id or not provider_id:
             agent = getattr(self._app.state, "agent", None)
             if agent is not None:
@@ -448,17 +476,7 @@ class ExternalAgentManager:
             and existing_tok
             and self._mcp_bridge.has_valid_token(session_id, existing_tok)
         ):
-            return (
-                [
-                    {
-                        "name": "clio",
-                        "type": "http",
-                        "url": self._mcp_bridge.endpoint_url,
-                        "headers": [{"name": "Authorization", "value": f"Bearer {existing_tok}"}],
-                    }
-                ],
-                False,
-            )
+            return [self._mcp_bridge.mcp_entry(existing_tok)], False
         entries, token = await self._mcp_bridge.attach(session_id)
         self._mcp_tokens[session_id] = token
         return entries, True
@@ -475,6 +493,7 @@ class ExternalAgentManager:
                     session_id=session_id,
                 )
             binding = self.session_binding(session_id) or {}
+            pre_binding = dict(binding)
             resolved_id = (agent_id or str(binding.get("id") or "")).strip()
             if not resolved_id:
                 raise ExternalAgentError(
@@ -508,6 +527,8 @@ class ExternalAgentManager:
                 self._persist_binding(session_id, binding=binding)
             cwd = str(binding.get("cwd") or source_cwd)
             instance_home = self._instance_home(resolved_id, session_id)
+            proxy_rotated = False
+            mcp_rotated = False
             try:
                 (
                     proxy_url,
@@ -519,8 +540,9 @@ class ExternalAgentManager:
                 ) = await self._prepare_model_proxy(session_id, session, decl)
                 mcp_servers, mcp_rotated = await self._prepare_mcp_bridge(session_id, decl)
                 if agent.has_live_session(session_id) and (proxy_rotated or mcp_rotated):
-                    # Grant rotated or invalidated: restart the worker so it never holds a revoked token.
-                    await agent.close_session(session_id)
+                    # Grant rotated or invalidated: restart the worker without deleting
+                    # its resumable fx-home so session/load succeeds with the fresh token.
+                    await agent.stop_worker(session_id)
                 resume_id = str(binding.get("remote_session_id") or "")
 
                 def _on_settings(new_state: ExternalAgentSettingsState) -> None:
@@ -541,6 +563,16 @@ class ExternalAgentManager:
                     on_settings=_on_settings,
                 )
             except Exception:
+                if proxy_rotated and not agent.has_live_session(session_id):
+                    lease = self._proxy_leases.pop(session_id, None)
+                    if lease is not None:
+                        with contextlib.suppress(Exception):
+                            await lease.revoke()
+                if mcp_rotated and not agent.has_live_session(session_id):
+                    self._mcp_tokens.pop(session_id, None)
+                    if self._mcp_bridge is not None:
+                        with contextlib.suppress(Exception):
+                            self._mcp_bridge.release(session_id)
                 if created_worktree is not None:
                     self.rollback_worktree(
                         decl,
@@ -548,6 +580,7 @@ class ExternalAgentManager:
                         worktree_path=str(created_worktree.get("worktree_path") or ""),
                         branch_name=str(created_worktree.get("branch") or "") or None,
                     )
+                    self._persist_binding(session_id, binding=pre_binding)
                 raise
             extra_meta = agent.session_metadata(session_id)
             remote_id = agent.remote_session_id(session_id) or resume_id
@@ -888,23 +921,40 @@ class ExternalAgentManager:
             return {"cancelled": False, "reason": "agent_not_started"}
         return await agent.cancel(session_id)
 
-    async def get_agent_settings(self, agent_id: str) -> tuple[ExternalAgentSettingsState, str]:
-        """Read agent-level settings / Agent Card (or latest bound session's settings)."""
+    async def get_agent_settings(
+        self, agent_id: str, *, session_id: str = ""
+    ) -> tuple[ExternalAgentSettingsState, str]:
+        """Read agent-level read-only card/settings, or live settings for an explicit session."""
         agent = self.get_agent(agent_id)
-        sessions = getattr(self._app.state, "sessions", None)
-        if sessions is not None:
-            for sess in sessions.list():
-                binding = self.session_binding(sess.id)
-                if binding and str(binding.get("id") or "") == agent_id:
-                    return await self.list_settings(sess.id), sess.id
+        requested_sid = session_id.strip()
+        if requested_sid:
+            binding = self.session_binding(requested_sid)
+            if binding and str(binding.get("id") or "") == agent_id:
+                return await self.list_settings(requested_sid), requested_sid
         return await agent.list_settings(""), ""
 
-    async def close_session(self, session_id: str) -> None:
-        binding = self.session_binding(session_id)
+    async def close_session(
+        self,
+        session_id: str,
+        *,
+        binding_snapshot: Mapping[str, Any] | None = None,
+    ) -> None:
+        binding = self.session_binding(session_id) or (
+            dict(binding_snapshot) if isinstance(binding_snapshot, Mapping) else None
+        )
         if binding is not None:
-            agent = self._agents.get(str(binding["id"]))
+            agent_id = str(binding.get("id") or "").strip()
+            agent = self._agents.get(agent_id)
+            if agent is None and agent_id:
+                with contextlib.suppress(ExternalAgentError):
+                    agent = self.get_agent(agent_id)
             if agent is not None:
-                await agent.close_session(session_id)
+                await agent.close_session(
+                    session_id,
+                    cleanup_home=True,
+                    instance_home=self._instance_home(agent_id, session_id),
+                    metadata=binding,
+                )
         lease = self._proxy_leases.pop(session_id, None)
         if lease is not None:
             with contextlib.suppress(Exception):

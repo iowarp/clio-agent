@@ -50,6 +50,16 @@ class LoopbackService:
         )
         while not server.started and not self._serve_task.done():
             await asyncio.sleep(0.01)
+        if not server.started or self._serve_task.done():
+            exc: BaseException | None = None
+            if self._serve_task.done() and not self._serve_task.cancelled():
+                exc = self._serve_task.exception()
+            await self.stop_service()
+            self.port = 0
+            detail = f": {exc}" if exc is not None else ""
+            raise RuntimeError(
+                f"Loopback service {name_prefix} exited before startup completed{detail}"
+            ) from exc
         return self.port
 
     async def stop_service(self) -> None:
@@ -62,7 +72,10 @@ class LoopbackService:
                 self._serve_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await self._serve_task
+            except Exception:  # noqa: BLE001
+                pass
         if self._socket is not None:
             with contextlib.suppress(OSError):
                 self._socket.close()
         self._server = self._serve_task = self._socket = None
+        self.port = 0

@@ -65,7 +65,7 @@ class JsonRpcClient:
         env: Mapping[str, str] | None = None,
         write_roots: Sequence[Path | str] = (),
         confine: bool = True,
-        unconfined_reason: str = "",
+        confinement_mechanism: str = "",
         on_notification: NotificationHandler | None = None,
         on_request: RequestHandler | None = None,
         label: str = "external-agent",
@@ -96,7 +96,6 @@ class JsonRpcClient:
                     str(exc),
                     reason=getattr(exc.__cause__, "reason", "") or "fence_composition_failed",
                 ) from exc
-            confined_spawn = plan
             r = plan.result
             trace.event(
                 "SANDBOX",
@@ -108,19 +107,35 @@ class JsonRpcClient:
                 r.reason,
             )
             is_confined = bool(r.active and r.mechanism != sandbox.MECHANISM_NONE)
-            if is_confined:
-                spawn_cmd = plan.command
-                spawn_args = list(plan.args)
-                merged_env.update(plan.env_overlay)
-                extra_popen.update(plan.popen_kwargs)
+            if not is_confined:
+                plan.release()
+                raise ExternalAgentError(
+                    (
+                        f"Refusing to launch external agent {label} without an active OS write fence "
+                        f"({r.reason or 'sandbox_inactive'})"
+                    ),
+                    reason=r.reason or "sandbox_inactive",
+                )
+            confined_spawn = plan
+            spawn_cmd = plan.command
+            spawn_args = list(plan.args)
+            merged_env.update(plan.env_overlay)
+            extra_popen.update(plan.popen_kwargs)
         else:
+            mechanism = confinement_mechanism.strip()
+            if not mechanism:
+                raise ExternalAgentError(
+                    f"Refusing unconfined launch for external agent {label}: no launcher confinement declared",
+                    reason="confinement_required",
+                )
             trace.event(
                 "SANDBOX",
-                "external_agent=%s engine=%s rung=none active=False reason=%s",
+                "external_agent=%s engine=%s rung=%s active=True reason=launcher_confined",
                 label,
                 Path(spawn_cmd).name,
-                unconfined_reason or "host_bridge_route",
+                mechanism,
             )
+            is_confined = True
         kwargs: dict[str, Any] = {
             "stdin": asyncio.subprocess.PIPE,
             "stdout": asyncio.subprocess.PIPE,

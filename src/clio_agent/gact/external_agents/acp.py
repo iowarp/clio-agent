@@ -215,61 +215,99 @@ class AcpExternalAgent(ExternalAgent):
             available=True, route="local", details={"binary": resolved}
         )
 
-    def _map_path_from_agent(self, raw_path: str, *, route: str = "local") -> str:
-        if route == "local":
+    def map_path_to_agent(self, raw_path: str, *, route: str = "local", distro: str = "") -> str:
+        if route == "local" or not raw_path:
             return raw_path
         launcher = self._get_launcher()
-        if launcher is None or not raw_path:
+        if launcher is None:
             return raw_path
         try:
-            return launcher.map_path_from_agent(raw_path)
+            return launcher.map_path_to_agent(raw_path, route=route, distro=distro)
+        except TypeError:
+            try:
+                return launcher.map_path_to_agent(raw_path)
+            except Exception:  # noqa: BLE001
+                return raw_path
         except Exception:  # noqa: BLE001
             return raw_path
 
-    def _map_uri_from_agent(self, raw_uri: str, *, route: str = "local") -> str:
+    def map_path_from_agent(self, raw_path: str, *, route: str = "local", distro: str = "") -> str:
+        if route == "local" or not raw_path:
+            return raw_path
+        launcher = self._get_launcher()
+        if launcher is None:
+            return raw_path
+        try:
+            return launcher.map_path_from_agent(raw_path, route=route, distro=distro)
+        except TypeError:
+            try:
+                return launcher.map_path_from_agent(raw_path)
+            except Exception:  # noqa: BLE001
+                return raw_path
+        except Exception:  # noqa: BLE001
+            return raw_path
+
+    def _map_path_from_agent(self, raw_path: str, *, route: str = "local", distro: str = "") -> str:
+        return self.map_path_from_agent(raw_path, route=route, distro=distro)
+
+    def _map_uri_from_agent(self, raw_uri: str, *, route: str = "local", distro: str = "") -> str:
         if route == "local" or not raw_uri or not raw_uri.startswith("file://"):
             return raw_uri
         rest = raw_uri[len("file://") :]
-        mapped = self._map_path_from_agent(rest, route=route)
+        mapped = self._map_path_from_agent(rest, route=route, distro=distro)
         if mapped == rest:
             return raw_uri
         norm = mapped.replace("\\", "/")
         return f"file:///{norm}" if not norm.startswith("/") else f"file://{norm}"
 
-    def _map_tool_locations(self, locations: Any, *, route: str = "local") -> list[Any]:
+    def _map_tool_locations(
+        self, locations: Any, *, route: str = "local", distro: str = ""
+    ) -> list[Any]:
         if not isinstance(locations, list):
             return []
         mapped: list[Any] = []
         for loc in locations:
             if isinstance(loc, Mapping) and isinstance(loc.get("path"), str):
-                mapped.append({**loc, "path": self._map_path_from_agent(loc["path"], route=route)})
+                mapped.append(
+                    {
+                        **loc,
+                        "path": self._map_path_from_agent(loc["path"], route=route, distro=distro),
+                    }
+                )
             elif isinstance(loc, str):
-                mapped.append(self._map_path_from_agent(loc, route=route))
+                mapped.append(self._map_path_from_agent(loc, route=route, distro=distro))
             else:
                 mapped.append(loc)
         return mapped
 
-    def _map_payload_paths_from_agent(self, value: Any, *, route: str = "local") -> Any:
+    def _map_payload_paths_from_agent(
+        self, value: Any, *, route: str = "local", distro: str = ""
+    ) -> Any:
         """Recursively map agent paths and file:// URIs in structured tool payloads."""
         if route == "local":
             return value
         if isinstance(value, list):
-            return [self._map_payload_paths_from_agent(item, route=route) for item in value]
+            return [
+                self._map_payload_paths_from_agent(item, route=route, distro=distro)
+                for item in value
+            ]
         if isinstance(value, Mapping):
             out: dict[str, Any] = {}
             for key, item in value.items():
                 key_l = str(key).lower()
                 if key_l in _PATH_VALUE_KEYS and isinstance(item, str):
-                    out[key] = self._map_path_from_agent(item, route=route)
+                    out[key] = self._map_path_from_agent(item, route=route, distro=distro)
                 elif key_l in _URI_VALUE_KEYS and isinstance(item, str):
-                    out[key] = self._map_uri_from_agent(item, route=route)
+                    out[key] = self._map_uri_from_agent(item, route=route, distro=distro)
                 elif key_l in _PATH_LIST_KEYS and isinstance(item, list):
                     out[key] = [
-                        self._map_path_from_agent(p, route=route) if isinstance(p, str) else p
+                        self._map_path_from_agent(p, route=route, distro=distro)
+                        if isinstance(p, str)
+                        else self._map_payload_paths_from_agent(p, route=route, distro=distro)
                         for p in item
                     ]
                 elif isinstance(item, (Mapping, list)):
-                    out[key] = self._map_payload_paths_from_agent(item, route=route)
+                    out[key] = self._map_payload_paths_from_agent(item, route=route, distro=distro)
                 else:
                     out[key] = item
             return out
@@ -365,7 +403,8 @@ class AcpExternalAgent(ExternalAgent):
                 existing.on_settings = on_settings
             return existing.settings
         if existing is not None:
-            await self.close_session(session_id)
+            # Keep fx-home intact so a restarted worker can resume via session/load.
+            await self.stop_worker(session_id)
 
         plan = await asyncio.to_thread(
             self._build_launch_plan,
@@ -395,14 +434,14 @@ class AcpExternalAgent(ExternalAgent):
                 method=method,
             )
 
-        write_roots = [p for p in (plan.cwd or cwd, instance_home) if p]
+        write_roots = [p for p in (plan.cwd or cwd, instance_home, *plan.extra_write_roots) if p]
         client = await JsonRpcClient.spawn(
             plan.argv,
             cwd=plan.cwd or cwd,
             env=plan.env,
             write_roots=write_roots,
-            confine=(plan.route != "wsl2"),
-            unconfined_reason="wsl2_bridge_guest_isolated" if plan.route == "wsl2" else "",
+            confine=not plan.confined_by_launcher,
+            confinement_mechanism=plan.confinement_mechanism,
             on_notification=_on_notification,
             on_request=_on_request,
             label=f"acp:{self.declaration.id}:{session_id[:8]}",
@@ -462,14 +501,22 @@ class AcpExternalAgent(ExternalAgent):
             load_supported = bool(agent_caps.get("loadSession"))
             session_res: Mapping[str, Any]
             remote_id = ""
-            if resume_remote_id and load_supported:
+            if resume_remote_id:
+                if not load_supported:
+                    raise ExternalAgentError(
+                        f"ACP agent {self.declaration.id!r} cannot resume session "
+                        f"{resume_remote_id!r} (loadSession capability not advertised)",
+                        reason="acp_session_resume_unsupported",
+                        agent_id=self.declaration.id,
+                        remote_session_id=resume_remote_id,
+                    )
+                load_params: dict[str, Any] = {
+                    "sessionId": resume_remote_id,
+                    "cwd": plan.agent_cwd,
+                    "mcpServers": filtered_mcp,
+                    **session_meta,
+                }
                 try:
-                    load_params: dict[str, Any] = {
-                        "sessionId": resume_remote_id,
-                        "cwd": plan.agent_cwd,
-                        "mcpServers": filtered_mcp,
-                        **session_meta,
-                    }
                     session_res = as_mapping(
                         await client.request(
                             "session/load",
@@ -477,19 +524,16 @@ class AcpExternalAgent(ExternalAgent):
                             timeout=_SESSION_TIMEOUT_S,
                         )
                     )
-                    remote_id = str(session_res.get("sessionId") or resume_remote_id)
                 except ExternalAgentError as exc:
-                    logger.info(
-                        "acp_session_load_fallback agent=%s session=%s reason=%s",
-                        self.declaration.id,
-                        session_id,
-                        exc.reason,
-                    )
-                    session_res = {}
+                    raise ExternalAgentError(
+                        f"Failed to resume ACP session {resume_remote_id!r}: {exc}",
+                        reason="acp_session_resume_failed",
+                        agent_id=self.declaration.id,
+                        remote_session_id=resume_remote_id,
+                        cause_reason=exc.reason,
+                    ) from exc
+                remote_id = str(session_res.get("sessionId") or resume_remote_id)
             else:
-                session_res = {}
-
-            if not remote_id:
                 new_params: dict[str, Any] = {
                     "cwd": plan.agent_cwd,
                     "mcpServers": filtered_mcp,
@@ -631,14 +675,17 @@ class AcpExternalAgent(ExternalAgent):
             for field_name in ("title", "kind", "status"):
                 if field_name in update and update[field_name] is not None:
                     existing[field_name] = update[field_name]
+            distro = str(
+                rec.launch_metadata.get("wsl_distro") or rec.launch_metadata.get("distro") or ""
+            ).strip()
             for structured_field in ("rawInput", "rawOutput", "content"):
                 if structured_field in update and update[structured_field] is not None:
                     existing[structured_field] = self._map_payload_paths_from_agent(
-                        update[structured_field], route=rec.route
+                        update[structured_field], route=rec.route, distro=distro
                     )
             if "locations" in update and update["locations"] is not None:
                 existing["locations"] = self._map_tool_locations(
-                    update["locations"], route=rec.route
+                    update["locations"], route=rec.route, distro=distro
                 )
             if call_id not in turn.tool_calls:
                 turn.tool_order.append(call_id)
@@ -670,18 +717,21 @@ class AcpExternalAgent(ExternalAgent):
         if rec is None or turn is None or turn.on_permission is None:
             return {"outcome": {"outcome": "cancelled"}}
         # Map agent paths inside toolCall (locations, rawInput, content) back to host paths.
+        distro = str(
+            rec.launch_metadata.get("wsl_distro") or rec.launch_metadata.get("distro") or ""
+        ).strip()
         mapped = dict(params)
         tc = as_mapping(params.get("toolCall"))
         if tc:
             mapped_tc = dict(tc)
             if "locations" in tc:
                 mapped_tc["locations"] = self._map_tool_locations(
-                    tc.get("locations"), route=rec.route
+                    tc.get("locations"), route=rec.route, distro=distro
                 )
             for structured_field in ("rawInput", "rawOutput", "content"):
                 if structured_field in tc and tc[structured_field] is not None:
                     mapped_tc[structured_field] = self._map_payload_paths_from_agent(
-                        tc[structured_field], route=rec.route
+                        tc[structured_field], route=rec.route, distro=distro
                     )
             mapped["toolCall"] = mapped_tc
         return await turn.on_permission(session_id, mapped)
@@ -731,10 +781,19 @@ class AcpExternalAgent(ExternalAgent):
             finally:
                 rec.active_turn = None
 
-            stop_reason = str(result.get("stopReason") or "").strip() or "end_turn"
-            if stop_reason == "cancelled" or turn.cancelled:
+            stop_reason = str(result.get("stopReason") or "").strip()
+            if turn.cancelled or stop_reason == "cancelled":
                 status: ExternalAgentTurnStatus = "cancelled"
+                stop_reason = stop_reason or "cancelled"
                 err = None
+            elif not stop_reason:
+                status = "failed"
+                stop_reason = "missing_stop_reason"
+                err = {
+                    "error": "acp_missing_stop_reason",
+                    "message": "ACP session/prompt returned no stopReason",
+                    "recoverable": True,
+                }
             elif stop_reason == "end_turn":
                 status = "completed"
                 err = None
@@ -889,17 +948,51 @@ class AcpExternalAgent(ExternalAgent):
             cb(new_state)
         return new_state
 
-    async def close_session(self, session_id: str) -> None:
+    async def stop_worker(self, session_id: str) -> None:
+        """Stop the live ACP worker process while preserving resumable session state."""
         rec = self._sessions.pop(session_id, None)
         if rec is None:
             return
         await rec.client.aclose()
+
+    async def close_session(
+        self,
+        session_id: str,
+        *,
+        cleanup_home: bool = True,
+        instance_home: str = "",
+        metadata: Mapping[str, Any] | None = None,
+    ) -> None:
+        rec = self._sessions.pop(session_id, None)
+        if rec is not None:
+            await rec.client.aclose()
+        if not cleanup_home:
+            return
         launcher = self._get_launcher()
-        if launcher is not None:
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(
-                    launcher.cleanup_session, session_id, instance_home=rec.instance_home
+        if launcher is None:
+            return
+        resolved_home = (rec.instance_home if rec is not None else "") or instance_home
+        meta_map = metadata if isinstance(metadata, Mapping) else {}
+        route = (rec.route if rec is not None else "") or str(meta_map.get("route") or "")
+        distro = str(
+            (rec.launch_metadata.get("wsl_distro") or rec.launch_metadata.get("distro") or "")
+            if rec is not None
+            else (meta_map.get("wsl_distro") or meta_map.get("distro") or "")
+        ).strip()
+
+        def _cleanup() -> None:
+            try:
+                launcher.cleanup_session(
+                    session_id,
+                    instance_home=resolved_home,
+                    route=route,
+                    distro=distro,
                 )
+            except TypeError:
+                launcher.cleanup_session(session_id, instance_home=resolved_home)
+
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(_cleanup)
 
     async def aclose(self) -> None:
         for sid in list(self._sessions):

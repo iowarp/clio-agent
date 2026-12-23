@@ -350,9 +350,9 @@ class A2aExternalAgent(ExternalAgent):
                 rec.session_id,
             )
             return
-        if context_id and context_id != rec.context_id:
+        if not context_id or context_id != rec.context_id:
             logger.warning(
-                "a2a_settings_update_context_mismatch agent=%s session=%s expected=%s got=%s",
+                "a2a_settings_update_context_invalid agent=%s session=%s expected=%s got=%s",
                 self.declaration.id,
                 rec.session_id,
                 rec.context_id,
@@ -409,6 +409,7 @@ class A2aExternalAgent(ExternalAgent):
             }
         }
         async with rec.turn_lock:
+            rec.active_task_id = ""
             if rec.supports_streaming:
                 return await self._run_streaming_turn(
                     rec, message_params, turn_id=turn_id, on_event=on_event, on_settings=on_settings
@@ -425,8 +426,10 @@ class A2aExternalAgent(ExternalAgent):
                 )
             except asyncio.CancelledError:
                 await self.cancel(session_id)
+                rec.active_task_id = ""
                 return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
             except ExternalAgentError as exc:
+                rec.active_task_id = ""
                 return ExternalAgentTurnOutcome(
                     status="failed",
                     stop_reason=exc.reason,
@@ -455,6 +458,8 @@ class A2aExternalAgent(ExternalAgent):
                 else str(as_mapping(result.get("status")).get("state") or "")
             )
             status, stop_reason = self._map_state(state_str)
+            if stop_reason not in ("input_required", "auth_required"):
+                rec.active_task_id = ""
             reply = self._extract_text(result)
             if reply and on_event is not None:
                 on_event({"type": "text_delta", "turn_id": turn_id, "text": reply})
@@ -571,8 +576,10 @@ class A2aExternalAgent(ExternalAgent):
                         final_state = str(status_obj["state"])
         except asyncio.CancelledError:
             await self.cancel(rec.session_id)
+            rec.active_task_id = ""
             return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
         except (httpx.HTTPError, ExternalAgentError) as exc:
+            rec.active_task_id = ""
             err_dict = (
                 exc.to_error_dict()
                 if isinstance(exc, ExternalAgentError)
@@ -587,6 +594,7 @@ class A2aExternalAgent(ExternalAgent):
 
         reply = "".join(chunks)
         if not saw_result:
+            rec.active_task_id = ""
             return ExternalAgentTurnOutcome(
                 status="failed",
                 stop_reason="a2a_empty_stream",
@@ -599,6 +607,8 @@ class A2aExternalAgent(ExternalAgent):
             )
         effective_state = final_state or ("completed" if saw_direct_message else "")
         status, stop_reason = self._map_state(effective_state)
+        if stop_reason not in ("input_required", "auth_required"):
+            rec.active_task_id = ""
         err = (
             {
                 "error": f"a2a_{stop_reason}",
@@ -626,14 +636,16 @@ class A2aExternalAgent(ExternalAgent):
         rec = self._sessions.get(session_id)
         if rec is None or not rec.active_task_id:
             return {"cancelled": False, "reason": "no_active_task"}
+        task_id = rec.active_task_id
         try:
             await self._rpc(
                 rec.endpoint_url,
                 "tasks/cancel",
-                {"id": rec.active_task_id},
+                {"id": task_id},
                 opt_in_settings=rec.supports_settings_ext,
             )
-            return {"cancelled": True, "task_id": rec.active_task_id}
+            rec.active_task_id = ""
+            return {"cancelled": True, "task_id": task_id}
         except ExternalAgentError as exc:
             return {"cancelled": False, "reason": exc.reason, "message": str(exc)}
 
@@ -654,6 +666,7 @@ class A2aExternalAgent(ExternalAgent):
                         rec,
                         res.get("settings", res.get("configOptions", ())),
                         None,
+                        context_id=str(res.get("contextId") or rec.context_id),
                         notify=False,
                     )
                 except ExternalAgentError:
@@ -667,7 +680,7 @@ class A2aExternalAgent(ExternalAgent):
             session_id=session_id,
             raw_options=(),
             agent_card=card,
-            editable=supports_ext,
+            editable=bool(supports_ext and session_id),
             extension_uri=A2A_SETTINGS_EXTENSION_URI if supports_ext else "",
         )
 
@@ -694,8 +707,9 @@ class A2aExternalAgent(ExternalAgent):
             )
         )
         raw_options = res.get("settings", res.get("configOptions"))
+        resp_ctx = str(res.get("contextId") or rec.context_id)
         if raw_options is not None:
-            self._apply_settings_update(rec, raw_options, None)
+            self._apply_settings_update(rec, raw_options, None, context_id=resp_ctx)
         else:
             updated = [
                 {**item.to_dict(), "currentValue": clean_value}
@@ -703,10 +717,18 @@ class A2aExternalAgent(ExternalAgent):
                 else item.to_dict()
                 for item in rec.settings.settings
             ]
-            self._apply_settings_update(rec, updated, None)
+            self._apply_settings_update(rec, updated, None, context_id=resp_ctx)
         return rec.settings
 
-    async def close_session(self, session_id: str) -> None:
+    async def close_session(
+        self,
+        session_id: str,
+        *,
+        cleanup_home: bool = True,
+        instance_home: str = "",
+        metadata: Mapping[str, Any] | None = None,
+    ) -> None:
+        del cleanup_home, instance_home, metadata
         self._sessions.pop(session_id, None)
 
     async def aclose(self) -> None:

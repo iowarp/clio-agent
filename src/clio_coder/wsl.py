@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path, PureWindowsPath
@@ -35,11 +36,16 @@ WSL_UNAVAILABLE = "wsl_unavailable"
 WSL_DISTRO_MISSING = "wsl_distro_missing"
 WSL_PROBE_FAILED = "wsl_probe_failed"
 WSL_NOT_MIRRORED = "wsl_networking_not_mirrored"
+WSL_CONFINEMENT_UNAVAILABLE = "wsl_confinement_unavailable"
 FX_MISSING = "fx_missing_in_wsl"
 FX_CHECKSUM = "packaged_checksum_mismatch"
 WSL_STATE_UNAVAILABLE = "wsl_state_home_unavailable"
 
 _MIRRORED_FIX = r"Add networkingMode=mirrored under [wsl2] in %UserProfile%\.wslconfig, then run wsl --shutdown."
+_CONFINEMENT_FIX = (
+    "Install python3 on a WSL2 kernel >= 5.13 with Landlock enabled, "
+    "or install bubblewrap (sudo apt install bubblewrap) in the WSL2 distro."
+)
 _WINDOWS_DRIVE_RE = re.compile(r"^([A-Za-z]):(?:[\\/](.*))?$")
 _WSL_SHARE_RE = re.compile(r"^[\\/]{2}wsl(?:\$|\.localhost)[\\/]([^\\/]+)(?:[\\/](.*))?$", re.I)
 _WSL_MNT_RE = re.compile(r"^/mnt/([a-z])(?:/(.*))?$")
@@ -48,6 +54,16 @@ _PROBE_TIMEOUT_S = 20.0
 
 _CACHE = '"${XDG_CACHE_HOME:-$HOME/.cache}/clio-coder/fx/%s/$k"' % FX_RELEASE_VERSION
 _KEY = 'case "$(uname -m)" in x86_64|amd64) k=linux-x86_64 ;; aarch64|arm64) k=linux-arm64 ;; *) k= ;; esac'
+_LANDLOCK_PROBE_PY = (
+    "import ctypes, os; "
+    "libc = ctypes.CDLL(None, use_errno=True); "
+    "libc.syscall.restype = ctypes.c_long; "
+    "abi = libc.syscall(ctypes.c_long(444), None, ctypes.c_size_t(0), ctypes.c_uint(1)); "
+    "attr = ctypes.c_uint64(1 << 1); "
+    "fd = libc.syscall(ctypes.c_long(444), ctypes.byref(attr), ctypes.c_size_t(8), ctypes.c_uint(0)) if abi >= 1 else -1; "
+    "os.close(fd) if fd >= 0 else None; "
+    "raise SystemExit(0 if fd >= 0 else 1)"
+)
 _PROBE = f"""
 printf 'distro=%s\\n' "$WSL_DISTRO_NAME"
 printf 'net=%s\\n' "$(wslinfo --networking-mode 2>/dev/null)"
@@ -59,7 +75,105 @@ if [ -f "$c" ] && [ -x "$c" ]; then
   printf 'sha=%s\\n' "$(sha256sum "$c" | cut -d' ' -f1)"
   printf 'version=%s\\n' "$("$c" --version 2>&1 | head -n 1)"
 fi
+py=$(command -v python3 2>/dev/null || true)
+bw=$(command -v bwrap 2>/dev/null || true)
+if [ -n "$py" ] && "$py" -c '{_LANDLOCK_PROBE_PY}' 2>/dev/null; then
+  printf 'fence=landlock\\n'
+  printf 'fence_bin=%s\\n' "$py"
+elif [ -n "$bw" ] && "$bw" --ro-bind / / --dev /dev --proc /proc -- true 2>/dev/null; then
+  printf 'fence=bwrap\\n'
+  printf 'fence_bin=%s\\n' "$bw"
+else
+  printf 'fence=none\\n'
+fi
 """
+
+_LANDLOCK_SHIM_NAME = "_clio_landlock_exec.py"
+_LANDLOCK_SHIM_SOURCE = '''"""Self-contained Linux Landlock write-fence shim for WSL2 clio-coder."""
+import ctypes, os, sys
+
+_NR_CREATE_RULESET = 444
+_NR_ADD_RULE = 445
+_NR_RESTRICT_SELF = 446
+_LANDLOCK_RULE_PATH_BENEATH = 1
+_LANDLOCK_CREATE_RULESET_VERSION = 1
+_PR_SET_NO_NEW_PRIVS = 38
+_FS_WRITE_FILE = 1 << 1
+_FS_REFER = 1 << 13
+_HANDLED_WRITE = (
+    (1 << 1) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7)
+    | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12)
+)
+_DEV_NODES = ("/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty")
+
+
+class _RulesetAttr(ctypes.Structure):
+    _fields_ = [("handled_access_fs", ctypes.c_uint64)]
+
+
+class _PathBeneathAttr(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
+
+
+def _fail(msg):
+    sys.stderr.write(f"clio-coder wsl landlock fence failed: {msg}\\n")
+    raise SystemExit(127)
+
+
+def main():
+    argv = sys.argv[1:]
+    if "--" not in argv:
+        _fail("missing '--' separator")
+    sep = argv.index("--")
+    roots = [p for p in argv[:sep] if p]
+    cmd = argv[sep + 1 :]
+    if not cmd:
+        _fail("empty target argv")
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    abi = int(libc.syscall(ctypes.c_long(_NR_CREATE_RULESET), None, ctypes.c_size_t(0), ctypes.c_uint(_LANDLOCK_CREATE_RULESET_VERSION)))
+    if abi < 1:
+        _fail(f"landlock unavailable (abi={abi})")
+    handled = _HANDLED_WRITE | (_FS_REFER if abi >= 2 else 0)
+    attr = _RulesetAttr(handled_access_fs=handled)
+    rs_fd = int(libc.syscall(ctypes.c_long(_NR_CREATE_RULESET), ctypes.byref(attr), ctypes.c_size_t(ctypes.sizeof(attr)), ctypes.c_uint(0)))
+    if rs_fd < 0:
+        _fail(f"landlock_create_ruleset errno={ctypes.get_errno()}")
+
+    def allow_path(path, access):
+        try:
+            fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+        except OSError:
+            return
+        try:
+            pb = _PathBeneathAttr(allowed_access=access, parent_fd=fd)
+            rc = int(libc.syscall(ctypes.c_long(_NR_ADD_RULE), ctypes.c_int(rs_fd), ctypes.c_uint(_LANDLOCK_RULE_PATH_BENEATH), ctypes.byref(pb), ctypes.c_uint(0)))
+            if rc < 0:
+                _fail(f"landlock_add_rule({path}) errno={ctypes.get_errno()}")
+        finally:
+            os.close(fd)
+
+    for root in roots:
+        if os.path.exists(root):
+            allow_path(root, handled)
+    if os.path.isdir("/dev/shm"):
+        allow_path("/dev/shm", handled)
+    for dev in _DEV_NODES:
+        if os.path.exists(dev):
+            allow_path(dev, _FS_WRITE_FILE)
+
+    if int(libc.prctl(ctypes.c_int(_PR_SET_NO_NEW_PRIVS), ctypes.c_ulong(1), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0))) != 0:
+        _fail(f"prctl(NO_NEW_PRIVS) errno={ctypes.get_errno()}")
+    if int(libc.syscall(ctypes.c_long(_NR_RESTRICT_SELF), ctypes.c_int(rs_fd), ctypes.c_uint(0))) != 0:
+        _fail(f"landlock_restrict_self errno={ctypes.get_errno()}")
+    os.close(rs_fd)
+    os.execvp(cmd[0], cmd)
+
+
+if __name__ == "__main__":
+    main()
+'''
 
 _STORE = f"""set -e
 {_KEY}
@@ -79,6 +193,8 @@ class WslFxProbe:
     binary: str = ""
     version: str = ""
     platform_key: str = ""
+    fence: str = ""
+    fence_bin: str = ""
     reason: str = ""
     message: str = ""
     detail: str = ""
@@ -86,7 +202,7 @@ class WslFxProbe:
 
     @property
     def available(self) -> bool:
-        return not self.reason and bool(self.binary)
+        return not self.reason and bool(self.binary) and self.fence in ("landlock", "bwrap")
 
     @property
     def route(self) -> str:
@@ -136,7 +252,20 @@ def _wsl(
 
 
 def _text(raw: bytes) -> str:
-    return raw.decode("utf-8", "replace").replace("\x00", "").strip()
+    """Decode wsl.exe output (UTF-16LE for control commands, UTF-8 for guest stdout)."""
+    if not raw:
+        return ""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace").strip()
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw.decode("utf-8-sig", errors="replace").strip()
+    if b"\x00" in raw and len(raw) >= 2:
+        # wsl.exe -l emits UTF-16LE even without a BOM on some builds.
+        odd_nuls = sum(1 for i in range(1, len(raw), 2) if raw[i] == 0)
+        if odd_nuls >= len(raw) // 4:
+            trimmed = raw[:-1] if len(raw) % 2 else raw
+            return trimmed.decode("utf-16-le", errors="replace").strip()
+    return raw.decode("utf-8", errors="replace").strip()
 
 
 def _wsl_distro_versions(wsl: str) -> dict[str, int]:
@@ -295,11 +424,28 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
             key=key,
         )
 
+    fence = fields.get("fence", "").strip().lower()
+    fence_bin = fields.get("fence_bin", "").strip()
+    if fence not in ("landlock", "bwrap"):
+        return _missing(
+            WSL_CONFINEMENT_UNAVAILABLE,
+            "Needs WSL2 write confinement",
+            (
+                f"WSL2 distro {name!r} has neither enforceable Landlock (with python3) "
+                "nor working bubblewrap (bwrap) to confine clio-coder writes."
+            ),
+            _CONFINEMENT_FIX,
+            distro=name,
+            key=key,
+        )
+
     return WslFxProbe(
         distro=name,
         binary=binary,
         version=fields.get("version", "").strip(),
         platform_key=key,
+        fence=fence,
+        fence_bin=fence_bin,
     )
 
 
@@ -412,3 +558,67 @@ def wsl_session_home_paths(distro: str, session_id: str) -> tuple[Path, str]:
     posix = f"{state}/sessions/{safe}"
     unc = Path(PureWindowsPath(f"//wsl.localhost/{distro}/").joinpath(*posix.strip("/").split("/")))
     return unc, posix
+
+
+def remove_wsl_session_home(distro: str, session_id: str) -> bool:
+    """Delete a session's per-session ``FX_HOME`` inside the given WSL2 distro."""
+    if not distro or not session_id:
+        return False
+    try:
+        unc, _posix = wsl_session_home_paths(distro, session_id)
+    except CoderError:
+        return False
+    if not unc.exists():
+        return False
+    shutil.rmtree(unc, ignore_errors=True)
+    return True
+
+
+def build_wsl_confined_argv(
+    fence: str,
+    fence_bin: str,
+    *,
+    fx_home_unc: Path,
+    fx_home_posix: str,
+    write_roots: Sequence[str],
+    target_argv: Sequence[str],
+) -> list[str]:
+    """Wrap ``target_argv`` in a guest-side Linux write fence (Landlock or bwrap)."""
+    dedup_roots: list[str] = []
+    for root in write_roots:
+        cleaned = str(root or "").strip()
+        if cleaned and cleaned not in dedup_roots:
+            dedup_roots.append(cleaned)
+    if not dedup_roots:
+        raise CoderError(
+            "WSL2 write confinement requires at least one writable root",
+            reason=WSL_CONFINEMENT_UNAVAILABLE,
+        )
+    if fence == "landlock":
+        fx_home_unc.mkdir(parents=True, exist_ok=True)
+        shim_unc = fx_home_unc / _LANDLOCK_SHIM_NAME
+        shim_unc.write_text(_LANDLOCK_SHIM_SOURCE, encoding="utf-8")
+        shim_posix = f"{fx_home_posix.rstrip('/')}/{_LANDLOCK_SHIM_NAME}"
+        return [fence_bin or "python3", shim_posix, *dedup_roots, "--", *target_argv]
+    if fence == "bwrap":
+        binds: list[str] = []
+        for root in dedup_roots:
+            binds.extend(["--bind", root, root])
+        return [
+            fence_bin or "bwrap",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--die-with-parent",
+            *binds,
+            "--",
+            *target_argv,
+        ]
+    raise CoderError(
+        f"Unsupported WSL2 confinement mechanism: {fence!r}",
+        reason=WSL_CONFINEMENT_UNAVAILABLE,
+    )

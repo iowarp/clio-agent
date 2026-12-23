@@ -67,6 +67,7 @@ def prepare_fx_home(
     provider_entry: dict[str, Any] = {
         "protocol": protocol,
         "base_url": proxy_url,
+        "fetch_models": True,
         "auth": {"type": "bearer", "env": token_env},
     }
     if model_metadata:

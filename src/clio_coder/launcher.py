@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -25,8 +24,10 @@ from clio_coder.fx_packaging import (
 )
 from clio_coder.types import CoderError, LandStrategy
 from clio_coder.wsl import (
+    build_wsl_confined_argv,
     configured_wsl_distro,
     probe_wsl_fx,
+    remove_wsl_session_home,
     windows_to_wsl_path,
     wsl_executable,
     wsl_session_home_paths,
@@ -39,8 +40,6 @@ class FxCoderLauncher:
 
     def __init__(self, *, wsl_distro: str = "") -> None:
         self._explicit_distro = wsl_distro.strip()
-        self._resolved_wsl_distro: str = ""
-        self._active_route: str = ""
 
     def _is_windows(self) -> bool:
         return sys.platform == "win32"
@@ -57,7 +56,6 @@ class FxCoderLauncher:
         if self._is_windows():
             override = self._local_fx_override()
             if override is not None:
-                self._active_route = "local"
                 return {
                     "available": True,
                     "reason": "",
@@ -68,8 +66,6 @@ class FxCoderLauncher:
                 }
             probe = probe_wsl_fx(self._explicit_distro)
             if probe.available:
-                self._resolved_wsl_distro = probe.distro
-                self._active_route = "wsl2"
                 return {
                     "available": True,
                     "reason": "",
@@ -81,6 +77,7 @@ class FxCoderLauncher:
                         "distro": probe.distro,
                         "binary": probe.binary,
                         "version": probe.version,
+                        "fence": probe.fence,
                     },
                 }
             return {
@@ -97,7 +94,6 @@ class FxCoderLauncher:
 
         binary, source = resolve_fx_binary()
         if binary is not None:
-            self._active_route = "local"
             return {
                 "available": True,
                 "reason": "",
@@ -116,24 +112,57 @@ class FxCoderLauncher:
             "details": {"platform": key, "detail": source},
         }
 
-    def map_path_to_agent(self, host_path: str) -> str:
-        if not host_path or not self._is_windows() or self._active_route == "local":
+    def map_path_to_agent(
+        self,
+        host_path: str,
+        *,
+        route: str = "",
+        distro: str = "",
+    ) -> str:
+        if not host_path or not self._is_windows():
             return host_path
-        distro = self._resolved_wsl_distro or configured_wsl_distro(self._explicit_distro)
-        return windows_to_wsl_path(host_path, distro)
+        effective_route = route.strip().lower()
+        if effective_route == "local" or (
+            not effective_route and self._local_fx_override() is not None
+        ):
+            return host_path
+        resolved_distro = distro.strip() or configured_wsl_distro(self._explicit_distro)
+        return windows_to_wsl_path(host_path, resolved_distro)
 
-    def map_path_from_agent(self, agent_path: str) -> str:
-        if not agent_path or not self._is_windows() or self._active_route == "local":
+    def map_path_from_agent(
+        self,
+        agent_path: str,
+        *,
+        route: str = "",
+        distro: str = "",
+    ) -> str:
+        if not agent_path or not self._is_windows():
             return agent_path
-        distro = self._resolved_wsl_distro or configured_wsl_distro(self._explicit_distro)
-        return wsl_to_windows_path(agent_path, distro)
+        effective_route = route.strip().lower()
+        if effective_route == "local" or (
+            not effective_route and self._local_fx_override() is not None
+        ):
+            return agent_path
+        resolved_distro = distro.strip() or configured_wsl_distro(self._explicit_distro)
+        return wsl_to_windows_path(agent_path, resolved_distro)
 
-    def cleanup_session(self, session_id: str, *, instance_home: str) -> None:
+    def cleanup_session(
+        self,
+        session_id: str,
+        *,
+        instance_home: str,
+        route: str = "",
+        distro: str = "",
+    ) -> None:
         if instance_home:
             home = Path(instance_home) / "fx-home"
             if home.exists():
                 shutil.rmtree(home, ignore_errors=True)
         remove_fx_home(session_id)
+        if self._is_windows():
+            resolved_distro = distro.strip() or configured_wsl_distro(self._explicit_distro)
+            if resolved_distro and (route.strip().lower() == "wsl2" or distro.strip()):
+                remove_wsl_session_home(resolved_distro, session_id)
 
     def prepare_launch(
         self,
@@ -163,11 +192,13 @@ class FxCoderLauncher:
             if isinstance(metadata, Mapping)
             else ""
         )
+        git_meta_roots = tuple(
+            str(p) for p in (git_ops.worktree_git_write_roots(cwd) if cwd else ())
+        )
 
         if self._is_windows():
             override = self._local_fx_override()
             if override is not None:
-                self._active_route = "local"
                 home_override = (Path(instance_home) / "fx-home") if instance_home else None
                 _fx_home, fx_env = prepare_fx_home(
                     session_id,
@@ -186,6 +217,7 @@ class FxCoderLauncher:
                     "agent_cwd": cwd,
                     "env": env,
                     "route": "local",
+                    "extra_write_roots": git_meta_roots,
                     "mcp_servers": tuple(dict(row) for row in mcp_servers),
                     "metadata": {
                         "session_meta": {"_meta": {"fx": {"hooks": {"captureContent": False}}}},
@@ -212,7 +244,6 @@ class FxCoderLauncher:
                 reason="fx_binary_missing",
                 fix=f'"{sys.executable}" -m clio_coder.fx_packaging',
             )
-        self._active_route = "local"
         home_override = (Path(instance_home) / "fx-home") if instance_home else None
         _fx_home, fx_env = prepare_fx_home(
             session_id,
@@ -231,6 +262,7 @@ class FxCoderLauncher:
             "agent_cwd": cwd,
             "env": env,
             "route": "local",
+            "extra_write_roots": git_meta_roots,
             "mcp_servers": tuple(dict(row) for row in mcp_servers),
             "metadata": {
                 "session_meta": {"_meta": {"fx": {"hooks": {"captureContent": False}}}},
@@ -259,8 +291,6 @@ class FxCoderLauncher:
                 reason=probe.reason or "wsl_unavailable",
                 fix=probe.fix,
             )
-        self._resolved_wsl_distro = probe.distro
-        self._active_route = "wsl2"
         wsl = wsl_executable()
         assert wsl is not None
 
@@ -278,6 +308,24 @@ class FxCoderLauncher:
         )
 
         agent_cwd = windows_to_wsl_path(cwd, probe.distro) if cwd else ""
+        write_roots: list[str] = []
+        if agent_cwd:
+            write_roots.append(agent_cwd)
+        write_roots.append(posix_home)
+        if cwd:
+            for meta_root in git_ops.worktree_git_write_roots(cwd):
+                mapped_meta = windows_to_wsl_path(str(meta_root), probe.distro)
+                if mapped_meta:
+                    write_roots.append(mapped_meta)
+        guest_argv = build_wsl_confined_argv(
+            probe.fence,
+            probe.fence_bin,
+            fx_home_unc=unc_home,
+            fx_home_posix=posix_home,
+            write_roots=write_roots,
+            target_argv=(probe.binary, "acp"),
+        )
+
         shared_keys = list(raw_env.keys())
         if extra_env:
             for key in extra_env:
@@ -297,7 +345,8 @@ class FxCoderLauncher:
             argv.extend(["-d", probe.distro])
         if agent_cwd:
             argv.extend(["--cd", agent_cwd])
-        argv.extend(["--", probe.binary, "acp"])
+        argv.append("--")
+        argv.extend(guest_argv)
 
         return {
             "argv": tuple(argv),
@@ -305,10 +354,13 @@ class FxCoderLauncher:
             "agent_cwd": agent_cwd,
             "env": env,
             "route": "wsl2",
+            "confined_by_launcher": True,
+            "confinement_mechanism": f"wsl_{probe.fence}",
             "mcp_servers": tuple(dict(row) for row in mcp_servers),
             "metadata": {
                 "distro": probe.distro,
                 "wsl_distro": probe.distro,
+                "confinement_mechanism": f"wsl_{probe.fence}",
                 "session_meta": {"_meta": {"fx": {"hooks": {"captureContent": False}}}},
             },
         }
@@ -375,22 +427,15 @@ class FxCoderLauncher:
         branch_name: str | None = None,
     ) -> None:
         """Remove a provisioned worktree (used for session-creation rollback)."""
-        if repo_root and worktree_path:
-            subprocess.run(
-                ["git", "-C", repo_root, "worktree", "remove", "--force", worktree_path],
-                capture_output=True,
-                text=True,
-                timeout=15,
-                check=False,
-            )
-            if branch_name:
-                subprocess.run(
-                    ["git", "-C", repo_root, "branch", "-D", branch_name],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                    check=False,
-                )
+        if not repo_root or not worktree_path:
+            return
+        git_ops.remove_worktree(
+            repo_root,
+            worktree_path,
+            force=True,
+            delete_branch=bool(branch_name),
+            branch_name=branch_name,
+        )
 
     def worktree_diff(
         self,
@@ -408,20 +453,8 @@ class FxCoderLauncher:
             include_untracked=include_untracked,
             max_bytes=max_bytes,
         )
+        # Never guess a landing branch when the session did not record one.
         resolved_base_branch = (base_branch or "").strip()
-        if not resolved_base_branch:
-            try:
-                repo_info = git_ops.inspect_repo(worktree_path)
-                for candidate in ("main", "master", "develop"):
-                    if candidate in repo_info.branches and candidate != st.branch:
-                        resolved_base_branch = candidate
-                        break
-                if not resolved_base_branch and repo_info.worktrees:
-                    primary = repo_info.worktrees[0]
-                    if primary.branch and primary.branch != st.branch:
-                        resolved_base_branch = primary.branch
-            except Exception:  # noqa: BLE001
-                resolved_base_branch = ""
         return {
             "worktree_path": str(diff.worktree_path),
             "branch": st.branch,

@@ -207,6 +207,9 @@ class ExternalAgentLaunchPlan:
     agent_cwd: str
     env: dict[str, str] = field(default_factory=dict)
     route: str = "local"
+    confined_by_launcher: bool = False
+    confinement_mechanism: str = ""
+    extra_write_roots: tuple[str, ...] = ()
     mcp_servers: tuple[dict[str, Any], ...] = ()
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -248,6 +251,7 @@ def coerce_launch_plan(raw: Any) -> ExternalAgentLaunchPlan:
         env_raw = raw.get("env")
         mcp_raw = raw.get("mcp_servers")
         meta_raw = raw.get("metadata")
+        extra_roots_raw = raw.get("extra_write_roots")
         return ExternalAgentLaunchPlan(
             argv=argv,
             cwd=str(raw.get("cwd") or ""),
@@ -256,6 +260,11 @@ def coerce_launch_plan(raw: Any) -> ExternalAgentLaunchPlan:
             if isinstance(env_raw, Mapping)
             else {},
             route=str(raw.get("route") or "local"),
+            confined_by_launcher=bool(raw.get("confined_by_launcher", False)),
+            confinement_mechanism=str(raw.get("confinement_mechanism") or ""),
+            extra_write_roots=tuple(
+                str(item) for item in (extra_roots_raw or ()) if str(item).strip()
+            ),
             mcp_servers=tuple(dict(item) for item in (mcp_raw or ()) if isinstance(item, Mapping)),
             metadata=dict(meta_raw) if isinstance(meta_raw, Mapping) else {},
         )
@@ -292,15 +301,22 @@ class ExternalAgentLauncher(Protocol):
         """Build the launch command, environment, and mapped paths for one session."""
         ...
 
-    def map_path_to_agent(self, host_path: str) -> str:
+    def map_path_to_agent(self, host_path: str, *, route: str = "", distro: str = "") -> str:
         """Map a host path into the agent's path namespace."""
         ...
 
-    def map_path_from_agent(self, agent_path: str) -> str:
+    def map_path_from_agent(self, agent_path: str, *, route: str = "", distro: str = "") -> str:
         """Map an agent path back into the host's path namespace."""
         ...
 
-    def cleanup_session(self, session_id: str, *, instance_home: str) -> None:
+    def cleanup_session(
+        self,
+        session_id: str,
+        *,
+        instance_home: str,
+        route: str = "",
+        distro: str = "",
+    ) -> None:
         """Clean up disposable per-session launcher state."""
         ...
 
@@ -437,8 +453,19 @@ class ExternalAgent(ABC):
     ) -> ExternalAgentSettingsState:
         """Update one setting and return the full replaced settings snapshot."""
 
+    async def stop_worker(self, session_id: str) -> None:
+        """Stop a live worker/connection without deleting resumable session state."""
+        del session_id
+
     @abstractmethod
-    async def close_session(self, session_id: str) -> None:
+    async def close_session(
+        self,
+        session_id: str,
+        *,
+        cleanup_home: bool = True,
+        instance_home: str = "",
+        metadata: Mapping[str, Any] | None = None,
+    ) -> None:
         """Terminate and release resources for one session."""
 
     @abstractmethod

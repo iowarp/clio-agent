@@ -168,7 +168,6 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
     state, never the network.
     """
     from clio_agent.providers import model_discovery  # noqa: PLC0415
-    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
     from clio_agent.providers.copilot.errors import COPILOT_SIGNED_OUT_MESSAGE  # noqa: PLC0415
     from clio_agent.providers.support_restore import missing_support_status  # noqa: PLC0415
     from clio_agent.vault import get_vault  # noqa: PLC0415
@@ -183,7 +182,7 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
             False,
             "",
         )
-    if not copilot_vault_connected(app) and not copilot_auth.gh_cli_token():
+    if not copilot_vault_connected(app):
         return "auth_required", COPILOT_SIGNED_OUT_MESSAGE, False, ""
     try:
         overlay = model_discovery.overlay_models_wire("copilot", "copilot")

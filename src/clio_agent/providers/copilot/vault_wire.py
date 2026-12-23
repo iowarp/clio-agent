@@ -131,21 +131,33 @@ def _fetch_models(client: httpx.Client, api_base: str, token: str) -> list[dict[
         resp = client.get(url, headers=_auth_headers(token))
     except httpx.HTTPError as exc:
         logger.debug("copilot_models_fetch_failed url=%s error=%s", url, exc)
-        return []
+        raise VaultWireError(
+            f"GitHub Copilot /models request failed: {exc}",
+            reason="copilot_models_fetch_failed",
+        ) from exc
     if resp.status_code in (401, 403):
         raise VaultWireError(
             f"GitHub Copilot rejected /models (HTTP {resp.status_code})",
             reason="copilot_unauthorized",
         )
     if resp.status_code >= 400:
-        return []
+        raise VaultWireError(
+            f"GitHub Copilot /models returned HTTP {resp.status_code}",
+            reason="copilot_models_http_error",
+        )
     try:
         payload = resp.json()
-    except ValueError:
-        return []
+    except ValueError as exc:
+        raise VaultWireError(
+            "GitHub Copilot /models returned invalid JSON",
+            reason="copilot_models_malformed",
+        ) from exc
     raw_rows = payload.get("data") if isinstance(payload, Mapping) else payload
     if not isinstance(raw_rows, list):
-        return []
+        raise VaultWireError(
+            "GitHub Copilot /models returned an unexpected catalog shape",
+            reason="copilot_models_malformed",
+        )
     return [dict(row) for row in raw_rows if isinstance(row, Mapping) and row.get("id")]
 
 
@@ -240,6 +252,11 @@ def model_wire(model_id: str = "", *, force_refresh: bool = False) -> CopilotWir
     if row is None and clean_id and not force_refresh:
         entry = _ensure_cached(token, force_refresh=True)
         row = entry.models.get(clean_id)
+    if clean_id and row is None:
+        raise VaultWireError(
+            f"GitHub Copilot model {clean_id!r} is not available in the signed-in catalog",
+            reason="copilot_model_unavailable",
+        )
     protocol = _choose_protocol(clean_id, row)
     return CopilotWire(
         api_base=entry.api_base,

@@ -85,10 +85,10 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         }
 
     @app.get("/v1/external-agents/{agent_id}/settings")
-    async def get_agent_external_settings(agent_id: str) -> dict[str, Any]:
+    async def get_agent_external_settings(agent_id: str, session_id: str = "") -> dict[str, Any]:
         mgr = _manager(app)
         try:
-            state, bound_sid = await mgr.get_agent_settings(agent_id)
+            state, bound_sid = await mgr.get_agent_settings(agent_id, session_id=session_id.strip())
             avail = await mgr.check_availability(agent_id)
         except ExternalAgentError as exc:
             raise _http_error(exc) from exc
@@ -141,8 +141,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 "protocol": decl.protocol,
                 "title": decl.title,
             }
-            use_worktree = bool(body.get("worktree")) or decl.workspace_mode == "worktree"
-            if use_worktree and cwd:
+            if decl.workspace_mode == "worktree" and cwd:
                 created_worktree = mgr.provision_worktree(
                     decl,
                     source_cwd=cwd,
@@ -153,29 +152,28 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
             elif cwd:
                 binding["cwd"] = cwd
 
-            # Capture requested model (or session default) into session.model.
+            # Capture requested model (or saved session defaults) into session.model.
             req_model: dict[str, str] | None = None
             raw_model = body.get("model")
             if isinstance(raw_model, dict):
                 p_id = str(raw_model.get("provider_id") or "").strip()
                 m_id = str(raw_model.get("model_id") or "").strip()
-                if p_id or m_id:
+                if p_id and m_id:
                     req_model = {"provider_id": p_id, "model_id": m_id}
             else:
                 p_id = str(body.get("provider_id") or "").strip()
                 m_id = str(body.get("model_id") or "").strip()
-                if p_id or m_id:
+                if p_id and m_id:
                     req_model = {"provider_id": p_id, "model_id": m_id}
             if req_model is None:
-                defaults = getattr(app.state, "session_defaults", None)
-                default_model = getattr(defaults, "model", None)
-                if isinstance(default_model, dict) and (
-                    default_model.get("provider_id") or default_model.get("model_id")
-                ):
-                    req_model = {
-                        "provider_id": str(default_model.get("provider_id") or "").strip(),
-                        "model_id": str(default_model.get("model_id") or "").strip(),
-                    }
+                defaults_store = getattr(app.state, "session_defaults", None)
+                get_defaults = getattr(defaults_store, "get", None)
+                if callable(get_defaults):
+                    snap = get_defaults()
+                    p_id = str(getattr(snap, "provider_id", "") or "").strip()
+                    m_id = str(getattr(snap, "model_id", "") or "").strip()
+                    if p_id and m_id:
+                        req_model = {"provider_id": p_id, "model_id": m_id}
 
             session = app.state.sessions.create(
                 workspace_id=workspace_id,

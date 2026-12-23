@@ -58,7 +58,9 @@ def script_ended(session_id: str, handle: str) -> None:
 
 
 def close_session_processes(app: Any, session_id: str) -> None:
-    """Stop a deleted session's kernels and streams and close its browser pages."""
+    """Stop a deleted session's kernels, streams, browser pages, and external-agent workers."""
+    import asyncio  # noqa: PLC0415
+
     from clio_agent.gact.browser import service as browser  # noqa: PLC0415
     from clio_agent.gact.code_mode import kernels  # noqa: PLC0415
 
@@ -68,6 +70,32 @@ def close_session_processes(app: Any, session_id: str) -> None:
     streams = getattr(app.state, "streams", None)
     stopped = streams.stop_session(session_id) if streams is not None else 0
     closed = browser.close_session(session_id)
+
+    ext_mgr = getattr(getattr(app, "state", None), "external_agents", None)
+    if ext_mgr is not None and callable(getattr(ext_mgr, "close_session", None)):
+        # Capture binding snapshot synchronously before the caller deletes the session row.
+        binding = (
+            ext_mgr.session_binding(session_id)
+            if callable(getattr(ext_mgr, "session_binding", None))
+            else None
+        )
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(
+                ext_mgr.close_session(session_id, binding_snapshot=binding),
+                name=f"ext-agent-close-{session_id[:8]}",
+            )
+        except RuntimeError:
+            try:
+                asyncio.run(ext_mgr.close_session(session_id, binding_snapshot=binding))
+            except Exception as exc:  # noqa: BLE001
+                trace.event(
+                    "SESSION",
+                    "external agent close failed session=%s error=%s",
+                    session_id,
+                    exc,
+                )
+
     trace.event(
         "SESSION",
         "session processes closed session=%s pages=%d streams=%d",

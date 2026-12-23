@@ -233,7 +233,86 @@ def create_worktree(
         "worktree_create_failed",
         f"Failed to create git worktree at {wt_path}",
     )
+    _relativize_worktree_gitdir(wt_path)
     return WorktreeInfo(repo_root, wt_path, branch, base_commit)
+
+
+def _relativize_worktree_gitdir(wt_path: Path) -> None:
+    """Rewrite linked-worktree ``.git`` / ``gitdir`` pointers with relative POSIX paths.
+
+    Windows ``git worktree add`` writes an absolute ``D:/...`` path into ``.git``,
+    which Linux Git inside WSL2 cannot open. Relative forward-slash paths resolve
+    identically from both Windows Git and WSL2 Linux Git on the same drive.
+    """
+    dot_git = wt_path / ".git"
+    if not dot_git.is_file():
+        return
+    raw = dot_git.read_text(encoding="utf-8", errors="replace").strip()
+    if not raw.startswith("gitdir:"):
+        return
+    target_raw = raw[len("gitdir:") :].strip()
+    if not target_raw:
+        return
+    gitdir = Path(target_raw)
+    if not gitdir.is_absolute():
+        gitdir = (wt_path / gitdir).resolve()
+    else:
+        gitdir = gitdir.resolve()
+    back_pointer = gitdir / "gitdir"
+    if not gitdir.is_dir() or not back_pointer.is_file():
+        return
+    try:
+        rel_to_gitdir = os.path.relpath(gitdir, wt_path).replace("\\", "/")
+        rel_to_dot_git = os.path.relpath(dot_git, gitdir).replace("\\", "/")
+    except ValueError:
+        # Cross-drive worktree on Windows: keep Git's original pointers.
+        return
+    dot_git.write_text(f"gitdir: {rel_to_gitdir}\n", encoding="utf-8")
+    back_pointer.write_text(f"{rel_to_dot_git}\n", encoding="utf-8")
+
+
+def worktree_git_write_roots(worktree_path: Path | str) -> list[Path]:
+    """Return the minimal Git metadata dirs needed to commit inside a linked worktree.
+
+    Never returns the main checkout's working tree — only the linked worktree's
+    admin dir (``.git/worktrees/<name>``) plus the shared ``objects``, ``refs/heads``,
+    and ``logs`` subdirectories of the common ``.git`` directory.
+    """
+    wt = Path(worktree_path).expanduser()
+    dot_git = wt / ".git"
+    if not dot_git.is_file():
+        return []
+    try:
+        raw = dot_git.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return []
+    if not raw.startswith("gitdir:"):
+        return []
+    target_raw = raw[len("gitdir:") :].strip()
+    if not target_raw:
+        return []
+    gitdir = Path(target_raw)
+    if not gitdir.is_absolute():
+        gitdir = (wt / gitdir).resolve()
+    else:
+        gitdir = gitdir.resolve()
+    if not gitdir.is_dir():
+        return []
+    roots: list[Path] = [gitdir]
+    commondir_file = gitdir / "commondir"
+    if commondir_file.is_file():
+        try:
+            common_raw = commondir_file.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            common_raw = ""
+        if common_raw:
+            commondir = (gitdir / common_raw).resolve()
+            if commondir.is_dir():
+                for sub in ("objects", "refs/heads", "logs"):
+                    candidate = commondir / sub
+                    if candidate.exists():
+                        roots.append(candidate)
+    return roots
 
 
 def remove_worktree(
