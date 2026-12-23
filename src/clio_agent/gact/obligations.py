@@ -133,6 +133,14 @@ class Obligations:
             for session_id in pending_sessions:
                 if conversations._closing:
                     break
+                # This lane starts behind the first chat, so work may have begun since boot
+                # (a workflow's step, a subagent): its mail is live, not left by a restart.
+                owed = await history.io.run(history.pending_mail, session_id)
+                if not any(
+                    conversation_restart_hold.predates_boot(item, conversations._boot_started_at)
+                    for item in owed
+                ):
+                    continue
                 await history.io.run(
                     conversation_restart_hold.hold,
                     conversations.app,

@@ -68,6 +68,11 @@ def is_post_boot_person_action(item: MailItem, boot_started_at: str) -> bool:
     return False
 
 
+def predates_boot(item: MailItem, boot_started_at: str) -> bool:
+    """Whether ``item`` was accepted before this backend started: a restart left it."""
+    return not item.created_at or item.created_at < boot_started_at
+
+
 def is_post_boot_wake(
     item: MailItem,
     *,
