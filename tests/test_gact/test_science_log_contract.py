@@ -2223,3 +2223,124 @@ def test_experiment_status_derived_from_active_and_ended_runs(study: Study) -> N
         observation_id="obs_relay_done",
     )
     assert study.entries()[exp3]["status"] == "awaiting_verdict"
+
+
+def test_closeout_surfaces_planned_helper_methods_and_report_excludes_stale_work(
+    study: Study,
+) -> None:
+    """Concluding a study surfaces helper sub-agent methods left planned (including when
+    their linked runs were superseded), holds stop_decision until settled, and flags any
+    unclosed pre-conclusion method in compiled reports."""
+    from clio_agent.gact.science_log.finish_state import stop_decision, undecided_after_conclusion
+    from clio_agent.gact.science_log.report import CHECKS_PLACEHOLDER, save_study_report
+
+    q = study.entry("question", {"statement": "Does thermal drift bias the reading?"})["id"]
+    h = study.entry(
+        "hypothesis",
+        {"claim": "Drift shifts readings upward", "refuting_prediction": "Slope <= 0"},
+        {"question": q},
+    )["id"]
+    chk = _check(study, q, role="evidence", kind="repeat", statement="Drift check recorded")["id"]
+
+    # Helper sub-agent records a retrospective method and observation under the parent's study.
+    helper = study.app.state.sessions.create(
+        workspace_id="ws_default",
+        title="Helper sweep",
+        parent_session_id=study.sid,
+        metadata={"subagent_name": "calibration"},
+    )
+    helper_call = study.call(
+        "run_python",
+        {"ok": False, "slope": -0.4},
+        sid=helper.id,
+        started_at=(datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat(),
+    )
+    helper_exp = study.entry(
+        "experiment",
+        {"method": "Initial sign-inverted sweep"},
+        {"hypothesis": h},
+        sid=helper.id,
+    )["id"]
+    helper_obs = study.entry(
+        "observation",
+        {"from_calls": [helper_call], "result": "Inverted sign -0.4"},
+        {"experiment": helper_exp},
+        sid=helper.id,
+    )["id"]
+
+    # Parent supersedes the helper's observation, runs its own corrected method, and concludes.
+    assert study.tool("set_status", helper_obs, "superseded", "Sign convention was reversed")[
+        "accepted"
+    ]
+    assert study.entries()[helper_exp]["status"] == "planned"
+
+    main_exp = study.entry("experiment", {"method": "Corrected drift sweep"}, {"hypothesis": h})[
+        "id"
+    ]
+    main_call = study.call("run_python", {"ok": True, "slope": 0.42})
+    main_obs = study.entry(
+        "observation",
+        {
+            "from_calls": [main_call],
+            "result": "Corrected slope +0.42",
+            "outcome": {"call": main_call, "field": "ok"},
+        },
+        {"experiment": main_exp, "check": chk},
+    )["id"]
+
+    concl = study.entry(
+        "conclusion",
+        {
+            "answer": "Thermal drift shifts readings upward (+0.42).",
+            "claims": [{"text": "Corrected slope is +0.42.", "cites": [main_obs]}],
+            "confidence": "high",
+            "relation": "answers",
+        },
+        {"question": q},
+    )
+    assert concl["accepted"], concl
+    unsettled_ids = {row["id"] for row in concl.get("unsettled") or ()}
+    assert {q, h, helper_exp} <= unsettled_ids
+    assert main_exp not in unsettled_ids
+    assert "Method 1" in concl["not_closed"]
+    assert "helper 'calibration'" in concl["not_closed"]
+    assert "superseded" in concl["not_closed"]
+
+    # Settling only the question and hypothesis still reports the open helper method.
+    assert study.tool("set_status", h, "supported", "Positive drift confirmed")["accepted"]
+    q_res = study.tool("set_status", q, "answered", "Answered by corrected sweep")
+    assert q_res["accepted"]
+    assert [row["id"] for row in q_res.get("unsettled") or ()] == [helper_exp]
+    assert "Method 1" in q_res["not_closed"]
+
+    # Stop hook holds the turn while the helper method remains planned.
+    tokens = [context.set_app(study.app), context.set_session_id(study.sid)]
+    try:
+        hold = stop_decision(study.sid, held_before=False)
+        assert hold is not None and hold["state"] == "undecided_after_conclusion"
+        assert "Method 1" in hold["reason"]
+    finally:
+        for token in reversed(tokens):
+            context.reset(token)
+
+    # A report compiled before closeout deterministically flags the unclosed method under Not checked.
+    ws = study.app.state.workspaces.get(study.app.state.sessions.get(study.sid).workspace_id)
+    draft = f"# Thermal drift study\n\nAnswer recorded.\n\n{CHECKS_PLACEHOLDER}\n"
+    st_open = save_study_report(study.app, study.sid, q, draft)
+    text_open = (Path(ws.root_path) / st_open["path"]).read_text(encoding="utf-8")
+    assert "Unclosed method at report time: Method 1" in text_open
+
+    # Closing the helper method clears undecided_after_conclusion, stop_decision, and the report flag.
+    close_res = study.tool(
+        "set_status", helper_exp, "superseded", "Replaced by corrected drift sweep"
+    )
+    assert close_res["accepted"]
+    assert "unsettled" not in close_res
+    assert (
+        undecided_after_conclusion(list(study.entries().values()), study.sid, app=study.app) == []
+    )
+    assert study.entries()[concl["id"]]["derived"]["open_items"] == []
+
+    st_closed = save_study_report(study.app, study.sid, q, draft)
+    text_closed = (Path(ws.root_path) / st_closed["path"]).read_text(encoding="utf-8")
+    assert "Unclosed method at report time" not in text_closed

@@ -221,8 +221,14 @@ def _used_versions(observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(rows.values())
 
 
-def conclusion_facts(study: Study, conclusion: dict[str, Any]) -> dict[str, Any]:
+def conclusion_facts(
+    study: Study, conclusion: dict[str, Any], *, app: Any = None
+) -> dict[str, Any]:
     """What the log adds to a conclusion for its reader. None of it refuses anything."""
+
+    from clio_agent.gact.science_log.finish_state import (  # noqa: PLC0415
+        undecided_after_conclusion,
+    )
 
     question = next(iter(_targets(conclusion, "question")), "")
     fields = conclusion.get("fields") or {}
@@ -277,6 +283,9 @@ def conclusion_facts(study: Study, conclusion: dict[str, Any]) -> dict[str, Any]
         and entry.get("status") == "open"
         and _conflict_touches(study, entry, cited)
     ]
+    open_items = undecided_after_conclusion(
+        study.entries, str(conclusion.get("branch") or ""), app=app
+    )
     return {
         "checks": [
             {
@@ -291,6 +300,7 @@ def conclusion_facts(study: Study, conclusion: dict[str, Any]) -> dict[str, Any]
         "one_idea": (len(ideas) == 1) if ideas else None,
         "artifacts": _used_versions(cited_runs),
         "open_conflicts": conflicts,
+        "open_items": open_items,
     }
 
 
@@ -350,7 +360,7 @@ def derive(entries: list[dict[str, Any]], *, app: Any = None) -> list[dict[str, 
         out.append(entry)
     study.entries = out
     return [
-        {**entry, "derived": conclusion_facts(study, entry)}
+        {**entry, "derived": conclusion_facts(study, entry, app=app)}
         if entry.get("type") == "conclusion"
         else entry
         for entry in out

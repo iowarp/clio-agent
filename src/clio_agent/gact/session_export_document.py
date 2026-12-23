@@ -290,6 +290,21 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
             unvalidated = [_clean(u) for u in fields.get("unvalidated") or () if _clean(u)]
             derived_raw = conclusion.get("derived")
             derived: dict[str, Any] = derived_raw if isinstance(derived_raw, dict) else {}
+            for item in derived.get("open_items") or ():
+                if not isinstance(item, dict) or item.get("type") != "experiment":
+                    continue
+                mname = str(item.get("name") or labels.get(str(item.get("id") or ""), "Method"))
+                meta = [str(item.get("status") or "planned")]
+                if item.get("detail"):
+                    meta.append(str(item["detail"]))
+                if item.get("from_branch"):
+                    meta.append(f"from {item['from_branch']}")
+                mlabel = _clean(item.get("label"))
+                note = f"Unclosed method: {mname} ({'; '.join(meta)})" + (
+                    f": {mlabel}" if mlabel else ""
+                )
+                if note not in unvalidated:
+                    unvalidated.append(note)
             in_scope_checks = [
                 labels.get(str(item.get("id") or ""), "")
                 for item in (derived.get("checks") or ())
@@ -432,8 +447,16 @@ def _science_log_section(science_log: dict[str, Any] | None) -> str:
             check_names = [c for c in check_names if c]
             tag = f" [{verdict}]" if verdict else ""
             for_check = f" ({', '.join(check_names)})" if check_names else ""
+            run_status = str(run.get("status") or "")
+            run_reason = _clean(run.get("status_reason"), as_status_reason=True)
+            status_meta = (
+                f" — {run_status}" + (f": {run_reason}" if run_reason else "")
+                if run_status and run_status != "recorded"
+                else ""
+            )
             blocks.append(
-                f"<li><strong>{escape(rlabel)}</strong>{escape(tag)}{escape(for_check)}: {escape(result)}</li>"
+                f"<li><strong>{escape(rlabel)}</strong>{escape(tag)}{escape(for_check)}: "
+                f'{escape(result)}<span class="meta">{escape(status_meta)}</span></li>'
             )
         blocks.append("</ul>")
 
