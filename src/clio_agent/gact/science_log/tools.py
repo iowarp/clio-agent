@@ -391,7 +391,11 @@ def build_link_tool() -> Any:
         name="link",
         title="Link entries",
         desc="Add a relation between two entries of the study, such as evidence that "
-        "supports another branch's hypothesis.",
+        "supports another branch's hypothesis. ran links an experiment to a run of it: to_id "
+        "is the call: reference its tool result carries, linked as the run starts so the "
+        "experiment shows running while it runs. Only runs linked this way count toward "
+        "its status; calls an observation cites, such as input reads or setup, are evidence, "
+        "not runs.",
         args={
             "from_id": {"type": "string"},
             "relation": {
@@ -404,6 +408,7 @@ def build_link_tool() -> Any:
                     "derived_from",
                     "answers",
                     "merges",
+                    "ran",
                 ],
             },
             "to_id": {"type": "string"},
@@ -423,7 +428,8 @@ def build_set_status_tool() -> Any:
         "resolved with the evidence that reconciled it, or open while the disagreement stands. An "
         "incorrect observation can be superseded by a corrected reading of the same run; "
         "a later run does not supersede an earlier failure. Experiment running, unknown, "
-        "awaiting_verdict and done states come automatically from run records and verdicts. The entry "
+        "awaiting_verdict and done states come automatically from the runs linked to it and "
+        "verdicts. The entry "
         "itself is never edited. Waiving a check (status waived) asks the person first and "
         "records who answered; so does withdrawing a check that already has an outcome. A "
         "no returns not_approved and the check stays open.",
