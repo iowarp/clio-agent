@@ -40,7 +40,8 @@ jobs:
           uv pip install --python "$out/venv/bin/python" pytest pytest-timeout pytest-asyncio
           export CLIO_DEFAULT_MARKETPLACE="$GITHUB_WORKSPACE/external/clio-agent-marketplace"
           export CLIO_E2E_CODER_PACKAGE=1
-          "$out/venv/bin/python" -m pytest e2e/test_coder_package.py e2e/test_external_agent.py e2e/test_acp_peer.py -q -rs
+          "$out/venv/bin/python" -m pytest -q -rs \
+            e2e/test_coder_package.py e2e/test_external_agent.py e2e/test_acp_peer.py
 
   native-service-lifecycle:
     name: native service lifecycle (${{ matrix.os }})
