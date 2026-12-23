@@ -25,7 +25,7 @@ The agent is given a study method that works in any domain. It asks the agent to
 
 - write the question, declare the target and evidence checks before the runs that decide them, and form one hypothesis (**Idea**) for each competing explanation;
 - run separate hypotheses on separate branches or as a [workflow](docs/flows.md#workflows) when independent exploration helps, or in the conversation itself for a compact study;
-- in each branch, design the experiment, run it, and log every **Run** as an observation that cites the calls behind its measurements and check outcomes;
+- in each branch, design the experiment, run it, and log every **Result** as an observation that cites the calls behind its measurements and check outcomes;
 - analyze the measurements in its own code, record the evidence for or against each idea, and write a new idea (`arises_from`) when a run reveals behaviour no earlier idea predicted;
 - close with an **Answer** (conclusion) whose claims cite the runs they stand on and explicitly name anything **Not checked** (`unvalidated`).
 
@@ -39,7 +39,7 @@ The tools record entries under their log names, while the **Science log** tab an
 | **Hypothesis** | **Idea** | A testable claim, what result would refute it, an optional formula, and any runs or ideas it came from. Its status and reason appear as its **Verdict**. |
 | **Experiment** | **Experiment** | The method and intended sample size under an idea. |
 | **Check** | **Target** or **Evidence** | A criterion declared before the run that decides it, naming its role (`objective` target or `evidence` check), how it is tested, and where its criterion came from (`basis`), or binding an approved session plan item (`plan_item`). |
-| **Observation** | **Run** | One run's measurements, conditions, recorded tool calls, and optional check outcome copied from a named field of a cited call's result. |
+| **Observation** | **Result** | One run's measurements, conditions, recorded tool calls, and optional check outcome copied from a named field of a cited call's result. |
 | **Evidence** | **Evidence** | The agent's reading of one or more runs, how strong it is, and which ideas it supports or refutes. |
 | **Reframe** | **Question changed** | Why the question should change, linking the old question, the new one and the evidence. |
 | **Conflict** | **Conflict** | A disagreement between results (including repeats on the same inputs) that the study did not resolve, linking both sides. |
@@ -116,7 +116,7 @@ Choose **Checks** to inspect every check across every result. Check names and st
 
 Choose **Write report** in the Science log header to have a read-only side agent write `studies/<study>/report.md` in the workspace without adding turns to your conversation or entries to the log. The report explains what was asked, the answer, what was tried, the checks, and what was not checked in plain reader language:
 
-- Every result sentence carries clickable citation chips (such as **Answer**, **Idea 2**, **Run 3**, **Evidence 1**) that focus that entry in the **Science log** tab.
+- Every result sentence carries clickable citation chips (such as **Answer**, **Idea 2**, **Result 3**, **Evidence 1**) that focus that entry in the **Science log** tab.
 - The **Checks** table at the foot of the report is compiled by the server directly from `study://<study>/checks`, never hand-typed by the model.
 - The report opens in CLIO's ordinary Markdown viewer, so you can select any sentence and send comments back to the agent. When new runs or entries are added to the study afterward, both the header and the file show **Out of date** with the count of newer entries and offer **Write again** to save a new version.
 

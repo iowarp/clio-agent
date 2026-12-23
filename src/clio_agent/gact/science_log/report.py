@@ -207,7 +207,7 @@ def human_entry_labels(entries: list[dict[str, Any]]) -> dict[str, str]:
         elif etype == "experiment":
             labels[eid] = f"Method {n}"
         elif etype == "observation":
-            labels[eid] = f"Run {n}"
+            labels[eid] = f"Result {n}"
         elif etype == "evidence":
             labels[eid] = f"Evidence {n}"
         elif etype == "check":
@@ -934,12 +934,12 @@ def build_report_prompt(study: str) -> str:
         "and any revisions, helper branches, or question changes. Distinguish completed standing "
         "methods and runs from superseded, abandoned, withdrawn, or unrun (`planned`) entries — "
         "never present superseded, abandoned, or unrun planned work as current findings. Use "
-        "plain words (`Idea 1`, `Method 1`, `Run 3`, `Target`, `Evidence`, `Answer`, "
+        "plain words (`Idea 1`, `Method 1`, `Result 3`, `Target`, `Evidence`, `Answer`, "
         "`Question changed`, `Stopped here`) — NEVER write raw `e_...` entry IDs in visible "
         "prose.\n"
         "3. Every sentence that states a result MUST include a Markdown citation link to the "
         f"entry behind it in the form `[short human label](science-entry://{study}/<entry_id>)` "
-        f"(for example `[Run 3](science-entry://{study}/e_...)` or "
+        f"(for example `[Result 3](science-entry://{study}/e_...)` or "
         f"`[Idea 1](science-entry://{study}/e_...)`).\n"
         f"4. Place `{CHECKS_PLACEHOLDER}` on its own line where `## Checks` belongs. Do NOT "
         "write a checks table yourself — the server fills `## Checks` directly from "

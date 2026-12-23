@@ -513,7 +513,8 @@ def test_the_log_read_carries_every_entry_type(study: Study) -> None:
     assert check["status"] == "open" and check["fields"]["kind"] == "target"
     assert check["derived"]["state"] == "pass" and check["derived"]["question"] == ids["question"]
     assert check["derived"]["newest_outcome"] == observation["id"]
-    assert by_type["experiment"][0]["status"] == "awaiting_verdict"
+    # Its run ended and the conclusion cites its observation, which records the verdict.
+    assert by_type["experiment"][0]["status"] == "done"
     assert read["stops"] == []
     # The agent's read returns the same checks, and its type filter takes "check".
     queried = study.tool("query_log", {"type": "check"})
@@ -1475,8 +1476,8 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     assert "conflict" not in undecided_types
     assert "check" not in undecided_types
 
-    # Settle question and hypotheses; exp transitions automatically from awaiting_verdict -> done.
-    assert study.entries()[exp]["status"] == "awaiting_verdict"
+    # The conclusion's claim cites the experiment's observation: that is its verdict.
+    assert study.entries()[exp]["status"] == "done"
     assert study.tool("set_status", h, "supported", "9.4 N <= 12 N")["accepted"]
     assert study.entries()[exp]["status"] == "done"
     assert study.tool("set_status", h2, "refuted", "9.4 N < 10 N")["accepted"]
@@ -1815,7 +1816,7 @@ def test_study_report_compiles_checks_normalizes_citations_and_versions(
     assert "| NACA 2412 benchmark match | Evidence (Known case) | 0 | No result |" in text_v1
     assert "## Not checked" in text_v1
     assert "- Full-scale aeroelastic flutter test" in text_v1
-    assert f"[Run 1](science-entry://{q1}/{obs_pass})" in text_v1
+    assert f"[Result 1](science-entry://{q1}/{obs_pass})" in text_v1
     assert "bare Idea 1" in text_v1
     # No raw entry id leaked outside URLs / header comment.
     body_without_header = text_v1.split("\n\n", 1)[1]
@@ -2003,7 +2004,7 @@ def test_session_export_includes_science_log_section_in_sl1_words(study: Study) 
     assert "Not checked" in html_out
     assert "High-temperature creep over 100 hours" in html_out
     assert "Idea 1" in html_out
-    assert "Run 1" in html_out
+    assert "Result 1" in html_out
     # Raw entry IDs must not appear in visible Science log section HTML.
     science_section = html_out.split('<section id="science-log"', 1)[1].split("</section>", 1)[0]
     for eid in (q, target, waived, ev_chk, idea, exp, obs1):
@@ -2033,6 +2034,7 @@ def test_experiment_status_comes_only_from_runs_linked_to_it(
     history = study.app.state.task_history
     owner = TaskOwner(human_id="local", session_id=study.sid, assignment_id="assign_exp_status")
     clock = [datetime.now(timezone.utc)]
+    created: dict[str, str] = {}
 
     def task(
         handle: str,
@@ -2055,7 +2057,8 @@ def test_experiment_status_comes_only_from_runs_linked_to_it(
                 description_missing=False,
                 invocation_id=call,
                 tool=tool,
-                created_at=now,
+                # A handle's creation time is part of its identity; only its state moves.
+                created_at=created.setdefault(handle, now),
                 updated_at=now,
                 status=status,
                 raw_status=status,
@@ -2244,6 +2247,7 @@ def test_closeout_surfaces_planned_helper_methods_and_report_excludes_stale_work
         "id"
     ]
     main_call = study.call("run_python", {"ok": True, "slope": 0.42})
+    assert study.tool("link", main_exp, "ran", f"call:{study.sid}/{main_call}")["accepted"]
     main_obs = study.entry(
         "observation",
         {
