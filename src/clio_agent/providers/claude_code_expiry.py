@@ -13,8 +13,8 @@ the whole streamed reply):
   for the current wait (``limits.lm_stall_wait_s``, 30 s, then doubling per stall up to
   :data:`STALL_MAX_WAIT_S`), the caller's ``on_silence`` decides: keep waiting on this
   stream for the next, longer wait, or end it with :class:`ClaudeCodeIdleTimeout` so
-  the engine resends. Either way the person sees the stall and can stop the turn; the
-  engine never fails the turn on silence alone.
+  the engine resends. A wait is only recorded (the model is still working); a resend
+  is shown to the person. The engine never fails the turn on silence alone.
 
 Both errors subclass ``TimeoutError``; the engine maps them to ``dspy.lm15``'s
 ``TimeoutError`` with their own words, so the trace says WHICH wait expired.

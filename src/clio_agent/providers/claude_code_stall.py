@@ -1,4 +1,4 @@
-"""A Claude Code call's stall handling: growing waits and a visible notice at each.
+"""A Claude Code call's stall handling: growing waits, recorded quietly, and a notice per resend.
 
 The waits come from :func:`.claude_code_expiry.stall_waits`; nothing here fails the turn.
 """
@@ -12,7 +12,12 @@ from typing import Any
 from dspy.lm15 import TextDelta, ToolCallDelta
 
 from clio_agent.providers.claude_code_expiry import ClaudeCodeIdleTimeout
-from clio_agent.providers.stream_stall import StreamSilence, stall_notice, stall_waits
+from clio_agent.providers.stream_stall import (
+    StreamSilence,
+    stall_notice,
+    stall_waiting,
+    stall_waits,
+)
 from clio_agent.providers.stream_stall import duration as _duration
 
 logger = logging.getLogger(__name__)
@@ -25,11 +30,12 @@ def _cancel_requested() -> bool:
 
 
 class _StallLadder:
-    """One call's stall handling: growing waits, a visible notice at each, no deadline.
+    """One call's stall handling: growing waits, no deadline.
 
-    Before any of the reply is on screen a stall resends the query; once text is shown
-    a resend would repeat it, so the same stream is waited on, longer each time. The
-    person sees every stall and can stop the turn; nothing here fails it.
+    Before any of the reply is on screen a stall resends the query, and the person is
+    told; once text is shown a resend would repeat it, so the same stream is waited on,
+    longer each time, and each wait is recorded without a notice: the model is still
+    working. Nothing here fails the turn.
     """
 
     def __init__(self, first_wait_s: float) -> None:
@@ -55,10 +61,8 @@ class _StallLadder:
         return self._advance() if self.shown else None
 
     def still_waiting(self, silence: StreamSilence) -> None:
-        _stall_notice(
-            "Claude Code has sent nothing for "
-            f"{_duration(silence.silent_s)}. Still waiting for the rest of the reply; next "
-            f"check in {_duration(silence.next_wait_s)}. Stop the turn to cancel.",
+        stall_waiting(
+            "claude_code",
             silent_s=silence.silent_s,
             next_wait_s=silence.next_wait_s,
             action="wait",
