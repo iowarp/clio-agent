@@ -11,15 +11,19 @@ from clio_coder import git_ops
 from clio_coder.types import CoderError
 
 
-def prepare_task(binding: Mapping[str, Any], assignment: str) -> dict[str, Any]:
+def prepare_task(binding: Mapping[str, Any], assignment: str | Mapping[str, Any]) -> dict[str, Any]:
     """Validate a CodeTask or workflow step before allocating a branch or starting an engine."""
-    try:
-        value = json.loads(assignment)
-    except json.JSONDecodeError:
-        value = None
+    if isinstance(assignment, str):
+        task = assignment
+        try:
+            value = json.loads(assignment)
+        except json.JSONDecodeError:
+            value = None
+    else:
+        task = ""
+        value = assignment
     brief: dict[str, Any] = {"acceptance": []}
-    task = assignment
-    if isinstance(value, dict) and set(value).intersection(
+    if isinstance(value, Mapping) and set(value).intersection(
         {"task", "prompt", "instructions", "inputs"}
     ):
         requested = value.get("task", value.get("prompt", ""))
