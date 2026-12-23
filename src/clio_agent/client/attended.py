@@ -587,11 +587,13 @@ def _takes_answer(row: dict[str, Any]) -> bool:
 
     Nothing waits on a finished plan's review: the run ends with the plan, and approving it
     would start work that belongs to no run. Nor on the card that lists what an agent's
-    plugins still need, and declining that would be remembered for the person.
+    plugins still need, or on an optional Add card left for a person across runs.
     """
 
     payload = row.get("payload") or {}
     if "plan_exit" in payload or payload.get("intent") == "agent_needs":
+        return False
+    if row["kind"] == "connector_setup" and payload.get("detached"):
         return False
     return row["kind"] in ("permission", "question", "connector_setup")
 

@@ -5,6 +5,7 @@ Each namespace is a class that takes a client, so these drive the classes themse
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from datetime import datetime, timedelta
@@ -183,6 +184,40 @@ def test_marketplaces_plugins_and_agents(client: ClioClient, tmp_path: Path) -> 
         marketplaces.update("lab")
 
 
+def test_detached_add_card_keeps_its_owner_and_rechecks_trust(
+    app: Any, client: ClioClient, tmp_path: Path
+) -> None:
+    from clio_agent.gact import context, plugin_offer
+
+    markets = Marketplaces(client)
+    markets.install(_marketplace(tmp_path / "lab-plugins"))
+    markets.trust("lab")
+    owner = client.sessions.create(title="Survey").id
+    other = client.sessions.create(title="Other").id
+
+    async def offer() -> dict[str, Any]:
+        context.set_app(app)
+        context.set_tool_session_id(owner)
+        return await plugin_offer.offer_plugin("Count the sites.", plugin="lab/survey")
+
+    assert asyncio.run(offer())["offered"]
+    app.state.connector_setups.clear()  # lose the process-local cards
+    card = next(
+        row
+        for row in client.interactions.list(owner).interactions
+        if row.payload.get("plugin_ref") == "lab/survey"
+    )
+    assert card.owner_session_id == owner and card.payload["detached"]
+    with pytest.raises(NotFoundError):
+        client.interactions.respond(other, card, action="submit")
+    with pytest.raises(InvalidRequestError):
+        client.sessions.update(other, fields={"metadata": {"pending_detached_offers": []}})
+    markets.uninstall("lab")
+    with pytest.raises(NotFoundError):
+        client.interactions.respond(owner, card, action="submit")
+    assert not client.sessions.get(owner).metadata.get("pending_detached_offers")
+
+
 def test_a_local_folder_as_a_source(client: ClioClient, tmp_path: Path) -> None:
     data = tmp_path / "gauges"
     (data / "2023").mkdir(parents=True)
@@ -240,7 +275,12 @@ def test_sessions_waiting_on_a_person_and_a_copy_of_one(client: ClioClient) -> N
     # A file cannot make its conversation unattended or give it settings nobody checked,
     # and the answer names whatever was left out.
     edited = sessions.transcript(quiet.id)
-    edited["session"]["metadata"] = {"unattended": True, "session_settings": {"x": 1}, "pinned": 1}
+    edited["session"]["metadata"] = {
+        "unattended": True,
+        "session_settings": {"x": 1},
+        "pending_detached_offers": [{"id": "survey-offer"}],
+        "pinned": 1,
+    }
     edited["messages"].append({"role": "user"})
     edited["workspace"] = {"id": "ws_none"}
     kept = client._request("POST", "/v1/sessions/import", json=edited).json()
@@ -249,6 +289,7 @@ def test_sessions_waiting_on_a_person_and_a_copy_of_one(client: ClioClient) -> N
     assert {(row["key"], row["reason"]) for row in report["dropped_metadata"]} == {
         ("unattended", "metadata_reserved"),
         ("session_settings", "metadata_reserved"),
+        ("pending_detached_offers", "metadata_reserved"),
     }
     assert [(r["index"], r["reason"]) for r in report["skipped_messages"]] == [
         (2, "message_unreadable")

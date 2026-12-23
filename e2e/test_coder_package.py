@@ -19,6 +19,8 @@ from clio import CodeReport, CodeTask, LMStudio
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import ClioCoder, Standard, coding
 from clio_agent.client import AgentNotAvailable, ClioClient, Message
+from clio_agent.client.errors import error_from_response
+from clio_agent.runtime.report_redaction import redactor_for_this_computer
 
 pytestmark = [
     pytest.mark.e2e,
@@ -189,6 +191,33 @@ def _report(
     return answer, code
 
 
+def _rewind_failure(clio: Clio, response: httpx.Response) -> str:
+    """Keep the refusal and peer reason, never the raw body, stderr or recovery token."""
+    elapsed = response.elapsed.total_seconds()
+    status = f"Paired rewind: HTTP {response.status_code} after {elapsed:.2f}s"
+    try:
+        info = error_from_response(response).info
+    except ValueError:
+        return f"{status}: malformed error envelope"
+    if info.details.get("non_envelope_body"):
+        return f"{status}: no error envelope"
+    fields = {"error": info.error, "message": info.message}
+    for key in ("reason", "method", "code", "readiness", "cause", "native_code"):
+        if isinstance(value := info.details.get(key), (str, int)):
+            fields[key] = str(value)
+    secrets = [clio.token]
+    data = info.details.get("data")
+    if isinstance(data, dict):
+        if isinstance(data.get("reason"), str):
+            fields["peer_reason"] = data["reason"]
+        if isinstance(recovery_id := data.get("recovery_id"), str) and recovery_id:
+            secrets.append(recovery_id)
+            fields["recovery_id_present"] = "yes"
+    redact = redactor_for_this_computer(None, extra=secrets)
+    safe = {key: redact.apply(value).partition("\n")[0][:300] for key, value in fields.items()}
+    return f"{status}: {json.dumps(safe)}"
+
+
 # The installed server boots Core, runs two confined workers, and reloads after restart.
 @pytest.mark.timeout(600)
 def test_installed_coder(coding_server: Clio) -> None:
@@ -283,11 +312,14 @@ def test_installed_coder(coding_server: Clio) -> None:
         with pytest.raises(httpx.HTTPStatusError) as refused:
             clio.post(f"/v1/sessions/{sid}/external-agent/land", {"strategy": "ff_only"})
         assert refused.value.response.json()["error"]["error"] == "uncommitted_changes"
-        restored = clio.post(
-            f"/v1/sessions/{sid}/rewind",
-            {"message_id": checkpoint.id, "mode": "paired"},
-            timeout=90,
-        )
+        try:
+            restored = clio.post(
+                f"/v1/sessions/{sid}/rewind",
+                {"message_id": checkpoint.id, "mode": "paired"},
+                timeout=90,
+            )
+        except httpx.HTTPStatusError as exc:
+            pytest.fail(_rewind_failure(clio, exc.response), pytrace=False)
         assert restored["mode"] == "paired" and not extra_path.exists()
         assert later.id not in {m.id for m in client.messages.list(sid)}
         _review(clio, sid, first, direct)

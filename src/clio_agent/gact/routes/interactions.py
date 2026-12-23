@@ -488,6 +488,10 @@ def project_pending_interactions(
             row = _permission_interaction(app, permission)
             (pending if row.status == "pending" else resolved).append(row)
     agent_needs.ensure_card_safely(app, root_session_id)  # after a restart (LZ-D2)
+    from clio_agent.gact import offer_detached  # noqa: PLC0415
+
+    for owner in owners:
+        offer_detached.restore_pending_safely(app, owner)
     for row in connector_setup.projected(app, owners):
         (pending if row.status == "pending" else resolved).append(row)
     ordered_owners = _owners_newest_first(app, owners)
@@ -553,6 +557,9 @@ def recorded_session_interactions(app: FastAPI, session_id: str) -> list[dict[st
         for permission in app.state.permissions.values()
         if str(permission.get("session_id") or "") == session_id
     )
+    from clio_agent.gact import offer_detached  # noqa: PLC0415
+
+    offer_detached.restore_pending_safely(app, session_id)
     rows.extend(connector_setup.projected(app, {session_id}))
     surfaces, _ = _a2ui_interactions(app, session_id)
     rows.extend(surfaces)
