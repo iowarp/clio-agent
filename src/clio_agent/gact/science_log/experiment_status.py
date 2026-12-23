@@ -893,14 +893,30 @@ def apply_experiment_statuses(
     cited_in_reframe: set[str] = set()
     reframe_stamp_by_target: dict[str, str] = {}
     claimed_calls: dict[str, str] = {}
+    set_aside_calls: set[str] = set()
     claimed_handles: dict[str, str] = {}
     claimed_ops: dict[str, str] = {}
     claimed_jobs: dict[str, str] = {}
 
     for entry in entries:
-        if str(entry.get("status") or "") in SET_ASIDE:
-            continue
         etype = entry.get("type")
+        if str(entry.get("status") or "") in SET_ASIDE:
+            if etype == "observation":
+                obs_branch = str(entry.get("branch") or "")
+                fields = entry.get("fields") or {}
+                for raw_ref in fields.get("from_calls") or ():
+                    sid_ref, cid_ref = parse_reference(str(raw_ref or ""), obs_branch)
+                    if sid_ref and cid_ref:
+                        set_aside_calls.add(f"call:{sid_ref}/{cid_ref}")
+                for lin in fields.get("lineage") or ():
+                    if isinstance(lin, Mapping):
+                        sid_ref, cid_ref = parse_reference(
+                            str(lin.get("call") or lin.get("reference") or ""),
+                            obs_branch,
+                        )
+                        if sid_ref and cid_ref:
+                            set_aside_calls.add(f"call:{sid_ref}/{cid_ref}")
+            continue
         if etype == "observation":
             obs_branch = str(entry.get("branch") or "")
             for exp_id in _link_targets(entry, "experiment"):
@@ -972,7 +988,7 @@ def apply_experiment_statuses(
         app,
         branches,
         exp_branches,
-        claimed_calls=set(claimed_calls),
+        claimed_calls=set(claimed_calls) | set_aside_calls,
         claimed_handles=set(claimed_handles),
         claimed_ops=set(claimed_ops),
     )
@@ -985,6 +1001,12 @@ def apply_experiment_statuses(
         fact = by_call.get(call_ref)
         if fact is not None and exp_id in exp_runs:
             exp_runs[exp_id].append(fact)
+            assigned_keys.add(fact.key)
+    for call_ref in set_aside_calls:
+        if call_ref in claimed_calls:
+            continue
+        fact = by_call.get(call_ref)
+        if fact is not None:
             assigned_keys.add(fact.key)
     for hval, exp_id in claimed_handles.items():
         fact = by_handle.get(hval)

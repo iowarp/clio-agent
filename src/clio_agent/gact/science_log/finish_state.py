@@ -62,16 +62,43 @@ def _link_targets(entry: Mapping[str, Any], relation: str) -> list[str]:
     return []
 
 
-def undecided_after_conclusion(entries: list[dict[str, Any]], branch: str) -> list[dict[str, str]]:
-    """The branch's (or merged study's) entries that a standing Conclusion left undecided.
+def _question_ancestors(entries: list[dict[str, Any]], start_ids: set[str]) -> set[str]:
+    """Every question in ``start_ids`` plus any earlier question reached via reframing."""
+    by_id = {str(entry["id"]): entry for entry in entries if entry.get("id")}
+    seen = set(start_ids)
+    queue = list(start_ids)
+    while queue:
+        qid = queue.pop()
+        entry = by_id.get(qid)
+        if entry is not None:
+            for older in _link_targets(entry, "reframes"):
+                if older not in seen:
+                    seen.add(older)
+                    queue.append(older)
+        for candidate in entries:
+            if candidate.get("type") != "reframe":
+                continue
+            if qid in _link_targets(candidate, "new_question"):
+                for older in _link_targets(candidate, "old_question"):
+                    if older not in seen:
+                        seen.add(older)
+                        queue.append(older)
+    return seen
 
-    Only entries written before the latest standing Conclusion count: an
-    experiment started after it is new work, and one that waits on the person's review
-    is rightly still ``running`` when the turn ends. When a standing Conclusion merges
-    workflow branches (``links.merges`` or answers a root Question opened on another
-    branch), undecided entries across the merged branches are included so neither the
-    merge step nor the root conversation leaves sibling hypotheses/experiments open.
+
+def undecided_after_conclusion(
+    entries: list[dict[str, Any]], branch: str, *, app: Any = None
+) -> list[dict[str, str]]:
+    """The study's entries that a standing Conclusion on ``branch`` left open or undecided.
+
+    Only entries written at or before the latest standing Conclusion count: an
+    experiment started after it is new work. Entries on helper/sub-agent branches that
+    sit under the concluded question (or any reframed ancestor of it), as well as any
+    merged branches (``links.merges`` or cross-branch question), are included so neither
+    a parent session nor a merge step leaves helper methods, ideas or questions open.
     """
+    from clio_agent.gact.science_log.checks import Study  # noqa: PLC0415
+
     questions_by_id = {
         str(entry["id"]): str(entry.get("branch") or "")
         for entry in entries
@@ -99,7 +126,22 @@ def undecided_after_conclusion(entries: list[dict[str, Any]], branch: str) -> li
         )
         for entry in concluded_entries
     )
-    return unsettled(earlier, branch="" if spans_branches else branch)
+    if spans_branches:
+        scoped = earlier
+    else:
+        concluded_questions = _question_ancestors(
+            entries,
+            {q for entry in concluded_entries for q in _link_targets(entry, "question")},
+        )
+        study_idx = Study(earlier)
+        scoped = [
+            entry
+            for entry in earlier
+            if str(entry.get("branch") or "") == branch
+            or str(entry.get("id") or "") in concluded_questions
+            or study_idx.question_of(entry) in concluded_questions
+        ]
+    return unsettled(scoped, all_entries=entries, concluding_branch=branch, app=app)
 
 
 def _part(part: Any, key: str) -> Any:
@@ -629,7 +671,7 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
             "state": "study_not_opened",
         }
     effective = log.effective(study)
-    rows = undecided_after_conclusion(effective, session_id)
+    rows = undecided_after_conclusion(effective, session_id, app=app)
     if rows:
         return {"decision": "deny", "reason": said(rows), "state": "undecided_after_conclusion"}
     is_delegated = bool(
