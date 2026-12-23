@@ -304,6 +304,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         deleted_messages: list[Message],
         target_message_id: str = "",
         include_target: bool = False,
+        memory_scope: str = "gact_visible_transcript_only",
     ) -> dict[str, Any]:
         from clio_agent.gact.session_input import withdraw_message_inputs
 
@@ -324,7 +325,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                     "deleted_message_ids": deleted_ids,
                     "target_message_id": target_message_id,
                     "include_target": include_target,
-                    "memory_scope": "gact_visible_transcript_only",
+                    "memory_scope": memory_scope,
                     "occurred_at": datetime.now(timezone.utc).isoformat(),
                 },
             },
@@ -347,7 +348,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             "deleted_messages": deleted_ids,
             "reverted_message_ids": deleted_ids,
             "message_count": len(replacement_messages),
-            "memory_scope": "gact_visible_transcript_only",
+            "memory_scope": memory_scope,
             "session": session_payload,
         }
 
@@ -357,6 +358,10 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         if sess is None:
             raise session_not_found(sid)
         _reject_rollback_while_active(sid, sess)
+        if (sess.metadata.get("external_agent") or {}).get("checkpoints"):
+            raise HTTPException(
+                status_code=409, detail="Use a peer checkpoint to rewind this session"
+            )
         # Malformed/``null`` body is ``{}`` (traced); a non-object JSON payload is a
         # 422 -- undo is destructive and must not proceed on a coerced body.
         try:
@@ -478,6 +483,11 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         keep_end = target_index if include_target else target_index + 1
         kept = messages[:keep_end]
         deleted = messages[keep_end:]
+        manager = getattr(app.state, "external_agents", None)
+        binding = manager.session_binding(sid) if manager else None
+        mode = str(body.get("mode") or "")
+        if binding and binding.get("checkpoints") and not mode:
+            raise HTTPException(status_code=422, detail="Choose paired, files or summary rewind")
         deps.guard_direct_destructive_action(
             app,
             session_id=sid,
@@ -487,10 +497,39 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                 "session_id": sid,
                 "message_id": target_message_id,
                 "include_target": include_target,
+                **({"mode": mode} if mode else {}),
             },
-            summary=f"rewind session {sid} to message {target_message_id}",
+            summary=f"rewind session {sid} to message {target_message_id}"
+            + (f" ({mode})" if mode else ""),
             reason="user_requested_session_rewind",
         )
+        if manager is not None and binding and mode:
+            from clio_agent.gact.external_agents.types import ExternalAgentError
+            from clio_agent.gact.routes.external_agents import _http_error
+
+            try:
+                async with manager.rewind(sid, kept, mode) as rewind:
+                    if mode == "recover":
+                        return {
+                            "session_id": sid,
+                            "memory_scope": "restored_continuation",
+                            **rewind,
+                        }
+                    if mode == "files":
+                        return {"session_id": sid, "memory_scope": "files_only", **rewind}
+                    result = await _commit_rollback(
+                        sid,
+                        operation="rewind",
+                        kept_messages=kept,
+                        deleted_messages=deleted,
+                        target_message_id=target_message_id,
+                        include_target=include_target,
+                        memory_scope="peer_and_transcript",
+                    )
+                result["session"] = app.state.sessions.get(sid).to_wire()
+                return {**result, **rewind}
+            except ExternalAgentError as exc:
+                raise _http_error(exc) from exc
         return await _commit_rollback(
             sid,
             operation="rewind",

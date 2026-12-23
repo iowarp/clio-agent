@@ -41,10 +41,14 @@ def _github_grant_changed() -> None:
     """
     from datetime import datetime, timezone  # noqa: PLC0415
 
+    from clio_agent.gact.external_agents.proxy_session import (  # noqa: PLC0415
+        invalidate_all_proxy_grants,
+    )
     from clio_agent.providers.copilot.sessions import SESSION_POOL  # noqa: PLC0415
     from clio_agent.providers.model_discovery.overlay import update_entry_fields  # noqa: PLC0415
 
     SESSION_POOL.release_all()
+    invalidate_all_proxy_grants()
     update_entry_fields("copilot", {"account_changed_at": datetime.now(timezone.utc).isoformat()})
 
 
@@ -91,7 +95,7 @@ def install_copilot_token_source(service: Any) -> None:
             return cred.secret.token.strip(), max(1, rem)
 
         # Prefer an explicit vaulted Copilot credential first, then CLIO's linked
-        # GitHub vault account, and finally the machine's gh CLI sign-in.
+        # GitHub vault account (never fall back to external CLI credentials).
         if vault.posture().locked and (
             vault.list(provider=_GITHUB) or vault.list(provider="copilot")
         ):
@@ -107,10 +111,6 @@ def install_copilot_token_source(service: Any) -> None:
             cred = auth.get_vault_copilot_credential()
             if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token.strip():
                 return cred.secret.token.strip(), 86400
-        if not service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB):
-            cli_tok = auth.gh_cli_token()
-            if cli_tok:
-                return cli_tok, 86400
         # The one GitHub link; an unusable one raises its typed reason (a PermissionError).
         return link.credential(COPILOT, refresh_within=auth.TOKEN_REFRESH_LEAD_S)
 
@@ -168,7 +168,6 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
     state, never the network.
     """
     from clio_agent.providers import model_discovery  # noqa: PLC0415
-    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
     from clio_agent.providers.copilot.errors import COPILOT_SIGNED_OUT_MESSAGE  # noqa: PLC0415
     from clio_agent.providers.support_restore import missing_support_status  # noqa: PLC0415
     from clio_agent.vault import get_vault  # noqa: PLC0415
@@ -183,7 +182,7 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
             False,
             "",
         )
-    if not copilot_vault_connected(app) and not copilot_auth.gh_cli_token():
+    if not copilot_vault_connected(app):
         return "auth_required", COPILOT_SIGNED_OUT_MESSAGE, False, ""
     try:
         overlay = model_discovery.overlay_models_wire("copilot", "copilot")

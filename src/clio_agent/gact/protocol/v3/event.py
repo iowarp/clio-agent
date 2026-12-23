@@ -496,6 +496,31 @@ def _semantic_event(event: Event, payload: dict[str, Any], session: Any) -> _Pro
     return _Projection(event_type, body, str(body.get("compaction_id") or "") or None)
 
 
+def _external_agent_permission_declined(
+    event: Event, payload: dict[str, Any], session: Any
+) -> _Projection | None:
+    """Project an external-agent permission decline onto its live tool row."""
+    del session
+    tool_call_id = str(payload.get("tool_call_id") or "").strip()
+    if not tool_call_id:
+        return None
+    reason = str(payload.get("reason") or "permission_declined").strip()
+    message = str(payload.get("message") or "").strip() or reason
+    tool_name = str(payload.get("tool_name") or payload.get("title") or "external_tool").strip()
+    title = str(payload.get("title") or "").strip()
+    projected: dict[str, Any] = {
+        "id": tool_call_id,
+        "session_id": event.session_id,
+        **({"run_id": str(payload["turn_id"])} if payload.get("turn_id") else {}),
+        "name": tool_name,
+        **({"title": title} if title else {}),
+        "state": "denied",
+        "completed_at": event.occurred_at,
+        "error": message,
+    }
+    return _Projection("tool.upserted", projected, tool_call_id)
+
+
 _EVENT_PROJECTORS: dict[str, _Projector] = {
     "semantic.event": _semantic_event,
     "server.connected": _stream_live,
@@ -517,6 +542,7 @@ _EVENT_PROJECTORS: dict[str, _Projector] = {
     "tool.call.progress": _tool_progress,
     "tool.presentation.delta": _tool_presentation_delta,
     "tool.call.completed": _tool_completed,
+    "external_agent.permission_declined": _external_agent_permission_declined,
     "permission.requested": _permission_requested,
     "permission.resolved": _permission_resolved,
     **COMPOSER_PROJECTORS,

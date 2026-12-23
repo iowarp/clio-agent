@@ -52,6 +52,8 @@ _ELICITATION_SOURCE = "mcp_elicitation"
 RESERVED_METADATA_KEYS = frozenset(
     {
         "agent_flow",
+        "external_agent",  # trusted plugin binding, worktree and peer checkpoint intent
+        "peer_continuation",
         UNATTENDED_KEY,
         RUN_LIMITS_KEY,
         TRUSTED_KEY,

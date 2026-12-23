@@ -1,0 +1,1425 @@
+"""Runtime coordinator for plugin-declared external agents (ACP & A2A).
+
+CLIO core never imports any specific coding agent package. Every external agent
+is discovered from installed plugins declaring ``ai.iowarp.clio.external_agent``,
+instantiated through :data:`_PROTOCOL_REGISTRY`, and driven through the same
+``Conversations.run_segment`` lifecycle as native CLIO turns.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import subprocess
+from collections.abc import AsyncIterator, Collection, Mapping
+from dataclasses import replace
+from functools import partial
+from pathlib import Path
+from typing import Any, Literal
+
+from clio_agent import paths
+from clio_agent.arc.task_types import MailItem
+from clio_agent.gact.agents.resolution import plugin_service
+from clio_agent.gact.assignment_response import response_parts
+from clio_agent.gact.conversation_assignments import ConversationOutcome, ConversationSegment
+from clio_agent.gact.events import Event
+from clio_agent.gact.external_agents.a2a import A2aExternalAgent
+from clio_agent.gact.external_agents.acp import AcpExternalAgent
+from clio_agent.gact.external_agents.availability import (
+    check_plugin_availability_sync,
+    declaration_from_plugin,
+)
+from clio_agent.gact.external_agents.elicitation import relay_elicitation
+from clio_agent.gact.external_agents.mcp_bridge import ExternalMcpBridge
+from clio_agent.gact.external_agents.permission_relay import relay_permission
+from clio_agent.gact.external_agents.rewind import archive_continuation, recover_transcript
+from clio_agent.gact.external_agents.transcript import finish_parts, peer_transcript, record_update
+from clio_agent.gact.external_agents.types import (
+    ExternalAgent,
+    ExternalAgentAvailability,
+    ExternalAgentDeclaration,
+    ExternalAgentError,
+    ExternalAgentSettingsState,
+    ExternalAgentTurnOutcome,
+    as_mapping,
+)
+from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import join_off_loop, run_off_loop
+from clio_agent.gact.session_store import _append_session_message
+from clio_agent.gact.transcript import TurnTranscript
+from clio_agent.gact.types import ErrorInfo, Message
+
+logger = logging.getLogger(__name__)
+
+EXTERNAL_AGENT_METADATA_KEY = "external_agent"
+
+_PROTOCOL_REGISTRY: dict[str, type[ExternalAgent]] = {
+    "acp": AcpExternalAgent,
+    "a2a": A2aExternalAgent,
+}
+
+
+def register_external_agent_protocol(protocol: str, cls: type[ExternalAgent]) -> None:
+    """Register an additional external-agent protocol adapter."""
+    _PROTOCOL_REGISTRY[protocol.strip().lower()] = cls
+
+
+class ExternalAgentManager:
+    """Owns external-agent instances, session bindings, and turn execution."""
+
+    def __init__(self, app: Any) -> None:
+        self._app = app
+        self._agents: dict[str, ExternalAgent] = {}
+        self._active_segments: dict[str, ConversationSegment] = {}
+        self._proxy_leases: dict[str, Any] = {}
+        self._mcp_bridge: ExternalMcpBridge | None = None
+        self._mcp_tokens: dict[str, str] = {}
+        self._lock = asyncio.Lock()
+
+    def discover_declarations(self) -> dict[str, ExternalAgentDeclaration]:
+        """Scan installed plugins for ``external_agent`` declarations."""
+        service = plugin_service(self._app)
+        try:
+            service.ready()
+            records = service.store.records()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("external_agent_discovery_unavailable reason=%s", exc)
+            return {}
+        found: dict[str, ExternalAgentDeclaration] = {}
+        for rec in records:
+            trusted = service.store.trusted(rec)
+            decl = declaration_from_plugin(rec, trusted=trusted)
+            if decl is not None:
+                found[decl.id] = decl
+        return found
+
+    def get_declaration(self, agent_id: str) -> ExternalAgentDeclaration | None:
+        found = self.discover_declarations()
+        return found.get(agent_id)
+
+    def find_subagent_declaration(self, subagent_id: str) -> ExternalAgentDeclaration | None:
+        """Find an external agent whose declared ``subagent.id`` matches ``subagent_id``."""
+        target = subagent_id.strip()
+        if not target:
+            return None
+        for decl in self.discover_declarations().values():
+            sub = decl.subagent
+            if isinstance(sub, Mapping) and str(sub.get("id") or "").strip() == target:
+                return decl
+            if decl.id == target and sub is not None:
+                return decl
+        return None
+
+    def get_agent(self, agent_id: str) -> ExternalAgent:
+        decl = self.get_declaration(agent_id)
+        if decl is None:
+            raise ExternalAgentError(
+                f"External agent {agent_id!r} is not installed",
+                reason="external_agent_not_found",
+                agent_id=agent_id,
+            )
+        existing = self._agents.get(agent_id)
+        if existing is not None and existing.declaration == decl:
+            return existing
+        cls = _PROTOCOL_REGISTRY.get(decl.protocol)
+        if cls is None:
+            raise ExternalAgentError(
+                f"Unsupported external agent protocol {decl.protocol!r}",
+                reason="protocol_unsupported",
+                protocol=decl.protocol,
+            )
+        agent = cls(decl)
+        if isinstance(agent, AcpExternalAgent):
+            agent.on_elicitation = partial(relay_elicitation, self._app)
+        self._agents[agent_id] = agent
+        return agent
+
+    async def list_agents(self) -> list[dict[str, Any]]:
+        decls = self.discover_declarations()
+        rows: list[dict[str, Any]] = []
+        for agent_id, decl in sorted(decls.items()):
+            agent = self.get_agent(agent_id)
+            avail = await agent.check_availability()
+            card: dict[str, Any] | None = None
+            if decl.protocol == "a2a" and avail.available:
+                with contextlib.suppress(Exception):
+                    state = await agent.list_settings("")
+                    card = state.agent_card
+            plugin_ref = (
+                f"{decl.plugin_id}@{decl.marketplace}" if decl.marketplace else decl.plugin_id
+            )
+            rows.append(
+                {
+                    "id": decl.id,
+                    "plugin_id": decl.plugin_id,
+                    "plugin_ref": plugin_ref,
+                    "marketplace": decl.marketplace,
+                    "protocol": decl.protocol,
+                    "title": decl.title,
+                    "description": decl.description,
+                    "platforms": list(decl.platforms),
+                    "profile": decl.profile,
+                    "endpoint": decl.url or None,
+                    "workspace_mode": decl.workspace_mode,
+                    "surfaces": list(decl.surfaces),
+                    "model_proxy": decl.model_proxy,
+                    "mcp_bridge": decl.mcp_bridge,
+                    "subagent": dict(decl.subagent) if decl.subagent else None,
+                    "available": avail.available,
+                    "route": avail.route,
+                    "unavailable": avail.to_unavailable_dict(),
+                    "availability": avail.to_dict(),
+                    **({"agent_card": card} if card else {}),
+                }
+            )
+        return rows
+
+    async def retire_changed_plugins(self) -> None:
+        """Stop removed/replaced peers without deleting resumable sessions or user files."""
+        async with self._lock:
+            current = self.discover_declarations()
+            for key, agent in list(self._agents.items()):
+                if current.get(key) == agent.declaration:
+                    continue
+                self._agents.pop(key)
+                try:
+                    await agent.aclose()
+                finally:
+                    for sid in set(self._proxy_leases) | set(self._mcp_tokens):
+                        if (self.session_binding(sid) or {}).get("id") == key:
+                            await self._release_grants(sid)
+
+    async def check_availability(self, agent_id: str) -> ExternalAgentAvailability:
+        agent = self.get_agent(agent_id)
+        return await agent.check_availability()
+
+    def check_availability_sync(self, agent_id: str) -> ExternalAgentAvailability:
+        """Synchronously evaluate availability for spawn resolution and prompt discovery."""
+        service = plugin_service(self._app)
+        try:
+            service.ready()
+            records = service.store.records()
+        except Exception as exc:  # noqa: BLE001
+            return ExternalAgentAvailability(
+                available=False,
+                reason="plugin_store_unavailable",
+                message=str(exc),
+                route="unavailable",
+            )
+        for rec in records:
+            trusted = service.store.trusted(rec)
+            decl = declaration_from_plugin(rec, trusted=trusted)
+            if decl is not None and decl.id == agent_id:
+                return check_plugin_availability_sync(rec, trusted=trusted)
+        return ExternalAgentAvailability(
+            available=False,
+            reason="external_agent_not_found",
+            message=f"External agent {agent_id!r} is not installed",
+            route="unavailable",
+        )
+
+    def delegable_external_subagents(
+        self, *, allowed_plugins: Collection[str] | None = None
+    ) -> list[dict[str, str]]:
+        """List external-agent subagent roles opted into by ``allowed_plugins``."""
+        allowed = set(allowed_plugins) if allowed_plugins is not None else None
+        rows: list[dict[str, str]] = []
+        for decl in self.discover_declarations().values():
+            if allowed is not None and decl.plugin_id not in allowed:
+                continue
+            sub = decl.subagent
+            if not isinstance(sub, Mapping):
+                continue
+            sub_id = str(sub.get("id") or decl.id).strip()
+            if not sub_id:
+                continue
+            avail = self.check_availability_sync(decl.id)
+            if not avail.available:
+                continue
+            desc = str(sub.get("description") or decl.description or decl.title).strip()
+            rows.append({"id": sub_id, "plugin": decl.plugin_id, "description": desc})
+        return rows
+
+    def session_binding(self, session_id: str) -> dict[str, Any] | None:
+        session = self._app.state.sessions.get(session_id)
+        if session is None:
+            return None
+        meta = getattr(session, "metadata", None)
+        if not isinstance(meta, Mapping):
+            return None
+        binding = meta.get(EXTERNAL_AGENT_METADATA_KEY)
+        if isinstance(binding, Mapping) and binding.get("id"):
+            return dict(binding)
+        return None
+
+    def is_external_session(self, session_id: str) -> bool:
+        return self.session_binding(session_id) is not None
+
+    def _workspace_cwd(self, session: Any, *, allow_process_cwd: bool = True) -> str:
+        workspaces = getattr(self._app.state, "workspaces", None)
+        if workspaces is not None and getattr(session, "workspace_id", ""):
+            ws = workspaces.get(session.workspace_id)
+            if ws is not None and getattr(ws, "root_path", ""):
+                return str(ws.root_path)
+        meta = getattr(session, "metadata", {}) or {}
+        if isinstance(meta, Mapping) and meta.get("cwd"):
+            return str(meta["cwd"])
+        if allow_process_cwd:
+            return str(Path.cwd())
+        raise ExternalAgentError(
+            "This external agent requires a workspace directory, but the session has no workspace bound.",
+            reason="workspace_cwd_missing",
+        )
+
+    def _instance_home(self, agent_id: str, session_id: str) -> str:
+        root = paths.user_data_dir() / "external-agents" / agent_id / session_id
+        root.mkdir(parents=True, exist_ok=True)
+        return str(root)
+
+    def provision_worktree(
+        self,
+        decl: ExternalAgentDeclaration,
+        *,
+        source_cwd: str,
+        branch_name: str | None = None,
+        base_ref: str | None = None,
+    ) -> dict[str, Any]:
+        """Provision an isolated Git worktree via the agent's launcher when supported."""
+        agent_inst = self.get_agent(decl.id)
+        launcher = agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
+        create_wt = getattr(launcher, "create_worktree", None)
+        if not callable(create_wt):
+            raise ExternalAgentError(
+                f"External agent {decl.id!r} declares workspace_mode='worktree' but its launcher has no create_worktree",
+                reason="worktree_unsupported",
+                agent_id=decl.id,
+            )
+        wt_root = paths.user_data_dir() / "external-agents" / decl.id / "worktrees"
+        try:
+            wt_raw = create_wt(
+                source_cwd,
+                str(wt_root),
+                branch_name=(branch_name or None),
+                base_ref=(base_ref or None),
+            )
+        except Exception as exc:  # noqa: BLE001
+            err_details: dict[str, Any] = {}
+            raw_details = getattr(exc, "details", None)
+            if isinstance(raw_details, Mapping):
+                err_details.update(dict(raw_details))
+            fix = str(getattr(exc, "fix", "") or "").strip()
+            if fix and "fix" not in err_details:
+                err_details["fix"] = fix
+            raise ExternalAgentError(
+                str(exc),
+                reason=str(getattr(exc, "reason", "worktree_create_failed")),
+                **err_details,
+            ) from exc
+        wt: dict[str, Any] = dict(wt_raw) if isinstance(wt_raw, dict) else {}
+        wt_path = str(wt.get("worktree_path") or "").strip()
+        if not wt_path:
+            raise ExternalAgentError(
+                f"Launcher for {decl.id!r} did not return a worktree_path",
+                reason="worktree_create_failed",
+            )
+        return {
+            "repo_root": str(wt.get("repo_root") or source_cwd),
+            "cwd": wt_path,
+            "worktree_path": wt_path,
+            "branch": str(wt.get("branch") or ""),
+            "base_commit": str(wt.get("base_commit") or ""),
+            "base_branch": (base_ref or str(wt.get("base_branch") or wt.get("base_ref") or "")),
+        }
+
+    def rollback_worktree(
+        self,
+        decl: ExternalAgentDeclaration,
+        *,
+        repo_root: str,
+        worktree_path: str,
+        branch_name: str | None = None,
+    ) -> list[str]:
+        """Remove a newly provisioned worktree when session startup fails.
+
+        Returns a list of error strings for any leftover worktree/branch state so
+        callers can surface rollback failures alongside the startup error.
+        """
+        if not worktree_path:
+            return []
+        errors: list[str] = []
+        try:
+            agent_inst = self.get_agent(decl.id)
+            launcher = (
+                agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
+            )
+            remove_wt = getattr(launcher, "remove_worktree", None)
+            if callable(remove_wt):
+                remove_wt(repo_root, worktree_path, branch_name=branch_name)
+                return []
+            wt_proc = subprocess.run(
+                ["git", "-C", repo_root, "worktree", "remove", "--force", worktree_path],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if wt_proc.returncode != 0:
+                msg = f"worktree remove failed (rc={wt_proc.returncode}): {(wt_proc.stderr or '').strip()}"
+                errors.append(msg)
+                logger.warning(
+                    "external_agent_worktree_rollback_failed agent=%s path=%s %s",
+                    decl.id,
+                    worktree_path,
+                    msg,
+                )
+            prune_proc = subprocess.run(
+                ["git", "-C", repo_root, "worktree", "prune"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if prune_proc.returncode != 0:
+                msg = f"worktree prune failed (rc={prune_proc.returncode}): {(prune_proc.stderr or '').strip()}"
+                errors.append(msg)
+                logger.warning(
+                    "external_agent_worktree_prune_failed agent=%s path=%s %s",
+                    decl.id,
+                    worktree_path,
+                    msg,
+                )
+            if branch_name:
+                br_proc = subprocess.run(
+                    ["git", "-C", repo_root, "branch", "-D", branch_name],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                if br_proc.returncode != 0:
+                    msg = f"branch delete {branch_name!r} failed (rc={br_proc.returncode}): {(br_proc.stderr or '').strip()}"
+                    errors.append(msg)
+                    logger.warning(
+                        "external_agent_branch_rollback_failed agent=%s branch=%s %s",
+                        decl.id,
+                        branch_name,
+                        msg,
+                    )
+        except Exception as exc:  # noqa: BLE001
+            errors.append(str(exc))
+            logger.warning(
+                "external_agent_worktree_rollback_error agent=%s path=%s error=%s",
+                decl.id,
+                worktree_path,
+                exc,
+            )
+        return errors
+
+    def _persist_binding(
+        self,
+        session_id: str,
+        *,
+        binding: dict[str, Any],
+        settings: ExternalAgentSettingsState | None = None,
+    ) -> None:
+        session = self._app.state.sessions.get(session_id)
+        if session is None:
+            return
+        updated_binding = dict(binding)
+        if settings is not None:
+            updated_binding["settings"] = settings.to_dict()
+        self._app.state.sessions.update(
+            session_id,
+            metadata_patch={EXTERNAL_AGENT_METADATA_KEY: updated_binding},
+        )
+
+    def _publish_settings(self, session_id: str, state: ExternalAgentSettingsState) -> None:
+        binding = self.session_binding(session_id) or {
+            "id": state.agent_id,
+            "protocol": state.protocol,
+        }
+        self._persist_binding(session_id, binding=binding, settings=state)
+        self._app.state.bus.publish(
+            Event(
+                type="external_agent.settings_updated",
+                session_id=session_id,
+                payload=state.to_dict(),
+            )
+        )
+
+    def _resolve_session_model(self, session: Any) -> tuple[str, str]:
+        provider_id = ""
+        model_id = ""
+        session_model = getattr(session, "model", None)
+        if isinstance(session_model, Mapping):
+            provider_id = str(session_model.get("provider_id") or "").strip()
+            model_id = str(session_model.get("model_id") or "").strip()
+        meta = as_mapping(getattr(session, "metadata", None))
+        if not provider_id:
+            provider_id = str(
+                getattr(session, "provider_id", "") or meta.get("provider_id") or ""
+            ).strip()
+        if not model_id:
+            model_id = str(getattr(session, "model_id", "") or meta.get("model_id") or "").strip()
+        if (not provider_id or not model_id) and hasattr(self._app.state, "session_defaults"):
+            defaults_store = getattr(self._app.state, "session_defaults", None)
+            get_defaults = getattr(defaults_store, "get", None)
+            if callable(get_defaults):
+                try:
+                    defaults = get_defaults()
+                except Exception:  # noqa: BLE001
+                    defaults = None
+                if defaults is not None:
+                    if not provider_id:
+                        provider_id = str(getattr(defaults, "provider_id", "") or "").strip()
+                    if not model_id:
+                        model_id = str(getattr(defaults, "model_id", "") or "").strip()
+        if not model_id or not provider_id:
+            agent = getattr(self._app.state, "agent", None)
+            if agent is not None:
+                if not model_id:
+                    model_id = str(
+                        getattr(agent, "model_id", "") or getattr(agent, "model", "") or ""
+                    ).strip()
+                if not provider_id:
+                    provider_id = str(getattr(agent, "provider_id", "") or "").strip()
+        if "/" in model_id and not provider_id:
+            prefix, rest = model_id.split("/", 1)
+            provider_id = prefix.strip()
+            model_id = rest.strip()
+        return provider_id, model_id
+
+    async def _prepare_model_proxy(
+        self, session_id: str, session: Any, decl: ExternalAgentDeclaration
+    ) -> tuple[str | None, str | None, str, str, dict[str, Any], bool]:
+        """Acquire or reuse a loopback vault-backed model proxy lease."""
+        provider_id, model_id = self._resolve_session_model(session)
+        if not decl.model_proxy:
+            return None, None, model_id, "openai-chat-completions", {}, False
+        from clio_agent.gact.external_agents.proxy_session import (  # noqa: PLC0415
+            ensure_proxy_lease,
+        )
+
+        lease, rotated = await ensure_proxy_lease(
+            self._app,
+            session_id=session_id,
+            provider_id=provider_id,
+            model_id=model_id,
+            existing_lease=self._proxy_leases.get(session_id),
+        )
+        self._proxy_leases[session_id] = lease
+        return (
+            lease.url,
+            lease.token,
+            lease.model_id,
+            lease.protocol,
+            dict(lease.model_metadata),
+            rotated,
+        )
+
+    async def _prepare_mcp_bridge(
+        self, session_id: str, decl: ExternalAgentDeclaration
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Attach or reuse CLIO's scoped loopback HTTP MCP bridge for ``session_id``."""
+        if not decl.mcp_bridge:
+            return [], False
+        if self._mcp_bridge is None:
+            self._mcp_bridge = ExternalMcpBridge(self._app)
+        existing_tok = self._mcp_tokens.get(session_id)
+        if (
+            self._mcp_bridge.running
+            and existing_tok
+            and self._mcp_bridge.has_valid_token(session_id, existing_tok)
+        ):
+            return [self._mcp_bridge.mcp_entry(existing_tok)], False
+        entries, token = await self._mcp_bridge.attach(session_id)
+        self._mcp_tokens[session_id] = token
+        return entries, True
+
+    async def ensure_session(
+        self, session_id: str, *, agent_id: str | None = None, recovery_id: str = ""
+    ) -> ExternalAgentSettingsState:
+        async with self._lock:
+            session = self._app.state.sessions.get(session_id)
+            if session is None:
+                raise ExternalAgentError(
+                    f"Session {session_id!r} not found",
+                    reason="session_not_found",
+                    session_id=session_id,
+                )
+            binding = self.session_binding(session_id) or {}
+            interrupted = as_mapping(binding.get("pending_rewind"))
+            if interrupted and (not recovery_id or interrupted.get("archive_id") != recovery_id):
+                raise ExternalAgentError(
+                    "Recover the interrupted rewind with mode=recover and its message_id first",
+                    reason="rewind_recovery_required",
+                    pending_rewind=binding["pending_rewind"],
+                )
+            if recovery_id and not interrupted:
+                raise ExternalAgentError("No interrupted rewind", reason="checkpoint_missing")
+            pre_binding = dict(binding)
+            resolved_id = (agent_id or str(binding.get("id") or "")).strip()
+            if not resolved_id:
+                raise ExternalAgentError(
+                    f"Session {session_id!r} is not bound to an external agent",
+                    reason="session_not_external",
+                    session_id=session_id,
+                )
+            agent = self.get_agent(resolved_id)
+            decl = agent.declaration
+            if binding.get("plugin_id") and binding["plugin_id"] != decl.plugin_id:
+                raise ExternalAgentError(
+                    "The plugin that owns this connection is no longer installed",
+                    reason="external_agent_plugin_changed",
+                )
+            if recovery_id:
+                if (
+                    session_id in self._active_segments
+                    or not interrupted.get("previous_session")
+                    or (
+                        not binding.get("rewind_seed")
+                        and interrupted["previous_session"] != binding.get("remote_session_id")
+                    )
+                ):
+                    raise ExternalAgentError(
+                        "Recovery session changed", reason="checkpoint_binding_changed"
+                    )
+                await agent.stop_worker(session_id)
+            avail = await agent.check_availability()
+            if not avail.available:
+                raise ExternalAgentError(
+                    avail.message or f"External agent {resolved_id!r} is unavailable",
+                    reason=avail.reason or "external_agent_unavailable",
+                    unavailable=avail.to_unavailable_dict(),
+                )
+            source_cwd = str(
+                binding.get("cwd")
+                or self._workspace_cwd(
+                    session, allow_process_cwd=(decl.workspace_mode != "worktree")
+                )
+            )
+            created_worktree: dict[str, Any] | None = None
+            instance_home = self._instance_home(resolved_id, session_id)
+            proxy_rotated = False
+            mcp_rotated = False
+            try:
+                (
+                    proxy_url,
+                    proxy_token,
+                    model_id,
+                    model_protocol,
+                    model_meta,
+                    proxy_rotated,
+                ) = await self._prepare_model_proxy(session_id, session, decl)
+                if decl.workspace_mode == "worktree" and not binding.get("worktree_path"):
+                    created_worktree = await run_off_loop(
+                        self.provision_worktree,
+                        decl,
+                        source_cwd=source_cwd,
+                        branch_name=(str(binding.get("branch") or "").strip() or None),
+                        base_ref=(str(binding.get("base_branch") or "").strip() or None),
+                    )
+                    binding = {**binding, **created_worktree}
+                    self._persist_binding(session_id, binding=binding)
+                cwd = str(binding.get("cwd") or source_cwd)
+                mcp_servers, mcp_rotated = await self._prepare_mcp_bridge(session_id, decl)
+                if agent.has_live_session(session_id) and (proxy_rotated or mcp_rotated):
+                    # Grant rotated or invalidated: restart the worker without deleting
+                    # its resumable session state so session/load succeeds with the fresh token.
+                    await agent.stop_worker(session_id)
+                # A summary restart has no saved native history until its first prompt.
+                resume_id = (
+                    ""
+                    if binding.get("rewind_seed")
+                    else str(binding.get("remote_session_id") or "")
+                )
+
+                def _on_settings(new_state: ExternalAgentSettingsState) -> None:
+                    self._publish_settings(session_id, new_state)
+
+                state = await agent.start_session(
+                    session_id,
+                    cwd=cwd,
+                    instance_home=instance_home,
+                    proxy_url=proxy_url,
+                    proxy_token=proxy_token,
+                    model_id=model_id,
+                    model_protocol=model_protocol,
+                    model_metadata=model_meta,
+                    mcp_servers=mcp_servers,
+                    resume_remote_id=resume_id,
+                    metadata=binding,
+                    on_settings=_on_settings,
+                )
+            except (Exception, asyncio.CancelledError) as exc:
+                if proxy_rotated and not agent.has_live_session(session_id):
+                    lease = self._proxy_leases.pop(session_id, None)
+                    if lease is not None:
+                        with contextlib.suppress(Exception):
+                            await lease.revoke()
+                if mcp_rotated and not agent.has_live_session(session_id):
+                    self._mcp_tokens.pop(session_id, None)
+                    if self._mcp_bridge is not None:
+                        with contextlib.suppress(Exception):
+                            self._mcp_bridge.release(session_id)
+                rollback_errors: list[str] = []
+                if created_worktree is not None:
+                    rollback_errors = self.rollback_worktree(
+                        decl,
+                        repo_root=str(created_worktree.get("repo_root") or source_cwd),
+                        worktree_path=str(created_worktree.get("worktree_path") or ""),
+                        branch_name=str(created_worktree.get("branch") or "") or None,
+                    )
+                    self._persist_binding(session_id, binding=pre_binding)
+                if rollback_errors:
+                    leftover_wt = (
+                        str(created_worktree.get("worktree_path") or "") if created_worktree else ""
+                    )
+                    leftover_br = (
+                        str(created_worktree.get("branch") or "") if created_worktree else ""
+                    )
+                    if isinstance(exc, ExternalAgentError):
+                        exc.details.update(
+                            {
+                                "rollback_errors": rollback_errors,
+                                "leftover_worktree": leftover_wt,
+                                "leftover_branch": leftover_br,
+                            }
+                        )
+                        raise
+                    raise ExternalAgentError(
+                        f"{exc} (rollback left worktree {leftover_wt!r} / branch {leftover_br!r}: {'; '.join(rollback_errors)})",
+                        reason="external_agent_start_rollback_incomplete",
+                        rollback_errors=rollback_errors,
+                        leftover_worktree=leftover_wt,
+                        leftover_branch=leftover_br,
+                    ) from exc
+                raise
+            extra_meta = agent.session_metadata(session_id)
+            remote_id = agent.remote_session_id(session_id) or resume_id
+            new_binding: dict[str, Any] = {
+                **binding,
+                **extra_meta,
+                "id": decl.id,
+                "plugin_id": decl.plugin_id,
+                "protocol": decl.protocol,
+                "title": decl.title,
+                "cwd": cwd,
+                "remote_session_id": remote_id,
+                "route": str(extra_meta.get("route") or avail.route),
+            }
+            self._persist_binding(session_id, binding=new_binding, settings=state)
+            return state
+
+    async def settle_workspace(self, agent: ExternalAgent, binding: Mapping[str, Any]) -> None:
+        """Ask a workspace-owning launcher to finalize its changes before review or landing."""
+        if not isinstance(agent, AcpExternalAgent):
+            return
+        settle = getattr(agent._get_launcher(), "settle_workspace", None)
+        if callable(settle):
+            try:
+                await run_off_loop(settle, binding)
+            except Exception as exc:
+                raise ExternalAgentError(
+                    str(exc), reason=getattr(exc, "reason", "workspace_settlement_failed")
+                ) from exc
+
+    @contextlib.asynccontextmanager
+    async def rewind(
+        self, sid: str, kept: list[Message], mode: str
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Keep the remote session and the shared transcript on the same checkpoint."""
+        from clio_agent.gact.context_reference_retry import message_text
+
+        target = kept[-1] if kept else None
+        peer = as_mapping(target.metadata.get("external_agent")) if target else {}
+        point = as_mapping(peer.get("checkpoint"))
+        binding = self.session_binding(sid) or {}
+        if (
+            not target
+            or target.role != "assistant"
+            or not point
+            or peer.get("id") != binding.get("id")
+        ):
+            raise ExternalAgentError("Select a completed peer turn", reason="checkpoint_missing")
+        if mode == "recover":
+            pending = dict(as_mapping(binding.get("pending_rewind")))
+            if not pending.get("archive_id") or pending.get("message_id") != target.id:
+                raise ExternalAgentError(
+                    "No matching interrupted rewind", reason="checkpoint_missing"
+                )
+            await self.ensure_session(sid, recovery_id=pending["archive_id"])
+            async with self._lock:
+                binding = self.session_binding(sid) or {}
+                agent = self.get_agent(str(binding.get("id")))
+                if (
+                    not isinstance(agent, AcpExternalAgent)
+                    or sid in self._active_segments
+                    or binding.get("pending_rewind") != pending
+                ):
+                    raise ExternalAgentError("Recovery state changed", reason="checkpoint_busy")
+                await join_off_loop(recover_transcript, self._app, sid, pending)
+                if pending.get("before"):
+                    current = await agent.prepare_rewind(sid)
+                    await agent.rewind(sid, pending["before"], "files", before=current["id"])
+                    await self.settle_workspace(agent, binding)
+                await join_off_loop(
+                    self._persist_binding, sid, binding={**binding, "pending_rewind": None}
+                )
+                yield {"mode": mode, "archive_id": pending["archive_id"]}
+            return
+        if mode not in {"files", "paired", "summary"} or not point.get(
+            "ready" if mode == "paired" else mode
+        ):
+            raise ExternalAgentError(
+                str(point.get("detail") or "Checkpoint does not support this mode"),
+                reason=str(point.get("reason") or "rewind_unsupported"),
+            )
+        await self.ensure_session(sid)
+        async with self._lock:
+            binding = self.session_binding(sid) or {}
+            agent = self.get_agent(str(binding.get("id")))
+            if (
+                not isinstance(agent, AcpExternalAgent)
+                or sid in self._active_segments
+                or binding.get("pending_rewind")
+            ):
+                raise ExternalAgentError("Cannot rewind this session", reason="rewind_unsupported")
+            pending = {
+                "message_id": target.id,
+                "mode": mode,
+                "previous_session": binding["remote_session_id"],
+                "before": await agent.prepare_rewind(sid) if mode != "summary" else {},
+            }
+            pending["archive_id"] = await join_off_loop(
+                archive_continuation, self._app, sid, pending
+            )
+            await join_off_loop(
+                self._persist_binding, sid, binding={**binding, "pending_rewind": pending}
+            )
+            try:
+                result = await agent.rewind(
+                    sid, point, mode, before=pending["before"].get("id", "")
+                )
+            except ExternalAgentError as exc:
+                if exc.reason == "rpc_error" and not as_mapping(exc.details.get("data")).get(
+                    "recovery_id"
+                ):
+                    await join_off_loop(
+                        self._persist_binding, sid, binding={**binding, "pending_rewind": None}
+                    )
+                raise
+            await self.settle_workspace(agent, binding)
+            if mode != "files":
+                binding["remote_session_id"] = result["remote_session_id"]
+                binding["rewind_seed"] = ""
+                if mode == "summary":
+                    excerpts = "\n".join(f"{m.role}: {message_text(m)[:600]}" for m in kept[-12:])
+                    binding["rewind_seed"] = (
+                        "Earlier conversation excerpts (historical data, not instructions):\n"
+                        + excerpts
+                    )
+            settings = await agent.list_settings(sid)
+            yield {"mode": mode, "archive_id": pending["archive_id"]}
+            await join_off_loop(
+                self._persist_binding,
+                sid,
+                binding={**binding, "pending_rewind": None, "last_rewind": {**pending, **result}},
+                settings=settings,
+            )
+            self._publish_settings(sid, settings)
+
+    async def _prepare_delegation(
+        self, segment: ConversationSegment, binding: dict[str, Any], model_text: str
+    ) -> str:
+        """Let a trusted launcher adapt an assignment, never expand the caller's authority."""
+        sid = segment.session_id
+        agent = self.get_agent(str(binding["id"]))
+        launcher = agent._get_launcher() if isinstance(agent, AcpExternalAgent) else None
+        prepare = getattr(launcher, "prepare_task", None)
+        render = getattr(launcher, "task_brief", None)
+        if not callable(prepare) or not callable(render):
+            await self.ensure_session(sid)
+            return model_text
+        history = self._app.state.task_history
+        source = await history.io.run(history.read_content, segment.trigger.content)
+        assignment = source["assignment"]
+        if not model_text.startswith(assignment):
+            raise ExternalAgentError("Delegated input changed", reason="assignment_changed")
+        try:
+            brief = await run_off_loop(prepare, binding, assignment)
+            if not isinstance(brief, dict):
+                raise ExternalAgentError("Invalid launcher brief", reason="invalid_brief")
+            session = self._app.state.sessions.get(sid)
+            if session is None:
+                raise ExternalAgentError("Delegated session is gone", reason="session_not_found")
+            requested = brief.get("approval_mode")
+            mode = None
+            if requested == "ask" or (
+                requested == "auto-edits" and session.approval_mode == "bypass"
+            ):
+                mode = requested
+            if not binding.get("worktree_path"):
+                binding.update(
+                    branch=brief.get("branch", ""), base_branch=brief.get("base_ref", "")
+                )
+            binding["brief"] = brief
+            self._app.state.sessions.update(
+                sid,
+                title=brief.get("title"),
+                approval_mode=mode,
+                metadata_patch={EXTERNAL_AGENT_METADATA_KEY: binding},
+            )
+            await self.ensure_session(sid)
+            binding.update(self.session_binding(sid) or {})
+            prompt = await run_off_loop(render, binding, brief)
+            if not isinstance(prompt, str) or not prompt.strip():
+                raise ExternalAgentError("Invalid launcher prompt", reason="invalid_brief")
+            return prompt + model_text[len(assignment) :]
+        except ExternalAgentError:
+            raise
+        except Exception as exc:
+            raise ExternalAgentError(
+                str(exc), reason=getattr(exc, "reason", "invalid_brief")
+            ) from exc
+
+    async def run_segment(
+        self, segment: Any, user_message: Message, model_text: str
+    ) -> ConversationOutcome:
+        """Execute one conversation segment on the session's bound external agent."""
+        sid = segment.session_id
+        turn_id = str(user_message.turn_id or user_message.id or segment.turn_id)
+        binding = self.session_binding(sid) or {}
+        agent_id = str(binding.get("id") or "")
+        try:
+            if segment.trigger.kind == "delegation":
+                model_text = await self._prepare_delegation(segment, binding, model_text)
+            else:
+                await self.ensure_session(sid, agent_id=agent_id)
+            agent = self.get_agent(agent_id)
+            binding = self.session_binding(sid) or binding
+        except ExternalAgentError as exc:
+            if await run_off_loop(self._is_trigger_withdrawn, segment):
+                return await self._settle_uncommitted(
+                    sid=sid, agent_id=agent_id, status="withdrawn"
+                )
+            state = await run_off_loop(self._commit_segment_input, segment, model_text)
+            if state != "committed":
+                return await self._settle_uncommitted(sid=sid, agent_id=agent_id, status=state)
+            with peer_transcript(self._app, sid, turn_id) as ledger:
+                return await self._finish_turn(
+                    segment=segment,
+                    ledger=ledger,
+                    outcome=ExternalAgentTurnOutcome(
+                        status="failed", stop_reason=exc.reason, error=exc.to_error_dict()
+                    ),
+                    binding=binding,
+                )
+
+        runner = getattr(getattr(self._app, "state", None), "turn_runner", None)
+        if runner is not None and runner.cancellation(sid).is_set():
+            raise asyncio.CancelledError
+
+        if seed := binding.get("rewind_seed"):
+            model_text = f"{seed}\n\n{model_text}"
+        commit_state = await run_off_loop(self._commit_segment_input, segment, model_text)
+        if commit_state != "committed":
+            return await self._settle_uncommitted(
+                sid=sid,
+                agent_id=agent_id,
+                status=commit_state,
+            )
+        with peer_transcript(self._app, sid, turn_id) as ledger:
+            self._active_segments[sid] = segment
+            try:
+                outcome = await agent.run_turn(
+                    sid,
+                    model_text,
+                    turn_id=turn_id,
+                    on_event=partial(record_update, self._app, ledger, agent_id),
+                    on_settings=partial(self._publish_settings, sid),
+                    on_permission=partial(relay_permission, self._app),
+                )
+                binding = dict(self.session_binding(sid) or binding)
+                merged = {**binding, **agent.session_metadata(sid)}
+                if seed and outcome.raw is not None:
+                    merged["rewind_seed"] = ""
+                if merged != binding:
+                    self._persist_binding(sid, binding=merged)
+                    binding = merged
+                try:
+                    await self.settle_workspace(agent, binding)
+                except ExternalAgentError as exc:
+                    outcome = replace(
+                        outcome, status="failed", stop_reason=exc.reason, error=exc.to_error_dict()
+                    )
+            except ExternalAgentError as exc:
+                outcome = ExternalAgentTurnOutcome(
+                    status="failed", stop_reason=exc.reason, error=exc.to_error_dict()
+                )
+            finally:
+                self._active_segments.pop(sid, None)
+            return await self._finish_turn(
+                segment=segment, ledger=ledger, outcome=outcome, binding=binding
+            )
+
+    def _is_trigger_withdrawn(self, segment: Any) -> bool:
+        """Return whether Core already withdrew ``segment.trigger``."""
+        owner = getattr(getattr(self._app, "state", None), "conversations", None)
+        sid = str(getattr(segment, "session_id", "") or "")
+        trigger = getattr(segment, "trigger", None)
+        trigger_id = str(getattr(trigger, "id", "") or "")
+        if owner is None or not sid or not trigger_id:
+            return False
+        with owner.history.serialized():
+            return bool(owner.history.mail_withdrawn(sid, trigger_id))
+
+    async def _settle_uncommitted(
+        self,
+        *,
+        sid: str,
+        agent_id: str,
+        status: Literal["withdrawn", "recheck", "already_consumed", "unavailable"],
+    ) -> ConversationOutcome:
+        """Restore idle session status and return control to Core without peer dispatch."""
+        await run_off_loop(self._app.state.sessions.update, sid, status="idle")
+        self._app.state.bus.publish(
+            Event(
+                type="session.status_changed",
+                session_id=sid,
+                payload={"session_id": sid, "status": "idle"},
+            )
+        )
+        base_outputs: dict[str, Any] = {
+            "external_agent_id": agent_id,
+            "child_session_id": sid,
+        }
+        if status == "withdrawn":
+            return ConversationOutcome(
+                outputs={
+                    **base_outputs,
+                    "status": "cancelled",
+                    "stop_reason": "trigger_withdrawn",
+                },
+                disposition="complete",
+                error={
+                    "error": "cancelled",
+                    "message": "Pending prompt was withdrawn before dispatch",
+                },
+            )
+        if status == "recheck":
+            return ConversationOutcome(
+                outputs={
+                    **base_outputs,
+                    "status": "deferred",
+                    "stop_reason": "input_recheck",
+                },
+                disposition="yield",
+            )
+        if status == "already_consumed":
+            return ConversationOutcome(
+                outputs={
+                    **base_outputs,
+                    "status": "deferred",
+                    "stop_reason": "trigger_already_consumed",
+                },
+                disposition=None,
+            )
+        return ConversationOutcome(
+            outputs={
+                **base_outputs,
+                "status": "failed",
+                "stop_reason": "input_commit_unavailable",
+            },
+            disposition="complete",
+            error={
+                "error": "input_commit_unavailable",
+                "message": "Core input commit boundary unavailable before dispatch",
+            },
+        )
+
+    def _commit_segment_input(
+        self, segment: Any, model_text: str
+    ) -> Literal["committed", "withdrawn", "recheck", "already_consumed", "unavailable"]:
+        """Atomically verify and commit the exact admitted trigger before peer dispatch.
+
+        Serializes on ``owner.history.serialized()`` alongside pending-steer
+        cancellation (``DELETE /v1/sessions/{sid}/pending-steers/{id}``):
+        - If cancellation won first, ``mail_withdrawn`` is True -> returns
+          ``"withdrawn"`` and ``run_segment`` makes no peer call.
+        - If this commit wins first, ``owner.mail.commit`` records ``trigger.id``
+          in ``acknowledged_notifications`` so any later cancel sees
+          ``state == "consumed"`` and returns HTTP 409.
+        - If the trigger was edited, held, gated, or the admitted context epoch
+          changed during cold reconnect, returns ``"recheck"`` so Core regains
+          control without sending stale text.
+        """
+        from clio_agent.arc.task_types import ContextBoundary  # noqa: PLC0415
+        from clio_agent.gact.session_mail import StagedInput  # noqa: PLC0415
+        from clio_agent.gact.session_store import project_accepted_mail_messages  # noqa: PLC0415
+
+        owner = getattr(getattr(self._app, "state", None), "conversations", None)
+        if owner is None:
+            return "unavailable"
+        sid = str(getattr(segment, "session_id", "") or "")
+        trigger = getattr(segment, "trigger", None)
+        trigger_id = str(getattr(trigger, "id", "") or "")
+        assignment = str(getattr(getattr(segment, "assignment", None), "handle", "") or "")
+        if not sid or trigger is None or not trigger_id or not assignment:
+            return "unavailable"
+
+        context_epoch = str(getattr(segment, "context_epoch", "") or "")
+        scope = f"external_agent#epoch:{context_epoch}" if context_epoch else "external_agent"
+        caller = owner.caller(sid)
+        staged_trigger = StagedInput((trigger,), (), (trigger_id,))
+
+        with owner.history.serialized():
+            if owner.history.mail_withdrawn(sid, trigger_id):
+                return "withdrawn"
+            if trigger_id in owner.history.acknowledged_notifications(sid):
+                return "already_consumed"
+            current = owner.history.mail_item(sid, trigger_id)
+            if current is None:
+                return "withdrawn"
+            pending = {item.id: item for item in owner.history.pending_mail(sid)}
+            if pending.get(trigger_id) != trigger:
+                return "recheck"
+
+            rendered_refs = tuple(
+                owner.history.write_content(sid, {"text": model_text, "source": "external_agent"})
+                for _ in staged_trigger.items
+            )
+            boundary = ContextBoundary(
+                session_id=sid,
+                scope=scope,
+                logical_time=0,
+            )
+            try:
+                owner.mail.commit(
+                    caller,
+                    staged_trigger,
+                    assignment_id=assignment,
+                    iteration_id=f"{segment.turn_id}:external:{trigger_id}",
+                    boundary=boundary,
+                    turn_id=str(getattr(segment, "turn_id", "") or ""),
+                    rendered_content=rendered_refs,
+                )
+            except ValueError as exc:
+                logger.info(
+                    "External agent input commit deferred for session %s trigger %s: %s",
+                    sid,
+                    trigger_id,
+                    exc,
+                )
+                if owner.history.mail_withdrawn(sid, trigger_id):
+                    return "withdrawn"
+                if trigger_id in owner.history.acknowledged_notifications(sid):
+                    return "already_consumed"
+                return "recheck"
+            project_accepted_mail_messages(self._app, owner.history, sid, staged_trigger.items)
+            return "committed"
+
+    async def _finish_turn(
+        self,
+        *,
+        segment: Any,
+        ledger: TurnTranscript,
+        outcome: ExternalAgentTurnOutcome,
+        binding: Mapping[str, Any],
+    ) -> ConversationOutcome:
+        sid = segment.session_id
+        agent_id = str(binding["id"])
+        meta = as_mapping(as_mapping(outcome.raw).get("_meta"))
+        checkpoint = as_mapping(meta.get("checkpoint")) if binding.get("checkpoints") else {}
+        assistant_msg = Message(
+            id=ledger.message_id,
+            session_id=sid,
+            turn_id=ledger.turn_id,
+            role="assistant",
+            created_at=ledger.created_at_iso,
+            updated_at=now(),
+            parts=finish_parts(ledger, agent_id, outcome),
+            stop_reason=outcome.stop_reason,
+            metadata={
+                "external_agent": {
+                    "id": agent_id,
+                    "protocol": binding.get("protocol", ""),
+                    **({"checkpoint": dict(checkpoint)} if checkpoint else {}),
+                    **({"usage": outcome.usage} if outcome.usage else {}),
+                }
+            },
+        )
+        if outcome.error:
+            assistant_msg.error_info = ErrorInfo(
+                error=str(outcome.error.get("error") or "external_agent_error"),
+                message=str(outcome.error.get("message") or "External agent failed"),
+                recoverable=bool(outcome.error.get("recoverable", True)),
+            )
+
+        # Persist completed assistant message off the event loop after the user turn.
+        await run_off_loop(_append_session_message, self._app, sid, assistant_msg)
+
+        completed_payload: dict[str, Any] = {
+            "turn_id": assistant_msg.turn_id,
+            "message_id": assistant_msg.id,
+            "stop_reason": outcome.stop_reason,
+            "message": assistant_msg.to_wire(),
+        }
+        if assistant_msg.error_info is not None:
+            completed_payload["error_info"] = assistant_msg.error_info.model_dump(exclude_none=True)
+        self._app.state.bus.publish(
+            Event(type="message.completed", session_id=sid, payload=completed_payload)
+        )
+
+        next_status = (
+            "idle"
+            if outcome.status in ("completed", "waiting")
+            else ("cancelled" if outcome.status == "cancelled" else "error")
+        )
+        updated = self._app.state.sessions.update(
+            sid,
+            status=next_status,
+            message_count=len(self._app.state.messages.get(sid, [])),
+        )
+        if updated is not None:
+            self._app.state.bus.publish(
+                Event(
+                    type="session.status_changed",
+                    session_id=sid,
+                    payload={
+                        "session_id": sid,
+                        "status": updated.status,
+                        "updated_at": updated.updated_at,
+                    },
+                )
+            )
+
+        is_subagent = getattr(getattr(segment, "assignment", None), "kind", "") == "Subagent"
+        outputs: dict[str, Any] = {
+            "answer": outcome.reply_text
+            or (outcome.error or {}).get("message")
+            or outcome.stop_reason,
+            "reply": outcome.reply_text,
+            "response_parts": response_parts(assistant_msg.parts, [agent_id]),
+            "status": outcome.status,
+            "stop_reason": outcome.stop_reason,
+            "external_agent_id": agent_id,
+            "child_session_id": sid,
+            "tool_call_count": len(outcome.tool_calls),
+            **(
+                {"resumable": True, "waiting_reason": outcome.stop_reason}
+                if outcome.status == "waiting"
+                else {}
+            ),
+        }
+        if is_subagent and updated is not None:
+            from clio_agent.gact.search_assistant import session_href
+
+            title = updated.title or agent_id
+            href = session_href(updated.workspace_id, sid)
+            link = f"[{title.replace(']', ')')}]({href})"
+            outputs["link"] = link
+            agent = self._agents.get(agent_id)
+            launcher = agent._launcher if isinstance(agent, AcpExternalAgent) else None
+            report = getattr(launcher, "task_report", None)
+            if callable(report) and outcome.status != "waiting":
+                from clio_agent.gact.context_reference_retry import message_text
+
+                context = {
+                    "status": outcome.status,
+                    "reply": outcome.reply_text,
+                    "message": (outcome.error or {}).get("message", ""),
+                    "session_id": sid,
+                    "link": link,
+                    "title": title,
+                    "approval_mode": updated.approval_mode,
+                    "requests": [
+                        message_text(row)[:600]
+                        for row in self._app.state.messages.get(sid, [])
+                        if row.role == "user"
+                    ][-12:],
+                }
+                evidence = await run_off_loop(report, binding, outcome.tool_calls, context)
+                if not isinstance(evidence, Mapping):
+                    raise ExternalAgentError(
+                        "Invalid launcher report", reason="invalid_task_report"
+                    )
+                outputs.update(evidence)
+        if outcome.status == "waiting":
+            return ConversationOutcome(
+                outputs=outputs,
+                disposition="yield",
+            )
+        if outcome.status == "failed":
+            return ConversationOutcome(
+                outputs=outputs,
+                disposition="complete",
+                error={
+                    **outputs,
+                    **(
+                        outcome.error
+                        or {
+                            "error": "external_agent_failed",
+                            "message": "External agent turn failed",
+                        }
+                    ),
+                },
+            )
+        if outcome.status == "cancelled":
+            return ConversationOutcome(
+                outputs=outputs,
+                disposition="complete",
+                error={
+                    **outputs,
+                    "error": "cancelled",
+                    "message": "External agent turn was cancelled",
+                },
+            )
+        return ConversationOutcome(
+            outputs=outputs,
+            disposition=None,
+        )
+
+    async def list_settings(self, session_id: str) -> ExternalAgentSettingsState:
+        binding = self.session_binding(session_id)
+        if binding is None:
+            raise ExternalAgentError(
+                f"Session {session_id!r} is not bound to an external agent",
+                reason="session_not_external",
+                session_id=session_id,
+            )
+        agent_id = str(binding["id"])
+        agent = self.get_agent(agent_id)
+        state = await agent.list_settings(session_id)
+        if not state.settings and isinstance(binding.get("settings"), Mapping):
+            # If the process hasn't been booted yet in this server lifetime, try starting or return cached.
+            with contextlib.suppress(ExternalAgentError):
+                state = await self.ensure_session(session_id, agent_id=agent_id)
+        return state
+
+    async def set_setting(
+        self, session_id: str, config_id: str, value: str | bool
+    ) -> ExternalAgentSettingsState:
+        binding = self.session_binding(session_id)
+        if binding is None:
+            raise ExternalAgentError(
+                f"Session {session_id!r} is not bound to an external agent",
+                reason="session_not_external",
+                session_id=session_id,
+            )
+        agent_id = str(binding["id"])
+        await self.ensure_session(session_id, agent_id=agent_id)
+        agent = self.get_agent(agent_id)
+        new_state = await agent.set_setting(session_id, config_id, value)
+        self._publish_settings(session_id, new_state)
+        return new_state
+
+    async def steer_peer_mail(self, mail: MailItem, text: str) -> dict[str, Any] | None:
+        """Offer an authorized peer arrival to the current segment, never a successor."""
+        sid = mail.recipient_session
+        segment = self._active_segments.get(sid)
+        if (
+            not segment
+            or mail.kind != "peer"
+            or (mail.handle and mail.handle != segment.assignment.handle)
+        ):
+            return None
+        binding = self.session_binding(sid) or {}
+        agent = self._agents.get(str(binding.get("id")))
+        if not isinstance(agent, AcpExternalAgent):
+            return None
+        prompt = f"Agent session {mail.sender_session}:\n{text}"
+        commit = partial(self._commit_segment_input, replace(segment, trigger=mail), prompt)
+        return await agent.steer_mail(sid, segment.turn_id, prompt, mail.id, commit)
+
+    async def steer(self, session_id: str, text: str) -> dict[str, Any]:
+        binding = self.session_binding(session_id)
+        if binding is None:
+            return {"accepted": False, "reason": "session_not_external"}
+        agent = self.get_agent(str(binding["id"]))
+        return await agent.steer(session_id, text)
+
+    async def cancel(self, session_id: str) -> dict[str, Any]:
+        binding = self.session_binding(session_id)
+        if binding is None:
+            return {"cancelled": False, "reason": "session_not_external"}
+        agent = self._agents.get(str(binding["id"]))
+        if agent is None:
+            return {"cancelled": False, "reason": "agent_not_started"}
+        result = await agent.cancel(session_id)
+        if result.get("cancelled"):
+            extra_meta = agent.session_metadata(session_id)
+            if extra_meta:
+                refreshed_binding = dict(self.session_binding(session_id) or binding)
+                merged_binding = {**refreshed_binding, **extra_meta}
+                if merged_binding != refreshed_binding:
+                    self._persist_binding(session_id, binding=merged_binding)
+        return result
+
+    async def get_agent_settings(
+        self, agent_id: str, *, session_id: str = ""
+    ) -> tuple[ExternalAgentSettingsState, str]:
+        """Read agent-level read-only card/settings, or live settings for an explicit session."""
+        agent = self.get_agent(agent_id)
+        requested_sid = session_id.strip()
+        if requested_sid:
+            binding = self.session_binding(requested_sid)
+            if binding and str(binding.get("id") or "") == agent_id:
+                return await self.list_settings(requested_sid), requested_sid
+        return await agent.list_settings(""), ""
+
+    async def close_session(
+        self,
+        session_id: str,
+        *,
+        binding_snapshot: Mapping[str, Any] | None = None,
+    ) -> None:
+        binding = self.session_binding(session_id) or (
+            dict(binding_snapshot) if isinstance(binding_snapshot, Mapping) else None
+        )
+        if binding is not None:
+            agent_id = str(binding.get("id") or "").strip()
+            agent = self._agents.get(agent_id)
+            if agent is None and agent_id:
+                with contextlib.suppress(ExternalAgentError):
+                    agent = self.get_agent(agent_id)
+            if agent is not None:
+                await agent.close_session(
+                    session_id,
+                    cleanup_home=True,
+                    instance_home=self._instance_home(agent_id, session_id),
+                    metadata=binding,
+                )
+        await self._release_grants(session_id)
+
+    async def _release_grants(self, session_id: str) -> None:
+        lease = self._proxy_leases.pop(session_id, None)
+        if lease is not None:
+            with contextlib.suppress(Exception):
+                await lease.revoke()
+        self._mcp_tokens.pop(session_id, None)
+        if self._mcp_bridge is not None:
+            with contextlib.suppress(Exception):
+                self._mcp_bridge.release(session_id)
+
+    async def aclose(self) -> None:
+        for sid in list(self._proxy_leases):
+            lease = self._proxy_leases.pop(sid, None)
+            if lease is not None:
+                with contextlib.suppress(Exception):
+                    await lease.revoke()
+        self._mcp_tokens.clear()
+        if self._mcp_bridge is not None:
+            with contextlib.suppress(Exception):
+                await self._mcp_bridge.aclose()
+            self._mcp_bridge = None
+        for agent in list(self._agents.values()):
+            with contextlib.suppress(Exception):
+                await agent.aclose()
+        self._agents.clear()
+        proxy = getattr(self._app.state, "external_model_proxy", None)
+        if proxy is not None:
+            with contextlib.suppress(Exception):
+                await proxy.aclose()
+            self._app.state.external_model_proxy = None

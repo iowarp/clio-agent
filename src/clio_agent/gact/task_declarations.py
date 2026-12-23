@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from clio_agent.arc.task_types import QuestionDefinition, TaskOwner
+from clio_agent.arc.task_types import MailItem, QuestionDefinition, TaskOwner
 from clio_agent.gact import context
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.child_report_fit import report_room
@@ -233,7 +233,7 @@ def build_task_tools() -> list[Any]:
 
         invocation = TASK_CALL.get().invocation_id
 
-        def send() -> dict[str, Any]:
+        def send() -> MailItem:
             resolved = app.state.task_history.resolve_handle(target)
             task = app.state.task_history.task_snapshot(resolved) if resolved is not None else None
             recipient = task.owner.session_id if task is not None else target
@@ -247,12 +247,24 @@ def build_task_tools() -> list[Any]:
                 raise ValueError("Message recipient is unavailable") from None
             if app.state.sessions.get(recipient) is None:
                 raise ValueError("Message recipient is unavailable")
-            mail = app.state.conversations.mail.peer(
+            return app.state.conversations.mail.peer(
                 caller, target, message, invocation_id=invocation, reply_to=reply_to
             )
-            return {"message_id": mail.id, "session_id": mail.recipient_session, "accepted": True}
 
-        return await app.state.task_history.io.run(send)
+        mail = await app.state.task_history.io.run(send)
+        result = {"message_id": mail.id, "session_id": mail.recipient_session, "accepted": True}
+        manager = getattr(app.state, "external_agents", None)
+        if manager is not None:
+            receipt = await manager.steer_peer_mail(mail, message)
+            if receipt:
+                result.update(
+                    {
+                        key: receipt[key]
+                        for key in ("accepted", "delivery", "reason", "message")
+                        if key in receipt
+                    }
+                )
+        return result
 
     tools = [
         _tool(

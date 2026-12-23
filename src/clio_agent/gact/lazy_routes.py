@@ -80,6 +80,7 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/references",
     "/agent",
     "/agent-tasks",
+    "/external-agent",
     "/async-processes",
     "/a2ui",
     "/composer",

@@ -66,7 +66,7 @@ def with_plugins(
     )
     from clio_agent.plugins.resolve import Delta  # noqa: PLC0415
 
-    if pin.get(SUBAGENT_KEY):
+    if pin.get(SUBAGENT_KEY) or pin.get("external_agent"):
         raise ValueError(
             "a defined subagent's plugins are fixed by its plugin; give the plugins to a "
             "copy of yourself (agent omitted) or to an installed agent instead"
@@ -148,6 +148,63 @@ def resolve_child_agent(
             AGENT_RESOLUTION_KEY: child.digest,
             SUBAGENT_KEY: agent_id,
         }
+    ext_mgr = getattr(app.state, "external_agents", None)
+    if ext_mgr is not None:
+        ext_decl = ext_mgr.find_subagent_declaration(agent_id)
+        if ext_decl is not None:
+            if ext_decl.plugin_id not in set(parent.plugin_ids):
+                raise ValueError(
+                    f"{agent_id!r} is an external subagent of the {ext_decl.plugin_id} plugin, "
+                    "which is not in this conversation. Add that plugin to the conversation first "
+                    "(offer_plugin), then start the subagent again."
+                )
+            avail = ext_mgr.check_availability_sync(ext_decl.id)
+            if not avail.available:
+                detail = avail.message or avail.reason or "unavailable on this host"
+                raise ValueError(
+                    f"External subagent {agent_id!r} ({ext_decl.title}) is unavailable: {detail}"
+                )
+            from clio_agent.gact.external_agents.manager import (  # noqa: PLC0415
+                EXTERNAL_AGENT_METADATA_KEY,
+            )
+
+            parent_session = app.state.sessions.get(parent_id)
+            if parent_session is None:
+                raise ValueError("Parent session is unavailable")
+            parent_cwd = ""
+            if parent_session.workspace_id:
+                ws = app.state.workspaces.get(parent_session.workspace_id)
+                if ws is not None and ws.root_path:
+                    parent_cwd = str(ws.root_path)
+            if not parent_cwd:
+                parent_cwd = str(parent_session.metadata.get("cwd") or "")
+            if ext_decl.workspace_mode == "worktree" and not parent_cwd:
+                raise ValueError(
+                    f"External subagent {agent_id!r} requires a workspace directory for worktree isolation, "
+                    "but the parent session has no workspace bound."
+                )
+            ext_binding: dict[str, Any] = {
+                "id": ext_decl.id,
+                "plugin_id": ext_decl.plugin_id,
+                "protocol": ext_decl.protocol,
+                "title": ext_decl.title,
+                "subagent": agent_id,
+            }
+            if parent_cwd:
+                ext_binding["cwd"] = parent_cwd
+            return parent, {
+                AGENT_REF_KEY: parent_session.metadata.get(AGENT_REF_KEY) or parent.agent["ref"],
+                AGENT_DELTA_KEY: parent_session.metadata.get(
+                    AGENT_DELTA_KEY, {"add": [], "remove": []}
+                ),
+                **(
+                    {SUBAGENT_KEY: parent_session.metadata[SUBAGENT_KEY]}
+                    if parent_session.metadata.get(SUBAGENT_KEY)
+                    else {}
+                ),
+                AGENT_RESOLUTION_KEY: parent.digest,
+                EXTERNAL_AGENT_METADATA_KEY: ext_binding,
+            }
     trust_child(app, parent_id, agent_id)
     try:
         child = resolve_for_session(app, agent_id, session_id=parent_id)
@@ -242,7 +299,11 @@ def prepare_child_session(
     title = (
         f"{source.title} (fork)"
         if source is not None
-        else str(child.agent.get("name") or child.agent["id"])
+        else str(
+            (pin.get("external_agent") or {}).get("title")
+            or child.agent.get("name")
+            or child.agent["id"]
+        )
     )
     # A role declared ``effects="read"`` runs under the side sessions' read-only
     # profile: the same gate, the same typed deny reason, no spawn or workflow tools.

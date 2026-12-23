@@ -308,7 +308,7 @@ if (Test-Path $sitePkgs) {
 }
 
 # Console-script exes embed the absolute build path -- relocation traps.
-# Delete them all; `-m clio_agent.gact` is the only supported entry.
+# Rebuild the coding agent's entry below with a launcher-relative interpreter.
 $scriptsDir = Join-Path $pyRoot 'Scripts'
 if (Test-Path $scriptsDir) {
   Get-ChildItem -LiteralPath $scriptsDir -File -ErrorAction SilentlyContinue |
@@ -361,6 +361,18 @@ if (Test-Path $sitePkgs) {
   if (-not (Test-Path -LiteralPath (Join-Path $distlibDir $fenceLauncher))) {
     throw "build-gact-runtime: distlib's $fenceLauncher (the fenced shell's ssh launcher) is missing"
   }
+  $coderLauncher = @'
+import sysconfig
+from distlib.scripts import ScriptMaker
+from importlib.metadata import distribution
+
+entry, = distribution('clio-agent').entry_points.select(group='console_scripts', name='clio-coder')
+maker = ScriptMaker(None, sysconfig.get_path('scripts'))
+maker.executable = r'<launcher_dir>\..\python.exe'
+maker.variants = {''}
+maker.make(f'{entry.name} = {entry.value}', {'interpreter_args': ['-I', '-B']})
+'@
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', '-c', $coderLauncher)
   # iowarp-core 2.5 ships the daemon as clio-run.exe; earlier releases as clio_run.exe.
   $clioCoreLauncher = @('clio-run.exe', 'clio_run.exe') |
     ForEach-Object { Join-Path $iowarpCoreBin $_ } |
@@ -539,6 +551,7 @@ Copy-Item -LiteralPath $Out -Destination $reloc -Recurse
 $relocPy = Join-Path $reloc 'python\python.exe'
 Write-Host "[build-gact-runtime] sanity (relocated): $relocPy -m clio_agent.gact --help"
 Invoke-Native -Exe $relocPy -Args @('-I', '-B', '-m', 'clio_agent.gact', '--help') | Out-Null
+Invoke-Native -Exe (Join-Path $reloc 'python\Scripts\clio-coder.exe') -Args @('acp', '--help') | Out-Null
 Invoke-Native -Exe $relocPy -Args @('-I', '-B', '-c', 'from clio_kit import cli; cli()', '--help') | Out-Null
 $relocUv = Join-Path $reloc 'bin\uv.exe'
 Invoke-Native -Exe $relocUv -Args @('--version') | Out-Null

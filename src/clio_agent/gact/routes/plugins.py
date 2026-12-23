@@ -112,7 +112,11 @@ async def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
 
 def plugin_row(record: PluginRecord, *, trusted: bool, pending: bool = False) -> dict[str, Any]:
     """A plugin or pack as the + menu lists it."""
+    from clio_agent.gact.external_agents.availability import (  # noqa: PLC0415
+        plugin_unavailable_dict,
+    )
 
+    unavailable = plugin_unavailable_dict(record, trusted=trusted)
     return {
         "id": record.id,
         "title": str(record.host.get("title") or ""),
@@ -133,6 +137,9 @@ def plugin_row(record: PluginRecord, *, trusted: bool, pending: bool = False) ->
         "commands": [row.id for row in record.commands],
         "catalogs": [row.id for row in record.catalogs],
         "fragments": [row.id for row in record.fragments],
+        "platforms": list(record.platforms),
+        "external_agent": dict(record.external_agent) if record.external_agent else None,
+        "unavailable": unavailable,
         "trusted": trusted,
         "pending_trust": pending,
         "diagnostics": [row.to_dict() for row in record.diagnostics],
@@ -191,8 +198,10 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     register_extension_routes(app)
 
-    def installed_changed() -> None:
+    async def installed_changed() -> None:
         plugin_authoring.installed_changed(app)
+        if manager := getattr(app.state, "external_agents", None):
+            await manager.retire_changed_plugins()
 
     # ----------------------------------------------------------- plugins
     @app.get("/v1/plugins")
@@ -308,7 +317,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         failed = service.ready_error is not None
         await _call(service.retry_ready)
         if failed and service.ready_error is None:
-            installed_changed()
+            await installed_changed()
         return {
             "ready": service.ready_error is None,
             "default_marketplace_error": service.ready_error,
@@ -337,14 +346,14 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
                 )
 
         summary = await _call(_do_install)
-        installed_changed()
+        await installed_changed()
         summary.pop("federated_pins", None)
         return summary
 
     @app.post("/v1/plugins/marketplaces/{name}/trust")
     async def trust_marketplace(name: str) -> dict[str, Any]:
         summary = await _call(plugin_service(app).store.trust, name)
-        installed_changed()
+        await installed_changed()
         return summary
 
     @app.get("/v1/plugins/{name}/review")
@@ -370,7 +379,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
         summary = await _call(_do_update)
         if summary.get("updated", True):
-            installed_changed()
+            await installed_changed()
         summary.pop("federated_pins", None)
         return summary
 
@@ -387,7 +396,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
             removed = await _call(plugin_service(app).store.uninstall, name)
         finally:
             # The state changed even when a downloaded folder could not be deleted.
-            installed_changed()
+            await installed_changed()
         return {"uninstalled": name, "removed": removed}
 
     @app.post("/v1/plugins/check")

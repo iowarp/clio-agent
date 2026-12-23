@@ -1269,6 +1269,8 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
         disclosure={key: ext[key] for key in ("defer", "servers") if key in ext},
         follows=str(ext.get("follows") or ""),
         host=host,
+        platforms=tuple(str(p) for p in ext.get("platforms") or ()),
+        external_agent=dict(ext.get("external_agent") or {}),
     )
     if kind == "pack":
         content = [
