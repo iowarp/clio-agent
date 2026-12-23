@@ -2233,6 +2233,7 @@ def test_closeout_surfaces_planned_helper_methods_and_report_excludes_stale_work
     unclosed pre-conclusion method in compiled reports."""
     from clio_agent.gact.science_log.finish_state import stop_decision, undecided_after_conclusion
     from clio_agent.gact.science_log.report import CHECKS_PLACEHOLDER, save_study_report
+    from clio_agent.gact.task_index_records import session_row
 
     q = study.entry("question", {"statement": "Does thermal drift bias the reading?"})["id"]
     h = study.entry(
@@ -2249,6 +2250,7 @@ def test_closeout_surfaces_planned_helper_methods_and_report_excludes_stale_work
         parent_session_id=study.sid,
         metadata={"subagent_name": "calibration"},
     )
+    study.log.history.index.put_lookup(session_row(helper.id, study.sid, ""))
     helper_call = study.call(
         "run_python",
         {"ok": False, "slope": -0.4},
