@@ -12,36 +12,102 @@ CLIO is an **AI workspace for scientific data**, part of [IOWarp](https://iowarp
 Work with files, analysis, visualizations and documents in **Desktop or your browser**.
 Connect a local model, a provider account, or a model service from your lab.
 
-- Organize work in workspaces and conversations, with persistent ARC memory.
-- Extend CLIO with marketplace plugins, agents, tools and flows.
-- Inspect HDF5, Parquet and CSV data through MCP tools.
-- Run tools where your data lives, locally or on a remote computer.
+| Use the app | Write Python |
+| --- | --- |
+| Work with an agent in Desktop or your browser: its files, plots, documents and permission questions are in front of you. | Define an agent in a script, run it, and get back its answer, its files and typed data. |
+| [Get the app](#get-the-app) | [Run an agent from Python](#run-an-agent-from-python) |
 
-## Get CLIO
+Both run the same agents, on the same marketplace of plugins, tools and flows. They inspect
+HDF5, Parquet and CSV data, remember across conversations, and work where your data lives:
+on this computer or on a remote one.
 
-Start at **[clio.iowarp.ai](https://clio.iowarp.ai/#download)** for the Desktop
-installer for Windows, Apple Silicon macOS, or Linux. Choose a **bundled** installer:
-it includes the CLIO service and its runtimes. Setup prepares the tools and Office
-renderer; then open **CLIO Desktop** and choose a model.
+## Get the app
 
-You can also install Desktop from a terminal:
-
-**Linux / macOS**
+Download the installer for Windows, Apple Silicon macOS or Linux from
+**[clio.iowarp.ai](https://clio.iowarp.ai/#download)**. Choose a **bundled** one: it includes
+the CLIO service and its runtimes. Then open **CLIO Desktop** and choose a model. Or install
+it from a terminal:
 
 ```sh
-curl -fsSL https://clio.iowarp.ai/desktop.sh | bash
+curl -fsSL https://clio.iowarp.ai/desktop.sh | bash      # Linux and macOS
 ```
-
-**Windows (PowerShell)**
 
 ```powershell
-irm https://clio.iowarp.ai/desktop.ps1 | iex
+irm https://clio.iowarp.ai/desktop.ps1 | iex             # Windows
 ```
 
-See the **[installation guide](https://clio.iowarp.ai/docs/install/)** for supported
-systems, selecting a release, remote deployment and first-launch steps.
-An assistant such as Claude Code can follow the **[installation instructions for
-AI assistants](https://clio.iowarp.ai/install.md)**.
+The **[installation guide](https://clio.iowarp.ai/docs/install/)** has the supported systems,
+other releases, remote deployment and the first launch. An assistant such as Claude Code can
+follow the **[instructions for AI assistants](https://clio.iowarp.ai/install.md)**. For a
+browser or a server, see [other ways to install](#other-ways-to-install).
+
+## Run an agent from Python
+
+```sh
+pip install "clio-agent[claude-code]"
+```
+
+You need Python 3.12 or later. The package is `clio-agent` and the module is `clio`; the PyPI
+package named `clio` is unrelated. The `claude-code` extra is for the model used below, the
+Claude Code CLI signed in on your machine. Leave it out for another provider.
+
+This needs a release later than 0.9.7. Until it is out, run from
+[a checkout of `develop`](examples/sdk/README.md#run-them).
+
+```python
+from clio import ClaudeCode, tool
+from clio.marketplace.default import Standard
+
+LEVELS = {"boise": [2.1, 2.2, 2.4, 2.9], "payette": [1.8, 1.9, 1.7, 1.6]}
+
+
+@tool(read_only=True)
+def gauge_levels(river: str) -> list[float]:
+    """Daily water levels, in metres, of one river: boise or payette."""
+    return LEVELS[river]
+
+
+class Hydrologist(Standard):
+    """A hydrologist who reads river gauges."""
+
+    model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
+    tools = [gauge_levels]
+    output_schema = dict[str, float]
+
+
+result = Hydrologist.run("How far did each river rise or fall, first day to last?")
+print(result.text)
+print(result.output)  # for example {'boise': 0.8, 'payette': -0.2}
+```
+
+Save it as `quickstart.py` and run `python quickstart.py`. The agent decides for itself to
+call `gauge_levels`, which runs in your script. What the script gets without asking:
+
+- **A workspace and a fence.** The agent works in the folder you run the script from, or in
+  `workspace="~/src/app"`, with a shell, the web and its other tools. Where the system can
+  enforce it, a write fence keeps its commands to that folder and temporary ones.
+  [Change what it may write and reach](https://clio.iowarp.ai/docs/python/sandbox-and-network/).
+- **Any provider.** `model` is one class per provider: `Anthropic`, `OpenAI`, `Gemini`,
+  `Ollama`, `VLLM` and more. One that takes a key reads it from its usual variable, such as
+  `ANTHROPIC_API_KEY`.
+- **Typed results.** `result.output` has the type you gave, and the agent corrects a value that
+  does not fit. The answer in prose, the
+  [changed files and the cost](https://clio.iowarp.ai/docs/python/results/) are there too.
+- **Its own tools.** A Python function with `@tool` is a tool, and one with `@hook`
+  [checks what the agent does](https://clio.iowarp.ai/docs/python/tools-and-hooks/).
+- **A server you do not manage.** The script uses the CLIO you have open, or starts one and
+  stops it at the end. [It can also run elsewhere](https://clio.iowarp.ai/docs/python/where-clio-runs/),
+  on a machine you reach over SSH for example.
+
+A script's run asks nobody. Permissions are granted, for folders outside the workspace too,
+except what your own rules deny. A script can
+[answer the agent itself](https://clio.iowarp.ai/docs/python/answer-the-agent/) instead.
+
+Go on with **[CLIO from Python](https://clio.iowarp.ai/docs/python/)**, the
+**[example scripts](examples/sdk/README.md)**, or
+[what differs from LangChain, Flue and pi](https://clio.iowarp.ai/docs/python/coming-from/).
+
+## Other ways to install
 
 ### Web and servers
 
@@ -61,10 +127,9 @@ For a local service with Web, run the install script **without** `--desktop`
 headless service, and `clio status`, `clio stop` and `clio logs` to manage it.
 The script provisions Python and uv; a release install needs no Git or Go.
 
-**The legacy TUI is frozen and unsupported as of 0.9.5.1.** It is not a valid way
-to install, run or verify current CLIO. New releases do not ship its binaries or
-Docker image; `clio attach` reports this status instead of running an old binary.
-Its [source and integration notes](docs/tui/README.md) remain for a future upgrade.
+**The legacy TUI is frozen and unsupported as of 0.9.5.1.** Do not use it to install, run or
+verify current CLIO. New releases do not ship its binaries or Docker image. Its
+[source and integration notes](docs/tui/README.md) remain for a future upgrade.
 
 ### Contributors and backend-only installations
 
@@ -86,8 +151,8 @@ covers paths, version selection, lifecycle commands and uninstalling.
 
 ## Documentation and contributing
 
-Use the **[website documentation](https://clio.iowarp.ai/docs/)** for installation,
-models, workspaces, plugins and examples. Repository references:
+The **[website](https://clio.iowarp.ai/docs/)** documents installation, models, workspaces,
+plugins, Python and examples. In this repository:
 
 - [Architecture](docs/CLIO_AGENT_ARCHITECTURE.md) and [repository documentation index](docs/README.md)
 - [Contributor quick start](docs/CONTRIBUTOR_QUICKSTART.md) and [AGENTS.md](AGENTS.md)
