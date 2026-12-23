@@ -265,6 +265,7 @@ def _registered_only(
 ) -> list[dict[str, Any]]:
     """Rows for files the session registered without a call on record that wrote them."""
 
+    from clio_agent.gact.artifacts.change_tracking import is_session_work  # noqa: PLC0415
     from clio_agent.gact.artifacts.registry import get_registry  # noqa: PLC0415
 
     noted = {
@@ -286,6 +287,7 @@ def _registered_only(
             or (_resolved(version.path), version.sha256 or "") in noted
             # Registered as it was: the file is older than the conversation.
             or (version.evidence.mtime is not None and version.evidence.mtime < began)
+            or not is_session_work(app, str(session.id), version.path)
         ):
             continue
         prior = next((v for v in record.versions if v.version == version.prior_version), None)

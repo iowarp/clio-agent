@@ -294,6 +294,15 @@ def _followed(path: Path, root: Path) -> bool:
     return any(resolved.is_relative_to(folder) for folder in granted_write_roots(str(root)))
 
 
+def is_session_work(app: FastAPI, sid: str, path: str | Path) -> bool:
+    """Whether ``path`` is a file of the session's work (its workspace or a folder it was
+    granted), which is what a change list is about. CLIO's own documents are not: a plan
+    kept in CLIO's state is no change to the person's files."""
+
+    _workspace_id, root = _workspace(app, sid)
+    return root is not None and _followed(Path(path), root)
+
+
 def _named(
     app: FastAPI, sid: str, tool: str, args: Mapping[str, Any], workspace_id: str, root: Path
 ) -> list[Path]:
@@ -668,4 +677,5 @@ __all__ = [
     "read_version",
     "register_versions",
     "session_files",
+    "is_session_work",
 ]
