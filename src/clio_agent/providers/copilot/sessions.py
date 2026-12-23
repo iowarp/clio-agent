@@ -14,7 +14,7 @@ call of the model call is pending on CLIO (:mod:`.native_tools`): the turn then 
 open on the runtime and the next delta answers those calls instead of sending a new
 message. A silent stream is not at once a failure: the model may think for minutes, so
 each growing wait (:mod:`clio_agent.providers.stream_stall`) pings the runtime and,
-while it answers, relays a ``StreamSilence`` the engine shows the person. Only model
+while it answers, relays a ``StreamSilence`` the engine records without showing. Only model
 output ends a silence (``MODEL_OUTPUT_EVENTS``); a model with none for
 ``limits.lm_stream_silence_s`` raises ``CopilotStreamSilent``, a retryable timeout,
 though its runtime answers. A ``session.error``

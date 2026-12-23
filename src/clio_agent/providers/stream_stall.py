@@ -1,4 +1,4 @@
-"""A model stream's silence is a stall to show, and only a long silence fails the call.
+"""A model stream's silence is waited on quietly, and only a call that is ended is shown.
 
 Every provider whose model can think in silence uses this: Claude Code
 (:mod:`.claude_code_expiry`) and GitHub Copilot (:mod:`.copilot.sessions`). A reply
@@ -8,10 +8,13 @@ while its runtime answered every ``ping``, then streamed the summary. A fixed 12
 idle deadline burned that call three times and failed the compaction.
 
 So silence is waited on in growing steps (:func:`stall_waits`: ``limits.lm_stall_wait_s``,
-doubling to :data:`STALL_MAX_WAIT_S`), each step shown to the person
-(:func:`stall_notice`) so they can stop the turn, and each provider decides at each
-step from its own liveness signal whether to keep waiting or give up on a dead
-transport.
+doubling to :data:`STALL_MAX_WAIT_S`), and each provider decides at each step from its
+own liveness signal whether to keep waiting or give up on a dead transport. A step the
+call keeps waiting through is recorded only (:func:`stall_waiting`: log, stream audit,
+turn progress). A model thinking in silence is working, not stalled, so the person sees
+no row for it: a warning after almost every tool group of a max-effort turn told them
+nothing was wrong. The person is told (:func:`stall_notice`) only when the call is
+ended, resent, or its runtime stops answering.
 
 A runtime that answers its pings does not prove its model request is alive. Live on
 OpenSEMBA take ``sess_aeed13e8c50b`` a Copilot call sent nothing for 15 min while
@@ -35,8 +38,9 @@ logger = logging.getLogger(__name__)
 STALL_FIRST_WAIT_S = 30.0
 #: Each later wait is this much longer than the one before it.
 STALL_GROWTH = 2.0
-#: The longest single wait. Waits never stop; this keeps a visible notice coming
-#: well inside the turn's no-progress window (``limits.turn_timeout_s``, 900 s).
+#: The longest single wait. Waits never stop; each one marks the turn as progressing
+#: (:func:`stall_waiting`), so this keeps that mark well inside the turn's no-progress
+#: window (``limits.turn_timeout_s``, 900 s).
 STALL_MAX_WAIT_S = 300.0
 #: The longest a model may send no output before its call fails as a retryable timeout
 #: (``limits.lm_stream_silence_s``), for providers that tell output from bookkeeping.
@@ -107,14 +111,32 @@ def duration(seconds: float) -> str:
     return f"{minutes} min" if not rest else f"{minutes} min {rest} s"
 
 
-def stall_notice(provider: str, text: str, **metadata: Any) -> None:
-    """Show a stall to the person (and on the record), never to the model."""
+def _record(provider: str, level: int, metadata: dict[str, Any]) -> None:
     from clio_agent.runtime.stream_audit import stream_audit  # noqa: PLC0415
 
-    logger.warning(
-        "%s stream stall %s", provider, " ".join(f"{k}={v}" for k, v in metadata.items())
+    logger.log(
+        level, "%s stream stall %s", provider, " ".join(f"{k}={v}" for k, v in metadata.items())
     )
     stream_audit("lm.stream.stall", reason="model_stream_stalled", provider=provider, **metadata)
+
+
+def stall_waiting(provider: str, **metadata: Any) -> None:
+    """Record a silence the call keeps waiting through; never shown to the person.
+
+    It still counts as the turn's progress, as the notice row it replaced did, so the
+    turn's no-progress guard ends no call the ladder is still waiting on.
+    """
+    _record(provider, logging.INFO, metadata)
+    from clio_agent.gact.context import active_session_id  # noqa: PLC0415
+    from clio_agent.runtime.commitment_activity import note_progress  # noqa: PLC0415
+
+    note_progress(active_session_id() or "")
+
+
+def stall_notice(provider: str, text: str, **metadata: Any) -> None:
+    """Show a call that was ended or resent to the person (and on the record), never to
+    the model. A silence the call keeps waiting through is :func:`stall_waiting`."""
+    _record(provider, logging.WARNING, metadata)
     try:
         from clio_agent.gact.model_notices import post_model_notice  # noqa: PLC0415
 
@@ -133,6 +155,7 @@ __all__ = [
     "duration",
     "stall_first_wait_s",
     "stall_notice",
+    "stall_waiting",
     "stall_waits",
     "stream_silence_limit_s",
 ]
