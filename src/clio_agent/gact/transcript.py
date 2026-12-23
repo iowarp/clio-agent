@@ -204,6 +204,8 @@ class TurnTranscript:
         self._once_keys: set[str] = set()
         # repeat key -> (its row, consecutive occurrences): see ``repeat_part``.
         self._repeats: dict[str, tuple[Part, int]] = {}
+        # repeat key -> its row's past-tense form, while the row is open.
+        self._repeat_settles: dict[str, Callable[[int, str], Optional[Part]]] = {}
         # (agent_id, field) -> closed non-empty final texts, for the identity
         # checks that replace finalize's content comparisons (design §3.1).
         self._closed_text: dict[tuple[str, str], list[str]] = {}
@@ -439,7 +441,12 @@ class TurnTranscript:
             self._once_keys.add(key)
             return self.append_part(part, **kw)
 
-    def repeat_part(self, key: str, build: Callable[[int], Part]) -> Optional[Part]:
+    def repeat_part(
+        self,
+        key: str,
+        build: Callable[[int], Part],
+        settle: Callable[[int, str], Optional[Part]] | None = None,
+    ) -> Optional[Part]:
         """Show a repeated event as one row that counts its repeats.
 
         ``build(n)`` makes the row for the ``n``-th consecutive occurrence of ``key``.
@@ -447,6 +454,12 @@ class TurnTranscript:
         (``message.part.updated``, same id and position); once anything else follows
         it, the next occurrence starts a new row at 1. A call retried after the same
         failure is then one row saying how many tries failed, not one row per try.
+
+        With ``settle``, the row says what is still happening ("trying again") until
+        :meth:`settle_repeat` rewrites it in the past tense: ``settle(n, outcome)`` is
+        the row after ``n`` repeats once the episode is over (``None`` keeps the row as
+        it is). A row still open when the turn ends, or when a later occurrence starts
+        a new row, is settled ``"closed"``, so no finished reply keeps a present-tense row.
         """
 
         with self._lock:
@@ -462,24 +475,73 @@ class TurnTranscript:
             ):
                 existing, count = previous
                 part = build(count + 1)
-                part.id = existing.id
-                part.sequence = existing.sequence
-                self._parts[-1] = part
+                self._replace_locked(existing, part)
                 self._repeats[key] = (part, count + 1)
-                self._publisher.publish(
-                    "message.part.updated",
-                    {
-                        "turn_id": self.turn_id,
-                        "message_id": self.ensure_message(),
-                        "stream_source": str(part.metadata.get("stream_source") or "live"),
-                        "part": part.to_wire(),
-                    },
-                )
+                if settle is not None:
+                    self._repeat_settles[key] = settle
                 return part
+            if previous is not None:
+                self._settle_repeat_locked(key, "closed")
             appended = self.append_part(build(1))
             if appended is not None:
                 self._repeats[key] = (appended, 1)
+                if settle is not None:
+                    self._repeat_settles[key] = settle
             return appended
+
+    def settle_repeat(self, key: str, outcome: str) -> Optional[Part]:
+        """Rewrite ``key``'s open repeated row in the past tense, wherever it now is.
+
+        ``outcome`` is what ended the episode (``"answered"``: a later try succeeded).
+        The next occurrence of ``key`` starts a new row. Returns the rewritten row, or
+        ``None`` when ``key`` has no open row to settle.
+        """
+
+        with self._lock:
+            if self._frozen:
+                self._audit_late_op("settle_repeat", key=key)
+                return None
+            return self._settle_repeat_locked(key, outcome)
+
+    def settle_open_repeats(self) -> None:
+        """Settle every repeated row still open as ``"closed"``: the turn is ending."""
+
+        with self._lock:
+            if self._frozen:
+                return
+            for key in list(self._repeat_settles):
+                self._settle_repeat_locked(key, "closed")
+
+    def _settle_repeat_locked(self, key: str, outcome: str) -> Optional[Part]:
+        previous = self._repeats.pop(key, None)
+        settle = self._repeat_settles.pop(key, None)
+        if previous is None or settle is None:
+            return None
+        existing, count = previous
+        if existing.id in self._sealed or not any(p is existing for p in self._parts):
+            return None
+        part = settle(count, outcome)
+        if part is None:
+            return None
+        self._replace_locked(existing, part)
+        return part
+
+    def _replace_locked(self, existing: Part, part: Part) -> None:
+        """Put ``part`` in ``existing``'s place (same id and position) and publish it."""
+
+        part.id = existing.id
+        part.sequence = existing.sequence
+        index = next(i for i, p in enumerate(self._parts) if p is existing)
+        self._parts[index] = part
+        self._publisher.publish(
+            "message.part.updated",
+            {
+                "turn_id": self.turn_id,
+                "message_id": self.ensure_message(),
+                "stream_source": str(part.metadata.get("stream_source") or "live"),
+                "part": part.to_wire(),
+            },
+        )
 
     def has_part_key(self, key: str) -> bool:
         """True when :meth:`append_part_once` already consumed ``key`` this turn."""
@@ -806,12 +868,17 @@ class TurnTranscript:
     def finalize(self) -> list[Part]:
         """Close open text, stamp 1-based sequence, freeze, return parts VERBATIM.
 
-        No text rewriting. No dedup. No re-publish. Idempotent: a second call
-        returns the same frozen ledger.
+        No text rewriting. No dedup. No re-publish, except a repeated row still open
+        (:meth:`repeat_part`), which is settled in the past tense first. Idempotent: a
+        second call returns the same frozen ledger.
         """
 
         with self._lock:
             if not self._frozen:
+                # A repeated row still saying what is under way ("trying again") is
+                # over now: put it in the past tense before the parts are persisted.
+                for key in list(self._repeat_settles):
+                    self._settle_repeat_locked(key, "closed")
                 # #1337: the finalize close goes straight to the minter's remainder
                 # (synchronous, on the finalize executor), not through the seal queue.
                 self._seal_closed = True

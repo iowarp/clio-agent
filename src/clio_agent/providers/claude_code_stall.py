@@ -1,5 +1,6 @@
 """A Claude Code call's stall handling: growing waits, recorded quietly, and one notice
-that follows the resends (updated in place while it is the turn's latest row).
+that follows the resends (updated in place while it is the turn's latest row, and put in
+the past tense once a resent try answers).
 
 The waits come from :func:`.claude_code_expiry.stall_waits`; nothing here fails the turn.
 """
@@ -15,6 +16,9 @@ from dspy.lm15 import TextDelta, ToolCallDelta
 from clio_agent.providers.claude_code_expiry import ClaudeCodeIdleTimeout
 from clio_agent.providers.stream_stall import (
     StreamSilence,
+    ended_text,
+    ordinal,
+    settle_stall_notices,
     stall_notice,
     stall_waiting,
     stall_waits,
@@ -72,17 +76,33 @@ class _StallLadder:
     def resend(self, exc: ClaudeCodeIdleTimeout) -> None:
         self.attempt += 1
         wait = self._advance()
+        attempt, silent = self.attempt, _duration(exc.idle_s)
+
+        def settled(_tries: int, outcome: str) -> str:
+            ended = f"Claude Code sent nothing for {silent}"
+            if outcome == "answered":
+                return f"{ended}; the {ordinal(attempt)} try answered."
+            return ended_text(ended, attempt - 1)
+
         _stall_notice(
-            f"Claude Code has sent nothing for {_duration(exc.idle_s)}. "
-            f"Trying again (try {self.attempt})…",
-            repeat_key="claude_code:resend",
+            f"Claude Code has sent nothing for {silent}. Trying again (try {attempt})…",
+            repeat_key=_RESEND_KEY,
+            settled_text=settled,
             stall="resend",
             provider_label="Claude Code",
             silent_s=exc.idle_s,
             next_wait_s=wait,
-            retry_attempt=self.attempt,
+            retry_attempt=attempt,
             action="resend",
         )
+
+    def answered(self) -> None:
+        """The call finished: a resend notice now says which try answered."""
+        if self.attempt > 1:
+            settle_stall_notices("claude_code", lambda key: key == _RESEND_KEY)
+
+
+_RESEND_KEY = "claude_code:resend"
 
 
 def _stall_notice(text: str, *, repeat_key: str = "", **metadata: Any) -> None:
