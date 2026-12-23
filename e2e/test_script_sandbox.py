@@ -8,6 +8,7 @@ states. The last case runs ``examples/sdk/sandbox.py``, whose code the website s
 from __future__ import annotations
 
 import http.server
+import json
 import os
 import re
 import secrets
@@ -30,7 +31,12 @@ from clio.sandbox import Network, Sandbox
 pytestmark = pytest.mark.e2e
 
 RUN_CODE = core.tools.run_python.name
-SERVER_ENV = {"BUILD_FLAVOUR": "release", "TEAM_NOTE": "internal", "OPENAI_API_KEY": "sk-fake"}
+SERVER_ENV = {
+    "BUILD_FLAVOUR": "release",
+    "TEAM_NOTE": "internal",
+    "OPENAI_API_KEY": "sk-fake",
+    "HOME": str(Path.home()),
+}
 
 
 class Builder(Standard):
@@ -149,8 +155,9 @@ def test_a_folder_the_script_names_is_writable_and_no_other(
 def test_a_command_sees_the_variables_the_script_names(
     server: Clio, ask: Callable[..., Any]
 ) -> None:
-    names = [*SERVER_ENV, "HOME", "CLIO_AUTH_TOKEN"]
-    printing = {"command": "; ".join(f'echo "{name}=[${name}]"' for name in names)}
+    names = [*SERVER_ENV, "CLIO_AUTH_TOKEN"]
+    prefix = "$env:" if os.name == "nt" else "$"
+    printing = {"command": "; ".join(f'echo "{name}=[{prefix}{name}]"' for name in names)}
     script = {
         "code": f"import os\nfor n in {names!r}: print(f'{{n}}=[{{os.environ.get(n, \"\")}}]')"
     }
@@ -161,8 +168,12 @@ def test_a_command_sees_the_variables_the_script_names(
         assert "OPENAI_API_KEY=[]" in text and "CLIO_AUTH_TOKEN=[]" in text, text
 
         text = ask(tool, arguments, sandbox=Sandbox(env=["BUILD_*"])).text
+        if tool == "shell_bash":
+            # The shell returns JSON, including escaped Windows path separators.
+            text = json.JSONDecoder().raw_decode(text.removeprefix("It said: "))[0]["stdout"]
         assert "BUILD_FLAVOUR=[release]" in text and "TEAM_NOTE=[]" in text, text
-        assert f"HOME=[{Path.home()}]" in text and "OPENAI_API_KEY=[]" in text, text
+        assert f"HOME=[{Path.home()}]" in text, text
+        assert "OPENAI_API_KEY=[]" in text and "CLIO_AUTH_TOKEN=[]" in text, text
 
 
 @pytest.mark.timeout(600)
@@ -207,11 +218,14 @@ def test_a_folder_granted_to_a_run_is_gone_when_it_ends(
     }
     result = ask("shell_bash", asking)
     assert during.exists(), f"{result.text}{server.explain()}"
-    assert any(str(outside) in str(row) for row in result.approved), result.approved
+    assert any(
+        str(outside) in row["question"] and row["answer"]["granted"] == "run"
+        for row in result.approved
+    ), result.approved
 
     log = server.log_path()
-    ended = re.compile(rf"run folder grant ended run={result.session_id} folder={outside}")
-    wait_for(lambda: ended.search(log.read_text(encoding="utf-8")), 60, "the grant to end")
+    ended = f"run folder grant ended run={result.session_id} folder={outside} "
+    wait_for(lambda: ended in log.read_text(encoding="utf-8"), 60, "the grant to end")
     ask("shell_bash", {"command": f"echo hi > '{after}'"})
     assert not after.exists(), f"the folder is still granted{server.explain()}"
 

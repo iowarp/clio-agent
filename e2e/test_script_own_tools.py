@@ -102,7 +102,7 @@ def test_the_agent_calls_the_script_and_the_script_checks_the_agent(
             },
             step(ask, 0, "find_customer", {"name": "Ada"}),
             step(ask, 1, "shell_bash", {"command": "git push --force"}),
-            step(ask, 2, "shell_bash", {"command": "echo the key is sk-1234"}),
+            step(ask, 2, "shell_bash", {"command": "echo 'the key is sk-1234'"}),
             step(ask, 3, "open_ticket", {"title": "Export"}),
             {"when": {"user": ask, "step": 4}, "reply": {"text": "The plan has a limit."}},
             step("who is bo", 0, "find_customer", {"name": "Bo"}),
@@ -122,7 +122,10 @@ def test_the_agent_calls_the_script_and_the_script_checks_the_agent(
         assert '"plan"' in part_text(read[0]) and "team" in part_text(read[0])
         refused, shown = results(clio, target, result.session_id, "shell_bash")
         assert "Force pushes are not allowed in this job." in part_text(refused)
-        assert "the key is [key]" in part_text(shown), clio.explain()
+        # The transcript list can cut the shell's task envelope before its stdout.
+        (body,) = clio.get(f"/v1/sessions/{result.session_id}/tools?ids={shown.call_id}")["tools"]
+        output = str(body["output"])
+        assert "the key is [key]" in output and "sk-1234" not in output, clio.explain()
         (failed,) = results(clio, target, result.session_id, "open_ticket")
         assert "ConnectionError: the tracker refused 'Export'" in part_text(failed)
 

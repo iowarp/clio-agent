@@ -70,8 +70,8 @@ def test_a_plugin_of_the_scripts_own_marketplace_gets_its_inputs(
     asked = [r for r in clio.model.requests() if "offset" in r["after_tool"]]
     assert "1.25" in asked[-1]["tool_result"], clio.explain()
 
-    # One run gives the plugin another table.
-    table = tmp_path / "other.csv"
+    # The fenced plugin can read the demo workspace, not pytest's private parent.
+    table = tmp_path / "clio-demo-readings" / "other.csv"
     table.write_text("sensor,offset\ns2,3.5\n", encoding="utf-8")
     run(clio, tmp_path, "own_marketplace.py", "--model", MODEL, "--offsets", str(table))
     asked = [r for r in clio.model.requests() if "offset" in r["after_tool"]]

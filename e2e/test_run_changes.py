@@ -7,6 +7,7 @@ after the server restarts, and a deleted file can then still be put back.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -23,6 +24,14 @@ FIRST = (
     "printf 'a,b\\n1,2\\n' > made.csv && sed -i 's/old/new/' notes.txt"
     " && rm stale.csv && printf x >> large.nc && cat same.txt > /dev/null"
 )
+if os.name == "nt":
+    FIRST = (
+        "$ErrorActionPreference = 'Stop'; "
+        "Set-Content made.csv -Value 'a,b','1,2' -Encoding ascii; "
+        "(Get-Content notes.txt) -replace 'old','new' | Set-Content notes.txt -Encoding ascii; "
+        "Remove-Item stale.csv; Add-Content large.nc -Value x -NoNewline -Encoding ascii; "
+        "Get-Content same.txt | Out-Null"
+    )
 PROGRAM = """
 from pathlib import Path
 
