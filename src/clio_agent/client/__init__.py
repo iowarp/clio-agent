@@ -102,6 +102,7 @@ from clio_agent.client.results import Artifact, Change, RunResult, RunTask, Trac
 from clio_agent.client.run import TaskSettled, TaskStarted
 from clio_agent.client.run_api import AgentNotAvailable, RunSession
 from clio_agent.client.secret import Secret, SecretUnavailable
+from clio_agent.client.ssh import ServerClaimFailed, SshUnavailable
 from clio_agent.client.types import (
     Agent,  # noqa: F401 - AgentInfo's name through 0.9.7.1, importable but not exported
     AgentInfo,
@@ -238,6 +239,8 @@ __all__ = [
     "RunStream",
     "RunTask",
     "Secret",
+    "ServerClaimFailed",
+    "SshUnavailable",
     "SecretUnavailable",
     "SessionCleared",
     "TaskUpdated",
