@@ -51,7 +51,7 @@ class ClioOptions:
         agent: Agent id such as ``"factorio"`` (or ``marketplace/id``), or an
             ``Agent`` class defined in the script itself: its spec is sent to the server,
             which runs it as ``script/<id>``. Default: the server's default agent.
-        model: ``account/model`` id, as ``list_models`` gives it. Default: the
+        model: ``account/model`` id, as ``client.models.list()`` gives it. Default: the
             session default.
         max_turns: Most model turns (model steps) a run may take, over its whole
             session tree. Unset: no limit.
@@ -81,7 +81,8 @@ class ClioOptions:
             raise ValueError(f"max_budget_usd must be positive; got {self.max_budget_usd}")
         if self.model is not None and "/" not in self.model:
             raise ValueError(
-                f"model must be an account/model id as list_models gives it; got {self.model!r}"
+                f"model must be an account/model id, such as those client.models.list() gives; "
+                f"got {self.model!r}"
             )
 
     @property

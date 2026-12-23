@@ -31,8 +31,17 @@ class MessageBehavior(BaseModel):
     plan_reasoning_effort: Optional[
         Literal["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
     ] = None
-    execution_mode: Literal["execute", "plan", "deep_research"] = "execute"
-    confirmation_policy: Literal["ask", "auto-edits", "bypass", "ai-review", "spotter-ai"] = "ask"
+    execution_mode: Literal["execute", "plan", "deep_research"] = Field(
+        default="execute",
+        description="deep_research runs this turn as the deep-research agent. plan labels the "
+        "message in the transcript and changes nothing about the turn: the session's mode "
+        "decides whether it plans.",
+    )
+    confirmation_policy: Literal["ask", "auto-edits", "bypass", "ai-review", "spotter-ai"] = Field(
+        default="ask",
+        description="What the sender's composer showed, kept with the message. It decides "
+        "nothing: the session's approval_mode does.",
+    )
 
 
 def continued_behavior(messages: Any) -> dict[str, Any]:
