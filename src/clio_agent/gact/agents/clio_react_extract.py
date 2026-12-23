@@ -25,6 +25,7 @@ from dspy.lm15 import Message, TextPart, ThinkingPart, ToolCallPart, ToolResultP
 from dspy.utils.exceptions import AdapterParseError
 
 from clio_agent import conf
+from clio_agent.gact.agents.typed_output import requested_by
 from clio_agent.providers.stateful_common import outside_stateful_scope
 
 _log = logging.getLogger(__name__)
@@ -73,7 +74,12 @@ def missing_outputs(
 
     if reason not in EXTRACT_REASONS or not extract_enabled():
         return []
-    missing = [name for name in signature.output_fields if outputs.get(name) in (None, "")]
+    missing = [
+        name
+        for name, field in signature.output_fields.items()
+        # A requested output is the agent's own to submit, never another call's to write.
+        if outputs.get(name) in (None, "") and requested_by(field.annotation) is None
+    ]
     if steps <= extract_after_steps():
         # A flow child that answered directly (or emptily) without its structured fields;
         # running out of steps keeps the step floor (the submit audit already recorded it).

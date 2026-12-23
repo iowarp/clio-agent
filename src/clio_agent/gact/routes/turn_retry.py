@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact import context_reference_retry
+from clio_agent.gact.agents.typed_output import repeated_request
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_submission import _apply_a2ui_client_metadata_guards
 from clio_agent.gact.message_submission_errors import session_not_found
@@ -217,6 +218,7 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                     "retry_source_message_id": message_id,
                     "retry_source_user_message_id": source_user.id,
                     "retry_notes": req.notes,
+                    **repeated_request(source_user),
                 },
                 prev_status=sess.status,
                 request_parts=retry_parts,

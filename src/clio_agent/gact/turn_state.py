@@ -33,6 +33,7 @@ from clio_agent.gact.runtime.globals import _semantic_trace_id
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
+    from clio_agent.gact.agents.typed_output import TypedOutput
     from clio_agent.gact.events import EventBus
     from clio_agent.gact.transcript import TurnTranscript
     from clio_agent.gact.types import AgentDef, ErrorInfo, Message, Session
@@ -250,6 +251,8 @@ class TurnState:
     assistant_metadata: dict[str, Any] = field(default_factory=dict)
     #: Metadata the reply carries from its trigger (a recovery's ``resumes_turn``).
     trigger_metadata: dict[str, Any] = field(default_factory=dict)
+    #: The typed result this turn is asked for (``agents/typed_output.py``), if any.
+    typed_output: "TypedOutput | None" = None
 
     @property
     def carried_metadata(self) -> dict[str, Any]:
@@ -310,6 +313,7 @@ def new_turn_state(
         context_epoch=admitted.context_epoch if admitted.session_id == sid else "",
         context_epoch_after=admitted.context_epoch_after if admitted.session_id == sid else None,
     )
+    from clio_agent.gact.agents import typed_output  # noqa: PLC0415
     from clio_agent.gact.app import _dspy_images_from_parts  # noqa: PLC0415
     from clio_agent.gact.messaging import _dspy_files_from_parts  # noqa: PLC0415
     from clio_agent.gact.native_delivery_outcome import (  # noqa: PLC0415
@@ -347,4 +351,5 @@ def new_turn_state(
         native_images=native_images,
         native_files=native_files,
         trigger_metadata=resumed_turn_metadata(user_msg.metadata),
+        typed_output=typed_output.open_turn(app, sid, user_msg.metadata or {}),
     )

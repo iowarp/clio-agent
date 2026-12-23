@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 from clio_agent.flows.call_metadata import active_workflow_step, maybe_append_outcome_field
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.agents import skill_runtime as _skill_runtime
-from clio_agent.gact.agents import toolset_inventory
+from clio_agent.gact.agents import toolset_inventory, typed_output
 from clio_agent.gact.agents.agent_prompt import final_agent_prompt
 from clio_agent.gact.agents.live_tool_refresh import (
     LiveToolScope,
@@ -451,6 +451,7 @@ def _agent_signature(
         if _structured_output_enabled(structured.get(name, False)) and name not in _declared:
             outputs.append((name, desc, field_type))
     maybe_append_outcome_field(outputs, _declared)
+    outputs = typed_output.with_output_field(outputs)
 
     # #948 S4: an agent with defined subagents routes by CALLING
     # the spawn-runtime tools (spawn_agent_task / wait_agent_tasks), not by emitting a
@@ -791,6 +792,7 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                 termination_reason=getattr(result, "termination_reason", ""),
                 variant_selection=getattr(result, "variant_selection", None),
                 error_info=getattr(result, "error_info", None),
+                **typed_output.carried(self.signature, result),
             )
 
         def _run_flow(self, kwargs: dict[str, Any]) -> Any:

@@ -41,6 +41,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Callable
 
+from clio_agent.gact.agents import typed_output
 from clio_agent.gact.agents.prompt_basis import PLUGIN_CHANGE_SOURCE, plugin_change_note
 from clio_agent.gact.child_report_fit import CHILD_REPORT_SOURCE, child_report_note
 from clio_agent.gact.enrichment import (
@@ -181,6 +182,7 @@ def _prepare_turn_off_loop_steps(
                 (PLUGIN_CHANGE_SOURCE, plugin_change),
                 (CHILD_REPORT_SOURCE, child_report),
                 (FINISH_WORK_SOURCE, finish),
+                (typed_output.NOTE_SOURCE, typed_output.turn_note(state)),
                 # What the person summoned; a server's marker is expanded by the agent
                 # loop, which holds the deferred catalog (summon.py).
                 *summon_injections(state.app, state.sid, summoned),

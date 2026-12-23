@@ -71,6 +71,7 @@ from clio_agent.flows.call_metadata import active_workflow_step
 from clio_agent.gact.agents import clio_react_extract as extract
 from clio_agent.gact.agents import clio_react_record as record
 from clio_agent.gact.agents import clio_react_stream as stream
+from clio_agent.gact.agents import typed_output
 from clio_agent.gact.agents.clio_react_inputs import MEDIA_INPUTS as _MEDIA_INPUTS
 from clio_agent.gact.agents.clio_react_inputs import SYSTEM_INPUT as _SYSTEM_INPUT
 from clio_agent.gact.agents.clio_react_inputs import bind_task_inputs
@@ -589,6 +590,9 @@ class _Loop:
                 return None
             self.recorder.completed(final, self.step + 1)
             return self._prediction(final, "submit")
+        if (kept := typed_output.given_up(self.agent.signature, calls)) is not None:
+            self.recorder.completed(kept, self.step + 1)
+            return self._prediction(kept, typed_output.UNMET)
         _raise_if_cancelled()
         return None
 
