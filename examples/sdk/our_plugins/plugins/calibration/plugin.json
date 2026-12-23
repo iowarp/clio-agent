@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "calibration",
+  "version": "0.1.0",
+  "description": "Corrects sensor readings with the lab's calibration table.",
+  "author": {"name": "The example lab"},
+  "license": "BSD-3-Clause",
+  "extensions": {"ai.iowarp.clio": {"servers": {"calibration": {"required": true}}}}
+}
