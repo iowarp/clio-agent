@@ -2,7 +2,7 @@
 
 Rows come from four kinds of source:
 
-* ``builtin``: the core plugin's command files that name a ``handler:``.
+* ``builtin``: the core plugin's handlers and the bound external agent's commands.
 * ``command``: a resolved plugin's ``commands/`` files, and the workspace and user
   command files (``.clio``/``.claude`` in the workspace, then the user's).
 * ``skill``: every skill the session's agent resolves (:mod:`clio_agent.gact.skill_commands`).
@@ -96,6 +96,27 @@ def _arguments(meta: Mapping[str, Any]) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
+def command_row(name: str, qualifier: str = "", **fields: Any) -> dict[str, Any]:
+    """A runnable command's common wire fields, before placement resolves clashes."""
+    ident = _slash(name)
+    return {
+        "id": ident,
+        "name": ident,
+        "title": ident,
+        "qualified_id": _slash(f"{qualifier}:{ident[1:]}") if qualifier else ident,
+        **dict.fromkeys(
+            ("plugin", "label", "agent", "workflow", "handler", "path", "root", "prompt_template"),
+            "",
+        ),
+        **{key: [] for key in ("arguments", "aliases", "unsupported_fields")},
+        "status": "available",
+        "enabled": True,
+        "disabled_reason": "",
+        "disabled_detail": "",
+        **fields,
+    }
+
+
 def file_row(
     path: Path,
     *,
@@ -123,31 +144,29 @@ def file_row(
         status, reason = "unsupported", "command_shell_unsupported"
         detail = "CLIO commands do not run local shell commands"
     qualifier = plugin or FILE_QUALIFIER.get(source, "")
-    return {
-        "kind": kind,
-        "id": _slash(name),
-        "name": _slash(name),
-        "qualified_id": _slash(f"{qualifier}:{name}") if qualifier else _slash(name),
-        "plugin": plugin,
-        "source": source,
-        "label": label,
-        "title": str(meta.get("title") or _slash(name)).strip(),
-        "description": description,
-        "argument_hint": str(meta.get("argument-hint") or meta.get("argument_hint") or ""),
-        "arguments": _arguments(meta),
-        "aliases": [],
-        "status": status,
-        "enabled": status == "available",
-        "disabled_reason": reason,
-        "disabled_detail": detail,
-        "unsupported_fields": [key for key in UNSUPPORTED_FIELDS if key in meta],
-        "agent": str(meta.get("agent") or meta.get("agent_id") or "").strip(),
-        "workflow": str(meta.get("workflow") or "").strip(),
-        "handler": str(meta.get("handler") or "").strip(),
-        "path": path.as_posix(),
-        "prompt_template": body,
-        "root": root,
-    }
+    return command_row(
+        name,
+        qualifier,
+        kind=kind,
+        plugin=plugin,
+        source=source,
+        label=label,
+        title=str(meta.get("title") or _slash(name)).strip(),
+        description=description,
+        argument_hint=str(meta.get("argument-hint") or meta.get("argument_hint") or ""),
+        arguments=_arguments(meta),
+        status=status,
+        enabled=status == "available",
+        disabled_reason=reason,
+        disabled_detail=detail,
+        unsupported_fields=[key for key in UNSUPPORTED_FIELDS if key in meta],
+        agent=str(meta.get("agent") or meta.get("agent_id") or "").strip(),
+        workflow=str(meta.get("workflow") or "").strip(),
+        handler=str(meta.get("handler") or "").strip(),
+        path=path.as_posix(),
+        prompt_template=body,
+        root=root,
+    )
 
 
 def _builtin_rows(plugin_rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -298,6 +317,10 @@ def command_table(
         except SessionAgentUnavailable:
             plugin_rows = []
     rows = _builtin_rows(plugin_rows)
+    if session_id:
+        from clio_agent.gact.external_agents.commands import command_rows  # noqa: PLC0415
+
+        rows += command_rows(app, session_id)
     # Without a workspace the server's own folder is the workspace, as for its tools.
     rows += _file_command_rows(home or Path.home(), cwd or Path.cwd())
     rows += _plugin_command_rows(plugin_rows)
@@ -354,6 +377,7 @@ def required_arguments(row: Mapping[str, Any]) -> list[str]:
 __all__ = [
     "CommandTable",
     "command_cwd_for_request",
+    "command_row",
     "command_table",
     "file_roots",
     "file_row",

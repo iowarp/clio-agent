@@ -11,10 +11,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from clio_coder import engines, git_ops
+from clio_coder import git_ops
 from clio_coder.acp import serve
 from clio_coder.fx_home import PROXY_TOKEN_ENV, default_state_root, prepare_fx_home
 from clio_coder.fx_packaging import resolve_fx_binary
+from clio_coder.profile import profile_cli
 from clio_coder.types import CoderError
 
 
@@ -28,14 +29,15 @@ def main() -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     acp = commands.add_parser("acp", help="Serve an ACP client on stdin/stdout")
-    acp.add_argument("--engine", choices=("fx", "claude-code"), default="fx")
     acp.add_argument("--session", required=True, help="Stable local state key for this ACP client")
     ask = commands.add_parser("ask", help="Run a coding request on a new isolated branch")
     ask.add_argument("prompt")
+    profile = commands.add_parser("profile", help="Manage an isolated thread profile")
+    profile.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.command == "profile":
+        return profile_cli(args.args)
     if args.command == "acp" and "CLIO_CODER_WORKSPACE" in os.environ:
-        if args.engine != "fx":
-            parser.error("The CLIO connection requires its vault-backed proxy")
         workspace = json.loads(os.environ.pop("CLIO_CODER_WORKSPACE"))
         if guest := os.environ.pop("CLIO_CODER_GUEST_ARGV", ""):
             engine = json.loads(guest)
@@ -45,21 +47,6 @@ def main() -> int:
                 parser.error(source)
             engine = [str(binary), "acp"]
         return serve(engine, args.session, workspace, model=os.environ["FX_MODEL"])
-    if args.command == "acp" and args.engine == "claude-code":
-        if args.local_url or os.environ.get(PROXY_TOKEN_ENV):
-            parser.error("Native Claude ACP does not accept a model proxy or a local URL")
-        try:
-            command, overlay = engines.claude_command()
-            return serve(
-                command,
-                args.session,
-                {},
-                env={**os.environ, **overlay},
-                engine_spec=engines.CLAUDE,
-                model=args.model,
-            )
-        except (CoderError, OSError) as exc:
-            parser.error(str(exc))
     if not args.model.strip():
         parser.error("--model must not be empty")
     if args.command == "ask" and not args.prompt.strip():

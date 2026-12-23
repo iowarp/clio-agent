@@ -28,9 +28,8 @@ short-lived `CLIO_MODEL_PROXY_TOKEN` in the environment (and
 credentials. CLIO's plugin always uses the vault-backed connection and its
 own confined launcher; it does not select a standalone local server.
 
-The optional standalone `acp --engine claude-code --session my-project` adapter
-requires the native Claude CLI and `claude-agent-acp` or `claude-code-acp`.
-It uses the native login, not a CLIO proxy grant. It is never a fallback.
+There is no engine selector. Other ACP peers belong to their own plugins,
+not to the Code tab or `clio-coder`.
 
 ## Ownership & Isolation
 
@@ -54,6 +53,31 @@ interrupted restore blocks turns and landing. To restore the prior state, POST
 `{"mode":"recover","message_id":"<pending_rewind.message_id>"}` to the same
 `/v1/sessions/{sid}/rewind` endpoint. Recovery requires the original plugin,
 worktree and archive, and passes through the same destructive-action gate.
+
+## Thread profiles
+
+In an idle local Code thread, the shared command menu offers:
+
+- `/workspace list`, `add PATH`, `remove PATH` or `clear` for additional
+  read-only directories. Adding a directory checks the host's file policy
+  and does not extend the worker's write grants.
+- `/skills list`, `path`, `show NAME`, `create NAME "instructions"` or
+  `remove NAME`. Removal keeps supporting files. `install SOURCE [--skill NAME]`
+  starts a coding turn with a policy-approved folder or credential-free HTTPS
+  URL. Only a matching completed native installation counts as success.
+- `/mcp list`, `add NAME URL`, `add NAME -- /absolute/program [args]` or
+  `remove NAME`. Do not put credentials in URLs or arguments. The host
+  does not supply credentials, headers or environment entries for these servers.
+
+Workspace and MCP edits run through the installed `clio-coder profile` in
+a disposable, network-denied profile. Changes apply on the next launch.
+Registrations stay with the thread and are excluded from session exports.
+WSL has no host profile management.
+
+`CLIO_CODE_FX_PROFILE_MCP_SERVERS` optionally names individual servers in
+`~/.fx/mcp.json` (override with `CLIO_FX_PROFILE_MCP_PATH`), separated by
+commas. Only those entries are sent over ACP. Wildcards, missing entries,
+credential-bearing configurations and duplicate names stop launch.
 
 ## Platform Support
 

@@ -190,8 +190,16 @@ def _session_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
     )
     if source == "unavailable" and messages:
         issues.append({"reason": "semantic_trace_unavailable"})
+    wire = session.to_wire()
+    binding = wire.get("metadata", {}).get("external_agent")
+    if isinstance(binding, dict) and "command_profile" in binding:
+        wire["metadata"] = {
+            **wire["metadata"],
+            "external_agent": {k: v for k, v in binding.items() if k != "command_profile"},
+        }
+        issues.append({"reason": "command_profile_not_portable"})
     return {
-        "session": session.to_wire(),
+        "session": wire,
         "workspace": workspace.to_wire() if workspace else None,
         "messages": messages,
         "context_files": [dict(row) for row in app.state.context_files.get(sid, {}).values()],

@@ -70,7 +70,9 @@ def session_params(params: dict[str, Any], workspace: Mapping[str, Any], *, new:
     """Append context on creation, never duplicate it when loading a saved session."""
     params.setdefault("_meta", {})["fx"] = {"hooks": {"captureContent": False}}
     for server in params.get("mcpServers", []):
-        server.setdefault("_meta", {})["fx"] = {"shared": False, "alwaysLoaded": True}
+        options = server.setdefault("_meta", {}).setdefault("fx", {})
+        options["shared"] = False
+        options.setdefault("alwaysLoaded", True)
     if not new:
         return
     lines = (

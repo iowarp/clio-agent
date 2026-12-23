@@ -31,6 +31,8 @@ only-include = [
     "fx_packaging.py",
     "git_ops.py",
     "launcher.py",
+    "profile.py",
+    "progress.py",
     "types.py",
     "wsl.py",
 ]
@@ -52,6 +54,8 @@ include = [
     "fx_packaging.py",
     "git_ops.py",
     "launcher.py",
+    "profile.py",
+    "progress.py",
     "types.py",
     "wsl.py",
     "README.md",

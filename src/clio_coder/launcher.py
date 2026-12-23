@@ -13,12 +13,12 @@ import os
 import shutil
 import sys
 import sysconfig
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from clio_coder import git_ops, object_store
-from clio_coder.fx_home import PROXY_TOKEN_ENV, prepare_fx_home, remove_fx_home
+from clio_coder import git_ops, object_store, profile
+from clio_coder.fx_home import PROXY_TOKEN_ENV, prepare_fx_home, remove_fx_home, session_home
 from clio_coder.fx_packaging import (
     FX_RELEASE_MANIFEST,
     FX_RELEASE_VERSION,
@@ -91,12 +91,73 @@ class CoderLauncher:
     task_report = staticmethod(task_report)
     prepare_task = staticmethod(prepare_task)
     task_brief = staticmethod(task_brief)
+    session_command_receipt = staticmethod(profile.install_receipt)
 
     def __init__(self, *, wsl_distro: str = "") -> None:
         self._explicit_distro = wsl_distro.strip()
 
     def _is_windows(self) -> bool:
         return sys.platform == "win32"
+
+    def session_commands(
+        self, binding: Mapping[str, Any], *, model_proxy: bool
+    ) -> dict[str, dict[str, Any]]:
+        """Expose native commands only on a bound, isolated Code connection."""
+        if (
+            not model_proxy
+            or not binding.get("repo_root")
+            or not binding.get("branch")
+            or not binding.get("worktree_path")
+            or binding.get("cwd") != binding["worktree_path"]
+        ):
+            return {}
+        local = binding.get("route") == "local" and not self._is_windows()
+        return {
+            name: {
+                "qualifier": "fx",
+                "description": description,
+                "argument_hint": hint,
+                "read_only": ("list", "show", "path"),
+                "mutations": {
+                    verb: f"gact.code.{name}.{verb}"
+                    for verb in ("add", "remove", "clear", "create", "install")
+                },
+                "change_reason": "user_requested_fx_profile_change",
+                "disabled_reason": "" if local else "fx_profile_not_local",
+                "disabled_detail": "" if local else "Management needs a local fx profile.",
+            }
+            for name, (description, hint) in profile.PROFILE_COMMANDS.items()
+        }
+
+    def run_session_command(
+        self,
+        command: str,
+        words: list[str],
+        *,
+        binding: Mapping[str, Any],
+        instance_home: Path,
+        folder: Callable[[str], str],
+        run_confined: Callable[..., str],
+    ) -> dict[str, Any]:
+        """Use a fresh confined native profile for configuration edits."""
+        if binding.get("route") != "local" or self._is_windows():
+            raise CoderError("Management needs a local fx profile.", reason="fx_profile_not_local")
+        object_store.object_environment(
+            Path(binding["cwd"]), Path(binding["repo_root"]), branch=binding["branch"]
+        )
+        binary, reason = resolve_fx_binary()
+        if binary is None:
+            raise CoderError(reason, reason="fx_binary_missing")
+        return profile.manage_profile(
+            command,
+            words,
+            binding=binding,
+            instance_home=instance_home,
+            executable=installed_entry_point(),
+            binary=binary.resolve(),
+            folder=folder,
+            run_confined=run_confined,
+        )
 
     def _local_fx_override(self) -> Path | None:
         env_bin = os.environ.get("CLIO_FX_BIN", "").strip()
@@ -344,7 +405,12 @@ class CoderLauncher:
         ) != metadata.get("branch"):
             raise CoderError("The checkout changed branches", reason="worktree_binding_changed")
 
+        approved = metadata.get("command_profile", {})
         if self._is_windows() and self._local_fx_override() is None:
+            if approved or os.environ.get("CLIO_CODE_FX_PROFILE_MCP_SERVERS", "").strip():
+                raise CoderError(
+                    "Cannot forward a host profile to WSL.", reason="fx_profile_not_local"
+                )
             plan = self._prepare_windows_wsl_launch(
                 session_id=session_id,
                 cwd=cwd,
@@ -360,7 +426,8 @@ class CoderLauncher:
             )
             return self._coder_plan(plan, session_id, metadata)
 
-        home_override = (Path(instance_home) / "fx-home") if instance_home else None
+        home_override = session_home(Path(instance_home)) if instance_home else None
+        servers = profile.approved_servers(approved, mcp_servers)
         _fx_home, fx_env = prepare_fx_home(
             session_id,
             proxy_url=proxy_url,
@@ -370,7 +437,12 @@ class CoderLauncher:
             protocol=protocol,
             model_metadata=model_metadata,
             home_override=home_override,
+            extra_settings={"workspaces": approved["workspaces"]}
+            if approved.get("workspaces")
+            else None,
         )
+        # Only ACP may supply servers; never trust a worker-written machine profile.
+        (_fx_home / "mcp.json").unlink(missing_ok=True)
         env = {**_runtime_env(), **(extra_env or {}), **fx_env, **objects}
         return self._coder_plan(
             {
@@ -379,7 +451,7 @@ class CoderLauncher:
                 "env": env,
                 "route": "local",
                 "extra_write_roots": git_meta_roots,
-                "mcp_servers": tuple(dict(row) for row in mcp_servers),
+                "mcp_servers": tuple(dict(row) for row in servers),
             },
             session_id,
             metadata,

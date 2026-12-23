@@ -9,11 +9,33 @@ import shutil
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from clio_coder.fx_adapter import profile_settings
 from clio_coder.types import CoderError
 
 PROXY_TOKEN_ENV = "CLIO_MODEL_PROXY_TOKEN"
+
+
+def session_home(instance_home: Path) -> Path:
+    """Use the same private directory for native commands and ACP."""
+    home = instance_home / "fx-home"
+    if instance_home.is_symlink() or home.is_symlink():
+        raise CoderError("Linked session home refused", reason="invalid_session_home")
+    return home
+
+
+def write_config(path: Path, settings: Mapping[str, Any]) -> None:
+    """Replace a worker-visible file without following links left in its place."""
+    staged = path.with_name(f".{path.name}.{uuid4().hex}")
+    fd = os.open(staged, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(settings, stream, indent=2)
+            stream.write("\n")
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def default_state_root() -> Path:
@@ -62,7 +84,7 @@ def prepare_fx_home(
     cache_dir = fx_home / "cache"
     tmp_dir = fx_home / "tmp"
     for directory in (fx_home, cache_dir, tmp_dir):
-        directory.mkdir(parents=True, exist_ok=True)
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     token_env = proxy_token_env.strip() or PROXY_TOKEN_ENV
     provider_entry: dict[str, Any] = {
@@ -90,10 +112,7 @@ def prepare_fx_home(
             if key != "providers":
                 settings[key] = value
 
-    (fx_home / "settings.json").write_text(
-        json.dumps(settings, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    write_config(fx_home / "settings.json", settings)
 
     home_str = env_home_path if env_home_path is not None else str(fx_home)
     cache_str = f"{home_str.rstrip('/')}/cache" if env_home_path is not None else str(cache_dir)
@@ -121,5 +140,5 @@ def remove_fx_home(session_id: str, *, state_root: Path | None = None) -> bool:
     fx_home = root / "sessions" / _safe_session_dir_name(session_id)
     if not fx_home.exists():
         return False
-    shutil.rmtree(fx_home, ignore_errors=True)
+    shutil.rmtree(fx_home)
     return True

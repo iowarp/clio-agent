@@ -90,6 +90,18 @@ def _workspace(app: Any, blob: Mapping[str, Any], report: ImportReport) -> str:
 
 def _metadata(session: Mapping[str, Any], report: ImportReport) -> dict[str, Any]:
     metadata = _section(session, "metadata", dict)
+    binding = metadata.get("external_agent")
+    if isinstance(binding, Mapping) and "command_profile" in binding:
+        raise HTTPException(
+            status_code=422,
+            detail=ErrorEnvelope(
+                error=ErrorInfo(
+                    error="command_profile_not_portable",
+                    message="Remove command_profile and register permissions in the new session.",
+                    recoverable=True,
+                )
+            ).model_dump(exclude_none=True),
+        )
     dropped = reserved_keys(metadata)
     report.dropped_metadata = [{"key": key, "reason": RESERVED} for key in dropped]
     return {key: value for key, value in metadata.items() if key not in dropped}
