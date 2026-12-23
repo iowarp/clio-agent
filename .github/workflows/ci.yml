@@ -15,6 +15,29 @@ on:
   workflow_dispatch: {}
 
 jobs:
+  coder-package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: astral-sh/setup-uv@v5
+      - name: Install each wheel rebuilt from its sdist and exercise the installed ACP peer
+        env:
+          CLIO_CODER_CACHE_DIR: ${{ runner.temp }}/coder-cache
+        run: |
+          set -euo pipefail
+          for project in src/clio_coder .; do
+            out="$(mktemp -d)"
+            uv build --python 3.14 --out-dir "$out" "$project"
+            uv venv --python 3.14 "$out/venv"
+            uv pip install --python "$out/venv/bin/python" "$out"/*.whl
+            "$out/venv/bin/clio-coder-fx" --if-missing
+            "$out/venv/bin/python" scripts/smoke_coder_package.py "$out/venv/bin/clio-coder"
+          done
+
   native-service-lifecycle:
     name: native service lifecycle (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
