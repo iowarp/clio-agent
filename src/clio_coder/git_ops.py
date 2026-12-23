@@ -29,6 +29,28 @@ from clio_coder.types import (
 )
 
 _SAFE_SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_GIT_VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
+_MIN_RELATIVE_WORKTREE_GIT = (2, 48)
+
+
+def parse_git_version(raw: str) -> tuple[int, int, int] | None:
+    """Parse ``git version X.Y.Z...`` into ``(major, minor, patch)`` or ``None``."""
+    match = _GIT_VERSION_RE.search(raw or "")
+    if match is None:
+        return None
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
+
+
+def host_git_version(cwd: Path | str | None = None) -> str:
+    """Return the host ``git --version`` string (empty string if unavailable)."""
+    target = Path(cwd) if cwd else Path.cwd()
+    rc, out, _err = _run_git(target, ["--version"])
+    if rc != 0:
+        return ""
+    text = _decode(out)
+    return text.splitlines()[0] if text else ""
+
+
 _BINARY_PROBE_BYTES = 8192
 _DEFAULT_TIMEOUT_S = 30.0
 _COMMIT_LIST_LIMIT = 200
@@ -199,6 +221,7 @@ def create_worktree(
     base_ref: str | None = None,
     slug: str | None = None,
     relativize_for_wsl: bool = False,
+    wsl_git_version: str = "",
 ) -> WorktreeInfo:
     repo_root = resolve_repo_root(repo_path)
     branch = branch_name or new_thread_branch()
@@ -208,6 +231,15 @@ def create_worktree(
             f"Invalid branch name: {branch!r}",
             reason="invalid_branch_name",
             stderr=_decode(err_chk),
+        )
+    if not _isolated_branch_namespace(branch):
+        raise CoderError(
+            (
+                f"Worktree branch {branch!r} must use an isolated per-worktree namespace "
+                "'clio/<slug>/<leaf>' so write confinement never exposes shared branch refs."
+            ),
+            reason="invalid_worktree_branch_namespace",
+            branch=branch,
         )
     ref = base_ref or "HEAD"
     rc_base, out_base, err_base = _run_git(
@@ -229,6 +261,32 @@ def create_worktree(
     if wt_path.exists():
         raise CoderError(f"Worktree path already exists: {wt_path}", reason="worktree_path_exists")
     if relativize_for_wsl:
+        host_ver_str = host_git_version(repo_root)
+        host_ver = parse_git_version(host_ver_str)
+        guest_ver = parse_git_version(wsl_git_version)
+        min_label = f"{_MIN_RELATIVE_WORKTREE_GIT[0]}.{_MIN_RELATIVE_WORKTREE_GIT[1]}"
+        if host_ver is None or host_ver[:2] < _MIN_RELATIVE_WORKTREE_GIT:
+            raise CoderError(
+                (
+                    f"WSL2 linked worktrees require host Git >= {min_label} for relative worktree "
+                    f"links without upgrading repository format (found: {host_ver_str or 'none'})."
+                ),
+                reason="wsl_git_version_unsupported",
+                side="host",
+                host_git=host_ver_str,
+                min_version=min_label,
+            )
+        if guest_ver is None or guest_ver[:2] < _MIN_RELATIVE_WORKTREE_GIT:
+            raise CoderError(
+                (
+                    f"WSL2 linked worktrees require WSL Git >= {min_label} for relative worktree "
+                    f"links without upgrading repository format (found: {wsl_git_version or 'none'})."
+                ),
+                reason="wsl_git_version_unsupported",
+                side="wsl",
+                wsl_git=wsl_git_version,
+                min_version=min_label,
+            )
         try:
             os.path.relpath(repo_root, wt_path)
         except ValueError as exc:
@@ -251,18 +309,34 @@ def create_worktree(
         try:
             _relativize_worktree_gitdir(wt_path)
         except Exception as exc:  # noqa: BLE001
+            rollback_error = ""
             try:
                 remove_worktree(
                     repo_root, wt_path, force=True, delete_branch=True, branch_name=branch
                 )
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as rb_exc:  # noqa: BLE001
+                rollback_error = str(rb_exc)
             if isinstance(exc, CoderError):
-                raise
+                details = dict(exc.details)
+                if rollback_error:
+                    details["rollback_error"] = rollback_error
+                    details["leftover_worktree"] = str(wt_path)
+                    details["leftover_branch"] = branch
+                raise CoderError(
+                    str(exc),
+                    reason=exc.reason,
+                    fix=exc.fix,
+                    details=details,
+                ) from exc
+            extra: dict[str, str] = {"worktree_path": str(wt_path)}
+            if rollback_error:
+                extra["rollback_error"] = rollback_error
+                extra["leftover_worktree"] = str(wt_path)
+                extra["leftover_branch"] = branch
             raise CoderError(
                 f"Failed to prepare WSL-compatible worktree links at {wt_path}: {exc}",
                 reason="worktree_relativize_failed",
-                worktree_path=str(wt_path),
+                details=extra,
             ) from exc
     return WorktreeInfo(repo_root, wt_path, branch, base_commit)
 

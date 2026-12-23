@@ -214,19 +214,31 @@ def list_provider_models(provider_id: str, *, default_model_id: str = "") -> lis
             rows = copilot_vault_wire.list_models()
         except copilot_vault_wire.VaultWireError as exc:
             raise _refuse(provider_id, exc.reason, str(exc)) from exc
-        return [
-            {
-                "id": str(row.get("id") or ""),
-                "object": "model",
-                "owned_by": COPILOT_PROVIDER,
-                "supported_endpoints": list(row.get("supported_endpoints") or []),
-            }
-            for row in rows
-            if row.get("id")
-        ]
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            mid = str(row.get("id") or "").strip()
+            if not mid:
+                continue
+            out.append(
+                {
+                    "id": mid,
+                    "object": "model",
+                    "owned_by": COPILOT_PROVIDER,
+                    "wire_protocol": copilot_vault_wire._choose_protocol(mid, row),
+                    "supported_endpoints": list(row.get("supported_endpoints") or []),
+                }
+            )
+        return out
     if default_model_id:
         clean = default_model_id.removeprefix(f"{provider_id}/")
-        return [{"id": clean, "object": "model", "owned_by": provider_id}]
+        return [
+            {
+                "id": clean,
+                "object": "model",
+                "owned_by": provider_id,
+                "wire_protocol": wire_protocol(provider_id),
+            }
+        ]
     return []
 
 

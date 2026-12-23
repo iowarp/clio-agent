@@ -105,6 +105,7 @@ _PATH_VALUE_KEYS = frozenset(
         "path",
         "file_path",
         "filepath",
+        "access_path",
         "cwd",
         "dir",
         "directory",
@@ -114,7 +115,23 @@ _PATH_VALUE_KEYS = frozenset(
     }
 )
 _URI_VALUE_KEYS = frozenset({"uri", "file_uri"})
-_PATH_LIST_KEYS = frozenset({"files", "paths"})
+_PATH_LIST_KEYS = frozenset({"files", "paths", "file_paths", "access_paths", "targets"})
+
+
+def _is_unmapped_guest_path(value: str, *, route: str) -> bool:
+    """Return True when a non-local guest path remained an unmapped POSIX path."""
+    if route == "local" or not value:
+        return False
+    stripped = value.strip()
+    if stripped.startswith("/"):
+        return True
+    if stripped.lower().startswith("file:///"):
+        rest = stripped[len("file:///") :]
+        # Windows drive file URI looks like file:///D:/...; anything without a drive
+        # letter (e.g. file:///mnt/d/... or file:///home/...) is still a guest POSIX URI.
+        if not (len(rest) >= 2 and rest[0].isalpha() and rest[1] == ":"):
+            return True
+    return False
 
 
 @dataclass
@@ -220,32 +237,71 @@ class AcpExternalAgent(ExternalAgent):
             return raw_path
         launcher = self._get_launcher()
         if launcher is None:
-            return raw_path
+            raise ExternalAgentError(
+                f"Cannot map host path {raw_path!r} on route {route!r}: no launcher configured",
+                reason="unmapped_host_path",
+                path=raw_path,
+                route=route,
+            )
         try:
             return launcher.map_path_to_agent(raw_path, route=route, distro=distro)
         except TypeError:
             try:
                 return launcher.map_path_to_agent(raw_path)
-            except Exception:  # noqa: BLE001
-                return raw_path
-        except Exception:  # noqa: BLE001
-            return raw_path
+            except Exception as exc:  # noqa: BLE001
+                raise ExternalAgentError(
+                    f"Failed to map host path {raw_path!r} for route {route!r}: {exc}",
+                    reason="unmapped_host_path",
+                    path=raw_path,
+                    route=route,
+                ) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise ExternalAgentError(
+                f"Failed to map host path {raw_path!r} for route {route!r}: {exc}",
+                reason="unmapped_host_path",
+                path=raw_path,
+                route=route,
+            ) from exc
 
     def map_path_from_agent(self, raw_path: str, *, route: str = "local", distro: str = "") -> str:
         if route == "local" or not raw_path:
             return raw_path
         launcher = self._get_launcher()
         if launcher is None:
-            return raw_path
+            raise ExternalAgentError(
+                f"Cannot map guest path {raw_path!r} on route {route!r}: no launcher configured",
+                reason="unmapped_guest_path",
+                path=raw_path,
+                route=route,
+            )
         try:
-            return launcher.map_path_from_agent(raw_path, route=route, distro=distro)
+            mapped = launcher.map_path_from_agent(raw_path, route=route, distro=distro)
         except TypeError:
             try:
-                return launcher.map_path_from_agent(raw_path)
-            except Exception:  # noqa: BLE001
-                return raw_path
-        except Exception:  # noqa: BLE001
-            return raw_path
+                mapped = launcher.map_path_from_agent(raw_path)
+            except Exception as exc:  # noqa: BLE001
+                raise ExternalAgentError(
+                    f"Failed to map guest path {raw_path!r} on route {route!r}: {exc}",
+                    reason="unmapped_guest_path",
+                    path=raw_path,
+                    route=route,
+                ) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise ExternalAgentError(
+                f"Failed to map guest path {raw_path!r} on route {route!r}: {exc}",
+                reason="unmapped_guest_path",
+                path=raw_path,
+                route=route,
+            ) from exc
+        if _is_unmapped_guest_path(mapped, route=route):
+            raise ExternalAgentError(
+                f"Guest path {raw_path!r} could not be translated to a host path on route {route!r}",
+                reason="unmapped_guest_path",
+                path=raw_path,
+                mapped=mapped,
+                route=route,
+            )
+        return mapped
 
     def _map_path_from_agent(self, raw_path: str, *, route: str = "local", distro: str = "") -> str:
         return self.map_path_from_agent(raw_path, route=route, distro=distro)
@@ -256,20 +312,31 @@ class AcpExternalAgent(ExternalAgent):
         # Pass the full file:// URI directly first: URI-aware launchers (like clio-coder's
         # WSL mapper) decode percent-encoding, normalize drive letters, and re-encode cleanly.
         direct = self._map_path_from_agent(raw_uri, route=route, distro=distro)
-        if direct != raw_uri:
+        if direct != raw_uri and not _is_unmapped_guest_path(direct, route=route):
             return direct
         from urllib.parse import quote, unquote, urlparse  # noqa: PLC0415
 
         parsed = urlparse(raw_uri)
         decoded_path = unquote(parsed.path or "")
         if not decoded_path:
-            return raw_uri
+            raise ExternalAgentError(
+                f"Guest file URI {raw_uri!r} has an empty path",
+                reason="unmapped_guest_path",
+                path=raw_uri,
+                route=route,
+            )
         mapped = self._map_path_from_agent(decoded_path, route=route, distro=distro)
-        if mapped == decoded_path:
-            return raw_uri
         norm = mapped.replace("\\", "/")
         encoded = quote(norm, safe="/:")
-        return f"file:///{encoded}" if not encoded.startswith("/") else f"file://{encoded}"
+        result = f"file:///{encoded}" if not encoded.startswith("/") else f"file://{encoded}"
+        if _is_unmapped_guest_path(result, route=route):
+            raise ExternalAgentError(
+                f"Guest file URI {raw_uri!r} could not be translated to a host URI",
+                reason="unmapped_guest_path",
+                path=raw_uri,
+                route=route,
+            )
+        return result
 
     def _map_tool_locations(
         self, locations: Any, *, route: str = "local", distro: str = ""
@@ -446,18 +513,19 @@ class AcpExternalAgent(ExternalAgent):
             )
 
         write_roots = [p for p in (plan.cwd or cwd, instance_home, *plan.extra_write_roots) if p]
-        client = await JsonRpcClient.spawn(
-            plan.argv,
-            cwd=plan.cwd or cwd,
-            env=plan.env,
-            write_roots=write_roots,
-            confine=not plan.confined_by_launcher,
-            confinement_mechanism=plan.confinement_mechanism,
-            on_notification=_on_notification,
-            on_request=_on_request,
-            label=f"acp:{self.declaration.id}:{session_id[:8]}",
-        )
+        client: JsonRpcClient | None = None
         try:
+            client = await JsonRpcClient.spawn(
+                plan.argv,
+                cwd=plan.cwd or cwd,
+                env=plan.env,
+                write_roots=write_roots,
+                confine=not plan.confined_by_launcher,
+                confinement_mechanism=plan.confinement_mechanism,
+                on_notification=_on_notification,
+                on_request=_on_request,
+                label=f"acp:{self.declaration.id}:{session_id[:8]}",
+            )
             init_res = as_mapping(
                 await client.request(
                     "initialize", self._initialize_params(), timeout=_INIT_TIMEOUT_S
@@ -571,8 +639,9 @@ class AcpExternalAgent(ExternalAgent):
                 raw_options=session_res.get("configOptions"),
                 editable=True,
             )
-        except Exception:
-            await client.aclose()
+        except Exception as exc:
+            if client is not None:
+                await client.aclose()
             if not resume_remote_id:
                 launcher = self._get_launcher()
                 if launcher is not None:
@@ -591,8 +660,16 @@ class AcpExternalAgent(ExternalAgent):
                         except TypeError:
                             launcher.cleanup_session(session_id, instance_home=instance_home)
 
-                    with contextlib.suppress(Exception):
+                    try:
                         await asyncio.to_thread(_cleanup_failed_start)
+                    except Exception as cleanup_exc:  # noqa: BLE001
+                        logger.warning(
+                            "acp_failed_start_home_cleanup_error session=%s error=%s",
+                            session_id,
+                            cleanup_exc,
+                        )
+                        if isinstance(exc, ExternalAgentError):
+                            exc.details["cleanup_error"] = str(cleanup_exc)
             raise
 
         record = _AcpSession(
@@ -709,15 +786,37 @@ class AcpExternalAgent(ExternalAgent):
             distro = str(
                 rec.launch_metadata.get("wsl_distro") or rec.launch_metadata.get("distro") or ""
             ).strip()
+            unmapped_error = ""
             for structured_field in ("rawInput", "rawOutput", "content"):
                 if structured_field in update and update[structured_field] is not None:
-                    existing[structured_field] = self._map_payload_paths_from_agent(
-                        update[structured_field], route=rec.route, distro=distro
-                    )
+                    try:
+                        existing[structured_field] = self._map_payload_paths_from_agent(
+                            update[structured_field], route=rec.route, distro=distro
+                        )
+                    except ExternalAgentError as exc:
+                        unmapped_error = str(exc)
+                        logger.warning(
+                            "acp_unmapped_guest_path session=%s call_id=%s field=%s error=%s",
+                            session_id,
+                            call_id,
+                            structured_field,
+                            exc,
+                        )
             if "locations" in update and update["locations"] is not None:
-                existing["locations"] = self._map_tool_locations(
-                    update["locations"], route=rec.route, distro=distro
-                )
+                try:
+                    existing["locations"] = self._map_tool_locations(
+                        update["locations"], route=rec.route, distro=distro
+                    )
+                except ExternalAgentError as exc:
+                    unmapped_error = str(exc)
+                    logger.warning(
+                        "acp_unmapped_guest_path session=%s call_id=%s field=locations error=%s",
+                        session_id,
+                        call_id,
+                        exc,
+                    )
+            if unmapped_error:
+                existing["_unmapped_guest_path_error"] = unmapped_error
             if call_id not in turn.tool_calls:
                 turn.tool_order.append(call_id)
             presentation = present_external_tool_call(existing)
@@ -743,28 +842,79 @@ class AcpExternalAgent(ExternalAgent):
     async def _handle_permission_request(
         self, session_id: str, params: dict[str, Any]
     ) -> dict[str, Any]:
+        from clio_agent.gact.external_agents.permission_relay import (  # noqa: PLC0415
+            select_permission_outcome,
+        )
+
         rec = self._sessions.get(session_id)
         turn = rec.active_turn if rec is not None else None
         if rec is None or turn is None or turn.on_permission is None:
             return {"outcome": {"outcome": "cancelled"}}
-        # Map agent paths inside toolCall (locations, rawInput, content) back to host paths.
         distro = str(
             rec.launch_metadata.get("wsl_distro") or rec.launch_metadata.get("distro") or ""
         ).strip()
         mapped = dict(params)
         tc = as_mapping(params.get("toolCall"))
-        if tc:
-            mapped_tc = dict(tc)
-            if "locations" in tc:
-                mapped_tc["locations"] = self._map_tool_locations(
-                    tc.get("locations"), route=rec.route, distro=distro
-                )
-            for structured_field in ("rawInput", "rawOutput", "content"):
-                if structured_field in tc and tc[structured_field] is not None:
-                    mapped_tc[structured_field] = self._map_payload_paths_from_agent(
-                        tc[structured_field], route=rec.route, distro=distro
+        call_id = str(tc.get("toolCallId") or params.get("toolCallId") or "").strip()
+        stored = turn.tool_calls.get(call_id) if call_id else None
+
+        # Merge incoming request fields over the previously reported (and already host-mapped)
+        # tool call so ID-only permission requests retain their kind, title, locations, and rawInput
+        # without ever double-mapping guest paths.
+        merged_tc: dict[str, Any] = (
+            {k: v for k, v in stored.items() if k != "presentation"} if stored else {}
+        )
+        if call_id and not merged_tc.get("toolCallId"):
+            merged_tc["toolCallId"] = call_id
+        for scalar_field in ("toolCallId", "title", "kind", "status"):
+            val = tc.get(scalar_field)
+            if val is not None and (not isinstance(val, str) or val.strip()):
+                merged_tc[scalar_field] = val
+
+        unmapped_err = str(merged_tc.pop("_unmapped_guest_path_error", "") or "")
+        if not unmapped_err and tc:
+            try:
+                if "locations" in tc and tc["locations"] is not None:
+                    merged_tc["locations"] = self._map_tool_locations(
+                        tc.get("locations"), route=rec.route, distro=distro
                     )
-            mapped["toolCall"] = mapped_tc
+                for structured_field in ("rawInput", "rawOutput", "content"):
+                    if structured_field in tc and tc[structured_field] is not None:
+                        mapped_val = self._map_payload_paths_from_agent(
+                            tc[structured_field], route=rec.route, distro=distro
+                        )
+                        if isinstance(mapped_val, Mapping) and isinstance(
+                            merged_tc.get(structured_field), Mapping
+                        ):
+                            merged_tc[structured_field] = _deep_merge_dict(
+                                dict(merged_tc[structured_field]), mapped_val
+                            )
+                        else:
+                            merged_tc[structured_field] = mapped_val
+            except ExternalAgentError as exc:
+                unmapped_err = str(exc)
+
+        if unmapped_err:
+            logger.warning(
+                "acp_permission_declined_unmapped_guest_path session=%s call_id=%s error=%s",
+                session_id,
+                call_id,
+                unmapped_err,
+            )
+            if turn.on_event is not None:
+                turn.on_event(
+                    {
+                        "type": "permission_declined",
+                        "turn_id": turn.turn_id,
+                        "tool_call_id": call_id,
+                        "reason": "unmapped_guest_path",
+                        "message": f"Declined external tool call because a guest path could not be translated to a host path: {unmapped_err}",
+                    }
+                )
+            return select_permission_outcome(params, action="deny")
+
+        if merged_tc:
+            mapped["toolCall"] = merged_tc
         return await turn.on_permission(session_id, mapped)
 
     async def run_turn(

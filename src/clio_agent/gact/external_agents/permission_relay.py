@@ -264,14 +264,42 @@ async def relay_permission(
         return select_permission_outcome(params, action="deny")
 
     # An external ACP peer cannot apply hook-modified arguments or substitute a
-    # host-synthesized tool result; decline the unmodified call instead of running it.
+    # host-synthesized tool result; decline the unmodified call and surface the reason in-session.
     if intercept is not None and getattr(intercept, "kind", "") in ("modify", "synthesize"):
+        hook_kind = str(getattr(intercept, "kind", ""))
+        hook_reason = str(getattr(intercept, "reason", "") or "").strip()
+        notice = (
+            f"Declined external tool call {title!r} ({tool_name}): a CLIO PreToolUse hook "
+            f"returned {hook_kind!r}"
+            + (f" ({hook_reason})" if hook_reason else "")
+            + ", which an external ACP peer cannot apply safely without running the unmodified call."
+        )
         logger.warning(
-            "external_agent_permission_hook_intercept_declined session=%s tool=%s kind=%s",
+            "external_agent_permission_hook_intercept_declined session=%s tool=%s kind=%s reason=%s",
             session_id,
             tool_name,
-            getattr(intercept, "kind", ""),
+            hook_kind,
+            hook_reason,
         )
+        bus = getattr(getattr(app, "state", None), "bus", None)
+        if bus is not None:
+            from clio_agent.gact.events import Event  # noqa: PLC0415
+
+            bus.publish(
+                Event(
+                    type="external_agent.permission_declined",
+                    session_id=session_id,
+                    payload={
+                        "tool_call_id": str(tc.get("toolCallId") or ""),
+                        "tool_name": tool_name,
+                        "title": title,
+                        "reason": "hook_intercept_unsupported_for_peer",
+                        "hook_kind": hook_kind,
+                        "hook_reason": hook_reason,
+                        "message": notice,
+                    },
+                )
+            )
         return select_permission_outcome(params, action="deny")
 
     return select_permission_outcome(params, action="allow")

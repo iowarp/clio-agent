@@ -74,6 +74,9 @@ def declaration_from_plugin(
         model_proxy=bool(raw.get("model_proxy", False)),
         mcp_bridge=bool(raw.get("mcp_bridge", False)),
         workspace_mode=str(raw.get("workspace_mode") or "cwd").strip(),
+        surfaces=tuple(
+            str(item).strip().lower() for item in (raw.get("surfaces") or ()) if str(item).strip()
+        ),
         launcher_module=str(launcher.get("module") or "").strip(),
         launcher_attr=str(launcher.get("attr") or "launcher").strip(),
         client_capabilities=client_capabilities,

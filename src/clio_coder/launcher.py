@@ -30,6 +30,7 @@ from clio_coder.wsl import (
     remove_wsl_session_home,
     windows_to_wsl_path,
     wsl_executable,
+    wsl_git_version,
     wsl_session_home_paths,
     wsl_to_windows_path,
 )
@@ -295,6 +296,7 @@ class FxCoderLauncher:
         assert wsl is not None
 
         unc_home, posix_home = wsl_session_home_paths(probe.distro, session_id)
+        existed_before = unc_home.exists()
         _fx_home, raw_env = prepare_fx_home(
             session_id,
             proxy_url=proxy_url,
@@ -307,24 +309,42 @@ class FxCoderLauncher:
             env_home_path=posix_home,
         )
 
-        agent_cwd = windows_to_wsl_path(cwd, probe.distro) if cwd else ""
-        write_roots: list[str] = []
-        if agent_cwd:
-            write_roots.append(agent_cwd)
-        write_roots.append(posix_home)
-        if cwd:
-            for meta_root in git_ops.worktree_git_write_roots(cwd):
-                mapped_meta = windows_to_wsl_path(str(meta_root), probe.distro)
-                if mapped_meta:
-                    write_roots.append(mapped_meta)
-        guest_argv = build_wsl_confined_argv(
-            probe.fence,
-            probe.fence_bin,
-            fx_home_unc=unc_home,
-            fx_home_posix=posix_home,
-            write_roots=write_roots,
-            target_argv=(probe.binary, "acp"),
-        )
+        try:
+            agent_cwd = windows_to_wsl_path(cwd, probe.distro) if cwd else ""
+            write_roots: list[str] = []
+            if agent_cwd:
+                write_roots.append(agent_cwd)
+            write_roots.append(posix_home)
+            if cwd:
+                for meta_root in git_ops.worktree_git_write_roots(cwd):
+                    mapped_meta = windows_to_wsl_path(str(meta_root), probe.distro)
+                    if mapped_meta:
+                        write_roots.append(mapped_meta)
+            guest_argv = build_wsl_confined_argv(
+                probe.fence,
+                probe.fence_bin,
+                fx_home_unc=unc_home,
+                fx_home_posix=posix_home,
+                write_roots=write_roots,
+                target_argv=(probe.binary, "acp"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            cleanup_error = ""
+            if not existed_before:
+                try:
+                    remove_wsl_session_home(probe.distro, session_id)
+                except Exception as cleanup_exc:  # noqa: BLE001
+                    cleanup_error = str(cleanup_exc)
+            if isinstance(exc, CoderError):
+                details = dict(exc.details)
+                if cleanup_error:
+                    details["cleanup_error"] = cleanup_error
+                raise CoderError(str(exc), reason=exc.reason, fix=exc.fix, details=details) from exc
+            raise CoderError(
+                f"Failed to prepare WSL2 launch for clio-coder: {exc}",
+                reason="wsl_launch_prepare_failed",
+                details={"cleanup_error": cleanup_error} if cleanup_error else None,
+            ) from exc
 
         shared_keys = list(raw_env.keys())
         if extra_env:
@@ -405,13 +425,16 @@ class FxCoderLauncher:
                     resolved_base_branch = repo_info.branch
             except Exception:  # noqa: BLE001
                 resolved_base_branch = ""
+        relativize = self._is_windows() and self._local_fx_override() is None
+        wsl_git = wsl_git_version(self._explicit_distro) if relativize else ""
         info = git_ops.create_worktree(
             repo_path,
             worktree_root,
             branch_name=branch_name,
             base_ref=base_ref,
             slug=slug,
-            relativize_for_wsl=(self._is_windows() and self._local_fx_override() is None),
+            relativize_for_wsl=relativize,
+            wsl_git_version=wsl_git,
         )
         return {
             "repo_root": str(info.repo_root),

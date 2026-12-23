@@ -65,6 +65,18 @@ def _is_engine_owned(tool_name: str) -> bool:
     return tool_name in _ENGINE_OWNED_PREFIXES or head in _ENGINE_OWNED_PREFIXES
 
 
+def _is_mcp_call_tool_result(value: Any) -> bool:
+    """Return True only for MCP CallToolResult objects, not synthetic hook values."""
+    if value is None or isinstance(value, (str, bytes, int, float, bool, list, tuple, Mapping)):
+        return False
+    return hasattr(value, "content") and (
+        hasattr(value, "isError")
+        or hasattr(value, "is_error")
+        or hasattr(value, "structuredContent")
+        or hasattr(value, "structured_content")
+    )
+
+
 def _session_effective_cwd(app: Any, session_id: str) -> str:
     """Return the session's bound worktree/cwd if present."""
     sessions = getattr(getattr(app, "state", None), "sessions", None)
@@ -424,7 +436,9 @@ class ExternalMcpBridge(LoopbackService):
             }
         from clio_agent.gact.mcp_apps import call_tool_result_to_wire  # noqa: PLC0415
 
-        wire_result = result if isinstance(result, Mapping) else call_tool_result_to_wire(result)
+        wire_result = (
+            call_tool_result_to_wire(result) if _is_mcp_call_tool_result(result) else result
+        )
         mapped_result = _map_payload_paths(wire_result, to_agent)
         return {"available": True, "tool_name": name, "result": mapped_result}
 

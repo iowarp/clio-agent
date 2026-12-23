@@ -155,6 +155,7 @@ class ExternalAgentManager:
                     "profile": decl.profile,
                     "endpoint": decl.url or None,
                     "workspace_mode": decl.workspace_mode,
+                    "surfaces": list(decl.surfaces),
                     "model_proxy": decl.model_proxy,
                     "mcp_bridge": decl.mcp_bridge,
                     "subagent": dict(decl.subagent) if decl.subagent else None,
@@ -768,6 +769,21 @@ class ExternalAgentManager:
                         },
                     )
                 )
+            elif etype == "permission_declined":
+                self._app.state.bus.publish(
+                    Event(
+                        type="external_agent.permission_declined",
+                        session_id=sid,
+                        payload={
+                            "message_id": assistant_msg_id,
+                            "turn_id": turn_id,
+                            "agent_id": agent_id,
+                            "tool_call_id": evt.get("tool_call_id") or "",
+                            "reason": evt.get("reason") or "permission_declined",
+                            "message": evt.get("message") or "",
+                        },
+                    )
+                )
 
         def _on_settings(new_state: ExternalAgentSettingsState) -> None:
             self._publish_settings(sid, new_state)
@@ -780,7 +796,13 @@ class ExternalAgentManager:
             on_settings=_on_settings,
             on_permission=partial(relay_permission, self._app),
         )
-        refreshed_binding = self.session_binding(sid) or binding
+        refreshed_binding = dict(self.session_binding(sid) or binding)
+        extra_meta = agent.session_metadata(sid)
+        if extra_meta:
+            merged_binding = {**refreshed_binding, **extra_meta}
+            if merged_binding != refreshed_binding:
+                self._persist_binding(sid, binding=merged_binding)
+                refreshed_binding = merged_binding
         return self._finish_turn(
             segment=segment,
             assistant_msg=assistant_msg,
@@ -874,7 +896,7 @@ class ExternalAgentManager:
 
         next_status = (
             "idle"
-            if outcome.status == "completed"
+            if outcome.status in ("completed", "waiting")
             else ("cancelled" if outcome.status == "cancelled" else "error")
         )
         updated = self._app.state.sessions.update(sid, status=next_status)
@@ -900,8 +922,18 @@ class ExternalAgentManager:
             "external_agent_id": agent_id,
             "child_session_id": sid,
             "tool_call_count": len(outcome.tool_calls),
+            **(
+                {"resumable": True, "waiting_reason": outcome.stop_reason}
+                if outcome.status == "waiting"
+                else {}
+            ),
             **({"git": git_evidence} if git_evidence else {}),
         }
+        if outcome.status == "waiting":
+            return ConversationOutcome(
+                outputs=outputs,
+                disposition="yield",
+            )
         if outcome.status == "failed":
             return ConversationOutcome(
                 outputs=outputs,

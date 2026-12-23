@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
 ExternalAgentProtocol = Literal["acp", "a2a"]
-ExternalAgentTurnStatus = Literal["completed", "failed", "cancelled"]
+ExternalAgentTurnStatus = Literal["completed", "waiting", "failed", "cancelled"]
 ExternalAgentSettingType = Literal["select", "boolean"]
 
 #: A2A extension URI for agent-owned runtime settings.
@@ -340,6 +340,7 @@ class ExternalAgentDeclaration:
     model_proxy: bool = False
     mcp_bridge: bool = False
     workspace_mode: str = "workspace"
+    surfaces: tuple[str, ...] = ()
     platforms: tuple[str, ...] = ()
     subagent_id: str = ""
     subagent_description: str = ""
@@ -361,6 +362,7 @@ class ExternalAgentDeclaration:
             "model_proxy": self.model_proxy,
             "mcp_bridge": self.mcp_bridge,
             "workspace_mode": self.workspace_mode,
+            "surfaces": list(self.surfaces),
             "client_capabilities": dict(self.client_capabilities),
             "platforms": list(self.platforms),
             "subagent_id": self.subagent_id,

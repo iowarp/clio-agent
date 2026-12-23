@@ -56,25 +56,24 @@ _UPSTREAM_TIMEOUT = httpx.Timeout(120.0, connect=15.0)
 _PASSED_HEADERS = ("retry-after", "x-request-id", "request-id")
 
 
-_PROTOCOL_ENDPOINT: dict[WireProtocol, str] = {
-    "openai-chat-completions": "/chat/completions",
-    "openai-responses": "/responses",
-    "anthropic-messages": "/v1/messages",
+_PROTOCOL_CANDIDATE_ENDPOINTS: dict[WireProtocol, tuple[str, ...]] = {
+    "openai-chat-completions": ("/chat/completions", "/v1/chat/completions"),
+    "openai-responses": ("/responses", "/v1/responses"),
+    "anthropic-messages": ("/v1/messages", "/messages"),
 }
 
 
 def _row_supports_protocol(row: dict[str, Any], protocol: WireProtocol) -> bool:
-    """Return True if a ``/v1/models`` row is compatible with ``protocol``."""
+    """Return True if a ``/v1/models`` row is explicitly compatible with ``protocol``."""
     raw_eps = row.get("supported_endpoints")
     if isinstance(raw_eps, list) and raw_eps:
         endpoints = {str(ep).strip() for ep in raw_eps if isinstance(ep, str)}
-        wanted = _PROTOCOL_ENDPOINT.get(protocol, "")
-        if wanted:
-            return wanted in endpoints
+        candidates = _PROTOCOL_CANDIDATE_ENDPOINTS.get(protocol, ())
+        return any(candidate in endpoints for candidate in candidates)
     row_proto = str(row.get("wire_protocol") or "").strip()
     if row_proto:
         return row_proto == protocol
-    return True
+    return False
 
 
 def _route_supports_protocol(route: WireRoute, protocol: WireProtocol) -> bool:
@@ -88,10 +87,36 @@ def _route_supports_protocol(route: WireRoute, protocol: WireProtocol) -> bool:
     )
     if isinstance(raw_eps, list) and raw_eps:
         endpoints = {str(ep).strip() for ep in raw_eps if isinstance(ep, str)}
-        wanted = _PROTOCOL_ENDPOINT.get(protocol, "")
-        if wanted and wanted in endpoints:
-            return True
+        candidates = _PROTOCOL_CANDIDATE_ENDPOINTS.get(protocol, ())
+        return any(candidate in endpoints for candidate in candidates)
     return False
+
+
+def _build_upstream_url(route: WireRoute, protocol: WireProtocol, request_path: str) -> str:
+    """Join ``route.api_base`` with the provider's advertised endpoint path for ``protocol``."""
+    base = route.api_base.rstrip("/")
+    raw_eps = (
+        route.model_metadata.get("supported_endpoints")
+        if isinstance(route.model_metadata, dict)
+        else None
+    )
+    chosen_endpoint = ""
+    if isinstance(raw_eps, list) and raw_eps:
+        endpoints = {str(ep).strip() for ep in raw_eps if isinstance(ep, str)}
+        for candidate in _PROTOCOL_CANDIDATE_ENDPOINTS.get(protocol, ()):
+            if candidate in endpoints:
+                chosen_endpoint = candidate
+                break
+    if not chosen_endpoint:
+        if protocol == "anthropic-messages" and not base.endswith("/v1"):
+            chosen_endpoint = request_path
+        else:
+            chosen_endpoint = request_path.removeprefix("/v1")
+    if base.endswith("/v1") and chosen_endpoint.startswith("/v1/"):
+        chosen_endpoint = chosen_endpoint.removeprefix("/v1")
+    if not chosen_endpoint.startswith("/"):
+        chosen_endpoint = f"/{chosen_endpoint}"
+    return f"{base}{chosen_endpoint}"
 
 
 @dataclass(frozen=True)
@@ -321,7 +346,7 @@ class ExternalModelProxy(LoopbackService):
                 proxy_wire.error_body(protocol, "protocol_mismatch", msg), status_code=400
             )
 
-        target_url = f"{route.api_base.rstrip('/')}{request.url.path.removeprefix('/v1')}"
+        target_url = _build_upstream_url(route, protocol, request.url.path)
         fwd_headers = {
             "content-type": request.headers.get("content-type", "application/json"),
             **route.headers,

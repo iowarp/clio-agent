@@ -209,11 +209,17 @@ class JsonRpcClient:
                 ) from exc
 
     def _exit_error_reason(self, stderr: str) -> str:
-        lower = stderr.lower()
-        if self.confinement_status == "selected_by_launcher" and any(
-            marker in lower for marker in ("landlock", "bwrap", "fence failed", "no_new_privs")
-        ):
-            return "confinement_setup_failed"
+        if self.confinement_status == "selected_by_launcher":
+            for raw_line in stderr.splitlines():
+                line = raw_line.strip()
+                if line.startswith("CLIO_CONFINEMENT_ERROR:"):
+                    return "confinement_setup_failed"
+                if (
+                    self.confinement_mechanism == "wsl_bwrap"
+                    and line.startswith("bwrap: ")
+                    and self._next_id <= 2
+                ):
+                    return "confinement_setup_failed"
         return "process_exited"
 
     async def request(

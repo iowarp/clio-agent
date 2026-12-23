@@ -12,6 +12,7 @@ Checks are deliberately strict:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
 import re
@@ -40,6 +41,8 @@ WSL_CONFINEMENT_UNAVAILABLE = "wsl_confinement_unavailable"
 FX_MISSING = "fx_missing_in_wsl"
 FX_CHECKSUM = "packaged_checksum_mismatch"
 WSL_STATE_UNAVAILABLE = "wsl_state_home_unavailable"
+CONFINEMENT_ERROR_SENTINEL = "CLIO_CONFINEMENT_ERROR:"
+CONFINEMENT_ERROR_EXIT_CODE = 125
 
 _MIRRORED_FIX = r"Add networkingMode=mirrored under [wsl2] in %UserProfile%\.wslconfig, then run wsl --shutdown."
 _CONFINEMENT_FIX = (
@@ -55,26 +58,30 @@ _PROBE_TIMEOUT_S = 20.0
 _CACHE = '"${XDG_CACHE_HOME:-$HOME/.cache}/clio-coder/fx/%s/$k"' % FX_RELEASE_VERSION
 _KEY = 'case "$(uname -m)" in x86_64|amd64) k=linux-x86_64 ;; aarch64|arm64) k=linux-arm64 ;; *) k= ;; esac'
 _LANDLOCK_PROBE_PY = (
-    "import ctypes, os; "
-    "libc = ctypes.CDLL(None, use_errno=True); "
-    "libc.syscall.restype = ctypes.c_long; "
-    "abi = libc.syscall(ctypes.c_long(444), None, ctypes.c_size_t(0), ctypes.c_uint(1)); "
-    "assert abi >= 1; "
-    "attr = ctypes.c_uint64(1 << 1); "
-    "rs = libc.syscall(ctypes.c_long(444), ctypes.byref(attr), ctypes.c_size_t(8), ctypes.c_uint(0)); "
-    "assert rs >= 0; "
-    "fd = os.open('/tmp', os.O_PATH | os.O_CLOEXEC); "
-    "pb = type('PB', (ctypes.Structure,), {'_pack_': 1, '_fields_': [('a', ctypes.c_uint64), ('p', ctypes.c_int32)]})(1 << 1, fd); "
-    "rc_add = libc.syscall(ctypes.c_long(445), ctypes.c_int(rs), ctypes.c_uint(1), ctypes.byref(pb), ctypes.c_uint(0)); "
-    "os.close(fd); "
-    "rc_nnp = libc.prctl(ctypes.c_int(38), ctypes.c_ulong(1), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0)); "
-    "rc_res = libc.syscall(ctypes.c_long(446), ctypes.c_int(rs), ctypes.c_uint(0)) if (rc_add == 0 and rc_nnp == 0) else -1; "
-    "os.close(rs); "
-    "raise SystemExit(0 if rc_res == 0 else 1)"
+    "import ctypes, os\n"
+    "libc = ctypes.CDLL(None, use_errno=True)\n"
+    "libc.syscall.restype = ctypes.c_long\n"
+    "abi = libc.syscall(ctypes.c_long(444), None, ctypes.c_size_t(0), ctypes.c_uint(1))\n"
+    "assert abi >= 1\n"
+    "attr = ctypes.c_uint64(1 << 1)\n"
+    "rs = libc.syscall(ctypes.c_long(444), ctypes.byref(attr), ctypes.c_size_t(8), ctypes.c_uint(0))\n"
+    "assert rs >= 0\n"
+    "fd = os.open('/tmp', os.O_PATH | os.O_CLOEXEC)\n"
+    "PB = type('PB', (ctypes.Structure,), {'_pack_': 1, '_fields_': [('a', ctypes.c_uint64), ('p', ctypes.c_int32)]})\n"
+    "pb = PB(1 << 1, fd)\n"
+    "rc_add = libc.syscall(ctypes.c_long(445), ctypes.c_int(rs), ctypes.c_uint(1), ctypes.byref(pb), ctypes.c_uint(0))\n"
+    "os.close(fd)\n"
+    "rc_nnp = libc.prctl(ctypes.c_int(38), ctypes.c_ulong(1), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0))\n"
+    "rc_res = libc.syscall(ctypes.c_long(446), ctypes.c_int(rs), ctypes.c_uint(0)) if (rc_add == 0 and rc_nnp == 0) else -1\n"
+    "os.close(rs)\n"
+    "raise SystemExit(0 if rc_res == 0 else 1)\n"
 )
+_LANDLOCK_PROBE_B64 = base64.b64encode(_LANDLOCK_PROBE_PY.encode("utf-8")).decode("ascii")
+_LANDLOCK_PROBE_RUNNER = "import base64,sys;exec(base64.b64decode(sys.argv[1]))"
 _PROBE = f"""
 printf 'distro=%s\\n' "$WSL_DISTRO_NAME"
 printf 'net=%s\\n' "$(wslinfo --networking-mode 2>/dev/null)"
+printf 'git_version=%s\\n' "$(git --version 2>/dev/null | head -n 1)"
 {_KEY}
 printf 'key=%s\\n' "$k"
 c={_CACHE}/fx
@@ -85,7 +92,7 @@ if [ -f "$c" ] && [ -x "$c" ]; then
 fi
 py=$(command -v python3 2>/dev/null || true)
 bw=$(command -v bwrap 2>/dev/null || true)
-if [ -n "$py" ] && "$py" -c '{_LANDLOCK_PROBE_PY}' 2>/dev/null; then
+if [ -n "$py" ] && "$py" -c '{_LANDLOCK_PROBE_RUNNER}' "$1" 2>/dev/null; then
   printf 'fence=landlock\\n'
   printf 'fence_bin=%s\\n' "$py"
 elif [ -n "$bw" ] && "$bw" --ro-bind / / --dev /dev --proc /proc -- true 2>/dev/null; then
@@ -113,6 +120,8 @@ _HANDLED_WRITE = (
     | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12)
 )
 _DEV_NODES = ("/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty")
+_ERROR_SENTINEL = "CLIO_CONFINEMENT_ERROR:"
+_ERROR_EXIT_CODE = 125
 
 
 class _RulesetAttr(ctypes.Structure):
@@ -124,51 +133,51 @@ class _PathBeneathAttr(ctypes.Structure):
     _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
 
 
-def _fail(msg):
-    sys.stderr.write(f"clio-coder wsl landlock fence failed: {msg}\\n")
-    raise SystemExit(127)
+def _fail(reason, msg):
+    sys.stderr.write(f"{_ERROR_SENTINEL}{reason}:{msg}\\n")
+    raise SystemExit(_ERROR_EXIT_CODE)
 
 
 def main():
     argv = sys.argv[1:]
     if "--" not in argv:
-        _fail("missing '--' separator")
+        _fail("invalid_argv", "missing '--' separator")
     sep = argv.index("--")
     roots = [p for p in argv[:sep] if p]
     cmd = argv[sep + 1 :]
     if not cmd:
-        _fail("empty target argv")
+        _fail("invalid_argv", "empty target argv")
     libc = ctypes.CDLL(None, use_errno=True)
     libc.syscall.restype = ctypes.c_long
     abi = int(libc.syscall(ctypes.c_long(_NR_CREATE_RULESET), None, ctypes.c_size_t(0), ctypes.c_uint(_LANDLOCK_CREATE_RULESET_VERSION)))
     if abi < 1:
-        _fail(f"landlock unavailable (abi={abi})")
+        _fail("landlock_unavailable", f"landlock unavailable (abi={abi})")
     handled = _HANDLED_WRITE | (_FS_REFER if abi >= 2 else 0)
     attr = _RulesetAttr(handled_access_fs=handled)
     rs_fd = int(libc.syscall(ctypes.c_long(_NR_CREATE_RULESET), ctypes.byref(attr), ctypes.c_size_t(ctypes.sizeof(attr)), ctypes.c_uint(0)))
     if rs_fd < 0:
-        _fail(f"landlock_create_ruleset errno={ctypes.get_errno()}")
+        _fail("ruleset_create_failed", f"landlock_create_ruleset errno={ctypes.get_errno()}")
 
     def allow_path(path, access, required=False):
         try:
             fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
         except OSError as exc:
             if required:
-                _fail(f"cannot open required write root {path!r}: {exc}")
+                _fail("open_write_root_failed", f"cannot open required write root {path!r}: {exc}")
             return
         try:
             pb = _PathBeneathAttr(allowed_access=access, parent_fd=fd)
             rc = int(libc.syscall(ctypes.c_long(_NR_ADD_RULE), ctypes.c_int(rs_fd), ctypes.c_uint(_LANDLOCK_RULE_PATH_BENEATH), ctypes.byref(pb), ctypes.c_uint(0)))
             if rc < 0:
-                _fail(f"landlock_add_rule({path}) errno={ctypes.get_errno()}")
+                _fail("add_rule_failed", f"landlock_add_rule({path}) errno={ctypes.get_errno()}")
         finally:
             os.close(fd)
 
     if not roots:
-        _fail("no writable roots supplied")
+        _fail("missing_write_root", "no writable roots supplied")
     for root in roots:
         if not os.path.exists(root):
-            _fail(f"required write root does not exist: {root!r}")
+            _fail("missing_write_root", f"required write root does not exist: {root!r}")
         allow_path(root, handled, required=True)
     if os.path.isdir("/dev/shm"):
         allow_path("/dev/shm", handled, required=False)
@@ -177,9 +186,9 @@ def main():
             allow_path(dev, _FS_WRITE_FILE, required=False)
 
     if int(libc.prctl(ctypes.c_int(_PR_SET_NO_NEW_PRIVS), ctypes.c_ulong(1), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0))) != 0:
-        _fail(f"prctl(NO_NEW_PRIVS) errno={ctypes.get_errno()}")
+        _fail("no_new_privs_failed", f"prctl(NO_NEW_PRIVS) errno={ctypes.get_errno()}")
     if int(libc.syscall(ctypes.c_long(_NR_RESTRICT_SELF), ctypes.c_int(rs_fd), ctypes.c_uint(0))) != 0:
-        _fail(f"landlock_restrict_self errno={ctypes.get_errno()}")
+        _fail("restrict_self_failed", f"landlock_restrict_self errno={ctypes.get_errno()}")
     os.close(rs_fd)
     os.execvp(cmd[0], cmd)
 
@@ -205,6 +214,7 @@ class WslFxProbe:
     distro: str = ""
     binary: str = ""
     version: str = ""
+    git_version: str = ""
     platform_key: str = ""
     fence: str = ""
     fence_bin: str = ""
@@ -253,6 +263,35 @@ def _run(argv: list[str], data: bytes | None = None) -> subprocess.CompletedProc
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         check=False,
     )
+
+
+def build_wsl_probe_argv(wsl: str, distro: str = "") -> list[str]:
+    """Build the exact argv used to probe a WSL2 distro (no nested Python quotes)."""
+    return [
+        wsl,
+        *(["-d", distro] if distro else []),
+        "-e",
+        "sh",
+        "-c",
+        _PROBE,
+        "sh",
+        _LANDLOCK_PROBE_B64,
+    ]
+
+
+def wsl_git_version(distro: str = "") -> str:
+    """Return ``git --version`` output from inside the target WSL2 distro (or empty string)."""
+    wsl = wsl_executable()
+    if wsl is None:
+        return ""
+    target = configured_wsl_distro(distro)
+    try:
+        proc = _run([wsl, *(["-d", target] if target else []), "-e", "git", "--version"])
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if proc.returncode != 0:
+        return ""
+    return _text(proc.stdout).splitlines()[0] if _text(proc.stdout) else ""
 
 
 def _wsl(
@@ -327,7 +366,7 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
     if wsl is None:
         return _missing(WSL_UNAVAILABLE, "Needs WSL", "wsl.exe was not found.", "wsl --install")
     try:
-        proc = _wsl(wsl, target, _PROBE)
+        proc = _run(build_wsl_probe_argv(wsl, target))
     except OSError as exc:
         return _missing(
             WSL_UNAVAILABLE,
@@ -456,6 +495,7 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
         distro=name,
         binary=binary,
         version=fields.get("version", "").strip(),
+        git_version=fields.get("git_version", "").strip(),
         platform_key=key,
         fence=fence,
         fence_bin=fence_bin,

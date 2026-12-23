@@ -288,6 +288,7 @@ class A2aExternalAgent(ExternalAgent):
             supports_settings_ext=supports_ext,
             settings=settings_state,
             on_settings=on_settings,
+            active_task_id=str(as_mapping(metadata).get("a2a_active_task_id") or "").strip(),
         )
         if on_settings is not None:
             on_settings(settings_state)
@@ -299,6 +300,15 @@ class A2aExternalAgent(ExternalAgent):
     def remote_session_id(self, session_id: str) -> str:
         rec = self._sessions.get(session_id)
         return rec.context_id if rec is not None else ""
+
+    def session_metadata(self, session_id: str) -> dict[str, Any]:
+        rec = self._sessions.get(session_id)
+        if rec is None:
+            return {}
+        return {
+            "a2a_context_id": rec.context_id,
+            "a2a_active_task_id": rec.active_task_id,
+        }
 
     def _require_session(self, session_id: str) -> _A2aSession:
         rec = self._sessions.get(session_id)
@@ -383,9 +393,9 @@ class A2aExternalAgent(ExternalAgent):
         if normalized in ("failed", "rejected"):
             return "failed", normalized
         if normalized == "input-required":
-            return "failed", "input_required"
+            return "waiting", "input_required"
         if normalized == "auth-required":
-            return "failed", "auth_required"
+            return "waiting", "auth_required"
         return "failed", f"incomplete_{normalized or 'empty'}"
 
     async def run_turn(
