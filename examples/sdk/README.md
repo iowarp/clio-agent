@@ -134,18 +134,21 @@ a `Workflow`: its steps name the agent that runs them and the earlier results th
 
 ```python
 CHAIN = Workflow(steps=[
-    Step("survey", Surveyor, input="$task\n\nList every commit in that range ..."),
-    Step("draft", Writer, input="Draft release notes for users from these findings:\n\n$survey", after=["survey"]),
-    Step("edit", Editor, input="Edit these release notes to the house style ...\n\n$draft", after=["draft"]),
+    Step("survey", ReleaseSurveyor, input="$task\n\nList every commit in that range ..."),
+    Step("draft", ReleaseWriter, input="Draft release notes for users from these findings:\n\n$survey", after=["survey"]),
+    Step("edit", ReleaseEditor, input="Edit these release notes to the house style ...\n\n$draft", after=["draft"]),
 ])
-for event in clio.stream_workflow(CHAIN, "Release notes for the changes since tag v1.0."):
-    ...
+with clio.connect() as client:
+    for event in client.stream_workflow(CHAIN, "Release notes ...", model=MODEL, max_turns=40):
+        ...
 ```
 
 Unlike a LangChain chain, which runs in the script, the CLIO server runs the workflow as
-one job. Each step is a task you can watch in CLIO, stop, or resume after a restart, and
-steps with no dependency between them run at the same time. `run_workflow` returns the
-result. `stream_workflow` also yields each step as it starts and finishes:
+one job, so the script needs a client: `clio.connect()` attaches to CLIO or starts it, and
+a client's runs work in the folder the script is in. Each step is a task you can watch in
+CLIO, stop, or resume after a restart, and steps with no dependency between them run at
+the same time. `run_workflow` returns the result. `stream_workflow` also yields each step
+as it starts and finishes:
 
 ```text
   started  survey
@@ -166,8 +169,8 @@ VERDICT: release notes written to the house style
 | --- | --- |
 | a runnable per link (prompt, model, parser) | an `Agent` class per link, with its own plugins |
 | `survey \| draft \| edit` | `Workflow(steps=[Step(...), ...])`, `$step` for an earlier result |
-| `chain.invoke(input)` | `clio.run_workflow(CHAIN, task)` |
-| `chain.stream(input)` | `clio.stream_workflow(CHAIN, task)` |
+| `chain.invoke(input)` | `client.run_workflow(CHAIN, task)` |
+| `chain.stream(input)` | `client.stream_workflow(CHAIN, task)` |
 | `RunnableParallel` | steps that do not wait on each other run at the same time |
 
 The demo cost $0.42 with Sonnet. For your own repository:
@@ -211,7 +214,7 @@ def by_kind(state, rt):
     return {"bug": "reproduce", "feature": "design", "question": "answer"}.get(state.kind, END)
 ```
 
-The developer nodes share one CLIO session (`clio.session(agent=Developer)`), so a fix
+The developer nodes share one CLIO session (`Developer.session(...)`), so a fix
 or revision continues the conversation in which the bug was reproduced. The reviewers
 start fresh each round and end with a JSON verdict, which `after_review` reads.
 
@@ -259,8 +262,8 @@ when the reviewers did not approve.
 | `add_node("review", review)` | `NODES`, each node a function that runs a CLIO agent |
 | `add_edge`, `add_conditional_edges` | `EDGES`, a function for a conditional edge |
 | `Send` to parallel nodes, then a join | `review` runs two agents at once and joins their verdicts |
-| a node's model call | `clio.run(..., agent=Reviewer)`: a whole agent, with tools |
-| a thread's memory | a `clio.session(...)` the nodes keep using |
+| a node's model call | `Classifier.run(...)`: a whole agent, with tools |
+| a thread's memory | a `Developer.session(...)` the nodes keep using |
 | `graph.invoke(state)` | `run_graph(State(request=...), rt)` |
 
 If the script stops, the graph stops, though each agent's session stays in CLIO. To make

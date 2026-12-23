@@ -27,7 +27,7 @@ from clio_agent.client.errors import (
     RunFailed,
     error_from_response,
 )
-from clio_agent.client.types import ErrorInfo
+from clio_agent.client.types import ErrorInfo, Message
 
 if TYPE_CHECKING:
     from clio_agent.client.client import ClioClient
@@ -417,6 +417,28 @@ def _written_by_run(row: dict[str, Any]) -> bool:
 # the result
 # --------------------------------------------------------------------------- #
 
+#: What the server names the output a text part holds (``answer``; ``next_thought`` for
+#: what an agent says before a tool call).
+_OUTPUT_FIELD = "signature_field_name"
+
+
+def final_answer(message: Message) -> str:
+    """The answer among what ``message`` says.
+
+    The server marks the text that is the turn's answer, and a hook's revision of it
+    (``revises``). A message with neither mark (an older server's, a run that ended before
+    it answered) is read by its order: the text after its last tool call.
+    """
+
+    texts = [part for part in message.parts if part.type == "text" and part.text]
+    revised = [part for part in texts if part.metadata.get("revises")]
+    marked = [part for part in texts if part.metadata.get(_OUTPUT_FIELD) == "answer"]
+    if revised or marked:
+        return (revised or marked)[-1].text
+    calls = [at for at, part in enumerate(message.parts) if part.type.startswith("tool_")]
+    after = message.parts[calls[-1] + 1 :] if calls else message.parts
+    return "\n".join(part.text for part in after if part.type == "text" and part.text)
+
 
 @dataclass
 class RunResult:
@@ -428,7 +450,8 @@ class RunResult:
 
     #: ``completed``, ``failed`` or ``cancelled``.
     status: str
-    #: The agent's final answer.
+    #: The agent's final answer: what it wrote after its last step, without what it said
+    #: on the way there (:attr:`transcript_text` has that too).
     text: str
     session_id: str
     error: ErrorInfo | None = None
@@ -442,6 +465,9 @@ class RunResult:
     usage: Usage = field(default_factory=Usage)
     #: The message holding the answer; ``session.rewind(to=...)`` takes it.
     message_id: str = ""
+    #: Everything the agent wrote in the final message: what it said before and between
+    #: its tool calls, then the answer.
+    transcript_text: str = ""
     #: How long the run took, from the call to its end.
     duration_s: float = 0.0
     #: Every setting the run had, with its value and where it came from.
@@ -515,5 +541,6 @@ __all__ = [
     "RunTask",
     "TraceEvent",
     "Usage",
+    "final_answer",
     "moment",
 ]

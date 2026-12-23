@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from clio_agent.gact.process_notice import process_notice
 from clio_agent.gact.providers.profile_store import ProviderProfileStore
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.providers.lm_spec import spec_from_config
@@ -135,10 +136,9 @@ def record_init_failure(app: Any, exc: BaseException, *, stage: str) -> None:
     delivers it, and leave it queued for that door.
     """
 
-    print(
-        f"[clio-agent-gact] deferred agent {stage} failed ({exc!r}); "
-        "POST /messages will keep returning 503.",
-        flush=True,
+    process_notice(
+        app,
+        f"deferred agent {stage} failed ({exc!r}); POST /messages will keep returning 503.",
     )
     app.state.agent_init_error = repr(exc)
     # The readiness gate retains Core mail. An initialization failure cannot

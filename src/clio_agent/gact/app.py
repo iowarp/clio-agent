@@ -736,7 +736,9 @@ async def _construct_agent_async(app: "FastAPI") -> None:
             exc,
         )
 
-    print("[clio-agent-gact] agent ready.", flush=True)
+    from clio_agent.gact.process_notice import process_notice  # noqa: PLC0415
+
+    process_notice(app, "agent ready.")
 
 
 # #1081 (no-accretion): scheduler_runtime symbols (_fire_schedule, _scheduler_tick,

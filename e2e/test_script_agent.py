@@ -63,7 +63,9 @@ def test_a_script_runs_its_agent_and_reads_back_what_it_did(
     result = triage.run("Read the log and write down the crash.", files=[log], effort="high")
 
     assert result.status == "completed", f"{result.error}{clio.explain()}"
-    assert result.text.endswith("Written to finding.md."), clio.explain()
+    # The answer alone; what the agent said before its tool call is in the whole text.
+    assert result.text == "Written to finding.md.", clio.explain()
+    assert result.transcript_text.startswith("Writing it down."), clio.explain()
     settings = result.settings
     assert settings["model"] == SettingValue(f"lm_studio/{MODEL_ID}", "instance")
     assert settings["workspace"] == SettingValue(str(clio.workspace), "instance")

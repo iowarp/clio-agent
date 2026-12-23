@@ -106,6 +106,7 @@ class Connection:
         server_env: What a started server was given in its environment by this client.
         isolated_home: The temporary home to remove once the server has exited.
         own_port: The port was picked for this server alone.
+        log: The log file of a server inside this process.
         lm: The server's own model configuration, as read when it was ready.
         launcher: What found or started it, for a target with one (``Remote(Ssh(...))``).
         place: The server as messages name it, when ``base_url`` is only a way to it.
@@ -119,6 +120,7 @@ class Connection:
     server_env: Mapping[str, str] = field(default_factory=dict, repr=False)
     isolated_home: str | None = None
     own_port: bool = False
+    log: str = ""
     lm: dict[str, Any] = field(default_factory=dict, repr=False)
     launcher: Launcher | None = field(default=None, repr=False)
     place: str = ""
@@ -278,6 +280,7 @@ def _start_in_process(
     env, unset = _launch_env(on, given, connection)
     try:
         server.start(env=env, unset=unset)
+        connection.log = server.log_path
         connection.lm = _await_ready(http)
     except InProcessUnavailable as exc:
         close_connection(connection, http)
@@ -286,9 +289,12 @@ def _start_in_process(
         close_connection(connection, http)
         raise
     except Exception as exc:
+        kept = server.log_path if connection.isolated_home is None else ""
         close_connection(connection, http)
         raise ServerStartFailed(
-            f"Could not start CLIO inside this process: {type(exc).__name__}: {exc}. Leave "
+            f"Could not start CLIO inside this process: {type(exc).__name__}: {exc}."
+            + (f" Its log is {kept}." if kept else "")
+            + " Leave "
             "in_process=True out to run the server in a process of its own."
         ) from exc
     except BaseException:  # an interrupt: nothing stays running, and the home goes
@@ -591,6 +597,7 @@ class ConnectionFacts:
         ready_s: Seconds from the server's launch until it could run a turn, from its own
             start-up record. ``None`` for an attached server, or when it kept no record.
         place: The machine and port of a server reached through a launcher, else empty.
+        log: The log file of a server inside this process.
     """
 
     started: bool
@@ -599,11 +606,13 @@ class ConnectionFacts:
     port: int
     ready_s: float | None
     place: str = ""
+    log: str = ""
 
     def __str__(self) -> str:
         took = f" in {self.ready_s:.1f} s" if self.ready_s is not None else ""
         if self.in_process:
-            return f"started CLIO inside this process{took}"
+            log = f"; its log is {self.log}" if self.log else ""
+            return f"started CLIO inside this process{took}{log}"
         if self.place:
             did = "started a" if self.started else "attached to the"
             owns = "owns it" if self.started else "does not own it"
@@ -640,6 +649,7 @@ def connection_facts(client: ClioClient) -> ConnectionFacts:
         port=connection.port,
         ready_s=_ready_seconds(client) if connection.started else None,
         place=connection.place,
+        log=connection.log,
     )
 
 

@@ -16,8 +16,9 @@ import clio.definition
 import clio.run_settings
 import clio.running
 from clio import Agent, AgentDefinitionError, Mode, Ollama, Scratch, SettingValue
+from clio.running import SessionAttended
 from clio.settings import known_settings
-from clio_agent.client import ClioClient, ClioOptions, ModelUse
+from clio_agent.client import ClioClient, ClioOptions, ModelUse, ServerSetupError
 
 pytestmark = pytest.mark.usefixtures("host_agent_executor")
 
@@ -179,6 +180,26 @@ def test_a_session_takes_what_belongs_to_a_message_and_keeps_the_rest(
     for fixed in ({"max_turns": 3}, {"workspace": workspace}, {"memory": False}):
         with pytest.raises(ValueError, match="can only be set when a session is made"):
             agent.session(id=chat.id, **fixed)
+
+
+def test_a_conversation_started_in_the_app_is_not_continued(
+    client: ClioClient, workspace: Path
+) -> None:
+    agent = Triage(workspace=workspace)
+    with agent.session() as chat:
+        chat.run("hello")
+        fork = chat.fork()  # a script's own fork has nobody to ask either
+    with agent.session(id=fork.id) as again:
+        assert again.run("and now?").status == "completed"
+
+    folder = client.sessions.get(chat.id).workspace_id
+    started_in_the_app = client.sessions.create(workspace_id=folder)
+    for attended in (started_in_the_app, client.sessions.fork(started_in_the_app.id)):
+        with pytest.raises(SessionAttended, match="was started in the app") as refused:
+            agent.session(id=attended.id, title="mine")
+        assert isinstance(refused.value, ServerSetupError)
+        after = client.sessions.get(attended.id)
+        assert (after.title, after.message_count) == (attended.title, attended.message_count)
 
 
 @pytest.mark.parametrize(

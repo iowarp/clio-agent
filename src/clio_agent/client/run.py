@@ -27,7 +27,15 @@ from typing import TYPE_CHECKING, Any
 from clio_agent.client.control import Flight, RunStream
 from clio_agent.client.errors import RunInFlight
 from clio_agent.client.events import MessageCompleted, SessionSnapshot, StreamEvent
-from clio_agent.client.results import AGENT_KINDS, Artifact, RunRecords, RunResult, Usage, moment
+from clio_agent.client.results import (
+    AGENT_KINDS,
+    Artifact,
+    RunRecords,
+    RunResult,
+    Usage,
+    final_answer,
+    moment,
+)
 from clio_agent.client.types import ErrorInfo, Message
 
 if TYPE_CHECKING:
@@ -317,10 +325,10 @@ class RunEngine:
         session = self.client.sessions.get(self.session_id)
         trusted, approved, refused = self._announce(session.metadata)
         error: ErrorInfo | None = None
-        text = ""
+        text = said = ""
         if completed is not None:
             message = self.client.messages.get(self.session_id, completed.message_id)
-            text = message.text()
+            text, said = final_answer(message), message.text()
             error = message.error_info or completed.error_info
         elif not flight.stopping:
             error = ErrorInfo(
@@ -349,6 +357,7 @@ class RunEngine:
             refused=refused,
             usage=Usage(self.client.sessions.usage(self.session_id)),
             message_id=completed.message_id if completed is not None else "",
+            transcript_text=said,
             duration_s=duration_s,
             _records=self._records if flight.message_id else None,
         )
