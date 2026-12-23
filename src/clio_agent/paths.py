@@ -351,11 +351,15 @@ def _windows_drive(path: Path) -> str:
     return drive if len(drive) == 2 and drive[1] == ":" else ""
 
 
-def _windows_short_path(long_root: Path, tag: str, env: Mapping[str, str] | None) -> Path:
-    """Short folder per long root, staying on ``long_root``'s drive when it differs from LOCALAPPDATA."""
+def _windows_local_base(env: Mapping[str, str] | None) -> Path:
     source = os.environ if env is None else env
     local = source.get("LOCALAPPDATA", "").strip()
-    base = Path(local) if local else Path.home() / "AppData" / "Local"
+    return Path(local) if local else Path.home() / "AppData" / "Local"
+
+
+def _windows_short_path(long_root: Path, tag: str, env: Mapping[str, str] | None) -> Path:
+    """Short folder per long root, staying on ``long_root``'s drive when it differs from LOCALAPPDATA."""
+    base = _windows_local_base(env)
     target_drive = _windows_drive(long_root)
     base_drive = _windows_drive(base)
     if target_drive and target_drive.lower() != base_drive.lower():
@@ -404,15 +408,21 @@ def plugin_store_dir(env: Mapping[str, str] | None = None) -> Path:
 
     On Windows a ``<config>\\plugins`` longer than :data:`WINDOWS_PLUGIN_STORE_ROOT_MAX`
     cannot hold a marketplace checkout (WinError 206), so a new store goes to
-    ``%LOCALAPPDATA%\\clio-p\\<hash>`` (``owner.txt`` names the folder it stands in for).
-    A store that already exists at ``<config>\\plugins`` stays there.
+    a short root on the config drive. A store already at ``<config>\\plugins`` stays
+    there. Preserve an older off-drive short store before starting a fresh one.
     """
     store = (_root("config", env=env) if env is not None else user_config_dir()) / "plugins"
     if _platform() != "windows" or len(str(store)) <= WINDOWS_PLUGIN_STORE_ROOT_MAX:
         return store
     short = _windows_short_path(store, _WINDOWS_PLUGIN_STORE_DIR, env)
-    if not (short / "state.json").is_file() and (store / "state.json").is_file():
-        return store
+    if not (short / "state.json").is_file():
+        if (store / "state.json").is_file():
+            return store
+        previous = _windows_local_base(env) / _WINDOWS_PLUGIN_STORE_DIR / short.name
+        if previous != short and (previous / "state.json").is_file():
+            from clio_agent.plugins.store_relocation import adopt_short_store  # noqa: PLC0415
+
+            adopt_short_store(previous, short, store)
     return _windows_short_root(store, _WINDOWS_PLUGIN_STORE_DIR, env) or store
 
 

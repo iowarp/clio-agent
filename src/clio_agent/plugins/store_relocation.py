@@ -16,9 +16,13 @@ and logs ``plugin_store_relocated``. Nothing under the old store is opened.
 from __future__ import annotations
 
 import json
+import shutil
+import tempfile
 import threading
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
+
+from filelock import FileLock
 
 from clio_agent import path_relocation
 
@@ -26,6 +30,38 @@ PLUGIN_STORE_RELOCATED = "plugin_store_relocated"
 
 _checked: set[str] = set()
 _checked_lock = threading.Lock()
+
+
+def adopt_short_store(previous: Path, root: Path, owner: Path) -> None:
+    """Copy an older Windows short store once, leaving the original for rollback.
+
+    Publish the complete store by rename before PluginStore opens it and rebases
+    its snapshots and pinned resolutions. Never merge two installations.
+    """
+
+    def ignore(directory: str, names: list[str]) -> set[str]:
+        skipped = {"state.lock", "sources"} if Path(directory) == previous else set()
+        for name in set(names) - skipped:
+            item = Path(directory) / name
+            if item.is_symlink() or item.is_junction():
+                raise OSError(f"Refusing linked plugin store entry: {item}")
+        return skipped
+
+    if previous.is_symlink() or previous.is_junction():
+        raise OSError(f"Refusing linked plugin store: {previous}")
+    root.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(previous / "state.lock")):
+        if (root / "state.json").is_file():
+            return
+        if Path((previous / "owner.txt").read_text(encoding="utf-8").strip()) != owner:
+            raise OSError(f"Plugin store {previous} does not belong to {owner}")
+        with tempfile.TemporaryDirectory(dir=root.parent) as scratch:
+            staged = Path(scratch) / "store"
+            shutil.copytree(previous, staged, ignore=ignore)
+            staged.rename(root)
+    path_relocation.record(
+        {"reason": "plugin_short_store_adopted", "from": str(previous), "to": str(root)}
+    )
 
 
 def recorded_store_root(state: dict[str, Any]) -> str | None:

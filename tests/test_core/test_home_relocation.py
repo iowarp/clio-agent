@@ -163,6 +163,27 @@ def test_a_plugin_store_in_place_is_untouched(tmp_path: Path) -> None:
     assert {k: v for k, v in _tree(root).items() if k != "l"} == before
 
 
+def test_upgrade_preserves_short_store_pins_on_the_home_drive(tmp_path: Path) -> None:
+    from clio_agent.plugins.store import PluginStore
+
+    owner = tmp_path / "home" / "config" / "plugins"
+    old, new = tmp_path / "local" / "clio-p" / "abc", tmp_path / "drive" / "clio-p" / "abc"
+    _plugin_store(old)
+    (old / "owner.txt").write_text(str(owner), encoding="utf-8")
+    original = (old / "resolved" / "d1.json").read_bytes()
+    with pytest.raises(OSError, match="does not belong"):
+        store_relocation.adopt_short_store(old, new, tmp_path / "other")
+    assert not new.exists()
+    store_relocation.adopt_short_store(old, new, owner)
+    store = PluginStore(new)
+    pin = json.loads((new / "resolved" / "d1.json").read_text())
+    assert pin["plugins"][0]["root"] == str(new / "snapshots/clio/f13d1acffb2d0c1e/plugins/web")
+    assert store.read_state()["plugins"]["clio/web"]["root"] == pin["plugins"][0]["root"]
+    assert (old / "resolved" / "d1.json").read_bytes() == original
+    store_relocation.adopt_short_store(old, new, owner)
+    assert json.loads((new / "resolved" / "d1.json").read_text()) == pin
+
+
 # ---- MCP environments -------------------------------------------------------------------
 
 
