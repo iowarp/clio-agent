@@ -35,36 +35,47 @@ def cancellation_is_deadline(
 
 
 def fold_workflow_state(
-    results: list[Any], indexes: list[int] | None = None
+    results: list[Any],
+    indexes: list[int] | None = None,
+    names: list[str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, str], list[dict[str, Any]]]:
     """Fold ``workflow_state`` in the order given. ``indexes`` are definition positions.
 
-    ``results`` must already be in definition order. The returned conflicts use
-    each winner's definition index, so the row does not depend on which child
-    finished first.
+    ``results`` must already be in definition order. Each returned row records a
+    key a later step replaced, using the winner's definition index so the row
+    does not depend on which child finished first.
     """
 
     state: dict[str, Any] = {}
     sources: dict[str, str] = {}
+    source_names: dict[str, str] = {}
     conflicts: list[dict[str, Any]] = []
     for position, value in enumerate(results):
         sections = getattr(value, "workflow_state", None)
         if not isinstance(sections, Mapping) or not sections:
             continue
         handle = str(getattr(value, "handle", "") or "")
+        step_name = str(names[position]) if names is not None and position < len(names) else ""
         index = indexes[position] if indexes is not None else position
         for key, section in sections.items():
             if key in state and state[key] != section:
-                conflicts.append(
-                    {
-                        "key": str(key),
-                        "earlier": sources.get(key, ""),
-                        "later": handle,
-                        "index": index,
-                    }
-                )
+                earlier_step = source_names.get(key, "")
+                entry: dict[str, Any] = {
+                    "key": str(key),
+                    "earlier": sources.get(key, ""),
+                    "later": handle,
+                    "index": index,
+                    "earlier_value": state[key],
+                    "later_value": section,
+                }
+                if earlier_step:
+                    entry["earlier_step"] = earlier_step
+                if step_name:
+                    entry["later_step"] = step_name
+                conflicts.append(entry)
             state[key] = section
             sources[key] = handle
+            source_names[key] = step_name
     return state, sources, conflicts
 
 
