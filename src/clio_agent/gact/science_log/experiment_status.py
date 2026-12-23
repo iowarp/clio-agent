@@ -13,9 +13,10 @@ An experiment's status comes from facts, never from a stored running/done flag:
 * ``awaiting_verdict`` holds once every run has ended, with results waiting to be read
   until the agent records the verdict.
 * ``done`` holds once every run has ended and the verdict has been recorded (the tested
-  hypothesis has status ``supported``, ``refuted`` or ``superseded``, a standing
-  ``conclusion``/``reframe`` cites the experiment's results, or a later experiment on
-  the same hypothesis has taken over after its observations were written).
+  hypothesis was set ``supported``, ``refuted`` or ``superseded`` after the experiment
+  was logged, a standing ``conclusion`` claim or ``reframe`` cites the experiment or its
+  observations, or a later experiment on the same hypothesis has taken over after its
+  observations were written).
 * ``planned`` holds while the experiment has no run.
 
 The experiment's runs are only the calls its ``ran`` links name. An observation cites
@@ -37,6 +38,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from clio_agent.gact.relay_job_runs import NOT_A_JOB_OUTCOMES, doc_never_submitted
@@ -361,20 +363,38 @@ class _RunReader:
         return ACTIVE if self._turn_live(claim.session) else ENDED
 
 
+def _instant(value: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value or ""))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _hypothesis_verdict_on(exp: Mapping[str, Any], hyp: Mapping[str, Any]) -> bool:
+    """Whether ``hyp`` carries a verdict recorded for ``exp``.
+
+    A hypothesis already supported, refuted or retired before the experiment was logged
+    holds a verdict on earlier work; it says nothing about the results of this one.
+    """
+    if str(hyp.get("status") or "") not in VERDICT_HYPOTHESIS_STATUSES:
+        return False
+    decided, logged = _instant(hyp.get("status_at")), _instant(exp.get("created_at"))
+    return decided is None or logged is None or decided >= logged
+
+
 def _verdict_recorded(
     exp: Mapping[str, Any],
     by_id: Mapping[str, Mapping[str, Any]],
     linked_obs: Sequence[Mapping[str, Any]],
-    cited_in_reframe: set[str],
+    cited_in_verdict: set[str],
     later_exp_on_hyp: set[str],
 ) -> bool:
     exp_id = str(exp["id"])
     hyp_ids = [hid for hid in _link_targets(exp, "hypothesis") if hid in by_id]
-    if hyp_ids and all(
-        str(by_id[hid].get("status") or "") in VERDICT_HYPOTHESIS_STATUSES for hid in hyp_ids
-    ):
+    if hyp_ids and all(_hypothesis_verdict_on(exp, by_id[hid]) for hid in hyp_ids):
         return True
-    if exp_id in cited_in_reframe or any(str(obs["id"]) in cited_in_reframe for obs in linked_obs):
+    if exp_id in cited_in_verdict or any(str(obs["id"]) in cited_in_verdict for obs in linked_obs):
         return True
     return bool(linked_obs) and exp_id in later_exp_on_hyp
 
@@ -406,7 +426,7 @@ def apply_experiment_statuses(
     }
     obs_by_exp: dict[str, list[dict[str, Any]]] = {str(e["id"]): [] for e in experiments}
     claims: dict[str, dict[str, _Claim]] = {str(e["id"]): {} for e in experiments}
-    cited_in_reframe: set[str] = set()
+    cited_in_verdict: set[str] = set()
 
     for exp in experiments:
         branch = str(exp.get("branch") or "")
@@ -430,7 +450,14 @@ def apply_experiment_statuses(
                 if exp_id in obs_by_exp:
                     obs_by_exp[exp_id].append(entry)
         elif etype == "reframe":
-            cited_in_reframe.update(_link_targets(entry, "triggered_by"))
+            cited_in_verdict.update(_link_targets(entry, "triggered_by"))
+        elif etype == "conclusion":
+            fields = entry.get("fields")
+            claims_made = fields.get("claims") if isinstance(fields, Mapping) else None
+            for made in claims_made if isinstance(claims_made, list) else ():
+                cites = made.get("cites") if isinstance(made, Mapping) else None
+                if isinstance(cites, list):
+                    cited_in_verdict.update(str(c) for c in cites if isinstance(c, str))
 
     # Hypotheses that opened a later non-abandoned experiment after an earlier one.
     exps_by_hyp: dict[str, list[dict[str, Any]]] = {}
@@ -473,7 +500,7 @@ def apply_experiment_statuses(
             derived_status = (
                 "done"
                 if _verdict_recorded(
-                    entry, by_id, obs_by_exp[exp_id], cited_in_reframe, later_exp_on_hyp
+                    entry, by_id, obs_by_exp[exp_id], cited_in_verdict, later_exp_on_hyp
                 )
                 else "awaiting_verdict"
             )
