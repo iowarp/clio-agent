@@ -185,12 +185,15 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
                 ready_event.set()
                 bus = getattr(app.state, "bus", None)
                 if bus is not None:
-                    from clio_agent.gact.events import Event  # noqa: PLC0415
+                    from clio_agent.gact.events import (  # noqa: PLC0415
+                        GLOBAL_EVENT_STREAM,
+                        Event,
+                    )
 
                     bus.publish(
                         Event(
                             type="plugins.updated",
-                            session_id="",
+                            session_id=GLOBAL_EVENT_STREAM,
                             payload={"reason": "marketplace_ready"},
                         )
                     )
