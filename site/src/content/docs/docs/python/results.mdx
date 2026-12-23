@@ -80,7 +80,7 @@ An agent that runs a flow of its own, such as deep research, returns what its fl
 
 ## Files the run made or changed
 
-`result.artifacts` lists the files the agent registered as its products, newest first. They are read over the network, so this works with a CLIO on another machine:
+`result.artifacts` lists the files the agent registered as its products, and the data, report, image and similar files its commands wrote, newest first. They are read over the network, so this works with a CLIO on another machine:
 
 ```text
 for artifact in result.artifacts:
@@ -89,7 +89,7 @@ for artifact in result.artifacts:
 
 Each has a `name`, a `path` on the machine where CLIO runs, a `version`, a `media_type` and `read_bytes()`.
 
-`result.changes` lists the files it created or modified with its file tools, oldest first, subagents' changes included:
+`result.changes` lists the files it created, modified or deleted, oldest first, subagents' changes included:
 
 ```text
 for change in result.changes:
@@ -98,7 +98,25 @@ for change in result.changes:
 result.changes[-1].revert()        # undo it on disk
 ```
 
-The server refuses to undo a change when the file was changed again since. Of several changes to one file, undo the last one first. What a shell command wrote is not in this list.
+Each change also has a `tool` (`fs_edit_file`, `shell_bash`, ...) and `detected_by`. CLIO compares a file's content before and after a call (`content_hash`). For a file over 64 MB it compares the size and modification time instead (`metadata_hash`).
+
+CLIO does not scan the workspace. A change is in the list when:
+
+- a file tool or a shell command **named** the file. Patterns such as `*.tmp`, and a file moved into a named folder, count too
+- or the session already **knew** the file, because the agent wrote, read or registered it earlier. Then any command or program that changes or deletes it is seen
+
+So a new file that a program writes without its name in the command is not listed until the agent registers it as an artifact, and `rm -r folder` lists only the files the session knew. A command moved to the background is checked once it has ended, at the session's next tool call or the end of the turn that is then running, and the change belongs to that run.
+
+Changes nobody can attribute, such as your own edit of a file between two runs, are left out. The server's record keeps them, marked `made_by: "unknown"`.
+
+`revert()` puts back what the file held, a deleted file included, or deletes a file the change created. It is refused with a reason when:
+
+| Reason | Meaning |
+|---|---|
+| `file_changed_since_write` | The file changed again since. Of several changes to one file, undo the last one first |
+| `undo_unavailable` | The earlier content was not kept: it was over 256 KiB, or the file is not of a type CLIO keeps as an artifact |
+
+The list is part of the session's record, so it is the same after the server restarts.
 
 ## Usage
 
