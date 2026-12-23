@@ -64,11 +64,24 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
     with clio.client() as client:
 
         def report(sid: str, receipt: str) -> dict[str, Any]:
-            messages = wait_for(
-                lambda: [m for m in client.messages.list(sid) if m.role == "assistant"],
-                90,
-                "the coding worker's response",
-            )
+            try:
+                messages = wait_for(
+                    lambda: [
+                        m
+                        for m in client.messages.list(sid)
+                        if m.role == "assistant" and m.stop_reason
+                    ],
+                    90,
+                    "the coding worker's response",
+                )
+            except pytest.fail.Exception:
+                print(clio.model.journal())
+                lines = clio.log_path().read_text(encoding="utf-8", errors="replace").splitlines()
+                print("\n".join(line for line in lines if " HTTP/1.1" not in line)[-12000:])
+                print("Session:", client.sessions.get(sid).status)
+                print("Messages:", client.messages.list(sid))
+                print("Tasks:", clio.get(f"/v1/sessions/{sid}/tasks"))
+                raise
             answer = messages[0]
             assert receipt in answer.text(), f"{answer}{clio.explain()}"
             peer = answer.metadata["external_agent"]
