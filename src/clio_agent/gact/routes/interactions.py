@@ -659,7 +659,8 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
             action = request.action or "answer"
             if action == "cancel":
                 await intervene(app, question.id, "cancel")
-            elif action == "answer":
+            elif action in ("answer", "decline"):
+                # A decline carries its reason in ``answer``, as an unattended run's does.
                 await run_in_threadpool(
                     answer_question_response,
                     app,
@@ -674,10 +675,13 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
                         # named schema fields inside answer metadata.
                         metadata=dict(request.metadata),
                         responder_human=app.state.human_principal,
+                        action="accept" if action == "answer" else "decline",
                     ),
                 )
             else:
-                raise _error(422, "validation_error", "question action must be answer or cancel")
+                raise _error(
+                    422, "validation_error", "question action must be answer, decline or cancel"
+                )
             updated = await run_in_threadpool(question_row, app, question.id)
             return {"interaction": _interaction_wire(_question_interaction(app, updated))}
 
