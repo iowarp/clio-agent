@@ -167,6 +167,21 @@ class FieldStream:
                 return None
             if not fallback_text.strip():
                 return None
+            if transcript.restates_previous_answer(fallback_text):
+                # A stop-hook re-drive repeating the previous answer adds nothing.
+                from clio_agent.gact.restated_answer import (  # noqa: PLC0415
+                    report_restated_answer_dropped,
+                )
+
+                transcript.restatement_dropped = True
+                report_restated_answer_dropped(
+                    session_id=transcript.session_id,
+                    turn_id=transcript.turn_id,
+                    part=None,
+                    chars=len(fallback_text),
+                    path="batch",
+                )
+                return None
             # #881: the batch fallback is the model's answer field VERBATIM — the
             # server binds no visible-text prose cleaner, so a non-whitespace
             # fallback always lands (the whitespace-only case returned above).

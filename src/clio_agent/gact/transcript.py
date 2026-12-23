@@ -54,6 +54,11 @@ from clio_agent.gact.events import Event, EventBus
 from clio_agent.gact.field_stream import FieldStream  # noqa: F401 - re-export
 from clio_agent.gact.reasoning_extract import thinking_part_metadata
 from clio_agent.gact.reasoning_timing import ReasoningClock
+from clio_agent.gact.restated_answer import (
+    normalized,
+    report_restated_answer_dropped,
+    still_restating,
+)
 from clio_agent.gact.runtime.globals import (
     _iso_from_epoch,
     _new_message_id,
@@ -232,6 +237,10 @@ class TurnTranscript:
         # consults. NOT seeded by :meth:`adopt_carried_state` (the legacy set
         # was per-invocation, so carried parts were never in it).
         self._closed_live_part_ids: set[str] = set()
+        # A stop-hook re-drive's previous answer (normalized): a text part that
+        # equals it is dropped, see ``gact.restated_answer``.
+        self._restatement_of: str = ""
+        self.restatement_dropped: bool = False
         self._frozen = False
 
     # -- identity ------------------------------------------------------------
@@ -540,19 +549,13 @@ class TurnTranscript:
             if not self._open_announced:
                 if not chunk.strip():
                     return
+                if part.type == "text" and still_restating(
+                    "".join(self._buffers[part.id]), self._restatement_of
+                ):
+                    return  # held: it may yet equal the previous answer
                 # First real content: join the ledger (reload sees it), announce, send all held.
-                self._parts.append(part)
-                self._open_announced = True
+                self._announce_open_locked(part)
                 chunk = "".join(self._buffers[part.id])
-                self._publisher.publish(
-                    "message.part.added",
-                    {
-                        "turn_id": self.turn_id,
-                        "message_id": self.message_id,
-                        "stream_source": "live",
-                        "part": part.to_wire(),
-                    },
-                )
             self._publisher.publish(
                 "message.part.delta",
                 {
@@ -564,6 +567,30 @@ class TurnTranscript:
                     "delta": {"text_append": chunk},
                 },
             )
+
+    def hold_restatement(self, previous_answer: str) -> None:
+        """Drop a text part of this turn that equals ``previous_answer`` (normalized)."""
+
+        with self._lock:
+            self._restatement_of = str(previous_answer or "")
+
+    def restates_previous_answer(self, text: str) -> bool:
+        """Whether ``text`` equals the held previous answer of a re-drive turn."""
+
+        return bool(self._restatement_of) and normalized(text) == self._restatement_of
+
+    def _announce_open_locked(self, part: Part) -> None:
+        self._parts.append(part)
+        self._open_announced = True
+        self._publisher.publish(
+            "message.part.added",
+            {
+                "turn_id": self.turn_id,
+                "message_id": self.message_id,
+                "stream_source": "live",
+                "part": part.to_wire(),
+            },
+        )
 
     def close_open_text(self) -> None:
         """Close the open streamed part.
@@ -836,6 +863,7 @@ class TurnTranscript:
         part = self._open_part
         if part is None:
             return
+        announced = self._open_announced
         self._open_part = None
         self._open_agent = ""
         open_field = self._open_field
@@ -855,6 +883,31 @@ class TurnTranscript:
                 session_id=self.session_id, turn_id=self.turn_id, part=part, chars=len(buffered)
             )
             return
+        if not announced and part.type == "text":
+            if self.restates_previous_answer(buffered):
+                # Held all along and equal to the previous answer: never seen, never kept.
+                self.restatement_dropped = True
+                report_restated_answer_dropped(
+                    session_id=self.session_id,
+                    turn_id=self.turn_id,
+                    part=part,
+                    chars=len(buffered),
+                    path="live",
+                )
+                return
+            # Held as a possible restatement but ended short of it: it lands whole.
+            self._announce_open_locked(part)
+            self._publisher.publish(
+                "message.part.delta",
+                {
+                    "turn_id": self.turn_id,
+                    "message_id": self.message_id,
+                    "part_id": part.id,
+                    "stream_source": "live",
+                    "signature_field_name": open_field,
+                    "delta": {"text_append": buffered},
+                },
+            )
         # Keep alias views of this part current; text is verbatim (#881).
         part.text = buffered
         self._closed_text.setdefault((part.agent_id, open_field), []).append(buffered)

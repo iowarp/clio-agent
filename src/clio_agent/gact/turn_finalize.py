@@ -245,6 +245,10 @@ def finalize_turn(
             ledger.pop(state.sid, None)
 
     state.assistant_metadata = dict(state.carried_metadata)  # a recovery's resumes_turn
+    if state.transcript.restatement_dropped:
+        from clio_agent.gact.restated_answer import RESTATED_ANSWER_DROPPED  # noqa: PLC0415
+
+        state.assistant_metadata[RESTATED_ANSWER_DROPPED] = True
     stamp_summon_outcome(state.app, state.turn_id, state.assistant_metadata)
     if state.turn_agent_id:
         state.assistant_metadata["turn_agent"] = {
