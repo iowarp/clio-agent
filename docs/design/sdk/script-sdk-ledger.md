@@ -418,8 +418,12 @@ published packages and none was run against a model.
   model's request.
 - **A deny list can be got around by an agent that extends itself** in an unattended run
   (it writes a plugin and offers it to itself, or offers back a plugin the script
-  dropped). Dropping `builder` or using an allow-list closes it. Whether an unattended
-  run should refuse this is the lead's decision; the code is unchanged.
+  dropped). An allow-list closes it today. The lead accepts the behaviour and gave the
+  direction: loading plugins during a conversation should itself be a plugin, off by
+  default. Today the tool that adds a plugin (`offer_plugin`) is in `core` and the one
+  that writes one (`make_plugin`) is in `builder`, which every agent carries by default.
+  Not done here: it changes what the shipped agents can do in the app, and belongs with
+  splitting `core`.
 - **A failed join of a plugin's MCP server** is still reported to the agent as "The person
   added the plugin" (`connector_join_listing_failed`). Not fixed.
 - **Plan mode does not protect a workspace under the temporary folder**, because temporary
