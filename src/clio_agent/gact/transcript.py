@@ -373,20 +373,28 @@ class TurnTranscript:
         handle_id = str(part.handle_id or "")
         if not handle_id:
             return self.append_part(part, stream_source=stream_source)
+        return self._upsert_part(
+            part,
+            lambda row: row.type == "expert_handoff"
+            and str(row.handle_id or "") == handle_id
+            and str(row.stage or "") == str(part.stage or ""),
+            stream_source,
+        )
+
+    def upsert_tool_part(self, part: Part) -> Optional[Part]:
+        """Retain a peer call's position as it supplies arguments and result updates."""
+        return self._upsert_part(
+            part, lambda row: row.type == part.type and row.call_id == part.call_id, "live"
+        )
+
+    def _upsert_part(
+        self, part: Part, matches: Callable[[Part], bool], stream_source: str
+    ) -> Optional[Part]:
         with self._lock:
             if self._frozen:
-                self._audit_late_op("upsert_delegation_part", part_id=part.id, part_type=part.type)
+                self._audit_late_op("upsert_part", part_id=part.id, part_type=part.type)
                 return None
-            existing = next(
-                (
-                    row
-                    for row in self._parts
-                    if row.type == "expert_handoff"
-                    and str(row.handle_id or "") == handle_id
-                    and str(row.stage or "") == str(part.stage or "")
-                ),
-                None,
-            )
+            existing = next((row for row in self._parts if matches(row)), None)
             if existing is None:
                 pass  # fall through to a plain append below, outside the lock
             else:

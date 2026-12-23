@@ -67,7 +67,6 @@ def _http_error(exc: ExternalAgentError) -> HTTPException:
 
 def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
     """Register external-agent catalog, session, and shared settings endpoints."""
-    del deps
 
     @app.get("/v1/external-agents")
     async def list_external_agents() -> dict[str, Any]:
@@ -181,7 +180,6 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                     agent_id=agent_id,
                 )
             )
-        created_worktree: dict[str, Any] | None = None
         created_session_id: str = ""
         try:
             avail = await mgr.check_availability(agent_id)
@@ -214,15 +212,11 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 "protocol": decl.protocol,
                 "title": decl.title,
             }
-            if decl.workspace_mode == "worktree" and cwd:
-                created_worktree = mgr.provision_worktree(
-                    decl,
-                    source_cwd=cwd,
-                    branch_name=(str(body.get("branch_name") or "").strip() or None),
-                    base_ref=(base_ref or None),
+            if decl.workspace_mode == "worktree":
+                binding.update(
+                    branch=str(body.get("branch_name") or "").strip(), base_branch=base_ref
                 )
-                binding.update(created_worktree)
-            elif cwd:
+            if cwd:
                 binding["cwd"] = cwd
 
             # Capture requested model (or saved session defaults) into session.model.
@@ -260,40 +254,8 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
             if created_session_id:
                 try:
                     await mgr.close_session(created_session_id)
-                except Exception:  # noqa: BLE001
-                    pass
-                app.state.sessions.delete(created_session_id)
-            rollback_errors: list[str] = []
-            if created_worktree is not None:
-                rollback_errors = mgr.rollback_worktree(
-                    decl,
-                    repo_root=str(created_worktree.get("repo_root") or ""),
-                    worktree_path=str(created_worktree.get("worktree_path") or ""),
-                    branch_name=str(created_worktree.get("branch") or "") or None,
-                )
-            if rollback_errors:
-                leftover_wt = (
-                    str(created_worktree.get("worktree_path") or "") if created_worktree else ""
-                )
-                leftover_br = str(created_worktree.get("branch") or "") if created_worktree else ""
-                if isinstance(exc, ExternalAgentError):
-                    exc.details.update(
-                        {
-                            "rollback_errors": rollback_errors,
-                            "leftover_worktree": leftover_wt,
-                            "leftover_branch": leftover_br,
-                        }
-                    )
-                    raise _http_error(exc) from exc
-                raise _http_error(
-                    ExternalAgentError(
-                        f"{exc} (rollback left worktree {leftover_wt!r} / branch {leftover_br!r}: {'; '.join(rollback_errors)})",
-                        reason="external_agent_start_rollback_incomplete",
-                        rollback_errors=rollback_errors,
-                        leftover_worktree=leftover_wt,
-                        leftover_branch=leftover_br,
-                    )
-                ) from exc
+                finally:
+                    app.state.sessions.delete(created_session_id)
             if isinstance(exc, ExternalAgentError):
                 raise _http_error(exc) from exc
             raise
@@ -389,8 +351,20 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                     session_id=sid,
                 )
             )
-        agent_inst = mgr.get_agent(str(binding["id"]))
-        launcher = agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
+        try:
+            agent_inst = mgr.get_agent(str(binding["id"]))
+            if (
+                binding.get("plugin_id")
+                and binding["plugin_id"] != agent_inst.declaration.plugin_id
+            ):
+                raise ExternalAgentError(
+                    "The owning plugin changed", reason="external_agent_plugin_changed"
+                )
+            launcher = (
+                agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
+            )
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
         fn = getattr(launcher, op_name, None)
         if not callable(fn):
             raise HTTPException(
@@ -416,7 +390,9 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         base_commit = str(binding.get("base_commit") or "").strip() or None
         base_branch = str(binding.get("base_branch") or "").strip() or None
         try:
-            payload = dict(diff_fn(cwd, base_commit=base_commit))
+            mgr = _manager(app)
+            await mgr.settle_workspace(mgr.get_agent(str(binding["id"])), binding)
+            payload = dict(await run_off_loop(diff_fn, cwd, base_commit=base_commit))
         except Exception as exc:  # noqa: BLE001
             raise _http_error(
                 ExternalAgentError(str(exc), reason=str(getattr(exc, "reason", "git_diff_failed")))
@@ -459,9 +435,29 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         message = str(body.get("message") or "").strip() or None
         session = app.state.sessions.get(sid)
         title = str(body.get("title") or (session.title if session else "")).strip()
+        if (
+            session is None
+            or session.status in {"running", "waiting_permission"}
+            or binding.get("pending_rewind")
+        ):
+            raise _http_error(
+                ExternalAgentError("Landing requires an idle session", reason="session_busy")
+            )
+        deps.guard_direct_destructive_action(
+            app,
+            session_id=sid,
+            workspace_id=session.workspace_id,
+            tool_name="gact.external_agent.land",
+            args={"session_id": sid, "base_branch": base_branch, "strategy": strategy},
+            summary=f"land {binding.get('branch')} on {base_branch}",
+            reason="user_requested_branch_landing",
+        )
         try:
+            mgr = _manager(app)
+            await mgr.settle_workspace(mgr.get_agent(str(binding["id"])), binding)
             result = dict(
-                land_fn(
+                await run_off_loop(
+                    land_fn,
                     cwd,
                     base_branch=base_branch,
                     strategy=strategy,

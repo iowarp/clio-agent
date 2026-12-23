@@ -272,6 +272,24 @@ async def start(app: Any) -> None:
                 None,
             )
             model_text = segment.text
+            # Native agents consume these through their context compiler. External
+            # agents receive only the prompt, not the harness wake or the mailbox.
+            manager = getattr(app.state, "external_agents", None)
+            if manager is not None and manager.is_external_session(segment.session_id):
+                if segment.trigger.kind == "delegation":
+                    from clio_agent.gact.assignment_evidence import render_delegation
+
+                    if not segment.trigger.handle or not isinstance(original, dict):
+                        raise ValueError("External delegation has no retained assignment")
+                    model_text = render_delegation(history, segment.trigger.handle, original)[
+                        "text"
+                    ]
+                elif segment.trigger.kind == "peer":
+                    if not isinstance(original, dict) or not isinstance(original.get("text"), str):
+                        raise ValueError("External peer message has no retained text")
+                    model_text = (
+                        f"Agent session {segment.trigger.sender_session}:\n{original['text']}"
+                    )
             retained_metadata = original.get("metadata") if isinstance(original, dict) else None
             if (
                 isinstance(original, dict)

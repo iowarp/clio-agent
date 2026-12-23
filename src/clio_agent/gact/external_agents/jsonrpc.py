@@ -67,6 +67,7 @@ class JsonRpcClient:
         *,
         cwd: str | None = None,
         env: Mapping[str, str] | None = None,
+        inherit_env: bool = True,
         write_roots: Sequence[Path | str] = (),
         confine: bool = True,
         confinement_mechanism: str = "",
@@ -76,7 +77,9 @@ class JsonRpcClient:
     ) -> "JsonRpcClient":
         if not argv:
             raise ExternalAgentError(f"Empty argv for {label}", reason="spawn_failed")
-        merged_env = {**os.environ, **(dict(env) if env is not None else {})}
+        merged_env = dict(os.environ) if inherit_env else {}
+        if env:
+            merged_env.update(env)
         spawn_cmd = str(argv[0])
         spawn_args = [str(a) for a in argv[1:]]
         confined_spawn: sandbox.ConfinedSpawn | None = None
@@ -418,6 +421,10 @@ class JsonRpcClient:
         if self.process.stdin is not None:
             with contextlib.suppress(OSError):
                 self.process.stdin.close()
+        if self.process.returncode is None and sys.platform == "win32":
+            # Allow an ACP process to retire its child on EOF before terminating the parent.
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self.process.wait(), timeout=7.0)
         if self.process.returncode is None:
             self._terminate_tree()
             try:

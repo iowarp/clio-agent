@@ -10,17 +10,23 @@ import os
 import platform as std_platform
 import shutil
 import sys
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from clio_agent.gact.external_agents.jsonrpc import JsonRpcClient
 from clio_agent.gact.external_agents.settings import (
     replace_settings_state,
     validate_setting_value,
 )
-from clio_agent.gact.external_agents.tool_presentation import present_external_tool_call
+from clio_agent.gact.external_agents.tool_presentation import (
+    TERMINAL_TOOL_STATUSES,
+    present_external_tool_call,
+)
 from clio_agent.gact.external_agents.types import (
     EventCallback,
     ExternalAgent,
@@ -140,12 +146,59 @@ class _ActiveTurn:
     on_event: EventCallback | None
     on_settings: SettingsCallback | None
     on_permission: PermissionCallback | None
-    text_chunks: list[str] = field(default_factory=list)
-    thought_chunks: list[str] = field(default_factory=list)
+    timeline: list[dict[str, Any]] = field(default_factory=list)
     tool_calls: dict[str, dict[str, Any]] = field(default_factory=dict)
-    tool_order: list[str] = field(default_factory=list)
+    started: dict[str, float] = field(default_factory=dict)
     usage: dict[str, Any] | None = None
     cancelled: bool = False
+    next_prompts: list[str] = field(default_factory=list)
+    steer_result: Mapping[str, Any] | None = None
+
+    def append_text(self, kind: str, text: str, message_id: str) -> None:
+        """Keep token boundaries verbatim; separate distinct peer messages."""
+        previous = self.timeline[-1] if self.timeline else {}
+        new_part = previous.get("type") != kind or bool(
+            message_id and previous.get("message_id") and previous["message_id"] != message_id
+        )
+        if new_part:
+            self.timeline.append({"type": kind, "message_id": message_id, "chunks": []})
+        elif message_id:
+            previous["message_id"] = message_id
+        self.timeline[-1]["chunks"].append(text)
+        if self.on_event:
+            self.on_event(
+                {
+                    "type": "text_delta" if kind == "text" else "thought_delta",
+                    "turn_id": self.turn_id,
+                    "new_part": new_part,
+                    "text": text,
+                }
+            )
+
+    def record_tool(self, call: dict[str, Any]) -> None:
+        """Track elapsed time from the first observation to the first terminal update."""
+        call_id = call["toolCallId"]
+        terminal = call.get("status") in TERMINAL_TOOL_STATUSES
+        if call_id not in self.tool_calls:
+            self.timeline.append({"type": "tool", "tool_call_id": call_id})
+            if not terminal:
+                self.started[call_id] = time.monotonic()
+                call["started_at"] = datetime.now(timezone.utc).isoformat()
+        if terminal and "completed_at" not in call:
+            call["completed_at"] = datetime.now(timezone.utc).isoformat()
+            if call_id in self.started:
+                call["duration_ms"] = (time.monotonic() - self.started.pop(call_id)) * 1000
+        call["presentation"] = present_external_tool_call(call)
+        self.tool_calls[call_id] = call
+        if self.on_event:
+            self.on_event(
+                {
+                    "type": "tool_call",
+                    "turn_id": self.turn_id,
+                    "tool_call": call,
+                    "presentation": call["presentation"],
+                }
+            )
 
 
 @dataclass
@@ -158,11 +211,18 @@ class _AcpSession:
     instance_home: str
     agent_capabilities: dict[str, Any]
     settings: ExternalAgentSettingsState
+    steering: bool = False
     route: str = "local"
     launch_metadata: dict[str, Any] = field(default_factory=dict)
     on_settings: SettingsCallback | None = None
     active_turn: _ActiveTurn | None = None
     turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    steer_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    questions: dict[str, asyncio.Event] = field(default_factory=dict)
+
+    def retire_questions(self) -> None:
+        for stopped in self.questions.values():
+            stopped.set()
 
 
 class AcpExternalAgent(ExternalAgent):
@@ -175,6 +235,9 @@ class AcpExternalAgent(ExternalAgent):
         self._sessions: dict[str, _AcpSession] = {}
         self._launcher: ExternalAgentLauncher | None = None
         self._launcher_loaded = False
+        self.on_elicitation: (
+            Callable[[str, Mapping[str, Any], asyncio.Event], Awaitable[dict[str, Any]]] | None
+        ) = None
 
     def _get_launcher(self) -> ExternalAgentLauncher | None:
         if not self._launcher_loaded:
@@ -409,11 +472,14 @@ class AcpExternalAgent(ExternalAgent):
     def _initialize_params(self) -> dict[str, Any]:
         client_caps: dict[str, Any] = {
             "session": {
+                "notices": {},
                 "configOptions": {
                     "boolean": {},
-                }
+                },
             }
         }
+        if self.on_elicitation:
+            client_caps["elicitation"] = {"form": {}, "url": {}}
         if self.declaration.client_capabilities:
             client_caps = _deep_merge_dict(client_caps, self.declaration.client_capabilities)
         return {
@@ -512,7 +578,7 @@ class AcpExternalAgent(ExternalAgent):
                 existing.on_settings = on_settings
             return existing.settings
         if existing is not None:
-            # Keep fx-home intact so a restarted worker can resume via session/load.
+            # Keep the agent's state intact for session/load.
             await self.stop_worker(session_id)
 
         plan = await asyncio.to_thread(
@@ -530,13 +596,42 @@ class AcpExternalAgent(ExternalAgent):
             metadata=metadata,
         )
 
-        async def _on_notification(method: str, params: dict[str, Any]) -> None:
+        def _on_notification(method: str, params: dict[str, Any]) -> None:
             if method == "session/update":
                 self._handle_session_update(session_id, params)
+            elif method == "elicitation/complete":
+                rec = self._sessions.get(session_id)
+                if rec and params.get("sessionId", rec.remote_session_id) == rec.remote_session_id:
+                    if stopped := rec.questions.get(str(params.get("elicitationId") or "")):
+                        stopped.set()
+            elif method == "_session/hook":
+                rec = self._sessions.get(session_id)
+                if rec and params.get("sessionId") == rec.remote_session_id and rec.active_turn:
+                    if callback := rec.active_turn.on_event:
+                        callback({"type": "hook", "update": params})
 
         async def _on_request(method: str, params: dict[str, Any]) -> Any:
             if method == "session/request_permission":
                 return await self._handle_permission_request(session_id, params)
+            if method == "elicitation/create" and self.on_elicitation:
+                rec = self._sessions.get(session_id)
+                if (
+                    not rec
+                    or not rec.active_turn
+                    or rec.active_turn.cancelled
+                    or params.get("sessionId", rec.remote_session_id) != rec.remote_session_id
+                ):
+                    return {"action": "cancel"}
+                key = str(params.get("elicitationId") or uuid4().hex)
+                if key in rec.questions:
+                    raise ExternalAgentError(
+                        "Duplicate elicitation", reason="duplicate_elicitation"
+                    )
+                stopped = rec.questions[key] = asyncio.Event()
+                try:
+                    return await self.on_elicitation(session_id, params, stopped)
+                finally:
+                    rec.questions.pop(key, None)
             raise ExternalAgentError(
                 f"ACP client method not supported: {method}",
                 reason="method_not_supported",
@@ -550,6 +645,7 @@ class AcpExternalAgent(ExternalAgent):
                 plan.argv,
                 cwd=plan.cwd or cwd,
                 env=plan.env,
+                inherit_env=plan.metadata.get("inherit_env") is not False,
                 write_roots=write_roots,
                 confine=not plan.confined_by_launcher,
                 confinement_mechanism=plan.confinement_mechanism,
@@ -562,6 +658,12 @@ class AcpExternalAgent(ExternalAgent):
                     "initialize", self._initialize_params(), timeout=_INIT_TIMEOUT_S
                 )
             )
+            expected = plan.metadata.get("expected_agent_name")
+            if expected and as_mapping(init_res.get("agentInfo")).get("name") != expected:
+                raise ExternalAgentError(
+                    f"Expected {expected} to answer the ACP handshake",
+                    reason="acp_identity_mismatch",
+                )
             agent_caps = dict(as_mapping(init_res.get("agentCapabilities")))
             mcp_caps = as_mapping(agent_caps.get("mcpCapabilities"))
             http_mcp_supported = bool(mcp_caps.get("http"))
@@ -670,10 +772,10 @@ class AcpExternalAgent(ExternalAgent):
                 raw_options=session_res.get("configOptions"),
                 editable=True,
             )
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
             if client is not None:
                 await client.aclose()
-            if not resume_remote_id:
+            if not resume_remote_id and not (metadata or {}).get("remote_session_id"):
                 launcher = self._get_launcher()
                 if launcher is not None:
                     cleanup_distro = str(
@@ -703,6 +805,7 @@ class AcpExternalAgent(ExternalAgent):
                             exc.details["cleanup_error"] = str(cleanup_exc)
             raise
 
+        steering = as_mapping(as_mapping(init_res.get("_meta")).get("steering"))
         record = _AcpSession(
             session_id=session_id,
             remote_session_id=remote_id,
@@ -711,9 +814,18 @@ class AcpExternalAgent(ExternalAgent):
             agent_cwd=plan.agent_cwd,
             instance_home=instance_home,
             agent_capabilities=agent_caps,
+            steering=steering.get("supported") is True,
             settings=settings_state,
             route=plan.route,
-            launch_metadata=dict(plan.metadata),
+            launch_metadata={
+                **plan.metadata,
+                "executable": plan.argv[0],
+                "hooks": as_mapping(session_res.get("_meta")).get("hooks"),
+                "checkpoints": as_mapping(as_mapping(init_res.get("_meta")).get("checkpoints")).get(
+                    "supported"
+                )
+                is True,
+            },
             on_settings=on_settings,
         )
         self._sessions[session_id] = record
@@ -734,6 +846,15 @@ class AcpExternalAgent(ExternalAgent):
         if rec is None:
             return {}
         out: dict[str, Any] = {"route": rec.route}
+        if expected := rec.launch_metadata.get("expected_agent_name"):
+            out["agent_name"] = expected
+            out["executable"] = rec.launch_metadata["executable"]
+            if rec.launch_metadata.get("hooks"):
+                out["hooks"] = rec.launch_metadata["hooks"]
+            if rec.launch_metadata.get("guest_confinement"):
+                out["guest_confinement"] = rec.launch_metadata["guest_confinement"]
+        if rec.launch_metadata.get("checkpoints"):
+            out["checkpoints"] = True
         distro = str(rec.launch_metadata.get("distro") or "").strip()
         if distro:
             out["wsl_distro"] = distro
@@ -755,7 +876,7 @@ class AcpExternalAgent(ExternalAgent):
 
     def _handle_session_update(self, session_id: str, params: dict[str, Any]) -> None:
         rec = self._sessions.get(session_id)
-        if rec is None:
+        if rec is None or params.get("sessionId", rec.remote_session_id) != rec.remote_session_id:
             return
         update = as_mapping(params.get("update"))
         if not update:
@@ -780,46 +901,30 @@ class AcpExternalAgent(ExternalAgent):
         if turn is None:
             return
 
-        if kind == "agent_message_chunk":
+        if kind in ("agent_message_chunk", "agent_thought_chunk"):
             content = as_mapping(update.get("content"))
             text = str(content.get("text") or "")
             if text:
-                turn.text_chunks.append(text)
-                if turn.on_event is not None:
-                    turn.on_event(
-                        {
-                            "type": "text_delta",
-                            "turn_id": turn.turn_id,
-                            "text": text,
-                        }
-                    )
-        elif kind == "agent_thought_chunk":
-            content = as_mapping(update.get("content"))
-            text = str(content.get("text") or "")
-            if text:
-                turn.thought_chunks.append(text)
-                if turn.on_event is not None:
-                    turn.on_event(
-                        {
-                            "type": "thought_delta",
-                            "turn_id": turn.turn_id,
-                            "text": text,
-                        }
-                    )
+                turn.append_text(
+                    "text" if kind == "agent_message_chunk" else "reasoning",
+                    text,
+                    str(update.get("messageId") or ""),
+                )
+        elif kind == "notice":
+            if turn.on_event:
+                turn.on_event({"type": "notice", "turn_id": turn.turn_id, "update": dict(update)})
         elif kind in ("tool_call", "tool_call_update"):
             call_id = str(update.get("toolCallId") or "").strip()
             if not call_id:
                 return
             existing: dict[str, Any] = dict(turn.tool_calls.get(call_id) or {"toolCallId": call_id})
-            already_declined = existing.get("status") == "denied" and bool(
-                existing.get("declined_reason")
-            )
-            for field_name in ("title", "kind", "status"):
-                if field_name in update and update[field_name] is not None:
-                    if field_name == "status" and already_declined:
+            for field_name in ("name", "title", "kind", "status"):
+                value = update.get(field_name)
+                if isinstance(value, str) and value.strip():
+                    if field_name == "status" and existing.get("status") in TERMINAL_TOOL_STATUSES:
                         existing["peer_status"] = update[field_name]
                         continue
-                    existing[field_name] = update[field_name]
+                    existing[field_name] = value
             distro = str(
                 rec.launch_metadata.get("wsl_distro") or rec.launch_metadata.get("distro") or ""
             ).strip()
@@ -827,9 +932,21 @@ class AcpExternalAgent(ExternalAgent):
             for structured_field in ("rawInput", "rawOutput", "content"):
                 if structured_field in update and update[structured_field] is not None:
                     try:
-                        existing[structured_field] = self._map_payload_paths_from_agent(
+                        mapped = self._map_payload_paths_from_agent(
                             update[structured_field], route=rec.route, distro=distro
                         )
+                        if structured_field == "rawInput" and isinstance(mapped, Mapping):
+                            mapped = _deep_merge_dict(
+                                dict(as_mapping(existing.get("rawInput"))), mapped
+                            )
+                        if structured_field == "content" and isinstance(mapped, list):
+                            prior = existing.get("content")
+                            if (
+                                isinstance(prior, list)
+                                and existing.get("status") not in TERMINAL_TOOL_STATUSES
+                            ):
+                                mapped = [*prior, *mapped]
+                        existing[structured_field] = mapped
                     except ExternalAgentError as exc:
                         unmapped_error = str(exc)
                         logger.warning(
@@ -854,20 +971,7 @@ class AcpExternalAgent(ExternalAgent):
                     )
             if unmapped_error:
                 existing["_unmapped_guest_path_error"] = unmapped_error
-            if call_id not in turn.tool_calls:
-                turn.tool_order.append(call_id)
-            presentation = present_external_tool_call(existing)
-            existing["presentation"] = presentation
-            turn.tool_calls[call_id] = existing
-            if turn.on_event is not None:
-                turn.on_event(
-                    {
-                        "type": "tool_call",
-                        "turn_id": turn.turn_id,
-                        "tool_call": existing,
-                        "presentation": presentation,
-                    }
-                )
+            turn.record_tool(existing)
         elif kind == "usage_update":
             turn.usage = dict(update)
             if turn.on_event is not None:
@@ -885,7 +989,13 @@ class AcpExternalAgent(ExternalAgent):
 
         rec = self._sessions.get(session_id)
         turn = rec.active_turn if rec is not None else None
-        if rec is None or turn is None or turn.on_permission is None:
+        if (
+            rec is None
+            or turn is None
+            or turn.cancelled
+            or turn.on_permission is None
+            or params.get("sessionId", rec.remote_session_id) != rec.remote_session_id
+        ):
             return {"outcome": {"outcome": "cancelled"}}
         distro = str(
             rec.launch_metadata.get("wsl_distro") or rec.launch_metadata.get("distro") or ""
@@ -903,7 +1013,7 @@ class AcpExternalAgent(ExternalAgent):
         )
         if call_id and not merged_tc.get("toolCallId"):
             merged_tc["toolCallId"] = call_id
-        for scalar_field in ("toolCallId", "title", "kind", "status"):
+        for scalar_field in ("toolCallId", "name", "title", "kind", "status"):
             val = tc.get(scalar_field)
             if val is not None and (not isinstance(val, str) or val.strip()):
                 merged_tc[scalar_field] = val
@@ -934,17 +1044,12 @@ class AcpExternalAgent(ExternalAgent):
         def _record_declined(reason_code: str, notice_text: str) -> None:
             if not call_id:
                 return
-            entry: dict[str, Any] = dict(
-                turn.tool_calls.get(call_id) or merged_tc or {"toolCallId": call_id}
-            )
+            entry = {**turn.tool_calls.get(call_id, {}), **merged_tc}
             entry["toolCallId"] = call_id
             entry["status"] = "denied"
             entry["error"] = notice_text
             entry["declined_reason"] = reason_code
-            entry["presentation"] = present_external_tool_call(entry)
-            if call_id not in turn.tool_calls:
-                turn.tool_order.append(call_id)
-            turn.tool_calls[call_id] = entry
+            turn.record_tool(entry)
 
         if unmapped_err:
             logger.warning(
@@ -975,7 +1080,11 @@ class AcpExternalAgent(ExternalAgent):
 
         if merged_tc:
             mapped["toolCall"] = merged_tc
+            if call_id:
+                turn.record_tool(dict(merged_tc))
         raw_outcome = await turn.on_permission(session_id, mapped)
+        if rec.active_turn is not turn or turn.cancelled:
+            return {"outcome": {"outcome": "cancelled"}}
         if isinstance(raw_outcome, Mapping):
             outcome_out = dict(raw_outcome)
             declined = outcome_out.pop("_clio_declined", None)
@@ -1007,22 +1116,42 @@ class AcpExternalAgent(ExternalAgent):
             )
             rec.active_turn = turn
             try:
-                result = as_mapping(
-                    await rec.client.request(
-                        "session/prompt",
-                        {
-                            "sessionId": rec.remote_session_id,
-                            "prompt": [{"type": "text", "text": prompt}],
-                        },
-                        timeout=_PROMPT_TIMEOUT_S,
+                hooks = as_mapping(rec.launch_metadata.get("hooks"))
+                if on_event and hooks.get("reason"):
+                    on_event({"type": "hook", "update": {"reason": hooks["reason"]}})
+                turn.next_prompts.append(prompt)
+                while True:
+                    result = as_mapping(
+                        await rec.client.request(
+                            "session/prompt",
+                            {
+                                "sessionId": rec.remote_session_id,
+                                "prompt": [{"type": "text", "text": turn.next_prompts.pop(0)}],
+                            },
+                            timeout=_PROMPT_TIMEOUT_S,
+                        )
                     )
-                )
+                    # Only replay explicitly dropped, committed mail. An ambiguous
+                    # transport failure must never submit the same edit twice.
+                    async with rec.steer_lock:
+                        if turn.steer_result is not None and result.get("stopReason") == "end_turn":
+                            result, turn.steer_result = turn.steer_result, None
+                        if (
+                            turn.cancelled
+                            or result.get("stopReason") != "end_turn"
+                            or not turn.next_prompts
+                        ):
+                            rec.active_turn = None
+                            break
             except asyncio.CancelledError:
                 turn.cancelled = True
                 with contextlib.suppress(Exception):
                     await rec.client.notify("session/cancel", {"sessionId": rec.remote_session_id})
+                await self.stop_worker(session_id)
                 return self._build_outcome(turn, status="cancelled", stop_reason="cancelled")
             except ExternalAgentError as exc:
+                if exc.reason == "rpc_timeout":
+                    await self.stop_worker(session_id)
                 return self._build_outcome(
                     turn,
                     status="cancelled" if turn.cancelled else "failed",
@@ -1030,12 +1159,13 @@ class AcpExternalAgent(ExternalAgent):
                     error=None if turn.cancelled else exc.to_error_dict(),
                 )
             finally:
+                rec.retire_questions()
                 rec.active_turn = None
 
             stop_reason = str(result.get("stopReason") or "").strip()
             if turn.cancelled or stop_reason == "cancelled":
                 status: ExternalAgentTurnStatus = "cancelled"
-                stop_reason = stop_reason or "cancelled"
+                stop_reason = "cancelled"
                 err = None
             elif not stop_reason:
                 status = "failed"
@@ -1086,36 +1216,44 @@ class AcpExternalAgent(ExternalAgent):
         error: dict[str, Any] | None = None,
         raw: dict[str, Any] | None = None,
     ) -> ExternalAgentTurnOutcome:
-        reply = "".join(turn.text_chunks)
-        thought = "".join(turn.thought_chunks)
         parts: list[dict[str, Any]] = []
-        if thought:
-            parts.append({"type": "reasoning", "text": thought})
-        ordered_tools = [turn.tool_calls[cid] for cid in turn.tool_order if cid in turn.tool_calls]
-        for tc in ordered_tools:
-            parts.append(
-                {
-                    "type": "tool",
-                    "tool_call_id": tc.get("toolCallId", ""),
-                    "tool_name": tc.get("title") or tc.get("kind") or "tool",
-                    "status": tc.get("status") or "completed",
-                    "presentation": tc.get("presentation"),
-                    **({"error": str(tc["error"])} if tc.get("error") else {}),
-                    **(
-                        {"declined_reason": str(tc["declined_reason"])}
-                        if tc.get("declined_reason")
-                        else {}
-                    ),
-                }
-            )
-        if reply:
-            parts.append({"type": "text", "text": reply})
+        for call in list(turn.tool_calls.values()):
+            if call.get("status") not in TERMINAL_TOOL_STATUSES:
+                turn.record_tool(
+                    {
+                        **call,
+                        "status": "cancelled" if status == "cancelled" else "interrupted",
+                        "error": f"Agent stopped without a tool result ({stop_reason})",
+                    }
+                )
+        for item in turn.timeline:
+            if item["type"] == "tool":
+                call = turn.tool_calls[item["tool_call_id"]]
+                parts.append(
+                    {
+                        **item,
+                        "tool_name": call.get("name")
+                        or call.get("title")
+                        or call.get("kind")
+                        or "tool",
+                        "status": call.get("status") or "pending",
+                        "presentation": call["presentation"],
+                        **{
+                            k: call[k]
+                            for k in ("error", "declined_reason", "duration_ms")
+                            if k in call
+                        },
+                    }
+                )
+            else:
+                parts.append({"type": item["type"], "text": "".join(item["chunks"])})
+        reply = "\n\n".join(part["text"] for part in parts if part["type"] == "text")
         return ExternalAgentTurnOutcome(
             status=status,
             stop_reason=stop_reason,
             reply_text=reply,
             parts=tuple(parts),
-            tool_calls=tuple(ordered_tools),
+            tool_calls=tuple(turn.tool_calls.values()),
             error=error,
             usage=turn.usage,
             raw=raw,
@@ -1123,18 +1261,117 @@ class AcpExternalAgent(ExternalAgent):
 
     async def steer(self, session_id: str, text: str) -> dict[str, Any]:
         rec = self._require_session(session_id)
-        if rec.active_turn is None:
-            return {"accepted": False, "reason": "no_active_turn"}
+        turn = rec.active_turn
+        async with rec.steer_lock:
+            if turn is None or turn is not rec.active_turn or turn.cancelled:
+                return {"accepted": False, "reason": "no_active_turn"}
+            if not rec.steering:
+                return {"accepted": False, "reason": "steering_unsupported"}
+            return await self._send_steer(rec, text, uuid4().hex)
+
+    async def prepare_rewind(self, session_id: str) -> dict[str, Any]:
+        """Obtain the peer's rollback checkpoint before the host records an intent."""
+        rec = self._require_session(session_id)
+        if not rec.launch_metadata.get("checkpoints") or rec.turn_lock.locked():
+            raise ExternalAgentError("Cannot capture a checkpoint", reason="checkpoint_busy")
+        async with rec.turn_lock:
+            point = as_mapping(
+                await rec.client.request(
+                    "_session/prepare_rewind",
+                    {"sessionId": rec.remote_session_id},
+                    timeout=_SESSION_TIMEOUT_S,
+                )
+            )
+            if not point.get("id") or point.get("files") is not True:
+                raise ExternalAgentError("No recovery checkpoint", reason="checkpoint_missing")
+            return dict(point)
+
+    async def rewind(
+        self, session_id: str, point: Mapping[str, Any], mode: str, *, before: str = ""
+    ) -> dict[str, Any]:
+        """Ask the connected peer to restore a checkpoint it previously returned."""
+        rec = self._require_session(session_id)
+        if not rec.launch_metadata.get("checkpoints"):
+            raise ExternalAgentError("Peer has no checkpoints", reason="rewind_unsupported")
+        if rec.turn_lock.locked():
+            raise ExternalAgentError("A turn is active", reason="checkpoint_busy")
+        async with rec.turn_lock:
+            try:
+                result = as_mapping(
+                    await rec.client.request(
+                        "_session/rewind",
+                        {
+                            "sessionId": rec.remote_session_id,
+                            "mode": mode,
+                            "before": before,
+                            "checkpoint": dict(point),
+                        },
+                        timeout=_SESSION_TIMEOUT_S,
+                    )
+                )
+                remote = str(result.get("sessionId") or "")
+                if not remote or (mode == "files") != (remote == rec.remote_session_id):
+                    raise ExternalAgentError(
+                        "Invalid rewind identity", reason="rewind_identity_mismatch"
+                    )
+                rec.remote_session_id = remote
+                if mode != "files":
+                    rec.settings = replace_settings_state(
+                        protocol="acp",
+                        agent_id=self.declaration.id,
+                        session_id=session_id,
+                        raw_options=result.get("configOptions"),
+                        editable=True,
+                    )
+                return {"remote_session_id": remote, "archive": result.get("archive")}
+            except (ExternalAgentError, asyncio.CancelledError):
+                # A failed load can leave the engine on the candidate instead of the old session.
+                await self.stop_worker(session_id)
+                raise
+
+    async def steer_mail(
+        self, session_id: str, turn_id: str, text: str, input_id: str, commit: Callable[[], str]
+    ) -> dict[str, Any] | None:
+        """Leave mail queued unless the exact turn can take it at the Core boundary."""
+        rec = self._sessions.get(session_id)
+        if not rec or not rec.steering:
+            return None
+        async with rec.steer_lock:
+            turn = rec.active_turn
+            if not turn or turn.turn_id != turn_id or turn.cancelled or not rec.client.alive:
+                return None
+            if await asyncio.to_thread(commit) != "committed":
+                return None
+            if rec.active_turn is not turn or turn.cancelled:
+                return {"accepted": False, "reason": "turn_ended"}
+            receipt = await self._send_steer(rec, text, input_id)
+            if receipt.get("reason") == "turn_ended" and not turn.cancelled:
+                turn.next_prompts.append(text)
+                return {"accepted": True, "delivery": "next_prompt"}
+            return receipt
+
+    async def _send_steer(self, rec: _AcpSession, text: str, input_id: str) -> dict[str, Any]:
         try:
             res = await rec.client.request(
-                "session/steer",
+                "_session/steering",
                 {
                     "sessionId": rec.remote_session_id,
                     "prompt": [{"type": "text", "text": text}],
+                    "_meta": {"steering": {"idleBehavior": "promptRequired", "inputId": input_id}},
                 },
-                timeout=_CONFIG_TIMEOUT_S,
+                timeout=_PROMPT_TIMEOUT_S,
             )
-            return {"accepted": True, "result": res}
+            result = as_mapping(res)
+            delivery = {
+                "injected": "absorbed",
+                "promptRequired": "turn_ended",
+                "startedNewTurn": "next_turn",
+            }.get(str(result.get("outcome")))
+            if delivery in ("absorbed", "next_turn", "own_turn"):
+                if delivery == "next_turn" and rec.active_turn and result.get("stopReason"):
+                    rec.active_turn.steer_result = result
+                return {"accepted": True, "delivery": delivery, "result": res}
+            return {"accepted": False, "reason": delivery or "steering_unconfirmed", "result": res}
         except ExternalAgentError as exc:
             return {"accepted": False, "reason": exc.reason, "message": str(exc)}
 
@@ -1142,10 +1379,15 @@ class AcpExternalAgent(ExternalAgent):
         rec = self._sessions.get(session_id)
         if rec is None or not rec.client.alive:
             return {"cancelled": False, "reason": "session_not_running"}
-        if rec.active_turn is not None:
-            rec.active_turn.cancelled = True
-        with contextlib.suppress(ExternalAgentError):
+        if rec.active_turn is None:
+            return {"cancelled": False, "reason": "no_active_turn"}
+        rec.active_turn.cancelled = True
+        rec.retire_questions()
+        try:
             await rec.client.notify("session/cancel", {"sessionId": rec.remote_session_id})
+        except ExternalAgentError as exc:
+            await self.stop_worker(session_id)
+            return {"cancelled": False, "reason": exc.reason, "message": str(exc)}
         return {"cancelled": True, "session_id": session_id}
 
     async def list_settings(self, session_id: str) -> ExternalAgentSettingsState:
@@ -1254,7 +1496,7 @@ class AcpExternalAgent(ExternalAgent):
     async def aclose(self) -> None:
         """Stop all live ACP workers on routine service shutdown without deleting homes.
 
-        Preserving ``fx-home`` keeps persisted ``remote_session_id`` values resumable via
+        Preserving the agent home keeps persisted ``remote_session_id`` values resumable via
         ``session/load`` after a restart. Explicit session deletion calls
         :meth:`close_session` with ``cleanup_home=True``.
         """
