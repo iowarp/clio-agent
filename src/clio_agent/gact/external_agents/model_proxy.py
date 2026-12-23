@@ -113,6 +113,33 @@ class ExternalModelProxy(LoopbackService):
             self._grants_by_session[session_id] = grant
         return token
 
+    def has_valid_grant(
+        self,
+        session_id: str,
+        token: str,
+        *,
+        provider_id: str | None = None,
+        model_id: str | None = None,
+    ) -> bool:
+        """Return True iff ``token`` is still the active, unexpired grant for ``session_id``."""
+        if not token:
+            return False
+        now = time.monotonic()
+        with self._grants_lock:
+            grant = self._grants_by_session.get(session_id)
+            if grant is None:
+                return False
+            if now >= grant.expires_at:
+                self._grants_by_session.pop(session_id, None)
+                return False
+            if not hmac.compare_digest(grant.token, token):
+                return False
+            if provider_id is not None and grant.provider_id != provider_id:
+                return False
+            if model_id is not None and grant.model_id != model_id:
+                return False
+            return True
+
     def revoke_session(self, session_id: str) -> None:
         with self._grants_lock:
             self._grants_by_session.pop(session_id, None)
@@ -182,9 +209,27 @@ class ExternalModelProxy(LoopbackService):
                 ),
                 status_code=401,
             )
-        rows = await asyncio.to_thread(
-            list_provider_models, grant.provider_id, default_model_id=grant.model_id
-        )
+        try:
+            rows = await asyncio.to_thread(
+                list_provider_models, grant.provider_id, default_model_id=grant.model_id
+            )
+        except WireRouteError as exc:
+            status = (
+                401
+                if exc.reason
+                in {
+                    "copilot_not_signed_in",
+                    "copilot_vault_locked",
+                    "copilot_auth_failed",
+                    "provider_unauthenticated",
+                }
+                else 503
+            )
+            self._record_failure(grant, exc.reason, status, str(exc))
+            return JSONResponse(
+                proxy_wire.error_body("openai-chat-completions", exc.reason, str(exc)),
+                status_code=status,
+            )
         return JSONResponse({"object": "list", "data": rows})
 
     async def _handle_forward(self, request: Request) -> Response:

@@ -75,6 +75,7 @@ _EXTERNAL_AGENT_FIELDS = frozenset(
         "model_proxy",
         "mcp_bridge",
         "workspace_mode",
+        "client_capabilities",
         "launcher",
         "subagent",
     }
@@ -452,6 +453,8 @@ def _check_platforms_and_external_agent(ext: Mapping[str, Any], plugin: str) -> 
     for bool_key in ("model_proxy", "mcp_bridge"):
         if bool_key in raw and not isinstance(raw[bool_key], bool):
             raise ManifestError(f"{where}.{bool_key} must be a boolean")
+    if "client_capabilities" in raw and not isinstance(raw["client_capabilities"], dict):
+        raise ManifestError(f"{where}.client_capabilities must be an object")
     if protocol == "acp":
         has_cmd = isinstance(raw.get("command"), str) and bool(raw["command"].strip())
         launcher = raw.get("launcher")

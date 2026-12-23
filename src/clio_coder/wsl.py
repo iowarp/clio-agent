@@ -43,6 +43,7 @@ _MIRRORED_FIX = r"Add networkingMode=mirrored under [wsl2] in %UserProfile%\.wsl
 _WINDOWS_DRIVE_RE = re.compile(r"^([A-Za-z]):(?:[\\/](.*))?$")
 _WSL_SHARE_RE = re.compile(r"^[\\/]{2}wsl(?:\$|\.localhost)[\\/]([^\\/]+)(?:[\\/](.*))?$", re.I)
 _WSL_MNT_RE = re.compile(r"^/mnt/([a-z])(?:/(.*))?$")
+_WSL_LIST_VERBOSE_RE = re.compile(r"^\*?\s*(?P<name>.+?)\s+(?P<state>\S+)\s+(?P<version>\d+)\s*$")
 _PROBE_TIMEOUT_S = 20.0
 
 _CACHE = '"${XDG_CACHE_HOME:-$HOME/.cache}/clio-coder/fx/%s/$k"' % FX_RELEASE_VERSION
@@ -50,7 +51,6 @@ _KEY = 'case "$(uname -m)" in x86_64|amd64) k=linux-x86_64 ;; aarch64|arm64) k=l
 _PROBE = f"""
 printf 'distro=%s\\n' "$WSL_DISTRO_NAME"
 printf 'net=%s\\n' "$(wslinfo --networking-mode 2>/dev/null)"
-printf 'wslver=%s\\n' "$([ -e /run/WSL ] || [ -n "$WSL_INTEROP" ] && printf 2 || printf 1)"
 {_KEY}
 printf 'key=%s\\n' "$k"
 c={_CACHE}/fx
@@ -139,6 +139,26 @@ def _text(raw: bytes) -> str:
     return raw.decode("utf-8", "replace").replace("\x00", "").strip()
 
 
+def _wsl_distro_versions(wsl: str) -> dict[str, int]:
+    """Read authoritative distro VERSION (1 or 2) from ``wsl.exe -l -v``."""
+    try:
+        proc = _run([wsl, "-l", "-v"])
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if proc.returncode != 0:
+        return {}
+    versions: dict[str, int] = {}
+    for raw_line in _text(proc.stdout).splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        match = _WSL_LIST_VERBOSE_RE.match(line)
+        if match is None:
+            continue
+        versions[match.group("name").strip().lower()] = int(match.group("version"))
+    return versions
+
+
 def _missing(
     reason: str,
     message: str,
@@ -223,14 +243,20 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
     name = fields["distro"].strip()
     key = fields.get("key", "").strip()
     net_mode = fields.get("net", "").strip().lower()
-    wsl_ver = fields.get("wslver", "").strip()
     binary = fields.get("fx", "").strip()
 
-    if wsl_ver != "2":
+    versions = _wsl_distro_versions(wsl)
+    wsl_ver = versions.get(name.lower())
+    if wsl_ver != 2:
+        detail = (
+            f"Distro {name!r} is running WSL{wsl_ver} (VERSION {wsl_ver} in wsl -l -v)."
+            if wsl_ver is not None
+            else f"Could not verify WSL2 VERSION for distro {name!r} from wsl -l -v."
+        )
         return _missing(
             WSL_DISTRO_MISSING,
             "Needs a WSL2 distro",
-            f"Distro {name!r} is not running WSL2.",
+            detail,
             f"wsl --set-version {name} 2",
             distro=name,
             key=key,

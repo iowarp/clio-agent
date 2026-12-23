@@ -150,6 +150,12 @@ def resolve_child_agent(
     if ext_mgr is not None:
         ext_decl = ext_mgr.find_subagent_declaration(agent_id)
         if ext_decl is not None:
+            if ext_decl.plugin_id not in set(parent.plugin_ids):
+                raise ValueError(
+                    f"{agent_id!r} is an external subagent of the {ext_decl.plugin_id} plugin, "
+                    "which is not in this conversation. Add that plugin to the conversation first "
+                    "(offer_plugin), then start the subagent again."
+                )
             avail = ext_mgr.check_availability_sync(ext_decl.id)
             if not avail.available:
                 detail = avail.message or avail.reason or "unavailable on this host"
@@ -160,19 +166,39 @@ def resolve_child_agent(
                 EXTERNAL_AGENT_METADATA_KEY,
             )
 
+            parent_session = app.state.sessions.get(parent_id)
+            parent_cwd = ""
+            if parent_session is not None:
+                ws_id = getattr(parent_session, "workspace_id", "")
+                if ws_id:
+                    ws = app.state.workspaces.get(ws_id)
+                    if ws is not None and getattr(ws, "root_path", ""):
+                        parent_cwd = str(ws.root_path)
+                if not parent_cwd:
+                    p_meta = getattr(parent_session, "metadata", None) or {}
+                    if isinstance(p_meta, dict) and p_meta.get("cwd"):
+                        parent_cwd = str(p_meta["cwd"])
+            if ext_decl.workspace_mode == "worktree" and not parent_cwd:
+                raise ValueError(
+                    f"External subagent {agent_id!r} requires a workspace directory for worktree isolation, "
+                    "but the parent session has no workspace bound."
+                )
+            ext_binding: dict[str, Any] = {
+                "id": ext_decl.id,
+                "plugin_id": ext_decl.plugin_id,
+                "protocol": ext_decl.protocol,
+                "title": ext_decl.title,
+                "subagent": agent_id,
+            }
+            if parent_cwd:
+                ext_binding["cwd"] = parent_cwd
             return parent, {
                 AGENT_REF_KEY: parent.agent["ref"],
                 AGENT_DELTA_KEY: {"add": [], "remove": []},
                 AGENT_RESOLUTION_KEY: parent.digest,
                 SUBAGENT_KEY: agent_id,
                 "subagent_name": ext_decl.title,
-                EXTERNAL_AGENT_METADATA_KEY: {
-                    "id": ext_decl.id,
-                    "plugin_id": ext_decl.plugin_id,
-                    "protocol": ext_decl.protocol,
-                    "title": ext_decl.title,
-                    "subagent": agent_id,
-                },
+                EXTERNAL_AGENT_METADATA_KEY: ext_binding,
             }
     try:
         child = resolve_for_session(app, agent_id)

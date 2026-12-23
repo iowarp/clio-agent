@@ -12,7 +12,7 @@ import asyncio
 import contextlib
 import logging
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,7 @@ from clio_agent.gact.external_agents.availability import (
     check_plugin_availability_sync,
     declaration_from_plugin,
 )
+from clio_agent.gact.external_agents.mcp_bridge import ExternalMcpBridge
 from clio_agent.gact.external_agents.permission_relay import relay_permission
 from clio_agent.gact.external_agents.types import (
     ExternalAgent,
@@ -66,6 +67,8 @@ class ExternalAgentManager:
         self._agents: dict[str, ExternalAgent] = {}
         self._declarations: dict[str, ExternalAgentDeclaration] = {}
         self._proxy_leases: dict[str, Any] = {}
+        self._mcp_bridge: ExternalMcpBridge | None = None
+        self._mcp_tokens: dict[str, str] = {}
         self._lock = asyncio.Lock()
 
     def discover_declarations(self) -> dict[str, ExternalAgentDeclaration]:
@@ -136,16 +139,21 @@ class ExternalAgentManager:
                 with contextlib.suppress(Exception):
                     state = await agent.list_settings("")
                     card = state.agent_card
+            plugin_ref = (
+                f"{decl.plugin_id}@{decl.marketplace}" if decl.marketplace else decl.plugin_id
+            )
             rows.append(
                 {
                     "id": decl.id,
                     "plugin_id": decl.plugin_id,
+                    "plugin_ref": plugin_ref,
                     "marketplace": decl.marketplace,
                     "protocol": decl.protocol,
                     "title": decl.title,
                     "description": decl.description,
                     "platforms": list(decl.platforms),
                     "profile": decl.profile,
+                    "endpoint": decl.url or None,
                     "workspace_mode": decl.workspace_mode,
                     "model_proxy": decl.model_proxy,
                     "mcp_bridge": decl.mcp_bridge,
@@ -188,10 +196,15 @@ class ExternalAgentManager:
             route="unavailable",
         )
 
-    def delegable_external_subagents(self) -> list[dict[str, str]]:
-        """List installed external-agent subagent roles available for opt-in delegation."""
+    def delegable_external_subagents(
+        self, *, allowed_plugins: Collection[str] | None = None
+    ) -> list[dict[str, str]]:
+        """List external-agent subagent roles opted into by ``allowed_plugins``."""
+        allowed = set(allowed_plugins) if allowed_plugins is not None else None
         rows: list[dict[str, str]] = []
         for decl in self.discover_declarations().values():
+            if allowed is not None and decl.plugin_id not in allowed:
+                continue
             sub = decl.subagent
             if not isinstance(sub, Mapping):
                 continue
@@ -220,7 +233,7 @@ class ExternalAgentManager:
     def is_external_session(self, session_id: str) -> bool:
         return self.session_binding(session_id) is not None
 
-    def _workspace_cwd(self, session: Any) -> str:
+    def _workspace_cwd(self, session: Any, *, allow_process_cwd: bool = True) -> str:
         workspaces = getattr(self._app.state, "workspaces", None)
         if workspaces is not None and getattr(session, "workspace_id", ""):
             ws = workspaces.get(session.workspace_id)
@@ -229,12 +242,100 @@ class ExternalAgentManager:
         meta = getattr(session, "metadata", {}) or {}
         if isinstance(meta, Mapping) and meta.get("cwd"):
             return str(meta["cwd"])
-        return str(Path.cwd())
+        if allow_process_cwd:
+            return str(Path.cwd())
+        raise ExternalAgentError(
+            "This external agent requires a workspace directory, but the session has no workspace bound.",
+            reason="workspace_cwd_missing",
+        )
 
     def _instance_home(self, agent_id: str, session_id: str) -> str:
         root = paths.user_data_dir() / "external-agents" / agent_id / session_id
         root.mkdir(parents=True, exist_ok=True)
         return str(root)
+
+    def provision_worktree(
+        self,
+        decl: ExternalAgentDeclaration,
+        *,
+        source_cwd: str,
+        branch_name: str | None = None,
+        base_ref: str | None = None,
+    ) -> dict[str, Any]:
+        """Provision an isolated Git worktree via the agent's launcher when supported."""
+        agent_inst = self.get_agent(decl.id)
+        launcher = agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
+        create_wt = getattr(launcher, "create_worktree", None)
+        if not callable(create_wt):
+            raise ExternalAgentError(
+                f"External agent {decl.id!r} declares workspace_mode='worktree' but its launcher has no create_worktree",
+                reason="worktree_unsupported",
+                agent_id=decl.id,
+            )
+        wt_root = paths.user_data_dir() / "external-agents" / decl.id / "worktrees"
+        try:
+            wt_raw = create_wt(
+                source_cwd,
+                str(wt_root),
+                branch_name=(branch_name or None),
+                base_ref=(base_ref or None),
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise ExternalAgentError(
+                str(exc),
+                reason=str(getattr(exc, "reason", "worktree_create_failed")),
+            ) from exc
+        wt: dict[str, Any] = dict(wt_raw) if isinstance(wt_raw, dict) else {}
+        wt_path = str(wt.get("worktree_path") or "").strip()
+        if not wt_path:
+            raise ExternalAgentError(
+                f"Launcher for {decl.id!r} did not return a worktree_path",
+                reason="worktree_create_failed",
+            )
+        return {
+            "repo_root": str(wt.get("repo_root") or source_cwd),
+            "cwd": wt_path,
+            "worktree_path": wt_path,
+            "branch": str(wt.get("branch") or ""),
+            "base_commit": str(wt.get("base_commit") or ""),
+            "base_branch": (base_ref or str(wt.get("base_branch") or wt.get("base_ref") or "")),
+        }
+
+    def rollback_worktree(
+        self,
+        decl: ExternalAgentDeclaration,
+        *,
+        repo_root: str,
+        worktree_path: str,
+        branch_name: str | None = None,
+    ) -> None:
+        """Remove a newly provisioned worktree when session startup fails."""
+        if not worktree_path:
+            return
+        with contextlib.suppress(Exception):
+            agent_inst = self.get_agent(decl.id)
+            launcher = (
+                agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
+            )
+            remove_wt = getattr(launcher, "remove_worktree", None)
+            if callable(remove_wt):
+                remove_wt(repo_root, worktree_path, branch_name=branch_name)
+                return
+            subprocess.run(
+                ["git", "-C", repo_root, "worktree", "remove", "--force", worktree_path],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if branch_name:
+                subprocess.run(
+                    ["git", "-C", repo_root, "branch", "-D", branch_name],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
 
     def _persist_binding(
         self,
@@ -246,12 +347,13 @@ class ExternalAgentManager:
         session = self._app.state.sessions.get(session_id)
         if session is None:
             return
-        meta = dict(getattr(session, "metadata", None) or {})
         updated_binding = dict(binding)
         if settings is not None:
             updated_binding["settings"] = settings.to_dict()
-        meta[EXTERNAL_AGENT_METADATA_KEY] = updated_binding
-        self._app.state.sessions.update(session_id, metadata=meta)
+        self._app.state.sessions.update(
+            session_id,
+            metadata_patch={EXTERNAL_AGENT_METADATA_KEY: updated_binding},
+        )
 
     def _publish_settings(self, session_id: str, state: ExternalAgentSettingsState) -> None:
         binding = self.session_binding(session_id) or {
@@ -268,46 +370,98 @@ class ExternalAgentManager:
         )
 
     def _resolve_session_model(self, session: Any) -> tuple[str, str]:
+        provider_id = ""
+        model_id = ""
+        session_model = getattr(session, "model", None)
+        if isinstance(session_model, Mapping):
+            provider_id = str(session_model.get("provider_id") or "").strip()
+            model_id = str(session_model.get("model_id") or "").strip()
         meta = as_mapping(getattr(session, "metadata", None))
-        model_id = str(getattr(session, "model_id", "") or meta.get("model_id") or "").strip()
-        provider_id = str(
-            getattr(session, "provider_id", "") or meta.get("provider_id") or ""
-        ).strip()
+        if not provider_id:
+            provider_id = str(
+                getattr(session, "provider_id", "") or meta.get("provider_id") or ""
+            ).strip()
+        if not model_id:
+            model_id = str(getattr(session, "model_id", "") or meta.get("model_id") or "").strip()
+        if (not provider_id or not model_id) and hasattr(self._app.state, "session_defaults"):
+            defaults = getattr(self._app.state, "session_defaults", None)
+            default_model = getattr(defaults, "model", None)
+            if isinstance(default_model, Mapping):
+                if not provider_id:
+                    provider_id = str(default_model.get("provider_id") or "").strip()
+                if not model_id:
+                    model_id = str(default_model.get("model_id") or "").strip()
         if not model_id or not provider_id:
             agent = getattr(self._app.state, "agent", None)
             if agent is not None:
                 if not model_id:
                     model_id = str(
                         getattr(agent, "model_id", "") or getattr(agent, "model", "") or ""
-                    )
+                    ).strip()
                 if not provider_id:
-                    provider_id = str(getattr(agent, "provider_id", "") or "")
+                    provider_id = str(getattr(agent, "provider_id", "") or "").strip()
+        if "/" in model_id and not provider_id:
+            prefix, rest = model_id.split("/", 1)
+            provider_id = prefix.strip()
+            model_id = rest.strip()
         return provider_id, model_id
 
     async def _prepare_model_proxy(
         self, session_id: str, session: Any, decl: ExternalAgentDeclaration
-    ) -> tuple[str | None, str | None, str, str, dict[str, Any]]:
-        """Acquire a loopback vault-backed model proxy lease if the agent requests one."""
+    ) -> tuple[str | None, str | None, str, str, dict[str, Any], bool]:
+        """Acquire or reuse a loopback vault-backed model proxy lease."""
         provider_id, model_id = self._resolve_session_model(session)
         if not decl.model_proxy:
-            return None, None, model_id, "openai-chat-completions", {}
-        try:
-            from clio_agent.gact.external_agents.proxy_session import (  # noqa: PLC0415
-                ensure_proxy_lease,
-            )
-        except ImportError:
-            logger.warning(
-                "external_agent_proxy_not_installed agent=%s session=%s", decl.id, session_id
-            )
-            return None, None, model_id, "openai-chat-completions", {}
-        lease = await ensure_proxy_lease(
+            return None, None, model_id, "openai-chat-completions", {}, False
+        from clio_agent.gact.external_agents.proxy_session import (  # noqa: PLC0415
+            ensure_proxy_lease,
+        )
+
+        lease, rotated = await ensure_proxy_lease(
             self._app,
             session_id=session_id,
             provider_id=provider_id,
             model_id=model_id,
+            existing_lease=self._proxy_leases.get(session_id),
         )
         self._proxy_leases[session_id] = lease
-        return lease.url, lease.token, lease.model_id, lease.protocol, dict(lease.model_metadata)
+        return (
+            lease.url,
+            lease.token,
+            lease.model_id,
+            lease.protocol,
+            dict(lease.model_metadata),
+            rotated,
+        )
+
+    async def _prepare_mcp_bridge(
+        self, session_id: str, decl: ExternalAgentDeclaration
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Attach or reuse CLIO's scoped loopback HTTP MCP bridge for ``session_id``."""
+        if not decl.mcp_bridge:
+            return [], False
+        if self._mcp_bridge is None:
+            self._mcp_bridge = ExternalMcpBridge(self._app)
+        existing_tok = self._mcp_tokens.get(session_id)
+        if (
+            self._mcp_bridge.running
+            and existing_tok
+            and self._mcp_bridge.has_valid_token(session_id, existing_tok)
+        ):
+            return (
+                [
+                    {
+                        "name": "clio",
+                        "type": "http",
+                        "url": self._mcp_bridge.endpoint_url,
+                        "headers": [{"name": "Authorization", "value": f"Bearer {existing_tok}"}],
+                    }
+                ],
+                False,
+            )
+        entries, token = await self._mcp_bridge.attach(session_id)
+        self._mcp_tokens[session_id] = token
+        return entries, True
 
     async def ensure_session(
         self, session_id: str, *, agent_id: str | None = None
@@ -329,6 +483,7 @@ class ExternalAgentManager:
                     session_id=session_id,
                 )
             agent = self.get_agent(resolved_id)
+            decl = agent.declaration
             avail = await agent.check_availability()
             if not avail.available:
                 raise ExternalAgentError(
@@ -336,48 +491,76 @@ class ExternalAgentManager:
                     reason=avail.reason or "external_agent_unavailable",
                     unavailable=avail.to_unavailable_dict(),
                 )
-            cwd = str(binding.get("cwd") or self._workspace_cwd(session))
-            instance_home = self._instance_home(resolved_id, session_id)
-            (
-                proxy_url,
-                proxy_token,
-                model_id,
-                model_protocol,
-                model_meta,
-            ) = await self._prepare_model_proxy(session_id, session, agent.declaration)
-            resume_id = str(binding.get("remote_session_id") or "")
-
-            def _on_settings(new_state: ExternalAgentSettingsState) -> None:
-                self._publish_settings(session_id, new_state)
-
-            state = await agent.start_session(
-                session_id,
-                cwd=cwd,
-                instance_home=instance_home,
-                proxy_url=proxy_url,
-                proxy_token=proxy_token,
-                model_id=model_id,
-                model_protocol=model_protocol,
-                model_metadata=model_meta,
-                resume_remote_id=resume_id,
-                metadata=binding,
-                on_settings=_on_settings,
+            source_cwd = str(
+                binding.get("cwd")
+                or self._workspace_cwd(
+                    session, allow_process_cwd=(decl.workspace_mode != "worktree")
+                )
             )
-            new_binding = {
+            created_worktree: dict[str, Any] | None = None
+            if decl.workspace_mode == "worktree" and not binding.get("worktree_path"):
+                created_worktree = self.provision_worktree(
+                    decl,
+                    source_cwd=source_cwd,
+                    base_ref=(str(binding.get("base_branch") or "").strip() or None),
+                )
+                binding = {**binding, **created_worktree}
+                self._persist_binding(session_id, binding=binding)
+            cwd = str(binding.get("cwd") or source_cwd)
+            instance_home = self._instance_home(resolved_id, session_id)
+            try:
+                (
+                    proxy_url,
+                    proxy_token,
+                    model_id,
+                    model_protocol,
+                    model_meta,
+                    proxy_rotated,
+                ) = await self._prepare_model_proxy(session_id, session, decl)
+                mcp_servers, mcp_rotated = await self._prepare_mcp_bridge(session_id, decl)
+                if agent.has_live_session(session_id) and (proxy_rotated or mcp_rotated):
+                    # Grant rotated or invalidated: restart the worker so it never holds a revoked token.
+                    await agent.close_session(session_id)
+                resume_id = str(binding.get("remote_session_id") or "")
+
+                def _on_settings(new_state: ExternalAgentSettingsState) -> None:
+                    self._publish_settings(session_id, new_state)
+
+                state = await agent.start_session(
+                    session_id,
+                    cwd=cwd,
+                    instance_home=instance_home,
+                    proxy_url=proxy_url,
+                    proxy_token=proxy_token,
+                    model_id=model_id,
+                    model_protocol=model_protocol,
+                    model_metadata=model_meta,
+                    mcp_servers=mcp_servers,
+                    resume_remote_id=resume_id,
+                    metadata=binding,
+                    on_settings=_on_settings,
+                )
+            except Exception:
+                if created_worktree is not None:
+                    self.rollback_worktree(
+                        decl,
+                        repo_root=str(created_worktree.get("repo_root") or source_cwd),
+                        worktree_path=str(created_worktree.get("worktree_path") or ""),
+                        branch_name=str(created_worktree.get("branch") or "") or None,
+                    )
+                raise
+            extra_meta = agent.session_metadata(session_id)
+            remote_id = agent.remote_session_id(session_id) or resume_id
+            new_binding: dict[str, Any] = {
                 **binding,
-                "id": agent.declaration.id,
-                "plugin_id": agent.declaration.plugin_id,
-                "protocol": agent.declaration.protocol,
-                "title": agent.declaration.title,
+                **extra_meta,
+                "id": decl.id,
+                "plugin_id": decl.plugin_id,
+                "protocol": decl.protocol,
+                "title": decl.title,
                 "cwd": cwd,
-                "remote_session_id": (
-                    agent.remote_session_id(session_id)
-                    if isinstance(agent, AcpExternalAgent)
-                    else resume_id
-                ),
-                "route": (
-                    agent.route(session_id) if isinstance(agent, AcpExternalAgent) else avail.route
-                ),
+                "remote_session_id": remote_id,
+                "route": str(extra_meta.get("route") or avail.route),
             }
             self._persist_binding(session_id, binding=new_binding, settings=state)
             return state
@@ -705,6 +888,17 @@ class ExternalAgentManager:
             return {"cancelled": False, "reason": "agent_not_started"}
         return await agent.cancel(session_id)
 
+    async def get_agent_settings(self, agent_id: str) -> tuple[ExternalAgentSettingsState, str]:
+        """Read agent-level settings / Agent Card (or latest bound session's settings)."""
+        agent = self.get_agent(agent_id)
+        sessions = getattr(self._app.state, "sessions", None)
+        if sessions is not None:
+            for sess in sessions.list():
+                binding = self.session_binding(sess.id)
+                if binding and str(binding.get("id") or "") == agent_id:
+                    return await self.list_settings(sess.id), sess.id
+        return await agent.list_settings(""), ""
+
     async def close_session(self, session_id: str) -> None:
         binding = self.session_binding(session_id)
         if binding is not None:
@@ -715,6 +909,10 @@ class ExternalAgentManager:
         if lease is not None:
             with contextlib.suppress(Exception):
                 await lease.revoke()
+        self._mcp_tokens.pop(session_id, None)
+        if self._mcp_bridge is not None:
+            with contextlib.suppress(Exception):
+                self._mcp_bridge.release(session_id)
 
     async def aclose(self) -> None:
         for sid in list(self._proxy_leases):
@@ -722,6 +920,11 @@ class ExternalAgentManager:
             if lease is not None:
                 with contextlib.suppress(Exception):
                     await lease.revoke()
+        self._mcp_tokens.clear()
+        if self._mcp_bridge is not None:
+            with contextlib.suppress(Exception):
+                await self._mcp_bridge.aclose()
+            self._mcp_bridge = None
         for agent in list(self._agents.values()):
             with contextlib.suppress(Exception):
                 await agent.aclose()

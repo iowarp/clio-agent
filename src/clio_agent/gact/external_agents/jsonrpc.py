@@ -12,9 +12,11 @@ import subprocess
 import sys
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from clio_agent.gact.external_agents.types import ExternalAgentError
+from clio_agent.runtime import sandbox, trace
 
 logger = logging.getLogger(__name__)
 
@@ -36,11 +38,15 @@ class JsonRpcClient:
         on_notification: NotificationHandler | None = None,
         on_request: RequestHandler | None = None,
         label: str = "external-agent",
+        confined_spawn: sandbox.ConfinedSpawn | None = None,
+        confined: bool = False,
     ) -> None:
         self.process = process
         self._on_notification = on_notification
         self._on_request = on_request
         self._label = label
+        self._confined_spawn = confined_spawn
+        self.confined = confined
         self._next_id = 1
         self._pending: dict[int, asyncio.Future[Any]] = {}
         self._write_lock = asyncio.Lock()
@@ -57,27 +63,88 @@ class JsonRpcClient:
         *,
         cwd: str | None = None,
         env: Mapping[str, str] | None = None,
+        write_roots: Sequence[Path | str] = (),
+        confine: bool = True,
+        unconfined_reason: str = "",
         on_notification: NotificationHandler | None = None,
         on_request: RequestHandler | None = None,
         label: str = "external-agent",
     ) -> "JsonRpcClient":
+        if not argv:
+            raise ExternalAgentError(f"Empty argv for {label}", reason="spawn_failed")
+        merged_env = {**os.environ, **(dict(env) if env is not None else {})}
+        spawn_cmd = str(argv[0])
+        spawn_args = [str(a) for a in argv[1:]]
+        confined_spawn: sandbox.ConfinedSpawn | None = None
+        is_confined = False
+        extra_popen: dict[str, Any] = {}
+        if confine:
+            roots = tuple(Path(p) for p in write_roots if str(p).strip())
+            if not roots and cwd:
+                roots = (Path(cwd),)
+            try:
+                plan = sandbox.wrap_confined(
+                    spawn_cmd,
+                    spawn_args,
+                    write_roots=roots,
+                    profile=sandbox.PROFILE_SHELL,
+                    pdeathsig=True,
+                    cwd=cwd,
+                )
+            except sandbox.SandboxCompositionError as exc:
+                raise ExternalAgentError(
+                    str(exc),
+                    reason=getattr(exc.__cause__, "reason", "") or "fence_composition_failed",
+                ) from exc
+            confined_spawn = plan
+            r = plan.result
+            trace.event(
+                "SANDBOX",
+                "external_agent=%s engine=%s rung=%s active=%s reason=%s",
+                label,
+                Path(spawn_cmd).name,
+                r.mechanism,
+                r.active,
+                r.reason,
+            )
+            is_confined = bool(r.active and r.mechanism != sandbox.MECHANISM_NONE)
+            if is_confined:
+                spawn_cmd = plan.command
+                spawn_args = list(plan.args)
+                merged_env.update(plan.env_overlay)
+                extra_popen.update(plan.popen_kwargs)
+        else:
+            trace.event(
+                "SANDBOX",
+                "external_agent=%s engine=%s rung=none active=False reason=%s",
+                label,
+                Path(spawn_cmd).name,
+                unconfined_reason or "host_bridge_route",
+            )
         kwargs: dict[str, Any] = {
             "stdin": asyncio.subprocess.PIPE,
             "stdout": asyncio.subprocess.PIPE,
             "stderr": asyncio.subprocess.PIPE,
             "cwd": cwd,
-            "env": dict(env) if env is not None else None,
+            "env": merged_env,
             "limit": _STDIO_LIMIT,
+            **extra_popen,
         }
         if sys.platform == "win32":
-            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(
-                subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+            existing_flags = int(kwargs.get("creationflags", 0) or 0)
+            kwargs["creationflags"] = (
+                existing_flags
+                | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             )
-        else:
+        elif "start_new_session" not in kwargs:
             kwargs["start_new_session"] = True
         try:
-            proc = await asyncio.create_subprocess_exec(*argv, **kwargs)
+            proc = await asyncio.create_subprocess_exec(spawn_cmd, *spawn_args, **kwargs)
         except OSError as exc:
+            if confined_spawn is not None:
+                with contextlib.suppress(Exception):
+                    confined_spawn.release()
             raise ExternalAgentError(
                 f"Failed to start {label}: {exc}",
                 reason="spawn_failed",
@@ -88,6 +155,8 @@ class JsonRpcClient:
             on_notification=on_notification,
             on_request=on_request,
             label=label,
+            confined_spawn=confined_spawn,
+            confined=is_confined,
         )
 
     @property
@@ -316,6 +385,10 @@ class JsonRpcClient:
             reader.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await reader
+        if self._confined_spawn is not None:
+            with contextlib.suppress(Exception):
+                self._confined_spawn.release()
+            self._confined_spawn = None
         self._fail_all(ExternalAgentError(f"{self._label} closed", reason="connection_closed"))
 
     def _terminate_tree(self) -> None:

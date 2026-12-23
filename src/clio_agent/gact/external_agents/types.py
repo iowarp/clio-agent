@@ -132,6 +132,7 @@ class ExternalAgentSetting:
             "id": self.id,
             "name": self.name,
             "type": self.type,
+            "current_value": self.current_value,
             "currentValue": self.current_value,
         }
         if self.description:
@@ -171,7 +172,9 @@ class ExternalAgentSettingsState:
             "settings": [item.to_dict() for item in self.settings],
             "agent_card": dict(self.agent_card) if self.agent_card is not None else None,
             "editable": self.editable,
+            "active": self.editable,
             "extension_uri": self.extension_uri,
+            "settings_extension": self.extension_uri or None,
             "updated_at": self.updated_at,
         }
 
@@ -327,6 +330,7 @@ class ExternalAgentDeclaration:
     subagent: dict[str, Any] | None = None
     launcher_module: str = ""
     launcher_attr: str = ""
+    client_capabilities: dict[str, Any] = field(default_factory=dict)
     plugin_root: str = ""
     trusted: bool = False
 
@@ -341,6 +345,7 @@ class ExternalAgentDeclaration:
             "model_proxy": self.model_proxy,
             "mcp_bridge": self.mcp_bridge,
             "workspace_mode": self.workspace_mode,
+            "client_capabilities": dict(self.client_capabilities),
             "platforms": list(self.platforms),
             "subagent_id": self.subagent_id,
             "subagent_description": self.subagent_description,
@@ -364,6 +369,18 @@ class ExternalAgent(ABC):
     @property
     def id(self) -> str:
         return self.declaration.id
+
+    def has_live_session(self, session_id: str) -> bool:
+        """Whether ``session_id`` currently has a live underlying connection/worker."""
+        return False
+
+    def remote_session_id(self, session_id: str) -> str:
+        """The remote protocol session/context id for ``session_id``, if any."""
+        return ""
+
+    def session_metadata(self, session_id: str) -> dict[str, Any]:
+        """Extra protocol/launcher metadata to persist on the session binding."""
+        return {}
 
     @abstractmethod
     async def check_availability(self) -> ExternalAgentAvailability:

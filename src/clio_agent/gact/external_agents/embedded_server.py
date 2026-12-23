@@ -26,6 +26,10 @@ class LoopbackService:
         self._server: uvicorn.Server | None = None
         self._serve_task: asyncio.Task[None] | None = None
 
+    @property
+    def running(self) -> bool:
+        return self._server is not None and self.port > 0
+
     async def start_service(
         self, app: Any, *, name_prefix: str, lifespan: Literal["auto", "on", "off"] = "off"
     ) -> int:

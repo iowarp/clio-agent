@@ -237,6 +237,12 @@ class A2aExternalAgent(ExternalAgent):
         metadata: Mapping[str, Any] | None = None,
         on_settings: SettingsCallback | None = None,
     ) -> ExternalAgentSettingsState:
+        existing = self._sessions.get(session_id)
+        if existing is not None:
+            if on_settings is not None:
+                existing.on_settings = on_settings
+            return existing.settings
+
         card = await self._discover_agent_card()
         endpoint = str(card.get("url") or self.declaration.url).strip()
         context_id = resume_remote_id or f"ctx_{session_id}"
@@ -287,6 +293,13 @@ class A2aExternalAgent(ExternalAgent):
             on_settings(settings_state)
         return settings_state
 
+    def has_live_session(self, session_id: str) -> bool:
+        return session_id in self._sessions
+
+    def remote_session_id(self, session_id: str) -> str:
+        rec = self._sessions.get(session_id)
+        return rec.context_id if rec is not None else ""
+
     def _require_session(self, session_id: str) -> _A2aSession:
         rec = self._sessions.get(session_id)
         if rec is None:
@@ -322,8 +335,30 @@ class A2aExternalAgent(ExternalAgent):
         return "".join(chunks)
 
     def _apply_settings_update(
-        self, rec: _A2aSession, raw_options: Any, on_settings: SettingsCallback | None
+        self,
+        rec: _A2aSession,
+        raw_options: Any,
+        on_settings: SettingsCallback | None,
+        *,
+        notify: bool = True,
+        context_id: str = "",
     ) -> None:
+        if not rec.supports_settings_ext:
+            logger.debug(
+                "a2a_settings_update_ignored_no_opt_in agent=%s session=%s",
+                self.declaration.id,
+                rec.session_id,
+            )
+            return
+        if context_id and context_id != rec.context_id:
+            logger.warning(
+                "a2a_settings_update_context_mismatch agent=%s session=%s expected=%s got=%s",
+                self.declaration.id,
+                rec.session_id,
+                rec.context_id,
+                context_id,
+            )
+            return
         new_state = replace_settings_state(
             protocol="a2a",
             agent_id=self.declaration.id,
@@ -334,19 +369,24 @@ class A2aExternalAgent(ExternalAgent):
             extension_uri=A2A_SETTINGS_EXTENSION_URI if rec.supports_settings_ext else "",
         )
         rec.settings = new_state
-        cb = on_settings or rec.on_settings
-        if cb is not None:
-            cb(new_state)
+        if notify:
+            cb = on_settings or rec.on_settings
+            if cb is not None:
+                cb(new_state)
 
     def _map_state(self, state: str) -> tuple[ExternalAgentTurnStatus, str]:
-        normalized = state.strip().lower()
-        if normalized in ("completed", "done", ""):
+        normalized = state.strip().lower().replace("_", "-")
+        if normalized in ("completed", "done"):
             return "completed", "end_turn"
         if normalized in ("canceled", "cancelled"):
             return "cancelled", "cancelled"
         if normalized in ("failed", "rejected"):
             return "failed", normalized
-        return "completed", normalized
+        if normalized == "input-required":
+            return "failed", "input_required"
+        if normalized == "auth-required":
+            return "failed", "auth_required"
+        return "failed", f"incomplete_{normalized or 'empty'}"
 
     async def run_turn(
         self,
@@ -395,22 +435,33 @@ class A2aExternalAgent(ExternalAgent):
             task_id = str(result.get("id") or "")
             if task_id:
                 rec.active_task_id = task_id
+            result_ctx = str(result.get("contextId") or "")
             ext_meta = as_mapping(
                 as_mapping(result.get("metadata")).get(A2A_SETTINGS_EXTENSION_URI)
             )
             if ext_meta and ("settings" in ext_meta or "configOptions" in ext_meta):
                 self._apply_settings_update(
-                    rec, ext_meta.get("settings", ext_meta.get("configOptions")), on_settings
+                    rec,
+                    ext_meta.get("settings", ext_meta.get("configOptions")),
+                    on_settings,
+                    context_id=str(ext_meta.get("contextId") or result_ctx),
                 )
-            state_str = str(as_mapping(result.get("status")).get("state") or "completed")
+            is_direct_message = str(result.get("kind") or "").lower() == "message" or (
+                str(result.get("role") or "").lower() == "agent" and "status" not in result
+            )
+            state_str = (
+                "completed"
+                if is_direct_message
+                else str(as_mapping(result.get("status")).get("state") or "")
+            )
             status, stop_reason = self._map_state(state_str)
             reply = self._extract_text(result)
             if reply and on_event is not None:
                 on_event({"type": "text_delta", "turn_id": turn_id, "text": reply})
             err = (
                 {
-                    "error": f"a2a_{state_str}",
-                    "message": reply or f"A2A task ended in state {state_str!r}",
+                    "error": f"a2a_{stop_reason}",
+                    "message": reply or f"A2A task ended in state {state_str or 'unknown'!r}",
                     "recoverable": True,
                 }
                 if status == "failed"
@@ -444,7 +495,9 @@ class A2aExternalAgent(ExternalAgent):
         headers = self._base_headers(opt_in_settings=rec.supports_settings_ext)
         headers["accept"] = "text/event-stream"
         chunks: list[str] = []
-        final_state = "completed"
+        final_state = ""
+        saw_result = False
+        saw_direct_message = False
         last_raw: dict[str, Any] = {}
         try:
             async with (
@@ -469,19 +522,31 @@ class A2aExternalAgent(ExternalAgent):
                         continue
                     if not isinstance(frame, Mapping):
                         continue
+                    if frame.get("error") is not None:
+                        err_obj = as_mapping(frame.get("error"))
+                        raise ExternalAgentError(
+                            str(err_obj.get("message") or frame.get("error") or "A2A stream error"),
+                            reason="a2a_stream_rpc_error",
+                            code=err_obj.get("code"),
+                        )
                     if frame.get("method") == "settings/updated":
                         upd = as_mapping(frame.get("params"))
                         self._apply_settings_update(
-                            rec, upd.get("settings", upd.get("configOptions")), on_settings
+                            rec,
+                            upd.get("settings", upd.get("configOptions")),
+                            on_settings,
+                            context_id=str(upd.get("contextId") or ""),
                         )
                         continue
                     result = as_mapping(frame.get("result"))
                     if not result:
                         continue
+                    saw_result = True
                     last_raw = dict(result)
                     tid = str(result.get("taskId") or result.get("id") or "")
                     if tid:
                         rec.active_task_id = tid
+                    result_ctx = str(result.get("contextId") or "")
                     ext_meta = as_mapping(
                         as_mapping(result.get("metadata")).get(A2A_SETTINGS_EXTENSION_URI)
                     )
@@ -490,12 +555,17 @@ class A2aExternalAgent(ExternalAgent):
                             rec,
                             ext_meta.get("settings", ext_meta.get("configOptions")),
                             on_settings,
+                            context_id=str(ext_meta.get("contextId") or result_ctx),
                         )
                     text = self._extract_text(result)
                     if text:
                         chunks.append(text)
                         if on_event is not None:
                             on_event({"type": "text_delta", "turn_id": turn_id, "text": text})
+                    if str(result.get("kind") or "").lower() == "message" or (
+                        str(result.get("role") or "").lower() == "agent" and "status" not in result
+                    ):
+                        saw_direct_message = True
                     status_obj = as_mapping(result.get("status"))
                     if status_obj.get("state"):
                         final_state = str(status_obj["state"])
@@ -515,12 +585,24 @@ class A2aExternalAgent(ExternalAgent):
                 error=err_dict,
             )
 
-        status, stop_reason = self._map_state(final_state)
         reply = "".join(chunks)
+        if not saw_result:
+            return ExternalAgentTurnOutcome(
+                status="failed",
+                stop_reason="a2a_empty_stream",
+                reply_text=reply,
+                error={
+                    "error": "a2a_empty_stream",
+                    "message": "A2A stream closed without delivering a result event",
+                    "recoverable": True,
+                },
+            )
+        effective_state = final_state or ("completed" if saw_direct_message else "")
+        status, stop_reason = self._map_state(effective_state)
         err = (
             {
-                "error": f"a2a_{final_state}",
-                "message": reply or f"A2A task ended in state {final_state!r}",
+                "error": f"a2a_{stop_reason}",
+                "message": reply or f"A2A task ended in state {effective_state or 'unknown'!r}",
                 "recoverable": True,
             }
             if status == "failed"
@@ -569,7 +651,10 @@ class A2aExternalAgent(ExternalAgent):
                         )
                     )
                     self._apply_settings_update(
-                        rec, res.get("settings", res.get("configOptions", ())), None
+                        rec,
+                        res.get("settings", res.get("configOptions", ())),
+                        None,
+                        notify=False,
                     )
                 except ExternalAgentError:
                     pass

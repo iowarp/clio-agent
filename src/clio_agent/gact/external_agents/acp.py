@@ -70,7 +70,12 @@ def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLaunche
     try:
         mod = importlib.import_module(declaration.launcher_module)
         obj = getattr(mod, declaration.launcher_attr or "launcher")
-        launcher = obj() if callable(obj) and not hasattr(obj, "prepare_launch") else obj
+        if isinstance(obj, type):
+            launcher = obj()
+        elif callable(obj) and not hasattr(obj, "prepare_launch"):
+            launcher = obj()
+        else:
+            launcher = obj
     except Exception as exc:  # noqa: BLE001
         raise ExternalAgentError(
             f"Failed to load launcher {declaration.launcher_module}: {exc}",
@@ -83,6 +88,33 @@ def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLaunche
             reason="launcher_invalid",
         )
     return launcher
+
+
+def _deep_merge_dict(base: dict[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for key, val in overlay.items():
+        if isinstance(val, Mapping) and isinstance(out.get(key), Mapping):
+            out[key] = _deep_merge_dict(dict(out[key]), val)
+        else:
+            out[key] = val
+    return out
+
+
+_PATH_VALUE_KEYS = frozenset(
+    {
+        "path",
+        "file_path",
+        "filepath",
+        "cwd",
+        "dir",
+        "directory",
+        "target",
+        "source",
+        "destination",
+    }
+)
+_URI_VALUE_KEYS = frozenset({"uri", "file_uri"})
+_PATH_LIST_KEYS = frozenset({"files", "paths"})
 
 
 @dataclass
@@ -110,6 +142,7 @@ class _AcpSession:
     agent_capabilities: dict[str, Any]
     settings: ExternalAgentSettingsState
     route: str = "local"
+    launch_metadata: dict[str, Any] = field(default_factory=dict)
     on_settings: SettingsCallback | None = None
     active_turn: _ActiveTurn | None = None
     turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -182,7 +215,9 @@ class AcpExternalAgent(ExternalAgent):
             available=True, route="local", details={"binary": resolved}
         )
 
-    def _map_path_from_agent(self, raw_path: str) -> str:
+    def _map_path_from_agent(self, raw_path: str, *, route: str = "local") -> str:
+        if route == "local":
+            return raw_path
         launcher = self._get_launcher()
         if launcher is None or not raw_path:
             return raw_path
@@ -191,39 +226,73 @@ class AcpExternalAgent(ExternalAgent):
         except Exception:  # noqa: BLE001
             return raw_path
 
-    def _map_tool_locations(self, locations: Any) -> list[Any]:
+    def _map_uri_from_agent(self, raw_uri: str, *, route: str = "local") -> str:
+        if route == "local" or not raw_uri or not raw_uri.startswith("file://"):
+            return raw_uri
+        rest = raw_uri[len("file://") :]
+        mapped = self._map_path_from_agent(rest, route=route)
+        if mapped == rest:
+            return raw_uri
+        norm = mapped.replace("\\", "/")
+        return f"file:///{norm}" if not norm.startswith("/") else f"file://{norm}"
+
+    def _map_tool_locations(self, locations: Any, *, route: str = "local") -> list[Any]:
         if not isinstance(locations, list):
             return []
         mapped: list[Any] = []
         for loc in locations:
             if isinstance(loc, Mapping) and isinstance(loc.get("path"), str):
-                mapped.append({**loc, "path": self._map_path_from_agent(loc["path"])})
+                mapped.append({**loc, "path": self._map_path_from_agent(loc["path"], route=route)})
             elif isinstance(loc, str):
-                mapped.append(self._map_path_from_agent(loc))
+                mapped.append(self._map_path_from_agent(loc, route=route))
             else:
                 mapped.append(loc)
         return mapped
 
+    def _map_payload_paths_from_agent(self, value: Any, *, route: str = "local") -> Any:
+        """Recursively map agent paths and file:// URIs in structured tool payloads."""
+        if route == "local":
+            return value
+        if isinstance(value, list):
+            return [self._map_payload_paths_from_agent(item, route=route) for item in value]
+        if isinstance(value, Mapping):
+            out: dict[str, Any] = {}
+            for key, item in value.items():
+                key_l = str(key).lower()
+                if key_l in _PATH_VALUE_KEYS and isinstance(item, str):
+                    out[key] = self._map_path_from_agent(item, route=route)
+                elif key_l in _URI_VALUE_KEYS and isinstance(item, str):
+                    out[key] = self._map_uri_from_agent(item, route=route)
+                elif key_l in _PATH_LIST_KEYS and isinstance(item, list):
+                    out[key] = [
+                        self._map_path_from_agent(p, route=route) if isinstance(p, str) else p
+                        for p in item
+                    ]
+                elif isinstance(item, (Mapping, list)):
+                    out[key] = self._map_payload_paths_from_agent(item, route=route)
+                else:
+                    out[key] = item
+            return out
+        return value
+
     def _initialize_params(self) -> dict[str, Any]:
-        params: dict[str, Any] = {
-            "protocolVersion": 1,
-            "clientCapabilities": {
-                "session": {
-                    "configOptions": {
-                        "boolean": {},
-                    }
+        client_caps: dict[str, Any] = {
+            "session": {
+                "configOptions": {
+                    "boolean": {},
                 }
-            },
+            }
+        }
+        if self.declaration.client_capabilities:
+            client_caps = _deep_merge_dict(client_caps, self.declaration.client_capabilities)
+        return {
+            "protocolVersion": 1,
+            "clientCapabilities": client_caps,
             "clientInfo": {
                 "name": "clio",
                 "version": _CLIO_VERSION,
             },
         }
-        if self.declaration.profile == "fx":
-            params["clientCapabilities"]["_meta"] = {
-                "fx": {"configOptionUpdates": True},
-            }
-        return params
 
     def _build_launch_plan(
         self,
@@ -326,10 +395,14 @@ class AcpExternalAgent(ExternalAgent):
                 method=method,
             )
 
+        write_roots = [p for p in (plan.cwd or cwd, instance_home) if p]
         client = await JsonRpcClient.spawn(
             plan.argv,
             cwd=plan.cwd or cwd,
             env=plan.env,
+            write_roots=write_roots,
+            confine=(plan.route != "wsl2"),
+            unconfined_reason="wsl2_bridge_guest_isolated" if plan.route == "wsl2" else "",
             on_notification=_on_notification,
             on_request=_on_request,
             label=f"acp:{self.declaration.id}:{session_id[:8]}",
@@ -343,17 +416,46 @@ class AcpExternalAgent(ExternalAgent):
             agent_caps = dict(as_mapping(init_res.get("agentCapabilities")))
             mcp_caps = as_mapping(agent_caps.get("mcpCapabilities"))
             http_mcp_supported = bool(mcp_caps.get("http"))
+            sse_mcp_supported = bool(mcp_caps.get("sse"))
             filtered_mcp: list[dict[str, Any]] = []
             for server in plan.mcp_servers:
-                server_type = str(server.get("type") or "stdio").lower()
-                if server_type == "http" and not http_mcp_supported:
-                    logger.warning(
-                        "acp_mcp_http_unsupported agent=%s session=%s server=%s",
-                        self.declaration.id,
-                        session_id,
-                        server.get("name"),
+                server_type = str(server.get("type") or "stdio").strip().lower()
+                server_name = str(server.get("name") or "")
+                if server_type == "http":
+                    if not http_mcp_supported:
+                        raise ExternalAgentError(
+                            f"ACP agent {self.declaration.id!r} does not advertise HTTP MCP support "
+                            f"required for bridged server {server_name!r}",
+                            reason="acp_mcp_http_unsupported",
+                            agent_id=self.declaration.id,
+                            server=server_name,
+                        )
+                elif server_type == "sse":
+                    if not sse_mcp_supported:
+                        raise ExternalAgentError(
+                            f"ACP agent {self.declaration.id!r} does not advertise SSE MCP support "
+                            f"required for server {server_name!r}",
+                            reason="acp_mcp_sse_unsupported",
+                            agent_id=self.declaration.id,
+                            server=server_name,
+                        )
+                elif server_type == "stdio":
+                    if plan.route == "wsl2":
+                        raise ExternalAgentError(
+                            f"Host stdio MCP server {server_name!r} cannot be passed into WSL2; "
+                            "use CLIO's loopback HTTP MCP bridge instead",
+                            reason="acp_mcp_stdio_unsupported_on_wsl",
+                            agent_id=self.declaration.id,
+                            server=server_name,
+                        )
+                else:
+                    raise ExternalAgentError(
+                        f"Unsupported ACP MCP server transport {server_type!r} for {server_name!r}",
+                        reason="acp_mcp_transport_unsupported",
+                        agent_id=self.declaration.id,
+                        server=server_name,
+                        transport=server_type,
                     )
-                    continue
                 filtered_mcp.append(dict(server))
 
             session_meta = as_mapping(plan.metadata.get("session_meta"))
@@ -428,6 +530,7 @@ class AcpExternalAgent(ExternalAgent):
             agent_capabilities=agent_caps,
             settings=settings_state,
             route=plan.route,
+            launch_metadata=dict(plan.metadata),
             on_settings=on_settings,
         )
         self._sessions[session_id] = record
@@ -435,9 +538,23 @@ class AcpExternalAgent(ExternalAgent):
             on_settings(settings_state)
         return settings_state
 
+    def has_live_session(self, session_id: str) -> bool:
+        rec = self._sessions.get(session_id)
+        return rec is not None and rec.client.alive
+
     def remote_session_id(self, session_id: str) -> str:
         rec = self._sessions.get(session_id)
         return rec.remote_session_id if rec is not None else ""
+
+    def session_metadata(self, session_id: str) -> dict[str, Any]:
+        rec = self._sessions.get(session_id)
+        if rec is None:
+            return {}
+        out: dict[str, Any] = {"route": rec.route}
+        distro = str(rec.launch_metadata.get("distro") or "").strip()
+        if distro:
+            out["wsl_distro"] = distro
+        return out
 
     def route(self, session_id: str) -> str:
         rec = self._sessions.get(session_id)
@@ -511,11 +628,18 @@ class AcpExternalAgent(ExternalAgent):
             if not call_id:
                 return
             existing: dict[str, Any] = dict(turn.tool_calls.get(call_id) or {"toolCallId": call_id})
-            for field_name in ("title", "kind", "status", "rawInput", "rawOutput", "content"):
+            for field_name in ("title", "kind", "status"):
                 if field_name in update and update[field_name] is not None:
                     existing[field_name] = update[field_name]
+            for structured_field in ("rawInput", "rawOutput", "content"):
+                if structured_field in update and update[structured_field] is not None:
+                    existing[structured_field] = self._map_payload_paths_from_agent(
+                        update[structured_field], route=rec.route
+                    )
             if "locations" in update and update["locations"] is not None:
-                existing["locations"] = self._map_tool_locations(update["locations"])
+                existing["locations"] = self._map_tool_locations(
+                    update["locations"], route=rec.route
+                )
             if call_id not in turn.tool_calls:
                 turn.tool_order.append(call_id)
             presentation = present_external_tool_call(existing)
@@ -543,13 +667,23 @@ class AcpExternalAgent(ExternalAgent):
     ) -> dict[str, Any]:
         rec = self._sessions.get(session_id)
         turn = rec.active_turn if rec is not None else None
-        if turn is None or turn.on_permission is None:
+        if rec is None or turn is None or turn.on_permission is None:
             return {"outcome": {"outcome": "cancelled"}}
-        # Map agent paths inside toolCall.locations back to host paths for CLIO's permission gate.
+        # Map agent paths inside toolCall (locations, rawInput, content) back to host paths.
         mapped = dict(params)
         tc = as_mapping(params.get("toolCall"))
-        if tc and "locations" in tc:
-            mapped["toolCall"] = {**tc, "locations": self._map_tool_locations(tc.get("locations"))}
+        if tc:
+            mapped_tc = dict(tc)
+            if "locations" in tc:
+                mapped_tc["locations"] = self._map_tool_locations(
+                    tc.get("locations"), route=rec.route
+                )
+            for structured_field in ("rawInput", "rawOutput", "content"):
+                if structured_field in tc and tc[structured_field] is not None:
+                    mapped_tc[structured_field] = self._map_payload_paths_from_agent(
+                        tc[structured_field], route=rec.route
+                    )
+            mapped["toolCall"] = mapped_tc
         return await turn.on_permission(session_id, mapped)
 
     async def run_turn(
@@ -597,9 +731,12 @@ class AcpExternalAgent(ExternalAgent):
             finally:
                 rec.active_turn = None
 
-            stop_reason = str(result.get("stopReason") or "end_turn")
+            stop_reason = str(result.get("stopReason") or "").strip() or "end_turn"
             if stop_reason == "cancelled" or turn.cancelled:
                 status: ExternalAgentTurnStatus = "cancelled"
+                err = None
+            elif stop_reason == "end_turn":
+                status = "completed"
                 err = None
             elif stop_reason == "refusal":
                 status = "failed"
@@ -608,9 +745,20 @@ class AcpExternalAgent(ExternalAgent):
                     "message": "External agent refused the request",
                     "recoverable": True,
                 }
+            elif stop_reason in ("max_tokens", "max_turn_requests"):
+                status = "failed"
+                err = {
+                    "error": f"acp_{stop_reason}",
+                    "message": f"External agent stopped before completing the turn ({stop_reason})",
+                    "recoverable": True,
+                }
             else:
-                status = "completed"
-                err = None
+                status = "failed"
+                err = {
+                    "error": f"acp_{stop_reason}",
+                    "message": f"External agent ended with non-terminal stopReason {stop_reason!r}",
+                    "recoverable": True,
+                }
             return self._build_outcome(
                 turn,
                 status=status,

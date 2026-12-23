@@ -212,19 +212,18 @@ def list_provider_models(provider_id: str, *, default_model_id: str = "") -> lis
     if provider_id == COPILOT_PROVIDER:
         try:
             rows = copilot_vault_wire.list_models()
-        except copilot_vault_wire.VaultWireError:
-            rows = []
-        if rows:
-            return [
-                {
-                    "id": str(row.get("id") or ""),
-                    "object": "model",
-                    "owned_by": COPILOT_PROVIDER,
-                    "supported_endpoints": list(row.get("supported_endpoints") or []),
-                }
-                for row in rows
-                if row.get("id")
-            ]
+        except copilot_vault_wire.VaultWireError as exc:
+            raise _refuse(provider_id, exc.reason, str(exc)) from exc
+        return [
+            {
+                "id": str(row.get("id") or ""),
+                "object": "model",
+                "owned_by": COPILOT_PROVIDER,
+                "supported_endpoints": list(row.get("supported_endpoints") or []),
+            }
+            for row in rows
+            if row.get("id")
+        ]
     if default_model_id:
         clean = default_model_id.removeprefix(f"{provider_id}/")
         return [{"id": clean, "object": "model", "owned_by": provider_id}]

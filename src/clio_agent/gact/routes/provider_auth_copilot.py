@@ -95,7 +95,7 @@ def install_copilot_token_source(service: Any) -> None:
             return cred.secret.token.strip(), max(1, rem)
 
         # Prefer an explicit vaulted Copilot credential first, then CLIO's linked
-        # GitHub vault account, and finally the machine's gh CLI sign-in.
+        # GitHub vault account (never fall back to external CLI credentials).
         if vault.posture().locked and (
             vault.list(provider=_GITHUB) or vault.list(provider="copilot")
         ):
@@ -111,10 +111,6 @@ def install_copilot_token_source(service: Any) -> None:
             cred = auth.get_vault_copilot_credential()
             if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token.strip():
                 return cred.secret.token.strip(), 86400
-        if not service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB):
-            cli_tok = auth.gh_cli_token()
-            if cli_tok:
-                return cli_tok, 86400
         # The one GitHub link; an unusable one raises its typed reason (a PermissionError).
         return link.credential(COPILOT, refresh_within=auth.TOKEN_REFRESH_LEAD_S)
 

@@ -55,6 +55,8 @@ def declaration_from_plugin(
     launcher: Mapping[str, Any] = launcher_raw if isinstance(launcher_raw, Mapping) else {}
     subagent_raw = raw.get("subagent")
     subagent = dict(subagent_raw) if isinstance(subagent_raw, Mapping) else None
+    client_caps_raw = raw.get("client_capabilities")
+    client_capabilities = dict(client_caps_raw) if isinstance(client_caps_raw, Mapping) else {}
     return ExternalAgentDeclaration(
         id=str(raw.get("id") or record.id).strip(),
         plugin_id=record.id,
@@ -74,6 +76,7 @@ def declaration_from_plugin(
         workspace_mode=str(raw.get("workspace_mode") or "cwd").strip(),
         launcher_module=str(launcher.get("module") or "").strip(),
         launcher_attr=str(launcher.get("attr") or "launcher").strip(),
+        client_capabilities=client_capabilities,
         subagent=subagent,
         subagent_id=str(subagent.get("id") or "").strip() if subagent else "",
         subagent_description=str(subagent.get("description") or "").strip() if subagent else "",

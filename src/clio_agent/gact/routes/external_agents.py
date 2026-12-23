@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request
 
-from clio_agent import paths
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
 from clio_agent.gact.external_agents.manager import (
     EXTERNAL_AGENT_METADATA_KEY,
@@ -68,7 +67,8 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.get("/v1/external-agents")
     async def list_external_agents() -> dict[str, Any]:
-        return {"external_agents": await _manager(app).list_agents()}
+        rows = await _manager(app).list_agents()
+        return {"agents": rows, "external_agents": rows}
 
     @app.get("/v1/external-agents/{agent_id}/availability")
     async def get_external_agent_availability(agent_id: str) -> dict[str, Any]:
@@ -84,18 +84,38 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
             "availability": avail.to_dict(),
         }
 
+    @app.get("/v1/external-agents/{agent_id}/settings")
+    async def get_agent_external_settings(agent_id: str) -> dict[str, Any]:
+        mgr = _manager(app)
+        try:
+            state, bound_sid = await mgr.get_agent_settings(agent_id)
+            avail = await mgr.check_availability(agent_id)
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+        return {
+            **state.to_dict(),
+            "session_id": bound_sid or None,
+            "available": avail.available,
+            "route": avail.route,
+            "unavailable": avail.to_unavailable_dict(),
+        }
+
     @app.post("/v1/external-agents/{agent_id}/sessions", status_code=201)
     async def create_external_agent_session(agent_id: str, request: Request) -> dict[str, Any]:
         body = await json_body(request, route="POST /v1/external-agents/{agent_id}/sessions")
         mgr = _manager(app)
-        try:
-            decl = mgr.get_declaration(agent_id)
-            if decl is None:
-                raise ExternalAgentError(
+        decl = mgr.get_declaration(agent_id)
+        if decl is None:
+            raise _http_error(
+                ExternalAgentError(
                     f"External agent {agent_id!r} is not installed",
                     reason="external_agent_not_found",
                     agent_id=agent_id,
                 )
+            )
+        created_worktree: dict[str, Any] | None = None
+        created_session_id: str = ""
+        try:
             avail = await mgr.check_availability(agent_id)
             if not avail.available:
                 raise ExternalAgentError(
@@ -121,49 +141,70 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 "protocol": decl.protocol,
                 "title": decl.title,
             }
-            if body.get("worktree") and cwd:
-                agent_inst = mgr.get_agent(decl.id)
-                launcher = (
-                    agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
+            use_worktree = bool(body.get("worktree")) or decl.workspace_mode == "worktree"
+            if use_worktree and cwd:
+                created_worktree = mgr.provision_worktree(
+                    decl,
+                    source_cwd=cwd,
+                    branch_name=(str(body.get("branch_name") or "").strip() or None),
+                    base_ref=(base_ref or None),
                 )
-                create_wt = getattr(launcher, "create_worktree", None)
-                if callable(create_wt):
-                    wt_root = paths.user_data_dir() / "external-agents" / decl.id / "worktrees"
-                    try:
-                        wt_raw = create_wt(
-                            cwd,
-                            str(wt_root),
-                            branch_name=(str(body.get("branch_name") or "").strip() or None),
-                            base_ref=(base_ref or None),
-                        )
-                    except Exception as exc:  # noqa: BLE001
-                        raise ExternalAgentError(
-                            str(exc),
-                            reason=str(getattr(exc, "reason", "worktree_create_failed")),
-                        ) from exc
-                    wt: dict[str, Any] = dict(wt_raw) if isinstance(wt_raw, dict) else {}
-                    wt_path = str(wt.get("worktree_path") or cwd)
-                    binding["repo_root"] = str(wt.get("repo_root") or cwd)
-                    binding["cwd"] = wt_path
-                    binding["worktree_path"] = wt_path
-                    binding["branch"] = str(wt.get("branch") or "")
-                    binding["base_commit"] = str(wt.get("base_commit") or "")
-                    binding["base_branch"] = base_ref or str(wt.get("base_branch") or "")
-                else:
-                    binding["cwd"] = cwd
+                binding.update(created_worktree)
             elif cwd:
                 binding["cwd"] = cwd
+
+            # Capture requested model (or session default) into session.model.
+            req_model: dict[str, str] | None = None
+            raw_model = body.get("model")
+            if isinstance(raw_model, dict):
+                p_id = str(raw_model.get("provider_id") or "").strip()
+                m_id = str(raw_model.get("model_id") or "").strip()
+                if p_id or m_id:
+                    req_model = {"provider_id": p_id, "model_id": m_id}
+            else:
+                p_id = str(body.get("provider_id") or "").strip()
+                m_id = str(body.get("model_id") or "").strip()
+                if p_id or m_id:
+                    req_model = {"provider_id": p_id, "model_id": m_id}
+            if req_model is None:
+                defaults = getattr(app.state, "session_defaults", None)
+                default_model = getattr(defaults, "model", None)
+                if isinstance(default_model, dict) and (
+                    default_model.get("provider_id") or default_model.get("model_id")
+                ):
+                    req_model = {
+                        "provider_id": str(default_model.get("provider_id") or "").strip(),
+                        "model_id": str(default_model.get("model_id") or "").strip(),
+                    }
+
             session = app.state.sessions.create(
                 workspace_id=workspace_id,
                 title=title,
+                model=req_model,
                 metadata={EXTERNAL_AGENT_METADATA_KEY: binding},
             )
+            created_session_id = session.id
             settings = await mgr.ensure_session(session.id, agent_id=decl.id)
-        except ExternalAgentError as exc:
-            raise _http_error(exc) from exc
+        except Exception as exc:  # noqa: BLE001
+            if created_session_id:
+                try:
+                    await mgr.close_session(created_session_id)
+                except Exception:  # noqa: BLE001
+                    pass
+                app.state.sessions.delete(created_session_id)
+            if created_worktree is not None:
+                mgr.rollback_worktree(
+                    decl,
+                    repo_root=str(created_worktree.get("repo_root") or ""),
+                    worktree_path=str(created_worktree.get("worktree_path") or ""),
+                    branch_name=str(created_worktree.get("branch") or "") or None,
+                )
+            if isinstance(exc, ExternalAgentError):
+                raise _http_error(exc) from exc
+            raise
         refreshed = app.state.sessions.get(session.id) or session
         return {
-            "session": refreshed.model_dump(mode="json"),
+            "session": refreshed.to_wire(),
             "external_agent": mgr.session_binding(session.id),
             "settings": settings.to_dict(),
         }
@@ -186,14 +227,16 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.post("/v1/sessions/{sid}/external-agent/settings")
     async def set_session_external_agent_setting(sid: str, request: Request) -> dict[str, Any]:
         body = await json_body(request, route="POST /v1/sessions/{sid}/external-agent/settings")
-        config_id = str(body.get("config_id") or body.get("configId") or "").strip()
+        config_id = str(
+            body.get("setting_id") or body.get("config_id") or body.get("configId") or ""
+        ).strip()
         if not config_id or "value" not in body:
             raise HTTPException(
                 status_code=422,
                 detail=ErrorEnvelope(
                     error=ErrorInfo(
                         error="invalid_request",
-                        message="config_id and value are required",
+                        message="setting_id (or config_id) and value are required",
                         recoverable=True,
                     )
                 ).model_dump(exclude_none=True),
@@ -276,12 +319,16 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 ExternalAgentError("Session has no working directory", reason="cwd_missing")
             )
         base_commit = str(binding.get("base_commit") or "").strip() or None
+        base_branch = str(binding.get("base_branch") or "").strip() or None
         try:
-            return diff_fn(cwd, base_commit=base_commit)
+            payload = dict(diff_fn(cwd, base_commit=base_commit))
         except Exception as exc:  # noqa: BLE001
             raise _http_error(
                 ExternalAgentError(str(exc), reason=str(getattr(exc, "reason", "git_diff_failed")))
             ) from exc
+        if base_branch and not payload.get("base_branch"):
+            payload["base_branch"] = base_branch
+        return payload
 
     @app.get("/v1/sessions/{sid}/external-agent/repo")
     async def inspect_session_external_agent_repo(sid: str) -> dict[str, Any]:
@@ -299,7 +346,9 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         body = await json_body(request, route="POST /v1/sessions/{sid}/external-agent/land")
         binding, land_fn = _session_launcher_op(sid, "land_branch")
         cwd = str(binding.get("cwd") or "")
-        base_branch = str(body.get("base_branch") or binding.get("base_branch") or "").strip()
+        base_branch = str(
+            body.get("base_branch") or body.get("target_branch") or binding.get("base_branch") or ""
+        ).strip()
         if not base_branch:
             raise HTTPException(
                 status_code=422,
@@ -316,14 +365,20 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         session = app.state.sessions.get(sid)
         title = str(body.get("title") or (session.title if session else "")).strip()
         try:
-            return land_fn(
-                cwd,
-                base_branch=base_branch,
-                strategy=strategy,
-                message=message,
-                title=title,
+            result = dict(
+                land_fn(
+                    cwd,
+                    base_branch=base_branch,
+                    strategy=strategy,
+                    message=message,
+                    title=title,
+                )
             )
         except Exception as exc:  # noqa: BLE001
             raise _http_error(
                 ExternalAgentError(str(exc), reason=str(getattr(exc, "reason", "land_failed")))
             ) from exc
+        result.setdefault("source_branch", str(binding.get("branch") or ""))
+        result.setdefault("target_branch", base_branch)
+        result.setdefault("commit_sha", str(result.get("commit") or ""))
+        return result
