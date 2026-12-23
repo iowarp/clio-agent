@@ -106,12 +106,13 @@ class JsonRpcClient:
             r = plan.result
             trace.event(
                 "SANDBOX",
-                "external_agent=%s engine=%s rung=%s active=%s reason=%s",
+                "external_agent=%s engine=%s rung=%s active=%s reason=%s net_enforcement=%s",
                 label,
                 Path(spawn_cmd).name,
                 r.mechanism,
                 r.active,
                 r.reason,
+                r.details.get("net_enforcement"),
             )
             is_confined = bool(r.active and r.mechanism != sandbox.MECHANISM_NONE)
             if not is_confined:

@@ -46,8 +46,6 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
         check=True,
     )
     clio.start()
-    sandbox = clio.get("/v1/system/sandbox")
-    print("Fence:", sandbox["mechanism"], sandbox["details"].get("codex_net"))
     clio.post("/v1/providers/servers", {"preset_id": "lm_studio", "address": clio.model.base_url})
     direct, delegated = uuid4().hex, uuid4().hex
     clio.model.play(
