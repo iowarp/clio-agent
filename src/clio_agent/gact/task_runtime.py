@@ -143,6 +143,9 @@ async def start(app: Any) -> None:
 
     app.state.questions.auto_reply = lambda task, definition: auto_reply(app, task, definition)
     app.state.external_tasks = ExternalTasks(app)
+    from clio_agent.gact.external_agents.manager import ExternalAgentManager  # noqa: PLC0415
+
+    app.state.external_agents = ExternalAgentManager(app)
 
     def authorize(submission: SubmissionContext) -> None:
         from clio_agent.gact.permission_gate import _policy_action_for_tool
@@ -220,6 +223,10 @@ async def start(app: Any) -> None:
     async def cancel_owner(task: TaskSnapshot, caller: TaskCaller) -> dict[str, Any]:
         current = TaskAccess(history, caller).require(task.handle, "control")
         if current.kind in {"Session", "Subagent"}:
+            ext_mgr = getattr(app.state, "external_agents", None)
+            if ext_mgr is not None and ext_mgr.is_external_session(current.owner.session_id):
+                with suppress(Exception):
+                    await ext_mgr.cancel(current.owner.session_id)
             return await app.state.conversations.cancel(caller, current.handle)
         if current.kind == "Question":
             settled = await history.io.run(
@@ -381,6 +388,9 @@ async def start(app: Any) -> None:
                     },
                 )
             )
+        ext_mgr = getattr(app.state, "external_agents", None)
+        if ext_mgr is not None and ext_mgr.is_external_session(segment.session_id):
+            return await ext_mgr.run_segment(segment, message, model_text)
         outcome = await _run_turn_in_background(app, segment.session_id, model_text, message)
         return (
             outcome
@@ -637,6 +647,7 @@ async def close(app: Any) -> tuple[BaseException, ...]:
             logger.exception("Task runtime resource close failed method=native_tools")
             errors.append(error)
     for resource, method in (
+        (getattr(app.state, "external_agents", None), "aclose"),
         (stack, "aclose"),
         (external, "close"),
         (recovery, "drain"),

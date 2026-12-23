@@ -74,6 +74,14 @@ def _clear_runtime_sessions_after_reset(app: FastAPI) -> None:
     except Exception:  # noqa: BLE001
         pass
     try:
+        from clio_agent.gact.external_agents.proxy_session import (  # noqa: PLC0415
+            invalidate_all_proxy_grants,
+        )
+
+        invalidate_all_proxy_grants()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         from clio_agent.gact.provider_catalog_snapshot import invalidate_provider  # noqa: PLC0415
         from clio_agent.providers.catalog import as_lm_presets  # noqa: PLC0415
 
@@ -135,6 +143,14 @@ def register_auth_vault_routes(app: FastAPI) -> None:
         vault = get_vault()
         await asyncio.to_thread(_recall_all_active_delegations, app)
         vault.lock()
+        try:
+            from clio_agent.gact.external_agents.proxy_session import (  # noqa: PLC0415
+                invalidate_all_proxy_grants,
+            )
+
+            invalidate_all_proxy_grants()
+        except Exception:  # noqa: BLE001
+            pass
         _refresh_telemetry()
         return vault.posture_dict()
 

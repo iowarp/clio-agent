@@ -225,6 +225,10 @@ class PluginRecord:
     #: Host semantics from the ``ai.iowarp.clio`` extension, normalized: ``tabs``
     #: (each naming its server), ``accounts`` and ``elicitation``. Empty when none.
     host: dict[str, Any] = field(default_factory=dict)
+    #: Host OS platforms this plugin supports (empty = all platforms).
+    platforms: tuple[str, ...] = ()
+    #: Optional external agent declaration (``protocol``: ``acp`` | ``a2a``).
+    external_agent: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # A plugin whose one server is a known clio-kit server follows that server's
@@ -248,7 +252,8 @@ class PluginRecord:
         python = self.format == "agent-plugins" and bool(
             self.tools or self.subagents or self.python_pending
         )
-        return bool(self.mcp_servers or self.hooks or self.flows or python)
+        local_external = bool(self.external_agent and self.external_agent.get("protocol") == "acp")
+        return bool(self.mcp_servers or self.hooks or self.flows or python or local_external)
 
     def tool_names(self) -> list[str]:
         return [tool.name for tool in self.tools]
@@ -316,4 +321,6 @@ class PluginRecord:
             disclosure=dict(data.get("disclosure") or {}),
             follows=str(data.get("follows") or ""),
             host=dict(data.get("host") or {}),
+            platforms=tuple(data.get("platforms") or ()),
+            external_agent=dict(data.get("external_agent") or {}),
         )

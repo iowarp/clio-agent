@@ -1,0 +1,628 @@
+"""A2A (Agent-to-Agent) implementation of :class:`ExternalAgent`.
+
+Discovers the remote Agent Card (``/.well-known/agent-card.json``, with fallback
+to ``/.well-known/agent.json``) and always surfaces its name, skills, and
+capabilities read-only. When the card declares
+``urn:iowarp:clio:agent-settings:v1`` and both sides opt in via the
+``X-A2A-Extensions`` header, also supports ``settings/list``, ``settings/set``,
+and ``settings/updated`` full-list replacements through the same shared settings
+component as ACP.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import urljoin
+from uuid import uuid4
+
+import httpx
+
+from clio_agent.gact.external_agents.settings import (
+    parse_agent_card_summary,
+    replace_settings_state,
+    validate_setting_value,
+)
+from clio_agent.gact.external_agents.types import (
+    A2A_SETTINGS_EXTENSION_URI,
+    EventCallback,
+    ExternalAgent,
+    ExternalAgentAvailability,
+    ExternalAgentDeclaration,
+    ExternalAgentError,
+    ExternalAgentSettingsState,
+    ExternalAgentTurnOutcome,
+    ExternalAgentTurnStatus,
+    PermissionCallback,
+    SettingsCallback,
+    as_mapping,
+)
+
+logger = logging.getLogger(__name__)
+
+_CARD_PATHS = ("/.well-known/agent-card.json", "/.well-known/agent.json")
+_HTTP_TIMEOUT_S = 30.0
+_STREAM_TIMEOUT_S = 3600.0
+
+
+@dataclass
+class _A2aSession:
+    session_id: str
+    context_id: str
+    endpoint_url: str
+    agent_card: dict[str, Any]
+    supports_streaming: bool
+    supports_settings_ext: bool
+    settings: ExternalAgentSettingsState
+    active_task_id: str = ""
+    on_settings: SettingsCallback | None = None
+    turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+class A2aExternalAgent(ExternalAgent):
+    """External agent speaking A2A JSON-RPC/SSE over HTTP(S)."""
+
+    protocol = "a2a"
+
+    def __init__(self, declaration: ExternalAgentDeclaration) -> None:
+        super().__init__(declaration)
+        self._sessions: dict[str, _A2aSession] = {}
+        self._cached_card: dict[str, Any] | None = None
+
+    def _base_headers(self, *, opt_in_settings: bool = False) -> dict[str, str]:
+        headers = {
+            "accept": "application/json",
+            "content-type": "application/json",
+            **self.declaration.headers,
+        }
+        if opt_in_settings:
+            existing = headers.get("X-A2A-Extensions", "")
+            parts = [p.strip() for p in existing.split(",") if p.strip()]
+            if A2A_SETTINGS_EXTENSION_URI not in parts:
+                parts.append(A2A_SETTINGS_EXTENSION_URI)
+            headers["X-A2A-Extensions"] = ", ".join(parts)
+        return headers
+
+    async def _discover_agent_card(self, *, refresh: bool = False) -> dict[str, Any]:
+        if self._cached_card is not None and not refresh:
+            return dict(self._cached_card)
+        base = self.declaration.url.strip().rstrip("/")
+        if not base:
+            raise ExternalAgentError(
+                f"A2A agent {self.declaration.id!r} has no configured URL",
+                reason="a2a_url_missing",
+            )
+        last_error = ""
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S, follow_redirects=True) as client:
+            for suffix in _CARD_PATHS:
+                url = urljoin(base + "/", suffix.lstrip("/"))
+                try:
+                    resp = await client.get(url, headers=self._base_headers())
+                except httpx.HTTPError as exc:
+                    last_error = str(exc)
+                    continue
+                if resp.status_code == 404:
+                    last_error = f"HTTP 404 at {url}"
+                    continue
+                if resp.status_code >= 400:
+                    last_error = f"HTTP {resp.status_code} at {url}"
+                    continue
+                try:
+                    raw = resp.json()
+                except ValueError as exc:
+                    last_error = f"invalid JSON at {url}: {exc}"
+                    continue
+                if isinstance(raw, Mapping):
+                    card = parse_agent_card_summary(raw)
+                    if not card["url"]:
+                        card["url"] = base
+                    self._cached_card = card
+                    return dict(card)
+        raise ExternalAgentError(
+            f"Could not fetch A2A Agent Card for {self.declaration.id!r}: {last_error}",
+            reason="a2a_card_unavailable",
+            url=base,
+        )
+
+    def _card_supports_settings(self, card: Mapping[str, Any]) -> bool:
+        caps = as_mapping(card.get("capabilities"))
+        exts = caps.get("extensions")
+        if not isinstance(exts, Sequence) or isinstance(exts, (str, bytes)):
+            return False
+        return any(
+            str(as_mapping(item).get("uri") or "").strip() == A2A_SETTINGS_EXTENSION_URI
+            for item in exts
+        )
+
+    async def _rpc(
+        self,
+        url: str,
+        method: str,
+        params: dict[str, Any],
+        *,
+        opt_in_settings: bool = False,
+        timeout: float = _HTTP_TIMEOUT_S,
+    ) -> Any:
+        payload = {
+            "jsonrpc": "2.0",
+            "id": uuid4().hex,
+            "method": method,
+            "params": params,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+                resp = await client.post(
+                    url,
+                    json=payload,
+                    headers=self._base_headers(opt_in_settings=opt_in_settings),
+                )
+        except httpx.HTTPError as exc:
+            raise ExternalAgentError(
+                f"A2A request {method} failed: {exc}",
+                reason="a2a_unreachable",
+                method=method,
+            ) from exc
+        if resp.status_code >= 400:
+            raise ExternalAgentError(
+                f"A2A endpoint answered HTTP {resp.status_code} for {method}",
+                reason="a2a_http_error",
+                status_code=resp.status_code,
+                method=method,
+            )
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise ExternalAgentError(
+                f"A2A endpoint returned non-JSON for {method}",
+                reason="a2a_invalid_json",
+                method=method,
+            ) from exc
+        if not isinstance(data, Mapping):
+            return data
+        if data.get("error") is not None:
+            err = as_mapping(data.get("error"))
+            raise ExternalAgentError(
+                str(err.get("message") or f"A2A error in {method}"),
+                reason="a2a_rpc_error",
+                code=err.get("code"),
+                data=err.get("data"),
+            )
+        return data.get("result")
+
+    async def check_availability(self) -> ExternalAgentAvailability:
+        if not self.declaration.url.strip():
+            return ExternalAgentAvailability(
+                available=False,
+                reason="a2a_url_missing",
+                message="Needs an A2A endpoint URL",
+                route="unavailable",
+            )
+        try:
+            card = await self._discover_agent_card()
+        except ExternalAgentError as exc:
+            return ExternalAgentAvailability(
+                available=False,
+                reason=exc.reason,
+                message=f"A2A agent unreachable ({exc.reason})",
+                route="unavailable",
+            )
+        return ExternalAgentAvailability(
+            available=True,
+            route="remote",
+            details={
+                "name": card.get("name") or self.declaration.title,
+                "url": card.get("url") or self.declaration.url,
+                "settings_extension": self._card_supports_settings(card),
+            },
+        )
+
+    async def start_session(
+        self,
+        session_id: str,
+        *,
+        cwd: str,
+        instance_home: str,
+        proxy_url: str | None = None,
+        proxy_token: str | None = None,
+        proxy_token_env: str = "CLIO_MODEL_PROXY_TOKEN",
+        model_id: str = "",
+        model_protocol: str = "openai-chat-completions",
+        model_metadata: Mapping[str, Any] | None = None,
+        mcp_servers: Sequence[Mapping[str, Any]] = (),
+        resume_remote_id: str = "",
+        metadata: Mapping[str, Any] | None = None,
+        on_settings: SettingsCallback | None = None,
+    ) -> ExternalAgentSettingsState:
+        card = await self._discover_agent_card()
+        endpoint = str(card.get("url") or self.declaration.url).strip()
+        context_id = resume_remote_id or f"ctx_{session_id}"
+        supports_ext = self._card_supports_settings(card)
+        supports_streaming = bool(as_mapping(card.get("capabilities")).get("streaming"))
+
+        raw_options: Any = ()
+        if supports_ext:
+            try:
+                res = as_mapping(
+                    await self._rpc(
+                        endpoint,
+                        "settings/list",
+                        {"contextId": context_id},
+                        opt_in_settings=True,
+                    )
+                )
+                raw_options = res.get("settings", res.get("configOptions", ()))
+            except ExternalAgentError as exc:
+                logger.warning(
+                    "a2a_settings_list_failed agent=%s session=%s reason=%s",
+                    self.declaration.id,
+                    session_id,
+                    exc.reason,
+                )
+                raw_options = ()
+
+        settings_state = replace_settings_state(
+            protocol="a2a",
+            agent_id=self.declaration.id,
+            session_id=session_id,
+            raw_options=raw_options,
+            agent_card=card,
+            editable=supports_ext,
+            extension_uri=A2A_SETTINGS_EXTENSION_URI if supports_ext else "",
+        )
+        self._sessions[session_id] = _A2aSession(
+            session_id=session_id,
+            context_id=context_id,
+            endpoint_url=endpoint,
+            agent_card=card,
+            supports_streaming=supports_streaming,
+            supports_settings_ext=supports_ext,
+            settings=settings_state,
+            on_settings=on_settings,
+        )
+        if on_settings is not None:
+            on_settings(settings_state)
+        return settings_state
+
+    def _require_session(self, session_id: str) -> _A2aSession:
+        rec = self._sessions.get(session_id)
+        if rec is None:
+            raise ExternalAgentError(
+                f"A2A session {session_id!r} is not started",
+                reason="session_not_running",
+                session_id=session_id,
+            )
+        return rec
+
+    def _extract_text(self, message_or_task: Mapping[str, Any]) -> str:
+        chunks: list[str] = []
+        for source in (
+            message_or_task.get("parts"),
+            as_mapping(as_mapping(message_or_task.get("status")).get("message")).get("parts"),
+        ):
+            if isinstance(source, Sequence) and not isinstance(source, (str, bytes)):
+                for part in source:
+                    p = as_mapping(part)
+                    if p.get("kind") == "text" or p.get("type") == "text" or "text" in p:
+                        text = str(p.get("text") or "")
+                        if text:
+                            chunks.append(text)
+        artifacts = message_or_task.get("artifacts")
+        if isinstance(artifacts, Sequence) and not isinstance(artifacts, (str, bytes)):
+            for art in artifacts:
+                parts = as_mapping(art).get("parts")
+                if isinstance(parts, Sequence) and not isinstance(parts, (str, bytes)):
+                    for part in parts:
+                        text = str(as_mapping(part).get("text") or "")
+                        if text:
+                            chunks.append(text)
+        return "".join(chunks)
+
+    def _apply_settings_update(
+        self, rec: _A2aSession, raw_options: Any, on_settings: SettingsCallback | None
+    ) -> None:
+        new_state = replace_settings_state(
+            protocol="a2a",
+            agent_id=self.declaration.id,
+            session_id=rec.session_id,
+            raw_options=raw_options,
+            agent_card=rec.agent_card,
+            editable=rec.supports_settings_ext,
+            extension_uri=A2A_SETTINGS_EXTENSION_URI if rec.supports_settings_ext else "",
+        )
+        rec.settings = new_state
+        cb = on_settings or rec.on_settings
+        if cb is not None:
+            cb(new_state)
+
+    def _map_state(self, state: str) -> tuple[ExternalAgentTurnStatus, str]:
+        normalized = state.strip().lower()
+        if normalized in ("completed", "done", ""):
+            return "completed", "end_turn"
+        if normalized in ("canceled", "cancelled"):
+            return "cancelled", "cancelled"
+        if normalized in ("failed", "rejected"):
+            return "failed", normalized
+        return "completed", normalized
+
+    async def run_turn(
+        self,
+        session_id: str,
+        prompt: str,
+        *,
+        turn_id: str,
+        on_event: EventCallback | None = None,
+        on_settings: SettingsCallback | None = None,
+        on_permission: PermissionCallback | None = None,
+    ) -> ExternalAgentTurnOutcome:
+        del on_permission
+        rec = self._require_session(session_id)
+        message_params = {
+            "message": {
+                "messageId": turn_id,
+                "contextId": rec.context_id,
+                "role": "user",
+                "parts": [{"kind": "text", "text": prompt}],
+            }
+        }
+        async with rec.turn_lock:
+            if rec.supports_streaming:
+                return await self._run_streaming_turn(
+                    rec, message_params, turn_id=turn_id, on_event=on_event, on_settings=on_settings
+                )
+            try:
+                result = as_mapping(
+                    await self._rpc(
+                        rec.endpoint_url,
+                        "message/send",
+                        message_params,
+                        opt_in_settings=rec.supports_settings_ext,
+                        timeout=_STREAM_TIMEOUT_S,
+                    )
+                )
+            except asyncio.CancelledError:
+                await self.cancel(session_id)
+                return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
+            except ExternalAgentError as exc:
+                return ExternalAgentTurnOutcome(
+                    status="failed",
+                    stop_reason=exc.reason,
+                    error=exc.to_error_dict(),
+                )
+            task_id = str(result.get("id") or "")
+            if task_id:
+                rec.active_task_id = task_id
+            ext_meta = as_mapping(
+                as_mapping(result.get("metadata")).get(A2A_SETTINGS_EXTENSION_URI)
+            )
+            if ext_meta and ("settings" in ext_meta or "configOptions" in ext_meta):
+                self._apply_settings_update(
+                    rec, ext_meta.get("settings", ext_meta.get("configOptions")), on_settings
+                )
+            state_str = str(as_mapping(result.get("status")).get("state") or "completed")
+            status, stop_reason = self._map_state(state_str)
+            reply = self._extract_text(result)
+            if reply and on_event is not None:
+                on_event({"type": "text_delta", "turn_id": turn_id, "text": reply})
+            err = (
+                {
+                    "error": f"a2a_{state_str}",
+                    "message": reply or f"A2A task ended in state {state_str!r}",
+                    "recoverable": True,
+                }
+                if status == "failed"
+                else None
+            )
+            parts = ({"type": "text", "text": reply},) if reply else ()
+            return ExternalAgentTurnOutcome(
+                status=status,
+                stop_reason=stop_reason,
+                reply_text=reply,
+                parts=parts,
+                error=err,
+                raw=dict(result),
+            )
+
+    async def _run_streaming_turn(
+        self,
+        rec: _A2aSession,
+        params: dict[str, Any],
+        *,
+        turn_id: str,
+        on_event: EventCallback | None,
+        on_settings: SettingsCallback | None,
+    ) -> ExternalAgentTurnOutcome:
+        payload = {
+            "jsonrpc": "2.0",
+            "id": uuid4().hex,
+            "method": "message/stream",
+            "params": params,
+        }
+        headers = self._base_headers(opt_in_settings=rec.supports_settings_ext)
+        headers["accept"] = "text/event-stream"
+        chunks: list[str] = []
+        final_state = "completed"
+        last_raw: dict[str, Any] = {}
+        try:
+            async with (
+                httpx.AsyncClient(timeout=_STREAM_TIMEOUT_S, follow_redirects=True) as client,
+                client.stream("POST", rec.endpoint_url, json=payload, headers=headers) as resp,
+            ):
+                if resp.status_code >= 400:
+                    raise ExternalAgentError(
+                        f"A2A stream returned HTTP {resp.status_code}",
+                        reason="a2a_http_error",
+                        status_code=resp.status_code,
+                    )
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if not data_str or data_str == "[DONE]":
+                        continue
+                    try:
+                        frame = json.loads(data_str)
+                    except ValueError:
+                        continue
+                    if not isinstance(frame, Mapping):
+                        continue
+                    if frame.get("method") == "settings/updated":
+                        upd = as_mapping(frame.get("params"))
+                        self._apply_settings_update(
+                            rec, upd.get("settings", upd.get("configOptions")), on_settings
+                        )
+                        continue
+                    result = as_mapping(frame.get("result"))
+                    if not result:
+                        continue
+                    last_raw = dict(result)
+                    tid = str(result.get("taskId") or result.get("id") or "")
+                    if tid:
+                        rec.active_task_id = tid
+                    ext_meta = as_mapping(
+                        as_mapping(result.get("metadata")).get(A2A_SETTINGS_EXTENSION_URI)
+                    )
+                    if ext_meta and ("settings" in ext_meta or "configOptions" in ext_meta):
+                        self._apply_settings_update(
+                            rec,
+                            ext_meta.get("settings", ext_meta.get("configOptions")),
+                            on_settings,
+                        )
+                    text = self._extract_text(result)
+                    if text:
+                        chunks.append(text)
+                        if on_event is not None:
+                            on_event({"type": "text_delta", "turn_id": turn_id, "text": text})
+                    status_obj = as_mapping(result.get("status"))
+                    if status_obj.get("state"):
+                        final_state = str(status_obj["state"])
+        except asyncio.CancelledError:
+            await self.cancel(rec.session_id)
+            return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
+        except (httpx.HTTPError, ExternalAgentError) as exc:
+            err_dict = (
+                exc.to_error_dict()
+                if isinstance(exc, ExternalAgentError)
+                else {"error": "a2a_stream_error", "message": str(exc), "recoverable": True}
+            )
+            return ExternalAgentTurnOutcome(
+                status="failed",
+                stop_reason=err_dict["error"],
+                reply_text="".join(chunks),
+                error=err_dict,
+            )
+
+        status, stop_reason = self._map_state(final_state)
+        reply = "".join(chunks)
+        err = (
+            {
+                "error": f"a2a_{final_state}",
+                "message": reply or f"A2A task ended in state {final_state!r}",
+                "recoverable": True,
+            }
+            if status == "failed"
+            else None
+        )
+        parts = ({"type": "text", "text": reply},) if reply else ()
+        return ExternalAgentTurnOutcome(
+            status=status,
+            stop_reason=stop_reason,
+            reply_text=reply,
+            parts=parts,
+            error=err,
+            raw=last_raw or None,
+        )
+
+    async def steer(self, session_id: str, text: str) -> dict[str, Any]:
+        del session_id, text
+        return {"accepted": False, "reason": "a2a_steer_unsupported"}
+
+    async def cancel(self, session_id: str) -> dict[str, Any]:
+        rec = self._sessions.get(session_id)
+        if rec is None or not rec.active_task_id:
+            return {"cancelled": False, "reason": "no_active_task"}
+        try:
+            await self._rpc(
+                rec.endpoint_url,
+                "tasks/cancel",
+                {"id": rec.active_task_id},
+                opt_in_settings=rec.supports_settings_ext,
+            )
+            return {"cancelled": True, "task_id": rec.active_task_id}
+        except ExternalAgentError as exc:
+            return {"cancelled": False, "reason": exc.reason, "message": str(exc)}
+
+    async def list_settings(self, session_id: str) -> ExternalAgentSettingsState:
+        rec = self._sessions.get(session_id)
+        if rec is not None:
+            if rec.supports_settings_ext:
+                try:
+                    res = as_mapping(
+                        await self._rpc(
+                            rec.endpoint_url,
+                            "settings/list",
+                            {"contextId": rec.context_id},
+                            opt_in_settings=True,
+                        )
+                    )
+                    self._apply_settings_update(
+                        rec, res.get("settings", res.get("configOptions", ())), None
+                    )
+                except ExternalAgentError:
+                    pass
+            return rec.settings
+        card = await self._discover_agent_card()
+        supports_ext = self._card_supports_settings(card)
+        return replace_settings_state(
+            protocol="a2a",
+            agent_id=self.declaration.id,
+            session_id=session_id,
+            raw_options=(),
+            agent_card=card,
+            editable=supports_ext,
+            extension_uri=A2A_SETTINGS_EXTENSION_URI if supports_ext else "",
+        )
+
+    async def set_setting(
+        self, session_id: str, config_id: str, value: str | bool
+    ) -> ExternalAgentSettingsState:
+        rec = self._require_session(session_id)
+        if not rec.supports_settings_ext:
+            raise ExternalAgentError(
+                f"A2A agent {self.declaration.id!r} does not advertise {A2A_SETTINGS_EXTENSION_URI}",
+                reason="a2a_settings_unsupported",
+            )
+        _setting, clean_value = validate_setting_value(rec.settings, config_id, value)
+        res = as_mapping(
+            await self._rpc(
+                rec.endpoint_url,
+                "settings/set",
+                {
+                    "contextId": rec.context_id,
+                    "configId": config_id,
+                    "value": clean_value,
+                },
+                opt_in_settings=True,
+            )
+        )
+        raw_options = res.get("settings", res.get("configOptions"))
+        if raw_options is not None:
+            self._apply_settings_update(rec, raw_options, None)
+        else:
+            updated = [
+                {**item.to_dict(), "currentValue": clean_value}
+                if item.id == config_id
+                else item.to_dict()
+                for item in rec.settings.settings
+            ]
+            self._apply_settings_update(rec, updated, None)
+        return rec.settings
+
+    async def close_session(self, session_id: str) -> None:
+        self._sessions.pop(session_id, None)
+
+    async def aclose(self) -> None:
+        self._sessions.clear()

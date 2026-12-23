@@ -41,10 +41,14 @@ def _github_grant_changed() -> None:
     """
     from datetime import datetime, timezone  # noqa: PLC0415
 
+    from clio_agent.gact.external_agents.proxy_session import (  # noqa: PLC0415
+        invalidate_all_proxy_grants,
+    )
     from clio_agent.providers.copilot.sessions import SESSION_POOL  # noqa: PLC0415
     from clio_agent.providers.model_discovery.overlay import update_entry_fields  # noqa: PLC0415
 
     SESSION_POOL.release_all()
+    invalidate_all_proxy_grants()
     update_entry_fields("copilot", {"account_changed_at": datetime.now(timezone.utc).isoformat()})
 
 

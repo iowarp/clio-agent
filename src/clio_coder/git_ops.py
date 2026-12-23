@@ -1,0 +1,544 @@
+"""Standalone Git inspection, worktree isolation, unified diff, revert, and conflict-aware landing.
+
+Uses only stdlib ``subprocess`` and ``git`` on ``PATH`` — zero imports from ``clio_agent``.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import uuid
+from collections.abc import Sequence
+from dataclasses import replace
+from pathlib import Path
+
+from clio_coder.types import (
+    ChangedFile,
+    CoderError,
+    CommitSummary,
+    LandOutcome,
+    LandResult,
+    LandStrategy,
+    RepoInspection,
+    WorktreeDiff,
+    WorktreeInfo,
+    WorktreeRecord,
+    WorktreeStatus,
+)
+
+_SAFE_SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_BINARY_PROBE_BYTES = 8192
+_DEFAULT_TIMEOUT_S = 30.0
+_COMMIT_LIST_LIMIT = 200
+
+
+def _git_binary() -> str:
+    git = shutil.which("git")
+    if not git:
+        raise CoderError("git executable not found on PATH", reason="git_not_found")
+    return git
+
+
+def _git_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_ASKPASS"] = ""
+    env["GCM_INTERACTIVE"] = "never"
+    return env
+
+
+def _decode(raw: bytes) -> str:
+    return raw.decode("utf-8", errors="replace").strip()
+
+
+def _run_git(
+    cwd: Path,
+    args: Sequence[str],
+    *,
+    timeout_s: float = _DEFAULT_TIMEOUT_S,
+) -> tuple[int, bytes, bytes]:
+    git = _git_binary()
+    try:
+        proc = subprocess.run(
+            [git, *args],
+            cwd=cwd,
+            env=_git_env(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=timeout_s,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CoderError(
+            f"git {args[0] if args else ''} timed out after {timeout_s}s",
+            reason="git_timeout",
+            cwd=str(cwd),
+        ) from exc
+    except FileNotFoundError as exc:
+        if not cwd.is_dir():
+            raise CoderError(
+                f"Worktree directory does not exist: {cwd}",
+                reason="code_worktree_missing",
+                path=str(cwd),
+            ) from exc
+        raise CoderError("git executable not found on PATH", reason="git_not_found") from exc
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def _git_checked(cwd: Path, args: Sequence[str], reason: str, message: str) -> bytes:
+    rc, out, err = _run_git(cwd, args)
+    if rc != 0:
+        raise CoderError(message, reason=reason, cwd=str(cwd), stderr=_decode(err))
+    return out
+
+
+def resolve_repo_root(path: Path | str) -> Path:
+    p = Path(str(path).strip()).expanduser()
+    target = p.parent if p.is_file() else p
+    if not target.is_dir():
+        raise CoderError(
+            f"Path does not exist or is not a directory: {p}",
+            reason="not_a_git_repo",
+            path=str(p),
+        )
+    rc, out, err = _run_git(target, ["rev-parse", "--show-toplevel"])
+    if rc != 0 or not _decode(out):
+        raise CoderError(
+            f"Not inside a git repository: {p}",
+            reason="not_a_git_repo",
+            path=str(p),
+            stderr=_decode(err),
+        )
+    return Path(_decode(out)).resolve()
+
+
+def new_thread_branch() -> str:
+    return f"clio/code-{uuid.uuid4().hex[:8]}/work"
+
+
+def _parse_worktree_porcelain(raw: str) -> list[WorktreeRecord]:
+    records: list[WorktreeRecord] = []
+    cur: Path | None = None
+    head = branch = ""
+    bare = detached = False
+
+    def flush() -> None:
+        nonlocal cur, head, branch, bare, detached
+        if cur is not None:
+            records.append(WorktreeRecord(cur, head, branch, bare, detached))
+        cur = None
+        head = branch = ""
+        bare = detached = False
+
+    for line in raw.splitlines():
+        if not line.strip():
+            flush()
+        elif line.startswith("worktree "):
+            flush()
+            cur = Path(line[len("worktree ") :].strip()).resolve()
+        elif line.startswith("HEAD "):
+            head = line[len("HEAD ") :].strip()
+        elif line.startswith("branch "):
+            branch = line[len("branch ") :].strip().removeprefix("refs/heads/")
+        elif line == "bare":
+            bare = True
+        elif line == "detached":
+            detached = True
+    flush()
+    return records
+
+
+def _list_worktrees(repo_root: Path) -> list[WorktreeRecord]:
+    out = _git_checked(
+        repo_root,
+        ["worktree", "list", "--porcelain"],
+        "worktree_list_failed",
+        "git worktree list failed",
+    )
+    return _parse_worktree_porcelain(out.decode("utf-8", errors="replace"))
+
+
+def inspect_repo(path: Path | str) -> RepoInspection:
+    repo_root = resolve_repo_root(path)
+    rc_h, out_h, _ = _run_git(repo_root, ["rev-parse", "--verify", "HEAD"])
+    head_commit = _decode(out_h) if rc_h == 0 else ""
+    rc_b, out_b, _ = _run_git(repo_root, ["symbolic-ref", "--short", "-q", "HEAD"])
+    branch = _decode(out_b) if rc_b == 0 else ""
+    out_s = _git_checked(
+        repo_root, ["status", "--porcelain=v1", "-z"], "git_status_failed", "git status failed"
+    )
+    out_br = _git_checked(
+        repo_root,
+        ["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        "git_branches_failed",
+        "git for-each-ref failed",
+    )
+    branches = [
+        line.strip()
+        for line in out_br.decode("utf-8", errors="replace").splitlines()
+        if line.strip()
+    ]
+    return RepoInspection(
+        repo_root=repo_root,
+        head_commit=head_commit,
+        branch=branch,
+        dirty=bool(out_s),
+        branches=branches,
+        worktrees=_list_worktrees(repo_root),
+    )
+
+
+def create_worktree(
+    repo_path: Path | str,
+    worktree_root: Path | str,
+    *,
+    branch_name: str | None = None,
+    base_ref: str | None = None,
+    slug: str | None = None,
+) -> WorktreeInfo:
+    repo_root = resolve_repo_root(repo_path)
+    branch = branch_name or new_thread_branch()
+    rc_chk, _, err_chk = _run_git(repo_root, ["check-ref-format", "--branch", branch])
+    if rc_chk != 0:
+        raise CoderError(
+            f"Invalid branch name: {branch!r}",
+            reason="invalid_branch_name",
+            stderr=_decode(err_chk),
+        )
+    ref = base_ref or "HEAD"
+    rc_base, out_base, err_base = _run_git(
+        repo_root, ["rev-parse", "--verify", f"{ref}^{{commit}}"]
+    )
+    if rc_base != 0:
+        raise CoderError(
+            f"Cannot resolve base ref {ref!r}",
+            reason="invalid_base_ref",
+            stderr=_decode(err_base),
+        )
+    base_commit = _decode(out_base)
+    root_path = Path(worktree_root).expanduser().resolve()
+    root_path.mkdir(parents=True, exist_ok=True)
+    safe = _SAFE_SLUG_RE.sub("-", (slug or branch).replace("/", "-").replace("\\", "-")).strip(".-")
+    wt_path = (root_path / safe).resolve()
+    if wt_path == root_path or not wt_path.is_relative_to(root_path):
+        raise CoderError("Worktree path escapes worktree root", reason="invalid_worktree_path")
+    if wt_path.exists():
+        raise CoderError(f"Worktree path already exists: {wt_path}", reason="worktree_path_exists")
+    _git_checked(
+        repo_root,
+        ["worktree", "add", "-b", branch, str(wt_path), base_commit],
+        "worktree_create_failed",
+        f"Failed to create git worktree at {wt_path}",
+    )
+    return WorktreeInfo(repo_root, wt_path, branch, base_commit)
+
+
+def remove_worktree(
+    repo_path: Path | str,
+    worktree_path: Path | str,
+    *,
+    force: bool = False,
+    delete_branch: bool = False,
+    branch_name: str | None = None,
+) -> None:
+    repo_root = resolve_repo_root(repo_path)
+    target = Path(worktree_path).resolve()
+    worktrees = _list_worktrees(repo_root)
+    if not worktrees or target in (worktrees[0].path.resolve(), repo_root):
+        raise CoderError(
+            f"Refusing to remove main checkout: {target}", reason="cannot_remove_main_worktree"
+        )
+    matched = next((r for r in worktrees[1:] if r.path.resolve() == target), None)
+    if target.exists():
+        _git_checked(
+            repo_root,
+            ["worktree", "remove", *(["--force"] if force else []), str(target)],
+            "worktree_remove_failed",
+            f"Failed to remove worktree {target}",
+        )
+    _run_git(repo_root, ["worktree", "prune"])
+    if delete_branch:
+        br = branch_name or (matched.branch if matched is not None else "")
+        if br:
+            _git_checked(
+                repo_root, ["branch", "-D", br], "branch_delete_failed", f"Failed to delete {br}"
+            )
+
+
+def _parse_porcelain_z(raw: bytes) -> list[tuple[str, str]]:
+    if not raw:
+        return []
+    tokens = raw.split(b"\x00")
+    entries: list[tuple[str, str]] = []
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        idx += 1
+        if not tok:
+            continue
+        text = tok.decode("utf-8", errors="replace")
+        if len(text) < 4:
+            continue
+        xy, path = text[:2], text[3:]
+        if xy[0] in {"R", "C"} or xy[1] in {"R", "C"}:
+            idx += 1
+        entries.append((xy, path))
+    return entries
+
+
+def _is_binary(file_path: Path) -> bool:
+    try:
+        with file_path.open("rb") as handle:
+            return b"\x00" in handle.read(_BINARY_PROBE_BYTES)
+    except OSError:
+        return True
+
+
+def _untracked_lines(wt_root: Path, rel_path: str) -> tuple[int, int]:
+    fp = wt_root / rel_path
+    if not fp.is_file() or _is_binary(fp):
+        return (0, 0)
+    lines = 0
+    last = b"\n"
+    try:
+        with fp.open("rb") as handle:
+            while chunk := handle.read(65536):
+                lines += chunk.count(b"\n")
+                last = chunk[-1:]
+    except OSError:
+        return (0, 0)
+    return (lines + (last != b"\n"), 0)
+
+
+def _parse_numstat(raw: bytes) -> dict[str, tuple[int, int]]:
+    stats: dict[str, tuple[int, int]] = {}
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) == 3:
+            ins_s, del_s, path = parts
+            stats[path] = (
+                int(ins_s) if ins_s.isdigit() else 0,
+                int(del_s) if del_s.isdigit() else 0,
+            )
+    return stats
+
+
+def worktree_status(worktree_path: Path | str, *, base_commit: str | None = None) -> WorktreeStatus:
+    wt_root = resolve_repo_root(worktree_path)
+    rc_h, out_h, _ = _run_git(wt_root, ["rev-parse", "--verify", "HEAD"])
+    has_head, head = (rc_h == 0, _decode(out_h) if rc_h == 0 else "")
+    rc_b, out_b, _ = _run_git(wt_root, ["symbolic-ref", "--short", "-q", "HEAD"])
+    branch = _decode(out_b) if rc_b == 0 else ""
+
+    out_st = _git_checked(
+        wt_root,
+        ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        "git_status_failed",
+        "git status failed",
+    )
+    porcelain = _parse_porcelain_z(out_st)
+    num_args = [
+        "diff",
+        "--numstat",
+        *([base_commit] if base_commit else ["HEAD"] if has_head else []),
+    ]
+    rc_n, out_n, _ = _run_git(wt_root, num_args)
+    numstats = _parse_numstat(out_n) if rc_n == 0 else {}
+
+    files: list[ChangedFile] = []
+    seen: set[str] = set()
+    for xy, rel in porcelain:
+        seen.add(rel)
+        untracked = xy == "??"
+        ins, dels = numstats.get(rel) or (_untracked_lines(wt_root, rel) if untracked else (0, 0))
+        files.append(
+            ChangedFile(
+                path=rel,
+                status=xy.strip() or "M",
+                staged=not untracked and xy[0] not in {" ", "?"},
+                unstaged=not untracked and xy[1] not in {" ", "?"},
+                untracked=untracked,
+                insertions=ins,
+                deletions=dels,
+            )
+        )
+    if base_commit is not None:
+        for rel, (ins, dels) in numstats.items():
+            if rel not in seen:
+                files.append(ChangedFile(rel, "M", False, False, False, ins, dels))
+    return WorktreeStatus(wt_root, head, branch, base_commit, bool(porcelain), files)
+
+
+def worktree_diff(
+    worktree_path: Path | str,
+    *,
+    base_commit: str | None = None,
+    include_untracked: bool = True,
+    max_bytes: int = 512_000,
+) -> WorktreeDiff:
+    wt_root = resolve_repo_root(worktree_path)
+    rc_h, _, _ = _run_git(wt_root, ["rev-parse", "--verify", "HEAD"])
+    base_ref = base_commit if base_commit is not None else ("HEAD" if rc_h == 0 else "")
+    args = ["diff", *([base_ref] if base_ref else [])]
+    out_diff = _git_checked(wt_root, args, "git_diff_failed", "git diff failed")
+    files = worktree_status(wt_root, base_commit=base_commit).files
+    chunks = [out_diff] if out_diff else []
+    total = len(out_diff)
+    if include_untracked:
+        for item in files:
+            if not item.untracked:
+                continue
+            abs_file = (wt_root / item.path).resolve()
+            if not abs_file.is_file() or _is_binary(abs_file):
+                continue
+            if total > max_bytes:
+                total += abs_file.stat().st_size
+                continue
+            rc_u, out_u, _ = _run_git(wt_root, ["diff", "--no-index", "--", os.devnull, item.path])
+            if rc_u in {0, 1} and out_u:
+                chunks.append(out_u)
+                total += len(out_u)
+    combined = b"".join(chunks)
+    truncated = total > max_bytes
+    bounded = combined[:max_bytes] if truncated else combined
+    return WorktreeDiff(
+        wt_root, base_ref, bounded.decode("utf-8", errors="replace"), truncated, total, files
+    )
+
+
+def _rev(cwd: Path, ref: str) -> str:
+    rc, out, _ = _run_git(cwd, ["rev-parse", "-q", "--verify", f"{ref}^{{commit}}"])
+    return _decode(out) if rc == 0 else ""
+
+
+def _commit_list(cwd: Path, rev_range: str) -> list[CommitSummary]:
+    out = _git_checked(
+        cwd,
+        ["log", f"--max-count={_COMMIT_LIST_LIMIT}", "--format=%H%x00%s", rev_range],
+        "git_log_failed",
+        "git log failed",
+    )
+    res: list[CommitSummary] = []
+    for line in out.decode("utf-8", errors="replace").splitlines():
+        sha, _, subj = line.partition("\x00")
+        if sha:
+            res.append(CommitSummary(sha, subj))
+    return res
+
+
+def land_branch(
+    worktree_path: Path | str,
+    *,
+    base_branch: str,
+    strategy: LandStrategy = "squash",
+    message: str | None = None,
+    title: str = "",
+) -> LandResult:
+    """Land committed work from ``worktree_path``'s branch onto ``base_branch`` safely."""
+    wt_root = resolve_repo_root(worktree_path)
+    rc_b, out_b, _ = _run_git(wt_root, ["symbolic-ref", "--short", "-q", "HEAD"])
+    branch = _decode(out_b) if rc_b == 0 else ""
+    if not branch:
+        raise CoderError("Worktree is not on a branch", reason="detached_head")
+    if branch == base_branch:
+        raise CoderError("Base branch is the thread's own branch", reason="invalid_base_branch")
+    st = worktree_status(wt_root)
+    if st.dirty:
+        raise CoderError(
+            "Commit or revert uncommitted changes before landing",
+            reason="uncommitted_changes",
+            files=[f.path for f in st.files],
+        )
+    base_before = _rev(wt_root, f"refs/heads/{base_branch}")
+    if not base_before:
+        raise CoderError(
+            f"Base branch {base_branch!r} does not exist", reason="unknown_base_branch"
+        )
+    head = _rev(wt_root, "HEAD")
+    commits = _commit_list(wt_root, f"{base_before}..{head}")
+    refused = LandResult(
+        wt_root, branch, base_branch, "up_to_date", False, base_before, base_before, commits
+    )
+    if not commits:
+        return refused
+
+    rc_ff, _, _ = _run_git(wt_root, ["merge-base", "--is-ancestor", base_before, head])
+    fast_forward = rc_ff == 0
+    if not fast_forward and strategy == "ff_only":
+        return replace(refused, outcome="not_fast_forward")
+
+    rc_mt, out_mt, err_mt = _run_git(
+        wt_root, ["merge-tree", "--write-tree", "--name-only", base_before, head]
+    )
+    if rc_mt not in (0, 1):
+        raise CoderError(
+            "git merge-tree failed", reason="merge_check_failed", stderr=_decode(err_mt)
+        )
+    head_part, _, msg_part = out_mt.decode("utf-8", errors="replace").partition("\n\n")
+    lines = head_part.splitlines()
+    tree = lines[0].strip() if lines else ""
+    conflicts = sorted({line for line in lines[1:] if line}) if rc_mt == 1 else []
+    notes = [line for line in msg_part.splitlines() if line.strip()]
+    if conflicts:
+        return replace(refused, outcome="conflicts", conflicts=conflicts, messages=notes)
+
+    text = (message or "").strip()
+    outcome: LandOutcome = "squashed"
+    if strategy == "squash":
+        text = text or (title.strip() or commits[0].subject or f"Land {branch}")
+        parents = ["-p", base_before]
+    elif fast_forward:
+        outcome, parents = "fast_forward", []
+    else:
+        text = text or f"Merge branch '{branch}' into {base_branch}"
+        outcome, parents = "merged", ["-p", base_before, "-p", head]
+
+    new_tip = head
+    if parents:
+        out_c = _git_checked(
+            wt_root,
+            ["commit-tree", tree, *parents, "-m", text],
+            "land_commit_failed",
+            "commit-tree failed",
+        )
+        new_tip = _decode(out_c)
+
+    checkout = next(
+        (r.path for r in _list_worktrees(wt_root) if r.branch == base_branch and not r.bare), None
+    )
+    if checkout is not None:
+        rc_adv, _, err_adv = _run_git(checkout, ["merge", "--ff-only", new_tip])
+        if rc_adv != 0:
+            raise CoderError(
+                f"Base checkout at {checkout} refused fast-forward",
+                reason="base_checkout_dirty",
+                stderr=_decode(err_adv),
+            )
+    else:
+        _git_checked(
+            wt_root,
+            [
+                "update-ref",
+                "-m",
+                f"clio-coder: land {branch}",
+                f"refs/heads/{base_branch}",
+                new_tip,
+                base_before,
+            ],
+            "land_ref_update_failed",
+            f"Failed to advance {base_branch!r}",
+        )
+    if outcome == "squashed":
+        _run_git(wt_root, ["reset", "--keep", new_tip])
+
+    return replace(
+        refused,
+        outcome=outcome,
+        landed=True,
+        base_after=_rev(wt_root, f"refs/heads/{base_branch}"),
+        updated_checkout=str(checkout) if checkout else "",
+        thread_head=_rev(wt_root, "HEAD"),
+    )

@@ -112,7 +112,11 @@ async def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
 
 def plugin_row(record: PluginRecord, *, trusted: bool, pending: bool = False) -> dict[str, Any]:
     """A plugin or pack as the + menu lists it."""
+    from clio_agent.gact.external_agents.availability import (  # noqa: PLC0415
+        plugin_unavailable_dict,
+    )
 
+    unavailable = plugin_unavailable_dict(record, trusted=trusted)
     return {
         "id": record.id,
         "title": str(record.host.get("title") or ""),
@@ -133,6 +137,9 @@ def plugin_row(record: PluginRecord, *, trusted: bool, pending: bool = False) ->
         "commands": [row.id for row in record.commands],
         "catalogs": [row.id for row in record.catalogs],
         "fragments": [row.id for row in record.fragments],
+        "platforms": list(record.platforms),
+        "external_agent": dict(record.external_agent) if record.external_agent else None,
+        "unavailable": unavailable,
         "trusted": trusted,
         "pending_trust": pending,
         "diagnostics": [row.to_dict() for row in record.diagnostics],

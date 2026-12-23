@@ -1,0 +1,329 @@
+"""HTTP routes for plugin-declared external agents (ACP & A2A).
+
+* ``GET  /v1/external-agents`` — catalog of installed external-agent plugins with
+  live platform/runtime availability (hover reasons) and A2A Agent Cards.
+* ``GET  /v1/external-agents/{agent_id}/availability`` — live availability probe.
+* ``POST /v1/external-agents/{agent_id}/sessions`` — create a CLIO session bound
+  to an external agent and start its connection.
+* ``GET  /v1/sessions/{sid}/external-agent/settings`` — unified ACP/A2A settings.
+* ``POST /v1/sessions/{sid}/external-agent/settings`` — apply one setting change.
+* ``POST /v1/sessions/{sid}/external-agent/steer`` — steer an active turn.
+* ``POST /v1/sessions/{sid}/external-agent/cancel`` — cancel an active turn.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from fastapi import FastAPI, HTTPException, Request
+
+from clio_agent import paths
+from clio_agent.gact.external_agents.acp import AcpExternalAgent
+from clio_agent.gact.external_agents.manager import (
+    EXTERNAL_AGENT_METADATA_KEY,
+    ExternalAgentManager,
+)
+from clio_agent.gact.external_agents.types import ExternalAgentError
+from clio_agent.gact.routes._body import json_body
+from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+
+if TYPE_CHECKING:
+    from clio_agent.gact.routes.deps import GactDeps
+
+
+def _manager(app: FastAPI) -> ExternalAgentManager:
+    mgr = getattr(app.state, "external_agents", None)
+    if mgr is None:
+        mgr = ExternalAgentManager(app)
+        app.state.external_agents = mgr
+    return mgr
+
+
+def _http_error(exc: ExternalAgentError) -> HTTPException:
+    status = (
+        404
+        if exc.reason in {"external_agent_not_found", "session_not_found"}
+        else (
+            422
+            if exc.reason in {"invalid_setting_value", "setting_not_found", "session_not_external"}
+            else 503
+        )
+    )
+    return HTTPException(
+        status_code=status,
+        detail=ErrorEnvelope(
+            error=ErrorInfo(
+                error=exc.reason,
+                message=str(exc),
+                details=exc.details,
+                recoverable=True,
+            )
+        ).model_dump(exclude_none=True),
+    )
+
+
+def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
+    """Register external-agent catalog, session, and shared settings endpoints."""
+    del deps
+
+    @app.get("/v1/external-agents")
+    async def list_external_agents() -> dict[str, Any]:
+        return {"external_agents": await _manager(app).list_agents()}
+
+    @app.get("/v1/external-agents/{agent_id}/availability")
+    async def get_external_agent_availability(agent_id: str) -> dict[str, Any]:
+        try:
+            avail = await _manager(app).check_availability(agent_id)
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+        return {
+            "agent_id": agent_id,
+            "available": avail.available,
+            "route": avail.route,
+            "unavailable": avail.to_unavailable_dict(),
+            "availability": avail.to_dict(),
+        }
+
+    @app.post("/v1/external-agents/{agent_id}/sessions", status_code=201)
+    async def create_external_agent_session(agent_id: str, request: Request) -> dict[str, Any]:
+        body = await json_body(request, route="POST /v1/external-agents/{agent_id}/sessions")
+        mgr = _manager(app)
+        try:
+            decl = mgr.get_declaration(agent_id)
+            if decl is None:
+                raise ExternalAgentError(
+                    f"External agent {agent_id!r} is not installed",
+                    reason="external_agent_not_found",
+                    agent_id=agent_id,
+                )
+            avail = await mgr.check_availability(agent_id)
+            if not avail.available:
+                raise ExternalAgentError(
+                    avail.message or f"External agent {agent_id!r} is unavailable",
+                    reason=avail.reason or "external_agent_unavailable",
+                    unavailable=avail.to_unavailable_dict(),
+                )
+            workspace_id = str(body.get("workspace_id") or "").strip()
+            if not workspace_id:
+                workspaces = app.state.workspaces.list()
+                if workspaces:
+                    workspace_id = workspaces[0].id
+            title = str(body.get("title") or decl.title).strip()
+            cwd = str(body.get("cwd") or body.get("repo_path") or "").strip()
+            if not cwd and workspace_id:
+                ws = app.state.workspaces.get(workspace_id)
+                if ws is not None:
+                    cwd = str(getattr(ws, "root_path", "") or "").strip()
+            base_ref = str(body.get("base_ref") or body.get("base_branch") or "").strip()
+            binding: dict[str, Any] = {
+                "id": decl.id,
+                "plugin_id": decl.plugin_id,
+                "protocol": decl.protocol,
+                "title": decl.title,
+            }
+            if body.get("worktree") and cwd:
+                agent_inst = mgr.get_agent(decl.id)
+                launcher = (
+                    agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
+                )
+                create_wt = getattr(launcher, "create_worktree", None)
+                if callable(create_wt):
+                    wt_root = paths.user_data_dir() / "external-agents" / decl.id / "worktrees"
+                    try:
+                        wt_raw = create_wt(
+                            cwd,
+                            str(wt_root),
+                            branch_name=(str(body.get("branch_name") or "").strip() or None),
+                            base_ref=(base_ref or None),
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        raise ExternalAgentError(
+                            str(exc),
+                            reason=str(getattr(exc, "reason", "worktree_create_failed")),
+                        ) from exc
+                    wt: dict[str, Any] = dict(wt_raw) if isinstance(wt_raw, dict) else {}
+                    wt_path = str(wt.get("worktree_path") or cwd)
+                    binding["repo_root"] = str(wt.get("repo_root") or cwd)
+                    binding["cwd"] = wt_path
+                    binding["worktree_path"] = wt_path
+                    binding["branch"] = str(wt.get("branch") or "")
+                    binding["base_commit"] = str(wt.get("base_commit") or "")
+                    binding["base_branch"] = base_ref or str(wt.get("base_branch") or "")
+                else:
+                    binding["cwd"] = cwd
+            elif cwd:
+                binding["cwd"] = cwd
+            session = app.state.sessions.create(
+                workspace_id=workspace_id,
+                title=title,
+                metadata={EXTERNAL_AGENT_METADATA_KEY: binding},
+            )
+            settings = await mgr.ensure_session(session.id, agent_id=decl.id)
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+        refreshed = app.state.sessions.get(session.id) or session
+        return {
+            "session": refreshed.model_dump(mode="json"),
+            "external_agent": mgr.session_binding(session.id),
+            "settings": settings.to_dict(),
+        }
+
+    @app.get("/v1/sessions/{sid}/external-agent/settings")
+    async def get_session_external_agent_settings(sid: str) -> dict[str, Any]:
+        mgr = _manager(app)
+        try:
+            state = await mgr.list_settings(sid)
+            avail = await mgr.check_availability(state.agent_id)
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+        return {
+            **state.to_dict(),
+            "available": avail.available,
+            "route": avail.route,
+            "unavailable": avail.to_unavailable_dict(),
+        }
+
+    @app.post("/v1/sessions/{sid}/external-agent/settings")
+    async def set_session_external_agent_setting(sid: str, request: Request) -> dict[str, Any]:
+        body = await json_body(request, route="POST /v1/sessions/{sid}/external-agent/settings")
+        config_id = str(body.get("config_id") or body.get("configId") or "").strip()
+        if not config_id or "value" not in body:
+            raise HTTPException(
+                status_code=422,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="invalid_request",
+                        message="config_id and value are required",
+                        recoverable=True,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        value = body["value"]
+        if not isinstance(value, (str, bool)):
+            raise HTTPException(
+                status_code=422,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="invalid_setting_value",
+                        message="value must be a string or boolean",
+                        recoverable=True,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        try:
+            state = await _manager(app).set_setting(sid, config_id, value)
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+        return state.to_dict()
+
+    @app.post("/v1/sessions/{sid}/external-agent/steer")
+    async def steer_session_external_agent(sid: str, request: Request) -> dict[str, Any]:
+        body = await json_body(request, route="POST /v1/sessions/{sid}/external-agent/steer")
+        text = str(body.get("text") or "").strip()
+        if not text:
+            raise HTTPException(
+                status_code=422,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="invalid_request",
+                        message="text is required",
+                        recoverable=True,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        try:
+            return await _manager(app).steer(sid, text)
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+
+    @app.post("/v1/sessions/{sid}/external-agent/cancel")
+    async def cancel_session_external_agent(sid: str) -> dict[str, Any]:
+        return await _manager(app).cancel(sid)
+
+    def _session_launcher_op(sid: str, op_name: str) -> tuple[dict[str, Any], Any]:
+        mgr = _manager(app)
+        binding = mgr.session_binding(sid)
+        if binding is None:
+            raise _http_error(
+                ExternalAgentError(
+                    f"Session {sid!r} is not bound to an external agent",
+                    reason="session_not_external",
+                    session_id=sid,
+                )
+            )
+        agent_inst = mgr.get_agent(str(binding["id"]))
+        launcher = agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
+        fn = getattr(launcher, op_name, None)
+        if not callable(fn):
+            raise HTTPException(
+                status_code=501,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="workspace_ops_unsupported",
+                        message=f"External agent {binding['id']!r} does not expose {op_name}",
+                        recoverable=False,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        return binding, fn
+
+    @app.get("/v1/sessions/{sid}/external-agent/diff")
+    async def get_session_external_agent_diff(sid: str) -> dict[str, Any]:
+        binding, diff_fn = _session_launcher_op(sid, "worktree_diff")
+        cwd = str(binding.get("cwd") or "")
+        if not cwd:
+            raise _http_error(
+                ExternalAgentError("Session has no working directory", reason="cwd_missing")
+            )
+        base_commit = str(binding.get("base_commit") or "").strip() or None
+        try:
+            return diff_fn(cwd, base_commit=base_commit)
+        except Exception as exc:  # noqa: BLE001
+            raise _http_error(
+                ExternalAgentError(str(exc), reason=str(getattr(exc, "reason", "git_diff_failed")))
+            ) from exc
+
+    @app.get("/v1/sessions/{sid}/external-agent/repo")
+    async def inspect_session_external_agent_repo(sid: str) -> dict[str, Any]:
+        binding, inspect_fn = _session_launcher_op(sid, "inspect_repo")
+        target = str(binding.get("repo_root") or binding.get("cwd") or "")
+        try:
+            return inspect_fn(target)
+        except Exception as exc:  # noqa: BLE001
+            raise _http_error(
+                ExternalAgentError(str(exc), reason=str(getattr(exc, "reason", "not_a_git_repo")))
+            ) from exc
+
+    @app.post("/v1/sessions/{sid}/external-agent/land")
+    async def land_session_external_agent_branch(sid: str, request: Request) -> dict[str, Any]:
+        body = await json_body(request, route="POST /v1/sessions/{sid}/external-agent/land")
+        binding, land_fn = _session_launcher_op(sid, "land_branch")
+        cwd = str(binding.get("cwd") or "")
+        base_branch = str(body.get("base_branch") or binding.get("base_branch") or "").strip()
+        if not base_branch:
+            raise HTTPException(
+                status_code=422,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="invalid_request",
+                        message="base_branch is required",
+                        recoverable=True,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        strategy = str(body.get("strategy") or "squash").strip()
+        message = str(body.get("message") or "").strip() or None
+        session = app.state.sessions.get(sid)
+        title = str(body.get("title") or (session.title if session else "")).strip()
+        try:
+            return land_fn(
+                cwd,
+                base_branch=base_branch,
+                strategy=strategy,
+                message=message,
+                title=title,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise _http_error(
+                ExternalAgentError(str(exc), reason=str(getattr(exc, "reason", "land_failed")))
+            ) from exc

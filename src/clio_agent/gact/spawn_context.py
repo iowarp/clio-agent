@@ -146,6 +146,34 @@ def resolve_child_agent(
             AGENT_RESOLUTION_KEY: child.digest,
             SUBAGENT_KEY: agent_id,
         }
+    ext_mgr = getattr(app.state, "external_agents", None)
+    if ext_mgr is not None:
+        ext_decl = ext_mgr.find_subagent_declaration(agent_id)
+        if ext_decl is not None:
+            avail = ext_mgr.check_availability_sync(ext_decl.id)
+            if not avail.available:
+                detail = avail.message or avail.reason or "unavailable on this host"
+                raise ValueError(
+                    f"External subagent {agent_id!r} ({ext_decl.title}) is unavailable: {detail}"
+                )
+            from clio_agent.gact.external_agents.manager import (  # noqa: PLC0415
+                EXTERNAL_AGENT_METADATA_KEY,
+            )
+
+            return parent, {
+                AGENT_REF_KEY: parent.agent["ref"],
+                AGENT_DELTA_KEY: {"add": [], "remove": []},
+                AGENT_RESOLUTION_KEY: parent.digest,
+                SUBAGENT_KEY: agent_id,
+                "subagent_name": ext_decl.title,
+                EXTERNAL_AGENT_METADATA_KEY: {
+                    "id": ext_decl.id,
+                    "plugin_id": ext_decl.plugin_id,
+                    "protocol": ext_decl.protocol,
+                    "title": ext_decl.title,
+                    "subagent": agent_id,
+                },
+            }
     try:
         child = resolve_for_session(app, agent_id)
     except SessionAgentUnavailable as exc:
