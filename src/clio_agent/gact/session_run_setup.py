@@ -1,8 +1,9 @@
 """Session creation's run setup: the reserved metadata, the flow, unattended trust.
 
 ``POST /v1/sessions`` calls :func:`prepare_run` off the loop in place of a bare
-``prepare_session_agent``. It resolves the agent (trusting its marketplace first when
-an unattended run names an untrusted one as ``marketplace/id``), admits ``flow``
+``prepare_session_agent``. It resolves the agent (trusting first, in an unattended run,
+its marketplace when it is named as ``marketplace/id``, and each plugin it needs:
+:mod:`clio_agent.gact.run_trust`), admits ``flow``
 through the same check ``run_flow`` uses (adding the plugin that provides it when the
 agent lacks it, and trusting an untrusted one only in an unattended run), and writes
 the server-owned metadata: ``agent_flow`` without ``input`` or ``depth`` (the
@@ -17,6 +18,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from clio_agent.gact.run_trust import Trusted, brought_by_script, delta_of, trust_for_run
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.gact.unattended import (
     RUN_LIMITS_KEY,
@@ -36,10 +38,11 @@ class FlowRefused(RuntimeError):
 
 @dataclass
 class PreparedRun:
-    """The resolved agent and the marketplaces trusted for this run."""
+    """The resolved agent and what was trusted for this run: each plugin with its
+    marketplace, or a whole marketplace under its own name."""
 
     resolution: Any
-    trusted: list[str] = field(default_factory=list)
+    trusted: list[Trusted] = field(default_factory=list)
 
 
 def refuse_reserved_metadata(metadata: dict[str, Any] | None) -> None:
@@ -149,14 +152,24 @@ def prepare_run(
     from clio_agent.flows.values import _plain  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         AGENT_DELTA_KEY,
+        AGENT_REF_KEY,
+        default_agent_ref,
+        default_conversation_mode,
         prepare_session_agent,
     )
     from clio_agent.gact.flow_tools import flow_refusal  # noqa: PLC0415
 
-    trusted: list[str] = []
-    if req.unattended and (market := _untrusted_market(app, requested)):
-        _trust(app, market)
-        trusted.append(market)
+    trusted: list[Trusted] = []
+    if req.unattended:
+        if market := _untrusted_market(app, requested):
+            _trust(app, market)
+            trusted.append((market, market))
+        trusted += trust_for_run(
+            app,
+            requested or str(metadata.get(AGENT_REF_KEY) or "") or default_agent_ref(app),
+            delta_of(metadata),
+            conversation_mode if conversation_mode is not None else default_conversation_mode(app),
+        )
     resolution = prepare_session_agent(
         app, metadata, requested, conversation_mode=conversation_mode
     )
@@ -169,7 +182,7 @@ def prepare_run(
     if req.flow is not None:
         refs, market = _flow_plugin_refs(app, resolution, req.flow.id, unattended=req.unattended)
         if market:
-            trusted.append(market)
+            trusted.append((market, market))
         if refs:
             delta = dict(metadata.get(AGENT_DELTA_KEY) or {})
             added = [*delta.get("add", []), *(r for r in refs if r not in delta.get("add", []))]
@@ -183,16 +196,17 @@ def prepare_run(
         metadata["agent_flow"] = {"id": req.flow.id, "options": _plain(req.flow.options)}
     if req.unattended:
         metadata[UNATTENDED_KEY] = True
+        trusted += [row for row in brought_by_script(resolution) if row not in trusted]
     if limits := req.run_limits():
         metadata[RUN_LIMITS_KEY] = limits
     return PreparedRun(resolution, trusted)
 
 
 def record_run_trust(app: Any, session_id: str, prepared: PreparedRun) -> None:
-    """Record on the new session the marketplaces trusted while preparing it."""
+    """Record on the new session what was trusted while preparing it."""
 
-    for market in prepared.trusted:
-        record_trusted(app, session_id, market, marketplace=market)
+    for plugin, market in prepared.trusted:
+        record_trusted(app, session_id, plugin, marketplace=market)
 
 
 __all__ = [

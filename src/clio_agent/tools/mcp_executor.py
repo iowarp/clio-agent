@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
 
+from clio_agent.plugins.server_limits import call_within, offers
 from clio_agent.tools import mcp_stderr, namespace_instances, shared_direct_connections, task_scope
 from clio_agent.tools.launcher_cache_lock import (
     aacquire_launcher_cache_lock,
@@ -444,6 +445,10 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
 
         from clio_agent.gact import context
 
+        named, _, _bare = name.partition("_")
+        limits = getattr(self, "_clio_namespace_specs", {}).get(named)
+        if not offers(named, limits, name):
+            raise ValueError(f"unknown tool {name!r}: its plugin does not offer it")
         try:
             app = context.active_app()
             loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
@@ -527,17 +532,21 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                     )
 
                     try:
-                        result = await app.state.external_tasks.call(
-                            server,
-                            configured,
-                            tool,
-                            dict(args),
-                            auth_scope=auth_scope,
-                            progress_handler=progress_handler,
-                            pool_owner=pool_owner,
-                            stopped_under=stopped_under,
-                            on_connected=_mark_connected_stderr,
-                            quiet=bool(captured.get(HARNESS_QUIET_CALL, False)),
+                        result = await call_within(
+                            limits,
+                            name,
+                            app.state.external_tasks.call(
+                                server,
+                                configured,
+                                tool,
+                                dict(args),
+                                auth_scope=auth_scope,
+                                progress_handler=progress_handler,
+                                pool_owner=pool_owner,
+                                stopped_under=stopped_under,
+                                on_connected=_mark_connected_stderr,
+                                quiet=bool(captured.get(HARNESS_QUIET_CALL, False)),
+                            ),
                         )
                     except Exception as error:
                         self._namespace_call_failed(namespace if proxy is not None else None, error)

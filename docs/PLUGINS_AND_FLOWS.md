@@ -26,7 +26,7 @@ pdf/
     ├── plugin.py        # identity, requirements, metadata only
     ├── tools/*.py       # Python tools and claimed built-in tools
     ├── hooks/*.py       # @hook functions
-    ├── subagents/*.py   # defined subagents
+    ├── subagents/*.py   # defined subagents, or *.json: the same as data, never imported
     ├── flows/*.py       # Flow classes
     ├── commands/*.md    # slash commands
     ├── prompt/**/*.md   # prompt fragments and prompt files

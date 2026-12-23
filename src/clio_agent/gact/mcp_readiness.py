@@ -221,6 +221,7 @@ def _prepare_attempt(
     ``phase[0]`` tracks the phase in progress, for the caller's typed failure.
     """
 
+    from clio_agent.plugins.server_limits import narrow  # noqa: PLC0415
     from clio_agent.tools import mcp_prepare  # noqa: PLC0415
     from clio_agent.tools.mcp_tools_changed import prefixed_namespace_tools  # noqa: PLC0415
 
@@ -263,6 +264,7 @@ def _prepare_attempt(
 
         listing.remember(connector, bare)  # what a call waiting for setup still sees (CN5)
         bare = listing.offered(connector, list(bare))
+    bare = narrow(namespace, spec, bare)
     tools = prefixed_namespace_tools(namespace, bare)
     merger(namespace, tools)
     _store_live_listing(namespace, spec, bare)

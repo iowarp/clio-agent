@@ -145,22 +145,22 @@ def test_a_new_definition_attribute_is_one_new_module(
     add_module: Callable[[Any, str, str], None],
 ) -> None:
     with pytest.raises(AgentDefinitionError, match="does not support in a script yet"):
-        type("Early", (Agent,), {"skills": ["x"]})
+        type("Early", (Agent,), {"hooks": ["x"]})
     source = (
         "from clio.definition import declared\n"
-        'ATTRIBUTES = {"skills": "knowledge the script brings"}\n'
+        'ATTRIBUTES = {"lore": "knowledge the script brings"}\n'
         "def record(cls):\n"
-        '    found = [name for _k, names in declared(cls, "skills") for name in names]\n'
-        '    return {"skills": found} if found else {}\n'
+        '    found = [name for _k, names in declared(cls, "lore") for name in names]\n'
+        '    return {"lore": found} if found else {}\n'
     )
-    add_module(clio.definition, "skills", source)
-    base: Any = type("Base", (Agent,), {"skills": ["a"]})
-    child: Any = type("Child", (base,), {"skills": ["b"]})
-    assert child.wire()["skills"] == ["a", "b"]
+    add_module(clio.definition, "lore", source)
+    base: Any = type("Base", (Agent,), {"lore": ["a"]})
+    child: Any = type("Child", (base,), {"lore": ["b"]})
+    assert child.wire()["lore"] == ["a", "b"]
     assert child.wire()["checksum"] != child.spec().checksum
-    assert "skills" not in Triage.wire()
+    assert "lore" not in Triage.wire()
     with pytest.raises(TypeError, match="new agent: class Child2"):
-        child(skills=[])
+        child(lore=[])
 
 
 def test_a_session_takes_what_belongs_to_a_message_and_keeps_the_rest(

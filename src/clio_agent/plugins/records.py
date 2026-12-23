@@ -13,6 +13,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 Severity = Literal["error", "warning"]
+#: The marketplace of what scripts define: their agents, and the plugin each brings.
+SCRIPT_MARKETPLACE = "script"
 FRAGMENT_SECTIONS = ("guidelines", "rendering", "capabilities", "domain")
 #: A fragment's ``when.session``: empty (every session), ``root`` or ``delegated``.
 FRAGMENT_SESSIONS = frozenset({"", "root", "delegated"})
@@ -229,7 +231,9 @@ class PluginRecord:
     def __post_init__(self) -> None:
         # A plugin whose one server is a known clio-kit server follows that server's
         # connector (LZ-D8): shown once with it, mounted only while it is on.
-        if not self.follows and self.mcp_servers:
+        # A server a script brings is the script's own, whatever program it runs.
+        own = self.marketplace == SCRIPT_MARKETPLACE
+        if not own and not self.follows and self.mcp_servers:
             from clio_agent.connectors.kit_entries import kit_follow  # noqa: PLC0415
 
             object.__setattr__(self, "follows", kit_follow(self.mcp_servers))

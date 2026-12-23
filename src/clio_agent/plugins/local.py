@@ -14,9 +14,8 @@ from clio.versions import valid_plugin_id
 from clio_agent.plugins.manifest import NAMESPACE, PLUGIN_SCHEMA
 from clio_agent.plugins.marketplace import NATIVE_INDEX, read_marketplace
 from clio_agent.plugins.store import PluginStore
+from clio_agent.plugins.upload_files import MAX_BYTES, MAX_FILES, relative_path
 
-MAX_BYTES = 2 * 1024 * 1024
-MAX_FILES = 128
 PRIVATE_MARKETPLACE = "private-local"
 
 
@@ -34,7 +33,7 @@ def archive_files(raw: bytes) -> dict[str, str]:
             files = {}
             seen: set[str] = set()
             for row in entries:
-                key = _relative(row.orig_filename)
+                key = relative_path(row.orig_filename)
                 if key.casefold() in seen:
                     raise ValueError("The archive contains duplicate file paths")
                 seen.add(key.casefold())
@@ -52,40 +51,12 @@ def archive_files(raw: bytes) -> dict[str, str]:
     return files
 
 
-def _relative(value: str) -> str:
-    path = PurePosixPath(value)
-    if (
-        not value
-        or path.is_absolute()
-        or ".." in path.parts
-        or "\\" in value
-        or ":" in value
-        or any(ord(char) < 32 or char in '<>"|?*' for char in value)
-        or any(
-            part.endswith((".", " "))
-            or part.split(".")[0].upper()
-            in {
-                "CON",
-                "PRN",
-                "AUX",
-                "NUL",
-                *{f"COM{i}" for i in range(1, 10)},
-                *{f"LPT{i}" for i in range(1, 10)},
-            }
-            for part in path.parts
-        )
-        or any(part in {".git", ".venv", "node_modules"} for part in path.parts)
-    ):
-        raise ValueError("Every extension file must stay inside its own folder")
-    return path.as_posix()
-
-
 def create_local(store: PluginStore, body: dict[str, Any]) -> dict[str, Any]:
     """Install a new user-owned extension through the ordinary store and trust lifecycle."""
     name = body.get("name")
     if not isinstance(name, str) or not valid_plugin_id(name):
         raise ValueError("Choose a lowercase name using letters, numbers, dots or hyphens")
-    _relative(name)
+    relative_path(name)
     files = body.get("files")
     if files is None:
         manifest = {
@@ -110,7 +81,7 @@ def create_local(store: PluginStore, body: dict[str, Any]) -> dict[str, Any]:
     for key, value in files.items():
         if not isinstance(key, str) or not isinstance(value, str):
             raise ValueError("Source files must have text paths and UTF-8 text contents")
-        relative = _relative(key)
+        relative = relative_path(key)
         if relative.casefold() in seen:
             raise ValueError("Source files must have unique portable paths")
         seen.add(relative.casefold())

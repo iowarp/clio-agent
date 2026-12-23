@@ -110,6 +110,7 @@ def resolve_child_agent(
         resolve_for_session,
         session_resolution,
     )
+    from clio_agent.gact.run_trust import trust_child  # noqa: PLC0415
     from clio_agent.plugins.resolve import ResolutionError, delegable_subagents  # noqa: PLC0415
 
     if agent_id.startswith(FORK_TARGET):
@@ -146,6 +147,7 @@ def resolve_child_agent(
             AGENT_RESOLUTION_KEY: child.digest,
             SUBAGENT_KEY: agent_id,
         }
+    trust_child(app, parent_id, agent_id)
     try:
         child = resolve_for_session(app, agent_id)
     except SessionAgentUnavailable as exc:

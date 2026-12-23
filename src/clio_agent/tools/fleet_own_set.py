@@ -17,6 +17,9 @@ A workspace without a root folder has no plain fleet to share: its sessions with
 plugin servers run on the default executor, and every server set gets a fleet of its
 own, filed, leased, reaped and restarted like any other (a plugin update gives the set a
 new token, so the next turn starts the new copy and the old fleet drains).
+
+So does a set with a server a script brought (``plugins.script_content``). Scripts name
+their servers freely, so two agents running in one folder may each bring a ``stats``.
 """
 
 from __future__ import annotations
@@ -36,16 +39,30 @@ def fleet_variant(server_set: str, root: str) -> str:
     """The fleet variant of ``server_set`` at workspace ``root`` (see the module doc).
 
     The connector-values variant of the set, plus the set's own mark when it shadows a
-    person's server there, or always without a root folder (``root`` ""). "" is the
+    person's server there or holds a script's, or always without a root folder (``root`` ""). "" is the
     workspace's plain fleet, or the default executor for a set-less rootless session.
     """
 
     from clio_agent.plugins.servers import VARIANT_MARK, server_set_variant  # noqa: PLC0415
 
     variant = server_set_variant(server_set)
-    if not server_set or (root and not shadows_person_server(server_set, root)):
+    if not server_set or (
+        root and not holds_script_server(server_set) and not shadows_person_server(server_set, root)
+    ):
         return variant
     return f"{variant}{OWN_FLEET_MARK}{server_set.partition(VARIANT_MARK)[0]}"
+
+
+def holds_script_server(server_set: str) -> bool:
+    """Whether a script brought one of the servers of ``server_set``."""
+
+    from clio_agent.plugins.servers import server_set_declarations  # noqa: PLC0415
+
+    try:
+        declared = server_set_declarations(server_set)
+    except KeyError:
+        return False  # an unregistered set mounts nothing
+    return any(row.get("from_script") for servers in declared.values() for row in servers.values())
 
 
 def shadows_person_server(server_set: str, root: str) -> bool:
@@ -91,4 +108,4 @@ def _stat(path: Path) -> tuple[str, int, int]:
     return (str(path), info.st_mtime_ns, info.st_size)
 
 
-__all__ = ["OWN_FLEET_MARK", "fleet_variant", "shadows_person_server"]
+__all__ = ["OWN_FLEET_MARK", "fleet_variant", "holds_script_server", "shadows_person_server"]

@@ -50,7 +50,8 @@ class Subagent:
 
     id: str
     prompt: PromptFile | str = ""
-    plugins: list[str] = field(default_factory=list)
+    #: Ids, references or plugins imported from a marketplace module.
+    plugins: list[Any] = field(default_factory=list)
     description: str = ""
     tools: list[str] | None = None
     prefers: Prefers | None = None
@@ -73,7 +74,7 @@ class Subagent:
             "id": self.id,
             "description": self.description,
             "prompt": prompt,
-            "plugins": [str(PluginRef.parse(ref)) for ref in self.plugins],
+            "plugins": [str(PluginRef.parse(getattr(ref, "ref", ref))) for ref in self.plugins],
             "tools": list(self.tools) if self.tools is not None else None,
             "prefers": (self.prefers or Prefers()).to_dict(),
             "flow": self.flow,

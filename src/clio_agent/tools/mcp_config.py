@@ -40,6 +40,7 @@ import yaml
 
 from clio_agent.connectors.materialize import connector_spec, fill_declaration
 from clio_agent.errors import MCP_YAML_DECLARATION_UNREADABLE
+from clio_agent.plugins.server_limits import with_limits
 from clio_agent.tools import desktop_mcp_runtime as dmr
 from clio_agent.tools.mcp_cache import _mcp_uv_cache_dir
 from clio_agent.tools.mcp_command_line import split_command
@@ -191,6 +192,9 @@ class MCPServerSpec:
     connector: str = ""  # the connector this connection was saved for
     #: Takes the place of a session plugin's same-named server (``mcp_person_precedence``).
     replaces_plugin_server: bool = False
+    #: The plugin's own limits on this server (``plugins.server_limits``).
+    offered_tools: tuple[str, ...] = ()
+    call_timeout_s: float | None = None
 
     @property
     def usable(self) -> bool:
@@ -433,6 +437,7 @@ def spec_from_declaration(
         spec = connector_spec(spec, str(value["connector"]))
     elif spec.env or spec.headers:  # ``${secret.<key>}`` references
         spec = fill_secrets(name, spec)
+    spec = with_limits(spec, value)
     name_error = _validate_server_name(name)
     if name_error:
         spec = replace(spec, validation_errors=(name_error, *spec.validation_errors))

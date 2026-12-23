@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,8 +23,9 @@ from clio.agent import (
     AgentSpec,
 )
 from clio.versions import PluginRef
+from clio_agent.plugins import script_content
 from clio_agent.plugins.prebuilt import adopt_prebuilt
-from clio_agent.plugins.records import Diagnostic, PluginRecord
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
 from clio_agent.plugins.resolution_digest import resolution_digest
 from clio_agent.plugins.resolve import (
     NO_DELTA,
@@ -36,7 +37,6 @@ from clio_agent.plugins.resolve import (
     resolve_subagent,
 )
 from clio_agent.plugins.script_agents import (
-    SCRIPT_MARKETPLACE,
     ScriptVariation,
     read_script_agents,
     script_entry,
@@ -103,6 +103,8 @@ class AgentEntry:
     spec: AgentSpec
     user_agent: UserAgent | None = None
     script_variation: ScriptVariation | None = None
+    #: ``script/<id>`` when the agent's script brings a plugin with it, else empty.
+    script_plugin: str = ""
 
     @property
     def variation(self) -> UserAgent | ScriptVariation | None:
@@ -121,7 +123,10 @@ class AgentEntry:
             "version": self.spec.version,
             "marketplace": self.marketplace,
             "flow": self.spec.flow,
-            "plugins": [selection.to_dict() for selection in self.spec.plugins],
+            "plugins": [
+                *(selection.to_dict() for selection in self.spec.plugins),
+                *([{"ref": self.script_plugin, "layer": "script"}] if self.script_plugin else []),
+            ],
             "spec_checksum": self.spec.checksum,
             "kind": "user" if self.user_agent else _kind(self.marketplace),
         }
@@ -337,18 +342,32 @@ class PluginService:
         extra = [*carriers(records), *(extra or [])]
         if extra:
             replaced = {(r.marketplace, r.id) for r in extra}
-            records = [r for r in records if (r.marketplace, r.id) not in replaced] + list(extra)
+            records = [r for r in records if (r.marketplace, r.id) not in replaced]
+            # A script's plugin is reached by its reference alone, never by its bare id.
+            records += [r for r in extra if r.marketplace != SCRIPT_MARKETPLACE]
         extra_ids = {(r.marketplace, r.id) for r in extra or []}
         return Catalog(
             records=records,
             trusted=lambda record: (
-                (record.marketplace, record.id) in extra_ids or self.store.trusted(record)
+                (record.marketplace, record.id) in extra_ids
+                or (
+                    script_content.trusted(self.store.root, record)
+                    if record.marketplace == SCRIPT_MARKETPLACE
+                    else self.store.trusted(record)
+                )
             ),
             native_tools=self._native_tools
             if self._native_tools is not None
             else native_tool_names(),
             default_marketplace=DEFAULT_MARKETPLACE,
             generators={"ui_catalog": ui_catalog_text},
+            script_plugin=lambda agent_id: (
+                next(
+                    (r for r in extra if (r.marketplace, r.id) == (SCRIPT_MARKETPLACE, agent_id)),
+                    None,
+                )
+                or script_content.current(self.store.root, agent_id)
+            ),
         )
 
     def ensure_default_marketplace(self) -> dict[str, Any] | None:
@@ -513,10 +532,11 @@ class PluginService:
         whole agent at its root."""
 
         variation = entry.variation
+        brought = (entry.script_plugin,) if entry.script_plugin else ()
         if variation is None:
-            return Delta(), entry
+            return Delta(brought), entry
         delta, root = self._user_delta(self.lookup(variation.extends))
-        return delta.then(Delta(variation.add, variation.remove)), root
+        return delta.then(Delta((*variation.add, *brought), variation.remove)), root
 
     def refuse_cycle(self, ref: str, parent: AgentEntry) -> None:
         """Refuse to save the variation ``ref`` when ``parent`` already inherits from it.
@@ -590,8 +610,13 @@ class PluginService:
         mode: str | None = None,
         extra: list[PluginRecord] | None = None,
         pin: bool = True,
+        untrusted: list[PluginRecord] | None = None,
     ) -> Resolution:
-        """:meth:`resolve` for an entry in hand, such as one that is not stored yet."""
+        """:meth:`resolve` for an entry in hand, such as one that is not stored yet.
+
+        With ``untrusted``, a plugin that needs trust does not fail the resolution: it is
+        added to that list. Its Python parts are still not loaded.
+        """
 
         user_delta, root = self._user_delta(entry)
         identity: dict[str, str] = {}
@@ -610,6 +635,8 @@ class PluginService:
 
         applied, dropped = drop_off(user_delta.then(delta), self.store.records())
         catalog = self.catalog(extra)
+        if untrusted is not None:
+            catalog.trusted = _collecting(catalog.trusted, untrusted)
         effective_mode = self._effective_mode(mode, root=root, catalog=catalog)
         resolution = resolve_agent(
             catalog,
@@ -637,10 +664,34 @@ class PluginService:
             self.store.save_resolution(resolution.digest, resolution.to_dict())
         return resolution
 
+    def untrusted_plugins(
+        self, ref: str, *, delta: Delta = NO_DELTA, mode: str | None = None
+    ) -> list[PluginRecord]:
+        """The plugins of an agent that need the trust step before a session can run it.
+
+        Raises:
+            AgentNotFound: No installed agent answers to ``ref``.
+            ResolutionError: It does not resolve for another reason.
+        """
+
+        found: list[PluginRecord] = []
+        self.resolve_entry(self.lookup(ref), delta=delta, mode=mode, pin=False, untrusted=found)
+        return found
+
     def resolve_subagent(
         self, parent: Resolution, subagent_id: str, *, pin: bool = True
     ) -> Resolution:
-        resolution = resolve_subagent(self.catalog(), parent, subagent_id)
+        catalog = self.catalog()
+        stored = catalog.trusted
+        running = {str(row.get("root") or "") for row in parent.plugins}
+        # The parent already runs its script's plugin, trusted, in the copy it was pinned to.
+        catalog.script_plugin = lambda agent_id: script_content.of_parent(
+            self.store.root, parent, agent_id
+        )
+        catalog.trusted = lambda record: (
+            (record.marketplace == SCRIPT_MARKETPLACE and record.root in running) or stored(record)
+        )
+        resolution = resolve_subagent(catalog, parent, subagent_id)
         from clio_agent.connectors.server_gate import gate  # noqa: PLC0415
 
         if gate(resolution):
@@ -711,6 +762,19 @@ class PluginService:
             self.resolve(extends, delta=Delta(tuple(add), tuple(remove)), pin=False)
             self.store.save_user_agent(user_agent, create_only=create_only)
             return self.lookup(f"{USER_MARKETPLACE}/{agent_id}")
+
+
+def _collecting(
+    trusted: Callable[[PluginRecord], bool], untrusted: list[PluginRecord]
+) -> Callable[[PluginRecord], bool]:
+    """``trusted``, answering yes and adding each record it would refuse to ``untrusted``."""
+
+    def check(record: PluginRecord) -> bool:
+        if not trusted(record):
+            untrusted.append(record)
+        return True
+
+    return check
 
 
 def resolution_error_payload(exc: ResolutionError) -> dict[str, Any]:

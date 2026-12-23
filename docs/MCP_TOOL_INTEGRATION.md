@@ -285,6 +285,14 @@ nothing is deferred and the trace records `tools_deferral_unavailable`;
 `tools.deferral: false` lists every tool. Inside `run_code`, deferred tools have stubs
 like any other, so a script needs no search first.
 
+A plugin may also limit how its own server is used, in the same `servers.<name>` entry
+(`plugins/server_limits.py`): `offered_tools` (only these of the server's tools reach an
+agent), `required` (a server that does not start fails the turn before the model is asked
+anything, with the reason `required_mcp_server_failed`; otherwise the agent is told it is
+missing), `start_timeout_s` (how long a turn waits for a required server) and
+`call_timeout_s` (how long one call may take). The servers a Python script defines
+(`McpServer`) are `required` unless the script says `optional=True`.
+
 ### 5. Result size and spill
 
 One tool result is shown whole when it fits the room one result has in the calling

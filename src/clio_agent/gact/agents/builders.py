@@ -51,6 +51,7 @@ from clio_agent.gact.agents.tool_recording import (
 )
 from clio_agent.gact.memory.snapshot import system_prompt_memory
 from clio_agent.gact.plan_reasoning import TURN_PLAN_EFFORT_KEY
+from clio_agent.gact.required_servers import start_required_servers
 from clio_agent.gact.runtime.context_tokens import _resolve_expert_context_window
 from clio_agent.gact.runtime.globals import (
     _emit_semantic_event,
@@ -234,6 +235,8 @@ def _agent_tools(
             )
         with _build_phase("tools.refresh"):
             refresh_executor_tools(tool_executor)  # a server's tools/list_changed since last turn
+        with _build_phase("tools.required_servers"):
+            start_required_servers(tool_executor, resolution.mcp_servers)
         with _build_phase("tools.gateway"):
             picked, mount_failures = _gateway_and_namespace_tools(
                 tool_executor, gateway_names, namespaces
