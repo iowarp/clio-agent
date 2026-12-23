@@ -24,7 +24,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, Unpack
 
 from clio_agent.client.api.schedules import schedule
-from clio_agent.client.connection import ServerSetupError
+from clio_agent.client.connection import ModelNotReachable, ServerSetupError
 from clio_agent.client.control import Context, RunHandle, RunStream
 from clio_agent.client.errors import (
     ClioAPIError,
@@ -238,13 +238,27 @@ class RunSession:
             if timeout is not None:
                 # The server keeps the time too: this script may be gone by then.
                 message["fields"] = {**(message.get("fields") or {}), "timeout_s": timeout}
-            return lambda: (
-                self.client.messages.post(
-                    self.id, parts=parts, idempotency_key=key, **message
-                ).message_id
-            )
+            return lambda: self._post(parts, key, message)
 
         return self._engine.stream(prepare, timeout)
+
+    def _post(self, parts: list[dict[str, Any]], key: str, message: dict[str, Any]) -> str:
+        """Post a run's message, and say plainly when the server does not have its model."""
+
+        try:
+            posted = self.client.messages.post(self.id, parts=parts, idempotency_key=key, **message)
+        except ClioAPIError as exc:
+            asked = (exc.details or {}).get("model") if exc.error == "not_implemented" else None
+            if not isinstance(asked, dict) or not asked.get("model_id"):
+                raise
+            provider, model = asked.get("provider_id") or "", asked["model_id"]
+            raise ModelNotReachable(
+                f"The CLIO server cannot run this conversation on {provider}/{model}: it is not "
+                "a model the server has for that provider. Check the spelling of the model's "
+                f'name, and that the provider is connected; client.models.of("{provider}") lists '
+                "its models."
+            ) from exc
+        return posted.message_id
 
     def start(
         self,

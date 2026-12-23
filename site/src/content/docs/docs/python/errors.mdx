@@ -61,7 +61,7 @@ All of these are a `ServerSetupError`.
 | `SetupRequired` | Keys, sign-ins or secrets are missing; `.missing` lists them all | `clio-agent setup <script>` |
 | `MissingSetting` | Only inputs of plugins are missing. It is a `SetupRequired` too | [Give them](/docs/python/plugins-and-marketplaces/#give-a-plugin-its-inputs), or run `clio-agent setup` |
 | `MissingModel` | Neither the script nor CLIO names a model | [Name one](/docs/python/models-and-keys/#name-a-model) |
-| `ModelNotReachable` | CLIO cannot use the model with the key or address the script names | The message says why |
+| `ModelNotReachable` | CLIO cannot use the model: the key or address the script names does not fit, or the server has no model of that name for the provider | The message says why. For a name, check its spelling against `client.models.of(provider)` |
 | `AgentNotAvailable` | CLIO cannot run the agent: a plugin that does not exist, two plugins with one name, a tool that two plugins bring | The message lists each problem |
 | `MarketplaceNotInstalled` | A marketplace could not be installed, or lacks the plugin you named | Check its address, `ref` and the plugin's name. A folder must be on CLIO's machine |
 | `DataSourceUnavailable` | A data source could not be attached or read | The message says which and why |
@@ -84,7 +84,7 @@ A request that CLIO refuses raises a `ClioAPIError`. A run can get one as it sta
 | `ConflictError` | Something is busy, or changed meanwhile |
 | `NotFoundError` | There is no such conversation, rule, plugin and so on |
 | `PermissionDeniedError` | A rule, or the server's sign-in, refuses it |
-| `UnsupportedError` | CLIO cannot do this, such as run a model the provider does not list |
+| `UnsupportedError` | CLIO cannot do this on this server. A model the server does not have for its provider is `ModelNotReachable`, above |
 | `ModelCannotSeeImages` | Images were given to a model that takes none. It is an `UnsupportedError` too |
 | `ServiceUnavailableError` | A part of CLIO, or a service it uses, is not there now. Try again |
 | `InternalServerError` | CLIO failed. Its log says more |
