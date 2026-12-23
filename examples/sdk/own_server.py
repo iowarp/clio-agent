@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 
-from clio import ClaudeCode, Conversation, Provider
+from clio import ClaudeCode, Provider
 from clio.deploy import Local
 from clio.marketplace.default import Standard
 
@@ -20,7 +20,6 @@ class Installer(Standard):
     """An installer that sets up a project's tools on this machine."""
 
     model = ClaudeCode("claude-sonnet-5-5")
-    conversation = Conversation.coding
     sandbox = False  # its commands may write anywhere this account can
 
 

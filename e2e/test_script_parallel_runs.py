@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from conftest import MODEL_ID, Clio
 
-from clio import Conversation, LMStudio
+from clio import LMStudio
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import Standard, browser
 
@@ -17,14 +17,12 @@ class Tester(Standard):
     """A tester who runs a project's checks."""
 
     without = [browser]
-    conversation = Conversation.coding
 
 
 class Reviewer(Standard):
     """A reviewer who reads a project's history."""
 
     without = [browser]
-    conversation = Conversation.coding
 
 
 # Boots one real server, then three rounds of two runs with ten commands each.

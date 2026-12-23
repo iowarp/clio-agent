@@ -13,7 +13,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from clio import ClaudeCode, ClioSDKError, Conversation, Provider, SetupRequired
+from clio import ClaudeCode, ClioSDKError, Provider, SetupRequired
 from clio.marketplace.default import Standard
 
 
@@ -21,7 +21,6 @@ class Nightly(Standard):
     """A maintainer who reports what changed in a repository and what looks risky."""
 
     model = ClaudeCode("claude-sonnet-5-5")  # the Claude Code CLI signed in on this machine
-    conversation = Conversation.coding
 
 
 def main() -> int:

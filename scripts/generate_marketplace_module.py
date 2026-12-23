@@ -403,7 +403,7 @@ def render(marketplace_root: Path) -> str:
     if len(set(names)) != len(names):
         raise SystemExit("two marketplace entries share a Python name")
     used = [name for name in ("Prefers", "Requires") if f"{name}(" in agents]
-    settings = ("Approval", "Conversation", "Effort", "Mode")
+    settings = ("Approval", "Effort", "Mode")
     named = [name for name in settings if re.search(rf"= {name}\.\w+$", agents, re.M)]
     header = HEADER.format(
         commit=_commit(marketplace_root),

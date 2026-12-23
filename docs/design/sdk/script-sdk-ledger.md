@@ -579,7 +579,7 @@ reads, so nothing on the wire changed.
 
 | What | Before | Now | Text still accepted? |
 | --- | --- | --- | --- |
-| Conversation mode | `conversation = "coding"` | `Conversation.coding` | No: `TypeError` that says what to write |
+| Conversation mode | `conversation = "coding"` | Gone: no setting (see "The mode is not a setting") | Gone |
 | Effort, mode | `effort="high"`, `mode="plan"` (names existed; text was also taken) | `Effort.high`, `Mode.plan` | No |
 | Approval of an attended run | `approval="ask"` | `Approval.ask`, `.auto_edits`, `.ai_review` | No |
 | Access to a data source | `data.folder(..., mode="working_copy")` | `access=Access.working_copy` | No |
@@ -626,13 +626,37 @@ flags text in a new script while an older plugin still loads.
 | A flow's name (`flow = "react"`) | Flows are left for the work after this |
 | The marketplace's own agent files (`plugins = Agent.plugins + ["workspace", "shell", ...]`) | The names module is generated from these files, so they cannot import it |
 
-### The mode is about to change again
+### The mode is not a setting
 
-The lead's direction, not built here: the `conversation` setting goes away. An agent that
-derives from a `CodingAgent` is in coding mode and every other agent is in science mode;
-science mode adds no plugins, and `scientific-method` and `science-log` come from
-deriving from `ScienceAgent`, which `develop` already has. No `CodingAgent` is on any
-pushed branch of clio-agent or the marketplace as of this entry.
+The lead's direction: science mode and coding mode are how the app presents a
+conversation, and are not meant to do anything. Plan 3.5 made the mode a setting of a
+run (`conversation`); that setting is removed, with its `Conversation` name.
+
+- **What the server does today contradicts that:** a conversation in science mode gets
+  `scientific-method` and `science-log` added to its agent (`plugins/modes.py`,
+  `MODE_LAYERS`), unless the agent has no plugins at all. The app relies on it, so it is
+  left as it is here.
+- **What a script's conversation gets:** exactly the plugins of its agent's class. The
+  science plugins come from subclassing `Science`. `clio/presentation.py` marks a new
+  conversation `science` when the class carries the science plugins, where the server's
+  layer then adds nothing, and `coding` otherwise, where there is no layer.
+- **Smallest change that keeps the lead's behaviour:** nothing on the server changed. The
+  SDK reads the layer's plugin ids from `clio_agent.plugins.modes`, so the two cannot
+  drift apart.
+- **What follows once the server's layer is gone:** every conversation of a script can be
+  marked `science` unless its agent derives from the lead's `CodingAgent`, which is the
+  rule the lead described. No `CodingAgent` is on any pushed branch of clio-agent or the
+  marketplace as of this entry, so nothing was built against it.
+- **Still there:** `ClioClient.session(conversation=...)` and
+  `sessions.create(conversation_mode=...)` in the management layer, which mirror the
+  server's field.
+- **What was run:** ruff, format, mypy and the generated-file checks are clean; the client's
+  contract tests pass (355); `e2e/test_script_agent.py` has a new case in which a
+  `Standard` subclass and a `Science` subclass each run with their class's plugins, and
+  it passes with seven more journeys whose agents used to set the mode.
+- **Live, plain request, one question to two agents:** a `Standard` subclass ran with 23
+  plugins, neither science plugin, and is shown as coding; a `Science` subclass ran with
+  25, both science plugins, and is shown as science. Both completed (37 s together).
 
 ## Notes from the lead for the work after this
 

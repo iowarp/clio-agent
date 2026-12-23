@@ -74,7 +74,7 @@ SECTIONS: tuple[Section, ...] = (
         "/docs/python/run/",
         names=tuple(
             (
-                "AgentSession RunStream RunHandle Scratch Context SettingValue Conversation "
+                "AgentSession RunStream RunHandle Scratch Context SettingValue "
                 "AsyncRunSession AsyncRunStream AsyncRunHandle"
             ).split()
         ),

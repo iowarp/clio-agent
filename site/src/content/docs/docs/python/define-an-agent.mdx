@@ -101,20 +101,21 @@ A plain `Agent` carries four plugins:
 
 They are classes like yours, so you can run one as it is (`Standard.run("...")`) or subclass it. A subclass is sent to the server as the shipped agent plus your changes. If the server has a newer `Standard`, yours gains its improvements.
 
-## Science or coding
+## An agent that does science
 
-A conversation is in `science` or `coding` mode, and `science` is CLIO's default. In science mode an agent also gets the `scientific-method` and `science-log` plugins, whatever its class carries. Set it on the class when your agent is not doing science:
+An agent has the plugins of its class and no others. The scientific method and the science log come with `Science`, so subclass it when your agent runs studies:
 
 ```py
-from clio import Conversation
+from clio.marketplace.default import Science, hdf5
 
-class Fixer(Agent):
-    """A developer that fixes one bug at a time."""
 
-    conversation = Conversation.coding
+class Beamline(Science):
+    """A beamline scientist who reads detector files and records what each run shows."""
+
+    plugins = [hdf5]
 ```
 
-`Barebone` and its subclasses are in coding mode already. An agent with no plugins at all gets none from the mode either.
+The app shows a conversation in science or coding mode. That is how the app presents it: a script's conversation is shown as science when its agent carries the science plugins, and as coding otherwise. It changes nothing the agent can do, and a script does not set it.
 
 ## An agent without `core`
 

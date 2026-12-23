@@ -25,7 +25,6 @@ from clio import (
     AskedPermission,
     AskedQuestion,
     Attended,
-    Conversation,
     Deny,
     LMStudio,
     SettingValue,
@@ -41,7 +40,6 @@ class Migrator(Standard):
     """A database engineer who writes migrations."""
 
     without = [browser]
-    conversation = Conversation.coding
 
 
 @pytest.fixture

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from clio import Agent, AgentDefinitionError, Conversation, Requires
+from clio import Agent, AgentDefinitionError, Effort, Requires
 from clio.agent import AgentSpec
 from clio.marketplace.default import (
     Barebone,
@@ -176,14 +176,13 @@ def test_the_nearest_setting_wins_and_says_where_it_came_from() -> None:
     class Limited(Triage):
         max_turns = 40
         timeout = 600
-        conversation = Conversation.coding
 
     class Tighter(Limited):
         timeout = 60
 
-    agent = Tighter(conversation=Conversation.science, title="nightly")
+    agent = Tighter(effort=Effort.low, title="nightly")
     assert resolve(agent, {"title": "now", "max_budget_usd": 1.0}) == {
-        "conversation": SettingValue("science", "instance"),
+        "effort": SettingValue("low", "instance"),
         "max_turns": SettingValue(40, "class:Limited"),
         "max_budget_usd": SettingValue(1.0, "run"),
         "timeout": SettingValue(60, "class:Tighter"),

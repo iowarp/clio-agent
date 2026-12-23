@@ -20,9 +20,9 @@ from pathlib import Path
 import pytest
 from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
 
-from clio import Conversation, Effort, LMStudio, Mode, SettingValue
+from clio import Effort, LMStudio, Mode, SettingValue
 from clio.deploy import Remote, shared_client
-from clio.marketplace.default import Standard, browser
+from clio.marketplace.default import Science, Standard, browser
 
 pytestmark = pytest.mark.e2e
 
@@ -31,7 +31,6 @@ class Triage(Standard):
     """A bug triager that writes down what it finds."""
 
     without = [browser]
-    conversation = Conversation.coding
     max_turns = 20
 
 
@@ -70,7 +69,6 @@ def test_a_script_runs_its_agent_and_reads_back_what_it_did(
     settings = result.settings
     assert settings["model"] == SettingValue(f"lm_studio/{MODEL_ID}", "instance")
     assert settings["workspace"] == SettingValue(str(clio.workspace), "instance")
-    assert settings["conversation"] == SettingValue("coding", "class:Triage")
     assert settings["max_turns"] == SettingValue(20, "class:Triage")
     assert settings["effort"] == SettingValue("high", "run")
     assert settings["mode"] == SettingValue("edit", "server")
@@ -86,7 +84,7 @@ def test_a_script_runs_its_agent_and_reads_back_what_it_did(
     client = shared_client(triage.on)
     row = clio.get(f"/v1/sessions/{result.session_id}")
     assert row["unattended"] if "unattended" in row else row["metadata"]["unattended"]
-    assert row["conversation_mode"] == "coding"
+    assert row["conversation_mode"] == "coding"  # Triage carries no science plugins
     recorded = row["metadata"]["script_settings"]
     assert recorded["max_turns"] == {"value": 20, "source": "class:Triage"}
     agent = clio.get(f"/v1/sessions/{result.session_id}/agent")
@@ -111,6 +109,25 @@ def test_a_script_runs_its_agent_and_reads_back_what_it_did(
         assert again.session_id == result.session_id and again.status == "completed"
         assert again.settings["max_turns"] == SettingValue(20, "server")
         assert "banner" in again.settings and capfd.readouterr().err == ""
+
+
+# Boots one real server (clio-core daemon included) before the first run.
+@pytest.mark.timeout(600)
+def test_an_agent_runs_with_the_plugins_of_its_class(clio: Clio, triage: Triage) -> None:
+    class Study(Science):
+        """A scientist who records what each run shows."""
+
+    clio.model.play([], default={"text": "Done."})
+    carried = {}
+    for agent in (triage, Study(on=triage.on, model=LMStudio(MODEL_ID), workspace=clio.workspace)):
+        result = agent.run("Say done.")
+        assert result.completed, clio.explain()
+        row = clio.get(f"/v1/sessions/{result.session_id}")
+        resolved = clio.get(f"/v1/sessions/{result.session_id}/agent")
+        plugins = {plugin["id"] for plugin in resolved.get("resolution", resolved)["plugins"]}
+        carried[type(agent).__name__] = (row["conversation_mode"], "science-log" in plugins)
+    # The science plugins come from the class, and the app is told how to show each.
+    assert carried == {"Triage": ("coding", False), "Study": ("science", True)}
 
 
 @pytest.mark.timeout(600)

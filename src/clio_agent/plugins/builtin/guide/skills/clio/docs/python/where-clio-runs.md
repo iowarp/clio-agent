@@ -17,7 +17,7 @@ Needs CLIO newer than 0.9.7.8.
 This script gives its agent a server of its own and leaves it up for the next run:
 
 ```python
-from clio import ClaudeCode, Conversation, Provider
+from clio import ClaudeCode, Provider
 from clio.deploy import Local
 from clio.marketplace.default import Standard
 
@@ -25,7 +25,6 @@ class Installer(Standard):
     """An installer that sets up a project's tools on this machine."""
 
     model = ClaudeCode("claude-sonnet-5-5")
-    conversation = Conversation.coding
     sandbox = False  # its commands may write anywhere this account can
 ```
 

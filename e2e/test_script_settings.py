@@ -18,7 +18,7 @@ import httpx
 import pytest
 from conftest import MODEL_ID, REPO, Clio, tool_turn, wait_for
 
-from clio import Conversation, LMStudio, SettingValue
+from clio import LMStudio, SettingValue
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import Standard, core, delegation, shell
 from clio.policy import All, Main, Sampling, ToolPolicy
@@ -30,8 +30,6 @@ RUN_CODE = core.tools.run_python.name
 
 class Worker(Standard):
     """Does what the script asks."""
-
-    conversation = Conversation.coding
 
 
 @pytest.fixture(scope="module")

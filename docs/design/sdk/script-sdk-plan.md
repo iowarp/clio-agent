@@ -346,6 +346,9 @@ takes:
 
 ### 3.5 Conversation mode
 
+> Replaced by decision 15 in section 17: the mode is how the app presents a conversation
+> and is not a setting. The text below is kept as it was written.
+
 A session has a conversation mode, `science` or `coding`, and the server's default is
 `science`. The mode adds plugins to any agent: `science` adds `scientific-method` and
 `science-log` (`plugins/modes.py::MODE_LAYERS`). The client never sends the field today,
@@ -2433,6 +2436,7 @@ Settled with the lead on Dec 22, 2026.
 | 12 | Hooks from a script (5.7) | In, with script tools |
 | 13 | Packaging (14) | One repository and one distribution; no separate SDK package |
 | 14 | Fixed words (decided after the plan was built) | A word with a fixed set of values is a name (`Conversation.coding`, `On.tool_call`, `Status.completed`), never text, so an editor completes it and a type checker catches a wrong one before the script runs. A two-valued word is a flag (`keep_children=True`). Free text stays text: model ids, hosts, addresses, variable names, the request. Where this plan's own samples write such a word as text, the name is meant; the ledger lists each |
+| 15 | Conversation mode (3.5; decided after the plan was built) | Not a setting. Science and coding mode are how the app presents a conversation. A script's agent runs with exactly the plugins of its class, and the science plugins come from subclassing `Science`. This replaces what 3.5 says of a `conversation` setting |
 
 One point is still the lead's to confirm: which of the two local forms is the default
 (11.2). The plan assumes a process of its own.
