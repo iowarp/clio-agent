@@ -2283,12 +2283,14 @@ def test_closeout_surfaces_planned_helper_methods_and_report_excludes_stale_work
     assert [row["id"] for row in q_res.get("unsettled") or ()] == [helper_exp]
     assert "Method 1" in q_res["not_closed"]
 
-    # Stop hook holds the turn while the helper method remains planned.
+    # Stop hook holds the turn once while the helper method remains planned; the next stop
+    # with the same undecided set ends the turn instead of re-driving it.
     tokens = [context.set_app(study.app), context.set_session_id(study.sid)]
     try:
         hold = stop_decision(study.sid, held_before=False)
         assert hold is not None and hold["state"] == "undecided_after_conclusion"
         assert "Method 1" in hold["reason"]
+        assert stop_decision(study.sid, held_before=True) is None
     finally:
         for token in reversed(tokens):
             context.reset(token)
@@ -2300,12 +2302,12 @@ def test_closeout_surfaces_planned_helper_methods_and_report_excludes_stale_work
     text_open = (Path(ws.root_path) / st_open["path"]).read_text(encoding="utf-8")
     assert "Unclosed method at report time: Method 1" in text_open
 
-    # Closing the helper method clears undecided_after_conclusion, stop_decision, and the report flag.
-    close_res = study.tool(
-        "set_status", helper_exp, "superseded", "Replaced by corrected drift sweep"
-    )
+    # Deferring the helper method (the person keeps it for later) settles it: it clears
+    # undecided_after_conclusion and the report flag, and the method stays deferred.
+    close_res = study.tool("set_status", helper_exp, "deferred", "Kept for a later session")
     assert close_res["accepted"]
     assert "unsettled" not in close_res
+    assert study.entries()[helper_exp]["status"] == "deferred"
     assert (
         undecided_after_conclusion(list(study.entries().values()), study.sid, app=study.app) == []
     )

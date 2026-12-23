@@ -3,7 +3,7 @@
 A conclusion says the study reached an answer, yet the question it answers, the
 hypotheses it weighed, and any methods (experiments) still marked ``planned``,
 ``running`` or ``unknown`` keep those open statuses until ``set_status`` records how
-they ended (or a ``ran`` link names its run). A reader of the Science log would
+they ended or that the person deferred them (or a ``ran`` link names its run). A reader of the Science log would
 otherwise see a concluded study holding stale planned work or an open question. The log
 does not decide those outcomes; it reports, in the app's own words and with helper-branch
 attribution, which entries still wait to be closed.
@@ -243,8 +243,9 @@ def said(rows: list[dict[str, str]]) -> str:
         actions.append("an idea (hypothesis) as supported, refuted or superseded")
     if "experiment" in types_present:
         actions.append(
-            "a planned or running method (experiment) as superseded or abandoned "
-            "(or link its run to it as ran if that run still belongs in the study)"
+            "a planned or running method (experiment) as superseded or abandoned, or "
+            "deferred if the person wants it kept for later (or link its run to it as ran "
+            "if that run still belongs in the study)"
         )
     guidance = (
         f"set_status records how each ended ({'; '.join(actions)}), with the reason."

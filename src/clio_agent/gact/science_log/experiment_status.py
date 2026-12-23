@@ -3,6 +3,9 @@
 An experiment's status comes from facts, never from a stored running/done flag:
 
 * ``abandoned`` and ``superseded`` remain explicit acts recorded via ``set_status``.
+* ``deferred`` is also recorded via ``set_status``: the person wants the method kept for
+  later. It holds while the experiment has no run; once a run is linked, the run facts
+  below decide its status as for any other experiment.
 * ``running`` holds while any run of the experiment is active: its call's own execution
   task is live, its relay operation is non-final, or the call is still in flight in its
   session's turn.
@@ -47,6 +50,7 @@ from clio_agent.gact.science_log.lineage import call_reference, parse_reference
 from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META
 
 EXPLICIT_EXPERIMENT_STATUSES: frozenset[str] = frozenset({"abandoned", "superseded"})
+DEFERRED = "deferred"
 VERDICT_HYPOTHESIS_STATUSES: frozenset[str] = frozenset({"supported", "refuted", "superseded"})
 
 #: A run's state. ``NOT_A_RUN`` is a linked call that submitted no work (not counted).
@@ -505,7 +509,7 @@ def apply_experiment_statuses(
                 else "awaiting_verdict"
             )
         else:
-            derived_status = "planned"
+            derived_status = DEFERRED if current == DEFERRED else "planned"
 
         if derived_status != current:
             entry = {**entry, "status": derived_status}
