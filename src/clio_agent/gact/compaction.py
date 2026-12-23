@@ -661,15 +661,25 @@ def _scope_summarize(app: Any, sid: str, scope: str, agent: Any) -> Summarize:
     """The summarizer outside a loop, on the session's pinned model or the host's."""
     from clio_agent.gact.compaction_lm import pinned_summary_lm  # noqa: PLC0415
     from clio_agent.gact.compaction_summarizer import scope_summarizer  # noqa: PLC0415
+    from clio_agent.gact.fleet.fast_model import caller_account  # noqa: PLC0415
+    from clio_agent.policy.model_providers import (  # noqa: PLC0415
+        ProviderNotAllowed,
+        require_provider,
+    )
     from clio_agent.providers.stateful_common import outside_stateful_scope  # noqa: PLC0415
 
     try:  # a pinned session is summarised by its own model (F011c)
         summary_lm = pinned_summary_lm(app, sid)
+        if summary_lm is None:
+            summary_lm = agent._main_lm
+            require_provider(caller_account(summary_lm), at="compaction")
+    except ProviderNotAllowed as exc:
+        raise CompactionError(403, exc.code, str(exc), exc.details()) from exc
     except Exception as exc:  # noqa: BLE001 - re-raised typed, never another model
         raise CompactionError(
             502, "pinned_model_unresolved", f"session model could not be resolved: {exc!r}"
         ) from exc
-    ask = scope_summarizer(app, sid, scope, summary_lm or agent._main_lm)
+    ask = scope_summarizer(app, sid, scope, summary_lm)
 
     def summarize(prompt: str) -> str:
         # Not a step of any agent's conversation: never continue or replace one.

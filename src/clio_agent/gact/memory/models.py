@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from clio_agent.gact.fleet_settings import JudgeModel, fleet_settings, model_route
+from clio_agent.gact.fleet_settings import JudgeModel, fleet_settings, model_route, role_choice
 
 MemoryRole = Literal["memory_extract", "memory_consolidate"]
 ROLES: tuple[MemoryRole, ...] = ("memory_extract", "memory_consolidate")
@@ -168,7 +168,7 @@ def memory_model_identity(role: MemoryRole) -> dict[str, str]:
     Raises:
         MemoryModelUnconfigured: No fleet choice and no server default model.
     """
-    raw = fleet_settings()["judges"].get(role)
+    raw = role_choice(role)
     if raw:
         choice = JudgeModel.model_validate(raw)
         return {"provider_id": choice.provider_id, "model_id": choice.model_id, "source": "fleet"}

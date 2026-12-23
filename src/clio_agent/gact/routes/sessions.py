@@ -25,6 +25,7 @@ from clio_agent.gact.context_rollback import follow_rollback
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_marks import validated_session_metadata
 from clio_agent.gact.message_submission_errors import session_not_found
+from clio_agent.gact.model_policy import require_model_ref
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes._body import NonObjectBodyError, json_body
@@ -81,6 +82,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         prior_conversation_mode = normalize_conversation_mode(
             getattr(prior, "conversation_mode", None)
         )
+        require_model_ref(req.model, at="session_model")
         sess = app.state.sessions.update(
             sid,
             title=req.title,

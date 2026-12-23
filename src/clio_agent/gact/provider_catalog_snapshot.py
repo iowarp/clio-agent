@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.events import Event
 from clio_agent.gact.provider_catalog import discover_provider
+from clio_agent.policy.model_providers import provider_refusal
 from clio_agent.providers.api_base import normalize as _normalize_api_base
 from clio_agent.providers.catalog import as_lm_presets
 from clio_agent.providers.handshake import cache as handshake_cache
@@ -419,6 +420,15 @@ def _with_saved_servers(
     return cached, added
 
 
+def _retire_changed_refusals(app: "FastAPI", cached: Any) -> None:
+    """Re-read the rows whose provider the policy now refuses, or allows again."""
+
+    for row in cached.get("providers") or [] if isinstance(cached, dict) else []:
+        provider_id = str(row.get("id") or "") if isinstance(row, dict) else ""
+        if provider_id and bool(row.get("refused")) != bool(provider_refusal(provider_id)):
+            invalidate_provider(app, provider_id)
+
+
 async def _read_catalog_snapshot(
     app: "FastAPI", *, refresh: bool = False, provider_id: str = ""
 ) -> dict[str, Any]:
@@ -439,6 +449,7 @@ async def _read_catalog_snapshot(
     if provider_id and provider_id not in preset_ids:
         raise UnknownCatalogProviderError(provider_id)
     cached = getattr(app.state, "provider_catalog", None)
+    _retire_changed_refusals(app, cached)
     pending = _pending(app)
     # Only the invalidations seen NOW are answered by this read; one that
     # arrives while discovery is awaited stays pending for the next read.

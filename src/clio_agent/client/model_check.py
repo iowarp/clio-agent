@@ -16,8 +16,9 @@ from __future__ import annotations
 import logging
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 import httpx
 
@@ -29,7 +30,7 @@ from clio_agent.client.connection import (
     MissingModel,
     ModelNotReachable,
 )
-from clio_agent.client.errors import ClioConnectionError, error_from_response
+from clio_agent.client.errors import ClioConnectionError, NotFoundError, error_from_response
 from clio_agent.client.provider import Provider
 from clio_agent.client.secret import Secret, reveal
 
@@ -84,6 +85,38 @@ class NotSignedIn(ModelNotReachable):
         self.provider, self.lacks, self.needs_key = provider, lacks, needs_key
 
 
+class ProviderNotAllowed(ModelNotReachable):
+    """The organization's policy, or the server's own configuration, does not allow the
+    model's provider. The server decides it; signing in or giving a key does not help.
+
+    Attributes:
+        provider_id: The refused provider.
+        allowed: The provider ids that are allowed.
+    """
+
+    code = "provider_not_allowed"
+
+    def __init__(self, text: str, *, provider_id: str, allowed: tuple[str, ...]) -> None:
+        super().__init__(text)
+        self.provider_id, self.allowed = provider_id, allowed
+
+    @classmethod
+    def from_refusal(cls, subject: str, refused: Mapping[str, Any], message: str) -> Self:
+        """The error for what the server says under ``refused``, or in an error's details."""
+
+        return cls(
+            f"{subject}: {message}",
+            provider_id=str(refused.get("provider_id") or ""),
+            allowed=tuple(str(item) for item in refused.get("allowed_providers") or ()),
+        )
+
+
+def _raise_if_refused(subject: str, row: Mapping[str, Any]) -> None:
+    refused = row.get("refused")
+    if isinstance(refused, dict):
+        raise ProviderNotAllowed.from_refusal(subject, refused, str(refused.get("message") or ""))
+
+
 def check_model(
     client: ClioClient, model: Provider | None, *, agent_name: str, sends_key: bool = False
 ) -> ModelUse:
@@ -102,6 +135,7 @@ def check_model(
     Raises:
         MissingModel: The script names no model and the server has none.
         NotSignedIn: The server is not signed in to the model's provider, or has no key.
+        ProviderNotAllowed: The server's policy does not allow the model's provider.
         ModelNotReachable: It cannot be given the key or endpoint the script names.
     """
 
@@ -124,8 +158,13 @@ def _server_model(client: ClioClient, agent_name: str) -> ModelUse:
     defaults = client._request("GET", "/v1/session-defaults").json()
     provider_id, model_id = defaults.get("provider_id"), defaults.get("model_id")
     if provider_id and model_id:
+        _raise_if_refused(
+            f"{agent_name} runs on the default model of {_place(client)}",
+            _provider_row(client, str(provider_id)),
+        )
         return ModelUse(str(provider_id), str(model_id), "server")
     lm = _settled_lm(client)
+    _raise_if_refused(f"{agent_name} runs on the model of {_place(client)}", lm)
     provider_id, model_id = lm.get("provider_id") or lm.get("provider"), lm.get("model")
     if lm.get("configured") and provider_id and model_id:
         return ModelUse(str(provider_id), str(model_id), "server")
@@ -152,7 +191,7 @@ def _settled_lm(client: ClioClient) -> dict[str, Any]:
         boot = client._request("GET", "/v1/health", ok_statuses=(503,)).json().get("boot") or {}
         choosing = {step.get("name") for step in boot.get("running") or []} & _CHOOSING_STEPS
         lm = _send(client, "GET", "/v1/providers/lm")
-        if (lm.get("configured") and lm.get("model")) or not choosing:
+        if (lm.get("configured") and lm.get("model")) or lm.get("refused") or not choosing:
             return lm
         if time.monotonic() > deadline:
             logger.warning(
@@ -161,6 +200,15 @@ def _settled_lm(client: ClioClient) -> dict[str, Any]:
             )
             return lm
         time.sleep(POLL_S)
+
+
+def _provider_row(client: ClioClient, provider_id: str) -> dict[str, Any]:
+    """``provider_id`` as the server lists it; empty for one it does not (a saved server)."""
+
+    try:
+        return _send(client, "GET", f"/v1/providers/{provider_id}")
+    except NotFoundError:
+        return {}
 
 
 def _send(client: ClioClient, method: str, path: str, **request: Any) -> dict[str, Any]:
@@ -185,6 +233,8 @@ def _check_reachable(
     owned = connection is None or connection.started
     subject = f"{agent_name} runs on {model.id}/{model.model}, and {_place(client)} cannot"
 
+    row = _send(client, "GET", f"/v1/providers/{model.id}")
+    _raise_if_refused(subject.removesuffix(" cannot"), row)
     given = model.api_key
     # One the script cannot read now: the saved key stands in, when there is one.
     unread = isinstance(given, Secret) and sends_key and not given.available
@@ -202,7 +252,6 @@ def _check_reachable(
                 "Local(isolated=True)."
             )
         )
-    row = _send(client, "GET", f"/v1/providers/{model.id}")
     if model.api_base and not _uses_base(connection, model, row):
         raise ModelNotReachable(
             f"{subject} be pointed at {model.api_base}: it reaches {model.id} at "
@@ -310,4 +359,11 @@ def _check_sign_in(client: ClioClient, model: Provider, subject: str) -> None:
     )
 
 
-__all__ = ["MissingModel", "ModelNotReachable", "ModelUse", "NotSignedIn", "check_model"]
+__all__ = [
+    "MissingModel",
+    "ModelNotReachable",
+    "ModelUse",
+    "NotSignedIn",
+    "ProviderNotAllowed",
+    "check_model",
+]

@@ -42,6 +42,7 @@ from clio_agent.gact.modality_evidence import (
     image_input_capability,
     live_model_modalities,
 )
+from clio_agent.gact.model_policy import require_message_model
 from clio_agent.gact.parts import Part
 from clio_agent.gact.providers.config import (
     _active_lm_supports_vision,
@@ -329,6 +330,7 @@ def _validate_provider_and_payload(
                 )
             ).model_dump(exclude_none=True),
         )
+    require_message_model(app, req.model, sess.model)
     if app.state.agent is None:
         raise HTTPException(
             status_code=503,

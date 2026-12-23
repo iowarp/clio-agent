@@ -12,6 +12,7 @@ from clio_agent.gact.session_defaults import (
 )
 from clio_agent.gact.spotter_availability import register_spotter_routes
 from clio_agent.gact.spotter_quarantine import register_quarantine_routes
+from clio_agent.policy.model_providers import require_provider
 
 
 def register_session_defaults_routes(app: FastAPI) -> None:
@@ -51,6 +52,7 @@ def register_session_defaults_routes(app: FastAPI) -> None:
 
     @app.patch("/v1/session-defaults", response_model=SessionDefaultsResponse)
     async def patch_session_defaults(req: UpdateSessionDefaultsRequest) -> SessionDefaultsResponse:
+        require_provider(req.provider_id or "", at="session_defaults")
         before = app.state.session_defaults.get()
         value = app.state.session_defaults.update(req)
         if (

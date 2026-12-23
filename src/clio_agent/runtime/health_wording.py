@@ -91,6 +91,10 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
             reasons={
                 "lm_provider_unconfigured": "Choose a language model when starting a session.",
                 "lm_provider_status_pending": "CLIO is still checking the language model.",
+                "provider_not_allowed": (
+                    "The language model's provider isn't one your organization allows, "
+                    "so conversations can't run on it."
+                ),
                 "auth_absent": "Sign in to the language model provider to use it.",
                 "auth_unverified": "CLIO couldn't confirm the language model sign-in.",
                 "auth_check_required": (

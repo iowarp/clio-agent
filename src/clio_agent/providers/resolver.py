@@ -382,10 +382,17 @@ def resolve_endpoint_and_handshake(
         skeleton, plus any structured handshake-fallback reason. Call
         :meth:`ResolvedLMSpec.materialize` to resolve the credential and get the
         runnable config.
+
+    Raises:
+        ProviderNotAllowed: The policy does not allow the provider, so it is not contacted.
     """
+    from clio_agent.policy.model_providers import require_provider  # noqa: PLC0415
     from clio_agent.providers.credentials import _account_of  # noqa: PLC0415
 
     skeleton, placeholder = _build_key_less_skeleton(spec)
+    require_provider(
+        skeleton.provider_id or skeleton.provider, server_id=skeleton.server_id, at="resolve"
+    )
     fallback = _fold_handshake(skeleton, spec, ttl_s=ttl_s, force=force)
     default_ref = _account_of(spec.credential_ref) == ""
     return ResolvedLMSpec(

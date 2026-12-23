@@ -34,6 +34,7 @@ from clio_agent.gact.message_context_tokens import (
     TOKEN_ESTIMATE_METHOD,
     estimate_message_context_tokens,
 )
+from clio_agent.gact.model_policy import server_model_refusal
 from clio_agent.gact.protocol_v3 import capabilities_to_v3, project_for_request
 from clio_agent.gact.provenance.child_projection import CHILD_ACTIVITY_PROJECTION_CAPABILITY
 from clio_agent.gact.providers.boot_selection import explicit_lm_provider
@@ -41,6 +42,7 @@ from clio_agent.gact.providers.config import _effective_lm_config
 from clio_agent.gact.routes import health_boot
 from clio_agent.gact.routes.health_projection import (
     integration_to_wire,
+    refused_provider_report,
     unconfigured_provider_report,
 )
 from clio_agent.gact.routes.provider_probe_env import runtime_provider_probe_env
@@ -313,9 +315,10 @@ def collect_health_report(app: FastAPI) -> RuntimeReport:
         include_process_census=False,
     )
     report.integrations.append(probe_managed_packages())
-    return unconfigured_provider_report(
+    report = unconfigured_provider_report(
         report, provider_configured=configured or bool(explicit_lm_provider())
     )
+    return refused_provider_report(report, server_model_refusal(app))
 
 
 #: A report this young is served as is; an older one is refreshed by one collection

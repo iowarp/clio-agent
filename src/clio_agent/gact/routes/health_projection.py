@@ -10,6 +10,7 @@ from clio_agent.gact.types import (
     IntegrationProgress,
     IntegrationProgressComponent,
 )
+from clio_agent.policy.model_providers import ProviderNotAllowed
 from clio_agent.runtime import health_wording
 from clio_agent.runtime.status import (
     IntegrationState,
@@ -110,6 +111,30 @@ def _row_progress(item: IntegrationStatus) -> IntegrationProgress | None:
         total_count=total if isinstance(total, int) else None,
         components=components,
         started_at=float(started) if isinstance(started, (int, float)) else None,
+    )
+
+
+def refused_provider_report(
+    report: RuntimeReport, refusal: ProviderNotAllowed | None
+) -> RuntimeReport:
+    """Report a server model whose provider the policy does not allow as such.
+
+    The provider may answer its probe; no turn runs on it, so the row never reads ready.
+    """
+
+    if refusal is None:
+        return report
+    row = IntegrationStatus(
+        name="lm_provider",
+        state=IntegrationState.MISCONFIGURED,
+        summary=str(refusal),
+        config_source="policy:models.allowed_providers",
+        next_action="Choose a model of an allowed provider.",
+        details=refusal.details(),
+        required=True,
+    )
+    return RuntimeReport(
+        integrations=[row if item.name == "lm_provider" else item for item in report.integrations]
     )
 
 

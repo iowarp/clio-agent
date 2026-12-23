@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from clio_agent.gact.agents.resolution import SessionAgentUnavailable, prepare_session_agent
 from clio_agent.gact.fleet_settings import fleet_settings
+from clio_agent.gact.model_policy import usable_choice
 from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.search_assistant import SEARCH_AGENT, read_search_source
@@ -62,7 +63,11 @@ def register_search_assistant_routes(app: FastAPI) -> None:
             )
 
             raise HTTPException(422, detail=agent_unavailable_envelope(exc)) from exc
-        choice = fleet_settings()["search"]
+        choice = usable_choice(
+            fleet_settings()["search"],
+            role="the search assistant",
+            session_id=parent.id if parent else "",
+        )
         defaults = app.state.session_defaults.get()
         inherited = (parent.model if parent else None) or (
             {"provider_id": defaults.provider_id, "model_id": defaults.model_id}

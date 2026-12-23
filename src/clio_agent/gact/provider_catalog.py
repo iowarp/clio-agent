@@ -19,6 +19,7 @@ from clio_agent.gact.modality_evidence import DOCUMENTED_MODALITY_REASONS
 from clio_agent.gact.providers.working_context import model_context_controls
 from clio_agent.gact.types import LMProviderPreset
 from clio_agent.lm import dialect_wire
+from clio_agent.policy.model_providers import ProviderNotAllowed, provider_refusal
 from clio_agent.providers import model_discovery
 from clio_agent.providers.capabilities import invalidation
 from clio_agent.providers.capabilities.accepted_parameters import accepted_parameters_for
@@ -453,9 +454,33 @@ async def _with_last_good(
     return served, model_discovery.last_good_staleness(last_good, report)
 
 
+def _refused_record(preset: LMProviderPreset, refusal: ProviderNotAllowed) -> dict[str, Any]:
+    """The record of a provider the policy does not allow: listed, never contacted."""
+
+    now = _now_iso()
+    return {
+        "id": preset.id,
+        "name": preset.label,
+        "kind": preset.provider,
+        "endpoint": preset.api_base,
+        "auth_method": preset.auth_method,
+        "auth_label": preset.auth_label,
+        "configuration_url": f"/settings/providers?provider={preset.id}",
+        "connectivity": "skipped",
+        "auth": "deferred",
+        "health": "unavailable",
+        "freshness": {"generated_at": now, "read_at": now, "source": "unavailable"},
+        "failure": str(refusal),
+        "refused": refusal.to_wire(),
+        "models": [],
+    }
+
+
 async def discover_provider(preset: LMProviderPreset, *, refresh: bool = False) -> dict[str, Any]:
     """Run one passive handshake and return a normalized provider record."""
 
+    if (refusal := provider_refusal(preset.id)) is not None:
+        return _refused_record(preset, refusal)
     bootstrap_failure = await _ensure_codex_live_catalog(preset)
     report = await run_handshake(
         HandshakeContext(

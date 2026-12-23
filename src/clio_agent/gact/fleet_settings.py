@@ -12,6 +12,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from clio_agent import conf
+from clio_agent.gact.model_policy import usable_choice
+from clio_agent.policy.model_providers import require_provider
 from clio_agent.user_config_document import (
     USER_CONFIG_LOCK,
     read_document,
@@ -152,14 +154,29 @@ def fleet_settings(app: Any = None) -> dict[str, Any]:
 
 
 def save_fleet_settings(update: FleetUpdate, app: Any = None) -> dict[str, Any]:
-    """Save only the changed roles under the shared configuration lock."""
+    """Save only the changed roles under the shared configuration lock.
+
+    Raises:
+        ProviderNotAllowed: A role is given a model whose provider the policy does not allow.
+    """
     with USER_CONFIG_LOCK:
         conf.reload()
         if update.revision != fleet_settings(app)["revision"]:
             raise ValueError("Fleet settings changed; reload before saving")
-        for choice in [*update.judges.values(), update.search, update.spotter, update.fast]:
+        saved = fleet_settings(app)
+        saved |= saved["judges"]
+        chosen: dict[str, JudgeModel | None] = {
+            **{str(role): choice for role, choice in update.judges.items()},
+            "search": update.search,
+            "spotter": update.spotter,
+            "fast": update.fast,
+        }
+        for name, choice in chosen.items():
             if choice and (not choice.model_id.strip() or not _known_account(choice.provider_id)):
                 raise ValueError("Choose a configured provider and a nonempty model")
+            # A choice made before the policy came is kept: it must not block another change.
+            if choice and choice.model_dump() != saved.get(name):
+                require_provider(choice.provider_id, at="helper_role")
         path = user_config_path()
         document = read_document(path)
         fleet = dict(document.get("fleet") or {})
@@ -187,12 +204,21 @@ def save_fleet_settings(update: FleetUpdate, app: Any = None) -> dict[str, Any]:
         return fleet_settings(app)
 
 
+def role_choice(role: JudgeRole, session_id: str = "") -> dict[str, str] | None:
+    """The model set for ``role``, ``{provider_id, model_id}``, or ``None``.
+
+    One whose provider the policy does not allow counts as not set (:func:`usable_choice`).
+    """
+    choice = fleet_settings()["judges"][role]
+    return usable_choice(choice, role=f"the {role} role", session_id=session_id)
+
+
 def judge_route(
     role: JudgeRole, caller: Any, adapter: Any = None, session_id: str = ""
 ) -> tuple[Any, Any]:
     """Resolve a judge using its own provider credentials; an unset role runs on the fast
     model (:mod:`clio_agent.gact.fleet.fast_model`) of ``session_id``, else the exact caller."""
-    raw = fleet_settings()["judges"][role]
+    raw = role_choice(role, session_id)
     if raw is None:
         from clio_agent.gact.fleet.fast_model import fast_route  # noqa: PLC0415
 

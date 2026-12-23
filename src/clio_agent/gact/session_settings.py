@@ -161,6 +161,9 @@ def _check_model(value: Any) -> dict[str, str]:
 
     if account_provider(value["provider_id"]) is None:
         raise ValueError(f"no provider or saved model server is called {value['provider_id']!r}")
+    from clio_agent.policy.model_providers import require_provider  # noqa: PLC0415
+
+    require_provider(value["provider_id"], at="session_settings")
     return {"provider_id": value["provider_id"], "model_id": value["model_id"]}
 
 
@@ -302,6 +305,7 @@ def requested_settings(block: Mapping[str, Any] | None, *, unattended: bool) -> 
     Raises:
         SettingRefused: A key no session may set, a value the key does not take, a
             question in a session nobody watches, or a key an operator locked.
+        ProviderNotAllowed: It names a model whose provider the policy does not allow.
     """
 
     checked: dict[str, Any] = {}

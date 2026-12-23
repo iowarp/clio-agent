@@ -66,6 +66,7 @@ from clio_agent.gact.runtime.type_parsing import (
 from clio_agent.gact.session_inputs import with_required
 from clio_agent.gact.spawn_tools import build_spawn_runtime_tools
 from clio_agent.lm.session_clients import session_model
+from clio_agent.policy.model_providers import turn_on_provider
 from clio_agent.runtime import trace
 
 logger = logging.getLogger(__name__)
@@ -763,6 +764,10 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                 forward_config = self._resolved_spec.materialize(self._cred_resolver)
                 try:
                     with (
+                        turn_on_provider(
+                            forward_config.provider_id or forward_config.provider,
+                            server_id=forward_config.server_id,
+                        ),
                         session_model(forward_config, self.agent_def.id, session_id) as lm,
                         dspy.track_usage(),
                         dspy.context(lm=lm),

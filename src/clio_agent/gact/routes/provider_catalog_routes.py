@@ -16,6 +16,7 @@ from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.provider_auth import handle_auth_action
 from clio_agent.gact.routes.provider_auth_copilot import copilot_handshake_gate, copilot_readiness
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, LMProviderPreset
+from clio_agent.policy.model_providers import require_provider
 from clio_agent.providers.dependencies import (
     ProviderDependencyInstallError,
     ProviderExtraNotInstallableError,
@@ -162,6 +163,7 @@ def register_provider_catalog_routes(
                 ).model_dump(exclude_none=True),
             )
 
+        require_provider(provider_id, at="provider_models")
         if preset.provider in {"codex", "claude_code", "copilot"}:
             _, message, verified, _ = (
                 _codex_readiness()
@@ -362,6 +364,7 @@ def register_provider_catalog_routes(
                     )
                 ).model_dump(exclude_none=True),
             )
+        require_provider(provider_id, at="handshake")
         if refresh:
             # An explicit check is new evidence: the catalog snapshot must not keep
             # serving what the provider looked like before it.

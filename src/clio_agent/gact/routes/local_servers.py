@@ -30,6 +30,7 @@ from clio_agent.gact import local_server_store as store
 from clio_agent.gact.lm_provider_types import LMProviderRequest
 from clio_agent.gact.providers.response_settings import SETTING_FIELDS
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.policy.model_providers import provider_refusal, require_provider
 
 if TYPE_CHECKING:
     from clio_agent.gact.lm_provider_types import LMProviderPreset
@@ -255,10 +256,14 @@ def register_local_server_routes(app: FastAPI, presets: "list[LMProviderPreset]"
 
     @app.get("/v1/providers/servers")
     async def list_local_servers(check: bool = False) -> dict[str, Any]:
-        """Every saved server with its latest check; ``check=true`` probes them all now."""
+        """Every saved server with its latest check; ``check=true`` probes them now.
+
+        One the policy does not allow is listed and never contacted.
+        """
         saved = entries()
         if check:
-            return {"servers": list(await asyncio.gather(*(checked(entry) for entry in saved)))}
+            usable = [entry for entry in saved if provider_refusal(entry.id) is None]
+            await asyncio.gather(*(checked(entry) for entry in usable))
         return {"servers": [listed(entry) for entry in saved]}
 
     @app.post("/v1/providers/servers")
@@ -266,6 +271,7 @@ def register_local_server_routes(app: FastAPI, presets: "list[LMProviderPreset]"
         """Save a server (a catalog runtime's address, or a custom one), then check it."""
         if req.preset_id:
             preset_for(req.preset_id)
+        require_provider(req.preset_id or store.CUSTOM_SERVER_PRESET_ID, at="model_server")
         preset_id, label = own_entry(req.preset_id, req.address, req.label)
         before = {e.id: e.address for e in entries()}
         try:
@@ -289,6 +295,7 @@ def register_local_server_routes(app: FastAPI, presets: "list[LMProviderPreset]"
     @app.patch("/v1/providers/servers/{server_id}")
     async def update_local_server(server_id: str, req: UpdateServerRequest) -> dict[str, Any]:
         """Change a saved server's address or label, then check it."""
+        require_provider(server_id, at="model_server")
         try:
             current = store.get_server(server_id)
             entry = store.update_server(
@@ -330,4 +337,5 @@ def register_local_server_routes(app: FastAPI, presets: "list[LMProviderPreset]"
         entry = next((e for e in entries() if e.id == server_id), None)
         if entry is None:
             raise _error(404, "not_found", f"no saved server: {server_id}")
+        require_provider(server_id, at="model_server")
         return await checked(entry)
