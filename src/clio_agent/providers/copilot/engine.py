@@ -99,6 +99,7 @@ from clio_agent.providers.stream_stall import (
     stall_notice,
     stall_waiting,
     stream_silence_limit_s,
+    tries,
 )
 from clio_agent.runtime.lm_activity import note_lm_output_for
 
@@ -331,8 +332,12 @@ def _show_silence_failed(exc: CopilotStreamSilent, model: str, effort: str | Non
     thinking = f" at reasoning effort {effort}" if effort else ""
     stall_notice(
         "copilot",
-        f"GitHub Copilot ({model}{thinking}) sent no output for {duration(exc.silent_s)}, "
-        f"though its runtime still answered. The call was ended and can be retried.",
+        lambda n: (
+            f"GitHub Copilot ({model}{thinking}) sent no output for "
+            f"{duration(exc.silent_s)}{tries(n)}, though its runtime still answered. "
+            "The call was ended and can be retried."
+        ),
+        repeat_key=f"copilot:silent:{model}",
         silent_s=round(exc.silent_s, 1),
         limit_s=exc.limit_s,
         model=model,
@@ -346,8 +351,12 @@ def _show_runtime_lost(exc: CopilotRuntimeUnresponsive, model: str, effort: str 
     thinking = f" at reasoning effort {effort}" if effort else ""
     stall_notice(
         "copilot",
-        f"GitHub Copilot ({model}{thinking}) sent nothing for {duration(exc.silent_s)} and "
-        "its runtime stopped answering. The call was ended and can be retried.",
+        lambda n: (
+            f"GitHub Copilot ({model}{thinking}) sent nothing for {duration(exc.silent_s)}"
+            f"{tries(n)}{',' if n > 1 else ''} and its runtime stopped answering. "
+            "The call was ended and can be retried."
+        ),
+        repeat_key=f"copilot:runtime_lost:{model}",
         silent_s=round(exc.silent_s, 1),
         ping_failed=exc.reason,
         model=model,
@@ -361,8 +370,12 @@ def _show_phase_failed(exc: ProviderPhaseTimeout, model: str, effort: str | None
     thinking = f" at reasoning effort {effort}" if effort else ""
     stall_notice(
         "copilot",
-        f"GitHub Copilot ({model}{thinking}) stopped responding after {duration(exc.silent_s)} "
-        f"during {exc.phase}. The call was ended so you can retry.",
+        lambda n: (
+            f"GitHub Copilot ({model}{thinking}) stopped responding after "
+            f"{duration(exc.silent_s)}{tries(n)}{',' if n > 1 else ''} during {exc.phase}. "
+            "The call was ended so you can retry."
+        ),
+        repeat_key=f"copilot:phase:{exc.phase}:{model}",
         phase=exc.phase,
         silent_s=round(exc.silent_s, 1),
         limit_s=exc.limit_s,

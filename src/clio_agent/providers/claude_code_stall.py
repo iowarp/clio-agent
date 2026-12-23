@@ -1,4 +1,5 @@
-"""A Claude Code call's stall handling: growing waits, recorded quietly, and a notice per resend.
+"""A Claude Code call's stall handling: growing waits, recorded quietly, and one notice
+that follows the resends (updated in place while it is the turn's latest row).
 
 The waits come from :func:`.claude_code_expiry.stall_waits`; nothing here fails the turn.
 """
@@ -75,6 +76,7 @@ class _StallLadder:
             f"Claude Code sent nothing for {_duration(exc.idle_s)}. Retrying the request "
             f"(attempt {self.attempt}) and waiting up to {_duration(wait)}. "
             "Stop the turn to cancel.",
+            repeat_key="claude_code:resend",
             silent_s=exc.idle_s,
             next_wait_s=wait,
             retry_attempt=self.attempt,
@@ -82,5 +84,5 @@ class _StallLadder:
         )
 
 
-def _stall_notice(text: str, **metadata: Any) -> None:
-    stall_notice("claude_code", text, **metadata)
+def _stall_notice(text: str, *, repeat_key: str = "", **metadata: Any) -> None:
+    stall_notice("claude_code", text, repeat_key=repeat_key, **metadata)

@@ -197,6 +197,8 @@ class TurnTranscript:
         # chunk, so a whitespace-only part is never seen live (gact-tui#368).
         self._open_announced: bool = False
         self._once_keys: set[str] = set()
+        # repeat key -> (its row, consecutive occurrences): see ``repeat_part``.
+        self._repeats: dict[str, tuple[Part, int]] = {}
         # (agent_id, field) -> closed non-empty final texts, for the identity
         # checks that replace finalize's content comparisons (design §3.1).
         self._closed_text: dict[tuple[str, str], list[str]] = {}
@@ -427,6 +429,48 @@ class TurnTranscript:
                 return None
             self._once_keys.add(key)
             return self.append_part(part, **kw)
+
+    def repeat_part(self, key: str, build: Callable[[int], Part]) -> Optional[Part]:
+        """Show a repeated event as one row that counts its repeats.
+
+        ``build(n)`` makes the row for the ``n``-th consecutive occurrence of ``key``.
+        While the row is still the turn's latest, a repeat replaces it in place
+        (``message.part.updated``, same id and position); once anything else follows
+        it, the next occurrence starts a new row at 1. A call retried after the same
+        failure is then one row saying how many tries failed, not one row per try.
+        """
+
+        with self._lock:
+            if self._frozen:
+                self._audit_late_op("repeat_part", key=key)
+                return None
+            previous = self._repeats.get(key)
+            if (
+                previous is not None
+                and self._parts
+                and self._parts[-1] is previous[0]
+                and previous[0].id not in self._sealed
+            ):
+                existing, count = previous
+                part = build(count + 1)
+                part.id = existing.id
+                part.sequence = existing.sequence
+                self._parts[-1] = part
+                self._repeats[key] = (part, count + 1)
+                self._publisher.publish(
+                    "message.part.updated",
+                    {
+                        "turn_id": self.turn_id,
+                        "message_id": self.ensure_message(),
+                        "stream_source": str(part.metadata.get("stream_source") or "live"),
+                        "part": part.to_wire(),
+                    },
+                )
+                return part
+            appended = self.append_part(build(1))
+            if appended is not None:
+                self._repeats[key] = (appended, 1)
+            return appended
 
     def has_part_key(self, key: str) -> bool:
         """True when :meth:`append_part_once` already consumed ``key`` this turn."""
