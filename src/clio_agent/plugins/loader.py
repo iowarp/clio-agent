@@ -53,6 +53,7 @@ from clio_agent.plugins.records import (
     FRAGMENT_SECTIONS,
     FRAGMENT_SESSIONS,
     FRAGMENT_WHEN_KEYS,
+    SCRIPT_MARKETPLACE,
     CatalogRecord,
     Diagnostic,
     FlowRecord,
@@ -63,6 +64,7 @@ from clio_agent.plugins.records import (
     SubagentRecord,
     ToolRecord,
 )
+from clio_agent.plugins.script_declarations import read_script_declarations
 from clio_agent.plugins.skill_rules import skill_identity, skill_problem
 from clio_agent.plugins.subagent_files import read_subagents
 from clio_agent.plugins.workflows import read_workflows
@@ -871,7 +873,7 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                             tools=value.tools,
                             before=_qualify(plugin, value.before),
                             after=_qualify(plugin, value.after),
-                            fail_closed=value.fail_closed,
+                            fail_closed=bool(value.fail_closed),
                         )
                     )
                 elif folder == "subagents" and isinstance(value, Subagent):
@@ -1127,6 +1129,11 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
     has_python = static.has_python
     clio_dir = root / NAMESPACE
     parts = _PythonParts()
+    script_tools: tuple[ToolRecord, ...] = ()
+    script_hooks: tuple[HookRecord, ...] = ()
+    if marketplace == SCRIPT_MARKETPLACE:  # only a script has functions to answer with
+        script_tools, script_hooks, script_diags = read_script_declarations(clio_dir, plugin)
+        diagnostics += script_diags
     if trusted:
         parts = _python_parts(root, plugin, texts)
         diagnostics += parts.diagnostics
@@ -1212,8 +1219,8 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
         prefers=dict(declaration.get("prefers") or ext.get("prefers") or {}),
         skills=tuple(skills),
         mcp_servers=servers,
-        tools=tuple(parts.tools),
-        hooks=(*parts.hooks, *file_hooks),
+        tools=(*parts.tools, *script_tools),
+        hooks=(*parts.hooks, *file_hooks, *script_hooks),
         subagents=(*static.subagents, *parts.subagents),
         flows=tuple(parts.flows),
         fragments=tuple(fragments),

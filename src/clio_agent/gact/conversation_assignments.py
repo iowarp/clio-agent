@@ -23,6 +23,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
     argument_digest,
 )
+from clio_agent.gact import context as gact_context
 from clio_agent.gact.assignment_pending import pending_work
 from clio_agent.gact.assignment_response import assignment_outputs
 from clio_agent.gact.fleet.child_model import warm_model_catalog
@@ -180,11 +181,15 @@ def observe_child_lifecycle(self: Conversations, task: TaskSnapshot, *, started:
     session = self.sessions.get(task.owner.session_id)
     workspace = self.app.state.workspaces.get(session.workspace_id) if session is not None else None
     dispatch = dispatch_subagent_start if started else dispatch_subagent_stop
-    dispatch(
-        session_id=task.owner.session_id,
-        cwd=workspace.root_path if workspace is not None else "",
-        payload={"task_id": task.handle, "status": task.status},
-    )
+    token = gact_context.set_app(self.app)  # a session's plugin hooks are the app's
+    try:
+        dispatch(
+            session_id=task.owner.session_id,
+            cwd=workspace.root_path if workspace is not None else "",
+            payload={"task_id": task.handle, "status": task.status},
+        )
+    finally:
+        gact_context.reset(token)
 
 
 def _new_assignment(

@@ -10,6 +10,7 @@ agents, and prints a verdict.
 | [`own_server.py`](own_server.py) | an agent on a server of its own | runs without the write fence, with its own settings, and leaves the server up for the next run |
 | [`barebone.py`](barebone.py) | a model with nothing added | answers a question with no tools and no CLIO instructions, in one model call |
 | [`own_content.py`](own_content.py) | one agent with its own instructions, [skill](lab_report/SKILL.md), [MCP server](stats_server/main.py) and subagent | writes up an instrument run the way the lab's skill says |
+| [`own_tools.py`](own_tools.py) | one agent with tools and hooks that run in the script | the agent calls a function of the script, and the script's hook refuses one of the agent's commands |
 | [`typed_result.py`](typed_result.py) | one agent with a typed result | returns a Python object checked against a type, and shows what a result that cannot be met looks like |
 | [`settings.py`](settings.py) | one agent with its own tool and model settings | a reviewer that cannot run or change anything, and an analyst that works only by writing scripts; prints who chose each setting |
 | [`sandbox.py`](sandbox.py) | one agent with its own sandbox | lets a build write one extra folder, see chosen variables and reach listed hosts, and shows a refused host |

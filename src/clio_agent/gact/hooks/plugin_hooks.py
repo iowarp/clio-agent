@@ -1,7 +1,8 @@
 """Hooks contributed by a session's resolved plugins.
 
 A plugin ships hooks as SDK ``@hook`` functions (``ai.iowarp.clio/hooks/*.py``)
-or, when imported from a Claude Code plugin, as ``hooks/hooks.json`` commands.
+or, when imported from a Claude Code plugin, as ``hooks/hooks.json`` commands. A script's
+own hooks run in the script (:mod:`clio_agent.gact.hooks.script_hooks`).
 Resolution orders them child to parent and by ``before``/``after``; the
 dispatcher runs a session's plugin hooks in that order, ahead of the
 user/project/managed ``hooks.json`` entries. Plugin hooks were trusted with
@@ -10,6 +11,7 @@ their plugin (the marketplace trust step), so they carry ``trust="trusted"``.
 
 from __future__ import annotations
 
+import json
 import threading
 from typing import Any
 
@@ -25,7 +27,9 @@ _LOCK = threading.Lock()
 
 def _entry(row: dict[str, Any]) -> HookEntry:
     tools = str(row.get("tools") or "")
-    if row["kind"] == "python":
+    if row["kind"] == "script":
+        run = HookRun(type="script", command=str(row["offline"]))
+    elif row["kind"] == "python":
         run = HookRun(
             type="python", command=str(row["root"]), args=(str(row["module"]), str(row["attr"]))
         )
@@ -81,13 +85,67 @@ def plugin_hook_entries(session_id: str) -> list[HookEntry]:
     return entries
 
 
+def hook_event(envelope: HookEnvelope) -> dict[str, Any]:
+    """The fields of the :class:`clio.HookEvent` an SDK hook gets for ``envelope``."""
+
+    payload = envelope.payload
+    if envelope.model_request is not None:
+        payload = {**(payload or {}), "request": envelope.model_request.to_json()}
+    return {
+        "event": envelope.hook_event_name,
+        "session_id": envelope.session_id,
+        "turn_id": envelope.turn_id,
+        "cwd": envelope.cwd,
+        "tool_name": envelope.tool_name,
+        "tool_input": envelope.tool_input,
+        "prompt": envelope.prompt,
+        "payload": payload,
+        "answer": (payload or {}).get("answer") if envelope.hook_event_name == ANSWER else None,
+    }
+
+
+def decision_from(result: Any, hook_id: str) -> HookDecision:
+    """What an SDK hook's return value decides.
+
+    Raises:
+        HookInfraError: It is not something a hook may return.
+    """
+
+    if result is None:
+        return HookDecision(decision="allow", hook_id=hook_id)
+    if isinstance(result, HookDecision):
+        return result
+    if not isinstance(result, dict):
+        raise HookInfraError(
+            "hook_crashed", f"hook {hook_id!r} returned {type(result).__name__}", hook_id=hook_id
+        )
+    decision = str(result.get("decision") or "allow")
+    if decision not in ("allow", "deny"):
+        raise HookInfraError(
+            "hook_crashed",
+            f"hook {hook_id!r} returned unknown decision {decision!r}",
+            hook_id=hook_id,
+        )
+    check = result.get("check")
+    output = result.get("answer") or result.get("output") or ""
+    return HookDecision(
+        decision=decision,  # type: ignore[arg-type]
+        reason=str(result.get("reason") or ""),
+        additional_context=str(result.get("additional_context") or ""),
+        hook_id=hook_id,
+        note=str(result.get("note") or ""),
+        check=check if isinstance(check, dict) else None,
+        updated_output=output if isinstance(output, str) else json.dumps(output, default=str),
+    )
+
+
 class PythonHookAdapter(HookAdapter):
     """Run an SDK ``@hook`` function in process.
 
     The function receives a :class:`clio.HookEvent`. It returns
     ``None`` to allow, or a mapping with ``decision``, ``reason`` and
     ``additional_context`` (an ``answer`` hook adds ``note``, ``check`` and
-    ``answer``); raising :class:`PermissionError` denies with its message. Any
+    ``answer``, a ``tool_result`` hook ``output``); raising :class:`PermissionError` denies with its message. Any
     other exception is a typed hook infrastructure failure.
     """
 
@@ -110,19 +168,7 @@ class PythonHookAdapter(HookAdapter):
                 "hook_crashed", f"hook {entry.id!r} could not load: {exc}", hook_id=entry.id
             ) from exc
         function = spec.function if isinstance(spec, HookSpec) else spec
-        event = HookEvent(
-            event=envelope.hook_event_name,
-            session_id=envelope.session_id,
-            turn_id=envelope.turn_id,
-            cwd=envelope.cwd,
-            tool_name=envelope.tool_name,
-            tool_input=envelope.tool_input,
-            prompt=envelope.prompt,
-            payload=envelope.payload,
-            answer=(envelope.payload or {}).get("answer")
-            if envelope.hook_event_name == ANSWER
-            else None,
-        )
+        event = HookEvent(**hook_event(envelope))
         try:
             result = function(event)
         except PermissionError as exc:
@@ -135,28 +181,4 @@ class PythonHookAdapter(HookAdapter):
                 f"hook {entry.id!r} raised {type(exc).__name__}: {exc}",
                 hook_id=entry.id,
             ) from exc
-        if result is None:
-            return HookDecision(decision="allow", hook_id=entry.id)
-        if isinstance(result, HookDecision):
-            return result
-        if isinstance(result, dict):
-            decision = str(result.get("decision") or "allow")
-            if decision not in ("allow", "deny"):
-                raise HookInfraError(
-                    "hook_crashed",
-                    f"hook {entry.id!r} returned unknown decision {decision!r}",
-                    hook_id=entry.id,
-                )
-            check = result.get("check")
-            return HookDecision(
-                decision=decision,  # type: ignore[arg-type]
-                reason=str(result.get("reason") or ""),
-                additional_context=str(result.get("additional_context") or ""),
-                hook_id=entry.id,
-                note=str(result.get("note") or ""),
-                check=check if isinstance(check, dict) else None,
-                updated_output=str(result.get("answer") or ""),
-            )
-        raise HookInfraError(
-            "hook_crashed", f"hook {entry.id!r} returned {type(result).__name__}", hook_id=entry.id
-        )
+        return decision_from(result, entry.id)

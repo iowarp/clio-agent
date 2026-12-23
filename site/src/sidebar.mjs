@@ -167,6 +167,7 @@ export const sidebar = [
 			{ label: 'Start here', slug: 'docs/python' },
 			{ label: 'Define an agent', slug: 'docs/python/define-an-agent' },
 			{ label: 'Bring your own content', slug: 'docs/python/bring-your-own' },
+			{ label: 'Tools and hooks of your own', slug: 'docs/python/tools-and-hooks' },
 			{ label: 'Settings', slug: 'docs/python/settings' },
 			{ label: 'Sandbox and network', slug: 'docs/python/sandbox-and-network' },
 			{ label: 'Secrets, set-up and data', slug: 'docs/python/secrets-and-data' },

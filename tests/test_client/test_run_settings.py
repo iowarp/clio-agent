@@ -15,7 +15,7 @@ import pytest
 import clio.definition
 import clio.run_settings
 import clio.running
-from clio import Agent, AgentDefinitionError, Mode, Ollama, Scratch, SettingValue
+from clio import Agent, Mode, Ollama, Scratch, SettingValue
 from clio.running import SessionAttended
 from clio.settings import known_settings
 from clio_agent.client import ClioClient, ClioOptions, ModelUse, ServerSetupError
@@ -146,8 +146,6 @@ def test_a_new_setting_is_one_new_module(
 def test_a_new_definition_attribute_is_one_new_module(
     add_module: Callable[[Any, str, str], None],
 ) -> None:
-    with pytest.raises(AgentDefinitionError, match="does not support in a script yet"):
-        type("Early", (Agent,), {"hooks": ["x"]})
     source = (
         "from clio.definition import declared\n"
         'ATTRIBUTES = {"lore": "knowledge the script brings"}\n'

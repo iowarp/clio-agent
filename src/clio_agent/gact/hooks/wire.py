@@ -207,6 +207,14 @@ _HOOK_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
             "(never an infinite loop)"
         ),
     },
+    "script_hooks_offline": {
+        "severity": "warning",
+        "detail": (
+            "a script's own hook was due and the script is not running any more; the call "
+            "was refused when the hook asks for that ('refused': true), and else the hook "
+            "was skipped"
+        ),
+    },
     "hook_cancelled": {
         "severity": "warning",
         "detail": (
