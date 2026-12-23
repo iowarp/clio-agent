@@ -405,3 +405,23 @@ published packages and none was run against a model.
 - clio-agent pins gact-tui at a commit on gact-tui's `sdk-work`; move the pin when that
   branch is merged.
 
+## Notes from the lead for the work after this
+
+- **`core` is one plugin and should be several.** An agent without `core` that still has
+  tools is told nothing when a long tool result is cut, because that note is one of
+  core's injections. The lead's reading: a bare agent should have no tools, and `core`
+  should be split (tools, MCP, and so on), each part carrying its own injections. Not
+  done here.
+- **"The agent says so" (plan 16.2, item 6) is not a sound check.** An agent that is not
+  offered a tool has no reason to mention it and does not try to call it. The live run
+  showed exactly that; the scripted journey is what shows the tool is absent from the
+  model's request.
+- **A deny list can be got around by an agent that extends itself** in an unattended run
+  (it writes a plugin and offers it to itself, or offers back a plugin the script
+  dropped). Dropping `builder` or using an allow-list closes it. Whether an unattended
+  run should refuse this is the lead's decision; the code is unchanged.
+- **A failed join of a plugin's MCP server** is still reported to the agent as "The person
+  added the plugin" (`connector_join_listing_failed`). Not fixed.
+- **Plan mode does not protect a workspace under the temporary folder**, because temporary
+  folders are always writable. The page says so.
+
