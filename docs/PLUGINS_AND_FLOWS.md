@@ -768,9 +768,9 @@ cancelled. A completed workflow returns the answers of its final steps (then
 the earlier ones), `results` (each step's answer), `workflow` (steps with
 status and handle) and the merged `workflow_state`. That merge walks completed
 steps in definition order, so the winner of a key does not depend on which
-child finished first. A key two steps set differently is a `conflicts` row and
-a `workflow_state_conflict` event (`key`, `earlier`, `later`, and the winner's
-definition `index`). `gather` still merges in call order.
+child finished first. A key two steps set differently is recorded as a replaced-value row in `conflicts` and
+a `workflow_state_conflict` event (`key`, `earlier`, `later`, `earlier_value`, `later_value`,
+optional `earlier_step` / `later_step`, and the winner's definition `index`). `gather` still merges in call order.
 
 ### council and arena
 
