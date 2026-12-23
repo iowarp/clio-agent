@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sysconfig
@@ -14,6 +13,8 @@ from uuid import uuid4
 import httpx
 import pytest
 from conftest import MODEL_ID, Clio, tool_turn, wait_for
+
+from clio_agent.client import Message
 
 pytestmark = [
     pytest.mark.e2e,
@@ -52,9 +53,9 @@ def _review(clio: Clio, sid: str, code: dict[str, Any], receipt: str) -> None:
     )
     assert not (clio.workspace / "receipt.txt").exists()
     assert code["files_total"] == 1 and code["additions"] == 1 and code["deletions"] == 0, code
-    assert [row["path"] for row in code["files"]] == ["receipt.txt"]
+    assert code["files"] == [{"path": "receipt.txt", "status": "A", "additions": 1, "deletions": 0}]
     assert code["diff"] == review["patch"] and f"+{receipt}\n" in code["diff"]
-    assert [row["path"] for row in review["files"]] == ["receipt.txt"]
+    assert [(row["path"], row["status"]) for row in review["files"]] == [("receipt.txt", "A")]
     assert not review["dirty"] and code["head_commit"] == review["head_commit"], code
     assert code["commits"][0]["sha"] == code["head_commit"]
 
@@ -104,19 +105,20 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
         ]
     )
     with clio.client() as client:
+        approvals: dict[str, set[str]] = {}
 
-        def answered(sid: str, count: int = 1) -> list[Any]:
+        def answered(sid: str, count: int = 1) -> list[Message]:
             for question in client.permissions.list(session_id=sid, status="pending").permissions:
-                assert question.tool_call.tool_name in {"external_edit", "external_execute"}, (
-                    question
-                )
+                tool = question.tool_call.tool_name
+                assert tool in {"external_edit", "external_execute"}, question
                 client.permissions.respond(question.id, "allow")
+                approvals.setdefault(sid, set()).add(tool)
             replies = [
                 m for m in client.messages.list(sid) if m.role == "assistant" and m.stop_reason
             ]
             return replies if len(replies) >= count else []
 
-        def report(sid: str, receipt: str) -> tuple[Any, dict[str, Any]]:
+        def report(sid: str, receipt: str) -> tuple[Message, dict[str, Any]]:
             try:
                 messages = wait_for(
                     lambda: answered(sid),
@@ -147,6 +149,7 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
             assert not code["changes_unavailable"], code
             assert Path(code["repo_root"]).samefile(root)
             assert not Path(code["worktree_path"]).samefile(root)
+            assert approvals.get(sid) == {"external_edit", "external_execute"}, code
             return answer, code
 
         availability = clio.get("/v1/external-agents/clio-coder/availability")["availability"]
@@ -178,7 +181,7 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
         checkpoint, first = report(sid, direct)
         _review(clio, sid, first, direct)
 
-        parent = client.sessions.create(model=f"lm_studio/{MODEL_ID}", approval_mode="bypass").id
+        parent = client.sessions.create(model=f"lm_studio/{MODEL_ID}", approval_mode="ask").id
         response = httpx.patch(
             f"{clio.url}/v1/sessions/{parent}/agent",
             headers={"Authorization": f"Bearer {clio.token}"},
@@ -199,11 +202,10 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
             "the delegated coding response",
         )
         result = clio.get(f"/v1/sessions/{parent}/tasks/{handle}/result")["result"]
-        assert delegated in json.dumps(result), f"{result}{clio.explain()}"
-        assert second["link"] in json.dumps(result)
+        assert result["code"] == second, result
+        assert second["link"] in result["answer"] and delegated in result["answer"]
         assert second["branch"] != first["branch"]
         _review(clio, child, second, delegated)
-        assert json.dumps(second["diff"]) in json.dumps(result), result
 
         assert checkpoint.metadata["external_agent"]["checkpoint"]["ready"], checkpoint.metadata
         clio.stop()
@@ -213,6 +215,12 @@ def test_installed_coder(own_clio: Callable[..., Clio]) -> None:
         extra_path = Path(first["worktree_path"]) / "extra.txt"
         assert extra_path.read_text() == extra, later
         wait_for(lambda: client.sessions.get(sid).status == "idle", 30, "the resumed turn")
+        dirty = clio.get(f"/v1/sessions/{sid}/external-agent/diff")
+        assert dirty["dirty"] and f"+{extra}\n" in dirty["patch"], dirty
+        assert not (root / "extra.txt").exists()
+        with pytest.raises(httpx.HTTPStatusError) as refused:
+            clio.post(f"/v1/sessions/{sid}/external-agent/land", {"strategy": "ff_only"})
+        assert refused.value.response.json()["error"]["error"] == "uncommitted_changes"
         restored = clio.post(
             f"/v1/sessions/{sid}/rewind",
             {"message_id": checkpoint.id, "mode": "paired"},
