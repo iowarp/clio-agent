@@ -658,7 +658,7 @@ class A2aExternalAgent(ExternalAgent):
             await self.cancel(rec.session_id)
             return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
         except (httpx.HTTPError, ExternalAgentError) as exc:
-            err_dict = (
+            err_dict: dict[str, Any] = (
                 exc.to_error_dict()
                 if isinstance(exc, ExternalAgentError)
                 else {"error": "a2a_stream_error", "message": str(exc), "recoverable": True}

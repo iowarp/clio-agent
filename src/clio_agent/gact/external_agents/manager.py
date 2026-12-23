@@ -259,9 +259,9 @@ class ExternalAgentManager:
 
     def _workspace_cwd(self, session: Any, *, allow_process_cwd: bool = True) -> str:
         workspaces = getattr(self._app.state, "workspaces", None)
-        if workspaces is not None and getattr(session, "workspace_id", ""):
+        if workspaces is not None and getattr(session, "workspace_id", None):
             ws = workspaces.get(session.workspace_id)
-            if ws is not None and getattr(ws, "root_path", ""):
+            if ws is not None and getattr(ws, "root_path", None):
                 return str(ws.root_path)
         meta = getattr(session, "metadata", {}) or {}
         if isinstance(meta, Mapping) and meta.get("cwd"):
