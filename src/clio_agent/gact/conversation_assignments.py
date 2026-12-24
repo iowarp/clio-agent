@@ -458,6 +458,17 @@ def _finish_segment(
                 result=output,
                 supported_actions=("get_result", "message", "restart"),
             )
+            if execution_failed and outcome.error is not None:
+                # A failed task's progress message is its reason; without this the last
+                # live label (e.g. "Working") reaches the owner's wait as the cause.
+                details = outcome.error.get("details")
+                reason = str(
+                    outcome.error.get("message")
+                    or (details.get("reason") if isinstance(details, dict) else "")
+                    or outcome.error.get("error")
+                    or ""
+                )
+                updates["progress"] = current.progress.model_copy(update={"message": reason})
         observed = current.model_copy(update=updates)
         self.history.record_snapshot(observed, observation_id=uuid4().hex)
         if observed.terminal_at is not None and self._loop is not None:
