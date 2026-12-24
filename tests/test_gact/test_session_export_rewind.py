@@ -554,7 +554,10 @@ def test_historical_mid_history_rewind_active_branch_export_and_capture(
             },
         }
         html_path, _ = build_session_export_with_summary(
-            app, transcript, "transcript", {"snapshot": stale_snapshot}
+            app,
+            transcript,
+            "transcript",
+            {"javascript": "", "stylesheet": "", "snapshot": stale_snapshot},
         )
         try:
             html_text = html_path.read_text(encoding="utf-8")
