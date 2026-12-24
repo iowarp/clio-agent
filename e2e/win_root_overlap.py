@@ -105,16 +105,16 @@ def acl():
             "$($r.IdentityReference.ToString().Split('-')[-1]):$($r.IsInherited)"
           }
         }
-        $source = $env:PROOF_PATHS.Split(';')[0]
-        $common = @($caps[$source])
-        foreach ($child in $env:PROOF_PATHS.Split(';')[1..5]) {
-            $common = @($common | Where-Object { $_ -in $caps[$child] })
-        }
-        Write-Host "Common writable capability count (TMPDIR to .lock): $($common.Count)"
-        if ($env:PROOF_MODE -eq 'candidate' -and !$common.Count) { throw 'No common writable capability' }
         Write-Host "ACL $item owner=$($a.Owner) protected=$($a.AreAccessRulesProtected) grants=$keys"
       }
     }
+    $source = $env:PROOF_PATHS.Split(';')[0]
+    $common = @($caps[$source])
+    foreach ($child in $env:PROOF_PATHS.Split(';')[1..5]) {
+        $common = @($common | Where-Object { $_ -in $caps[$child] })
+    }
+    Write-Host "Common writable capability count (TMPDIR to .lock): $($common.Count)"
+    if ($env:PROOF_MODE -eq 'candidate' -and !$common.Count) { throw 'No common writable capability' }
     """
     paths = [temp, root, cache, runtime, lock.parent, lock, *grants, outside]
     subprocess.run(
