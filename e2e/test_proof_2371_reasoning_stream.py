@@ -84,6 +84,7 @@ class ReasoningHandler(scripted.Handler):
             "id": uuid.uuid4().hex[:10],
             "rule": label,
             "user": convo.user[:200],
+            "child": CHILD in convo.user,
             "after_tool": convo.after_tool,
             "stream": bool(body.get("stream")),
             "max_tokens": body.get("max_tokens"),
@@ -344,7 +345,7 @@ def _start_parent(clio: Clio, proof: Proof) -> tuple[str, dict[str, Any]]:
 
 def _child_reasoning(model: ReasoningModel, proof: Proof, *, deltas: int) -> dict[str, Any]:
     def live() -> dict[str, Any] | None:
-        rows = [r for r in model.streams() if CHILD in r["user"] and r["ended"] is None]
+        rows = [r for r in model.streams() if r["child"] and r["ended"] is None]
         return rows[-1] if rows and rows[-1]["deltas"] >= deltas else None
 
     try:
@@ -433,13 +434,15 @@ def test_a_explicit_output_limit(own_clio: Callable[..., Clio]) -> None:
         proof.data["parent_tools"] = _parent_wait_parts(clio, parent)
         time.sleep(15)
         proof.mark("quiet_window_end")
-        streams = [r for r in model.streams() if CHILD in r["user"]]
+        streams = [r for r in model.streams() if r["child"]]
         assert streams, "the child never reached the reasoning stream"
         assert all(r["max_tokens"] == 400 or r["max_completion_tokens"] == 400 for r in streams)
         assert all(r["end"] == "finish_length" for r in streams), streams
         assert settled["status"] == "failed", settled
         typed = json.dumps([settled, proof.data["task_result"]], default=str)
         assert "output_truncated" in typed or "truncat" in typed.lower(), typed[:4000]
+        reason = str((proof.data.get("task_result") or {}).get("reason") or "")
+        assert "truncated" in reason, f"the failed task's reason is {reason!r}"
         assert any("PARENT-SAW" in t for t in proof.data["parent_texts"]), proof.data
     finally:
         proof.save()
@@ -495,7 +498,7 @@ def _stop_case(
         later = [
             r
             for r in model.streams()
-            if CHILD in r["user"] and r["started"] > stopped and r["id"] != stream["id"]
+            if r["child"] and r["started"] > stopped and r["id"] != stream["id"]
         ]
         proof.data["streams_started_after_stop"] = later
         late = proof.log_lines("late_op rejected")[before:]
