@@ -12,8 +12,8 @@ diagnosis:
 
 1. a denial signature in stderr (:data:`DENIAL_SIGNATURES`, one table for every platform;
    Windows text is localized, so its numeric codes match on their own);
-2. candidate paths, first from the denial lines, then from the command, relative ones
-   resolved against ``cwd``;
+2. candidate paths from the denial lines, relative ones resolved against ``cwd``.
+   Command text alone cannot identify what was denied;
 3. the territory check: only candidates outside every write root the seam gave the fence
    stay. A denied path inside the territory (a read-only file in the workspace), or one
    the person's own account could not write either (an ordinary file permission, so a
@@ -103,8 +103,6 @@ _LAUNCH_BLOCKED_TEXT = re.compile(
     r"\[WinError 1920\]|0x80070780|\bThe file cannot be accessed by the system",
     re.IGNORECASE,
 )
-#: Quoted text in a denial line (straight and typographic quotes, as GNU tools print).
-_QUOTED = re.compile(r"'([^'\r\n]+)'|\"([^\"\r\n]+)\"|‘([^’\r\n]+)’|“([^”\r\n]+)”")
 #: Each quote kind alone, so a path quoted inside another quote (a ``repr``) is found too.
 _QUOTE_KINDS = tuple(
     re.compile(f"{a}([^{b}\r\n]+){b}") for a, b in (("'", "'"), ('"', '"'), ("‘", "’"), ("“", "”"))
@@ -255,7 +253,7 @@ def diagnose_boundary(
     if not signature:
         return None
     flavor = _flavor(platform)
-    candidates = _line_candidates(lines, flavor) or _command_candidates(command or "", flavor)
+    candidates = _line_candidates(lines, flavor)
     if not candidates:
         return BoundaryDiagnosis(
             kind=KIND_WRITE_DENIED,
@@ -558,17 +556,6 @@ def _line_candidates(lines: Sequence[str], flavor: _Flavor) -> list[str]:
                 token = token.strip(_TRIM)
                 if token.startswith("/") and _path_like(token, flavor, quoted=False):
                     found.append(token)
-    return found
-
-
-def _command_candidates(command: str, flavor: _Flavor) -> list[str]:
-    """Path-like tokens in the command (quoted strings, then bare words)."""
-    found = [q for q in _quoted(command) if _path_like(q, flavor, quoted=True)]
-    bare = _QUOTED.sub(" ", command)
-    for word in bare.split():
-        token = word.split("=", 1)[-1].lstrip("0123456789>&<|").strip(_TRIM)
-        if _path_like(token, flavor, quoted=False):
-            found.append(token)
     return found
 
 

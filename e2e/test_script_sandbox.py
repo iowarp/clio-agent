@@ -154,6 +154,37 @@ def test_a_folder_the_script_names_is_writable_and_no_other(
     assert note.exists(), server.explain()
 
 
+# The parent waits for a real child session and its confined shell process.
+@pytest.mark.timeout(600)
+def test_parent_receives_child_command_failure_and_finishes(server: Clio, builder: Builder) -> None:
+    command = (
+        "[Console]::Error.WriteLine('row count mismatch'); exit 23"
+        if os.name == "nt"
+        else "echo 'row count mismatch' >&2; exit 23"
+    )
+    server.model.play(
+        [
+            *tool_turn(
+                "delegate the check",
+                "spawn_agents_parallel",
+                {"spawns": [{"task": "Check the row count."}], "wait": True},
+                say="Delegating.",
+                then="Collected: {{tool_result}}",
+            ),
+            *tool_turn(
+                "check the row count",
+                "shell_bash",
+                {"command": command},
+                say="Checking.",
+                then="Exit {{tool_json:exit_code}}: {{tool_json:stderr}}",
+            ),
+        ]
+    )
+    result = builder.run("Please delegate the check.")
+    assert result.status == "completed", f"{result.error}{server.explain()}"
+    assert "Exit 23: row count mismatch" in result.text, f"{result.text}{server.explain()}"
+
+
 @pytest.mark.timeout(600)
 def test_a_command_sees_the_variables_the_script_names(
     server: Clio, ask: Callable[..., Any]

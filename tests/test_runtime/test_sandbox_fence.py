@@ -26,6 +26,7 @@ import pytest
 
 from clio_agent.gact.artifacts import violations as v
 from clio_agent.runtime import sandbox, sandbox_landlock
+from clio_agent.runtime.sandbox_diagnosis import BoundaryDiagnosis, diagnose_boundary
 
 pytestmark = pytest.mark.linux_fence
 
@@ -129,8 +130,6 @@ def _assert_mints_real_violation(
     through the observer, and assert a real PolicyViolation."""
     from fastapi import FastAPI
 
-    from clio_agent.runtime.sandbox_diagnosis import diagnose_boundary
-
     roots = sandbox.effective_write_roots(sandbox.PROFILE_SHELL, workspace_root=str(tmp_path))
     monkeypatch.setattr(v, "_effective_roots", lambda _app, _ws: roots)
     diagnosis = diagnose_boundary(
@@ -167,6 +166,32 @@ def _assert_mints_real_violation(
     assert str(outside) in viol.path  # the extracted out-of-root path
     ledger = v.policy_violations(app)
     assert ledger and ledger[0]["kind"] == v.VIOLATION_PREVENTED
+
+
+def test_only_a_path_named_by_the_denial_can_support_a_folder_request(tmp_path: Path) -> None:
+    target = tmp_path / "data.csv"
+    command = f"python - '{target}' <<'PY'\nvalue = math.exp(-10)*10**i/math.factorial(i)\nPY"
+
+    def diagnose(stderr: str) -> BoundaryDiagnosis:
+        diagnosis = diagnose_boundary(
+            exit_code=1,
+            stderr=stderr,
+            command=command,
+            cwd=tmp_path,
+            write_roots=[tmp_path / "output"],
+            mechanism="codex",
+        )
+        assert diagnosis is not None
+        return diagnosis
+
+    generic = diagnose("cannot create temp file for here document: Permission denied")
+    assert generic.confidence == "possible"
+    assert not generic.paths and not generic.request_roots
+
+    specific = diagnose(f"PermissionError: [Errno 13] Permission denied: '{target}'")
+    assert specific.confidence == "confirmed"
+    assert specific.paths == (str(target),)
+    assert specific.request_roots == (str(tmp_path.resolve()),)
 
 
 # --------------------------------------------------------------------------- #
