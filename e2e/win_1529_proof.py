@@ -1,4 +1,4 @@
-"""Hosted Windows synthetic proof for iowarp/clio-agent #1529 against the common bundled runtime.
+"""Hosted Windows synthetic proof for iowarp/clio-agent #1529 against the single candidate bundle.
 
 Exercises rate-limit / quota failures and switching to a functioning provider in the
 SAME conversation across:
@@ -9,23 +9,32 @@ SAME conversation across:
   5. Negative contract check: retry with a genuinely unknown/unevidenced model refuses cleanly
      without mutating session selection or calling either provider
 
-Runs the CLIO server EXCLUSIVELY from the unpacked common bundled Windows Python runtime
-(``gact-runtime-windows-x64.tar.zst``, invoked via ``python\\python.exe -I -B``) and the
-common Web bundle (``CLIO_WEB_DIR``), with zero rebuilds, zero source imports, no credentials,
-and loopback-only traffic.
+Consumes ONE ``iowarp/clio-agent`` ``clio-windows-candidate-bundle`` artifact containing
+schema 1 ``artifact-manifest.json``, exact ``pins.clio_agent.commit`` (product, not proof)
+and ``pins.gact_tui.commit``, ``artifacts.{runtime_archive,web_dist}.{file,sha256,size_bytes}``,
+and ``artifacts.pack_manifest.{file,sha256,content}``. Verifies every pin, SHA-256 digest,
+byte size, and ``pack_manifest`` cross-check, unpacks the shipped Web ZIP (``web-dist/index.html``)
+and runtime ``.tar.zst`` (``python\\python.exe -I -B``), and runs the five synthetic scenarios
+with zero rebuilds, zero source imports, no credentials, and loopback-only traffic.
 """
 
 from __future__ import annotations
 
+import argparse
 import contextlib
+import hashlib
+import importlib.util
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
+import tarfile
 import threading
 import time
 import uuid
+import zipfile
 from collections.abc import Callable
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,12 +44,8 @@ from urllib.parse import urlsplit
 
 import httpx
 import psutil
+from compression import zstd
 from playwright.sync_api import Page, sync_playwright
-
-ROOT = Path(os.environ["RUNNER_TEMP"]) / "proof-1529"
-SHOTS = ROOT / "shots"
-SHOTS.mkdir(parents=True, exist_ok=True)
-EVIDENCE_PATH = ROOT / "1529-evidence.json"
 
 V3_HEADERS = {"X-GACT-Version": "0.3"}
 READY_TIMEOUT_S = float(os.environ.get("CLIO_E2E_READY_TIMEOUT", "300"))
@@ -51,6 +56,386 @@ PROVIDER_B_MODEL = "healthy-b"
 PROVIDER_A_QUOTA_TEXT = (
     "Provider A five-hour usage limit reached; quota resets at 2026-07-01T18:00:00Z."
 )
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _proof_paths() -> tuple[Path, Path, Path]:
+    root = Path(os.environ["RUNNER_TEMP"]) / "proof-1529"
+    shots = root / "shots"
+    shots.mkdir(parents=True, exist_ok=True)
+    return root, shots, root / "1529-evidence.json"
+
+
+def _require_mapping(value: Any, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise RuntimeError(f"Expected JSON object for {label}, got {type(value).__name__}")
+    return value
+
+
+def _require_commit_sha(value: Any, label: str) -> str:
+    if not isinstance(value, str):
+        raise RuntimeError(
+            f"Expected 40-char hex commit SHA for {label}, got {type(value).__name__}"
+        )
+    normalized = value.strip().lower()
+    if not _COMMIT_SHA_RE.fullmatch(normalized):
+        raise RuntimeError(f"Expected full 40-char hex commit SHA for {label}, got {value!r}")
+    return normalized
+
+
+def _require_sha256_hex(value: Any, label: str) -> str:
+    if not isinstance(value, str):
+        raise RuntimeError(f"Expected 64-char hex SHA-256 for {label}, got {type(value).__name__}")
+    normalized = value.strip().lower()
+    if not _SHA256_RE.fullmatch(normalized):
+        raise RuntimeError(f"Expected 64-char hex SHA-256 for {label}, got {value!r}")
+    return normalized
+
+
+def _require_positive_int(value: Any, label: str) -> int:
+    if type(value) is not int or value <= 0:
+        raise RuntimeError(f"Expected positive integer for {label}, got {value!r}")
+    return value
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest().lower()
+
+
+def _resolve_bundle_file(bundle_dir: Path, rel_name: Any, label: str) -> Path:
+    if not isinstance(rel_name, str) or not rel_name.strip():
+        raise RuntimeError(f"Missing non-empty relative path for {label}")
+    rel = Path(rel_name)
+    if rel.is_absolute():
+        raise RuntimeError(f"Refusing absolute path for {label}: {rel_name!r}")
+    base = bundle_dir.resolve()
+    target = (base / rel).resolve()
+    if not target.is_relative_to(base):
+        raise RuntimeError(f"Refusing path outside candidate bundle for {label}: {rel_name!r}")
+    if not target.is_file():
+        raise RuntimeError(f"Missing file for {label}: {target}")
+    return target
+
+
+def _unpack_zip_safely(zip_path: Path, dest_dir: Path) -> None:
+    dst = dest_dir.resolve()
+    dst.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for info in zf.infolist():
+            member_target = (dst / info.filename).resolve()
+            if not member_target.is_relative_to(dst):
+                raise RuntimeError(f"Unsafe zip member path in {zip_path.name}: {info.filename}")
+            if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                raise RuntimeError(f"Refusing symlink in {zip_path.name}: {info.filename}")
+        zf.extractall(dst)
+
+
+def _unpack_tar_zst_safely(archive_path: Path, dest_dir: Path) -> None:
+    dst = dest_dir.resolve()
+    dst.mkdir(parents=True, exist_ok=True)
+    with zstd.open(archive_path, "rb") as stream:
+        with tarfile.open(fileobj=stream, mode="r|") as tf:
+            for member in tf:
+                target = (dst / member.name).resolve()
+                if not target.is_relative_to(dst):
+                    raise RuntimeError(
+                        f"Unsafe tar member path in {archive_path.name}: {member.name}"
+                    )
+                tf.extract(member, dst, filter="data")
+
+
+def _assert_not_in_workspace(path: Path, label: str) -> None:
+    workspace = os.environ.get("GITHUB_WORKSPACE", "").strip()
+    if not workspace:
+        return
+    ws_path = Path(workspace).resolve()
+    resolved = path.resolve()
+    if resolved.is_relative_to(ws_path):
+        raise RuntimeError(f"{label} must not live inside source checkout {ws_path}: {resolved}")
+
+
+def prepare_and_verify_candidate_bundle(
+    *,
+    bundle_dir: Path,
+    runtime_out: Path,
+    web_out: Path,
+    expected_agent_sha: str,
+    expected_web_sha: str,
+    artifact_ref: str,
+    verification_out: Path | None = None,
+    github_env: Path | None = None,
+) -> dict[str, Any]:
+    """Verify schema-1 ``artifact-manifest.json``, hashes/sizes/pins, and unpack runtime + Web."""
+    want_agent_sha = _require_commit_sha(expected_agent_sha, "expected_agent_sha")
+    want_web_sha = _require_commit_sha(expected_web_sha, "expected_web_sha")
+
+    bundle_base = bundle_dir.resolve()
+    manifest_path = bundle_base / "artifact-manifest.json"
+    if not manifest_path.is_file():
+        candidates = [p for p in bundle_base.rglob("artifact-manifest.json") if p.is_file()]
+        if len(candidates) != 1:
+            raise RuntimeError(
+                f"Expected exactly one artifact-manifest.json in candidate bundle {bundle_base}, "
+                f"found {len(candidates)}: {[str(p) for p in candidates]}"
+            )
+        manifest_path = candidates[0].resolve()
+    manifest_root = manifest_path.parent.resolve()
+    manifest = _require_mapping(
+        json.loads(manifest_path.read_text(encoding="utf-8")), "artifact-manifest.json"
+    )
+
+    has_schema = "schema" in manifest
+    has_schema_version = "schema_version" in manifest
+    if not has_schema and not has_schema_version:
+        raise RuntimeError("artifact-manifest.json missing schema field (expected schema 1)")
+    if has_schema and (type(manifest["schema"]) is not int or manifest["schema"] != 1):
+        raise RuntimeError(
+            f"Unsupported artifact-manifest.json schema: {manifest['schema']!r} (expected 1)"
+        )
+    if has_schema_version and (
+        type(manifest["schema_version"]) is not int or manifest["schema_version"] != 1
+    ):
+        raise RuntimeError(
+            f"Unsupported artifact-manifest.json schema_version: "
+            f"{manifest['schema_version']!r} (expected 1)"
+        )
+
+    pins = _require_mapping(manifest.get("pins"), "artifact-manifest.json:pins")
+    agent_pin = _require_mapping(pins.get("clio_agent"), "artifact-manifest.json:pins.clio_agent")
+    web_pin = _require_mapping(pins.get("gact_tui"), "artifact-manifest.json:pins.gact_tui")
+    actual_agent_sha = _require_commit_sha(
+        agent_pin.get("commit"), "artifact-manifest.json:pins.clio_agent.commit"
+    )
+    actual_web_sha = _require_commit_sha(
+        web_pin.get("commit"), "artifact-manifest.json:pins.gact_tui.commit"
+    )
+    if actual_agent_sha != want_agent_sha:
+        raise RuntimeError(
+            "Product clio_agent pin mismatch: "
+            f"manifest pins.clio_agent.commit={actual_agent_sha} != expected={want_agent_sha}"
+        )
+    if actual_web_sha != want_web_sha:
+        raise RuntimeError(
+            "Web gact_tui pin mismatch: "
+            f"manifest pins.gact_tui.commit={actual_web_sha} != expected={want_web_sha}"
+        )
+
+    artifacts = _require_mapping(manifest.get("artifacts"), "artifact-manifest.json:artifacts")
+    rt_entry = _require_mapping(
+        artifacts.get("runtime_archive"), "artifact-manifest.json:artifacts.runtime_archive"
+    )
+    web_entry = _require_mapping(
+        artifacts.get("web_dist"), "artifact-manifest.json:artifacts.web_dist"
+    )
+    pack_entry = _require_mapping(
+        artifacts.get("pack_manifest"), "artifact-manifest.json:artifacts.pack_manifest"
+    )
+
+    rt_path = _resolve_bundle_file(
+        manifest_root, rt_entry.get("file"), "artifacts.runtime_archive.file"
+    )
+    if not rt_path.name.endswith(".tar.zst"):
+        raise RuntimeError(f"Expected .tar.zst runtime archive, got {rt_path.name!r}")
+    rt_expected_sha = _require_sha256_hex(
+        rt_entry.get("sha256"), "artifacts.runtime_archive.sha256"
+    )
+    rt_expected_size = _require_positive_int(
+        rt_entry.get("size_bytes"), "artifacts.runtime_archive.size_bytes"
+    )
+    rt_actual_size = rt_path.stat().st_size
+    if rt_actual_size != rt_expected_size:
+        raise RuntimeError(
+            f"runtime_archive size mismatch for {rt_path.name}: "
+            f"actual={rt_actual_size} expected={rt_expected_size}"
+        )
+    rt_actual_sha = _sha256_file(rt_path)
+    if rt_actual_sha != rt_expected_sha:
+        raise RuntimeError(
+            f"runtime_archive SHA-256 mismatch for {rt_path.name}: "
+            f"actual={rt_actual_sha} expected={rt_expected_sha}"
+        )
+
+    web_zip_path = _resolve_bundle_file(
+        manifest_root, web_entry.get("file"), "artifacts.web_dist.file"
+    )
+    if not web_zip_path.name.endswith(".zip"):
+        raise RuntimeError(f"Expected .zip Web bundle, got {web_zip_path.name!r}")
+    web_expected_sha = _require_sha256_hex(web_entry.get("sha256"), "artifacts.web_dist.sha256")
+    web_expected_size = _require_positive_int(
+        web_entry.get("size_bytes"), "artifacts.web_dist.size_bytes"
+    )
+    web_actual_size = web_zip_path.stat().st_size
+    if web_actual_size != web_expected_size:
+        raise RuntimeError(
+            f"web_dist size mismatch for {web_zip_path.name}: "
+            f"actual={web_actual_size} expected={web_expected_size}"
+        )
+    web_actual_sha = _sha256_file(web_zip_path)
+    if web_actual_sha != web_expected_sha:
+        raise RuntimeError(
+            f"web_dist SHA-256 mismatch for {web_zip_path.name}: "
+            f"actual={web_actual_sha} expected={web_expected_sha}"
+        )
+
+    pack_path = _resolve_bundle_file(
+        manifest_root, pack_entry.get("file"), "artifacts.pack_manifest.file"
+    )
+    pack_expected_sha = _require_sha256_hex(
+        pack_entry.get("sha256"), "artifacts.pack_manifest.sha256"
+    )
+    pack_actual_size = pack_path.stat().st_size
+    if "size_bytes" in pack_entry and pack_entry["size_bytes"] is not None:
+        pack_expected_size = _require_positive_int(
+            pack_entry["size_bytes"], "artifacts.pack_manifest.size_bytes"
+        )
+        if pack_actual_size != pack_expected_size:
+            raise RuntimeError(
+                f"pack_manifest size mismatch for {pack_path.name}: "
+                f"actual={pack_actual_size} expected={pack_expected_size}"
+            )
+    pack_actual_sha = _sha256_file(pack_path)
+    if pack_actual_sha != pack_expected_sha:
+        raise RuntimeError(
+            f"pack_manifest SHA-256 mismatch for {pack_path.name}: "
+            f"actual={pack_actual_sha} expected={pack_expected_sha}"
+        )
+    manifest_pack_content = _require_mapping(
+        pack_entry.get("content"), "artifacts.pack_manifest.content"
+    )
+    disk_pack = _require_mapping(json.loads(pack_path.read_text(encoding="utf-8")), pack_path.name)
+    if disk_pack != manifest_pack_content:
+        raise RuntimeError(
+            f"pack_manifest content mismatch between {pack_path.name} and artifact-manifest.json"
+        )
+    if type(disk_pack.get("schema")) is not int or disk_pack.get("schema") != 1:
+        raise RuntimeError(
+            f"Unsupported pack manifest schema in {pack_path.name}: {disk_pack.get('schema')!r}"
+        )
+    pack_asset = disk_pack.get("asset")
+    if not isinstance(pack_asset, str) or not pack_asset.strip():
+        raise RuntimeError(f"Missing non-empty pack.asset in {pack_path.name}")
+    if pack_asset != rt_path.name:
+        raise RuntimeError(
+            f"runtime archive filename {rt_path.name!r} does not match pack.asset {pack_asset!r}"
+        )
+    pack_rt_sha = _require_sha256_hex(disk_pack.get("sha256"), f"{pack_path.name}:sha256")
+    if pack_rt_sha != rt_actual_sha:
+        raise RuntimeError(
+            f"runtime archive SHA-256 mismatch vs {pack_path.name}: "
+            f"actual={rt_actual_sha} pack={pack_rt_sha}"
+        )
+    pack_rt_bytes = _require_positive_int(
+        disk_pack.get("archive_bytes"), f"{pack_path.name}:archive_bytes"
+    )
+    if pack_rt_bytes != rt_actual_size:
+        raise RuntimeError(
+            f"runtime archive size mismatch vs {pack_path.name}: "
+            f"actual={rt_actual_size} pack={pack_rt_bytes}"
+        )
+
+    # Unpack shipped Web ZIP and verify web-dist/index.html.
+    _unpack_zip_safely(web_zip_path, web_out)
+    web_dir = (web_out.resolve() / "web-dist").resolve()
+    web_index = web_dir / "index.html"
+    if not web_index.is_file():
+        raise RuntimeError(
+            f"Shipped Web ZIP {web_zip_path.name} missing required web-dist/index.html at {web_index}"
+        )
+    _assert_not_in_workspace(web_dir, "CLIO_WEB_DIR")
+
+    # Unpack shipped runtime .tar.zst and verify bundled python\python.exe + runtime.json.
+    _unpack_tar_zst_safely(rt_path, runtime_out)
+    runtime_py_candidates = [
+        p
+        for p in runtime_out.resolve().rglob("python.exe")
+        if p.is_file() and p.parent.name.lower() == "python"
+    ]
+    if not runtime_py_candidates:
+        raise RuntimeError(f"Could not locate python\\python.exe in unpacked runtime {runtime_out}")
+    runtime_python = runtime_py_candidates[0].resolve()
+    runtime_root = runtime_python.parent.parent.resolve()
+    if not (runtime_root / "runtime.json").is_file():
+        raise RuntimeError(f"Missing runtime.json in unpacked runtime root {runtime_root}")
+    _assert_not_in_workspace(runtime_root, "CLIO_RUNTIME_ROOT")
+
+    # Verify harness venv cannot import clio_agent and bundled runtime imports strictly from itself.
+    if importlib.util.find_spec("clio_agent") is not None:
+        raise RuntimeError("Harness venv must not have clio_agent installed")
+    runtime_probe = _probe_bundled_runtime(runtime_python, runtime_root)
+    _assert_not_in_workspace(Path(runtime_probe["clio_agent_file"]), "Bundled clio_agent")
+
+    verification: dict[str, Any] = {
+        "schema": 1,
+        "artifact_ref": artifact_ref,
+        "pins": {
+            "clio_agent": {
+                "commit": actual_agent_sha,
+                "expected": want_agent_sha,
+                "verified": True,
+            },
+            "gact_tui": {"commit": actual_web_sha, "expected": want_web_sha, "verified": True},
+        },
+        "artifacts": {
+            "runtime_archive": {
+                "file": rt_entry["file"],
+                "sha256": rt_actual_sha,
+                "size_bytes": rt_actual_size,
+                "pack_asset": pack_asset,
+                "verified": True,
+            },
+            "pack_manifest": {
+                "file": pack_entry["file"],
+                "sha256": pack_actual_sha,
+                "size_bytes": pack_actual_size,
+                "content_matches_disk": True,
+                "verified": True,
+            },
+            "web_dist": {
+                "file": web_entry["file"],
+                "sha256": web_actual_sha,
+                "size_bytes": web_actual_size,
+                "index_html": str(web_index),
+                "verified": True,
+            },
+        },
+        "runtime_root": str(runtime_root),
+        "runtime_python": str(runtime_python),
+        "web_dir": str(web_dir),
+        "runtime_probe": runtime_probe,
+    }
+
+    if verification_out is not None:
+        verification_out.parent.mkdir(parents=True, exist_ok=True)
+        verification_out.write_text(json.dumps(verification, indent=2), encoding="utf-8")
+
+    if github_env is not None:
+        env_lines = [
+            f"CLIO_RUNTIME_PYTHON={runtime_python}",
+            f"CLIO_RUNTIME_ROOT={runtime_root}",
+            f"CLIO_RUNTIME_PACK_JSON={pack_path}",
+            f"CLIO_WEB_DIR={web_dir}",
+            f"CANDIDATE_ARTIFACT_REF={artifact_ref}",
+            f"EXPECTED_AGENT_SHA={want_agent_sha}",
+            f"EXPECTED_WEB_SHA={want_web_sha}",
+        ]
+        if verification_out is not None:
+            env_lines.append(f"CLIO_BUNDLE_VERIFICATION_JSON={verification_out.resolve()}")
+        with github_env.open("a", encoding="utf-8") as fh:
+            for line in env_lines:
+                fh.write(line + "\n")
+
+    print(
+        "Verified single candidate bundle: "
+        f"agent={actual_agent_sha} web={actual_web_sha} "
+        f"runtime={rt_path.name} ({rt_actual_size} bytes) "
+        f"web_dist={web_zip_path.name} ({web_actual_size} bytes)"
+    )
+    return verification
 
 
 def wait_for(predicate: Callable[[], Any], timeout: float, what: str, step: float = 0.5) -> Any:
@@ -386,7 +771,8 @@ class SyntheticOpenAIServer:
                     self._send_json(404, {"error": {"message": f"unknown path: {path}"}})
                     return
 
-                messages = req.get("messages") if isinstance(req.get("messages"), list) else []
+                raw_messages = req.get("messages")
+                messages: list[Any] = raw_messages if isinstance(raw_messages, list) else []
                 user_texts: list[str] = []
                 assistant_texts: list[str] = []
                 for msg in messages:
@@ -663,22 +1049,89 @@ def _collect_ui_alerts(page: Page) -> dict[str, Any]:
     )
 
 
-def main() -> int:
+def _msg_text(msg: dict[str, Any]) -> str:
+    blocks = msg.get("blocks") or msg.get("parts") or []
+    return "".join(
+        str(p.get("text", "")) for p in blocks if isinstance(p, dict) and p.get("type") == "text"
+    )
+
+
+def _error_history_preserved(msgs: list[dict[str, Any]], original_failed_id: Any) -> dict[str, Any]:
+    """Verify original Turn 1 error is preserved once and never reissued on later turns."""
+    assistants = [m for m in msgs if m.get("role") == "assistant"]
+    error_assistants = [
+        m for m in assistants if m.get("stop_reason") == "error" or m.get("error_info") is not None
+    ]
+    original_ok = (
+        len(assistants) >= 2
+        and len(error_assistants) == 1
+        and error_assistants[0].get("id") == original_failed_id
+        and assistants[0].get("id") == original_failed_id
+        and PROVIDER_A_QUOTA_TEXT
+        in str((error_assistants[0].get("error_info") or {}).get("message", ""))
+    )
+    later = assistants[1:]
+    no_reissued_error = bool(later) and all(
+        m.get("stop_reason") == "end_turn"
+        and m.get("error_info") is None
+        and PROVIDER_A_QUOTA_TEXT not in _msg_text(m)
+        for m in later
+    )
+    return {
+        "passed": original_ok and no_reissued_error,
+        "original_error_preserved": original_ok,
+        "no_reissued_error": no_reissued_error,
+        "assistant_count": len(assistants),
+        "error_assistant_ids": [m.get("id") for m in error_assistants],
+    }
+
+
+def _ui_has_only_original_error(ui: dict[str, Any]) -> bool:
+    reply_errors = ui.get("replyErrors") or []
+    alerts = ui.get("alerts") or []
+    return (
+        len(reply_errors) == 1
+        and not ui.get("hasTraceback")
+        and not any(
+            PROVIDER_A_QUOTA_TEXT in str(a.get("text", "")) and not a.get("inTranscript")
+            for a in alerts
+        )
+    )
+
+
+def run_proof() -> int:
+    root, shots, evidence_path = _proof_paths()
     runtime_python = Path(os.environ["CLIO_RUNTIME_PYTHON"]).resolve()
     runtime_root = Path(os.environ["CLIO_RUNTIME_ROOT"]).resolve()
+    web_dir_env = os.environ.get("CLIO_WEB_DIR", "").strip()
+    if not web_dir_env:
+        raise RuntimeError("CLIO_WEB_DIR must be set to the unpacked candidate web-dist directory")
+    web_dir = Path(web_dir_env).resolve()
+    if not (web_dir / "index.html").is_file():
+        raise RuntimeError(f"CLIO_WEB_DIR missing index.html: {web_dir}")
+    _assert_not_in_workspace(runtime_root, "CLIO_RUNTIME_ROOT")
+    _assert_not_in_workspace(web_dir, "CLIO_WEB_DIR")
+
     runtime_probe = _probe_bundled_runtime(runtime_python, runtime_root)
+    _assert_not_in_workspace(Path(runtime_probe["clio_agent_file"]), "Bundled clio_agent")
     pack_manifest_path = os.environ.get("CLIO_RUNTIME_PACK_JSON", "")
     pack_manifest: dict[str, Any] | None = None
     if pack_manifest_path and Path(pack_manifest_path).is_file():
         pack_manifest = json.loads(Path(pack_manifest_path).read_text(encoding="utf-8"))
+    bundle_verification_path = os.environ.get("CLIO_BUNDLE_VERIFICATION_JSON", "")
+    bundle_verification: dict[str, Any] | None = None
+    if bundle_verification_path and Path(bundle_verification_path).is_file():
+        bundle_verification = json.loads(Path(bundle_verification_path).read_text(encoding="utf-8"))
 
     evidence: dict[str, Any] = {
+        "bundle_verification": bundle_verification,
         "runtime_probe": runtime_probe,
         "runtime_pack_manifest": pack_manifest,
+        "candidate_artifact": os.environ.get("CANDIDATE_ARTIFACT_REF", ""),
+        "proof_harness_sha": os.environ.get("PROOF_HARNESS_SHA", ""),
         "expected_agent_sha": os.environ.get("EXPECTED_AGENT_SHA", ""),
         "expected_web_sha": os.environ.get("EXPECTED_WEB_SHA", ""),
-        "runtime_artifact": os.environ.get("RUNTIME_ARTIFACT_REF", ""),
-        "web_artifact": os.environ.get("WEB_ARTIFACT_REF", ""),
+        "web_dir": str(web_dir),
         "scenarios": {},
         "defects_found": [],
     }
@@ -695,10 +1148,11 @@ def main() -> int:
         mode="ok",
     )
     clio = BundledClioServer(
-        ROOT / "server",
+        root / "server",
         runtime_python=runtime_python,
-        workspace=ROOT / "workspace",
+        workspace=root / "workspace",
         extra_env={
+            "CLIO_WEB_DIR": str(web_dir),
             "CLIO_LM_PROVIDER": "lm_studio",
             "CLIO_LM_API_BASE": provider_a.base_url,
             "CLIO_LM_MODEL": PROVIDER_A_MODEL,
@@ -795,7 +1249,7 @@ def main() -> int:
 
             _open_web_session(page, clio, workspace_id, s1_id)
             ui_t1 = _collect_ui_alerts(page)
-            page.screenshot(path=str(SHOTS / "s1-01-after-rate-limit.png"), full_page=True)
+            page.screenshot(path=str(shots / "s1-01-after-rate-limit.png"), full_page=True)
             tech_toggle = (
                 page.locator('[data-slot="session-transcript"]')
                 .get_by_text("Technical details", exact=False)
@@ -808,12 +1262,12 @@ def main() -> int:
                 ui_t1_technical_text = (
                     page.locator('[data-slot="session-transcript"]').inner_text() or ""
                 )
-                page.screenshot(path=str(SHOTS / "s1-01b-technical-details.png"), full_page=True)
+                page.screenshot(path=str(shots / "s1-01b-technical-details.png"), full_page=True)
                 tech_toggle.click()
                 page.wait_for_timeout(300)
 
             picked_s1 = _select_composer_model(page, "llama.cpp server", PROVIDER_B_MODEL)
-            page.screenshot(path=str(SHOTS / "s1-02-picked-provider-b.png"), full_page=True)
+            page.screenshot(path=str(shots / "s1-02-picked-provider-b.png"), full_page=True)
 
             # Send Turn 2 from Web UI composer after picking Provider B
             editor = page.locator('[contenteditable="true"], textarea').first
@@ -823,7 +1277,7 @@ def main() -> int:
             s1_after_t2, msgs_t2 = _wait_assistant_count(clio, s1_id, 2)
             page.wait_for_timeout(1200)
             ui_t2 = _collect_ui_alerts(page)
-            page.screenshot(path=str(SHOTS / "s1-03-after-turn2-provider-b.png"), full_page=True)
+            page.screenshot(path=str(shots / "s1-03-after-turn2-provider-b.png"), full_page=True)
             a_after_t2 = provider_a.chat_count()
 
             # Reload page to verify no stale error banner/popup returns
@@ -831,7 +1285,7 @@ def main() -> int:
             page.wait_for_selector('[data-slot="session-transcript"]', timeout=25_000)
             page.wait_for_timeout(1200)
             ui_t2_reload = _collect_ui_alerts(page)
-            page.screenshot(path=str(SHOTS / "s1-04-after-reload.png"), full_page=True)
+            page.screenshot(path=str(shots / "s1-04-after-reload.png"), full_page=True)
 
             # Send Turn 3 WITHOUT changing model to confirm session.model stayed on Provider B
             post_t3 = _api(
@@ -848,11 +1302,10 @@ def main() -> int:
             t2_asst = [m for m in msgs_t2 if m.get("role") == "assistant"][1]
             t3_asst = [m for m in msgs_t3 if m.get("role") == "assistant"][2]
             b_reqs_s1 = provider_b.snapshot_requests()
+            s1_error_audit = _error_history_preserved(msgs_t3, t1_asst.get("id"))
 
             s1_ok = (
-                t1_asst.get("stop_reason") == "error"
-                and PROVIDER_A_QUOTA_TEXT
-                in str((t1_asst.get("error_info") or {}).get("message", ""))
+                s1_error_audit["passed"]
                 and picked_s1
                 and a_after_t2 == a_after_t1
                 and a_after_t3 == a_after_t1
@@ -864,17 +1317,12 @@ def main() -> int:
                 and t3_asst.get("stop_reason") == "end_turn"
                 and t3_asst.get("error_info") is None
                 and s1_after_t3.get("state") == "completed"
-                and len(ui_t2["replyErrors"]) == 1
-                and len(ui_t2_reload["replyErrors"]) == 1
-                and not ui_t2["hasTraceback"]
-                and not ui_t2_reload["hasTraceback"]
-                and not any(
-                    PROVIDER_A_QUOTA_TEXT in a["text"] and not a["inTranscript"]
-                    for a in ui_t2["alerts"]
-                )
+                and _ui_has_only_original_error(ui_t2)
+                and _ui_has_only_original_error(ui_t2_reload)
             )
             evidence["scenarios"]["s1_composer_switch_followup"] = {
                 "passed": s1_ok,
+                "error_audit": s1_error_audit,
                 "provider_a_calls": {
                     "before": a_before_s1,
                     "after_t1": a_after_t1,
@@ -910,6 +1358,7 @@ def main() -> int:
             )
             post_s2.raise_for_status()
             s2_after_t1, s2_msgs_t1 = _wait_assistant_count(clio, s2_id, 1)
+            s2_failed_asst_id = [m for m in s2_msgs_t1 if m.get("role") == "assistant"][0]["id"]
             a_before_s2_retry = provider_a.chat_count()
             b_before_s2_retry = provider_b.chat_count()
 
@@ -943,11 +1392,12 @@ def main() -> int:
             if retry_responses and retry_responses[0]["status"] == 202:
                 s2_after_retry, s2_msgs_after_retry = _wait_assistant_count(clio, s2_id, 2)
                 page.wait_for_timeout(1200)
-                s2_assts = [m for m in s2_msgs_after_retry if m.get("role") == "assistant"]
+            ui_s2_after_retry = _collect_ui_alerts(page)
+            s2_error_audit = _error_history_preserved(s2_msgs_after_retry, s2_failed_asst_id)
+            if retry_responses and retry_responses[0]["status"] == 202:
                 s2_retry_succeeded = (
-                    len(s2_assts) >= 2
-                    and s2_assts[-1].get("stop_reason") == "end_turn"
-                    and s2_assts[-1].get("error_info") is None
+                    s2_error_audit["passed"]
+                    and _ui_has_only_original_error(ui_s2_after_retry)
                     and s2_after_retry.get("state") == "completed"
                     and s2_after_retry.get("provider_id") == "llama_cpp"
                     and s2_after_retry.get("model_id") == PROVIDER_B_MODEL
@@ -955,10 +1405,10 @@ def main() -> int:
                     and provider_b.chat_count() > b_before_s2_retry
                 )
 
-            ui_s2_after_retry = _collect_ui_alerts(page)
-            page.screenshot(path=str(SHOTS / "s2-after-ui-retry.png"), full_page=True)
+            page.screenshot(path=str(shots / "s2-after-ui-retry.png"), full_page=True)
             evidence["scenarios"]["s2_composer_switch_ui_retry"] = {
                 "passed": s2_retry_succeeded,
+                "error_audit": s2_error_audit,
                 "picked_provider_b_in_ui": picked_s2,
                 "retry_http_responses": retry_responses,
                 "provider_a_calls_delta": provider_a.chat_count() - a_before_s2_retry,
@@ -1008,11 +1458,10 @@ def main() -> int:
             s3_msgs_final = s3_msgs_t1
             if s3_retry_resp.status_code == 202:
                 s3_after, s3_msgs_final = _wait_assistant_count(clio, s3_id, 2)
-                s3_assts = [m for m in s3_msgs_final if m.get("role") == "assistant"]
+            s3_error_audit = _error_history_preserved(s3_msgs_final, s3_failed_asst_id)
+            if s3_retry_resp.status_code == 202:
                 s3_ok = (
-                    len(s3_assts) >= 2
-                    and s3_assts[-1].get("stop_reason") == "end_turn"
-                    and s3_assts[-1].get("error_info") is None
+                    s3_error_audit["passed"]
                     and s3_after.get("state") == "completed"
                     and provider_a.chat_count() == a_before_s3
                     and provider_b.chat_count() > b_before_s3
@@ -1022,6 +1471,7 @@ def main() -> int:
 
             evidence["scenarios"]["s3_cross_model_retry_api"] = {
                 "passed": s3_ok,
+                "error_audit": s3_error_audit,
                 "http_status": s3_retry_resp.status_code,
                 "response_body": s3_retry_body,
                 "provider_a_calls_delta": provider_a.chat_count() - a_before_s3,
@@ -1039,6 +1489,7 @@ def main() -> int:
             # model must refuse cleanly without mutating session or calling LMs
             # ================================================================
             s5_before_session = _session_summary(_get_session(clio, s3_id))
+            s5_before_msgs = _get_messages(clio, s3_id)
             a_before_s5 = provider_a.chat_count()
             b_before_s5 = provider_b.chat_count()
             s5_resp = _api(
@@ -1052,17 +1503,24 @@ def main() -> int:
                 },
             )
             s5_after_session = _session_summary(_get_session(clio, s3_id))
+            s5_after_msgs = _get_messages(clio, s3_id)
+            s5_error_audit = _error_history_preserved(s5_after_msgs, s3_failed_asst_id)
             s5_ok = (
                 s5_resp.status_code in {400, 422, 501}
                 and provider_a.chat_count() == a_before_s5
                 and provider_b.chat_count() == b_before_s5
                 and s5_after_session == s5_before_session
+                and len(s5_after_msgs) == len(s5_before_msgs)
+                and s5_error_audit["passed"]
             )
             evidence["scenarios"]["s5_unknown_model_retry_refused"] = {
                 "passed": s5_ok,
+                "error_audit": s5_error_audit,
                 "http_status": s5_resp.status_code,
                 "provider_a_calls_delta": provider_a.chat_count() - a_before_s5,
                 "provider_b_calls_delta": provider_b.chat_count() - b_before_s5,
+                "message_count_before": len(s5_before_msgs),
+                "message_count_after": len(s5_after_msgs),
                 "session_before": s5_before_session,
                 "session_after": s5_after_session,
                 "response_body": s5_resp.json()
@@ -1132,21 +1590,20 @@ def main() -> int:
             s4_final, s4_msgs_final = _wait_assistant_count(clio, s4_id, 3 if s4_retry_ok else 2)
             _open_web_session(page, clio, workspace_id, s4_id)
             ui_s4 = _collect_ui_alerts(page)
-            page.screenshot(path=str(SHOTS / "s4-after-global-switch.png"), full_page=True)
+            page.screenshot(path=str(shots / "s4-after-global-switch.png"), full_page=True)
 
-            s4_assts_final = [m for m in s4_msgs_final if m.get("role") == "assistant"]
+            s4_error_audit = _error_history_preserved(s4_msgs_final, s4_failed_asst_id)
             s4_ok = (
                 s4_retry_ok
-                and s4_assts_final[-1].get("stop_reason") == "end_turn"
-                and s4_assts_final[-1].get("error_info") is None
+                and s4_error_audit["passed"]
                 and s4_final.get("state") == "completed"
                 and provider_a.chat_count() == a_before_s4
                 and provider_b.chat_count() >= b_before_s4 + 2
-                and len(ui_s4["replyErrors"]) == 1
-                and not ui_s4["hasTraceback"]
+                and _ui_has_only_original_error(ui_s4)
             )
             evidence["scenarios"]["s4_global_provider_switch"] = {
                 "passed": s4_ok,
+                "error_audit": s4_error_audit,
                 "session_after_global_switch": _session_summary(s4_after_global_switch),
                 "retry_http_status": s4_retry.status_code,
                 "provider_a_calls_delta": provider_a.chat_count() - a_before_s4,
@@ -1161,7 +1618,7 @@ def main() -> int:
             evidence["console_errors"] = console_errors[:30]
             browser.close()
     finally:
-        EVIDENCE_PATH.write_text(json.dumps(evidence, indent=2, default=str), encoding="utf-8")
+        evidence_path.write_text(json.dumps(evidence, indent=2, default=str), encoding="utf-8")
         clio.close()
         provider_a.close()
         provider_b.close()
@@ -1190,6 +1647,52 @@ def main() -> int:
     print(json.dumps(evidence, indent=2, default=str))
 
     return 0 if not evidence["defects_found"] else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Hosted Windows #1529 candidate-bundle proof")
+    parser.add_argument(
+        "--prepare-bundle",
+        action="store_true",
+        help="Verify schema-1 artifact-manifest.json, pins, hashes/sizes, and unpack runtime + Web",
+    )
+    parser.add_argument("--bundle-dir", type=Path)
+    parser.add_argument("--runtime-out", type=Path)
+    parser.add_argument("--web-out", type=Path)
+    parser.add_argument("--expected-agent-sha", type=str)
+    parser.add_argument("--expected-web-sha", type=str)
+    parser.add_argument("--artifact-ref", type=str, default="")
+    parser.add_argument("--verification-out", type=Path)
+    parser.add_argument("--github-env", type=Path)
+    args = parser.parse_args(argv)
+
+    if args.prepare_bundle:
+        missing = [
+            flag
+            for flag, val in (
+                ("--bundle-dir", args.bundle_dir),
+                ("--runtime-out", args.runtime_out),
+                ("--web-out", args.web_out),
+                ("--expected-agent-sha", args.expected_agent_sha),
+                ("--expected-web-sha", args.expected_web_sha),
+            )
+            if not val
+        ]
+        if missing:
+            parser.error(f"--prepare-bundle requires: {', '.join(missing)}")
+        prepare_and_verify_candidate_bundle(
+            bundle_dir=args.bundle_dir,
+            runtime_out=args.runtime_out,
+            web_out=args.web_out,
+            expected_agent_sha=args.expected_agent_sha,
+            expected_web_sha=args.expected_web_sha,
+            artifact_ref=args.artifact_ref,
+            verification_out=args.verification_out,
+            github_env=args.github_env,
+        )
+        return 0
+
+    return run_proof()
 
 
 if __name__ == "__main__":

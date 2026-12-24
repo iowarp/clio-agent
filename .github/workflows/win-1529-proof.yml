@@ -3,42 +3,28 @@ name: Windows Issue 1529 Rate-Limit Provider Switch Proof
 on:
   workflow_dispatch:
     inputs:
-      runtime_run_id:
-        description: Actions run ID owning the common bundled Windows runtime artifact (used with runtime_artifact_name)
+      candidate_artifact_id:
+        description: Direct GitHub Actions artifact ID for clio-windows-candidate-bundle (alternative to candidate_run_id + candidate_artifact_name)
         required: false
         default: ""
-      runtime_artifact_name:
-        description: Artifact name containing gact-runtime-windows-x64.tar.zst + .sha256 + gact-runtime.pack.json
+      candidate_run_id:
+        description: Actions run ID owning clio-windows-candidate-bundle (used when candidate_artifact_id is omitted)
         required: false
         default: ""
-      runtime_artifact_id:
-        description: Direct GitHub Actions artifact ID for the common bundled Windows runtime (alternative to run_id + name)
+      candidate_artifact_name:
+        description: Single candidate bundle artifact name (used with candidate_run_id)
         required: false
-        default: ""
-      web_run_id:
-        description: Actions run ID owning the common Web bundle artifact (optional; defaults to runtime_run_id)
-        required: false
-        default: ""
-      web_artifact_name:
-        description: Artifact name containing web.tar.gz or unpacked Web bundle (optional if bundled with runtime)
-        required: false
-        default: ""
-      web_artifact_id:
-        description: Direct GitHub Actions artifact ID for the common Web bundle (alternative to web_run_id + web_artifact_name)
-        required: false
-        default: ""
+        default: "clio-windows-candidate-bundle"
       expected_agent_sha:
-        description: Expected clio-agent commit SHA pinned in the common artifact (verified when provided)
-        required: false
-        default: ""
+        description: Exact expected clio-agent product commit SHA pinned in artifact-manifest.json (pins.clio_agent.commit)
+        required: true
       expected_web_sha:
-        description: Expected gact-tui commit SHA pinned in the common artifact (verified when provided)
-        required: false
-        default: ""
+        description: Exact expected gact-tui commit SHA pinned in artifact-manifest.json (pins.gact_tui.commit)
+        required: true
       artifact_suffix:
         description: Suffix for uploaded evidence artifact name
         required: false
-        default: "common-runtime"
+        default: "candidate-bundle"
 
 permissions:
   contents: read
@@ -58,15 +44,12 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: false
-      - name: Download, verify and unpack common bundled Windows runtime (no rebuild, no source)
+      - name: Download, verify and unpack single Windows candidate bundle (no rebuild, no source)
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNTIME_RUN_ID: ${{ inputs.runtime_run_id }}
-          RUNTIME_ARTIFACT_NAME: ${{ inputs.runtime_artifact_name }}
-          RUNTIME_ARTIFACT_ID: ${{ inputs.runtime_artifact_id }}
-          WEB_RUN_ID: ${{ inputs.web_run_id }}
-          WEB_ARTIFACT_NAME: ${{ inputs.web_artifact_name }}
-          WEB_ARTIFACT_ID: ${{ inputs.web_artifact_id }}
+          CANDIDATE_ARTIFACT_ID: ${{ inputs.candidate_artifact_id }}
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          CANDIDATE_ARTIFACT_NAME: ${{ inputs.candidate_artifact_name }}
           EXPECTED_AGENT_SHA: ${{ inputs.expected_agent_sha }}
           EXPECTED_WEB_SHA: ${{ inputs.expected_web_sha }}
         run: |
@@ -74,221 +57,87 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
 
           $base = "$env:RUNNER_TEMP\common-proof"
-          $rtArt = "$base\runtime-artifact"
-          $webArt = "$base\web-artifact"
+          $bundleDir = "$base\candidate-bundle"
           $rtOut = "$base\runtime-unpacked"
           $webOut = "$base\web-unpacked"
           $harnessDir = "$base\harness-venv"
-          New-Item -ItemType Directory -Force -Path $rtArt, $webArt, $rtOut, $webOut | Out-Null
-
-          function Download-Artifact {
-            param([string]$ArtifactId, [string]$RunId, [string]$ArtifactName, [string]$DestDir, [string]$Label)
-            if ($ArtifactId) {
-              $zip = "$DestDir.zip"
-              Write-Host "Downloading $Label artifact ID $ArtifactId..."
-              curl.exe -fsSL `
-                -H "Authorization: Bearer $($env:GH_TOKEN)" `
-                -H "Accept: application/vnd.github+json" `
-                -o $zip `
-                "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)/actions/artifacts/$ArtifactId/zip"
-              Expand-Archive -Path $zip -DestinationPath $DestDir -Force
-              Remove-Item -LiteralPath $zip -Force
-              return "id:$ArtifactId"
-            }
-            if ($RunId -and $ArtifactName) {
-              Write-Host "Downloading $Label artifact '$ArtifactName' from run $RunId..."
-              gh run download $RunId -n $ArtifactName -D $DestDir
-              return "run:${RunId}/${ArtifactName}"
-            }
-            return ""
-          }
-
-          $rtRef = Download-Artifact -ArtifactId $env:RUNTIME_ARTIFACT_ID -RunId $env:RUNTIME_RUN_ID -ArtifactName $env:RUNTIME_ARTIFACT_NAME -DestDir $rtArt -Label "runtime"
-          if (-not $rtRef) {
-            throw "Must provide runtime_artifact_id OR both runtime_run_id and runtime_artifact_name."
-          }
-
-          $effectiveWebRun = if ($env:WEB_RUN_ID) { $env:WEB_RUN_ID } else { $env:RUNTIME_RUN_ID }
-          $webRef = Download-Artifact -ArtifactId $env:WEB_ARTIFACT_ID -RunId $effectiveWebRun -ArtifactName $env:WEB_ARTIFACT_NAME -DestDir $webArt -Label "web"
-
-          Write-Host "Runtime artifact files:"
-          Get-ChildItem -LiteralPath $rtArt -Recurse -File | ForEach-Object { Write-Host "  $($_.FullName) ($($_.Length) bytes)" }
-
-          $packFile = Get-ChildItem -LiteralPath $rtArt -Recurse -File -Filter 'gact-runtime.pack.json' | Select-Object -First 1
-          if (-not $packFile) {
-            throw "Missing gact-runtime.pack.json in runtime artifact $rtRef"
-          }
-          $pack = Get-Content -LiteralPath $packFile.FullName -Raw | ConvertFrom-Json
-          Write-Host "gact-runtime.pack.json: $(Get-Content -LiteralPath $packFile.FullName -Raw)"
-
-          $archiveFile = Get-ChildItem -LiteralPath $rtArt -Recurse -File -Filter 'gact-runtime-windows-x64.tar.zst' | Select-Object -First 1
-          if (-not $archiveFile -and $pack.archive) {
-            $archiveFile = Get-ChildItem -LiteralPath $rtArt -Recurse -File -Filter $pack.archive | Select-Object -First 1
-          }
-          if (-not $archiveFile) {
-            $archiveFile = Get-ChildItem -LiteralPath $rtArt -Recurse -File -Filter '*.tar.zst' | Select-Object -First 1
-          }
-          if (-not $archiveFile) {
-            throw "Missing gact-runtime .tar.zst archive in runtime artifact $rtRef"
-          }
-
-          $actualSha = (Get-FileHash -LiteralPath $archiveFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($pack.sha256 -and ($actualSha -ne $pack.sha256.ToLowerInvariant())) {
-            throw "SHA-256 mismatch vs gact-runtime.pack.json: actual=$actualSha expected=$($pack.sha256)"
-          }
-          if ($pack.archive_bytes -and ($archiveFile.Length -ne [long]$pack.archive_bytes)) {
-            throw "Archive size mismatch vs gact-runtime.pack.json: actual=$($archiveFile.Length) expected=$($pack.archive_bytes)"
-          }
-
-          $shaSidecar = Get-ChildItem -LiteralPath $rtArt -Recurse -File | Where-Object {
-            $_.Name -eq "$($archiveFile.Name).sha256" -or $_.Name -like '*.sha256' -or $_.Name -eq 'SHA256SUMS'
-          } | Select-Object -First 1
-          if (-not $shaSidecar) {
-            throw "Missing .sha256 sidecar in runtime artifact $rtRef"
-          }
-          $shaLines = Get-Content -LiteralPath $shaSidecar.FullName
-          $matchedSidecar = $false
-          foreach ($line in $shaLines) {
-            if ($line -match '([0-9a-fA-F]{64})') {
-              $h = $Matches[1].ToLowerInvariant()
-              if (($line -like "*$($archiveFile.Name)*") -or ($shaLines.Count -eq 1)) {
-                if ($h -ne $actualSha) {
-                  throw "SHA-256 mismatch vs $($shaSidecar.Name): actual=$actualSha expected=$h"
-                }
-                $matchedSidecar = $true
-              }
-            }
-          }
-          if (-not $matchedSidecar) {
-            throw "Could not find matching SHA-256 entry for $($archiveFile.Name) in $($shaSidecar.Name)"
-          }
-          Write-Host "Verified $($archiveFile.Name) SHA-256: $actualSha"
+          $verifyJson = "$env:RUNNER_TEMP\proof-1529\bundle-verification.json"
+          New-Item -ItemType Directory -Force -Path $bundleDir, $rtOut, $webOut, (Split-Path -Parent $verifyJson) | Out-Null
 
           # Create tiny separate harness venv (Python 3.14; NO clio_agent installed).
           uv venv --python 3.14 $harnessDir
           $harnessPy = "$harnessDir\Scripts\python.exe"
           uv pip install --quiet --python $harnessPy httpx psutil playwright==1.65.2
 
-          # Stream-unpack .tar.zst using Python 3.14 stdlib compression.zstd + tarfile (window_log=27 safe).
-          $unpackCode = @'
-          import sys, tarfile
-          from compression import zstd
+          $artifactId = "$($env:CANDIDATE_ARTIFACT_ID)".Trim()
+          $runId = "$($env:CANDIDATE_RUN_ID)".Trim()
+          $artifactName = "$($env:CANDIDATE_ARTIFACT_NAME)".Trim()
+          if (-not $artifactName) { $artifactName = "clio-windows-candidate-bundle" }
+
+          if ($artifactId) {
+            $bundleZip = "$base\candidate-bundle.zip"
+            Write-Host "Downloading candidate bundle artifact ID $artifactId..."
+            curl.exe -fsSL `
+              -H "Authorization: Bearer $($env:GH_TOKEN)" `
+              -H "Accept: application/vnd.github+json" `
+              -o $bundleZip `
+              "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)/actions/artifacts/$artifactId/zip"
+            $unzipCode = @'
+          import sys, zipfile
           from pathlib import Path
           src = Path(sys.argv[1])
           dst = Path(sys.argv[2]).resolve()
-          with zstd.open(src, "rb") as stream:
-              with tarfile.open(fileobj=stream, mode="r|") as tf:
-                  for member in tf:
-                      target = (dst / member.name).resolve()
-                      if not target.is_relative_to(dst):
-                          raise RuntimeError(f"Unsafe tar member path: {member.name}")
-                      tf.extract(member, dst)
-          print(f"Unpacked {src.name} into {dst}")
+          with zipfile.ZipFile(src, "r") as zf:
+              for info in zf.infolist():
+                  target = (dst / info.filename).resolve()
+                  if not target.is_relative_to(dst):
+                      raise RuntimeError(f"Unsafe artifact zip member path: {info.filename}")
+                  if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                      raise RuntimeError(f"Refusing symlink in artifact zip: {info.filename}")
+              zf.extractall(dst)
           '@
-          & $harnessPy -I -B -c $unpackCode $archiveFile.FullName $rtOut
-
-          $runtimePyItem = Get-ChildItem -LiteralPath $rtOut -Recurse -File -Filter 'python.exe' |
-            Where-Object { $_.Directory.Name -eq 'python' } | Select-Object -First 1
-          if (-not $runtimePyItem) {
-            throw "Could not locate python\python.exe inside unpacked runtime $rtOut"
-          }
-          $runtimePy = $runtimePyItem.FullName
-          $runtimeRoot = Split-Path -Parent $runtimePyItem.Directory.FullName
-          if (-not (Test-Path -LiteralPath (Join-Path $runtimeRoot 'runtime.json') -PathType Leaf)) {
-            throw "Missing runtime.json in unpacked runtime root $runtimeRoot"
-          }
-
-          # Verify expected_agent_sha against any pin files present in runtime artifact or runtime.json.
-          if ($env:EXPECTED_AGENT_SHA) {
-            $want = $env:EXPECTED_AGENT_SHA.Trim().ToLowerInvariant()
-            $pinTexts = @()
-            foreach ($candName in @('agent', 'agent.sha', 'pin.txt', 'manifest.json', 'gitlinks')) {
-              $f = Get-ChildItem -LiteralPath $rtArt -Recurse -File -Filter $candName | Select-Object -First 1
-              if ($f) {
-                $txt = (Get-Content -LiteralPath $f.FullName -Raw)
-                Write-Host "Pin file $($f.Name): $($txt.Trim())"
-                $pinTexts += $txt.ToLowerInvariant()
-              }
-            }
-            $rtJsonTxt = (Get-Content -LiteralPath (Join-Path $runtimeRoot 'runtime.json') -Raw)
-            Write-Host "runtime.json: $($rtJsonTxt.Trim())"
-            $pinTexts += $rtJsonTxt.ToLowerInvariant()
-            $pinTexts += (Get-Content -LiteralPath $packFile.FullName -Raw).ToLowerInvariant()
-            if (-not ($pinTexts | Where-Object { $_ -like "*$want*" })) {
-              throw "Expected agent SHA '$want' not found in runtime artifact pin files, gact-runtime.pack.json, or runtime.json"
-            }
-            Write-Host "Verified expected_agent_sha: $want"
-          }
-
-          # Verify bundled python\python.exe -I -B imports clio_agent ONLY from the unpacked runtime.
-          $probeOut = & $runtimePy -I -B -c "import clio_agent, pathlib, sys; p = pathlib.Path(clio_agent.__file__).resolve(); r = pathlib.Path(sys.prefix).resolve(); assert p.is_relative_to(r), (p, r); print(p)"
-          Write-Host "Bundled clio_agent: $probeOut"
-
-          # Verify harness venv CANNOT import clio_agent in isolated mode.
-          & $harnessPy -I -B -c "import importlib.util; assert importlib.util.find_spec('clio_agent') is None, 'harness must not have clio_agent'"
-
-          # Locate and unpack common Web bundle.
-          $webSearchRoots = if ($webRef) { @($webArt, $rtArt) } else { @($rtArt) }
-          $webTar = $null
-          $webIndex = $null
-          foreach ($sr in $webSearchRoots) {
-            if (-not $webTar) {
-              $webTar = Get-ChildItem -LiteralPath $sr -Recurse -File -Filter 'web.tar.gz' | Select-Object -First 1
-            }
-            if (-not $webIndex) {
-              $webIndex = Get-ChildItem -LiteralPath $sr -Recurse -File -Filter 'index.html' | Select-Object -First 1
-            }
-          }
-          if ($webTar) {
-            tar.exe -xf $webTar.FullName -C $webOut
-            $unpackedIndex = Get-ChildItem -LiteralPath $webOut -Recurse -File -Filter 'index.html' | Select-Object -First 1
-            if (-not $unpackedIndex) {
-              throw "Unpacked Web archive $($webTar.FullName) does not contain index.html"
-            }
-            $webDir = $unpackedIndex.Directory.FullName
-          } elseif ($webIndex) {
-            $webDir = $webIndex.Directory.FullName
+            & $harnessPy -I -B -c $unzipCode $bundleZip $bundleDir
+            Remove-Item -LiteralPath $bundleZip -Force
+            $bundleRef = "id:$artifactId"
+          } elseif ($runId) {
+            Write-Host "Downloading candidate bundle artifact '$artifactName' from run $runId..."
+            gh run download $runId -n $artifactName -D $bundleDir
+            $bundleRef = "run:${runId}/${artifactName}"
           } else {
-            throw "Could not find web.tar.gz or index.html in web/runtime artifacts"
-          }
-          if ($env:EXPECTED_WEB_SHA) {
-            $wantWeb = $env:EXPECTED_WEB_SHA.Trim().ToLowerInvariant()
-            $webPinFound = $false
-            foreach ($sr in $webSearchRoots) {
-              foreach ($f in (Get-ChildItem -LiteralPath $sr -Recurse -File | Where-Object { $_.Name -in @('gitlinks', 'web', 'web.sha', 'manifest.json', 'SHA256SUMS') })) {
-                if ((Get-Content -LiteralPath $f.FullName -Raw).ToLowerInvariant() -like "*$wantWeb*") {
-                  $webPinFound = $true
-                }
-              }
-            }
-            if (-not $webPinFound) {
-              throw "Expected web SHA '$wantWeb' not found in web/runtime artifact manifests"
-            }
-            Write-Host "Verified expected_web_sha: $wantWeb"
+            throw "Must provide candidate_artifact_id OR candidate_run_id (with candidate_artifact_name)."
           }
 
-          "CLIO_RUNTIME_PYTHON=$runtimePy" >> $env:GITHUB_ENV
-          "CLIO_RUNTIME_ROOT=$runtimeRoot" >> $env:GITHUB_ENV
-          "CLIO_RUNTIME_PACK_JSON=$($packFile.FullName)" >> $env:GITHUB_ENV
-          "CLIO_WEB_DIR=$webDir" >> $env:GITHUB_ENV
+          Write-Host "Candidate bundle files ($bundleRef):"
+          Get-ChildItem -LiteralPath $bundleDir -Recurse -File | ForEach-Object { Write-Host "  $($_.FullName) ($($_.Length) bytes)" }
+
+          & $harnessPy -I -B -u e2e\win_1529_proof.py --prepare-bundle `
+            --bundle-dir $bundleDir `
+            --runtime-out $rtOut `
+            --web-out $webOut `
+            --expected-agent-sha $env:EXPECTED_AGENT_SHA `
+            --expected-web-sha $env:EXPECTED_WEB_SHA `
+            --artifact-ref $bundleRef `
+            --verification-out $verifyJson `
+            --github-env $env:GITHUB_ENV
+
           "HARNESS_PY=$harnessPy" >> $env:GITHUB_ENV
-          "RUNTIME_ARTIFACT_REF=$rtRef" >> $env:GITHUB_ENV
-          "WEB_ARTIFACT_REF=$(if ($webRef) { $webRef } else { $rtRef })" >> $env:GITHUB_ENV
-          "EXPECTED_AGENT_SHA=$($env:EXPECTED_AGENT_SHA)" >> $env:GITHUB_ENV
-          "EXPECTED_WEB_SHA=$($env:EXPECTED_WEB_SHA)" >> $env:GITHUB_ENV
+          "PROOF_HARNESS_SHA=$($env:GITHUB_SHA)" >> $env:GITHUB_ENV
           "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
           "CLIO_AGENT_HOME=$base\sandbox-home" >> $env:GITHUB_ENV
           "CLIO_RUNTIME_STATE_DIR=$base\sandbox-runtime" >> $env:GITHUB_ENV
       - name: Provision disposable Windows sandbox (bundled python -I -B)
-        run: '& $env:CLIO_RUNTIME_PYTHON -I -B -m clio_agent.ui.cli sandbox setup --json --yes'
-      - name: Run hosted Windows #1529 five-scenario proof (bundled runtime)
+        run: |
+          Set-Location $env:CLIO_RUNTIME_ROOT
+          & $env:CLIO_RUNTIME_PYTHON -I -B -m clio_agent.ui.cli sandbox setup --json --yes
+      - name: Run hosted Windows #1529 five-scenario proof (shipped candidate runtime + Web)
         run: '& $env:HARNESS_PY -I -B -u e2e\win_1529_proof.py'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: win-1529-${{ inputs.artifact_suffix || 'common-runtime' }}-evidence
+          name: win-1529-${{ inputs.artifact_suffix || 'candidate-bundle' }}-evidence
           path: |
             ${{ runner.temp }}/proof-1529/1529-evidence.json
+            ${{ runner.temp }}/proof-1529/bundle-verification.json
             ${{ runner.temp }}/proof-1529/shots/*.png
             ${{ runner.temp }}/proof-1529/server/server-*.log
           if-no-files-found: warn
