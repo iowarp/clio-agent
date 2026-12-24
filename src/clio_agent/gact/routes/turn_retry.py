@@ -64,9 +64,22 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
     async def list_turn_attempts(sid: str) -> dict[str, Any]:
         if app.state.sessions.get(sid) is None:
             raise session_not_found(sid)
-        rows = [a for a in app.state.turn_attempts.values() if a.session_id == sid]
+        rows = [a for a in app.state.turn_attempts.copy().values() if a.session_id == sid]
         rows.sort(key=lambda a: a.created_at, reverse=True)
         return {"attempts": [a.model_dump(exclude_none=True) for a in rows]}
+
+    def record_attempt(attempt: TurnAttempt) -> None:
+        app.state.turn_attempts[attempt.id] = attempt
+        enforce_dict_bound(
+            app, app.state.turn_attempts, "turn_attempts", session_id=attempt.session_id
+        )
+        app.state.bus.publish(
+            Event(
+                type="turn.retry_requested",
+                session_id=attempt.session_id,
+                payload=attempt.model_dump(exclude_none=True),
+            )
+        )
 
     @app.post(
         "/v1/sessions/{sid}/messages/{message_id}/retry",
@@ -178,8 +191,8 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
             source_id = source_user.id
             repeated = repeated_request(source_user)
 
-            def accept() -> tuple[Message, str]:
-                """The retried input, and the assignment its turn works on."""
+            def accept() -> tuple[TurnAttempt, str]:
+                """Queue the retried input and publish its attempt before execution."""
 
                 owner = app.state.conversations
                 identity = _new_message_id("user")
@@ -249,33 +262,28 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                         supersedes_input=source_id,
                         user_msg_id=identity,
                     )
+                    # The runner can advance the attempt as soon as the mailbox lock releases.
+                    queued = attempt.model_copy(
+                        update={
+                            "metadata": {
+                                **attempt.metadata,
+                                "effective_model": selected.model_dump(),
+                                "queued_user_message_id": accepted.id,
+                            }
+                        }
+                    )
+                    record_attempt(queued)
                     if explicit_model is not None:
                         current = app.state.sessions.get(sid)
                         if current is not None:
                             remember_session_model(app, sid, current.model, selected)
-                return accepted, assignment.handle
+                return queued, assignment.handle
 
-            queued, assignment_handle = await join_off_loop(accept)
+            attempt, assignment_handle = await join_off_loop(accept)
             # Without a limit too: an earlier run's must not end or explain this one.
             await run_clock.start(app, sid, assignment_handle, req.timeout_s)
-            attempt = attempt.model_copy(
-                update={
-                    "metadata": {
-                        **attempt.metadata,
-                        "effective_model": queued.metadata["effective_model"],
-                        "queued_user_message_id": queued.id,
-                    }
-                }
-            )
-        app.state.turn_attempts[attempt.id] = attempt
-        enforce_dict_bound(app, app.state.turn_attempts, "turn_attempts", session_id=sid)
-        app.state.bus.publish(
-            Event(
-                type="turn.retry_requested",
-                session_id=sid,
-                payload=attempt.model_dump(exclude_none=True),
-            )
-        )
+        else:
+            record_attempt(attempt)
         return attempt
 
     # A2UI shares REST retry provenance, busy/provider gates and source-user recovery.

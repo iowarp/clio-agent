@@ -110,6 +110,10 @@ def test_retry_only_changes_the_session_model_after_acceptance(
             assert attempt["status"] == "queued"
             settle_turn_slot(client, sid)
             msg_id = attempt["metadata"]["queued_user_message_id"]
+            attempts = client.get(f"{root}/attempts").json()["attempts"]
+            settled = next(row for row in attempts if row["id"] == attempt["id"])
+            assert settled["status"] == "completed", settled
+            assert settled["metadata"]["executed_user_message_id"] == msg_id
             message = client.get(f"{root}/messages/{msg_id}").json()
             assert message["metadata"]["effective_model"] == attempt["metadata"]["effective_model"]
             return message["metadata"]
