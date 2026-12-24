@@ -30,6 +30,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -56,10 +57,13 @@ pytestmark = pytest.mark.e2e
 
 MODEL = "controlled-reasoner"
 OBSERVE_S = 90.0
+N_KID_DELAY_S = 20.0
+"""The N children start work only after their parent's spawn turn has ended."""
 CPU_EVERY_S = 2.0
 FAILURE = "synthetic proof rejection of this request"
 CHECKS: list[str] = []
 TERMINAL = {"completed", "failed", "cancelled", "stopped"}
+YIELDED = {"yielded", "waiting_for_input", "input_required"}
 
 
 def _complete(self: ReasoningHandler, body: dict[str, Any]) -> None:
@@ -194,10 +198,13 @@ def _spawn(marker: str, kids: list[str], **then: Any) -> list[dict[str, Any]]:
     return found
 
 
-def _yields(kid: str) -> list[dict[str, Any]]:
+def _yields(kid: str, delay_s: float = 0.0) -> list[dict[str, Any]]:
     """A refused read, then the assignment is yielded back with a placeholder answer."""
+    first = _call(_kid(kid, tool_count=0), "read_file", {"path": f"vault-{kid.lower()}.txt"})
+    if delay_s:
+        first["reply"]["delay_s"] = delay_s
     return [
-        _call(_kid(kid, tool_count=0), "read_file", {"path": f"vault-{kid.lower()}.txt"}),
+        first,
         _call(
             _kid(kid, after_tool="read_file"),
             "submit",
@@ -205,6 +212,12 @@ def _yields(kid: str) -> list[dict[str, Any]]:
         ),
         {"when": _kid(kid, after_tool="submit"), "reply": {"text": "placeholder"}},
     ]
+
+
+def _slow(rule: dict[str, Any]) -> dict[str, Any]:
+    """The kid's first reply waits until the N parent has gone idle."""
+    rule["reply"]["delay_s"] = N_KID_DELAY_S
+    return rule
 
 
 def rules(handles: dict[str, str]) -> list[dict[str, Any]]:
@@ -216,10 +229,11 @@ def rules(handles: dict[str, str]) -> list[dict[str, Any]]:
         {"when": _kid("KID-M1"), "reply": {"http_error": 400}},
         {"when": _kid("KID-M2"), "reply": {"http_error": 400}},
         *_yields("KID-M3"),
+        _slow(_call(_kid("KID-N1", tool_count=0), "read_file", {"path": "vault-kid-n1.txt"})),
         {"when": _kid("KID-N1"), "reply": {"http_error": 400}},
-        _call(_kid("KID-N2", tool_count=0), "read_file", {"path": "vault-kid-n2.txt"}),
+        _slow(_call(_kid("KID-N2", tool_count=0), "read_file", {"path": "vault-kid-n2.txt"})),
         {"when": _kid("KID-N2"), "reply": {"text": ""}},
-        *_yields("KID-N3"),
+        *_yields("KID-N3", N_KID_DELAY_S),
         # M: spawn three, one untimed wait on all of them (the agent default), report.
         *_spawn(
             "ALPHA-M",
@@ -326,11 +340,15 @@ def _ended(clio: Clio, handle: str) -> dict[str, Any] | None:
     return task if task.get("status") in TERMINAL else None
 
 
-def _submitted(model: ReasoningModel, kid: str) -> bool:
-    """The kid's model answered with ``submit`` (a yield ends its turn: no request follows)."""
+def _submitted(model: ReasoningModel, child_sid: str) -> bool:
+    """The kid's model answered with ``submit`` (a yield ends its turn: no request follows).
+
+    The journal keeps 500 characters per field: the kid's call id (``[call:<session>/…``)
+    leads its tool result, where its task text may already be cut off.
+    """
     return any(
         any(str(c.get("name") or "").endswith("submit") for c in r.get("calls") or [])
-        and kid in json.dumps(r.get("messages"), default=str)
+        and child_sid in str(r.get("tool_result") or "") + json.dumps(r.get("messages"))
         for r in model.requests()
     )
 
@@ -342,7 +360,7 @@ def _settled(
     states = {kid: _task(clio, row["task_id"]) for kid, row in kids.items()}
     for kid, task in states.items():
         if kid == yielded:
-            if task.get("status") in TERMINAL or not _submitted(model, kid):
+            if task.get("status") in TERMINAL or task.get("live_state") not in YIELDED:
                 return None
             if _status(clio, kids[kid]["child_session_id"]) in BUSY:
                 return None
@@ -372,7 +390,7 @@ def _settle(
             kid: {
                 "task": _task(clio, row["task_id"]),
                 "session_status": _status(clio, row["child_session_id"]),
-                "submitted": _submitted(model, kid),
+                "submitted": _submitted(model, row["child_session_id"]),
             }
             for kid, row in kids.items()
         }
@@ -409,7 +427,7 @@ def _case_m(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
     try:
         parent = _parent(clio, "Proof 1971 M")
         proof.data["parent"] = parent
-        proof.mark("alpha_sent")
+        alpha = proof.mark("alpha_sent")
         with clio.client() as client:
             client.messages.post(parent, "ALPHA-M: delegate the vault check to three children.")
         kids = wait_for(lambda: _three(clio, model, parent, "ALPHA-M"), 120, "three M children", 2)
@@ -425,6 +443,10 @@ def _case_m(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
         proof.data["parent_texts_after_window"] = _texts(clio, parent)
         hung = _status(clio, parent) in BUSY
         proof.data["hung_after_window"] = hung
+        proof.data["parent_requests_since_alpha"] = [
+            {"at_s": round(r["at"] - alpha, 1), "rule": r["rule"]}
+            for r in _requests(model, "ALPHA-M", alpha)
+        ]
         returned_at = next(
             (at for at, status in proof.data["parent_status_samples"] if status not in BUSY), None
         )
@@ -499,7 +521,24 @@ def _case_n(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
         proof.data["parent_wakes"] = wakes
         proof.data["parent_texts"] = _texts(clio, parent)
         told = json.dumps(wakes)
-        n1, n2, n3 = (proof.data["kids_settled"][k] for k in ("KID-N1", "KID-N2", "KID-N3"))
+        settled_rows = proof.data["kids_settled"] or {
+            kid: _task(clio, row["task_id"]) for kid, row in kids.items()
+        }
+        n1, n2, n3 = (settled_rows[k] for k in ("KID-N1", "KID-N2", "KID-N3"))
+        ended_at = {
+            kid: datetime.fromisoformat(row["updated_at"]).timestamp()
+            for kid, row in settled_rows.items()
+            if row.get("updated_at")
+        }
+        proof.data["kid_ended_after_idle_s"] = {
+            kid: round(at - spawned, 1) for kid, at in ended_at.items()
+        }
+        check(
+            proof,
+            len(ended_at) == 3 and min(ended_at.values()) > spawned,
+            "every N child ended after its parent went idle",
+            proof.data["kid_ended_after_idle_s"],
+        )
         proof.data["empty_vs_yield"] = {
             "KID-N2": {k: n2.get(k) for k in ("status", "live_state", "error_reason")},
             "KID-N3": {k: n3.get(k) for k in ("status", "live_state", "error_reason")},
@@ -523,14 +562,16 @@ def _case_n(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
             client.messages.post(parent, "REWAIT-N: wait for all three children.")
         proof.data["rewait_status_samples"] = _observe(clio, parent, 60)
         hung = _status(clio, parent) in BUSY
+        # The yield was already reported; an explicit untimed re-wait on it stays open
+        # until input arrives (d2f1407e3). Recorded, and ended by the person's Stop.
         proof.data["rewait_hung"] = hung
         proof.data["cpu_rewait"] = cpu.window(rewait, time.time())
-        check(proof, not hung, "a re-wait on the yielded child returns by itself", hung)
         if hung:
             proof.mark("person_stopped_parent")
             with clio.client() as client:
                 client.sessions.cancel(parent)
             wait_for(lambda: _status(clio, parent) not in BUSY, 120, "the stopped N parent")
+            check(proof, True, "the person's Stop ends the explicit re-wait")
         waits = _results(_tool_parts(clio, parent), "wait_tasks")
         proof.data["rewait_result"] = waits[-1] if waits else ""
         check(
