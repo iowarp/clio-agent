@@ -1913,17 +1913,17 @@ def filter_session_artifact_metadata(
                 exclude_call_ids=scope.discarded_call_ids,
             )
             if excluded_ids and isinstance(rebuilt.get("names"), dict):
-                kept_names = {
+                filtered_names = {
                     name: info
                     for name, info in rebuilt["names"].items()
                     if not (isinstance(info, Mapping) and str(info.get("id") or "") in excluded_ids)
                 }
-                if len(kept_names) != len(rebuilt["names"]):
-                    removed = len(rebuilt["names"]) - len(kept_names)
+                if len(filtered_names) != len(rebuilt["names"]):
+                    removed = len(rebuilt["names"]) - len(filtered_names)
                     rebuilt = {
                         **rebuilt,
-                        "names": kept_names,
-                        "count": max(len(kept_names), int(rebuilt.get("count", 0)) - removed),
+                        "names": filtered_names,
+                        "count": max(len(filtered_names), int(rebuilt.get("count", 0)) - removed),
                     }
             if rebuilt != dict(raw_art):
                 next_meta = {**meta, "artifacts": rebuilt}

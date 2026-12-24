@@ -3321,9 +3321,7 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
 
         written = write_records(app, sid, [sid])
         assert written["written"] is True
-        capture_record = (ws_root / ".clio" / "capture" / "session_record.json").read_text(
-            encoding="utf-8"
-        )
+        capture_record = Path(written["records"][0]["path"]).read_text(encoding="utf-8")
         assert "rewind_discarded_backup.bak" not in capture_record
         assert REMOVED_MARKER not in capture_record
 
@@ -3389,15 +3387,23 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
         )
         assert resp.status_code == 200, resp.text
         html = resp.text
+        decoded_pieces = {
+            pid: raw.decode("utf-8", errors="ignore")
+            for pid, raw in parse_pieces_from_html(html).items()
+        }
+        all_decoded = "\n".join(decoded_pieces.values())
         assert "rewind_discarded_backup.bak" not in html
         assert REMOVED_MARKER not in html
-        assert "call_mid.out" not in html
+        for pid, text in decoded_pieces.items():
+            assert "rewind_discarded_backup.bak" not in text, f"backup leaked into piece {pid}"
+            assert REMOVED_MARKER not in text, f"marker leaked into piece {pid}"
+            assert "call_mid.out" not in text, f"discarded spill leaked into piece {pid}"
+            assert shared_v2.artifact_id not in text, f"discarded v2 leaked into piece {pid}"
         # Legitimate files — including one with "backup" in its name and the multi-version file — stay.
-        assert "user_notes_backup.txt" in html
-        assert "report.csv" in html
-        assert "shared.txt" in html
-        assert shared_v1.artifact_id in html
-        assert shared_v2.artifact_id not in html
+        assert "user_notes_backup.txt" in all_decoded
+        assert "report.csv" in all_decoded
+        assert "shared.txt" in all_decoded
+        assert shared_v1.artifact_id in all_decoded
 
 
 def test_stale_snapshot_replay_cold_start_filters_supplied_interactions(
@@ -3547,8 +3553,15 @@ def test_stale_snapshot_replay_cold_start_filters_supplied_interactions(
         )
         assert resp.status_code == 200, resp.text
         html = resp.text
+        decoded_pieces = {
+            pid: raw.decode("utf-8", errors="ignore")
+            for pid, raw in parse_pieces_from_html(html).items()
+        }
+        all_decoded = "\n".join(decoded_pieces.values())
         assert REMOVED_MARKER not in html
-        assert "perm_drop_call" not in html
-        assert "perm_drop_win" not in html
-        assert "perm_keep_live" in html
-        assert "q_keep_snap" in html
+        for pid, text in decoded_pieces.items():
+            assert REMOVED_MARKER not in text, f"marker leaked into piece {pid}"
+            assert "perm_drop_call" not in text, f"discarded permission leaked into piece {pid}"
+            assert "perm_drop_win" not in text, f"window permission leaked into piece {pid}"
+        assert "perm_keep_live" in all_decoded
+        assert "q_keep_snap" in all_decoded
