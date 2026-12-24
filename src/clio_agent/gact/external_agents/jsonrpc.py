@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from clio_agent import paths
 from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.runtime import sandbox, trace
 
@@ -89,6 +90,9 @@ class JsonRpcClient:
             roots = tuple(Path(p) for p in write_roots if str(p).strip())
             if not roots and cwd:
                 roots = (Path(cwd),)
+            if roots and sys.platform == "win32":
+                # MXC redirects TEMP into the first root's disposable cache, not the peer home.
+                roots += (paths.workspace_cache_dir(roots[0]),)
             try:
                 plan = sandbox.wrap_confined(
                     spawn_cmd,

@@ -785,7 +785,9 @@ that is discarded on the next launch (uv failed there with *Access is denied*). 
 them before the container starts breaks MXC's own bootstrap, so the child runs under a
 small in-fence shim (`runtime/fence_container_env.py`) that sets them inside: to the
 child's cache folder under `CLIO_AGENT_HOME` (`cache/sandbox/<hash>`, `Temp` beneath it),
-which is granted and the same on every launch. A fenced shell keeps its session scratch
+which is granted and the same on every launch. On Windows, a confined stdio peer gets
+only its first write root's disposable cache for this purpose, not the whole cache or
+user profile. A fenced shell keeps its session scratch
 `TEMP`. `APPDATA` stays the real roaming folder, which holds uv's tools, Pythons and
 credentials and other tools' settings: a fenced child reads it but does not write it, as
 `~/.config` elsewhere. Python's `platformdirs` asks Windows' Known Folder API rather than
