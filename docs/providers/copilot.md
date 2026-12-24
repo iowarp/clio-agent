@@ -44,8 +44,10 @@ session (`set_tools` plus the allowlist). Images and PDFs are sent as inline
 
 A new runtime session cannot be seeded with past calls: the SDK has no history
 import. So a full send (the first call, a reset, after compaction) carries the
-transcript as a prose record ("I ran the tool X with arguments ..."), never as
-call syntax a model could copy.
+transcript as a boundary-framed record separating model prose
+(`role=assistant_prose`) from host-recorded tool calls (`role=host_tool_call`)
+and tool results (`role=host_tool_result`), never as call syntax a model could
+copy.
 
 ## Sign-in: one GitHub link for sources, Copilot and the agent's `gh`
 

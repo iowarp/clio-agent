@@ -17,7 +17,8 @@ request across the same way the Claude Code engine does:
   continues the session with only the new messages; anything else starts a new session
   with the whole transcript, with a typed reset reason on the ``provider.stateful``
   audit row. A new session cannot be seeded with past calls, so a full send carries them
-  as a prose record (:func:`.native_tools.render_transcript`), never as call syntax.
+  as a boundary-framed record (:func:`.native_tools.render_transcript`) separating model
+  prose from host-recorded calls and results, never as call syntax.
   Calls outside a loop run on the session's side entry.
 * **Streaming.** Reasoning deltas as thinking, text deltas as they arrive, then the
   calls, then usage.
