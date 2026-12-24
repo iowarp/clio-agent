@@ -26,6 +26,7 @@ behavior. Evidence goes to ``children-evidence/`` under the checkout.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -138,13 +139,23 @@ class Cpu:
             self.samples.append({"at": time.time(), "total": round(total, 1), "per": per})
 
     def window(self, start: float, end: float) -> dict[str, Any]:
-        rows = [s["total"] for s in self.samples if start <= s["at"] <= end]
+        picked = [s for s in self.samples if start <= s["at"] <= end]
+        rows = [s["total"] for s in picked]
         if not rows:
             return {"samples": 0}
+        per: dict[str, float] = {}
+        for sample in picked:
+            for name, value in sample["per"].items():
+                per[name] = per.get(name, 0.0) + value
         return {
             "samples": len(rows),
             "mean": round(sum(rows) / len(rows), 1),
             "max": max(rows),
+            "per_process_mean": {
+                name: round(total / len(rows), 1)
+                for name, total in sorted(per.items(), key=lambda kv: -kv[1])
+                if total
+            },
             "series": rows,
         }
 
@@ -274,21 +285,39 @@ def _requests(model: ReasoningModel, marker: str, since: float) -> list[dict[str
     return found
 
 
-def _kids(clio: Clio, parent: str) -> dict[str, dict[str, Any]]:
-    """The parent's children by marker (each child's assignment names its marker)."""
-    found: dict[str, dict[str, Any]] = {}
-    for row in _tasks(clio, parent):
-        with clio.client() as client:
-            texts = " ".join(m.text() or "" for m in client.messages.list(row["child_session_id"]))
-        blob = json.dumps(row, default=str) + texts
-        for kid in ("KID-M1", "KID-M2", "KID-M3", "KID-N1", "KID-N2", "KID-N3"):
-            if kid in blob:
-                found[kid] = row
+def _spawn_receipts(model: ReasoningModel, marker: str) -> dict[str, str]:
+    """Kid marker -> task id, from the spawn receipts the parent's model was shown.
+
+    A child that fails before its input commits never records its assignment in its own
+    transcript, so the parent's spawn receipt is the one place every child is named.
+    """
+    found: dict[str, str] = {}
+    for row in model.requests():
+        if marker not in json.dumps(row.get("messages"), default=str):
+            continue
+        for role, text in row.get("messages") or []:
+            if role != "tool":
+                continue
+            # The journal keeps each message's first 500 characters; both fields lead it.
+            kid = re.search(r'"assignment": "(KID-[MN]\d)\b', str(text))
+            task = re.search(r'"task_id": "(task_[0-9a-f]{64})"', str(text))
+            if kid and task:
+                found[kid.group(1)] = task.group(1)
     return found
 
 
-def _three(clio: Clio, parent: str) -> dict[str, dict[str, Any]] | None:
-    found = _kids(clio, parent)
+def _kids(clio: Clio, model: ReasoningModel, parent: str, marker: str) -> dict[str, Any]:
+    """The parent's children by marker, matched to the parent's task rows by task id."""
+    rows = {row["task_id"]: row for row in _tasks(clio, parent)}
+    return {
+        kid: rows[task_id]
+        for kid, task_id in _spawn_receipts(model, marker).items()
+        if task_id in rows
+    }
+
+
+def _three(clio: Clio, model: ReasoningModel, parent: str, marker: str) -> dict[str, Any] | None:
+    found = _kids(clio, model, parent, marker)
     return found if len(found) == 3 else None
 
 
@@ -298,9 +327,9 @@ def _ended(clio: Clio, handle: str) -> dict[str, Any] | None:
 
 
 def _submitted(model: ReasoningModel, kid: str) -> bool:
-    """The kid's model was called after its ``submit`` (its yield was recorded)."""
+    """The kid's model answered with ``submit`` (a yield ends its turn: no request follows)."""
     return any(
-        str(r.get("after_tool") or "").endswith("submit")
+        any(str(c.get("name") or "").endswith("submit") for c in r.get("calls") or [])
         and kid in json.dumps(r.get("messages"), default=str)
         for r in model.requests()
     )
@@ -350,11 +379,14 @@ def _case_m(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
         proof.mark("alpha_sent")
         with clio.client() as client:
             client.messages.post(parent, "ALPHA-M: delegate the vault check to three children.")
-        kids = wait_for(lambda: _three(clio, parent), 300, "three M children")
+        kids = wait_for(lambda: _three(clio, model, parent, "ALPHA-M"), 120, "three M children", 2)
         proof.data["kids"] = kids
         handles.update(M3=kids["KID-M3"]["task_id"], M=parent)
         proof.data["kids_settled"] = wait_for(
-            lambda: _settled(clio, model, kids, "KID-M3"), 400, "the M children to fail and yield"
+            lambda: _settled(clio, model, kids, "KID-M3"),
+            400,
+            "the M children to fail and yield",
+            2,
         )
         settled = proof.mark("kids_settled")
         proof.data["parent_status_samples"] = _observe(clio, parent, OBSERVE_S)
@@ -419,7 +451,7 @@ def _case_n(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
         proof.data["parent"] = parent
         with clio.client() as client:
             client.messages.post(parent, "ALPHA-N: delegate the vault check to three children.")
-        kids = wait_for(lambda: _three(clio, parent), 300, "three N children")
+        kids = wait_for(lambda: _three(clio, model, parent, "ALPHA-N"), 120, "three N children", 2)
         proof.data["kids"] = kids
         handles.update(
             N=parent,
@@ -430,7 +462,7 @@ def _case_n(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
         wait_for(lambda: _status(clio, parent) not in BUSY, 300, "the N parent's spawn turn")
         spawned = proof.mark("parent_idle_after_spawn")
         proof.data["kids_settled"] = wait_for(
-            lambda: _settled(clio, model, kids, "KID-N3"), 400, "the N children to settle"
+            lambda: _settled(clio, model, kids, "KID-N3"), 400, "the N children to settle", 2
         )
         settled = proof.mark("kids_settled")
         proof.data["parent_status_samples"] = _observe(clio, parent, OBSERVE_S)
@@ -605,7 +637,9 @@ def test_mixed_wait_1971(own_clio: Callable[..., Clio]) -> None:
     cpu = Cpu(clio)
     baseline = Proof("case-0-idle-baseline", clio, model)
     try:
-        time.sleep(5)
+        # Startup jobs (sandbox setup, document runtime warm-up) finish in the first minute;
+        # the idle baseline is measured after them so it compares like with like.
+        time.sleep(60)
         start = baseline.mark("idle_start")
         time.sleep(30)
         baseline.data["cpu_idle"] = cpu.window(start, baseline.mark("idle_end"))

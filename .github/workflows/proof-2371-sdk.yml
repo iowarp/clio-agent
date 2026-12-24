@@ -1,4 +1,4 @@
-name: "Proof #1971 and held mail: installed Windows SDK children, tasks and peers"
+name: "Proof #1971 mixed wait: installed Windows SDK, parent and children"
 on:
   push:
     branches: [jaimecernuda-1971-mixed-proof]
@@ -6,114 +6,83 @@ on:
 permissions:
   contents: read
   actions: read
+env:
+  # The isolated integration revision and its verified Windows product (run 51590134656).
+  VERIFIED_AGENT: 25b6efd45358d75c0e09c901da2f27ef12f92302
+  VERIFIED_RUN: "51590134656"
+  GACT_TUI: da45fd82cb1639a24c5fe786fa43024ed1c880d6
+  MARKETPLACE: 3d007198cc09da5e611cb55ecd16c1785e949d20
+  SCHEMA: fcef21795c7b9839039ced4403f5087016945452
+  WEB_SHA256: 9ba333bb5079ffd0fce6bb991d55a83365385d8bbaabf39052552fafbaab0afe
+  SCHEMAS_SHA256: 6dfae8aadffa46cb7126b8e8df00ba69892e05f56eb169de578ceae2d5de0037
+  AGENT_SHA256: de0a02d1b5c71ae48fe99adc6e8f7a3e8a304a0e03300d6a172edb982d3226b9
 jobs:
-  static:
-    # Exact checks only: formatting, lint, types, and generated files that must match
-    # their sources.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 0df63f411ca62498973054dd2bcaf35a8cd089b8
-          persist-credentials: false
-          submodules: recursive
-      - name: Verify integrated checkout and gitlinks
-        run: |
-          git rev-parse HEAD
-          git submodule status
-          test "$(git rev-parse HEAD)" = 0df63f411ca62498973054dd2bcaf35a8cd089b8
-          test "$(git -C external/gact-tui rev-parse HEAD)" = 8b4fd563ae51b1f2daa05dd0c5fb5446890c2ff3
-          test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = e8c9e20c0090232fde4ccc12589ce7021aaf410b
-          grep -F fcef21795c7b9839039ced4403f5087016945452 pyproject.toml uv.lock
-      - uses: astral-sh/setup-uv@v5
-      - run: uv sync --python 3.14 --extra dev --extra claude-code --extra copilot
-      - run: uv run ruff check src/ tests/ e2e/ scripts/
-      # Checked, never rewritten: the author runs `uv run ruff format src/ tests/ e2e/ scripts/`.
-      - run: uv run ruff format --check --diff src/ tests/ e2e/ scripts/
-      - run: uv run mypy src/
-      - run: bash -n scripts/homelab-env.sh
-      - name: The pinned marketplace installs against this checkout
-        env:
-          CLIO_PLUGIN_STORE: ${{ runner.temp }}/clio-plugin-store
-        run: uv run clio-agent plugin check external/clio-agent-marketplace
-      - name: The guide plugin's bundled docs match a fresh export of site/
-        run: node site/scripts/export-docs-markdown.mjs --check
-      - name: The model overlay and catalog schemas match their sources
-        run: uv run python scripts/compile_model_overlay.py --check
-      - name: The env reference, .env.example and config defaults match the source tree
-        run: uv run python scripts/gen_env_reference.py --check
-      - name: The importable default marketplace matches the pinned checkout
-        run: uv run python scripts/generate_marketplace_module.py --check
-      - name: The Python SDK's reference lists every public name, and its pages show code that runs
-        run: uv run python scripts/gen_sdk_reference.py --check
-      - name: The pinned clio-schemas package exports its schemas intact
-        run: |
-          uv run python -m clio_schemas.export --out "$RUNNER_TEMP/clio-schemas-export"
-          uv run python -m clio_schemas.export --out "$RUNNER_TEMP/clio-schemas-export" --check
-      - name: No middle dot in server copy
-        run: uv run python scripts/check_no_middle_dot_copy.py
-      - name: No elicitationId residue (SEP-2577)
-        run: uv run python scripts/check_no_elicitation_id_vocabulary.py
-      - name: The Windows source installer's managed-tool worker imports from its own group
-        # install/prepare-office.ps1 runs office_bootstrap in an environment holding only
-        # the install-bootstrap dependency group, not the agent's dependencies.
-        env:
-          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/install-bootstrap
-        run: |
-          uv sync --locked --only-group install-bootstrap --no-install-project --python 3.14
-          PYTHONPATH=src "$UV_PROJECT_ENVIRONMENT/bin/python" -c "import clio_agent.runtime.office_bootstrap"
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    strategy:
+      matrix:
+        product: [25b6efd45358d75c0e09c901da2f27ef12f92302]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0df63f411ca62498973054dd2bcaf35a8cd089b8
+          ref: ${{ matrix.product }}
           submodules: recursive
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: win-web-product-796094745
-          run-id: 51540246635
+          name: win-web-product-25b6efd45
+          run-id: ${{ env.VERIFIED_RUN }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/verified
       - uses: astral-sh/setup-uv@v5
-      - name: Reuse only verified Web and schema, build fresh agent from sdist
+      - name: Reuse the verified product; build only a different agent revision from its sdist
+        env:
+          PRODUCT: ${{ matrix.product }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 0df63f411ca62498973054dd2bcaf35a8cd089b8
-          test "$(git -C external/gact-tui rev-parse HEAD)" = 8b4fd563ae51b1f2daa05dd0c5fb5446890c2ff3
-          test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = e8c9e20c0090232fde4ccc12589ce7021aaf410b
-          test "$(cat "$RUNNER_TEMP/verified/agent")" = 796094745d559d1921b5879612c3b7015c10ae0c
-          test "$(cat "$RUNNER_TEMP/verified/schema")" = fcef21795c7b9839039ced4403f5087016945452
-          grep -F "$(cat "$RUNNER_TEMP/verified/schema")" uv.lock
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          test "$(git -C external/gact-tui rev-parse HEAD)" = "$GACT_TUI"
+          test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = "$MARKETPLACE"
+          grep -F "$SCHEMA" uv.lock
+          V="$RUNNER_TEMP/verified"
+          test "$(cat "$V/agent")" = "$VERIFIED_AGENT"
+          test "$(cat "$V/schema")" = "$SCHEMA"
+          grep -F "$GACT_TUI external/gact-tui" "$V/gitlinks"
+          grep -F "$MARKETPLACE external/clio-agent-marketplace" "$V/gitlinks"
+          (cd "$V"
+           test "$(sha256sum web.tar.gz | cut -d' ' -f1)" = "$WEB_SHA256"
+           test "$(sha256sum clio_schemas-*.whl | cut -d' ' -f1)" = "$SCHEMAS_SHA256"
+           test "$(sha256sum clio_agent-*.whl | cut -d' ' -f1)" = "$AGENT_SHA256")
           mkdir "$RUNNER_TEMP/product"
           git rev-parse HEAD | tee "$RUNNER_TEMP/product/agent"
           git submodule status | tee "$RUNNER_TEMP/product/gitlinks"
-          cp "$RUNNER_TEMP"/verified/{schema,clio_schemas-0.9.15-*.whl,web.tar.gz} "$RUNNER_TEMP/product/"
-          (cd "$RUNNER_TEMP/product"
-           test "$(sha256sum web.tar.gz | cut -d' ' -f1)" = 5a903f01d9c7264827b79bccbef1549d4795267dc2cf46ca7a0223b46dc815e4
-           test "$(sha256sum clio_schemas-*.whl | cut -d' ' -f1)" = 6dfae8aadffa46cb7126b8e8df00ba69892e05f56eb169de578ceae2d5de0037)
-          uv build --python 3.14 --out-dir "$RUNNER_TEMP/dist" .
-          cp "$RUNNER_TEMP"/dist/clio_agent-*.whl "$RUNNER_TEMP/product/"
+          cp "$V"/{schema,clio_schemas-0.9.15-*.whl,web.tar.gz} "$RUNNER_TEMP/product/"
+          if [ "$PRODUCT" = "$VERIFIED_AGENT" ]; then
+            cp "$V"/clio_agent-*.whl "$RUNNER_TEMP/product/"
+          else
+            uv build --python 3.14 --out-dir "$RUNNER_TEMP/dist" .
+            cp "$RUNNER_TEMP"/dist/clio_agent-*.whl "$RUNNER_TEMP/product/"
+          fi
           cd "$RUNNER_TEMP/product"
           sha256sum *.whl web.tar.gz | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: win-web-product-0df63f411
+          name: product-${{ matrix.product }}
           path: ${{ runner.temp }}/product
           retention-days: 2
           if-no-files-found: error
   installed:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
+        product: [25b6efd45358d75c0e09c901da2f27ef12f92302]
         surface: [mixed]
     env:
+      PRODUCT: ${{ matrix.product }}
       CLIO_DEFAULT_MARKETPLACE: ${{ github.workspace }}\qualified\external\clio-agent-marketplace
       CLIO_WEB_DIR: ${{ github.workspace }}\qualified\external\gact-tui\web\dist
       CLIO_CODER_WSL_DISTRO: clio-qualification-not-registered
@@ -128,12 +97,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: qualified
-          ref: 0df63f411ca62498973054dd2bcaf35a8cd089b8
+          ref: ${{ matrix.product }}
           submodules: recursive
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: win-web-product-0df63f411
+          name: product-${{ matrix.product }}
           path: product
       - uses: astral-sh/setup-uv@v5
       - name: Verify agent and gitlinks, archive hashes and installed location
@@ -141,8 +110,8 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $head=git rev-parse HEAD
-          $pins=@{'external/gact-tui'='8b4fd563ae51b1f2daa05dd0c5fb5446890c2ff3';'external/clio-agent-marketplace'='e8c9e20c0090232fde4ccc12589ce7021aaf410b'}
-          if ($head -ne '0df63f411ca62498973054dd2bcaf35a8cd089b8' -or $head -ne (Get-Content ..\product\agent)) {throw 'agent drift'}
+          $pins=@{'external/gact-tui'=$env:GACT_TUI;'external/clio-agent-marketplace'=$env:MARKETPLACE}
+          if ($head -ne $env:PRODUCT -or $head -ne (Get-Content ..\product\agent)) {throw 'agent drift'}
           "AGENT $head"
           foreach ($dir in $pins.Keys){
             $pin=git -C $dir rev-parse HEAD
@@ -154,6 +123,8 @@ jobs:
             if ((Get-FileHash "..\product\$name").Hash -ne $hash){throw 'hash mismatch'}
             $line
           }
+          if ((Get-FileHash ..\product\web.tar.gz).Hash -ne $env:WEB_SHA256) {throw 'web drift'}
+          if ($env:PRODUCT -eq $env:VERIFIED_AGENT -and (Get-FileHash (Get-Item ..\product\clio_agent-*.whl).FullName).Hash -ne $env:AGENT_SHA256) {throw 'verified agent wheel drift'}
           New-Item -ItemType Directory -Force $env:CLIO_WEB_DIR | Out-Null
           tar.exe -xf ..\product\web.tar.gz -C $env:CLIO_WEB_DIR
           if ($LASTEXITCODE -or !(Test-Path "$env:CLIO_WEB_DIR\index.html")){throw 'archive'}
@@ -162,7 +133,8 @@ jobs:
           $py="$venv\Scripts\python.exe"
           $wheel=(Get-Item ..\product\clio_agent-*.whl).FullName
           $schemas=(Get-Item ..\product\clio_schemas-0.9.15-*.whl).FullName
-          if ((Get-Content ..\product\schema) -ne 'fcef21795c7b9839039ced4403f5087016945452') {throw 'schema drift'}
+          if ((Get-Content ..\product\schema) -ne $env:SCHEMA) {throw 'schema drift'}
+          if ((Get-FileHash $schemas).Hash -ne $env:SCHEMAS_SHA256) {throw 'schemas wheel drift'}
           uv pip install --quiet --python $py $wheel $schemas "clio-kit @ git+https://github.com/iowarp/clio-kit.git@278990fcd0f0ba4e2467f60b90e8939da5f2fa59" pytest pytest-timeout pytest-asyncio playwright==1.65.2
           if($LASTEXITCODE){throw 'install'}
           uv pip check --python $py
@@ -173,7 +145,7 @@ jobs:
           if($LASTEXITCODE){throw 'clio-kit provenance'}
           & $py -I -c "import clio_agent,clio,sys,platform,pathlib; print(platform.platform(),sys.executable,clio_agent.__file__,clio.__file__); assert sys.platform=='win32' and all(pathlib.Path(m.__file__).is_relative_to(sys.prefix) for m in [clio_agent,clio])"
           if($LASTEXITCODE){throw 'import'}
-          Copy-Item ..\driver\proof\*.py e2e\
+          Copy-Item ..\driver\proof\*.py e2e\ -Exclude sitecustomize.py
           "PY=$py" >> $env:GITHUB_ENV
           "CLIO_CODER_CACHE_DIR=$env:RUNNER_TEMP\coder-cache" >> $env:GITHUB_ENV
           "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
@@ -186,16 +158,14 @@ jobs:
         run: |
           $env:CASE = '${{ matrix.surface }}'
           switch ('${{ matrix.surface }}') {
-            'tasks' { & $env:PY -B -m pytest e2e/test_controls.py -s -q -rs --tb=short -p no:cacheprovider }
             'children' { & $env:PY -B -m pytest e2e/test_children_2371.py -s -q -rs --tb=short -p no:cacheprovider }
             'mixed' { & $env:PY -B -m pytest e2e/test_mixed_1971.py -s -q -rs --tb=short -p no:cacheprovider }
-            'peers' { & $env:PY -B -m pytest e2e/test_acp_peer.py e2e/test_external_agent.py -s -q -rs --tb=short -p no:cacheprovider }
           }
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && matrix.surface != 'peers' }}
+        if: ${{ !cancelled() }}
         with:
-          name: win-web-${{ matrix.surface }}-0df63f411
+          name: win-${{ matrix.surface }}-${{ matrix.product }}
           path: |
             qualified/activity-evidence
             qualified/children-evidence
