@@ -1,0 +1,38 @@
+name: Workspace folder identity live proof
+on:
+  push:
+    branches: [jaimecernuda-win-folder-identity-proof]
+permissions:
+  contents: read
+jobs:
+  live:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - run: uv sync --python 3.14 --extra dev
+      - name: Provision the disposable Windows fence
+        if: runner.os == 'Windows'
+        run: uv run --no-sync clio-agent sandbox setup --json --yes
+      - name: Live promotion and legacy grant replay
+        env:
+          CLIO_AGENT_HOME: ${{ runner.temp }}/proof-client
+          CLIO_RUNTIME_STATE_DIR: ${{ runner.temp }}/proof-runtime
+          TMPDIR: ${{ runner.temp }}
+        run: uv run --no-sync python -B -u e2e/folder_identity_proof.py
+      - name: SDK permission boundary
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync python -B scripts/run_tests.py tests/test_client/test_workspaces.py -q
