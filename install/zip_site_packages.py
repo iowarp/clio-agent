@@ -63,6 +63,12 @@ KEEP_MIXED = {
     "_distutils_hack",
 }
 
+if sys.platform == "win32":
+    # Both zip indexes are resident before the first request. Leave the local
+    # transport on disk so idle and native-provider sessions don't pay for it.
+    KEEP.add("openai")
+    KEEP_MIXED.update({"openai", "numpy", "tiktoken"})
+
 _MIXED_FINDER_SOURCE = '''"""MetaPathFinder for pure-Python modules packed out of mixed native packages."""
 
 from __future__ import annotations

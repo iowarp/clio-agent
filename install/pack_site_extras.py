@@ -125,8 +125,8 @@ EXTRA_PACKAGES: frozenset[str] = frozenset(
 )
 
 # Saving an OpenAI-compatible server resolves its accepted parameters through
-# LiteLLM. The first turn also preloads NumPy. On Windows let zip_site_packages
-# compact these with the chat runtime instead of blocking on all of site-extras.
+# LiteLLM. The first turn also preloads NumPy. Keep these with the Windows
+# runtime instead of blocking the first bind on all of site-extras.
 if sys.platform == "win32":
     EXTRA_PACKAGES = EXTRA_PACKAGES.difference(
         {"litellm", "openai", "tiktoken", "tiktoken_ext", "numpy", "numpy.libs"}
