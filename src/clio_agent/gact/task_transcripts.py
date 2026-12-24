@@ -163,7 +163,7 @@ def _summary_rows(
                 "kind": "recorded_assignment_outcome",
                 "handle": task.handle,
                 "result_reference": task.result.model_dump(mode="json"),
-                "result": assignment_report(outcome, task.handle, session_id=reader)
+                "result": assignment_report(outcome, task, session_id=reader, app=app)
                 if reports_work(task)
                 else outcome,
                 "whole_session": False,

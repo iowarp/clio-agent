@@ -91,7 +91,7 @@ class Conversations:
         self.prepare_child, self.execution_gate = prepare_child, execution_gate
         self.runner = app.state.turn_runner
         self.runner.admit = self._admit
-        self.mail = SessionMail(history, self.eligible, self._input_committed)
+        self.mail = SessionMail(history, self.eligible, self._input_committed, app=app)
         self._loop: asyncio.AbstractEventLoop | None = None
         self._unlisten: Callable[[], None] | None = None
         self._controls: dict[str, asyncio.Task[None]] = {}
@@ -185,6 +185,12 @@ class Conversations:
             recovering=self._is_recovering_startup(),
         ):
             return False  # restarted with pending work: waits for the person to act
+        if item.kind == "task_result" and item.handle:
+            from clio_agent.gact.session_export_active import TaskRollbackFilter
+
+            task = self.history.task_snapshot(item.handle)
+            if task is not None and TaskRollbackFilter(self.app, self.history).is_discarded(task):
+                return False
         if item.kind == "delegation" and item.handle:
             delegated = self.history.task_snapshot(item.handle)
             if delegated is None or delegated.terminal_at is not None:

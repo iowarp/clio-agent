@@ -315,7 +315,7 @@ class TaskOperations:
                 self._saver(caller, current.handle),
                 (
                     lambda value: assignment_report(
-                        value, current.handle, session_id=caller.session_id
+                        value, current, session_id=caller.session_id, app=self.app
                     )
                 )
                 if report and reports_work(current)
@@ -569,7 +569,7 @@ class TaskOperations:
                     row = awaiting_input_outcome(self.app, current, waiting)
                     if report and reports_work(current):
                         row["result"] = assignment_report(
-                            row["result"], current.handle, session_id=caller.session_id
+                            row["result"], current, session_id=caller.session_id, app=self.app
                         )
                     outcomes.append(row)
                 elif current.terminal_at is None:
@@ -587,7 +587,10 @@ class TaskOperations:
                         )
                         if report and reports_work(current):
                             left_open[handle] = assignment_report(
-                                left_open[handle], current.handle, session_id=caller.session_id
+                                left_open[handle],
+                                current,
+                                session_id=caller.session_id,
+                                app=self.app,
                             )
                     if (
                         current.status == "input_required"

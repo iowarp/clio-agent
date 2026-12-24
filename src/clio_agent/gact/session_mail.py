@@ -17,6 +17,7 @@ from clio_agent.arc.task_types import (
     MailItem,
     RecipientInput,
 )
+from clio_agent.gact.assignment_report import notice_report, reports_work
 from clio_agent.gact.child_wait_notice import is_waiting_notice
 from clio_agent.gact.native_work import now
 from clio_agent.gact.restart_interruptions import note_resumed_turn
@@ -133,9 +134,12 @@ class SessionMail:
         history: TaskHistory,
         eligible: Eligibility,
         committed: Callable[[StagedInput], None] | None = None,
+        *,
+        app: Any = None,
     ) -> None:
         self.history, self.eligible = history, eligible
         self.committed = committed
+        self.app = app
 
     def stage(self, caller: TaskCaller, *, collected: tuple[str, ...] = ()) -> StagedInput:
         """Read eligible arrivals in accepted order; no query/staging operation consumes them."""
@@ -156,6 +160,7 @@ class SessionMail:
                     continue
                 if not self._authorized(item, access):
                     continue
+                task = None
                 if item.handle is not None and item.kind in {
                     "task_result",
                     "task_progress",
@@ -170,6 +175,8 @@ class SessionMail:
                     items.append(item)
                     continue
                 value = self.history.read_content(item.content)
+                if item.kind == "task_result" and task is not None and reports_work(task):
+                    value = notice_report(self.app, self.history, task, item, value)
                 rendered = _format_mail_body(item.kind, value)
                 sender = (
                     f"Human {item.sender_human}"
@@ -179,21 +186,10 @@ class SessionMail:
                     else "CLIO"
                 )
                 task_label = ""
-                if item.handle is not None and item.kind in {
-                    "task_result",
-                    "task_progress",
-                    "task_change",
-                    "attention",
-                    "question_answer",
-                }:
-                    task = self.history.task_snapshot(item.handle)
-                    if task is not None:
-                        task_label = f"; {task.kind} {task.handle}: {task.status}"
-                        if (
-                            task.status in {"failed", "task_state_uncertain"}
-                            and task.progress.message
-                        ):
-                            task_label += f" ({task.progress.message})"
+                if task is not None:
+                    task_label = f"; {task.kind} {task.handle}: {task.status}"
+                    if task.status in {"failed", "task_state_uncertain"} and task.progress.message:
+                        task_label += f" ({task.progress.message})"
                 if item.kind == "control" and item.sender_human is not None:
                     target = self.history.task_snapshot(item.handle) if item.handle else None
                     target_session = (

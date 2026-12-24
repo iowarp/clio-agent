@@ -2238,6 +2238,12 @@ def rollback_etag_signature(
     return tuple(stamps)
 
 
+def discarded_task_call_ids(app: Any, sid: str) -> frozenset[str]:
+    """Calls rewound out of a retained assignment's own session."""
+    summary = _cached_session_task_rollback_summary(app, sid)
+    return summary.discarded_call_ids if summary is not None else frozenset()
+
+
 class TaskRollbackFilter:
     """Scoped active-branch predicate for ``TaskHistory`` queries and live observations."""
 
