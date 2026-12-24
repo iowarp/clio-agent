@@ -92,14 +92,26 @@ def observe():
 
 def acl():
     cmd = r"""
+    $ErrorActionPreference = "Stop"
+    $caps = @{}
     foreach ($item in $env:PROOF_PATHS.Split(';')) {
       if (Test-Path -LiteralPath $item) {
         $a = Get-Acl -LiteralPath $item
+        $caps[$item] = @($a.Access | Where-Object {
+          ($_.FileSystemRights -band 2) -and $_.AccessControlType -eq 'Allow' -and $_.IdentityReference -like 'S-1-*'
+        } | ForEach-Object { $_.IdentityReference.ToString() })
         $keys = foreach ($r in $a.Access) {
           if (($r.FileSystemRights -band 2) -and ($r.IdentityReference -like 'S-1-*' -or $r.IdentityReference -like '*Codex*')) {
             "$($r.IdentityReference.ToString().Split('-')[-1]):$($r.IsInherited)"
           }
         }
+        $source = $env:PROOF_PATHS.Split(';')[0]
+        $common = @($caps[$source])
+        foreach ($child in $env:PROOF_PATHS.Split(';')[1..5]) {
+            $common = @($common | Where-Object { $_ -in $caps[$child] })
+        }
+        Write-Host "Common writable capability count (TMPDIR to .lock): $($common.Count)"
+        if ($env:PROOF_MODE -eq 'candidate' -and !$common.Count) { throw 'No common writable capability' }
         Write-Host "ACL $item owner=$($a.Owner) protected=$($a.AreAccessRulesProtected) grants=$keys"
       }
     }
@@ -107,7 +119,7 @@ def acl():
     paths = [temp, root, cache, runtime, lock.parent, lock, *grants, outside]
     subprocess.run(
         ["pwsh", "-NoProfile", "-Command", cmd],
-        env={**os.environ, "PROOF_PATHS": ";".join(map(str, paths))},
+        env={**os.environ, "PROOF_PATHS": ";".join(map(str, paths)), "PROOF_MODE": mode},
         check=True,
         timeout=15,
     )
@@ -132,7 +144,7 @@ def exercise(layer):
     assert (codex / layer).is_file(), layer
     probe = r"""
 from pathlib import Path
-import subprocess, sys
+import errno, subprocess, sys
 owner = subprocess.check_output(['whoami'], text=True).strip().split('\\')[-1].lower()
 assert owner == 'codexsandboxonline', owner
 paths = list(map(Path, sys.argv[1:]))
@@ -146,8 +158,8 @@ with paths[-2].open('r+b'):
 try:
     (paths[-1] / 'fenced.txt').write_text('not allowed')
 except PermissionError as exc:
-    assert exc.winerror == 5, exc
-    print('DENIED', owner, paths[-1], exc.winerror)
+    assert exc.winerror == 5 or (exc.winerror is None and exc.errno == errno.EACCES), exc
+    print('DENIED', owner, paths[-1], 'errno', exc.errno, 'winerror', exc.winerror)
 else:
     raise AssertionError('outside write')
 """
@@ -192,13 +204,13 @@ def boundary():
         [],
         binary="codex.exe",
         windows_sandbox="elevated",
-        read_spec=FenceReadSpec(False, (str(readonly),), (blocked,)),
+        read_spec=FenceReadSpec(False, (str(readonly).upper(),), (blocked,)),
     )
     layer = composed_layer(argv)
     try:
         data = tomllib.loads((codex / (layer + ".config.toml")).read_text(encoding="utf8"))
         fs = data["permissions"]["clio"]["filesystem"]
-        assert fs[str(blocked)] == "deny" and fs[str(readonly)] == "read"
+        assert fs[str(blocked)] == "deny" and fs[str(readonly).upper()] == "read"
         assert all(fs[str(p)] == "write" for p in (territory, private, missing, writable))
         assert (str(ordinary) in fs) == (mode == "baseline")
         assert argv[argv.index("-C") + 1] == str(ordinary)

@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
-          fetch-depth: 6
+          fetch-depth: 12
       - name: Select the baseline product only
         if: matrix.mode == 'baseline'
         run: git restore --source=bb191eb2fa8a65949c4100b567e2e90eca78fd30 -- src\clio_agent\runtime\sandbox_codex.py docs\PERMISSIONS.md
