@@ -237,6 +237,40 @@ def _github_owner_repo(url: str) -> tuple[str, str] | None:
     return match.group(1), match.group(2)
 
 
+def _pick_ls_remote_sha(output: str, *, preferred_refs: tuple[str, ...] = ()) -> str:
+    """Pick the commit SHA from ``git ls-remote`` output, preferring peeled ``^{}`` tags.
+
+    When ``preferred_refs`` is given and the output contains named refs, only exact
+    refname matches are accepted so ``git ls-remote`` suffix matches (such as
+    ``refs/heads/team/release`` for bare ``release``) cannot shadow a missing ref.
+    A single-token SHA line with no refname is still accepted for minimal fixtures.
+    """
+    by_ref: dict[str, str] = {}
+    bare_sha = ""
+    peeled = ""
+    direct = ""
+    for line in output.splitlines():
+        parts = line.split()
+        if not parts or not _HEX_SHA.fullmatch(parts[0]):
+            continue
+        sha = parts[0]
+        if len(parts) >= 2:
+            refname = parts[1]
+            by_ref.setdefault(refname, sha)
+            if refname.endswith("^{}") and not peeled:
+                peeled = sha
+            elif not direct:
+                direct = sha
+        elif not bare_sha:
+            bare_sha = sha
+    if preferred_refs:
+        for refname in preferred_refs:
+            if refname in by_ref:
+                return by_ref[refname]
+        return "" if by_ref else bare_sha
+    return peeled or direct or bare_sha
+
+
 def ls_remote_head(url: str, ref: str = "", *, timeout: int = 15) -> tuple[str, str, str]:
     """Resolve the remote head commit of ``ref`` (or ``HEAD``) without cloning.
 
@@ -244,10 +278,18 @@ def ls_remote_head(url: str, ref: str = "", *, timeout: int = 15) -> tuple[str, 
     """
 
     norm = normalize_git_url(url)
-    target_ref = f"refs/heads/{ref}" if ref else "HEAD"
+    if not ref:
+        primary_refs = ["HEAD"]
+        primary_preferred: tuple[str, ...] = ("HEAD",)
+    elif ref.startswith("refs/"):
+        primary_refs = [ref, f"{ref}^{{}}"]
+        primary_preferred = (f"{ref}^{{}}", ref)
+    else:
+        primary_refs = [f"refs/heads/{ref}"]
+        primary_preferred = (f"refs/heads/{ref}",)
     try:
         output = git_with_optional_github_auth(
-            [*_PROTOCOLS, "ls-remote", "--", norm, target_ref], norm, timeout=timeout
+            [*_PROTOCOLS, "ls-remote", "--", norm, *primary_refs], norm, timeout=timeout
         )
     except GitMissingError:
         gh = _github_owner_repo(norm)
@@ -269,21 +311,21 @@ def ls_remote_head(url: str, ref: str = "", *, timeout: int = 15) -> tuple[str, 
     except SourceError as exc:
         return "", "remote_unreachable", str(exc)
 
-    for line in output.splitlines():
-        parts = line.split()
-        if parts and _HEX_SHA.fullmatch(parts[0]):
-            return parts[0], "", ""
-    if ref:
+    sha = _pick_ls_remote_sha(output, preferred_refs=primary_preferred)
+    if sha:
+        return sha, "", ""
+    if ref and not ref.startswith("refs/"):
+        fallback_refs = [f"refs/tags/{ref}", f"refs/tags/{ref}^{{}}", ref, f"{ref}^{{}}"]
+        fallback_preferred = (f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}", f"{ref}^{{}}", ref)
         try:
             output = git_with_optional_github_auth(
-                [*_PROTOCOLS, "ls-remote", "--", norm, ref], norm, timeout=timeout
+                [*_PROTOCOLS, "ls-remote", "--", norm, *fallback_refs], norm, timeout=timeout
             )
         except SourceError as exc:
             return "", "remote_unreachable", str(exc)
-        for line in output.splitlines():
-            parts = line.split()
-            if parts and _HEX_SHA.fullmatch(parts[0]):
-                return parts[0], "", ""
+        sha = _pick_ls_remote_sha(output, preferred_refs=fallback_preferred)
+        if sha:
+            return sha, "", ""
     return "", "ref_not_found", f"Ref {ref or 'HEAD'!r} not found on remote"
 
 
