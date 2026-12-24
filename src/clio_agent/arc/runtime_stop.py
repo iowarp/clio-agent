@@ -512,8 +512,22 @@ def stop_runtime_daemon(
                     )
                     path = "stall_kill"
                     break
-                time.sleep(_RUNTIME_STOP_POLL_SECONDS)
+                if os.name == "nt" and helper_code is None:
+                    # Windows signals the helper handle just after the daemon exits.
+                    # Wake on that edge, then still verify both the process and port.
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        stop_process.wait(timeout=_RUNTIME_STOP_POLL_SECONDS)
+                else:
+                    time.sleep(_RUNTIME_STOP_POLL_SECONDS)
+            if os.name == "nt" and stopped and stop_process.poll() is None:
+                # The daemon can exit just before a poll expires. Let the helper
+                # finish its own teardown rather than racing it with TerminateProcess.
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    stop_process.wait(timeout=_RUNTIME_STOP_POLL_SECONDS)
             if stop_process.poll() is None:
+                logger.warning(
+                    "clio-core stop helper still running; ending it (reason=helper_late)"
+                )
                 stop_process.terminate()
                 try:
                     stop_process.wait(timeout=1.0)
