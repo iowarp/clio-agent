@@ -4,13 +4,13 @@ on:
     branches: [jaimecernuda-clio-coder-port]
     paths:
       - '.github/workflows/isolated-coder-browser.yml'
-      - '.github/coder-proof/browser.py'
+      - '.github/coder-proof/identity.py'
 permissions:
   contents: read
 jobs:
   browser:
     if: github.ref == 'refs/heads/jaimecernuda-clio-coder-port'
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: qualified
-          ref: 0ba825cc54be10339b1a938725d6c917e656f9e1
+          ref: a16ad739aec27d0299e2b9dbdebee171a7228011
           submodules: recursive
           persist-credentials: false
       - uses: astral-sh/setup-uv@v5
@@ -37,7 +37,7 @@ jobs:
         working-directory: qualified
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 0ba825cc54be10339b1a938725d6c917e656f9e1
+          test "$(git rev-parse HEAD)" = a16ad739aec27d0299e2b9dbdebee171a7228011
           web=88ccf8468b00bdfc3d156a4d1ebaaca2cdc5492b
           git -C external/gact-tui fetch --no-tags --depth=1 origin "$web"
           git -C external/gact-tui switch --detach "$web"
@@ -49,8 +49,7 @@ jobs:
           uv venv --python 3.14 "$RUNNER_TEMP/installed"
           py="$RUNNER_TEMP/installed/bin/python"
           uv pip install --python "$py" "$RUNNER_TEMP"/dist/*.whl pytest pytest-timeout pytest-asyncio
-          "$RUNNER_TEMP/installed/bin/clio-coder-fx" --if-missing
-          "$py" -m playwright install chromium
+          google-chrome --version
       - name: Build production Web from the qualified pin
         working-directory: qualified/external/gact-tui
         run: |
@@ -58,16 +57,16 @@ jobs:
           pnpm install --frozen-lockfile=false
           printf '{"profile":"clio","brandingRoot":"%s/qualified/branding"}\n' "$GITHUB_WORKSPACE" > brand.config.local.json
           pnpm --filter @clio/workspace build
-      - name: Drive Code in Chromium with the scripted model and installed ACP worker
+      - name: Drive concurrent notebook ACP approvals through installed CLIO in Chrome
         working-directory: qualified
         run: |
           set -euo pipefail
           export CLIO_DEFAULT_MARKETPLACE="$PWD/external/clio-agent-marketplace"
-          "$RUNNER_TEMP/installed/bin/python" "$GITHUB_WORKSPACE/proof/.github/coder-proof/browser.py"
+          "$RUNNER_TEMP/installed/bin/python" "$GITHUB_WORKSPACE/proof/.github/coder-proof/identity.py"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: code-tab-scripted-macos
+          name: notebook-identity-linux
           path: qualified/evidence
           retention-days: 3
           if-no-files-found: error
