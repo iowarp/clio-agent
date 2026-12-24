@@ -604,7 +604,9 @@ async def scenario_1_exact_args_and_real_tools(work_dir: Path) -> dict[str, Any]
                 enc = "utf-16" if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
                 redir_text = raw_bytes.decode(enc)
                 assert expected_redir in redir_text, redir_text
-                assert expected_redir in bash_out, bash_out
+                bash_payload = json.loads(bash_out)
+                assert bash_payload["exit_code"] == 0, bash_payload
+                assert bash_payload["stdout"].strip() == expected_redir, bash_payload
 
                 # Step 3: send real read_file + bash results natively via handle_pending_tool_call
                 m_tool2 = Message(
