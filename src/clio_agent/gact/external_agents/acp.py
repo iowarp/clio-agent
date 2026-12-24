@@ -775,6 +775,7 @@ class AcpExternalAgent(ExternalAgent):
                 env=plan.env,
                 inherit_env=plan.metadata.get("inherit_env") is not False,
                 write_roots=write_roots,
+                egress_root=metadata.get("egress_root") if direct and metadata else None,
                 confine=not plan.confined_by_launcher,
                 confinement_mechanism=plan.confinement_mechanism,
                 on_notification=_on_notification,

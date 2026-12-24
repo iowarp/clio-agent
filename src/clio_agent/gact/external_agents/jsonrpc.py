@@ -70,6 +70,7 @@ class JsonRpcClient:
         env: Mapping[str, str] | None = None,
         inherit_env: bool = True,
         write_roots: Sequence[Path | str] = (),
+        egress_root: str | None = None,
         confine: bool = True,
         confinement_mechanism: str = "",
         on_notification: NotificationHandler | None = None,
@@ -101,6 +102,7 @@ class JsonRpcClient:
                     profile=sandbox.PROFILE_SHELL,
                     pdeathsig=True,
                     cwd=cwd,
+                    egress_root=egress_root,
                 )
             except sandbox.SandboxCompositionError as exc:
                 raise ExternalAgentError(

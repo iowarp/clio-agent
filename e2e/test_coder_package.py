@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import sysconfig
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -101,6 +103,11 @@ def coding_server(own_clio: Callable[..., Clio]) -> Clio:
         CLIO_SECRET_STORE="encrypted_file",
         CLIO_VAULT_PASSPHRASE=uuid4().hex,
     )
+    # A Linux network namespace has its own loopback. Declare just the fixture's
+    # ephemeral TCP endpoint; the normal workspace egress gate still applies.
+    endpoint = urlsplit(clio.model.base_url).netloc
+    if sys.platform == "linux":
+        clio.extra_env["CLIO_SANDBOX_FORWARD_TCP"] = endpoint
     _sign_in(clio)
     root = clio.workspace
     subprocess.run(["git", "init", "-b", "main"], cwd=root, check=True)
@@ -120,6 +127,9 @@ def coding_server(own_clio: Callable[..., Clio]) -> Clio:
         check=True,
     )
     clio.start()
+    if sys.platform == "linux":
+        grant = clio.post("/v1/workspaces/ws_default/grants", {"domain": endpoint})
+        assert grant["domain"] == {"granted": True, "host_pattern": endpoint}, grant
     clio.post("/v1/providers/servers", {"preset_id": "lm_studio", "address": clio.model.base_url})
     return clio
 

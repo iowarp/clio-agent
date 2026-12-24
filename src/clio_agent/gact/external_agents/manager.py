@@ -675,6 +675,13 @@ class ExternalAgentManager:
                 def _on_settings(new_state: ExternalAgentSettingsState) -> None:
                     self._publish_settings(session_id, new_state)
 
+                launch_metadata = binding
+                if coder_provider.first_party(decl):
+                    # Network policy belongs to the session workspace, not its private checkout.
+                    launch_metadata = {
+                        **binding,
+                        "egress_root": self._workspace_cwd(session, allow_process_cwd=False),
+                    }
                 state = await agent.start_session(
                     session_id,
                     cwd=cwd,
@@ -686,7 +693,7 @@ class ExternalAgentManager:
                     model_metadata=model_meta,
                     mcp_servers=mcp_servers,
                     resume_remote_id=resume_id,
-                    metadata=binding,
+                    metadata=launch_metadata,
                     on_settings=_on_settings,
                 )
             except (Exception, asyncio.CancelledError) as exc:

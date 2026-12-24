@@ -60,6 +60,10 @@ The engine sees a private stdio server, not a host address or bearer token.
 CLIO binds tool calls to the originating session, its worktree and its normal
 permission gate. The worker still needs network access to the chosen provider;
 CLIO does not relax the sandbox or switch to a different provider.
+On Linux with an isolated network namespace, a provider on host loopback
+needs its exact `host:port` in `sandbox.forward_tcp` and the workspace's
+normal network approval. This forwards TCP, not model requests: the engine
+still speaks the provider protocol and authenticates directly.
 
 The connected agent writes Git objects in the linked worktree's private store.
 The launcher promotes verified objects for review without moving the base
