@@ -48,14 +48,28 @@ def install_delay(root):
         frame = sys._getframe(1)
         if frame.f_code.co_name != "run_on_lm_loop" or not (root / "delay").exists():
             return result(self, timeout)
-        worker = threading.current_thread()
-        print("PROOF_WORKER", worker.name, frame.f_code.co_filename, flush=True)
+        from clio_agent.gact import context
+
+        sid = context.active_session_id()
+        token = context.active_app().state.turn_runner.cancellation(sid)
+        worker = next(t for t in threading.enumerate() if t.name == "clio-session-" + sid)
+        print(
+            "PROOF_WORKER",
+            threading.current_thread().name,
+            worker.name,
+            frame.f_code.co_filename,
+            flush=True,
+        )
         (root / "delay").unlink()
         cancelled = frame.f_locals["cancellation_requested"]
-        (root / "before").write_text(f"{worker.name} cancelled={cancelled()}")
+
+        def evidence():
+            return f"{worker.name} token={token.is_set()} alive={worker.is_alive()} cancelled={cancelled()}"
+
+        (root / "before").write_text(evidence())
         frame.f_locals["loop"].call_soon_threadsafe(hold, "transport")
         hold("session")
-        (root / "after").write_text(f"{worker.name} cancelled={cancelled()}")
+        (root / "after").write_text(evidence())
 
         def exited():
             worker.join(15)

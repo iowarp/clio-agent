@@ -229,7 +229,7 @@ def timeout(tag):
         )
         print("BEFORE", (root / "before").read_text())
         assert "clio-session-" + sid in (root / "before").read_text()
-        assert "cancelled=False" in (root / "before").read_text()
+        assert "token=False alive=True cancelled=False" in (root / "before").read_text()
 
     def timeout_message():
         return next(
@@ -266,7 +266,7 @@ def timeout(tag):
             "worker resumption",
         )
         print("RESUME", (root / "after").read_text())
-        assert "cancelled=True" in (root / "after").read_text()
+        assert "token=True alive=True cancelled=True" in (root / "after").read_text()
         (root / "transport-resume").touch()
         wait_for(lambda: (root / "exited").exists(), 10, "same worker exited")
         assert not (root / "expired").exists()
