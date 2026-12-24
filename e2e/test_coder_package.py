@@ -241,6 +241,8 @@ def _direct_requests(clio: Clio, request: str) -> None:
 
 def _coding_task(clio: Clio, client: ClioClient, parent: str) -> list[dict[str, Any]]:
     """Attend the parent's spawn without granting any of the child's edits."""
+    if client.sessions.get(parent).status == "error":
+        pytest.fail("Parent failed before delegating the coding task")
     for question in client.permissions.list(session_id=parent, status="pending").permissions:
         assert question.tool_call.tool_name == "spawn_agent_task", question
         assert question.tool_call.input.get("agent") == "coder", question
@@ -348,6 +350,10 @@ def test_installed_coder(coding_server: Clio) -> None:
             print("Pending:", client.permissions.list(session_id=parent, status="pending"))
             print(clio.explain())
             raise
+        assert any(
+            row["authorized"] and any(call["name"] == "spawn_agent_task" for call in row["calls"])
+            for row in clio.model.requests()
+        ), clio.model.journal()
         handle = task["task_id"]
         child = task["child_session_id"]
         _, second = _report(clio, client, child, delegated, attended=True)
