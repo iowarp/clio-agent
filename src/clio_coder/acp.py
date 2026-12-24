@@ -310,9 +310,21 @@ class CodingSession:
 
 
 def _read(stream: BinaryIO, client: bool, frames: queue.Queue[tuple[bool, bytes]]) -> None:
+    control = b""
     try:
         for line in stream:
+            if not client and os.name == "nt" and (control or b"\0" in line):
+                # A UTF-16 wsl.exe error spans multiple byte-oriented ACP lines.
+                control += line[: 4096 - len(control)]
+                if len(control) == 4096:
+                    break
+                continue
             frames.put((client, line))
+        if control:
+            from clio_coder.wsl import wsl_error_code
+
+            code = wsl_error_code(control) or "Invalid Windows engine output"
+            print(f"clio-coder: {code}", file=sys.stderr, flush=True)
     finally:
         frames.put((client, b""))
 

@@ -106,22 +106,9 @@ def check_launcher_availability(
     ):
         return result
 
-    from clio_agent.runtime.sandbox_doctor import probe_sandbox
-    from clio_agent.runtime.status import IntegrationState
+    from clio_agent.gact.external_agents.coder_windows import check_protected_guest
 
-    # The Linux fence protects fx, not clio-coder.exe. Use the live host verdict,
-    # including any restart required for tool servers started before setup.
-    host = probe_sandbox()
-    if host.state is IntegrationState.READY:
-        return result
-    return ExternalAgentAvailability(
-        available=False,
-        reason=host.details["reason"],
-        message="The WSL2 guest is ready, but Windows protected execution is not ready.",
-        fix=host.next_action,
-        route="unavailable",
-        details={**result.details, "guest_available": True, "host_protection_ready": False},
-    )
+    return check_protected_guest(result)
 
 
 def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLauncher | None:
