@@ -175,6 +175,7 @@ def _platform_tool_cache_dirs() -> list[Path]:
     # create those homes, and clio-kit's own folders, so the first launch on a fresh machine
     # (or a fresh ``XDG_DATA_HOME``) can write them. Never create folders on a different
     # Windows drive than the active CLIO home (e.g. C: when CLIO runs from D:).
+    _create_granted_root(paths.kit_data_dir())
     home_drive = paths.user_data_dir().drive.lower() if sys.platform == "win32" else ""
     for owned in _launcher_homes():
         if not (home_drive and owned.drive and owned.drive.lower() != home_drive):
