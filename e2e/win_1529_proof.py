@@ -1,4 +1,4 @@
-"""Hosted Windows synthetic proof for iowarp/clio-agent #1529 on 171eacff + gact-tui a694847e2.
+"""Hosted Windows synthetic proof for iowarp/clio-agent #1529 against the common bundled runtime.
 
 Exercises rate-limit / quota failures and switching to a functioning provider in the
 SAME conversation across:
@@ -6,34 +6,36 @@ SAME conversation across:
   2. Composer model switch -> Web UI "Retry" button on the failed Turn 1
   3. Direct cross-model retry API (the exact payload TurnModelExhausted sends)
   4. Global provider switch (PUT /v1/providers/lm) -> Retry + follow-up Turn 2
-  5. Negative contract check: retry with a genuinely unknown/unevidenced model still refuses cleanly
+  5. Negative contract check: retry with a genuinely unknown/unevidenced model refuses cleanly
+     without mutating session selection or calling either provider
 
-Runs against the installed ``clio_agent`` wheel and branded ``gact-tui`` web bundle
-from artifact ``win-web-product-171eacffd`` (no credentials, loopback only).
+Runs the CLIO server EXCLUSIVELY from the unpacked common bundled Windows Python runtime
+(``gact-runtime-windows-x64.tar.zst``, invoked via ``python\\python.exe -I -B``) and the
+common Web bundle (``CLIO_WEB_DIR``), with zero rebuilds, zero source imports, no credentials,
+and loopback-only traffic.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
-import sys
+import secrets
+import socket
+import subprocess
 import threading
 import time
 import uuid
+from collections.abc import Callable
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from conftest import Clio, wait_for
+import psutil
 from playwright.sync_api import Page, sync_playwright
-
-import clio_agent
-
-assert Path(clio_agent.__file__).resolve().is_relative_to(sys.prefix), (
-    f"Expected installed wheel under {sys.prefix}, got {clio_agent.__file__}"
-)
 
 ROOT = Path(os.environ["RUNNER_TEMP"]) / "proof-1529"
 SHOTS = ROOT / "shots"
@@ -41,12 +43,271 @@ SHOTS.mkdir(parents=True, exist_ok=True)
 EVIDENCE_PATH = ROOT / "1529-evidence.json"
 
 V3_HEADERS = {"X-GACT-Version": "0.3"}
+READY_TIMEOUT_S = float(os.environ.get("CLIO_E2E_READY_TIMEOUT", "300"))
+MARKETPLACE_ROW = "default_marketplace"
 
 PROVIDER_A_MODEL = "rate-limited-a"
 PROVIDER_B_MODEL = "healthy-b"
 PROVIDER_A_QUOTA_TEXT = (
     "Provider A five-hour usage limit reached; quota resets at 2026-07-01T18:00:00Z."
 )
+
+
+def wait_for(predicate: Callable[[], Any], timeout: float, what: str, step: float = 0.5) -> Any:
+    """Poll ``predicate`` until it returns a truthy value; raise TimeoutError naming ``what``."""
+    deadline = time.monotonic() + timeout
+    while True:
+        value = predicate()
+        if value:
+            return value
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"timed out after {timeout:.0f}s waiting for {what}")
+        time.sleep(step)
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def _free_core_port_block(span: int = 5) -> int:
+    """Five adjacent free ports below the ephemeral range for a private clio-core."""
+    floor, ceiling = 20_000, 32_000
+    for _ in range(400):
+        base = floor + secrets.randbelow(ceiling - floor - span)
+        with ExitStack() as probes:
+            try:
+                for offset in range(span):
+                    probes.enter_context(socket.socket()).bind(("0.0.0.0", base + offset))  # noqa: S104
+            except OSError:
+                continue
+            return base
+    raise RuntimeError("no free five-port block for the private clio-core")
+
+
+def _probe_bundled_runtime(runtime_python: Path, runtime_root: Path) -> dict[str, Any]:
+    """Verify ``python\\python.exe -I -B`` resolves ``clio_agent`` inside ``runtime_root``."""
+    probe_code = (
+        "import clio_agent, json, pathlib, sys; "
+        "print(json.dumps({"
+        "'clio_agent_file': str(pathlib.Path(clio_agent.__file__).resolve()), "
+        "'clio_agent_version': str(getattr(clio_agent, '__version__', '')), "
+        "'sys_executable': str(pathlib.Path(sys.executable).resolve()), "
+        "'sys_prefix': str(pathlib.Path(sys.prefix).resolve())"
+        "}))"
+    )
+    clean_env = {k: v for k, v in os.environ.items() if k.upper() != "PYTHONPATH"}
+    proc = subprocess.run(  # noqa: S603 - fixed argv
+        [str(runtime_python), "-I", "-B", "-c", probe_code],
+        cwd=str(runtime_root),
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    info = json.loads(proc.stdout.strip())
+    resolved_root = runtime_root.resolve()
+    resolved_agent = Path(info["clio_agent_file"]).resolve()
+    resolved_exe = Path(info["sys_executable"]).resolve()
+    if not resolved_agent.is_relative_to(resolved_root):
+        raise RuntimeError(
+            f"Expected bundled clio_agent under {resolved_root}, got {resolved_agent}"
+        )
+    if resolved_exe != runtime_python.resolve():
+        raise RuntimeError(
+            f"Expected bundled python {runtime_python.resolve()}, got {resolved_exe}"
+        )
+    return info
+
+
+class BundledClioServer:
+    """One CLIO server launched exclusively from the unpacked bundled Python runtime."""
+
+    def __init__(
+        self,
+        root: Path,
+        *,
+        runtime_python: Path,
+        workspace: Path,
+        extra_env: dict[str, str] | None = None,
+    ) -> None:
+        self.root = root
+        self.runtime_python = runtime_python
+        self.workspace = workspace
+        self.extra_env = dict(extra_env or {})
+        self.home = root / "home"
+        self.runtime = root / "runtime"
+        for folder in (self.home, self.runtime, self.workspace):
+            folder.mkdir(parents=True, exist_ok=True)
+        self.port = _free_port()
+        self.token = secrets.token_urlsafe(24)
+        self.core_port = _free_core_port_block()
+        self.process: subprocess.Popen[bytes] | None = None
+        self.starts = 0
+        self._known: dict[int, float] = {}
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
+
+    def env(self) -> dict[str, str]:
+        base = {k: v for k, v in os.environ.items() if k.upper() != "PYTHONPATH"}
+        return {
+            **base,
+            "CLIO_AGENT_HOME": str(self.home),
+            "CLIO_RUNTIME_STATE_DIR": str(self.runtime),
+            "CLIO_CORE_PORT": str(self.core_port),
+            "CLIO_ARC_CTE_FILE_CAPACITY": "256MB",
+            "CLIO_DEFAULT_WORKSPACE": str(self.workspace),
+            "CLIO_AUTH_TOKEN": self.token,
+            "CLIO_SERVE_MANAGED": "1",
+            "PYTHONUNBUFFERED": "1",
+            **self.extra_env,
+        }
+
+    def log_path(self) -> Path:
+        return self.root / f"server-{self.starts:02d}.log"
+
+    def log_tail(self, chars: int = 6000) -> str:
+        try:
+            text = self.log_path().read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        rows = [row for row in text.splitlines() if "/v1/health" not in row]
+        return "\n".join(rows)[-chars:]
+
+    def start(self) -> None:
+        assert self.process is None, "already running"
+        self.starts += 1
+        with self.log_path().open("wb") as log:
+            process = subprocess.Popen(  # noqa: S603 - fixed argv
+                [
+                    str(self.runtime_python),
+                    "-I",
+                    "-B",
+                    "-m",
+                    "clio_agent.ui.cli",
+                    "serve",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(self.port),
+                ],
+                cwd=self.workspace,
+                env=self.env(),
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+                start_new_session=os.name != "nt",
+            )
+        self.process = process
+        self._remember(process.pid)
+        deadline = time.monotonic() + READY_TIMEOUT_S
+        boot: Any = None
+        setup: Any = None
+        last_error = ""
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise RuntimeError(
+                    f"CLIO exited with {process.returncode} before it was ready:\n"
+                    + self.log_tail()
+                )
+            try:
+                response = httpx.get(self.url + "/v1/health", headers=self._headers(), timeout=5.0)
+                body = response.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                last_error = repr(exc)
+                time.sleep(0.5)
+                continue
+            if not isinstance(body, dict):
+                last_error = f"HTTP {response.status_code}: {str(body)[:300]}"
+                time.sleep(0.5)
+                continue
+            if body.get("readiness") == "failed":
+                failure = body.get("failure") or body.get("startup_failure")
+                raise RuntimeError(
+                    f"CLIO startup failed: {json.dumps(failure, default=str)}\n" + self.log_tail()
+                )
+            boot = body.get("boot") or {}
+            setup = next(
+                (r for r in body.get("integrations") or [] if r.get("name") == MARKETPLACE_ROW),
+                None,
+            )
+            syncing = setup is not None and setup.get("reason") == "default_marketplace_syncing"
+            if "task_runtime_ready" in (boot.get("marks") or {}) and not syncing:
+                if setup is not None and setup.get("status") != "ready":
+                    raise RuntimeError(
+                        "CLIO skills/tools setup failed: "
+                        f"{setup.get('summary')} (reason {setup.get('reason')})\n"
+                        f"{setup.get('detail')}\n{self.log_tail()}"
+                    )
+                self._remember_tree()
+                return
+            time.sleep(0.5)
+        raise TimeoutError(
+            f"CLIO was not ready within {READY_TIMEOUT_S:.0f}s\n"
+            f"last_error={last_error}\nsetup={json.dumps(setup, default=str)}\n"
+            f"boot={json.dumps(boot, default=str)[-2000:]}\n{self.log_tail()}"
+        )
+
+    def stop(self) -> None:
+        if self.process is None:
+            return
+        self._remember_tree()
+        with contextlib.suppress(httpx.HTTPError):
+            httpx.post(self.url + "/v1/server/shutdown", headers=self._headers(), timeout=10.0)
+        try:
+            self.process.wait(timeout=90)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        self.process = None
+        self._end_leftovers(grace_s=30.0)
+
+    def close(self) -> None:
+        if self.process is not None:
+            self.stop()
+        self._end_leftovers(grace_s=0.0)
+
+    def core_pid(self) -> int | None:
+        try:
+            return int((self.runtime / "clio-runtime.pid").read_text(encoding="utf-8").split()[0])
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def _remember(self, pid: int) -> None:
+        with contextlib.suppress(psutil.Error):
+            self._known[pid] = psutil.Process(pid).create_time()
+
+    def _remember_tree(self) -> None:
+        server = self.process.pid if self.process is not None else None
+        for pid in (server, self.core_pid()):
+            if not pid:
+                continue
+            self._remember(pid)
+            with contextlib.suppress(psutil.Error):
+                for child in psutil.Process(pid).children(recursive=True):
+                    self._remember(child.pid)
+
+    def _end_leftovers(self, grace_s: float) -> None:
+        alive: list[psutil.Process] = []
+        for pid, created in list(self._known.items()):
+            with contextlib.suppress(psutil.Error):
+                process = psutil.Process(pid)
+                if abs(process.create_time() - created) < 0.01 and process.is_running():
+                    alive.append(process)
+        if grace_s and alive:
+            _, alive = psutil.wait_procs(alive, timeout=grace_s)
+        for process in alive:
+            with contextlib.suppress(psutil.Error):
+                process.kill()
+        psutil.wait_procs(alive, timeout=15)
+        self._known = {}
 
 
 class SyntheticOpenAIServer:
@@ -268,7 +529,7 @@ class SyntheticOpenAIServer:
         self.server.server_close()
 
 
-def _api(clio: Clio, method: str, path: str, **kwargs: Any) -> httpx.Response:
+def _api(clio: BundledClioServer, method: str, path: str, **kwargs: Any) -> httpx.Response:
     headers = {"Authorization": f"Bearer {clio.token}", **V3_HEADERS}
     extra = kwargs.pop("headers", None)
     if extra:
@@ -276,7 +537,7 @@ def _api(clio: Clio, method: str, path: str, **kwargs: Any) -> httpx.Response:
     return httpx.request(method, f"{clio.url}{path}", headers=headers, timeout=30.0, **kwargs)
 
 
-def _create_session(clio: Clio, workspace_id: str, title: str) -> str:
+def _create_session(clio: BundledClioServer, workspace_id: str, title: str) -> str:
     resp = _api(
         clio,
         "POST",
@@ -287,13 +548,13 @@ def _create_session(clio: Clio, workspace_id: str, title: str) -> str:
     return str(resp.json()["id"])
 
 
-def _get_session(clio: Clio, sid: str) -> dict[str, Any]:
+def _get_session(clio: BundledClioServer, sid: str) -> dict[str, Any]:
     resp = _api(clio, "GET", f"/v1/sessions/{sid}")
     resp.raise_for_status()
     return resp.json()
 
 
-def _get_messages(clio: Clio, sid: str) -> list[dict[str, Any]]:
+def _get_messages(clio: BundledClioServer, sid: str) -> list[dict[str, Any]]:
     resp = _api(clio, "GET", f"/v1/sessions/{sid}/messages")
     resp.raise_for_status()
     data = resp.json()
@@ -309,7 +570,7 @@ def _session_summary(sess: dict[str, Any]) -> dict[str, Any]:
 
 
 def _wait_assistant_count(
-    clio: Clio, sid: str, expected_assistants: int, timeout: float = 45.0
+    clio: BundledClioServer, sid: str, expected_assistants: int, timeout: float = 45.0
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     def _ready() -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
         sess = _get_session(clio, sid)
@@ -344,7 +605,7 @@ def _msg_summary(msg: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _open_web_session(page: Page, clio: Clio, workspace_id: str, sid: str) -> None:
+def _open_web_session(page: Page, clio: BundledClioServer, workspace_id: str, sid: str) -> None:
     target = f"{clio.url}/workspaces/{workspace_id}/sessions/{sid}"
     page.goto(target, wait_until="domcontentloaded", timeout=30_000)
     endpoint = page.locator("#endpoint")
@@ -403,8 +664,21 @@ def _collect_ui_alerts(page: Page) -> dict[str, Any]:
 
 
 def main() -> int:
+    runtime_python = Path(os.environ["CLIO_RUNTIME_PYTHON"]).resolve()
+    runtime_root = Path(os.environ["CLIO_RUNTIME_ROOT"]).resolve()
+    runtime_probe = _probe_bundled_runtime(runtime_python, runtime_root)
+    pack_manifest_path = os.environ.get("CLIO_RUNTIME_PACK_JSON", "")
+    pack_manifest: dict[str, Any] | None = None
+    if pack_manifest_path and Path(pack_manifest_path).is_file():
+        pack_manifest = json.loads(Path(pack_manifest_path).read_text(encoding="utf-8"))
+
     evidence: dict[str, Any] = {
-        "installed_clio_agent": clio_agent.__file__,
+        "runtime_probe": runtime_probe,
+        "runtime_pack_manifest": pack_manifest,
+        "expected_agent_sha": os.environ.get("EXPECTED_AGENT_SHA", ""),
+        "expected_web_sha": os.environ.get("EXPECTED_WEB_SHA", ""),
+        "runtime_artifact": os.environ.get("RUNTIME_ARTIFACT_REF", ""),
+        "web_artifact": os.environ.get("WEB_ARTIFACT_REF", ""),
         "scenarios": {},
         "defects_found": [],
     }
@@ -420,9 +694,9 @@ def main() -> int:
         model_id=PROVIDER_B_MODEL,
         mode="ok",
     )
-    clio = Clio(
+    clio = BundledClioServer(
         ROOT / "server",
-        provider_a,  # type: ignore[arg-type]
+        runtime_python=runtime_python,
         workspace=ROOT / "workspace",
         extra_env={
             "CLIO_LM_PROVIDER": "lm_studio",
@@ -448,7 +722,9 @@ def main() -> int:
         )
         evidence["provider_b_registration"] = {
             "status_code": reg.status_code,
-            "body": reg.json() if reg.headers.get("content-type", "").startswith("application/json") else reg.text[:500],
+            "body": reg.json()
+            if reg.headers.get("content-type", "").startswith("application/json")
+            else reg.text[:500],
         }
         reg.raise_for_status()
 
@@ -520,9 +796,11 @@ def main() -> int:
             _open_web_session(page, clio, workspace_id, s1_id)
             ui_t1 = _collect_ui_alerts(page)
             page.screenshot(path=str(SHOTS / "s1-01-after-rate-limit.png"), full_page=True)
-            tech_toggle = page.locator('[data-slot="session-transcript"]').get_by_text(
-                "Technical details", exact=False
-            ).first
+            tech_toggle = (
+                page.locator('[data-slot="session-transcript"]')
+                .get_by_text("Technical details", exact=False)
+                .first
+            )
             ui_t1_technical_text = ""
             if tech_toggle.count() > 0:
                 tech_toggle.click()
@@ -530,9 +808,7 @@ def main() -> int:
                 ui_t1_technical_text = (
                     page.locator('[data-slot="session-transcript"]').inner_text() or ""
                 )
-                page.screenshot(
-                    path=str(SHOTS / "s1-01b-technical-details.png"), full_page=True
-                )
+                page.screenshot(path=str(SHOTS / "s1-01b-technical-details.png"), full_page=True)
                 tech_toggle.click()
                 page.wait_for_timeout(300)
 
@@ -575,7 +851,8 @@ def main() -> int:
 
             s1_ok = (
                 t1_asst.get("stop_reason") == "error"
-                and PROVIDER_A_QUOTA_TEXT in str((t1_asst.get("error_info") or {}).get("message", ""))
+                and PROVIDER_A_QUOTA_TEXT
+                in str((t1_asst.get("error_info") or {}).get("message", ""))
                 and picked_s1
                 and a_after_t2 == a_after_t1
                 and a_after_t3 == a_after_t1
@@ -592,8 +869,7 @@ def main() -> int:
                 and not ui_t2["hasTraceback"]
                 and not ui_t2_reload["hasTraceback"]
                 and not any(
-                    PROVIDER_A_QUOTA_TEXT in a["text"]
-                    and not a["inTranscript"]
+                    PROVIDER_A_QUOTA_TEXT in a["text"] and not a["inTranscript"]
                     for a in ui_t2["alerts"]
                 )
             )
@@ -760,8 +1036,11 @@ def main() -> int:
 
             # ================================================================
             # SCENARIO 5 (before global switch): Retry with genuinely unknown
-            # model must still refuse cleanly (never silently fall back)
+            # model must refuse cleanly without mutating session or calling LMs
             # ================================================================
+            s5_before_session = _session_summary(_get_session(clio, s3_id))
+            a_before_s5 = provider_a.chat_count()
+            b_before_s5 = provider_b.chat_count()
             s5_resp = _api(
                 clio,
                 "POST",
@@ -772,13 +1051,28 @@ def main() -> int:
                     "model_id": "nonexistent-model-999",
                 },
             )
+            s5_after_session = _session_summary(_get_session(clio, s3_id))
+            s5_ok = (
+                s5_resp.status_code in {400, 422, 501}
+                and provider_a.chat_count() == a_before_s5
+                and provider_b.chat_count() == b_before_s5
+                and s5_after_session == s5_before_session
+            )
             evidence["scenarios"]["s5_unknown_model_retry_refused"] = {
-                "passed": s5_resp.status_code in {400, 422, 501},
+                "passed": s5_ok,
                 "http_status": s5_resp.status_code,
+                "provider_a_calls_delta": provider_a.chat_count() - a_before_s5,
+                "provider_b_calls_delta": provider_b.chat_count() - b_before_s5,
+                "session_before": s5_before_session,
+                "session_after": s5_after_session,
                 "response_body": s5_resp.json()
                 if s5_resp.headers.get("content-type", "").startswith("application/json")
                 else s5_resp.text[:500],
             }
+            if not s5_ok:
+                evidence["defects_found"].append(
+                    f"s5_unknown_model_retry_refused_failed:status={s5_resp.status_code}"
+                )
 
             # ================================================================
             # SCENARIO 4: Global provider switch (PUT /v1/providers/lm) to
@@ -864,7 +1158,6 @@ def main() -> int:
             if not s4_ok:
                 evidence["defects_found"].append("s4_global_provider_switch_failed")
 
-            evidence["candidate_agent_sha"] = os.environ.get("CANDIDATE_AGENT_SHA", "")
             evidence["console_errors"] = console_errors[:30]
             browser.close()
     finally:
@@ -890,7 +1183,10 @@ def main() -> int:
         for k, v in evidence["scenarios"].items()
     }
     print("::notice title=1529-summary::" + json.dumps(summary, separators=(",", ":")))
-    print("::notice title=1529-defects::" + json.dumps(evidence["defects_found"], separators=(",", ":")))
+    print(
+        "::notice title=1529-defects::"
+        + json.dumps(evidence["defects_found"], separators=(",", ":"))
+    )
     print(json.dumps(evidence, indent=2, default=str))
 
     return 0 if not evidence["defects_found"] else 1
