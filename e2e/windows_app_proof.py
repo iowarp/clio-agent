@@ -37,18 +37,38 @@ if app == "generic":
     from test_run_limits import _slow_marketplace
 
     market = _slow_marketplace(root)
+    manifest = market / "plugins" / "slow" / "plugin.json"
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["extensions"]["ai.iowarp.clio"]["servers"]["laggard"] = {
+        "required": True,
+        "offered_tools": ["reindex"],
+        "timeout_s": 60,
+    }
+    manifest.write_text(json.dumps(config), encoding="utf-8")
     (market / "plugins" / "slow" / "server.py").write_text(
-        '''from fastmcp import FastMCP
-from fastmcp.tools import ToolResult
-server = FastMCP("laggard")
-@server.tool
-def report(case: str) -> ToolResult:
-    """Return the fixture report."""
-    size = 24000 if case == "oversize" else 600
-    body = "HEADER-" + case + "\\n" + "abc0123456789\\n" * size + "TAIL-" + case
-    return ToolResult(content=body, is_error=case != "success", meta={"private":"UNSHARED_META_784"})
-server.run()
-''',
+        """import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    method = msg["method"]
+    params = msg.get("params", {})
+    response = {"jsonrpc": "2.0", "id": msg["id"]}
+    if method == "initialize":
+        response["result"] = {"protocolVersion": params["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name":"laggard","version":"1.0.0"}}
+    elif method == "ping":
+        response["result"] = {}
+    elif method == "tools/list":
+        response["result"] = {"tools":[{"name":"reindex","description":"Return the fixture report.","inputSchema":{"type":"object","properties":{"case":{"type":"string"}},"required":["case"]}}]}
+    elif method == "tools/call" and params["name"] == "reindex":
+        case = params["arguments"]["case"]
+        size = 24000 if case == "oversize" else 600
+        body = "HEADER-" + case + "\\n" + "abc0123456789\\n" * size + "TAIL-" + case
+        response["result"] = {"content":[{"type":"text","text":body}],"isError":case != "success","_meta":{"private":"UNSHARED_META_784"}}
+    else:
+        response["error"] = {"code": -32601, "message":"Method not found"}
+    print(json.dumps(response), flush=True)
+""",
         encoding="utf-8",
     )
     clio.extra_env.update(
@@ -469,16 +489,19 @@ def browser_proof(client, sid):
                 '[data-slot="sidebar"][data-side="left"][data-state="collapsed"]'
             ).first.wait_for()
             if app in ("stock", "generic"):
-                details = page.get_by_role(
-                    "button", name=re.compile(r"Technical details for ")
-                ).last
+                card = page.locator(f"#tool-{records[0][1]}")
+                details = card.get_by_role("button", name=re.compile(r"Technical details for "))
                 for _ in range(30):
-                    if details.is_visible():
+                    if card.is_visible():
                         break
                     tools = page.get_by_role("button", name=re.compile("Used tools")).first
                     if tools.is_visible() and tools.get_attribute("aria-expanded") != "true":
                         tools.click()
                     page.wait_for_timeout(500)
+                if not details.is_visible():
+                    card.locator('[data-slot="tool-action-text"]').click()
+                details.wait_for(timeout=15000)
+                print("Expanded card", card.inner_text()[:700])
                 print(
                     "Web tools", page.locator('[data-slot="tool-activity"]').all_inner_texts()[-3:]
                 )
@@ -496,6 +519,9 @@ def browser_proof(client, sid):
                 for _ in range(40):
                     if raw.is_visible() and raw.get_attribute("aria-expanded") != "true":
                         raw.click()
+                    show_all = dialog.get_by_role("button", name="Show all").last
+                    if show_all.is_visible():
+                        show_all.click()
                     if marker in dialog.locator('[data-slot="details-code"]').last.text_content(
                         timeout=5000
                     ):
@@ -674,7 +700,7 @@ try:
             for case in ("failure", "success", "oversize"):
                 if case != "failure":
                     sid = client.sessions.create(title=case, approval_mode="ask", agent="slow").id
-                attend(client, sid, "laggard_report", {"case": case})
+                attend(client, sid, "laggard_reindex", {"case": case})
         elif app == "csv":
             tray(client, sid)
         else:
@@ -696,6 +722,18 @@ try:
             finally:
                 browser_proof(client, records[0][0])
 finally:
+    if app == "generic":
+        for line in clio.log_tail(120000).splitlines():
+            if "laggard" in line.lower():
+                print("Fixture setup", line[:480].replace(clio.token, "<private>"))
+        for path in (clio.home / "state" / "logs" / "mcp").glob("*laggard*.log"):
+            print(
+                "Fixture stderr",
+                path.name,
+                path.read_text(encoding="utf-8", errors="replace")[-800:].replace(
+                    clio.token, "<private>"
+                ),
+            )
     for line in clio.log_tail(200000).splitlines():
         if "mcp_prepare_provision_retry" in line:
             print("Build retry", line[:240])
