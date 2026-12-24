@@ -49,9 +49,11 @@ class FinishedIndex:
 
     def __init__(self) -> None:
         self._orders: dict[str, SortedSet] = {}
+        self._sessions: set[str] = set()
 
     def update(self, task: TaskSnapshot, previous: TaskSnapshot | None = None) -> None:
         """Replace confirmed keys, including subagent reopens and changing job lists."""
+        self._sessions.add(task.owner.session_id)
         if previous is not None:
             for key in _keys(previous):
                 for kind in ("", task.kind):
@@ -73,6 +75,18 @@ class FinishedIndex:
         return list(islice(rows, count)), len(order)
 
 
+def _ensure_finished_index(history: Any, human: str) -> FinishedIndex:
+    index = history.index.finished.get(human)
+    if index is None:
+        index = FinishedIndex()
+        trees = (history._global,) if history._global is not None else human_trees(history, human)
+        for tree in trees:
+            for handle in tree._human_tasks.get(human, ()):
+                index.update(tree._tasks[handle])
+        history.index.finished[human] = index
+    return index
+
+
 def finished_page(
     operations: TaskOperations,
     access: TaskAccess,
@@ -86,37 +100,90 @@ def finished_page(
     end: datetime | None,
 ) -> dict[str, Any]:
     """Seek terminal keys before applying the page limit; hydrate outside the view."""
+    from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
+
     history = access.history
     human = access.caller.human_id
+    rollback_filter = (
+        TaskRollbackFilter(operations.app, history) if operations.app is not None else None
+    )
     search = query is not None or start is not None or end is not None
-    scan_limit = max(200, limit * 4) if search else limit
+
+    index_sessions: set[str] = set()
+    if not active_only:
+        with history.read_view():
+            index = _ensure_finished_index(history, human)
+            for sid in index._sessions:
+                index_sessions.add(sid)
+                root = history.index.session_root(sid)
+                index_sessions.add(root)
+                index_sessions.update(history.index.members(root))
+
+    discarded_handles: frozenset[str] | None = frozenset()
+    discarded_snapshots: dict[str, TaskSnapshot] = {}
+    if rollback_filter is not None and index_sessions:
+        rewound_sids = rollback_filter.rewound_sessions_among(index_sessions, max_cold_reads=256)
+        if rewound_sids is None:
+            discarded_handles = None
+        elif rewound_sids:
+            discarded_handles = rollback_filter.discarded_handles_for_sessions(rewound_sids)
+            discarded_snapshots = {
+                h: snap for h in discarded_handles if (snap := history.task_snapshot(h)) is not None
+            }
+
+    has_rollback_filter = discarded_handles is None or bool(discarded_handles)
+    scan_limit = max(200, limit * 4) if (search or has_rollback_filter) else limit
     candidates: list[Key] = []
-    total = 0
+    total: int | None = 0
     with history.read_view():
         if not active_only:
-            index = history.index.finished.get(human)
-            if index is None:
-                index = FinishedIndex()
-                trees = (
-                    (history._global,)
-                    if history._global is not None
-                    else human_trees(history, human)
-                )
-                for tree in trees:
-                    for handle in tree._human_tasks.get(human, ()):
-                        index.update(tree._tasks[handle])
-                history.index.finished[human] = index
-            candidates, total = index.page(kind, before, scan_limit + 1)
+            index = _ensure_finished_index(history, human)
+            candidates, raw_total = index.page(kind, before, scan_limit + 1)
+            if search or discarded_handles is None:
+                total = None
+            elif not discarded_snapshots:
+                total = raw_total
+            else:
+                order = index._orders.get(kind)
+                discarded_in_order = 0
+                if order:
+                    for snap in discarded_snapshots.values():
+                        for k in _keys(snap):
+                            if k in order:
+                                discarded_in_order += 1
+                total = max(0, raw_total - discarded_in_order)
+        else:
+            total = None if search else 0
         revision = history.revision
 
     rows: list[dict[str, Any]] = []
     cursor = None
     for scanned, (stamp, handle, owner) in enumerate(candidates):
         if scanned == scan_limit or len(rows) == limit:
+            if (
+                has_rollback_filter
+                and len(rows) == limit
+                and len(candidates) <= scan_limit
+                and not any(
+                    (discarded_handles is None or rem_owner not in discarded_handles)
+                    and (
+                        discarded_handles is not None
+                        or rollback_filter is None
+                        or (
+                            (snap := history.task_snapshot(rem_owner)) is not None
+                            and not rollback_filter.is_discarded(snap)
+                        )
+                    )
+                    for _, _, rem_owner in candidates[scanned:]
+                )
+            ):
+                break
             cursor = encode_cursor(
                 {"filter": signature, "after": list(candidates[scanned - 1][:2])}
             )
             break
+        if discarded_handles is not None and owner in discarded_handles:
+            continue
         task = history.task_snapshot(owner)
         if (
             task is None
@@ -124,6 +191,12 @@ def finished_page(
             or "read" not in access.rights(task)
         ):
             raise ValueError("Task query visibility changed; restart the query")
+        if (
+            discarded_handles is None
+            and rollback_filter is not None
+            and rollback_filter.is_discarded(task)
+        ):
+            continue
         if search and not operations._matches_text(
             access.caller, task, query, message_after=start, message_before=end
         ):
@@ -138,7 +211,7 @@ def finished_page(
             rows.append(row)
     return {
         "tasks": rows,
-        "total": None if search else total,
+        "total": total,
         "cursor": cursor,
         "revision": revision,
         "latest_updated_at": max((row["updated_at"] for row in rows), default=None),

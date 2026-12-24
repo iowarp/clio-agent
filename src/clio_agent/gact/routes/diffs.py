@@ -91,9 +91,18 @@ def register_diffs_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
+
         # Off the loop: the record is read from the artifact index, whose first access folds.
-        changes = await asyncio.to_thread(session_changes, app, sess)
-        diffs = [file_change_to_wire(row) for row in file_change_rows(app, sid)]
+        def _active_diffs() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+            from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+                filter_session_diffs,
+            )
+
+            raw_changes = session_changes(app, sess)
+            raw_diffs = [file_change_to_wire(row) for row in file_change_rows(app, sid)]
+            return filter_session_diffs(app, sess, raw_diffs, raw_changes)
+
+        diffs, changes = await asyncio.to_thread(_active_diffs)
         return {"diffs": diffs, "changes": changes}
 
     @app.get("/v1/sessions/{sid}/messages/{message_id}/diffs")
