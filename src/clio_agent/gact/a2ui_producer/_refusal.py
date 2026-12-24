@@ -49,6 +49,11 @@ _NOT_IN_CATALOG_RE = re.compile(r"A2UI component is not in catalog [^:]+: (\S+)$
 #: correct next step for a model reading this result, not a retry of the
 #: identical call.
 _DEFAULT_HINTS: dict[str, str] = {
+    "a2ui_viewer_unavailable": (
+        "Use inspect_a2ui_surface with the same surface or "
+        "artifact ID to check the definition, data bindings and available viewers. "
+        "Structural inspection cannot verify the rendered appearance."
+    ),
     "a2ui_capture_failed": (
         "read the failure detail. For an oversized whole report, capture its visible "
         "Frame/Row components separately using their inspected component_id values. "
