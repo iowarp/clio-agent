@@ -36,13 +36,10 @@ uv run clio-agent plugin check external/clio-agent-marketplace
 
 ## 3) Run the app locally
 
+For the branded interface, see [Web from a Windows checkout](INSTALL.md#web-from-a-windows-checkout).
+For the headless API on any platform, run:
+
 ```bash
-source scripts/homelab-env.sh
-clio_homelab_use dynamo-lms
-export CLIO_ALLOWED_ROOTS=/home/akougkas/iowarp/clio-agent:/tmp
-uv run src/clio_agent/ui/cli.py doctor
-uv run scripts/create_demo_data.py --output-dir /tmp/clio-agent-demo
-uv run src/clio_agent/ui/cli.py
 uv run clio-agent serve   # port 17800 (user config gact.port); --port N overrides
 ```
 

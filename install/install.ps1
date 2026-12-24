@@ -2828,11 +2828,19 @@ Write-Host ""
 Write-Host "Installed to:   $Prefix"
 Write-Host "Launcher:       $Launcher"
 Write-Host "clio-agent:     $clioSrc"
-Write-Host "Frontend:       Web (release installs); Desktop is available with -Desktop"
+if ($OptSource) {
+    Write-Host "Frontend:       none (source install)"
+} else {
+    Write-Host "Frontend:       Web (release installs); Desktop is available with -Desktop"
+}
 Write-Host ""
 Write-Host "Next steps:"
 Write-Host "  1. Make sure $BinDir is on your PATH (it usually is on Win 10/11)."
-Write-Host "  2. Run:   clio (Web), or clio start (headless service)"
+if ($OptSource) {
+    Write-Host "  2. Run:   clio start (headless service); for clio web set CLIO_WEB_DIR to a built web dist"
+} else {
+    Write-Host "  2. Run:   clio (Web), or clio start (headless service)"
+}
 Write-Host "  3. Manage the server: clio status | clio restart | clio logs"
 Write-Host "  4. Tab-completion:    clio completion powershell >> `$PROFILE"
 Write-Host "  5. Uninstall:         clio uninstall   (add -Purge to drop config)"
