@@ -6,61 +6,11 @@ permissions:
   contents: read
   actions: read
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 9730cb54f06c6dcadffaf9e8c40ac9434ac2790c
-          fetch-depth: 1
-          submodules: recursive
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          artifact-ids: 17779194070
-          merge-multiple: true
-          run-id: 51614789389
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/verified
-      - uses: astral-sh/setup-uv@v5
-      - name: Reuse exact verified Web and schema, build agent wheel from sdist
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --no-recurse-submodules --depth=2 origin 9730cb54f06c6dcadffaf9e8c40ac9434ac2790c
-          test "$(git rev-parse HEAD)" = 9730cb54f06c6dcadffaf9e8c40ac9434ac2790c
-          test "$(git -C external/gact-tui rev-parse HEAD)" = a98eec7f96284cf9c34fc00959fd09472c3c89ae
-          test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = 3d007198cc09da5e611cb55ecd16c1785e949d20
-          test "$(cat "$RUNNER_TEMP/verified/agent")" = "$(git rev-parse HEAD^1)"
-          test "$(git rev-parse HEAD^2)" = 511893ecd93a6cfd929a560f59dbff71713744e8
-          test "$(git rev-parse HEAD^1)" = a1108330371b0f5ae40636ff3a92e5547ec10228
-          git diff --exit-code HEAD^1 HEAD -- external branding uv.lock pyproject.toml
-          test "$(cat "$RUNNER_TEMP/verified/kit")" = 1a582d6c53e17dd27650d54e0bc19b83ad910ed8
-          (cd "$RUNNER_TEMP/verified" && sha256sum -c SHA256SUMS)
-          test "$(cat "$RUNNER_TEMP/verified/schema")" = fcef21795c7b9839039ced4403f5087016945452
-          grep -F "$(cat "$RUNNER_TEMP/verified/schema")" uv.lock
-          mkdir "$RUNNER_TEMP/product"
-          git rev-parse HEAD | tee "$RUNNER_TEMP/product/agent"
-          git submodule status | tee "$RUNNER_TEMP/product/gitlinks"
-          cp "$RUNNER_TEMP"/verified/{kit,schema,clio_schemas-0.9.15-*.whl,web.tar.gz} "$RUNNER_TEMP/product/"
-          (cd "$RUNNER_TEMP/product"
-           test "$(sha256sum web.tar.gz | cut -d' ' -f1)" = 0ee1fc899debb53f7c8e45d9e9e22415a644c94f95696233f09156dc1f657b56
-           test "$(sha256sum clio_schemas-*.whl | cut -d' ' -f1)" = 6dfae8aadffa46cb7126b8e8df00ba69892e05f56eb169de578ceae2d5de0037)
-          uv build --python 3.14 --out-dir "$RUNNER_TEMP/dist" .
-          cp "$RUNNER_TEMP"/dist/clio_agent-*.whl "$RUNNER_TEMP/product/"
-          cd "$RUNNER_TEMP/product"
-          sha256sum *.whl web.tar.gz | tee SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: win-web-product-9730cb54f
-          path: ${{ runner.temp }}/product
-          retention-days: 2
-          if-no-files-found: error
   installed:
-    needs: build
     runs-on: windows-latest
     timeout-minutes: 25
     env:
+      CLIO_TEST_RUNTIME_ROOT: .r
       CLIO_DEFAULT_MARKETPLACE: ${{ github.workspace }}\qualified\external\clio-agent-marketplace
       CLIO_WEB_DIR: ${{ github.workspace }}\qualified\external\gact-tui\web\dist
       CLIO_CODER_WSL_DISTRO: clio-qualification-not-registered
@@ -80,7 +30,10 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: win-web-product-9730cb54f
+          artifact-ids: 17780598458
+          run-id: 51616653380
+          merge-multiple: true
+          github-token: ${{ github.token }}
           path: product
       - uses: astral-sh/setup-uv@v5
       - name: Verify agent and gitlinks, archive hashes and installed location
@@ -122,6 +75,9 @@ jobs:
           if($LASTEXITCODE){throw 'import'}
           & $py -I -c "import json,importlib.metadata as m; data=json.loads(m.distribution('clio-kit').read_text('direct_url.json')); print('Kit', data['vcs_info']); assert data['vcs_info']['commit_id']=='1a582d6c53e17dd27650d54e0bc19b83ad910ed8'"
           if($LASTEXITCODE){throw 'Kit origin'}
+          if ((Get-FileHash $wheel).Hash -ne '5e1f69f60e974e7a0ff8eb50c9a465fe018b81ae12cf9db0e6a54b6d6711c41f'){throw 'wheel drift'}
+          Move-Item -LiteralPath src -Destination ..\unused-checkout-src
+          if ((Test-Path src) -or (Test-Path clio_agent)){throw 'source still importable'}
           Copy-Item ..\driver\proof\native_lifetime.py .
           Copy-Item ..\driver\proof\test_checkpoint_win.py tests\test_arc\
           & $py -B -c "import sys,pathlib,clio_agent.arc.native_threads as n,clio_agent.arc.rpc_liveness as r; print(n.__file__,r.__file__); assert sys.version_info[:2]==(3,12) and all(pathlib.Path(m.__file__).is_relative_to(sys.prefix) for m in (n,r))"
