@@ -1,0 +1,77 @@
+name: Windows SSE Fanout and Replay Proof (#635/#642)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - jaimecernuda-635-642-win-proof
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  proof-635-642:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: win-web-product-b0882e5c6
+          run-id: 51583965232
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/product
+      - name: Verify and install artifact 17767850350 (b0882e5c6 + branded web)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $p = "$env:RUNNER_TEMP\product"
+          if ((Get-Content "$p\agent") -ne 'b0882e5c6fa5aaa6236da19a821a594a705e0fbd') { throw 'agent mismatch' }
+          if (!(Select-String -SimpleMatch 'da45fd82cb1639a24c5fe786fa43024ed1c880d6 external/gact-tui' "$p\gitlinks")) { throw 'web mismatch' }
+          if (!(Select-String -SimpleMatch '3d007198cc09da5e611cb55ecd16c1785e949d20 external/clio-agent-marketplace' "$p\gitlinks")) { throw 'market mismatch' }
+          Get-Content "$p\agent", "$p\gitlinks", "$p\SHA256SUMS"
+          $wheel = (Get-Item "$p\clio_agent-*.whl").FullName
+          $schema = (Get-Item "$p\clio_schemas-0.9.15-*.whl").FullName
+          if ((Get-FileHash $wheel).Hash -ne ((Select-String -Path "$p\SHA256SUMS" -Pattern "  clio_agent-").Line.Split(" ")[0])) { throw 'wheel hash' }
+          if ((Get-FileHash $schema).Hash -ne '6dfae8aadffa46cb7126b8e8df00ba69892e05f56eb169de578ceae2d5de0037') { throw 'schemas hash' }
+          if ((Get-FileHash "$p\web.tar.gz").Hash -ne '9ba333bb5079ffd0fce6bb991d55a83365385d8bbaabf39052552fafbaab0afe') { throw 'web hash' }
+          $dir = "$env:RUNNER_TEMP\fresh-install"
+          $web = "$dir\web"
+          New-Item -ItemType Directory $web | Out-Null
+          tar.exe -xf "$p\web.tar.gz" -C $web
+          uv venv --python 3.14 "$dir\venv"
+          $py = "$dir\venv\Scripts\python.exe"
+          uv pip install --quiet --python $py $wheel $schema "git+https://github.com/iowarp/clio-kit.git@278990fcd0f0ba4e2467f60b90e8939da5f2fa59" pytest playwright==1.65.2
+          uv pip check --python $py
+          $env:CLIO_AGENT_HOME = "$dir\prestage"
+          $env:CLIO_RUNTIME_STATE_DIR = "$dir\prestage-runtime"
+          & $py -I -B -m clio_agent.plugins.prebuilt build --out "$dir\marketplace"
+          '{}' | Set-Content -Encoding ascii "$dir\runtime.json"
+          "CLIO_WEB_DIR=$web" >> $env:GITHUB_ENV
+          "PY=$py" >> $env:GITHUB_ENV
+          "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "CLIO_AGENT_HOME=$dir\harness" >> $env:GITHUB_ENV
+          "CLIO_RUNTIME_STATE_DIR=$dir\harness-runtime" >> $env:GITHUB_ENV
+          "$dir\venv\Scripts" >> $env:GITHUB_PATH
+      - name: Provision disposable Windows sandbox
+        run: '& $env:PY -B -m clio_agent.ui.cli sandbox setup --json --yes'
+      - name: Run hosted Windows #635/#642 synthetic proof
+        run: '& $env:PY -B -u e2e\win_635_642_proof.py'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-635-642-proof-evidence
+          path: |
+            ${{ runner.temp }}/proof-635-642/635-642-evidence.json
+            ${{ runner.temp }}/proof-635-642/shots/*.png
+            ${{ runner.temp }}/proof-635-642/server-*.log
+          if-no-files-found: warn
+          retention-days: 2
