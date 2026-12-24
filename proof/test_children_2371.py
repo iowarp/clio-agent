@@ -460,6 +460,23 @@ def _idle(clio: Clio, sid: str, label: str, timeout: float = 300) -> None:
     wait_for(lambda: _status(clio, sid) not in BUSY, timeout, label)
 
 
+def _answered(clio: Clio, sid: str, marker: str) -> bool:
+    """The person's ``marker`` message has an assistant reply after it."""
+    with clio.client() as client:
+        messages = list(client.messages.list(sid))[::-1]
+    asked = [i for i, m in enumerate(messages) if m.role == "user" and marker in m.text()]
+    return bool(asked) and any(m.role == "assistant" for m in messages[asked[-1] + 1 :])
+
+
+def _follow_up(clio: Clio, sid: str, text: str, label: str, timeout: float = 300) -> None:
+    """Send ``text`` and wait for its own turn: the post is accepted before the turn runs."""
+    _send(clio, sid, text)
+    marker = text.split(":", 1)[0]
+    wait_for(
+        lambda: _answered(clio, sid, marker) and _status(clio, sid) not in BUSY, timeout, label
+    )
+
+
 def _stream_closed(model: ReasoningModel, stream_id: str) -> dict[str, Any]:
     return wait_for(
         lambda: next(
@@ -508,8 +525,12 @@ def _case_d(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         handles["D"] = handle
         model.play(rules(handles), default={"text": "Done."})
         follow = proof.mark("follow_up_sent")
-        _send(clio, parent, "BRAVO-D: ask the stopped child to finish, then wait for it.")
-        _idle(clio, parent, "the D follow-up turn")
+        _follow_up(
+            clio,
+            parent,
+            "BRAVO-D: ask the stopped child to finish, then wait for it.",
+            "the D follow-up turn",
+        )
         proof.mark("parent_idle_after_follow_up")
         proof.data["task_after_follow_up"] = _task(clio, handle)
         proof.data["child_status_after_follow_up"] = _status(clio, child)
@@ -557,8 +578,12 @@ def _case_e(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         handles["E"] = handle
         model.play(rules(handles), default={"text": "Done."})
         proof.mark("follow_up_sent")
-        _send(clio, parent, "BRAVO-E: ask the child to finish, then wait for it.")
-        _idle(clio, parent, "the E follow-up turn")
+        _follow_up(
+            clio,
+            parent,
+            "BRAVO-E: ask the child to finish, then wait for it.",
+            "the E follow-up turn",
+        )
         proof.mark("parent_idle_after_follow_up")
         proof.data["task_after_follow_up"] = _task(clio, handle)
         proof.data["tasks_after_follow_up"] = _tasks(clio, parent)
@@ -618,8 +643,9 @@ def _case_f(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
             # The batch returned early (mail): the person asks the parent to wait again.
             handles["F"] = [f1["task_id"], f2["task_id"]]
             model.play(rules(handles), default={"text": "Done."})
-            _send(clio, parent, "BRAVO-F: wait for both children again.")
-            _idle(clio, parent, "the F follow-up wait")
+            _follow_up(
+                clio, parent, "BRAVO-F: wait for both children again.", "the F follow-up wait"
+            )
             parts = _tool_parts(clio, parent)
             proof.data["parent_tools_after_follow_up"] = parts
             waits = _results(parts, "wait_tasks")
