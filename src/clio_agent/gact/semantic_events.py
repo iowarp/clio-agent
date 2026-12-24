@@ -13,10 +13,10 @@ import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
+from clio_agent.arc.clock import utcnow_iso
 from clio_agent.arc.segments import _encode_safe
 from clio_agent.gact.events import Event, EventBus
 
@@ -236,7 +236,7 @@ _BODY_FIELDS = ("actor", "subject", "agent", "provider", "payload")
 
 
 def _utcnow_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return utcnow_iso()
 
 
 def _event_id() -> str:

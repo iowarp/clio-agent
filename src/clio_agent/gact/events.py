@@ -36,9 +36,9 @@ import threading
 import time
 from collections import defaultdict
 from collections.abc import Mapping
-from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 
+from clio_agent.arc.clock import utcnow_iso
 from clio_agent.runtime.stream_audit import stream_audit
 
 logger = logging.getLogger(__name__)
@@ -50,7 +50,7 @@ GLOBAL_EVENT_STREAM = "__global__"
 
 
 def _utcnow_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return utcnow_iso()
 
 
 def _is_decade_boundary(n: int) -> bool:

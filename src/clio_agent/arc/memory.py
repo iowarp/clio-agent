@@ -18,12 +18,12 @@ See docs/ARC_MEMORY_LAYER.md for architecture details.
 
 import logging
 import threading
-import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, cast
 
 from clio_agent import conf, paths
 from clio_agent.arc.cache import LRUCache
+from clio_agent.arc.clock import wall_time
 from clio_agent.arc.daemon_progress import drain_while_writes_progress
 from clio_agent.arc.index import BTreeIndex
 from clio_agent.arc.lane_chunking import chunk_for_append
@@ -1216,4 +1216,4 @@ class ARCMemory(SegmentPlane):
             return dt.timestamp()
 
         # Fallback: return current timestamp
-        return time.time()
+        return wall_time()
