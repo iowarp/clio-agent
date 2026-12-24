@@ -166,6 +166,8 @@ A run can use several models, some without a known cost. `cost_usd` is then the 
 
 An approval is different from a reply. While a tool is waiting for permission, `client.tasks.query()` shows `activity == "waiting_permission"` on the owning conversation task. Open **Activity → Needs you → Review** to approve or decline in that conversation. If several calls need approval, the task stays there until the last request is resolved.
 
+Use `client.tasks.query(order="finished", limit=30)` across sessions to get the 30 most recently ended tasks, including failures and cancellations. This uses `GET /v1/tasks/query?order=finished` and orders by `terminal_at`, then `handle`, both descending, before applying the limit. An older task that just finished can appear first. The default and `newest_first=True` still order by creation time.
+
 ## What happened, step by step
 
 | Read | To get |

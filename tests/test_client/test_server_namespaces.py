@@ -284,6 +284,7 @@ def test_relay_jobs_keep_identity_and_parent_permissions(client: ClioClient, app
         if task.owner.get("parent_handle") == operation.handle
     ]
     assert len({finished, running, repeated}) == 3
+    assert [t.handle for t in tasks.query(kind="MCP", order="finished")] == [finished]
 
     def query(handle: str, **filters: Any) -> dict[str, Any]:
         return request(
@@ -333,6 +334,62 @@ def test_relay_jobs_keep_identity_and_parent_permissions(client: ClioClient, app
     assert asyncio.run(app.state.task_operations.observe(stranger, finished))["tasks"] == [
         {"handle": finished, "error": "task_unavailable"}
     ]
+
+
+def test_recent_tasks_page_by_finish_not_creation(client: ClioClient, app: Any) -> None:
+    from clio_agent.arc.task_types import TaskOwner, TaskSnapshot
+
+    tasks = Tasks(client)
+    human = app.state.human_principal
+    sid = client.sessions.create(title="Study").id
+    history = app.state.task_history
+
+    def record(handle: str, created: str, ended: str | None, owner: str = human) -> None:
+        task = TaskSnapshot(
+            handle=handle,
+            owner=TaskOwner(
+                human_id=owner, session_id=sid if owner == human else "other", assignment_id=handle
+            ),
+            kind="Shell",
+            label=handle,
+            tool="shell",
+            invocation_id=handle,
+            created_at=created,
+            updated_at=ended or created,
+            status="completed" if ended else "running",
+            terminal_at=ended,
+        )
+        history.record_snapshot(task, observation_id=f"{handle}-{task.status}")
+
+    early = "2026-10-01T00:00:00Z"
+    later = "2026-10-01T01:00:00Z"
+    record("old", early, None)
+    record("a", later, "2026-10-01T03:00:00+01:00")
+    record("b", later, "2026-10-01T02:00:00Z")
+    record("hidden", early, "2026-10-01T09:00:00Z", "another-human")
+    assert [t.handle for t in tasks.query(order="finished", limit=1)] == ["b"]
+    record("old", early, "2026-10-01T02:01:00Z")
+    assert tasks.query(order="finished", limit=1)[0].handle == "old"
+    assert tasks.query(newest_first=True, limit=1)[0].handle == "b"
+    assert tasks.query(active=True, order="finished") == []
+
+    def page(**params: Any) -> dict[str, Any]:
+        return request(
+            client, "GET", "/v1/tasks/query", params={"order": "finished", **params}
+        ).json()
+
+    first = page(limit=2)
+    assert first["total"] == 3 and first["cursor"]
+    assert [row["handle"] for row in first["tasks"]] == ["old", "b"]
+    record("latest", later, "2026-10-01T04:00:00Z")
+    last = page(cursor=first["cursor"])
+    assert [row["handle"] for row in last["tasks"]] == ["a"]
+    assert last["cursor"] is None
+    assert not page(kind="Session")["tasks"]
+    with pytest.raises(InvalidRequestError):
+        page(order="newest", cursor=first["cursor"])
+    with pytest.raises(InvalidRequestError):
+        page(kind="Shell", cursor=first["cursor"])
 
 
 def test_tasks(client: ClioClient) -> None:

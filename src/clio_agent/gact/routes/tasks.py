@@ -240,25 +240,30 @@ def register_task_routes(app: FastAPI) -> None:
         query: str | None = None,
         message_after: str | None = None,
         message_before: str | None = None,
-        order: Literal["oldest", "newest"] = "oldest",
+        order: Literal["oldest", "newest", "finished"] = "oldest",
     ) -> dict[str, Any]:
         """Page the authenticated human's indexed work across sessions without joins.
 
-        ``order=newest`` lists the most recently created work first, so a fresh client
-        on a busy home reaches recent tasks (for example ended MCP tasks it never followed).
+        ``oldest`` and ``newest`` use creation time. ``finished`` returns only terminal
+        work, by terminal time then handle descending. Keep the same order across pages.
         """
-        return await tasks(
-            "",
-            kind=kind,
-            active_only=active_only,
-            cursor=cursor,
-            limit=limit,
-            scope="authorized",
-            query=query,
-            message_after=message_after,
-            message_before=message_before,
-            order=order,
-        )
+        try:
+            return await run_off_loop(
+                app.state.task_operations.query,
+                caller(""),
+                kind=kind,
+                active_only=active_only,
+                underway_only=active_only,
+                cursor=cursor,
+                limit=limit,
+                scope="authorized",
+                query=query,
+                message_after=message_after,
+                message_before=message_before,
+                order=order,
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
 
     @app.post("/v1/sessions/{sid}/tasks/observe")
     async def observe(sid: str, body: ObserveRequest) -> dict[str, Any]:

@@ -106,6 +106,7 @@ class Tasks(Namespace):
         active: bool = False,
         text: str | None = None,
         newest_first: bool = False,
+        order: Literal["oldest", "newest", "finished"] | None = None,
         limit: int | None = None,
     ) -> list[Task]:
         """The tasks of a conversation and all it started, or of the whole server.
@@ -115,10 +116,16 @@ class Tasks(Namespace):
             kind: Only this kind, such as ``"Subagent"`` or ``"Shell"``.
             active: Only what is queued, running or waiting.
             text: Only tasks whose text has this.
-            newest_first: The latest first, instead of the oldest.
+            newest_first: The latest created first, instead of the oldest.
+            order: Explicit creation order, or ``"finished"`` for the whole server's
+                terminal tasks, most recently finished first.
             limit: At most this many; without it, all.
         """
 
+        if newest_first and order not in (None, "newest"):
+            raise ValueError("newest_first conflicts with the requested task order")
+        if session_id is not None and order == "finished":
+            raise ValueError("Finished order is only available across sessions")
         path = (
             "/v1/tasks/query"
             if session_id is None
@@ -133,7 +140,7 @@ class Tasks(Namespace):
             kind=kind,
             active_only=active,
             query=text,
-            order="newest" if newest_first else "oldest",
+            order=order if order is not None else "newest" if newest_first else "oldest",
         )
         return [Task.model_validate(row) for row in itertools.islice(rows, limit)]
 

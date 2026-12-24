@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import heapq
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.arc.task_types import (
@@ -285,21 +285,19 @@ def resource_handles(self: TaskHistory, resource_id: str) -> set[str]:
     return handles
 
 
-def human_trees(self: TaskHistory, human_id: str) -> list[TreeState]:
+def human_trees(self: TaskHistory, human_id: str) -> Iterator[TreeState]:
     """Every tree holding a human's tasks; uncached trees load transiently."""
     roots = sorted({self.index.session_root(root) for root in self.index.rows("hum.", human_id)})
-    trees: list[TreeState] = []
     for root in roots:
         cached = self.trees.cached(root)
         if cached is not None:
-            trees.append(cached)
+            yield cached
             continue
         tree = self._load_tree(root)
-        trees.append(tree)
         cached_members = {member for held in self.trees.trees() for member in held.members}
         for member in tree.members - cached_members:
             self.arc._segments.release(member)  # transient: keep no scopes resident
-    return trees
+        yield tree
 
 
 def task_order(

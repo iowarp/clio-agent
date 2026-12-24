@@ -348,6 +348,9 @@ def _project(
                 self._deduplicated.pop(key, None)
         if not self._replaying:
             _index_task_order(self, snapshot, known=known)
+            finished = self.history.index.finished.get(snapshot.owner.human_id)
+            if finished is not None:
+                finished.update(snapshot, prior_task)
     elif event_type in {"session.mail.accepted", "session.mail.updated"}:
         item = MailItem.model_validate(payload)
         previous = self._mail.get(item.recipient_session, {}).get(item.id)

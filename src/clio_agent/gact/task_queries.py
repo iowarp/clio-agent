@@ -66,8 +66,7 @@ def _ordered_before(
         yield ordering[index]
 
 
-#: Page orders a task query accepts: by creation, oldest or newest first.
-TASK_QUERY_ORDERS = frozenset({"oldest", "newest"})
+TASK_QUERY_ORDERS = frozenset({"oldest", "newest", "finished"})
 
 
 #: Activities of open work that is queued, running or waiting for input or approval.
@@ -143,7 +142,7 @@ def query_tasks(
     if limit < 1:
         raise ValueError("limit must be positive")
     if order not in TASK_QUERY_ORDERS:
-        raise ValueError("Task query order must be oldest or newest")
+        raise ValueError("Task query order must be oldest, newest or finished")
     newest = order == "newest"
     if relation not in {"tree", "direct"}:
         raise ValueError("Task relation must be tree or direct")
@@ -176,7 +175,7 @@ def query_tasks(
         filters["relation"] = relation
     if underway_only:
         filters["underway_only"] = True
-    if newest:  # oldest-first cursors keep their released signature
+    if order != "oldest":  # oldest-first cursors keep their released signature
         filters["order"] = order
     if updated_since is not None:
         filters["updated_since"] = updated_since
@@ -204,6 +203,29 @@ def query_tasks(
         ),
         kind or "",
     )
+    anchor = (after[0], after[1]) if after else None
+    if order == "finished":
+        from clio_agent.gact.task_finished import finished_page  # noqa: PLC0415
+
+        if (
+            not caller.human_action
+            or caller.session_id
+            or scope != "authorized"
+            or any(value is not None for value in (handle, status, tool, agent, updated_since))
+        ):
+            raise ValueError("Finished order requires the human's global task query")
+        return finished_page(
+            self,
+            access,
+            signature,
+            anchor,
+            limit,
+            canonical_kind,
+            active_only or underway_only,
+            query,
+            start,
+            end,
+        )
     with self.history.read_view():
         orders = (
             (
@@ -253,7 +275,6 @@ def query_tasks(
             task = self.history.task_snapshot(resolved) if resolved is not None else None
             orders = (((task.created_at, task.handle),),) if task is not None else ((),)
             total = None
-        anchor = (after[0], after[1]) if after else None
         walk = _ordered_before if newest else _ordered_after
         streams = (walk(ordering, anchor) for ordering in orders)
         scan_limit = max(200, limit * 4)

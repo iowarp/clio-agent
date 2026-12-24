@@ -155,8 +155,9 @@ def _erase_task_index(app: "FastAPI", session_id: str) -> int:
         ]
         for name in closed:
             index.delete_open(name)
-        index.clear_caches()
-        history.trees.invalidate(root, session_id)
+        with history.read_view():
+            index.clear_caches()
+            history.trees.invalidate(root, session_id)
     return len(names) + len(closed)
 
 
