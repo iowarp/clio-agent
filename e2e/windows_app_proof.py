@@ -286,8 +286,23 @@ try:
                 "# vtk DataFile Version 3.0\nSynthetic\nASCII\nDATASET POLYDATA\n"
                 "POINTS 3 float\n0 0 0 1 0 0 0 1 0\nPOLYGONS 1 4\n3 0 1 2\n"
             )
-            attend(client, sid, "open_view", {"path": str(data), "scene": "triangle"})
-            attend(client, sid, "view_status", {"scene": "triangle"})
+            from PIL import Image
+
+            opened = attend(client, sid, "open_view", {"path": str(data), "scene": "triangle"})
+            state = attend(client, sid, "scene_state", {"scene": "triangle"})
+            assert "triangle" in opened and "sample.vtk" in state and "6.2" in state
+            png = clio.workspace / "triangle.png"
+            attend(client, sid, "export_artifact", {"path": str(png), "width": 640, "height": 480})
+            with Image.open(png) as image:
+                assert image.format == "PNG" and image.size == (640, 480)
+                pixels = image.convert("RGB")
+                print("Rendered PNG", png.stat().st_size, image.size, pixels.getextrema())
+                print(
+                    "Triangle and background",
+                    pixels.getpixel((230, 320)),
+                    pixels.getpixel((15, 15)),
+                )
+                assert pixels.getpixel((230, 320)) != pixels.getpixel((15, 15))
         else:
             status = attend(client, sid, "avogadro_status", {})
             assert "linux" in status.lower()
