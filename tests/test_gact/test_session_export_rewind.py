@@ -2338,3 +2338,624 @@ def test_cold_start_resolved_connector_offer_history_and_unavailable_pre_fix_sou
         assert len(unavail) == 1
         assert unavail[0]["call_id"] == "call_offer_legacy"
         assert unavail[0]["plugin_id"] == "legacy-plugin"
+
+
+def test_rewound_and_retained_add_cold_restart_hides_private_metadata_across_views_and_exports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Retained and rewound Adds across cold restart keep durable history intact without leaking."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    kept_reason = "SYNTHETIC_RETAINED_ADD_REASON_7711"
+    kept_desc = "SYNTHETIC_RETAINED_ADD_DESC_7711"
+    rewound_reason = "SYNTHETIC_REWOUND_ADD_REASON_8822"
+    rewound_desc = "SYNTHETIC_REWOUND_ADD_DESC_8822"
+    pending_reason = "SYNTHETIC_PENDING_INTERNAL_9933"
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "AddRewindWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions",
+            json={
+                "title": "Add Rewind Cold Restart",
+                "workspace_id": wid,
+                "metadata": {"branch": "main", "study_note": "keep-me"},
+            },
+        ).json()["id"]
+
+        from clio_agent.gact import offer_detached, plugin_offer  # noqa: PLC0415
+
+        add_calls: list[str] = []
+
+        async def _fake_plugin_answer(_app: Any, row: dict[str, Any], action: str) -> None:
+            add_calls.append(f"{row['id']}:{action}")
+            row.update(
+                status="submitted" if action == "submit" else "declined",
+                updated_at="2026-07-01T18:01:05Z"
+                if row["id"] == "offer_rew"
+                else "2026-07-01T18:00:05Z",
+            )
+
+        monkeypatch.setattr(plugin_offer, "answer", _fake_plugin_answer)
+        monkeypatch.setattr(offer_detached, "tell_agent", lambda *_a, **_kw: None)
+
+        connector_setup._rows(app)["offer_ret"] = {
+            "id": "offer_ret",
+            "intent": "add_plugin",
+            "detached": True,
+            "session_id": sid,
+            "connector_id": "",
+            "connector_name": "demo-plugin",
+            "plugin_id": "demo-plugin",
+            "plugin_ref": "market/demo-plugin",
+            "description": kept_desc,
+            "reason": kept_reason,
+            "agent_ref": "default",
+            "agent_name": "Default",
+            "tool_name": "offer_plugin",
+            "invocation_id": "call_add_ret",
+            "missing": [],
+            "status": "pending",
+            "created_at": "2026-07-01T18:00:02Z",
+        }
+        connector_setup._rows(app)["offer_rew"] = {
+            "id": "offer_rew",
+            "intent": "add_plugin",
+            "detached": True,
+            "session_id": sid,
+            "connector_id": "",
+            "connector_name": "demo-plugin",
+            "plugin_id": "demo-plugin",
+            "plugin_ref": "market/demo-plugin",
+            "description": rewound_desc,
+            "reason": rewound_reason,
+            "agent_ref": "default",
+            "agent_name": "Default",
+            "tool_name": "offer_plugin",
+            "invocation_id": "call_add_rew",
+            "missing": [],
+            "status": "pending",
+            "created_at": "2026-07-01T18:01:02Z",
+        }
+
+        asyncio.run(connector_setup.respond(app, {sid}, "connector:offer_ret", "submit", {}))
+        asyncio.run(connector_setup.respond(app, {sid}, "connector:offer_rew", "decline", {}))
+        app.state.sessions.update(
+            sid,
+            metadata_patch={
+                offer_detached.PENDING_OFFERS_KEY: [
+                    {
+                        "id": "offer_pending_rew",
+                        "session_id": sid,
+                        "intent": "add_plugin",
+                        "tool_name": "offer_plugin",
+                        "invocation_id": "call_add_rew",
+                        "reason": pending_reason,
+                        "plugin_id": "demo-plugin",
+                        "plugin_ref": "market/demo-plugin",
+                        "created_at": "2026-07-01T18:01:03Z",
+                    }
+                ]
+            },
+        )
+
+        # Active ledger keeps Turn 1 (offer_ret); Turn 2 (offer_rew) was rewound away.
+        app.state.messages[sid] = [
+            _msg(sid, "u_ret", "user", "first", turn_id="t1", created_at="2026-07-01T18:00:00Z"),
+            _msg(
+                sid,
+                "a_ret",
+                "assistant",
+                "Use the retained Add card",
+                turn_id="t1",
+                created_at="2026-07-01T18:00:10Z",
+                call_id="call_add_ret",
+                tool_name="offer_plugin",
+                code="demo-plugin",
+            ),
+        ]
+        _write_trace(
+            app,
+            sid,
+            [
+                {
+                    "event_id": "ev_t1_start",
+                    "session_id": sid,
+                    "turn_id": "t1",
+                    "occurred_at": "2026-07-01T18:00:01Z",
+                    "event_type": "turn.started",
+                    "status": "running",
+                    "subject": {"message_id": "u_ret"},
+                    "payload": {},
+                },
+                {
+                    "event_id": "ev_t1_call",
+                    "session_id": sid,
+                    "turn_id": "t1",
+                    "occurred_at": "2026-07-01T18:00:04Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_add_ret", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_add_ret",
+                        "tool": "offer_plugin",
+                        "result": {
+                            "outcome": "plugin_offer_shown",
+                            "plugin": "demo-plugin",
+                            "offered": True,
+                        },
+                    },
+                },
+                {
+                    "event_id": "ev_t1_end",
+                    "session_id": sid,
+                    "turn_id": "t1",
+                    "occurred_at": "2026-07-01T18:00:10Z",
+                    "event_type": "turn.completed",
+                    "status": "completed",
+                    "subject": {"message_id": "a_ret"},
+                    "payload": {"final_message": {"id": "a_ret"}},
+                },
+                {
+                    "event_id": "ev_t2_start",
+                    "session_id": sid,
+                    "turn_id": "t2",
+                    "occurred_at": "2026-07-01T18:01:01Z",
+                    "event_type": "turn.started",
+                    "status": "running",
+                    "subject": {"message_id": "u_rew"},
+                    "payload": {},
+                },
+                {
+                    "event_id": "ev_t2_call",
+                    "session_id": sid,
+                    "turn_id": "t2",
+                    "occurred_at": "2026-07-01T18:01:04Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_add_rew", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_add_rew",
+                        "tool": "offer_plugin",
+                        "result": {
+                            "outcome": "plugin_offer_shown",
+                            "plugin": "demo-plugin",
+                            "offered": True,
+                        },
+                    },
+                },
+                {
+                    "event_id": "ev_t2_end",
+                    "session_id": sid,
+                    "turn_id": "t2",
+                    "occurred_at": "2026-07-01T18:01:10Z",
+                    "event_type": "turn.completed",
+                    "status": "completed",
+                    "subject": {"message_id": "a_rew"},
+                    "payload": {"final_message": {"id": "a_rew"}},
+                },
+            ],
+        )
+
+        # Simulate real cold restart: verify durable JSON preserves both offers, evict caches,
+        # clear in-memory connector_setups, and reload Session from durable record bytes.
+        persisted_body = app.state.sessions._records.body(sid)
+        assert persisted_body is not None
+        persisted_json = json.loads(persisted_body)
+        assert len(persisted_json["metadata"][connector_setup.RESOLVED_OFFERS_KEY]) == 2
+        assert len(persisted_json["metadata"][offer_detached.PENDING_OFFERS_KEY]) == 1
+
+        app.state.sessions._cache.clear()
+        app.state.sessions._identity.clear()
+        app.state.connector_setups.clear()
+        add_calls.clear()
+
+        reloaded = app.state.sessions.get(sid)
+        assert reloaded is not None
+        assert len(reloaded.metadata[connector_setup.RESOLVED_OFFERS_KEY]) == 2
+        assert reloaded.metadata["study_note"] == "keep-me"
+
+        # 1. Public session views (v2 and v3, single and list) strip private offer metadata
+        #    while preserving other metadata.
+        for version in ("0.2", "0.3"):
+            headers = {"X-GACT-Version": version}
+            one = client.get(f"/v1/sessions/{sid}", headers=headers)
+            listing = client.get("/v1/sessions", headers=headers)
+            assert one.status_code == 200
+            assert listing.status_code == 200
+            for body_text in (one.text, listing.text):
+                assert connector_setup.RESOLVED_OFFERS_KEY not in body_text
+                assert offer_detached.PENDING_OFFERS_KEY not in body_text
+                assert rewound_reason not in body_text
+                assert rewound_desc not in body_text
+                assert pending_reason not in body_text
+            if version == "0.2":
+                assert one.json()["metadata"]["study_note"] == "keep-me"
+                assert one.json()["metadata"]["branch"] == "main"
+            else:
+                assert one.json()["branch"] == "main"
+
+        # 2. Scoped read-only interactions return only the retained Add, never re-offering.
+        resolved_resp = client.get(
+            f"/v1/sessions/{sid}/interactions?include_recent_resolved=true&resolved_limit=20"
+        )
+        assert resolved_resp.status_code == 200
+        resolved_rows = resolved_resp.json()["interactions"]
+        assert [row["id"] for row in resolved_rows] == ["connector:offer_ret"]
+        assert resolved_rows[0]["status"] == "answered"
+        assert resolved_rows[0]["requires_human_response"] is False
+        assert resolved_rows[0]["actions"] == []
+        assert kept_reason in resolved_resp.text
+        assert rewound_reason not in resolved_resp.text
+        assert app.state.connector_setups == {}
+        assert add_calls == []
+
+        # 3. Complete raw record (build_transcript / capture input) preserves retained Add and
+        #    non-private metadata, omitting rewound Add and private metadata keys.
+        transcript = build_transcript(app, sid)
+        assert transcript["session"]["metadata"]["study_note"] == "keep-me"
+        assert connector_setup.RESOLVED_OFFERS_KEY not in transcript["session"]["metadata"]
+        assert offer_detached.PENDING_OFFERS_KEY not in transcript["session"]["metadata"]
+        assert [row["id"] for row in transcript["interactions"]] == ["connector:offer_ret"]
+        assert transcript["recording"]["issues"] == []
+        raw_text = json.dumps(transcript)
+        assert kept_reason in raw_text
+        for forbidden in (
+            rewound_reason,
+            rewound_desc,
+            pending_reason,
+            connector_setup.RESOLVED_OFFERS_KEY,
+            offer_detached.PENDING_OFFERS_KEY,
+        ):
+            assert forbidden not in raw_text
+
+        written = write_records(app, sid, [sid])
+        assert written["written"] is True
+        capture_text = Path(written["records"][0]["path"]).read_text(encoding="utf-8")
+        assert kept_reason in capture_text
+        for forbidden in (
+            rewound_reason,
+            rewound_desc,
+            pending_reason,
+            connector_setup.RESOLVED_OFFERS_KEY,
+            offer_detached.PENDING_OFFERS_KEY,
+        ):
+            assert forbidden not in capture_text
+
+        # 4. Native HTML and ZIP exports scrub even legacy dirty serialized session snapshots.
+        dirty_session_obj = {
+            **reloaded.to_wire(),
+            "metadata": {
+                **dict(reloaded.metadata),
+                offer_detached.PENDING_OFFERS_KEY: [
+                    {"id": "offer_pending_rew", "session_id": sid, "reason": pending_reason}
+                ],
+            },
+        }
+        dirty_snapshot = {
+            "schema": "clio.visual-review-snapshot.v1",
+            "session": dirty_session_obj,
+            "sessions": [dirty_session_obj],
+            "responses": {
+                f"/v1/sessions/{sid}": {"status": 200, "json": dirty_session_obj},
+                "/v1/sessions": {"status": 200, "json": {"sessions": [dirty_session_obj]}},
+                f"/v1/sessions/{sid}/interactions?include_recent_resolved=true": {
+                    "status": 200,
+                    "json": {
+                        "total": 2,
+                        "interactions": [
+                            {
+                                "id": "connector:offer_ret",
+                                "kind": "connector_setup",
+                                "payload": {"reason": kept_reason, "description": kept_desc},
+                            },
+                            {
+                                "id": "connector:offer_rew",
+                                "kind": "connector_setup",
+                                "payload": {"reason": rewound_reason, "description": rewound_desc},
+                            },
+                        ],
+                    },
+                },
+            },
+        }
+        visual_review = {"javascript": "/*v*/", "stylesheet": "", "snapshot": dirty_snapshot}
+
+        html_path, _ = build_session_export_with_summary(
+            app, transcript, "transcript", visual_review=visual_review
+        )
+        try:
+            html_text = html_path.read_text(encoding="utf-8")
+            pieces = parse_pieces_from_html(html_text)
+            decoded = "\n".join(raw.decode("utf-8", errors="ignore") for raw in pieces.values())
+            assert kept_reason in decoded
+            assert "keep-me" in decoded
+            for forbidden in (
+                rewound_reason,
+                rewound_desc,
+                pending_reason,
+                connector_setup.RESOLVED_OFFERS_KEY,
+                offer_detached.PENDING_OFFERS_KEY,
+            ):
+                assert forbidden not in html_text
+                assert forbidden not in decoded
+        finally:
+            html_path.unlink(missing_ok=True)
+
+        zip_path, _ = build_archive_with_summary(
+            app, transcript, "full", visual_review=visual_review
+        )
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                combined_zip = ""
+                for member in zf.namelist():
+                    member_text = zf.read(member).decode("utf-8", errors="ignore")
+                    combined_zip += member_text
+                    for forbidden in (
+                        rewound_reason,
+                        rewound_desc,
+                        pending_reason,
+                        connector_setup.RESOLVED_OFFERS_KEY,
+                        offer_detached.PENDING_OFFERS_KEY,
+                    ):
+                        assert forbidden not in member_text, f"{forbidden} leaked in ZIP {member}"
+                assert kept_reason in combined_zip
+                assert "keep-me" in combined_zip
+                # Also decode embedded HTML pieces inside index.html in the ZIP.
+                index_pieces = parse_pieces_from_html(zf.read("index.html").decode("utf-8"))
+                decoded_zip_pieces = "\n".join(
+                    raw.decode("utf-8", errors="ignore") for raw in index_pieces.values()
+                )
+                assert kept_reason in decoded_zip_pieces
+                for forbidden in (
+                    rewound_reason,
+                    rewound_desc,
+                    pending_reason,
+                    connector_setup.RESOLVED_OFFERS_KEY,
+                    offer_detached.PENDING_OFFERS_KEY,
+                ):
+                    assert forbidden not in decoded_zip_pieces
+        finally:
+            zip_path.unlink(missing_ok=True)
+
+        # Private durable storage remains completely untouched after all views and exports.
+        after_body = json.loads(app.state.sessions._records.body(sid) or "{}")
+        assert len(after_body["metadata"][connector_setup.RESOLVED_OFFERS_KEY]) == 2
+
+
+def test_repeated_plugin_offers_do_not_mask_missing_history_for_distinct_invocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One retained resolved offer for a plugin must not mask missing history for another call."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "RepeatedOfferWS", "root_path": str(ws_root)}
+        ).json()["id"]
+
+        # Case A: call_offer_old has NO durable record; call_offer_new for the SAME plugin
+        # has a retained resolved record with invocation_id="call_offer_new".
+        sid_a = client.post(
+            "/v1/sessions", json={"title": "Repeated Offer Distinct", "workspace_id": wid}
+        ).json()["id"]
+        app.state.sessions.update(
+            sid_a,
+            metadata_patch={
+                connector_setup.RESOLVED_OFFERS_KEY: [
+                    {
+                        "id": "offer_new",
+                        "session_id": sid_a,
+                        "intent": "add_plugin",
+                        "status": "submitted",
+                        "connector_id": "",
+                        "connector_name": "demo-plugin",
+                        "plugin_id": "demo-plugin",
+                        "plugin_ref": "market/demo-plugin",
+                        "description": "Demo plugin",
+                        "reason": "Second offer",
+                        "tool_name": "offer_plugin",
+                        "invocation_id": "call_offer_new",
+                        "created_at": "2026-07-01T19:02:02Z",
+                        "updated_at": "2026-07-01T19:02:05Z",
+                    }
+                ]
+            },
+        )
+        app.state.messages[sid_a] = [
+            _msg(sid_a, "ua1", "user", "first", turn_id="ta1", created_at="2026-07-01T19:00:00Z"),
+            _msg(
+                sid_a,
+                "aa1",
+                "assistant",
+                "Offer 1",
+                turn_id="ta1",
+                created_at="2026-07-01T19:00:05Z",
+                call_id="call_offer_old",
+                tool_name="offer_plugin",
+                code="demo-plugin",
+            ),
+            _msg(sid_a, "ua2", "user", "second", turn_id="ta2", created_at="2026-07-01T19:02:00Z"),
+            _msg(
+                sid_a,
+                "aa2",
+                "assistant",
+                "Offer 2",
+                turn_id="ta2",
+                created_at="2026-07-01T19:02:05Z",
+                call_id="call_offer_new",
+                tool_name="offer_plugin",
+                code="demo-plugin",
+            ),
+        ]
+        _write_trace(
+            app,
+            sid_a,
+            [
+                {
+                    "event_id": "ev_a1",
+                    "session_id": sid_a,
+                    "turn_id": "ta1",
+                    "occurred_at": "2026-07-01T19:00:03Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_offer_old", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_offer_old",
+                        "tool": "offer_plugin",
+                        "result": {
+                            "outcome": "plugin_offer_shown",
+                            "plugin": "demo-plugin",
+                            "offered": True,
+                        },
+                    },
+                },
+                {
+                    "event_id": "ev_a2",
+                    "session_id": sid_a,
+                    "turn_id": "ta2",
+                    "occurred_at": "2026-07-01T19:02:03Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_offer_new", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_offer_new",
+                        "tool": "offer_plugin",
+                        "result": {
+                            "outcome": "plugin_offer_shown",
+                            "plugin": "demo-plugin",
+                            "offered": True,
+                        },
+                    },
+                },
+            ],
+        )
+
+        transcript_a = build_transcript(app, sid_a)
+        assert [row["id"] for row in transcript_a["interactions"]] == ["connector:offer_new"]
+        missing_a = [
+            issue
+            for issue in transcript_a["recording"]["issues"]
+            if issue["reason"] == "connector_setup_history_unavailable"
+        ]
+        assert len(missing_a) == 1
+        assert missing_a[0]["call_id"] == "call_offer_old"
+        assert missing_a[0]["plugin_id"] == "demo-plugin"
+
+        # Case B: two distinct calls for the same plugin with only ONE unlinked legacy row
+        # (empty invocation_id) must still report the second missing invocation.
+        sid_b = client.post(
+            "/v1/sessions", json={"title": "Repeated Offer Single Legacy", "workspace_id": wid}
+        ).json()["id"]
+        app.state.sessions.update(
+            sid_b,
+            metadata_patch={
+                connector_setup.RESOLVED_OFFERS_KEY: [
+                    {
+                        "id": "offer_unlinked",
+                        "session_id": sid_b,
+                        "intent": "add_plugin",
+                        "status": "submitted",
+                        "connector_id": "",
+                        "connector_name": "demo-plugin",
+                        "plugin_id": "demo-plugin",
+                        "plugin_ref": "market/demo-plugin",
+                        "description": "Demo plugin",
+                        "reason": "Legacy unlinked offer",
+                        "tool_name": "offer_plugin",
+                        "invocation_id": "",
+                        "created_at": "2026-07-01T19:10:02Z",
+                        "updated_at": "2026-07-01T19:10:05Z",
+                    }
+                ]
+            },
+        )
+        app.state.messages[sid_b] = [
+            _msg(sid_b, "ub1", "user", "first", turn_id="tb1", created_at="2026-07-01T19:10:00Z"),
+            _msg(
+                sid_b,
+                "ab1",
+                "assistant",
+                "Offer 1",
+                turn_id="tb1",
+                created_at="2026-07-01T19:10:05Z",
+                call_id="call_leg_1",
+                tool_name="offer_plugin",
+                code="demo-plugin",
+            ),
+            _msg(sid_b, "ub2", "user", "second", turn_id="tb2", created_at="2026-07-01T19:12:00Z"),
+            _msg(
+                sid_b,
+                "ab2",
+                "assistant",
+                "Offer 2",
+                turn_id="tb2",
+                created_at="2026-07-01T19:12:05Z",
+                call_id="call_leg_2",
+                tool_name="offer_plugin",
+                code="demo-plugin",
+            ),
+        ]
+        _write_trace(
+            app,
+            sid_b,
+            [
+                {
+                    "event_id": "ev_b1",
+                    "session_id": sid_b,
+                    "turn_id": "tb1",
+                    "occurred_at": "2026-07-01T19:10:03Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_leg_1", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_leg_1",
+                        "tool": "offer_plugin",
+                        "result": {
+                            "outcome": "plugin_offer_shown",
+                            "plugin": "demo-plugin",
+                            "offered": True,
+                        },
+                    },
+                },
+                {
+                    "event_id": "ev_b2",
+                    "session_id": sid_b,
+                    "turn_id": "tb2",
+                    "occurred_at": "2026-07-01T19:12:03Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_leg_2", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_leg_2",
+                        "tool": "offer_plugin",
+                        "result": {
+                            "outcome": "plugin_offer_shown",
+                            "plugin": "demo-plugin",
+                            "offered": True,
+                        },
+                    },
+                },
+            ],
+        )
+
+        transcript_b = build_transcript(app, sid_b)
+        missing_b = [
+            issue
+            for issue in transcript_b["recording"]["issues"]
+            if issue["reason"] == "connector_setup_history_unavailable"
+        ]
+        assert len(missing_b) == 1
+        assert missing_b[0]["plugin_id"] == "demo-plugin"

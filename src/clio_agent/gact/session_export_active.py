@@ -1759,6 +1759,44 @@ def _filter_artifact_list(
     return kept, changed
 
 
+def _strip_private_metadata_from_session_list(
+    rows: Sequence[Any],
+) -> tuple[list[Any], bool]:
+    from clio_agent.gact.sessions import strip_private_session_metadata  # noqa: PLC0415
+
+    cleaned: list[Any] = []
+    changed = False
+    for item in rows:
+        if isinstance(item, Mapping):
+            next_item, item_changed = strip_private_session_metadata(item)
+            cleaned.append(next_item if item_changed else item)
+            changed = changed or item_changed
+        else:
+            cleaned.append(item)
+    return cleaned, changed
+
+
+def _strip_private_metadata_from_snapshot_payload(
+    payload: Mapping[str, Any],
+) -> tuple[dict[str, Any], bool]:
+    from clio_agent.gact.sessions import strip_private_session_metadata  # noqa: PLC0415
+
+    updated, changed = strip_private_session_metadata(payload)
+    nested_session = updated.get("session")
+    if isinstance(nested_session, Mapping):
+        cleaned_session, session_changed = strip_private_session_metadata(nested_session)
+        if session_changed:
+            updated["session"] = cleaned_session
+            changed = True
+    nested_sessions = updated.get("sessions")
+    if isinstance(nested_sessions, list):
+        cleaned_sessions, list_changed = _strip_private_metadata_from_session_list(nested_sessions)
+        if list_changed:
+            updated["sessions"] = cleaned_sessions
+            changed = True
+    return updated, changed
+
+
 def filter_snapshot_for_active_branch(
     snapshot: Mapping[str, Any],
     *,
@@ -1766,14 +1804,30 @@ def filter_snapshot_for_active_branch(
     excluded_ids_by_session: Mapping[str, frozenset[str]] | None = None,
     excluded_session_ids: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Strip rolled-back interactions, tasks, and artifact versions from export snapshots."""
-    raw_responses = snapshot.get("responses")
+    """Strip rolled-back items and private server-owned offer metadata from export snapshots."""
+    from clio_agent.gact.sessions import strip_private_session_metadata  # noqa: PLC0415
+
+    updated_snapshot: dict[str, Any] = dict(snapshot)
+    changed = False
+
+    raw_session = updated_snapshot.get("session")
+    if isinstance(raw_session, Mapping):
+        cleaned_session, session_changed = strip_private_session_metadata(raw_session)
+        if session_changed:
+            updated_snapshot["session"] = cleaned_session
+            changed = True
+    raw_sessions = updated_snapshot.get("sessions")
+    if isinstance(raw_sessions, list):
+        cleaned_sessions, list_changed = _strip_private_metadata_from_session_list(raw_sessions)
+        if list_changed:
+            updated_snapshot["sessions"] = cleaned_sessions
+            changed = True
+
+    raw_responses = updated_snapshot.get("responses")
     rewound_scopes = {sid: sc for sid, sc in scopes.items() if sc.has_discarded_history}
     excluded_map: Mapping[str, frozenset[str]] = excluded_ids_by_session or {}
-    if not isinstance(raw_responses, Mapping) or (
-        not rewound_scopes and not any(excluded_map.values()) and not excluded_session_ids
-    ):
-        return dict(snapshot)
+    if not isinstance(raw_responses, Mapping):
+        return updated_snapshot
 
     all_discarded_handles = frozenset().union(
         *(sc.discarded_task_handles for sc in rewound_scopes.values())
@@ -1791,7 +1845,6 @@ def filter_snapshot_for_active_branch(
 
     updated_responses: dict[str, Any] = {}
     dropped_artifact_ids: set[str] = set()
-    changed = False
 
     for key, entry in raw_responses.items():
         if not isinstance(key, str) or not isinstance(entry, Mapping):
@@ -1801,8 +1854,7 @@ def filter_snapshot_for_active_branch(
         if not isinstance(payload, Mapping):
             updated_responses[key] = entry
             continue
-        updated_payload: dict[str, Any] = dict(payload)
-        entry_changed = False
+        updated_payload, entry_changed = _strip_private_metadata_from_snapshot_payload(payload)
         url_sid = _snapshot_url_session_id(key)
 
         # 1. Interactions lists (/v1/sessions/{sid}/interactions)
@@ -1914,8 +1966,8 @@ def filter_snapshot_for_active_branch(
         updated_responses = final_responses
 
     if not changed:
-        return dict(snapshot)
-    return {**snapshot, "responses": updated_responses}
+        return updated_snapshot
+    return {**updated_snapshot, "responses": updated_responses}
 
 
 def filter_snapshot_interactions(

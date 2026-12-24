@@ -174,21 +174,26 @@ def _missing_offer_history_issues(
     interactions: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Report pre-fix cold-start sessions whose resolved offer card was never persisted."""
+    from collections import Counter  # noqa: PLC0415
+
     from clio_agent.gact import unattended  # noqa: PLC0415
 
     setup_rows = [row for row in interactions if str(row.get("kind") or "") == "connector_setup"]
-    recorded_invocations = {
-        str((row.get("source") or {}).get("invocation_id") or "")
-        for row in setup_rows
-        if isinstance(row.get("source"), dict)
-    } - {""}
-    recorded_plugins = {
-        str((row.get("payload") or {}).get("plugin_id") or "")
-        for row in setup_rows
-        if isinstance(row.get("payload"), dict)
-    } - {""}
+    recorded_invocations: set[str] = set()
+    unlinked_by_target: Counter[str] = Counter()
+    for row in setup_rows:
+        source = row.get("source")
+        inv_id = str(source.get("invocation_id") or "").strip() if isinstance(source, dict) else ""
+        if inv_id:
+            recorded_invocations.add(inv_id)
+            continue
+        payload = row.get("payload")
+        if isinstance(payload, dict):
+            target = str(payload.get("plugin_id") or payload.get("connector_id") or "").strip()
+            if target:
+                unlinked_by_target[target] += 1
 
-    issues: list[dict[str, Any]] = []
+    shown_calls: list[tuple[str, str]] = []
     is_unattended: bool | None = None
     for row in tools:
         if str(row.get("tool") or "") != "offer_plugin":
@@ -199,7 +204,7 @@ def _missing_offer_history_issues(
         outcome = str(result.get("outcome") or "")
         refusal = str(result.get("refusal") or "")
         error = str(result.get("error") or "")
-        plugin_id = str(result.get("plugin") or "")
+        plugin_id = str(result.get("plugin") or result.get("connector") or "").strip()
         card_shown = (
             outcome == "plugin_offer_shown"
             or refusal == "plugin_offer_declined"
@@ -216,10 +221,23 @@ def _missing_offer_history_issues(
             card_shown = not is_unattended
         if not card_shown:
             continue
-        call_id = str(row.get("call_id") or "")
-        if (call_id and call_id in recorded_invocations) or (
-            plugin_id and plugin_id in recorded_plugins
-        ):
+        call_id = str(row.get("call_id") or "").strip()
+        shown_calls.append((call_id, plugin_id))
+
+    # Match invocation-linked rows strictly by call_id so a retained offer for
+    # one invocation can never mask missing history for a distinct invocation
+    # of the same plugin. Unlinked legacy rows (empty invocation_id) account
+    # for at most one remaining unmatched invocation per plugin/connector.
+    unmatched = [
+        (call_id, plugin_id)
+        for call_id, plugin_id in shown_calls
+        if not (call_id and call_id in recorded_invocations)
+    ]
+
+    issues: list[dict[str, Any]] = []
+    for call_id, plugin_id in unmatched:
+        if plugin_id and unlinked_by_target[plugin_id] > 0:
+            unlinked_by_target[plugin_id] -= 1
             continue
         issues.append(
             {

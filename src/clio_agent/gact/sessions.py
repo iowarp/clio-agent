@@ -155,6 +155,30 @@ def normalize_stored_status(status: str) -> str:
     return status if status in SESSION_STATUSES else UNKNOWN_STATUS_FALLBACK
 
 
+#: Server-owned session metadata keys persisted for internal restart/history
+#: machinery that must never appear in public wire views, exports, or snapshots.
+PRIVATE_WIRE_METADATA_KEYS: frozenset[str] = frozenset(
+    {
+        "pending_detached_offers",
+        "resolved_connector_offers",
+    }
+)
+
+
+def strip_private_session_metadata(session_wire: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Return a copy of ``session_wire`` with server-private metadata keys removed."""
+
+    raw_meta = session_wire.get("metadata")
+    if not isinstance(raw_meta, Mapping) or not any(
+        key in raw_meta for key in PRIVATE_WIRE_METADATA_KEYS
+    ):
+        return dict(session_wire), False
+    cleaned_meta = {
+        key: value for key, value in raw_meta.items() if key not in PRIVATE_WIRE_METADATA_KEYS
+    }
+    return {**session_wire, "metadata": cleaned_meta}, True
+
+
 @dataclass
 class Session:
     """A single GACT v0.2 session record.
@@ -256,6 +280,10 @@ class Session:
         # unknown here too, matching the v3 projection's cost_known check).
         if not wire.pop("cost_known", False):
             wire["cost_usd"] = None
+        metadata = wire.get("metadata")
+        if isinstance(metadata, dict):
+            for key in PRIVATE_WIRE_METADATA_KEYS:
+                metadata.pop(key, None)
         return wire
 
 

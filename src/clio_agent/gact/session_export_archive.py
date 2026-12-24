@@ -1132,15 +1132,16 @@ def build_archive_with_summary(
                         excluded_by_sid[row_sid] = frozenset(
                             excluded_ids | row_scope.discarded_permission_ids
                         )
-                if any_discarded or excluded_by_sid:
-                    snapshot = filter_snapshot_for_active_branch(
-                        snapshot,
-                        scopes=scopes,
-                        excluded_ids_by_session=excluded_by_sid,
-                        excluded_session_ids=excluded_descendant_ids(
-                            app, transcript["session"]["id"], scopes
-                        ),
-                    )
+                snapshot = filter_snapshot_for_active_branch(
+                    snapshot,
+                    scopes=scopes,
+                    excluded_ids_by_session=excluded_by_sid,
+                    excluded_session_ids=(
+                        excluded_descendant_ids(app, transcript["session"]["id"], scopes)
+                        if any_discarded
+                        else frozenset()
+                    ),
+                )
                 if render_index is not None:
                     snapshot = scrub_snapshot_document_renders(snapshot, render_index, manifest)
                 review_payload = {**review_payload, "snapshot": redact_export_urls(snapshot)}
