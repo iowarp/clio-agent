@@ -7,7 +7,7 @@ import hashlib
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from clio_agent.arc.task_types import (
@@ -32,6 +32,7 @@ from clio_agent.gact.native_work import now
 from clio_agent.gact.session_input import input_delivery
 from clio_agent.gact.task_access import TaskCaller
 from clio_agent.gact.task_publication import publish_task_notice
+from clio_agent.gact.turn_settle_status import publish_turn_settled_status
 
 if TYPE_CHECKING:
     from clio_agent.gact.conversations import (
@@ -64,6 +65,7 @@ class ConversationOutcome:
     error: dict[str, Any] | None = None
     input_hold: str | None = None
     waiting_for_input: bool = False
+    status_after_recording: Literal["idle", "error"] | None = None
 
 
 def note_startup_interruption(self: Conversations, sid: str) -> None:
@@ -310,10 +312,23 @@ def _new_assignment(
 def _finish_segment(
     self: Conversations, segment: ConversationSegment, outcome: ConversationOutcome
 ) -> None:
+    def settle_session(recorded: TaskSnapshot) -> None:
+        # Core can defer this write beyond slot release. Neither release nor the
+        # peer's final message alone means the assignment has been recorded.
+        status = outcome.status_after_recording
+        if status is None or recorded.turn != segment.assignment.turn:
+            return
+        if recorded.terminal_at is not None and recorded.status != (
+            "completed" if status == "idle" else "failed"
+        ):
+            return
+        publish_turn_settled_status(self.app, segment.session_id, status)
+
     with self.history.serialized():
         current = self.history.task_snapshot(segment.assignment.handle)
         if current is not None and current.terminal_at is not None:
             publish_task_notice(self.history, current)
+            settle_session(current)
             return
         if current is None or current.cancellation_requested_at is not None:
             return
@@ -480,6 +495,7 @@ def _finish_segment(
             observed,
             episode=observed.attention_episode or "" if startup_error else "",
         )
+        settle_session(observed)
 
 
 async def complete_deferred(

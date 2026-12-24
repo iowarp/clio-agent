@@ -1250,17 +1250,15 @@ class ExternalAgentManager:
         self._app.state.bus.publish(
             Event(type="message.completed", session_id=sid, payload=completed_payload)
         )
-        next_status = (
-            "idle"
-            if outcome.status in ("completed", "waiting")
-            else ("cancelled" if outcome.status == "cancelled" else "error")
-        )
+        # A waiting peer deliberately leaves the assignment open. Stop can bypass
+        # normal segment completion, so cancellation also keeps its own projection.
+        immediate_status = {"waiting": "idle", "cancelled": "cancelled"}.get(outcome.status)
         updated = self._app.state.sessions.update(
             sid,
-            status=next_status,
+            status=immediate_status,
             message_count=len(self._app.state.messages.get(sid, [])),
         )
-        if updated is not None:
+        if immediate_status is not None and updated is not None:
             self._app.state.bus.publish(
                 Event(
                     type="session.status_changed",
@@ -1282,6 +1280,7 @@ class ExternalAgentManager:
             return ConversationOutcome(
                 outputs=outputs,
                 disposition="complete",
+                status_after_recording="error",
                 error={
                     **outputs,
                     **(
@@ -1305,7 +1304,7 @@ class ExternalAgentManager:
             )
         return ConversationOutcome(
             outputs=outputs,
-            disposition=None,
+            status_after_recording="idle",
         )
 
     async def list_settings(self, session_id: str) -> ExternalAgentSettingsState:
