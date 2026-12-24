@@ -290,7 +290,7 @@ def turn(sid, name, args):
 
     def finished():
         status = server.get(route)["status"]
-        return status not in {"running", "stopping"} and status
+        return len(requests) > start and status not in {"running", "stopping"} and status
 
     try:
         status = wait_for(finished, 90, name)
