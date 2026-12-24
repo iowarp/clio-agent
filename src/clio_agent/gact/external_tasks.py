@@ -142,6 +142,8 @@ class ExternalConnection:
     #: Finished calls whose records may still be landing (retire_connection waits for them).
     settling: list[SubmissionContext] = field(default_factory=list)
     holders: int = 0  # executors using it for their namespace (shared_direct_connections)
+    # Per-hold callbacks invoked before shutdown retires this connection (exact ownership).
+    shutdown_callbacks: dict[object, Callable[[], Awaitable[None]]] = field(default_factory=dict)
     broken: bool = False  # its transport failed under a call: never leased again
     #: How often its stdio server was started again after its process exited (server_exit).
     relaunches: int = 0

@@ -80,6 +80,39 @@ class AsyncNamespacePreparationMixin:
     _connected_namespaces: set[str]
     _resource_watches: dict[tuple[str, str], asyncio.Task[None]]
 
+    def _watches_stopped(self, namespace: str | None = None) -> bool:
+        """Whether background MCP watches are disabled (closed or quiesced for shutdown)."""
+        if self._closed or getattr(self, "_watches_quiesced", False):
+            return True
+        if namespace is None:
+            return False
+        quiesced = getattr(self, "_quiesced_watch_namespaces", None)
+        return bool(quiesced and namespace in quiesced)
+
+    async def quiesce_watches(self, namespace: str | None = None) -> None:
+        """Cancel and disable background watches without closing transports.
+
+        When ``namespace`` is given, only that namespace's watches are stopped and
+        quiesced (used when an owning ``ExternalTasks`` retires one held connection).
+        When ``namespace`` is ``None``, every watch on this executor is stopped (used
+        when the owning app shuts down this executor's fleet).
+        """
+        wanted = self._resource_watch_wanted()
+        watched: set[tuple[str, str]] = self.__dict__.setdefault("_clio_resources_watched", set())
+        if namespace is None:
+            self._watches_quiesced = True
+            wanted.clear()
+            watched.clear()
+        else:
+            quiesced: set[str] = self.__dict__.setdefault("_quiesced_watch_namespaces", set())
+            quiesced.add(namespace)
+            for key in [k for k in wanted if k[0] == namespace]:
+                wanted.discard(key)
+            for key in [k for k in watched if k[0] == namespace]:
+                watched.discard(key)
+        await self._stop_resource_watches(namespace)
+        await self._stop_tools_watch(namespace)
+
     def _namespace_succeeded(self, namespace: str | None) -> None:
         """Learn a launcher only after its first actual routed call succeeds."""
         if namespace is not None and namespace not in self._connected_namespaces:
@@ -104,7 +137,7 @@ class AsyncNamespacePreparationMixin:
 
         watches: dict[str, asyncio.Task[None]] = self.__dict__.setdefault("_clio_tools_watches", {})
         current = watches.get(namespace)
-        if self._closed or (current is not None and not current.done()):
+        if self._watches_stopped(namespace) or (current is not None and not current.done()):
             return
         client = self._namespace_clients.get(namespace)
         if not isinstance(client, Client) or namespace not in self._connected_namespaces:
@@ -126,6 +159,9 @@ class AsyncNamespacePreparationMixin:
 
         @asynccontextmanager
         async def session() -> AsyncIterator[Any]:
+            if self._watches_stopped(namespace):
+                yield None
+                return
             if direct:
                 yield self._namespace_clients.get(namespace)
                 return
@@ -196,11 +232,16 @@ class AsyncNamespacePreparationMixin:
             self.__dict__.setdefault("_clio_resources_watched", set()).discard(key)
             await self._stop_resource_watches(namespace, uri)
             return False
+        if self._watches_stopped(namespace):
+            return False
         wanted.add(key)
         current = self._resource_watches.get(key)
         if current is not None and not current.done():
             return True
         await self._namespace_client(namespace, proxy)  # connect now; failures surface here
+        if self._watches_stopped(namespace):
+            wanted.discard(key)
+            return False
         self._ensure_resource_watches(namespace)
         return True
 
@@ -214,7 +255,7 @@ class AsyncNamespacePreparationMixin:
         catch-up update, so its reader refetches what changed while nothing listened.
         """
 
-        if self._closed:
+        if self._watches_stopped(namespace):
             return
         try:
             asyncio.get_running_loop()
@@ -248,12 +289,16 @@ class AsyncNamespacePreparationMixin:
 
         async def connect() -> Any:
             nonlocal backend_ctx
+            if self._watches_stopped(namespace):
+                raise asyncio.CancelledError
             proxy = self._namespace_servers.get(namespace)  # the mounted server, not a stale one
             if proxy is None:
                 raise LookupError(f"MCP namespace {namespace!r} is no longer mounted")
             # Shielded: a reconnect that evicts the namespace cancels this watch, and the
             # reconnect (which starts the watch again) must still finish.
             client = await asyncio.shield(self._namespace_client(namespace, proxy))
+            if self._watches_stopped(namespace):
+                raise asyncio.CancelledError
             backend = getattr(proxy, "client_factory", None)
             if self._namespace_direct_routes.get(namespace, False) or not callable(backend):
                 return client
@@ -550,7 +595,7 @@ class AsyncNamespacePreparationMixin:
             self._connected_namespaces.discard(namespace)
             self._namespace_heal_attempted.discard(namespace)
         proxy = self._namespace_servers.get(namespace)
-        if self._closed or proxy is None:
+        if self._watches_stopped(namespace) or proxy is None:
             return
         if not any(key[0] == namespace for key in self._resource_watch_wanted()):
             return

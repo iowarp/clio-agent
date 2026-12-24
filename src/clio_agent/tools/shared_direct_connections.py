@@ -19,12 +19,31 @@ import asyncio
 import threading
 import weakref
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Protocol
 
-#: ``hold(server, auth_scope, owner, configured)`` returns the connected client and the
-#: coroutine function that releases the hold. ``owner`` is the fleet's namespace proxy;
-#: ``configured`` is a fresh, unentered direct client, used only when nothing is open.
-Holder = Callable[[str, str, Any, Any], Awaitable[tuple[Any, Callable[[], Awaitable[None]]]]]
+ShutdownHook = Callable[[], Awaitable[None]]
+
+
+class Holder(Protocol):
+    """``hold(server, auth_scope, owner, configured, *, on_shutdown=None)`` returns the
+    connected client and the coroutine function that releases the hold.
+
+    ``owner`` is the fleet's namespace proxy; ``configured`` is a fresh, unentered
+    direct client, used only when nothing is open; ``on_shutdown`` runs before this
+    application closes the held connection during shutdown so the holder can stop its
+    background watches without affecting unrelated executors on the same event loop.
+    """
+
+    def __call__(
+        self,
+        server: str,
+        auth_scope: str,
+        owner: Any,
+        configured: Any,
+        *,
+        on_shutdown: ShutdownHook | None = None,
+    ) -> Awaitable[tuple[Any, Callable[[], Awaitable[None]]]]: ...
+
 
 _LOCK = threading.Lock()
 _HOLDERS: weakref.WeakKeyDictionary[
@@ -75,4 +94,4 @@ class HeldConnection:
             await release()
 
 
-__all__ = ["HeldConnection", "Holder", "holder", "register"]
+__all__ = ["HeldConnection", "Holder", "ShutdownHook", "holder", "register"]

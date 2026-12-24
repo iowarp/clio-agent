@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import threading
+import weakref
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
@@ -348,6 +349,8 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
         self._namespace_locks: dict[str, asyncio.Lock] = {}
         self._started = False
         self._closed = False
+        self._watches_quiesced = False
+        self._quiesced_watch_namespaces: set[str] = set()
         #: HS3 resource watches, by ``(namespace, uri)`` (:meth:`set_resource_subscription`).
         self._resource_watches: dict[tuple[str, str], asyncio.Task[None]] = {}
         # #1201: per-server runtime record of the negotiated protocol era.
@@ -725,7 +728,16 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
         if hold is None:
             return await enter_connection(ctx), ctx
         auth_scope = task_scope.server_scope(namespace, spec)
-        client, release = await hold(namespace, auth_scope, proxy, ctx)
+        executor_ref = weakref.ref(self)
+
+        async def _quiesce_held_namespace() -> None:
+            executor = executor_ref()
+            if executor is not None and not executor._closed:
+                await executor.quiesce_watches(namespace)
+
+        client, release = await hold(
+            namespace, auth_scope, proxy, ctx, on_shutdown=_quiesce_held_namespace
+        )
         return client, shared_direct_connections.HeldConnection(release)
 
     async def _route(self, name: str) -> tuple[Any, str, str | None]:

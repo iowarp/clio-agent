@@ -506,7 +506,13 @@ async def refresh_instructions(
 
 
 async def hold(
-    self: ExternalTasks, server: str, auth_scope: str, owner: Any, configured: Client
+    self: ExternalTasks,
+    server: str,
+    auth_scope: str,
+    owner: Any,
+    configured: Client,
+    *,
+    on_shutdown: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[Any, Callable[[], Awaitable[None]]]:
     """Hold the fleet's kept-alive direct connection to ``server`` for an executor.
 
@@ -516,10 +522,13 @@ async def hold(
     function releasing the hold; the connection itself stays until its fleet closes
     (:func:`retire_connection`).
     """
+    hold_token = object()
     pool = pool_key(server, auth_scope, owner)
     async with self._pool_locks.setdefault(pool, asyncio.Lock()):
         host = await _pooled(self, server, configured, auth_scope, owner, "holder")
         host.holders += 1
+        if on_shutdown is not None:
+            host.shutdown_callbacks[hold_token] = on_shutdown
     released = False
 
     async def release_hold() -> None:
@@ -527,6 +536,7 @@ async def hold(
         if released:
             return
         released = True
+        host.shutdown_callbacks.pop(hold_token, None)
         host.holders = max(0, host.holders - 1)
         if not host.holders:
             await retire_connection(self, host)
@@ -778,12 +788,17 @@ def share_direct_connections(self: ExternalTasks) -> None:
         return tasks is not None and not tasks._closing
 
     async def held(
-        server: str, auth_scope: str, proxy: Any, configured: Any
+        server: str,
+        auth_scope: str,
+        proxy: Any,
+        configured: Any,
+        *,
+        on_shutdown: Callable[[], Awaitable[None]] | None = None,
     ) -> tuple[Any, Callable[[], Awaitable[None]]]:
         tasks = owner()
         if tasks is None or tasks._closing:
             raise RuntimeError("External task observation is closing")
-        return await hold(tasks, server, auth_scope, proxy, configured)
+        return await hold(tasks, server, auth_scope, proxy, configured, on_shutdown=on_shutdown)
 
     self._unshare_direct = shared_direct_connections.register(loop, held, available)
 
@@ -878,15 +893,31 @@ async def retire_connection(
         host.drivers.clear()
 
 
+async def _quiesce_holders(self: ExternalTasks) -> None:
+    """Stop watches registered by holders of THIS app's connections before closing them."""
+    callbacks: list[Callable[[], Awaitable[None]]] = []
+    for host in tuple(self.connections.values()):
+        if host.shutdown_callbacks:
+            callbacks.extend(host.shutdown_callbacks.values())
+            host.shutdown_callbacks.clear()
+    if callbacks:
+        await asyncio.gather(*(cb() for cb in callbacks), return_exceptions=True)
+
+
 async def close_connections(self: ExternalTasks) -> None:
     """Finish acceptance, then close observation without cancelling external server jobs."""
     self._closing = True
+    # Quiesce watches ONLY on executors holding connections owned by this ExternalTasks
+    # before unsharing/retiring them so shutdown never disturbs unrelated executors on
+    # the same event loop.
+    await _quiesce_holders(self)
     if unwatch := getattr(self, "_unwatch_fleets", None):
         unwatch()
     if unshare := getattr(self, "_unshare_direct", None):
         unshare()
     if self._opening:
         await asyncio.shield(asyncio.gather(*tuple(self._opening.values()), return_exceptions=True))
+    await _quiesce_holders(self)
     hosts = tuple(self.connections.values())
     rpcs = tuple(rpc for host in hosts for rpc in host.rpcs)
     if rpcs:
