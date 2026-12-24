@@ -219,12 +219,23 @@ def off_sendable(
 def _unknown_levels_wire(dialect: str, level: str) -> dict[str, Any]:
     """Pass a requested effort through for a model with unknown reasoning levels.
 
-    Each dialect's own effort field (dialect knowledge only); a dialect with no
-    effort-shaped field (vLLM's budget/template kwargs need a per-model spec)
+    Each dialect's own effort field (dialect knowledge only). vLLM's
+    OpenAI-compatible chat server reads a top-level ``reasoning_effort`` and
+    hands it to the chat template, so an unknown vLLM model gets the level
+    there (placed in the JSON body via ``extra_body``); its budget/template
+    kwargs still need a per-model spec. A dialect with no effort-shaped field
     sends nothing and the caller records the level as unknown, not unsupported.
     """
 
-    if dialect in {"openai", "anthropic", "lm_studio", "llama_cpp", "ollama", "inception"}:
+    if dialect in {
+        "openai",
+        "anthropic",
+        "lm_studio",
+        "llama_cpp",
+        "ollama",
+        "inception",
+        "vllm",
+    }:
         return {"reasoning_effort": level}
     if dialect == "codex":
         return {"codex_reasoning_effort": level}
