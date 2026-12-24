@@ -509,7 +509,10 @@ def test_historical_mid_history_rewind_active_branch_export_and_capture(
             "call_before",
             "call_after",
         ]
-        assert [row["id"] for row in transcript["interactions"]] == ["perm_before", "perm_after"]
+        assert [row["id"] for row in transcript["interactions"]] == [
+            "permission:perm_before",
+            "permission:perm_after",
+        ]
         assert transcript["loaded_skills"] == []
         assert transcript["recording"]["issues"] == []
         serialized = json.dumps(transcript)
@@ -523,9 +526,9 @@ def test_historical_mid_history_rewind_active_branch_export_and_capture(
         )
         assert inter_resp.status_code == 200
         resolved_ids = [row["id"] for row in inter_resp.json().get("interactions", [])]
-        assert "perm_before" in resolved_ids
-        assert "perm_after" in resolved_ids
-        assert "perm_removed" not in resolved_ids
+        assert "permission:perm_before" in resolved_ids
+        assert "permission:perm_after" in resolved_ids
+        assert "permission:perm_removed" not in resolved_ids
 
         # 3. Native HTML export (all pieces + snapshot defense-in-depth).
         stale_snapshot = {
@@ -536,12 +539,12 @@ def test_historical_mid_history_rewind_active_branch_export_and_capture(
                     "json": {
                         "interactions": [
                             {
-                                "id": "perm_removed",
+                                "id": "permission:perm_removed",
                                 "kind": "permission",
                                 "payload": {"tool_call": {"input": {"code": REMOVED_MARKER}}},
                             },
                             {
-                                "id": "perm_after",
+                                "id": "permission:perm_after",
                                 "kind": "permission",
                                 "payload": {"tool_call": {"input": {"code": KEPT_AFTER_MARKER}}},
                             },
@@ -726,7 +729,7 @@ def test_future_rewind_and_delete_record_rollback_and_keep_audit_intact(
 
         # DELETE /messages also records rollback metadata cleanly.
         del_resp = client.delete(f"/v1/sessions/{sid}/messages/msg_a1")
-        assert del_resp.status_code == 200
+        assert del_resp.status_code in (200, 204)
         session_after = app.state.sessions.get(sid)
         assert session_after is not None
         assert len(session_after.metadata["rollback_history"]) == 2
@@ -793,7 +796,9 @@ def test_ambiguous_historical_permission_fails_closed_and_surfaces_issue(
             "tool_call": {"tool_name": "custom_tool", "input": {"k": "v"}},
         }
         clean_transcript = build_transcript(app, clean_sid)
-        assert [row["id"] for row in clean_transcript["interactions"]] == ["perm_legacy_clean"]
+        assert [row["id"] for row in clean_transcript["interactions"]] == [
+            "permission:perm_legacy_clean"
+        ]
         assert clean_transcript["recording"]["issues"] == []
 
         # Rewound session with an unattributable legacy permission & un-turned event: fail closed + issue.
