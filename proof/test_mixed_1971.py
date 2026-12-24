@@ -351,6 +351,39 @@ def _settled(
     return states
 
 
+def _settle(
+    proof: Proof,
+    clio: Clio,
+    model: ReasoningModel,
+    kids: dict[str, dict[str, Any]],
+    yielded: str,
+    case: str,
+) -> dict[str, Any] | None:
+    """Wait for the kids' end states; on timeout record what each kid shows and go on."""
+    try:
+        return wait_for(
+            lambda: _settled(clio, model, kids, yielded),
+            180,
+            f"the {case} children to fail and yield",
+            2,
+        )
+    except pytest.fail.Exception:
+        seen = {
+            kid: {
+                "task": _task(clio, row["task_id"]),
+                "session_status": _status(clio, row["child_session_id"]),
+                "submitted": _submitted(model, kid),
+            }
+            for kid, row in kids.items()
+        }
+        proof.data[f"kids_unsettled_{case}"] = seen
+        proof.data[f"processes_unsettled_{case}"] = clio.get(
+            f"/v1/sessions/{proof.data.get('parent')}/async-processes"
+        )
+        check(proof, False, f"the {case} children reach their end states", seen)
+        return None
+
+
 def _idle_or_stop(clio: Clio, proof: Proof, parent: str, seconds: float, what: str) -> None:
     """Wait for the parent to go idle; if it never does, record it and stop it as a person."""
     try:
@@ -382,12 +415,7 @@ def _case_m(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
         kids = wait_for(lambda: _three(clio, model, parent, "ALPHA-M"), 120, "three M children", 2)
         proof.data["kids"] = kids
         handles.update(M3=kids["KID-M3"]["task_id"], M=parent)
-        proof.data["kids_settled"] = wait_for(
-            lambda: _settled(clio, model, kids, "KID-M3"),
-            400,
-            "the M children to fail and yield",
-            2,
-        )
+        proof.data["kids_settled"] = _settle(proof, clio, model, kids, "KID-M3", "M")
         settled = proof.mark("kids_settled")
         proof.data["parent_status_samples"] = _observe(clio, parent, OBSERVE_S)
         end = proof.mark("window_end")
@@ -461,9 +489,7 @@ def _case_n(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
         )
         wait_for(lambda: _status(clio, parent) not in BUSY, 300, "the N parent's spawn turn")
         spawned = proof.mark("parent_idle_after_spawn")
-        proof.data["kids_settled"] = wait_for(
-            lambda: _settled(clio, model, kids, "KID-N3"), 400, "the N children to settle", 2
-        )
+        proof.data["kids_settled"] = _settle(proof, clio, model, kids, "KID-N3", "N")
         settled = proof.mark("kids_settled")
         proof.data["parent_status_samples"] = _observe(clio, parent, OBSERVE_S)
         _idle_or_stop(clio, proof, parent, 240, "the woken N parent goes idle")
