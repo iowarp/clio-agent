@@ -246,6 +246,7 @@ class ARCMemory(SegmentPlane):
         self._inflight_cv = threading.Condition()
         self._activity_seq = 0  # monotonic per-session write activity sequence (#867)
         self._session_activity_seq: Dict[str, int] = {}
+        self._released_while_inflight: Dict[str, int] = {}  # sid -> residency floor seq (#867)
 
         # Authoritative per-session ``_inv_index`` counts and monotonic sequence for
         # ordered ``INVOCATION_INDEX_SCOPE`` residency sync (guarded by ``_lock``; #867).
@@ -855,8 +856,12 @@ class ARCMemory(SegmentPlane):
 
         Called AFTER the ``_inv_index`` insert and residency sync (in a ``finally``)
         so a draining :meth:`release_session` unblocks only once hot state and
-        residency both reflect the write.
+        residency both reflect the write. When the last in-flight write for a
+        session that previously timed out during ``release_session`` exits with
+        no hot invocations remaining, drops its residual floor/activity entries
+        so no permanent per-session bookkeeping leaks (#867).
         """
+        floor_seq: int | None = None
         with self._inflight_cv:
             remaining = self._inflight_inv.get(session_id, 0) - 1
             self._inflight_done += 1
@@ -864,7 +869,14 @@ class ARCMemory(SegmentPlane):
                 self._inflight_inv[session_id] = remaining
             else:
                 self._inflight_inv.pop(session_id, None)
+                floor_seq = self._released_while_inflight.pop(session_id, None)
+                if floor_seq is not None:
+                    with self._lock:
+                        if self._inv_counts.get(session_id, 0) == 0:
+                            self._session_activity_seq.pop(session_id, None)
             self._inflight_cv.notify_all()
+        if floor_seq is not None:
+            self._segments.clear_invocation_residency_floor(session_id, floor_seq)
 
     def _drain_inflight_invocations(
         self,
@@ -991,26 +1003,51 @@ class ARCMemory(SegmentPlane):
                     }
                 evicted_cache, evicted_index, res_seq = self._evict_hot_locked(session_id)
                 self._session_activity_seq.pop(session_id, None)
+                self._released_while_inflight.pop(session_id, None)
 
             self._segments.sync_invocation_residency(session_id, 0, res_seq)
 
+            seg_aborted = False
+
+            def _mark_seg_aborted() -> None:
+                nonlocal seg_aborted
+                seg_aborted = True
+
             def _abort_segments() -> bool:
+                nonlocal seg_aborted
+                if seg_aborted:
+                    return True
                 if should_abort():
+                    seg_aborted = True
                     return True
                 with self._inflight_cv:
-                    return self._session_activity_seq.get(session_id, 0) != 0
+                    if (
+                        self._inflight_inv.get(session_id, 0) > 0
+                        or self._session_activity_seq.get(session_id, 0) != 0
+                    ):
+                        seg_aborted = True
+                        return True
+                return False
 
             segments = self._segments.release(
                 session_id,
                 should_abort=_abort_segments,
                 drop_invocations=False,
+                on_abort=_mark_seg_aborted,
             )
+            if not seg_aborted:
+                _abort_segments()
+            if seg_aborted:
+                with self._inflight_cv:
+                    pending = self._inflight_inv.get(session_id, 0)
+            else:
+                pending = 0
             return {
                 "cache": evicted_cache,
                 "index": evicted_index,
                 "segments": segments,
-                "inflight_pending": 0,
-                "aborted": 0,
+                "inflight_pending": pending,
+                "aborted": 1 if seg_aborted else 0,
             }
 
         # Unconditional release (e.g. delete_session after admission retired, or direct
@@ -1036,14 +1073,29 @@ class ARCMemory(SegmentPlane):
                 evicted_cache, evicted_index, res_seq = self._evict_hot_locked(session_id)
                 if current_pending == 0:
                     self._session_activity_seq.pop(session_id, None)
+                    self._released_while_inflight.pop(session_id, None)
                 inflight_pending = current_pending
                 break
 
-        # Outside the lock: sync ordered invocation residency, then drop segment scopes.
-        # clio-core keeps the session's whole ``_events`` family (write-through).
+        # Outside the lock: sync ordered invocation residency, then arm or immediately
+        # clear the residual floor if the timed-out writes already exited (#867).
         self._segments.sync_invocation_residency(
             session_id, 0, res_seq, keep_floor=bool(inflight_pending)
         )
+        if inflight_pending:
+            clear_floor_now = False
+            with self._inflight_cv:
+                if self._inflight_inv.get(session_id, 0) > 0:
+                    self._released_while_inflight[session_id] = res_seq
+                else:
+                    self._released_while_inflight.pop(session_id, None)
+                    clear_floor_now = True
+                    with self._lock:
+                        if self._inv_counts.get(session_id, 0) == 0:
+                            self._session_activity_seq.pop(session_id, None)
+            if clear_floor_now:
+                self._segments.clear_invocation_residency_floor(session_id, res_seq)
+        # clio-core keeps the session's whole ``_events`` family (write-through).
         segments = self._segments.release(session_id, drop_invocations=False)
         return {
             "cache": evicted_cache,
@@ -1074,6 +1126,7 @@ class ARCMemory(SegmentPlane):
             self._inv_index.clear()
             self._inv_counts.clear()
             self._session_activity_seq.clear()
+            self._released_while_inflight.clear()
         # Drops only in-memory copies: clio-core keeps every session's ``_events``
         # family (see ``release_session``).
         self._segments.clear()
@@ -1107,6 +1160,7 @@ class ARCMemory(SegmentPlane):
             self._inv_index.clear()
             self._inv_counts.clear()
             self._session_activity_seq.clear()
+            self._released_while_inflight.clear()
             self._disk_reads = 0
             self._disk_writes = 0
 

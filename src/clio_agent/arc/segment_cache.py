@@ -417,6 +417,15 @@ class ScopeCache:
                 if had is not None and residency is not None:
                     residency.scope_dropped(session_id, INVOCATION_INDEX_SCOPE)
 
+    def clear_invocation_residency_floor(self, session_id: str, floor_seq: int) -> None:
+        """Drop a residual ``keep_floor`` sequence entry once all in-flight writes exit (#867)."""
+        with self._registry_lock:
+            if (
+                session_id not in self._invocation_counts
+                and self._invocation_residency_seq.get(session_id) == floor_seq
+            ):
+                self._invocation_residency_seq.pop(session_id, None)
+
     # ---- listing by prefix ----------------------------------------------
 
     def scan_scopes(self, session_id: str, scope_pattern: str = "") -> list[str]:
@@ -451,6 +460,7 @@ class ScopeCache:
         *,
         should_abort: Optional[Callable[[], bool]] = None,
         drop_invocations: bool = True,
+        on_abort: Optional[Callable[[], None]] = None,
     ) -> int:
         """Drop a session's in-memory scopes (write-through, nothing lost) and their
         locks; returns how many cached scopes were released.
@@ -464,10 +474,14 @@ class ScopeCache:
         release runs is dropped by a further pass; one visited already and loaded again
         stays cached, and counted.
 
-        When ``should_abort`` is supplied (eviction path), it is re-checked before each
-        scope discard so a session that reactivates mid-release keeps its hot scopes.
-        When ``drop_invocations`` is ``False``, the caller (``ARCMemory``) manages
-        ``INVOCATION_INDEX_SCOPE`` via :meth:`sync_invocation_residency`.
+        When ``should_abort`` is supplied (eviction path), it is re-checked ONLY
+        outside scope locks (preserving strict lock ordering with any caller-side busy
+        locks), and each scope lock is acquired non-blockingly with a pre/post-lock
+        snapshot check so contended or freshly mutated scopes abort eviction cleanly.
+        If eviction aborts at any point and ``on_abort`` is supplied, ``on_abort()``
+        is invoked outside scope locks. When ``drop_invocations`` is ``False``, the
+        caller (``ARCMemory``) manages ``INVOCATION_INDEX_SCOPE`` via
+        :meth:`sync_invocation_residency`.
         """
         released = 0
         aborted = False
@@ -484,19 +498,38 @@ class ScopeCache:
             if not keys:
                 break
             for key in keys:
-                if should_abort is not None and should_abort():
-                    aborted = True
-                    break
                 visited.add(key)
-                with self._lock_for(*key):
-                    if should_abort is not None and should_abort():
+                if should_abort is not None:
+                    segs_before = self._scopes.get(key)
+                    mark_before = self._chunk_marks.get(key)
+                    if should_abort():
                         aborted = True
                         break
-                    if key in self._loaded:
-                        released += 1
-                        self._discard_scope(*key)
+                    lock = self._lock_for(*key)
+                    if not lock.acquire(blocking=False):
+                        aborted = True
+                        break
+                    try:
+                        if (
+                            self._scopes.get(key) is not segs_before
+                            or self._chunk_marks.get(key) is not mark_before
+                        ):
+                            aborted = True
+                            break
+                        if key in self._loaded:
+                            released += 1
+                            self._discard_scope(*key)
+                    finally:
+                        lock.release()
+                else:
+                    with self._lock_for(*key):
+                        if key in self._loaded:
+                            released += 1
+                            self._discard_scope(*key)
             if aborted:
                 break
+        if aborted and on_abort is not None:
+            on_abort()
         if drop_invocations and not aborted:
             with self._registry_lock:
                 invocations = self._invocation_counts.pop(session_id, None)

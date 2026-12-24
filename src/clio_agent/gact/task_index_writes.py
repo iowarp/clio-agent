@@ -366,14 +366,11 @@ def _evict(history: TaskHistory, tree: TreeState, busy: Callable[[str], bool] | 
         if busy is not None and busy(member):
             continue
         abort = (lambda m=member: bool(busy(m))) if busy is not None else None
-        try:
-            released = (
-                history.arc.release_session(member, should_abort=abort)
-                if abort is not None
-                else history.arc.release_session(member)
-            )
-        except TypeError:
-            released = history.arc.release_session(member)
+        released = (
+            history.arc.release_session(member, should_abort=abort)
+            if abort is not None
+            else history.arc.release_session(member)
+        )
         if isinstance(released, dict) and (
             released.get("inflight_pending", 0) or released.get("aborted", 0)
         ):

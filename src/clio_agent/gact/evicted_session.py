@@ -72,16 +72,13 @@ def _release_arc_session(app: "FastAPI", sid: str, is_active: Callable[[], bool]
         if is_active():
             trace.event("RESIDENT-LEDGER", "arc_release_skipped_active session=%s", sid)
             return
-        try:
-            released = arc.release_session(sid, should_abort=is_active)
-        except TypeError:
-            # Compatibility with minimal test doubles that accept only ``(sid,)``.
-            released = arc.release_session(sid)
+        released = arc.release_session(sid, should_abort=is_active)
         if isinstance(released, dict) and released.get("aborted"):
             trace.event(
                 "RESIDENT-LEDGER",
-                "arc_release_aborted_active session=%s inflight_pending=%s",
+                "arc_release_aborted_active session=%s segments=%s inflight_pending=%s",
                 sid,
+                released.get("segments", 0),
                 released.get("inflight_pending", 0),
             )
             return
