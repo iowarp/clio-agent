@@ -275,12 +275,22 @@ def _run_playwright_checks(
     observer_script = """
     (() => {
       window.__clioStatusEvents = [];
+      window.__clioAriaBusyEvents = [];
+      const describe = (el) => ({
+        tag: el.tagName,
+        role: el.getAttribute('role'),
+        dataStatus: el.getAttribute('data-status'),
+        dataState: el.getAttribute('data-state'),
+        ariaLabel: el.getAttribute('aria-label'),
+        text: (el.textContent || '').trim().slice(0, 80),
+      });
       const check = (reason) => {
         const stopBtns = Array.from(document.querySelectorAll('button')).filter((b) => {
           const label = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.textContent || '')).trim();
           return /^stop\\b|stop generating|cancel turn|interrupt/i.test(label);
         });
-        const runningNodes = Array.from(document.querySelectorAll('[data-status="running"], [data-state="running"], [aria-busy="true"]'));
+        const runningNodes = Array.from(document.querySelectorAll('[data-status="running"], [data-state="running"]'));
+        const busyNodes = Array.from(document.querySelectorAll('[aria-busy="true"]'));
         if (stopBtns.length > 0 || runningNodes.length > 0) {
           window.__clioStatusEvents.push({
             at: Date.now(),
@@ -288,7 +298,15 @@ def _run_playwright_checks(
             reason,
             stopCount: stopBtns.length,
             stopLabels: stopBtns.map((b) => (b.getAttribute('aria-label') || b.textContent || '').trim()).slice(0, 5),
-            runningCount: runningNodes.length,
+            runningNodes: runningNodes.map(describe).slice(0, 5),
+          });
+        }
+        if (busyNodes.length > 0 && window.__clioAriaBusyEvents.length < 10) {
+          window.__clioAriaBusyEvents.push({
+            at: Date.now(),
+            path: location.pathname,
+            reason,
+            nodes: busyNodes.map(describe).slice(0, 5),
           });
         }
       };
@@ -404,6 +422,7 @@ def _run_playwright_checks(
             alpha_text.wait_for(timeout=30000)
             page.wait_for_timeout(2000)
             reload_obs = page.evaluate("() => window.__clioStatusEvents || []")
+            reload_aria_busy = page.evaluate("() => window.__clioAriaBusyEvents || []")
             reload_sse = sse_requests[sse_count_before_reload:]
             page.screenshot(path=str(SHOTS / "04-session-a-reload.png"))
 
@@ -440,6 +459,7 @@ def _run_playwright_checks(
                 "initial_running_observations": initial_obs,
                 "revisit_running_observations": revisit_obs,
                 "reload_running_observations": reload_obs,
+                "reload_aria_busy_observations": reload_aria_busy,
                 "all_sse_requests": sse_requests,
                 "revisit_sse_requests": revisit_sse,
                 "reload_sse_requests": reload_sse,
