@@ -74,6 +74,8 @@ def _clio_kit_version() -> str:
 
 
 def check_clio_kit() -> dict[str, Any]:
+    from clio_agent.runtime.mcp_launcher import CLIO_KIT_INSTALL_COMMAND
+
     path = _which_clio_kit()
     version = _clio_kit_version() if path else "unknown"
     ok = path is not None
@@ -84,7 +86,7 @@ def check_clio_kit() -> dict[str, Any]:
         "detail": {"path": path, "version": version},
         "remediation": None
         if ok
-        else "uv tool install clio-kit==2.10.6, then ensure `uv tool dir --bin` is on PATH.",
+        else f"{CLIO_KIT_INSTALL_COMMAND}, then ensure `uv tool dir --bin` is on PATH.",
     }
 
 

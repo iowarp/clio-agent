@@ -37,7 +37,7 @@
 #   CLIO_PREFIX        install root           (default: <agent data>\app)
 #   CLIO_BIN_DIR       launcher location      (default: ...\WindowsApps)
 #   CLIO_INSTALLER_REF pin launcher scripts   (default: the installed release's tag)
-#   CLIO_KIT_PACKAGE   local candidate wheel/base spec (default: released 2.14.0)
+#   CLIO_KIT_PACKAGE   candidate launcher wheel or package spec (default: release pin)
 #   CLIO_GIT_PROTOCOL  https | ssh            (default: https; source mode only)
 #   CLIO_INSTALL_PROGRESS human | json        (default: human; -Desktop only)
 #   CLIO_LONG_PATHS    ask | enable | skip    (default: ask; see -EnableLongPaths)
@@ -2096,12 +2096,9 @@ $KitJob = $null
 $WebJob = $null
 $WebJobUnpacks = $false
 if (-not $ClioKitPackage) {
-    $ClioKitSpec = 'clio-kit==2.15.0'
-} elseif ($ClioKitPackage.Contains('==')) {
-    $ClioKitParts = $ClioKitPackage.Split('==', 2)
-    $ClioKitSpec = "$($ClioKitParts[0])[science]==$($ClioKitParts[1])"
+    $ClioKitSpec = 'clio-kit==2.15.1'
 } else {
-    $ClioKitSpec = "$ClioKitPackage[science]"
+    $ClioKitSpec = $ClioKitPackage
 }
 # A CLIO with its own prefix, home, data or user folder keeps clio-kit in uv tool
 # folders inside its prefix, so it never replaces the user's own clio-kit; the launcher
@@ -2673,7 +2670,7 @@ if ($KitJob -or $KitKept -or (Have uv)) {
     if (-not $ClioKitPackage) {
         Say "Provisioning released clio-kit launcher ($ClioKitSpec)"
     } else {
-        Say "Provisioning candidate shared clio-kit science runtime ($ClioKitSpec)"
+        Say "Provisioning candidate clio-kit launcher ($ClioKitSpec)"
     }
     if ($KitToolDirs.Count) { Say "clio-kit goes in this installation's own tool folder: $($KitToolDirs.UV_TOOL_DIR)" }
     if (-not $KitJob -and -not $KitKept) {
