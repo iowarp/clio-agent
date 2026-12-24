@@ -64,12 +64,44 @@ class _ProofConversation(scripted.Conversation):
         self.everything = _all_text(body)
         if not self.user:
             self.user = self.everything
+        self.since_tool = _since_tool(body)
 
     def matches(self, when: dict[str, Any]) -> bool:
-        rest = {k: v for k, v in when.items() if k != "any"}
+        rest = {k: v for k, v in when.items() if k not in {"any", "since_tool"}}
         if "any" in when and str(when["any"]).lower() not in self.everything.lower():
             return False
+        if "since_tool" in when:
+            wanted = when["since_tool"]
+            if wanted is None and self.since_tool:
+                return False
+            if wanted is not None and (
+                not self.since_tool or scripted.resolve_tool(str(wanted), [self.since_tool]) is None
+            ):
+                return False
         return super().matches(rest)
+
+
+def _since_tool(body: dict[str, Any]) -> str:
+    """The latest tool result's name after the latest person message, whatever follows it
+    (CLIO may append a notice after a tool result; ``after_tool`` then reads empty)."""
+    messages = [m for m in body.get("messages") or [] if isinstance(m, dict)]
+    last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
+    names: dict[str, str] = {}
+    latest = ""
+    for message in messages[last_user + 1 :]:
+        if message.get("role") == "assistant":
+            for call in message.get("tool_calls") or []:
+                if isinstance(call, dict) and call.get("id"):
+                    names[str(call["id"])] = str((call.get("function") or {}).get("name") or "")
+        elif message.get("role") == "tool":
+            latest = names.get(str(message.get("tool_call_id") or ""), "?") or "?"
+    return latest
+
+
+def _tail(row: dict[str, Any]) -> list[list[str]]:
+    """The request's last three messages as (role, start of text), so a wake's trigger is
+    visible in evidence."""
+    return [[str(part) for part in m] for m in (row.get("messages") or [])[-3:]]
 
 
 scripted.Conversation = _ProofConversation  # proof harness: the base handler reads this name
@@ -198,7 +230,16 @@ def _kid(marker: str, **extra: Any) -> dict[str, Any]:
 
 
 def _pw(marker: str, after: str | None) -> dict[str, Any]:
-    return {"user": marker, "after_tool": after}
+    return {"user": marker, "since_tool": after}
+
+
+def _calls_after(model: ReasoningModel, marker: str, since: float) -> list[dict[str, Any]]:
+    """The parent's model requests after ``since`` (a wake after it already answered)."""
+    return [
+        {"at": r["at"], "rule": r["rule"], "step": r.get("step"), "tail": _tail(r)}
+        for r in model.requests()
+        if r.get("at", 0) > since and marker in str(r.get("user", ""))
+    ]
 
 
 def rules(handles: dict[str, Any]) -> list[dict[str, Any]]:
@@ -327,7 +368,8 @@ class Proof:
     def save(self) -> None:
         self.data["streams"] = self.model.streams()
         self.data["journal_tail"] = [
-            {k: v for k, v in row.items() if k != "messages"} for row in self.model.requests()
+            {**{k: v for k, v in row.items() if k != "messages"}, "tail": _tail(row)}
+            for row in self.model.requests()
         ][-60:]
         self.data["late_op_rejected_count"] = len(self.log_lines("late_op rejected"))
         (OUT / f"{self.name}.json").write_text(
@@ -353,13 +395,16 @@ def _status(clio: Clio, sid: str) -> str:
 
 
 def _texts(clio: Clio, sid: str) -> list[str]:
+    """Assistant texts, oldest first (the API lists newest first)."""
     with clio.client() as client:
-        return [m.text() for m in client.messages.list(sid) if m.role == "assistant"]
+        messages = list(client.messages.list(sid))[::-1]
+    return [m.text() for m in messages if m.role == "assistant"]
 
 
 def _tool_parts(clio: Clio, sid: str) -> list[dict[str, Any]]:
+    """The delegation tool parts, oldest first."""
     with clio.client() as client:
-        messages = client.messages.list(sid)
+        messages = list(client.messages.list(sid))[::-1]
     found = []
     for message in messages:
         for part in message.parts:
@@ -455,6 +500,9 @@ def _case_d(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         assert waits and '"stopped"' in waits[-1], waits
         assert any("ALPHA-D-SAW" in t for t in proof.data["parent_texts_after_stop"])
         time.sleep(10)
+        idle_at = proof.data["marks"]["parent_idle_after_stop"]
+        proof.data["parent_calls_after_idle"] = _calls_after(model, "ALPHA-D", idle_at)
+        proof.data["stop_turn_calls"] = _calls_after(model, "ALPHA-D", stopped)
         assert not _quiet(model, "KID-D", stopped + 1), "the stopped child reasoned again"
 
         handles["D"] = handle
@@ -581,6 +629,9 @@ def _case_f(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
             final = batch[-1]
         assert '"stopped"' in final and "ANSWER-F2" in final, final
         time.sleep(10)
+        idle_at = proof.data["marks"]["parent_idle_after_stop"]
+        proof.data["parent_calls_after_idle"] = _calls_after(model, "ALPHA-F", idle_at)
+        proof.data["stop_turn_calls"] = _calls_after(model, "ALPHA-F", stopped)
         assert not _quiet(model, "KID-F1", stopped + 1), "the stopped child reasoned again"
     finally:
         proof.save()
