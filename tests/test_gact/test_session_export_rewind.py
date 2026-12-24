@@ -3864,8 +3864,8 @@ def test_unreferenced_pre_edit_spill_excluded_with_safe_omission_diagnostic_dist
             "/v1/sessions", json={"title": "Audit Spill Rewind", "workspace_id": wid}
         ).json()["id"]
 
-        spill_dir = ws_root / ".clio" / "tool-output" / sid
-        spill_dir.mkdir(parents=True)
+        spill_dir = spill_directory(ws_root, session_id=sid)
+        spill_dir.mkdir(parents=True, exist_ok=True)
         kept_spill = spill_dir / "call_keep_spill.stdout.txt"
         kept_spill.write_text("RETAINED_SPILL_DATA_4411", encoding="utf-8")
         discarded_spill = spill_dir / "call_drop_spill.stdout.txt"
