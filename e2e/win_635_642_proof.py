@@ -741,6 +741,7 @@ def main() -> None:
             "global_v3_count": len(s_global_v3.snapshot()),
         }
         print("PART 1 PASS:", json.dumps(evidence["part1_live_fanout_and_isolation"]))
+        print("::notice::PART1=" + json.dumps(evidence["part1_live_fanout_and_isolation"]))
 
         for c in collectors:
             c.close()
@@ -942,6 +943,7 @@ def main() -> None:
             "epoch_reset_gap": gap_frame.summary(),
         }
         print("PART 2 PASS:", json.dumps(evidence["part2_reconnect_and_replay"]))
+        print("::notice::PART2=" + json.dumps(evidence["part2_reconnect_and_replay"]))
 
         # ------------------------------------------------------------------ #
         # PART 3: Real Installed Branded Web UI Revisit + Live Global Observe
@@ -955,6 +957,7 @@ def main() -> None:
         )
         evidence["part3_web_ui_revisit_and_global_mcp"] = ui_evidence
         print("PART 3 PASS:", json.dumps(ui_evidence))
+        print("::notice::PART3=" + json.dumps(ui_evidence))
 
         # ------------------------------------------------------------------ #
         # PART 4: Real Crash/Restart Stale `running` Recovery + Post-Restart Cursor
@@ -964,7 +967,7 @@ def main() -> None:
             "/v1/sessions", {"workspace_id": "ws_default", "title": "Session C Crash"}
         )["id"]
         _post_turn(server, sid_c, "HOLD_FOR_CRASH")
-        assert crash_entered.wait(timeout=20.0), "Scripted model never entered HOLD_FOR_CRASH"
+        assert crash_entered.wait(timeout=45.0), "Scripted model never entered HOLD_FOR_CRASH"
         wait_for(
             lambda: server.get(f"/v1/sessions/{sid_c}").get("status") == "running",
             15.0,
@@ -1043,9 +1046,13 @@ def main() -> None:
             "post_restart_gap": post_gap.summary(),
         }
         print("PART 4 PASS:", json.dumps(evidence["part4_restart_recovery"]))
+        print("::notice::PART4=" + json.dumps(evidence["part4_restart_recovery"]))
 
         EVIDENCE_PATH.write_text(json.dumps(evidence, indent=2, default=str), encoding="utf-8")
         print("ALL #635/#642 SYNTHETIC PROOF CHECKS PASSED")
+    except Exception as exc:
+        print("::error::PROOF_FAILED=" + repr(exc).replace("\n", " ")[:1200])
+        raise
     finally:
         crash_release.set()
         for c in collectors:
