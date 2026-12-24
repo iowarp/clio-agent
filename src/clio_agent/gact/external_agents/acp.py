@@ -1116,9 +1116,9 @@ class AcpExternalAgent(ExternalAgent):
         merged_tc: dict[str, Any] = (
             {k: v for k, v in stored.items() if k != "presentation"} if stored else {}
         )
-        if call_id and not merged_tc.get("toolCallId"):
+        if call_id:
             merged_tc["toolCallId"] = call_id
-        for scalar_field in ("toolCallId", "name", "title", "kind", "status"):
+        for scalar_field in ("name", "title", "kind", "status"):
             val = tc.get(scalar_field)
             if val is not None and (not isinstance(val, str) or val.strip()):
                 merged_tc[scalar_field] = val

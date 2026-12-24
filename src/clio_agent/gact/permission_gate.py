@@ -451,11 +451,15 @@ def _ask_and_wait(
         return "deny"
     pid = f"perm_{uuid.uuid4().hex[:12]}"
     evt = threading.Event()
-    call_id = peek_call_identity()
+    # A peer already projects its own tool. Link the approval without publishing
+    # a native waiting row that would replace the peer's name and arguments.
+    invocation_id = (context or {}).get("permission_invocation_id")
+    call_id = peek_call_identity() if invocation_id is None else ""
     row = {
         "id": pid,
         "session_id": sid,
         **permission_identity(app, sid),
+        **({"invocation_id": invocation_id} if invocation_id else {}),
         "tool_call": {
             "tool_name": name,
             "input": dict(args),

@@ -63,27 +63,41 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
     assert updated["settings"][0]["current_value"] is True
     with clio.client() as client:
         client.messages.post(sid, "Publish notes")
-        (question,) = wait_for(
-            lambda: client.permissions.list(session_id=sid, status="pending").permissions,
+
+        def pending_cards() -> list[dict]:
+            cards = clio.get(f"/v1/sessions/{sid}/interactions")["interactions"]
+            return cards if len(cards) == 2 else []
+
+        cards = wait_for(
+            pending_cards,
             60,
-            "the notebook's request for permission",
+            "both notebook requests for permission",
         )
-        assert question.tool_call.tool_name == "external_execute"
-        assert question.tool_call.input["title"] == "publication_access"
-        (card,) = clio.get(f"/v1/sessions/{sid}/interactions")["interactions"]
-        assert card["title"] == "Publish notes"
-        client.permissions.respond(question.id, "deny")
+        by_id = {card["source"]["invocation_id"]: card for card in cards}
+        assert by_id.keys() == {"print", "copy"}
+        for call_id, card in by_id.items():
+            tool = card["payload"]["tool_call"]
+            assert tool["tool_name"] == "external_execute"
+            assert tool["input"]["title"] == "publication_access"
+            assert tool["input"]["tool_call_id"] == call_id
+            assert card["title"] == "Publish notes"
+        client.permissions.respond(by_id["copy"]["payload"]["permission_id"], "allow")
+        client.permissions.respond(by_id["print"]["payload"]["permission_id"], "deny")
         wait_for(
             lambda: (
-                any(f"Not published: {remote}" in m.text() for m in client.messages.list(sid))
+                any(f"Copy only: {remote}" in m.text() for m in client.messages.list(sid))
                 and client.sessions.get(sid).status == "idle"
             ),
             60,
             "the peer to acknowledge the rejection",
         )
         parts = tool_parts(client.messages.list(sid), "publish_notes")
-        (call,) = [part for part in parts if part.type == "tool_call"]
-        assert call.call_id == "print" and call.tool_title == card["title"]
+        calls = [part for part in parts if part.type == "tool_call"]
+        assert [(call.call_id, call.status) for call in calls] == [
+            ("print", "denied"),
+            ("copy", "completed"),
+        ]
+        assert all(call.tool_title == by_id[call.call_id]["title"] for call in calls)
     clio.stop()
     clio.start()
     with clio.client() as client:

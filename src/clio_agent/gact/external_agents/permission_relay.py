@@ -234,6 +234,7 @@ async def relay_permission(
         }
 
     context["permission_title"] = tc.get("tool_title") or ACP_KIND_VERBS.get(kind)
+    context["permission_invocation_id"] = args["tool_call_id"]
 
     def _evaluate() -> tuple[Any, Any]:
         app_tok = _ctx.set_app(app)
