@@ -184,7 +184,7 @@ class ArgonneHandshake(ProviderHandshake):
         code — a stored sign-in that fails to produce a token is reported (and
         logged) rather than collapsed into a bare ``None``.
         """
-        from clio_schemas.vault import Bearer, VaultError  # noqa: PLC0415
+        from clio_schemas.vault import Bearer, CredentialMissing, VaultError  # noqa: PLC0415
 
         from clio_agent.providers import argonne_auth  # noqa: PLC0415
         from clio_agent.vault import get_vault  # noqa: PLC0415
@@ -193,6 +193,8 @@ class ArgonneHandshake(ProviderHandshake):
         if vault.identity.role == "site":
             try:
                 cred = vault.get("argonne")
+            except CredentialMissing:
+                return PassiveTokenLookup(token=None, reason="argonne_token_missing")
             except VaultError as exc:
                 lookup = PassiveTokenLookup(
                     token=None,
