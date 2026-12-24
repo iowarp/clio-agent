@@ -3122,6 +3122,14 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
 
         # Mint artifacts: retained v1 report.csv, multi-version shared.txt (v1 kept, v2 dropped),
         # and discarded-only rewind_discarded_backup.bak.
+        def _file_evidence(path: Path) -> IdentityEvidence:
+            raw = path.read_bytes()
+            return IdentityEvidence(
+                evidence_class=EvidenceClass.HASHED_AT_USE,
+                sha256=hashlib.sha256(raw).hexdigest(),
+                size_bytes=len(raw),
+            )
+
         registry = get_registry(app)
         report_v1 = registry.mint(
             workspace_id=wid,
@@ -3130,9 +3138,7 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
             kind=ArtifactKind.DATASET,
             custody=Custody.WORKSPACE_REFERENCED,
             mechanism=Mechanism.TOOL_SCHEMA,
-            evidence=IdentityEvidence(
-                evidence_class=EvidenceClass.HASHED_AT_USE, sha256="a" * 64, size_bytes=8
-            ),
+            evidence=_file_evidence(kept_file),
             producer={"session_id": sid, "call_id": "call_before", "tool": "create_artifact"},
             path=str(kept_file),
             created_at="2026-07-01T20:00:05Z",
@@ -3146,9 +3152,7 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
             kind=ArtifactKind.OTHER,
             custody=Custody.WORKSPACE_REFERENCED,
             mechanism=Mechanism.TOOL_SCHEMA,
-            evidence=IdentityEvidence(
-                evidence_class=EvidenceClass.HASHED_AT_USE, sha256="b" * 64, size_bytes=11
-            ),
+            evidence=_file_evidence(shared_file),
             producer={"session_id": sid, "call_id": "call_before", "tool": "create_artifact"},
             path=str(shared_file),
             created_at="2026-07-01T20:00:06Z",
@@ -3178,9 +3182,7 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
             kind=ArtifactKind.OTHER,
             custody=Custody.WORKSPACE_REFERENCED,
             mechanism=Mechanism.TOOL_SCHEMA,
-            evidence=IdentityEvidence(
-                evidence_class=EvidenceClass.HASHED_AT_USE, sha256="d" * 64, size_bytes=24
-            ),
+            evidence=_file_evidence(backup_file),
             producer={"session_id": sid, "call_id": "call_1", "tool": "create_artifact"},
             path=str(backup_file),
             created_at="2026-07-01T20:01:06Z",
