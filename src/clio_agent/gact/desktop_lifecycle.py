@@ -346,8 +346,9 @@ def terminate_process_after_cleanup(app: "FastAPI") -> Literal["not_managed"]:
 
     ``asyncio.run`` waits for default-executor workers during normal interpreter
     shutdown. A provider call already abandoned by the turn drain can therefore
-    keep the hidden desktop process resident until the native supervisor's
-    30-second force-kill, even though the runtime and child processes are gone.
+    keep the hidden desktop process resident past the native supervisor's
+    3-second ``GRACEFUL_SHUTDOWN_STALL`` escalation (or ``clio stop``'s 30-second
+    force-kill), even though the runtime and child processes are gone.
     The desktop lifespan explicitly closes every owned resource before calling
     this seam, so bypass the redundant executor/atexit wait at that point only.
 

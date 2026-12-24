@@ -21,7 +21,20 @@ REASON_SERVER_STOPPING = "server_stopping"
 
 _LOCK = threading.Lock()
 _OWN: set[subprocess.Popen[Any]] = set()
+_STOP_EVENT = threading.Event()
 _stopping = False
+
+
+def is_stopping() -> bool:
+    """Whether this server has begun shutting down its background downloads."""
+
+    return _STOP_EVENT.is_set()
+
+
+def wait_stopping(timeout: float) -> bool:
+    """Wait up to ``timeout`` seconds for shutdown; returns ``True`` when stopping."""
+
+    return _STOP_EVENT.wait(timeout)
 
 
 def start(command: list[str], **options: Any) -> subprocess.Popen[Any]:
@@ -47,6 +60,7 @@ def allow() -> None:
     global _stopping  # noqa: PLW0603
     with _LOCK:
         _stopping = False
+        _STOP_EVENT.clear()
 
 
 def end_all() -> int:
@@ -61,6 +75,7 @@ def end_all() -> int:
 
     with _LOCK:
         _stopping = True
+        _STOP_EVENT.set()
         running = [process for process in _OWN if process.poll() is None]
         _OWN.clear()
     for process in running:
@@ -73,4 +88,4 @@ def end_all() -> int:
     return len(running)
 
 
-__all__ = ["REASON_SERVER_STOPPING", "allow", "end_all", "start"]
+__all__ = ["REASON_SERVER_STOPPING", "allow", "end_all", "is_stopping", "start", "wait_stopping"]

@@ -96,6 +96,8 @@ def spawn_background_preparation(
             "pid": active.get("pid"),
             "already_running": True,
         }
+    if own_downloads.is_stopping():
+        return {"status": "skipped", "reason": own_downloads.REASON_SERVER_STOPPING}
     if not force and is_installed(target, cache_root=cache_root) and not provider_support.strip():
         return {"status": "ready", "reason": "managed_packages_present"}
 

@@ -96,7 +96,14 @@ class RootedStdioTransport(StdioTransport):
         try:
             session = await super().connect(**kwargs)
         except BaseException:
-            pipe.drain(timeout=0.5)
+            # If the subprocess is still running (e.g. cancelled mid-handshake),
+            # draining here would block the event loop while the child holds the
+            # pipe open; disconnect() drains it off-loop after the child exits.
+            if self._connect_task is None or self._connect_task.done():
+                self._clio_stderr_pipe = None
+                import asyncio  # noqa: PLC0415
+
+                await asyncio.to_thread(pipe.drain, timeout=0.5)
             raise
         finally:
             self.log_file = pipe.path
@@ -119,7 +126,9 @@ class RootedStdioTransport(StdioTransport):
             await super().disconnect()
         finally:
             if pipe is not None:
-                pipe.drain(timeout=0.5)
+                import asyncio  # noqa: PLC0415
+
+                await asyncio.to_thread(pipe.drain, timeout=0.5)
 
 
 class DietStdioTransport(RootedStdioTransport):

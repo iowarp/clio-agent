@@ -36,7 +36,6 @@ import shutil
 import stat
 import subprocess
 import threading
-import time
 import urllib.request
 import zipfile
 from importlib import metadata
@@ -155,8 +154,20 @@ def _chromium_pin() -> dict[str, Any] | None:
         return None
 
 
+def _abort_if_stopping() -> None:
+    """Stop in-flight Chromium fetch/unpack work when the server is shutting down."""
+    from clio_agent.runtime import own_downloads  # noqa: PLC0415
+
+    if own_downloads.is_stopping():
+        raise BrowserError(
+            own_downloads.REASON_SERVER_STOPPING,
+            "Chromium download stopped because CLIO is shutting down",
+        )
+
+
 def _fetch_pinned(pin: dict[str, Any], root: Path) -> Path:
     """Download the pinned archive into ``root``; only bytes matching its SHA-256 are kept."""
+    _abort_if_stopping()
     url = str(pin["url"])
     archive = root / f".download-{url.rsplit('/', 1)[-1]}"
     root.mkdir(parents=True, exist_ok=True)
@@ -168,8 +179,10 @@ def _fetch_pinned(pin: dict[str, Any], root: Path) -> Path:
             archive.open("wb") as out,
         ):
             while chunk := answer.read(1 << 20):
+                _abort_if_stopping()
                 out.write(chunk)
                 digest.update(chunk)
+        _abort_if_stopping()
         if digest.hexdigest() != str(pin["sha256"]):
             raise ValueError("the Chromium archive does not match its recorded SHA-256")
     except BaseException:
@@ -241,17 +254,21 @@ def _unpack_chromium(archive: Path, root: Path, revision: str) -> bool:
     def _extract(share: list[zipfile.ZipInfo]) -> None:
         with zipfile.ZipFile(archive) as source:
             for entry in share:
+                _abort_if_stopping()
                 written = Path(source.extract(entry, staging))
                 mode = (entry.external_attr >> 16) & 0o777
                 if mode and os.name != "nt":
                     written.chmod(mode)
 
     try:
+        _abort_if_stopping()
         with concurrent.futures.ThreadPoolExecutor(workers, "clio-chromium-unpack") as pool:
             for done in [pool.submit(_extract, share) for share in shares if share]:
                 done.result()
+        _abort_if_stopping()
         for name, pointed in sorted(targets.items()):
             _make_link(staging, name, pointed)
+        _abort_if_stopping()
         (staging / "INSTALLATION_COMPLETE").write_text("", encoding="utf-8")
         shutil.rmtree(target, ignore_errors=True)
         staging.rename(target)
@@ -296,8 +313,11 @@ def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> boo
     installer's own download when it fetched it (``driver.installer_archive``). A failure
     only traces: the ordinary install that follows fetches whatever is still missing.
     """
+    from clio_agent.runtime import own_downloads  # noqa: PLC0415
+
     helpers = ("ffmpeg", "winldd") if os.name == "nt" else ("ffmpeg",)
     unpacked = False
+    _abort_if_stopping()
     with concurrent.futures.ThreadPoolExecutor(1, "clio-chromium-helpers") as pool:
         fetching = pool.submit(_run_install, node, cli, root, helpers)
         archive: Path | None = None
@@ -311,14 +331,27 @@ def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> boo
                 trace.event("BROWSER", "chromium taken from the installer's download")
             unpacked = _unpack_chromium(archive, root, str(pin["revision"]))
             trace.event("BROWSER", "chromium unpacked from the pinned archive=%s", unpacked)
+        except BrowserError as exc:
+            if exc.reason == own_downloads.REASON_SERVER_STOPPING:
+                raise
+            trace.event("BROWSER", "installing the pinned chromium failed: %s", exc)
         except (OSError, ValueError, zipfile.BadZipFile, http.client.HTTPException) as exc:
+            if own_downloads.is_stopping():
+                _abort_if_stopping()
             trace.event("BROWSER", "installing the pinned chromium failed: %s", exc)
         finally:
             if archive is not None and ours:
                 with contextlib.suppress(OSError):
                     archive.unlink()
-        helped = fetching.result()
+        try:
+            helped = fetching.result()
+        except OSError:
+            if own_downloads.is_stopping():
+                _abort_if_stopping()
+            raise
         if helped.returncode != 0:
+            if own_downloads.is_stopping():
+                _abort_if_stopping()
             trace.event("BROWSER", "chromium helper fetch failed exit=%d", helped.returncode)
     return bool(unpacked and helped.returncode == 0)
 
@@ -334,11 +367,14 @@ def ensure_chromium() -> Path:
     Raises:
         BrowserError: ``browser_runtime_install_failed`` when the download fails.
     """
+    from clio_agent.runtime import own_downloads  # noqa: PLC0415
+
     root = browsers_root()
     with tool_install_lock(root, thread_lock=_LOCK, name=".chromium.lock"):
         found = chromium_executable(root)
         if found is not None:
             return found
+        _abort_if_stopping()
         node, cli = _driver()
         trace.event("BROWSER", "chromium install starting root=%s", root)
         with package_preparation.preparing(root):
@@ -349,8 +385,11 @@ def ensure_chromium() -> Path:
                 if found is not None:
                     trace.event("BROWSER", "chromium installed path=%s", found)
                     return found
+            _abort_if_stopping()
             done = _run_install(node, cli, root)
             if done.returncode != 0:
+                if own_downloads.is_stopping():
+                    _abort_if_stopping()
                 tail = (done.stderr or done.stdout or "").strip()[-1500:]
                 trace.event(
                     "BROWSER", "chromium install failed rc=%s output=%s", done.returncode, tail
@@ -454,11 +493,19 @@ _BACKGROUND_RETRY_DELAYS_S = (5.0, 15.0)
 
 
 def _download_in_background(task: concurrent.futures.Future[Path]) -> None:
+    from clio_agent.runtime import own_downloads  # noqa: PLC0415
+
     global _download
     found: Path | None = None
     error: BaseException | None = None
     try:
         for attempt in range(len(_BACKGROUND_RETRY_DELAYS_S) + 1):
+            if own_downloads.is_stopping():
+                error = BrowserError(
+                    own_downloads.REASON_SERVER_STOPPING,
+                    "Chromium download stopped because CLIO is shutting down",
+                )
+                break
             try:
                 found = ensure_chromium()
                 error = None
@@ -471,6 +518,21 @@ def _download_in_background(task: concurrent.futures.Future[Path]) -> None:
                 subprocess.SubprocessError,
             ) as exc:
                 error = exc
+                if own_downloads.is_stopping() or (
+                    isinstance(exc, BrowserError)
+                    and exc.reason == own_downloads.REASON_SERVER_STOPPING
+                ):
+                    error = BrowserError(
+                        own_downloads.REASON_SERVER_STOPPING,
+                        "Chromium download stopped because CLIO is shutting down",
+                    )
+                    trace.event(
+                        "BROWSER",
+                        "chromium background download attempt %d stopped reason=%s",
+                        attempt + 1,
+                        own_downloads.REASON_SERVER_STOPPING,
+                    )
+                    break
                 if attempt >= len(_BACKGROUND_RETRY_DELAYS_S):
                     break
                 delay = _BACKGROUND_RETRY_DELAYS_S[attempt]
@@ -481,7 +543,17 @@ def _download_in_background(task: concurrent.futures.Future[Path]) -> None:
                     exc,
                     delay,
                 )
-                time.sleep(delay)
+                if own_downloads.wait_stopping(delay):
+                    error = BrowserError(
+                        own_downloads.REASON_SERVER_STOPPING,
+                        "Chromium download stopped because CLIO is shutting down",
+                    )
+                    trace.event(
+                        "BROWSER",
+                        "chromium background download retry cancelled reason=%s",
+                        own_downloads.REASON_SERVER_STOPPING,
+                    )
+                    break
     finally:
         # Forget the task before completing it, so an action that sees it fail starts afresh.
         with _DOWNLOAD_LOCK:

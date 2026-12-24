@@ -581,12 +581,23 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         try:
             await asyncio.to_thread(own_downloads.end_all)
         finally:
-            task_cleanup_errors = await asyncio.shield(runtime_task)
+            task_cleanup_errors = list(await asyncio.shield(runtime_task))
         from clio_agent.gact import highway_writer  # noqa: PLC0415
 
-        await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core still up
-        # Release Core after verified worker retirement and before later executor joins.
-        await desktop_lifecycle.release_runtime_after_drain(app)
+        try:
+            await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core still up
+            # Release Core after verified worker retirement and before later executor joins.
+            # External MCP subprocess teardown (zero Core I/O) runs concurrently and is
+            # joined below before process exit so no subprocess can survive shutdown.
+            await desktop_lifecycle.release_runtime_after_drain(app)
+        finally:
+            external = getattr(app.state, "external_tasks", None)
+            if external is not None:
+                try:
+                    await external.wait_subprocess_retirement()
+                except BaseException as error:
+                    logger.exception("Task runtime resource close failed method=subprocess_retire")
+                    task_cleanup_errors.append(error)
 
         # MCP Apps may own browser attachments or other remote resources. Close
         # every retained record while the exact originating MCP transports are
