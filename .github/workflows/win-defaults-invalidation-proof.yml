@@ -13,7 +13,7 @@ permissions:
 
 env:
   EXPECTED_AGENT_PRODUCT_SHA: "0fc823f380958d5d09ccd85d0f5b5272a084b9e4"
-  EXPECTED_WEB_PRODUCT_SHA: "bf7f3f719e603884fdc8ef7967ddda1149ec0431"
+  EXPECTED_WEB_PRODUCT_SHA: "692775dd3361712ae15372652ee5c5a74531bfa4"
 
 jobs:
   paired-proof:
@@ -69,10 +69,15 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm lint
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm --filter @clio/core build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm --filter @clio/workspace build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path "web/dist/index.html")) {
             throw "Expected web/dist/index.html after build"
           }
