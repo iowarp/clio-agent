@@ -1,0 +1,67 @@
+name: Installed Windows A2UI inspection
+on:
+  push:
+    branches: [jaimecernuda-win-a2ui-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed:
+    runs-on: windows-latest
+    timeout-minutes: 16
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PRODUCT: 6518277e5a5217175ab68ce67dbb29bf544d229f
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+          submodules: recursive
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51549090528
+          name: win-web-product-8a9a688ed
+          path: ${{ runner.temp }}/product
+      - name: Install exact agent wheel and verified pinned Web
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $p="$env:RUNNER_TEMP\product"
+          $web="$env:RUNNER_TEMP\web"
+          $venv="$env:RUNNER_TEMP\installed"
+          Copy-Item e2e\win_a2ui_proof.py "$env:RUNNER_TEMP\probe.py"
+          git checkout --detach $env:PRODUCT
+          git rev-parse HEAD
+          git submodule status
+          if ((git -C external\gact-tui rev-parse HEAD) -ne '8b4fd563ae51b1f2daa05dd0c5fb5446890c2ff3') {throw 'web'}
+          if ((Get-FileHash "$p\web.tar.gz").Hash -ne '5a903f01d9c7264827b79bccbef1549d4795267dc2cf46ca7a0223b46dc815e4') {throw 'web digest'}
+          New-Item -ItemType Directory $web
+          tar.exe -xf "$p\web.tar.gz" -C $web
+          $env:UV_PROJECT_ENVIRONMENT=$venv
+          uv sync --locked --no-install-project --python 3.14 --extra dev --quiet
+          uv build --wheel --out-dir "$env:RUNNER_TEMP\dist" --quiet
+          $wheel=(Get-Item "$env:RUNNER_TEMP\dist\clio_agent-*.whl").FullName
+          Get-FileHash $wheel
+          $py="$venv\Scripts\python.exe"
+          uv pip install --python $py --no-deps $wheel
+          uv pip install --python $py playwright==1.65.2
+          Copy-Item "$env:RUNNER_TEMP\probe.py" e2e\win_a2ui_proof.py
+          "CLIO_WEB_DIR=$web" >> $env:GITHUB_ENV
+          "PY=$py" >> $env:GITHUB_ENV
+          "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "$venv\Scripts" >> $env:GITHUB_PATH
+      - name: Provision ephemeral Windows sandbox
+        run: '& $env:PY -B -m clio_agent.ui.cli sandbox setup --json --yes'
+      - name: Exercise scripted tools, real browser and pixels
+        run: '& $env:PY -B -u e2e\win_a2ui_proof.py'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a2ui-evidence
+          path: ${{ runner.temp }}/a2ui-proof/shots
+          retention-days: 2
