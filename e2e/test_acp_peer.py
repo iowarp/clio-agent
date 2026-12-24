@@ -11,6 +11,8 @@ import httpx
 import pytest
 from conftest import Clio, tool_parts, wait_for
 
+from clio import AcpExternalAgent, Attended, Deny
+from clio.deploy import Remote, shared_client
 from clio_agent.client import MessagePartDelta
 
 pytestmark = pytest.mark.e2e
@@ -113,12 +115,27 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
             60,
             "a cancelled turn",
         )
-        stream = client.session(id=sid).stream("Wait", timeout=60)
-        for event in stream:
-            if isinstance(event, MessagePartDelta) and event.text_append:
-                stream.cancel()
-                break
-        result = stream.finish()
+
+        class Notebook(AcpExternalAgent):
+            id = "notebook"
+
+        def refuse(request: object) -> Deny:
+            return Deny("Watching notes needs no interaction")
+
+        target = Remote(clio.url, token=clio.token)
+        notebook = Notebook(on=target, banner=False)
+        try:
+            with notebook.session(
+                id=sid, attended=Attended(question=refuse, permission=refuse)
+            ) as chat:
+                stream = chat.stream("Wait", timeout=60)
+                for event in stream:
+                    if isinstance(event, MessagePartDelta) and event.text_append:
+                        stream.cancel()
+                        break
+                result = stream.finish()
+        finally:
+            shared_client(target).close()
         assert result.status == "cancelled" and result.message_id
         assert result.error and result.error.details["reason"] == "cancel"
         stopped = client.messages.get(sid, result.message_id)
