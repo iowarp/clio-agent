@@ -2,6 +2,19 @@ name: Windows Issue 1529 Rate-Limit Provider Switch Proof
 
 on:
   workflow_dispatch:
+    inputs:
+      agent_ref:
+        description: Optional branch/commit to build clio-agent wheel from (empty = baseline artifact 17782242390)
+        required: false
+        default: ""
+      expect_pass:
+        description: Fail job if any scenario fails ("1" for fix verification, "0" for baseline observation)
+        required: false
+        default: "0"
+      artifact_suffix:
+        description: Suffix for uploaded evidence artifact name
+        required: false
+        default: "baseline"
   push:
     branches:
       - jaimecernuda-1529-win-proof
@@ -17,6 +30,7 @@ jobs:
     env:
       PYTHONUTF8: "1"
       PYTHONDONTWRITEBYTECODE: "1"
+      EXPECT_PASS: ${{ inputs.expect_pass || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +45,9 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/product
       - name: Verify and install artifact 17782242390 (171eacff + web a694847e2)
+        env:
+          AGENT_REF: ${{ inputs.agent_ref || '' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $p = "$env:RUNNER_TEMP\product"
@@ -46,6 +63,18 @@ jobs:
           uv venv --python 3.14 "$dir\venv"
           $py = "$dir\venv\Scripts\python.exe"
           uv pip install --quiet --python $py $wheel $schema "git+https://github.com/iowarp/clio-kit.git@278990fcd0f0ba4e2467f60b90e8939da5f2fa59" pytest playwright==1.65.2
+          if ($env:AGENT_REF) {
+            Write-Host "Building candidate clio-agent wheel from ref: $env:AGENT_REF"
+            $cand = "$env:RUNNER_TEMP\candidate-agent"
+            git clone --depth 1 --branch $env:AGENT_REF "https://x-access-token:$($env:GH_TOKEN)@github.com/$($env:GITHUB_REPOSITORY).git" $cand
+            $candSha = git -C $cand rev-parse HEAD
+            Write-Host "Candidate agent commit: $candSha"
+            "CANDIDATE_AGENT_SHA=$candSha" >> $env:GITHUB_ENV
+            $dist = "$env:RUNNER_TEMP\candidate-dist"
+            uv build --wheel --out-dir $dist $cand
+            $candWheel = (Get-Item "$dist\clio_agent-*.whl").FullName
+            uv pip install --quiet --python $py --force-reinstall --no-deps $candWheel
+          }
           uv pip check --python $py
           $env:CLIO_AGENT_HOME = "$dir\prestage"
           $env:CLIO_RUNTIME_STATE_DIR = "$dir\prestage-runtime"
@@ -59,12 +88,12 @@ jobs:
           "$dir\venv\Scripts" >> $env:GITHUB_PATH
       - name: Provision disposable Windows sandbox
         run: '& $env:PY -B -m clio_agent.ui.cli sandbox setup --json --yes'
-      - name: Run hosted Windows #1529 baseline proof
+      - name: Run hosted Windows #1529 proof
         run: '& $env:PY -B -u e2e\win_1529_proof.py'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: win-1529-baseline-evidence
+          name: win-1529-${{ inputs.artifact_suffix || 'baseline' }}-evidence
           path: |
             ${{ runner.temp }}/proof-1529/1529-evidence.json
             ${{ runner.temp }}/proof-1529/shots/*.png

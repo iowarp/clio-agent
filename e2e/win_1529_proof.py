@@ -300,6 +300,14 @@ def _get_messages(clio: Clio, sid: str) -> list[dict[str, Any]]:
     return data.get("messages", []) if isinstance(data, dict) else list(data)
 
 
+def _session_summary(sess: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "state": sess.get("state"),
+        "provider_id": sess.get("provider_id"),
+        "model_id": sess.get("model_id"),
+    }
+
+
 def _wait_assistant_count(
     clio: Clio, sid: str, expected_assistants: int, timeout: float = 45.0
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -307,7 +315,7 @@ def _wait_assistant_count(
         sess = _get_session(clio, sid)
         msgs = _get_messages(clio, sid)
         assistants = [m for m in msgs if m.get("role") == "assistant"]
-        if len(assistants) >= expected_assistants and sess.get("status") not in {
+        if len(assistants) >= expected_assistants and sess.get("state") not in {
             "running",
             "stopping",
         }:
@@ -318,14 +326,17 @@ def _wait_assistant_count(
 
 
 def _msg_summary(msg: dict[str, Any]) -> dict[str, Any]:
-    parts = msg.get("parts") or []
-    text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict) and p.get("type") == "text")
+    blocks = msg.get("blocks") or msg.get("parts") or []
+    text = "".join(
+        str(p.get("text", "")) for p in blocks if isinstance(p, dict) and p.get("type") == "text"
+    )
     meta = msg.get("metadata") or {}
     return {
         "id": msg.get("id"),
         "role": msg.get("role"),
         "stop_reason": msg.get("stop_reason"),
         "text": text[:300],
+        "model": msg.get("model"),
         "error_info": msg.get("error_info"),
         "effective_model": meta.get("effective_model"),
         "model_selection_source": meta.get("model_selection_source"),
@@ -508,6 +519,21 @@ def main() -> int:
             _open_web_session(page, clio, workspace_id, s1_id)
             ui_t1 = _collect_ui_alerts(page)
             page.screenshot(path=str(SHOTS / "s1-01-after-rate-limit.png"), full_page=True)
+            tech_toggle = page.locator('[data-slot="session-transcript"]').get_by_text(
+                "Technical details", exact=False
+            ).first
+            ui_t1_technical_text = ""
+            if tech_toggle.count() > 0:
+                tech_toggle.click()
+                page.wait_for_timeout(400)
+                ui_t1_technical_text = (
+                    page.locator('[data-slot="session-transcript"]').inner_text() or ""
+                )
+                page.screenshot(
+                    path=str(SHOTS / "s1-01b-technical-details.png"), full_page=True
+                )
+                tech_toggle.click()
+                page.wait_for_timeout(300)
 
             picked_s1 = _select_composer_model(page, "llama.cpp server", PROVIDER_B_MODEL)
             page.screenshot(path=str(SHOTS / "s1-02-picked-provider-b.png"), full_page=True)
@@ -554,8 +580,12 @@ def main() -> int:
                 and a_after_t3 == a_after_t1
                 and t2_asst.get("stop_reason") == "end_turn"
                 and t2_asst.get("error_info") is None
-                and s1_after_t2.get("status") == "idle"
+                and s1_after_t2.get("state") == "completed"
+                and s1_after_t2.get("provider_id") == "llama_cpp"
+                and s1_after_t2.get("model_id") == PROVIDER_B_MODEL
                 and t3_asst.get("stop_reason") == "end_turn"
+                and t3_asst.get("error_info") is None
+                and s1_after_t3.get("state") == "completed"
                 and len(ui_t2["replyErrors"]) == 1
                 and len(ui_t2_reload["replyErrors"]) == 1
                 and not ui_t2["hasTraceback"]
@@ -575,9 +605,12 @@ def main() -> int:
                     "after_t3": a_after_t3,
                 },
                 "picked_provider_b_in_ui": picked_s1,
-                "session_after_t1": {"status": s1_after_t1.get("status"), "model": s1_after_t1.get("model")},
-                "session_after_t2": {"status": s1_after_t2.get("status"), "model": s1_after_t2.get("model")},
-                "session_after_t3": {"status": s1_after_t3.get("status"), "model": s1_after_t3.get("model")},
+                "ui_t1_inline_has_quota_text": PROVIDER_A_QUOTA_TEXT
+                in " ".join(ui_t1.get("replyErrors") or []),
+                "ui_t1_technical_has_quota_text": PROVIDER_A_QUOTA_TEXT in ui_t1_technical_text,
+                "session_after_t1": _session_summary(s1_after_t1),
+                "session_after_t2": _session_summary(s1_after_t2),
+                "session_after_t3": _session_summary(s1_after_t3),
                 "messages": [_msg_summary(m) for m in msgs_t3],
                 "ui_after_t1": ui_t1,
                 "ui_after_t2": ui_t2,
@@ -617,7 +650,11 @@ def main() -> int:
                     retry_responses.append({"url": resp.url, "status": resp.status, "body": body})
 
             page.on("response", _capture_retry)
-            retry_btn = page.get_by_role("button", name="Retry").first
+            retry_btn = (
+                page.locator('[data-slot="session-transcript"]')
+                .get_by_role("button", name="Retry", exact=True)
+                .first
+            )
             retry_btn.wait_for(state="visible", timeout=10_000)
             retry_btn.click()
             page.wait_for_timeout(2500)
@@ -628,12 +665,15 @@ def main() -> int:
             s2_msgs_after_retry = _get_messages(clio, s2_id)
             if retry_responses and retry_responses[0]["status"] == 202:
                 s2_after_retry, s2_msgs_after_retry = _wait_assistant_count(clio, s2_id, 2)
-                page.wait_for_timeout(1000)
+                page.wait_for_timeout(1200)
                 s2_assts = [m for m in s2_msgs_after_retry if m.get("role") == "assistant"]
                 s2_retry_succeeded = (
                     len(s2_assts) >= 2
                     and s2_assts[-1].get("stop_reason") == "end_turn"
                     and s2_assts[-1].get("error_info") is None
+                    and s2_after_retry.get("state") == "completed"
+                    and s2_after_retry.get("provider_id") == "llama_cpp"
+                    and s2_after_retry.get("model_id") == PROVIDER_B_MODEL
                     and provider_a.chat_count() == a_before_s2_retry
                     and provider_b.chat_count() > b_before_s2_retry
                 )
@@ -646,10 +686,7 @@ def main() -> int:
                 "retry_http_responses": retry_responses,
                 "provider_a_calls_delta": provider_a.chat_count() - a_before_s2_retry,
                 "provider_b_calls_delta": provider_b.chat_count() - b_before_s2_retry,
-                "session_after_retry": {
-                    "status": s2_after_retry.get("status"),
-                    "model": s2_after_retry.get("model"),
-                },
+                "session_after_retry": _session_summary(s2_after_retry),
                 "messages": [_msg_summary(m) for m in s2_msgs_after_retry],
                 "ui_after_retry": ui_s2_after_retry,
             }
@@ -699,10 +736,11 @@ def main() -> int:
                     len(s3_assts) >= 2
                     and s3_assts[-1].get("stop_reason") == "end_turn"
                     and s3_assts[-1].get("error_info") is None
+                    and s3_after.get("state") == "completed"
                     and provider_a.chat_count() == a_before_s3
                     and provider_b.chat_count() > b_before_s3
-                    and (s3_after.get("model") or {}).get("provider_id") == "llama_cpp"
-                    and (s3_after.get("model") or {}).get("model_id") == PROVIDER_B_MODEL
+                    and s3_after.get("provider_id") == "llama_cpp"
+                    and s3_after.get("model_id") == PROVIDER_B_MODEL
                 )
 
             evidence["scenarios"]["s3_cross_model_retry_api"] = {
@@ -711,7 +749,7 @@ def main() -> int:
                 "response_body": s3_retry_body,
                 "provider_a_calls_delta": provider_a.chat_count() - a_before_s3,
                 "provider_b_calls_delta": provider_b.chat_count() - b_before_s3,
-                "session_after": {"status": s3_after.get("status"), "model": s3_after.get("model")},
+                "session_after": _session_summary(s3_after),
                 "messages": [_msg_summary(m) for m in s3_msgs_final],
             }
             if not s3_ok:
@@ -760,6 +798,7 @@ def main() -> int:
                 "PUT",
                 "/v1/providers/lm",
                 json={
+                    "provider": "llama_cpp",
                     "provider_id": "llama_cpp",
                     "model": PROVIDER_B_MODEL,
                     "api_base": provider_b.base_url,
@@ -805,7 +844,7 @@ def main() -> int:
                 s4_retry_ok
                 and s4_assts_final[-1].get("stop_reason") == "end_turn"
                 and s4_assts_final[-1].get("error_info") is None
-                and s4_final.get("status") == "idle"
+                and s4_final.get("state") == "completed"
                 and provider_a.chat_count() == a_before_s4
                 and provider_b.chat_count() >= b_before_s4 + 2
                 and len(ui_s4["replyErrors"]) == 1
@@ -813,20 +852,18 @@ def main() -> int:
             )
             evidence["scenarios"]["s4_global_provider_switch"] = {
                 "passed": s4_ok,
-                "session_after_global_switch": {
-                    "status": s4_after_global_switch.get("status"),
-                    "model": s4_after_global_switch.get("model"),
-                },
+                "session_after_global_switch": _session_summary(s4_after_global_switch),
                 "retry_http_status": s4_retry.status_code,
                 "provider_a_calls_delta": provider_a.chat_count() - a_before_s4,
                 "provider_b_calls_delta": provider_b.chat_count() - b_before_s4,
-                "session_final": {"status": s4_final.get("status"), "model": s4_final.get("model")},
+                "session_final": _session_summary(s4_final),
                 "messages": [_msg_summary(m) for m in s4_msgs_final],
                 "ui_final": ui_s4,
             }
             if not s4_ok:
                 evidence["defects_found"].append("s4_global_provider_switch_failed")
 
+            evidence["candidate_agent_sha"] = os.environ.get("CANDIDATE_AGENT_SHA", "")
             evidence["console_errors"] = console_errors[:30]
             browser.close()
     finally:
@@ -838,7 +875,16 @@ def main() -> int:
     summary = {
         k: {
             "passed": v.get("passed"),
-            **{sk: v[sk] for sk in ("http_status", "retry_http_status", "provider_a_calls_delta", "provider_b_calls_delta") if sk in v},
+            **{
+                sk: v[sk]
+                for sk in (
+                    "http_status",
+                    "retry_http_status",
+                    "provider_a_calls_delta",
+                    "provider_b_calls_delta",
+                )
+                if sk in v
+            },
         }
         for k, v in evidence["scenarios"].items()
     }
