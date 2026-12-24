@@ -44,6 +44,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
+from pathlib import Path
 from typing import Any, Literal
 
 logger = logging.getLogger(__name__)
@@ -109,8 +110,12 @@ class MigrationResult:
 # store holding none of the three has nothing for those migrations to convert.
 
 
-def _legacy_sessions_file() -> Any:
+def _legacy_sessions_file(app: Any = None) -> Path | None:
     """The legacy ``sessions.json`` the session registry would import, when it exists."""
+    sessions = getattr(getattr(app, "state", None), "sessions", None)
+    if sessions is not None:
+        configured = getattr(sessions, "_path", None)
+        return configured if isinstance(configured, Path) and configured.is_file() else None
     from clio_agent.gact.sessions import _default_store_path  # noqa: PLC0415
 
     path = _default_store_path()
@@ -127,7 +132,7 @@ def _holds_conversation(app: Any) -> bool:
     scan = getattr(getattr(arc, "_store", None), "scan_names", None)
     if callable(scan) and next(iter(scan(KIND)), None) is not None:
         return True
-    return _legacy_sessions_file() is not None
+    return _legacy_sessions_file(app) is not None
 
 
 # ---- the migrations ---------------------------------------------------------------
@@ -223,7 +228,7 @@ def _mark_session_record_columns(app: Any, details: dict[str, Any] | None = None
 
 
 def _session_records_input(app: Any) -> bool:
-    return _legacy_sessions_file() is not None
+    return _legacy_sessions_file(app) is not None
 
 
 def _mark_transcripts_empty(app: Any) -> dict[str, Any]:

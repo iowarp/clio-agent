@@ -92,10 +92,13 @@ def _default_store_path() -> Path:
         return Path(override).expanduser()
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
-    legacy = Path.cwd() / ".clio" / "agent" / "sessions.json"
-    if legacy.is_file():
-        logger.warning("Using legacy sessions at %s; migrate-paths relocates this store", legacy)
-        return legacy
+    if paths.allow_legacy_store_fallback("state"):
+        legacy = Path.cwd() / ".clio" / "agent" / "sessions.json"
+        if legacy.is_file():
+            logger.warning(
+                "Using legacy sessions at %s; migrate-paths relocates this store", legacy
+            )
+            return legacy
     return paths.server_state_dir() / "sessions.json"
 
 

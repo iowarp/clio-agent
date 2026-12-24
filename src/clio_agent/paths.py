@@ -19,6 +19,36 @@ logger = logging.getLogger(__name__)
 Role = Literal["config", "data", "state", "cache", "runtime"]
 Platform = Literal["linux", "macos", "windows"]
 _APP = "clio-agent"
+_EXPLICIT_HOME_ENV_KEYS = ("CLIO_AGENT_HOME", "CLIO_USER_DIR")
+
+
+def has_explicit_root(role: Role | None = None, *, env: Mapping[str, str] | None = None) -> bool:
+    """Whether an explicit CLIO home or role directory override is configured."""
+    source = os.environ if env is None else env
+    keys = (
+        (*_EXPLICIT_HOME_ENV_KEYS, f"CLIO_AGENT_{role.upper()}_DIR")
+        if role is not None
+        else _EXPLICIT_HOME_ENV_KEYS
+    )
+    return any(source.get(key, "").strip() for key in keys)
+
+
+def allow_legacy_store_fallback(role: Role, *, env: Mapping[str, str] | None = None) -> bool:
+    """Whether transitional legacy stores (pre-XDG or cwd ``.clio/agent``) may shadow ``role``.
+
+    Preserves the legacy fallback only when no explicit home or role override was configured.
+    """
+    return not has_explicit_root(role, env=env)
+
+
+def allow_legacy_host_state(env: Mapping[str, str] | None = None) -> bool:
+    """Whether legacy ``~/.clio/hosts/<host>`` supervision records may be adopted."""
+    source = os.environ if env is None else env
+    if source.get("CLIO_HOST_STATE_DIR", "").strip():
+        return False
+    if source.get("CLIO_RUNTIME_STATE_DIR", "").strip():
+        return False
+    return allow_legacy_store_fallback("state", env=source)
 
 
 class HomeDirectoryUnavailable(RuntimeError):
@@ -139,10 +169,7 @@ def _resolved_root(
     if root is None:
         raise ValueError("runtime requires a private instance directory")
     result = Path(root)
-    if legacy and not any(
-        source.get(key, "").strip()
-        for key in ("CLIO_AGENT_HOME", "CLIO_USER_DIR", f"CLIO_AGENT_{role.upper()}_DIR")
-    ):
+    if legacy and allow_legacy_store_fallback(role, env=source):
         # Continue an existing user store until the explicit migration retires it.
         # In particular Windows/macOS previously used the XDG spelling too.
         legacy_config = Path(source.get("XDG_CONFIG_HOME") or base_home / ".config")
@@ -459,13 +486,18 @@ def mcp_logs_dir() -> Path:
     return user_state_dir() / "logs" / "mcp"
 
 
-def arc_data_dir() -> Path:
-    """Keep an existing working-directory ARC active until explicit migration."""
-    legacy = Path.cwd() / ".clio" / "agent" / "arc"
-    if legacy.is_dir():
-        logger.warning("Using legacy ARC at %s; migrate-paths relocates this store", legacy)
-        return legacy
-    return user_data_dir() / "arc"
+def arc_data_dir(env: Mapping[str, str] | None = None) -> Path:
+    """Keep an existing working-directory ARC active until explicit migration.
+
+    An explicit home or data-root override isolates the instance from any
+    unrelated working-directory ``.clio/agent/arc`` store.
+    """
+    if allow_legacy_store_fallback("data", env=env):
+        legacy = Path.cwd() / ".clio" / "agent" / "arc"
+        if legacy.is_dir():
+            logger.warning("Using legacy ARC at %s; migrate-paths relocates this store", legacy)
+            return legacy
+    return user_data_dir(env=env) / "arc"
 
 
 def workspace_key(root: str | Path) -> str:
