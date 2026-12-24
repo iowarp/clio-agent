@@ -16,10 +16,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.responses import Response
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
 @dataclass
@@ -148,80 +148,99 @@ class IngestStats:
             }
 
 
-class OtlpIngestObserverMiddleware(BaseHTTPMiddleware):
-    """Enforce optional ingest token and record OTLP ingest counters."""
+class OtlpIngestObserverMiddleware:
+    """Enforce optional ingest token and record OTLP ingest counters.
 
-    def __init__(self, app: Any, stats: IngestStats) -> None:
-        super().__init__(app)
+    Pure ASGI middleware (not ``BaseHTTPMiddleware``): non-OTLP requests pass
+    directly through ``self.app`` without spawning a Starlette stream-bridge
+    task group, preserving streaming, cancellation, and exact handler
+    tracebacks.
+    """
+
+    def __init__(self, app: ASGIApp, stats: IngestStats) -> None:
+        self.app = app
         self._stats = stats
 
-    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        path = request.url.path
-        if request.method != "POST" or not path.startswith("/v1/otel/v1/"):
-            return await call_next(request)
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http" or scope.get("method") != "POST":
+            await self.app(scope, receive, send)
+            return
+        path = str(scope.get("path", ""))
+        if not path.startswith("/v1/otel/v1/"):
+            await self.app(scope, receive, send)
+            return
 
+        headers = Headers(scope=scope)
         if self._stats.ingest_token:
-            auth = request.headers.get("authorization", "")
+            auth = headers.get("authorization", "")
             bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-            header_token = request.headers.get("x-clio-ingest-token", "").strip()
+            header_token = headers.get("x-clio-ingest-token", "").strip()
             provided = bearer or header_token
             if not provided or not secrets.compare_digest(provided, self._stats.ingest_token):
                 self._stats.record_auth_failure()
-                return JSONResponse(
+                response = JSONResponse(
                     status_code=401,
                     content={
                         "error": "invalid_ingest_token",
                         "message": "Valid Bearer token or X-CLIO-Ingest-Token header is required.",
                     },
                 )
+                await response(scope, receive, send)
+                return
 
-        response = await call_next(request)
-        if response.status_code >= 400:
-            return response
-
+        status_code = 500
         body_chunks: list[bytes] = []
-        body_iter = getattr(response, "body_iterator", None)
-        if body_iter is not None:
-            async for chunk in body_iter:
-                body_chunks.append(chunk)
+        recorded = False
+
+        def _record_stats() -> None:
+            nonlocal recorded
+            if recorded or status_code >= 400:
+                return
+            recorded = True
             raw_body = b"".join(body_chunks)
-        else:
-            raw_body = bytes(getattr(response, "body", b""))
+            signal = path.rsplit("/", 1)[-1]
+            accepted = 0
+            stripped = 0
+            try:
+                parsed = json.loads(raw_body.decode("utf-8"))
+                if isinstance(parsed, dict):
+                    accepted = int(
+                        parsed.get("accepted_spans")
+                        or parsed.get("accepted_metrics")
+                        or parsed.get("accepted_logs")
+                        or 0
+                    )
+                    stripped = int(parsed.get("stripped_forbidden_attributes") or 0)
+            except Exception:
+                pass
 
-        signal = path.rsplit("/", 1)[-1]
-        accepted = 0
-        stripped = 0
-        try:
-            parsed = json.loads(raw_body.decode("utf-8"))
-            if isinstance(parsed, dict):
-                accepted = int(
-                    parsed.get("accepted_spans")
-                    or parsed.get("accepted_metrics")
-                    or parsed.get("accepted_logs")
-                    or 0
-                )
-                stripped = int(parsed.get("stripped_forbidden_attributes") or 0)
-        except Exception:
-            pass
+            forwarded = headers.get("x-forwarded-for", "").split(",")[0].strip()
+            collector_hdr = headers.get("x-clio-collector", "").strip()
+            client = scope.get("client")
+            client_host = str(client[0]) if client else "unknown"
+            source = collector_hdr or forwarded or client_host
+            self._stats.record(
+                signal=signal,
+                source=source,
+                user_agent=headers.get("user-agent", "")[:80],
+                accepted=accepted,
+                stripped=stripped,
+            )
 
-        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        collector_hdr = request.headers.get("x-clio-collector", "").strip()
-        client_host = request.client.host if request.client else "unknown"
-        source = collector_hdr or forwarded or client_host
-        self._stats.record(
-            signal=signal,
-            source=source,
-            user_agent=request.headers.get("user-agent", "")[:80],
-            accepted=accepted,
-            stripped=stripped,
-        )
+        async def _send(message: Message) -> None:
+            nonlocal status_code
+            msg_type = message["type"]
+            if msg_type == "http.response.start":
+                status_code = int(message.get("status", 500))
+            elif msg_type == "http.response.body" and status_code < 400:
+                chunk = message.get("body", b"")
+                if chunk:
+                    body_chunks.append(chunk)
+                if not message.get("more_body", False):
+                    _record_stats()
+            await send(message)
 
-        return Response(
-            content=raw_body,
-            status_code=response.status_code,
-            headers=dict(response.headers),
-            media_type=response.media_type,
-        )
+        await self.app(scope, receive, _send)
 
 
 def _budgets_file(storage_dir: str) -> Path:
