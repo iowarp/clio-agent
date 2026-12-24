@@ -40,6 +40,29 @@ if TYPE_CHECKING:
 # detail-less "Background Exit" row beside that return (gact-tui#342).
 UNPROJECTED_PART_TYPES = frozenset({"background_exit"})
 
+# A stall notice's record as clio-schemas NoticeMetadata declares it (strict: any other
+# key is refused, so run internals such as ``actor`` and the variant try stay here).
+STALL_NOTICE_KEYS = (
+    "provider",
+    "stall",
+    "action",
+    "phase",
+    "tries",
+    "max_tries",
+    "retry_attempt",
+    "settled",
+    "answered_try",
+    "model",
+    "model_label",
+    "provider_label",
+    "reasoning_effort",
+    "silent_s",
+    "limit_s",
+    "next_wait_s",
+    "ping_failed",
+    "ping_error",
+)
+
 
 def _mapping(value: Any) -> Mapping[str, Any]:
     """Return a typed mapping view for untrusted wire values."""
@@ -318,14 +341,15 @@ def part_to_v3_block(part: Mapping[str, Any]) -> dict[str, Any]:
             k: str(metadata[k]) for k in ("hook", "revises") if metadata.get(k)
         }
         if part.get("source") == "model_stream_stall":
-            # The typed stall record (providers/stream_stall.py): how the call stopped,
-            # its tries and how the episode settled. Clients write the row from it in
-            # the person's language and show it under Technical details.
+            # The typed stall record (providers/stream_stall.py; clio-schemas
+            # NoticeMetadata): how the call stopped, its tries and how the episode
+            # settled. Clients write the row from it in the person's language and show
+            # it under Technical details. Run internals (actor, variant try) stay here.
             attributed.update(
                 {
-                    k: v
-                    for k, v in metadata.items()
-                    if isinstance(k, str) and isinstance(v, (str, int, float, bool))
+                    k: metadata[k]
+                    for k in STALL_NOTICE_KEYS
+                    if isinstance(metadata.get(k), (str, int, float, bool))
                 }
             )
         return {
