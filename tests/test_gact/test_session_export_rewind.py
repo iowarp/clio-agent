@@ -2049,26 +2049,26 @@ def test_native_export_snapshot_strips_discarded_tasks_and_artifact_versions(
             assert "art_v1_keep" in all_decoded
             assert "tsk_keep" in all_decoded
             assert "tsk_other_sess" in all_decoded
-            task_responses: list[dict[str, Any]] = []
-            art_responses: list[dict[str, Any]] = []
-            for k, text in decoded_pieces.items():
-                if not k.startswith("resp-"):
-                    continue
-                parsed = json.loads(text)
-                if not isinstance(parsed, dict):
-                    continue
-                if "tasks" in parsed:
-                    task_responses.append(parsed)
-                if "artifacts" in parsed:
-                    art_responses.append(parsed)
-            assert len(task_responses) == 1
-            assert [t["handle"] for t in task_responses[0]["tasks"]] == [
+            archive_index = json.loads(decoded_pieces["archive-index"])
+            snap_responses = archive_index["snapshot"]["responses"]
+
+            def _resp_json(route: str) -> dict[str, Any]:
+                entry = snap_responses[route]
+                if "json" in entry:
+                    return entry["json"]
+                return json.loads(decoded_pieces[entry["piece_json"]])
+
+            assert "/v1/tasks/tsk_disc" not in snap_responses
+            assert "/v1/artifacts/art_only_disc" not in snap_responses
+
+            task_resp = _resp_json(f"/v1/sessions/{sid}/tasks/query")
+            assert [t["handle"] for t in task_resp["tasks"]] == [
                 "tsk_keep",
                 "tsk_other_sess",
             ]
-            assert task_responses[0]["total"] == 2
-            assert len(art_responses) == 1
-            arts = art_responses[0]["artifacts"]
+            assert task_resp["total"] == 2
+            art_resp = _resp_json(f"/v1/workspaces/{wid}/artifacts")
+            arts = art_resp["artifacts"]
             assert [a["name"] for a in arts] == ["report.md"]
             assert arts[0]["latest_version"] == 1
             assert arts[0]["head_artifact_id"] == "art_v1_keep"
