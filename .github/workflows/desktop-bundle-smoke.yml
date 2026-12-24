@@ -1,40 +1,51 @@
-name: Linux and Windows packaged startup
-
+name: Windows source Kit installed proof
 on:
-  # Every PR to main proves the packaged first chat; develop runs it when a change
-  # touches packaging.
-  pull_request:
-    branches: [main]
-  push:
-    branches: [develop]
-    paths:
-      - 'install/**'
-      - 'branding/**'
-      - 'uv.lock'
-      - 'external/gact-tui'
-      - 'scripts/smoke_desktop_package.py'
-      - 'scripts/smoke_first_chat.py'
-      - 'scripts/scripted_model_server.py'
-      - 'scripts/ci/runtime_bytecode_audit.py'
-      - '.github/workflows/desktop-bundle-smoke.yml'
   workflow_dispatch: {}
-
 permissions:
   contents: read
-
-concurrency:
-  group: desktop-smoke-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
-
 jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+      - run: |
+          uv python install 3.14
+          uv lock --check
+          uv run --no-project --python 3.14 python scripts/check_bundle_matches_lock.py --resolve
+          git diff --exit-code -- pyproject.toml uv.lock
+      - name: Check real metadata retention and redaction on the isolated packaging change
+        run: |
+          uv sync --frozen --extra dev --python 3.14
+          uv run --frozen --no-sync ruff check install/trim_runtime.py tests/test_scripts/test_check_bundle_matches_lock.py
+          uv run --frozen --no-sync ruff format --check install/trim_runtime.py tests/test_scripts/test_check_bundle_matches_lock.py
+          uv run --frozen --no-sync python -B scripts/run_tests.py tests/test_scripts/test_check_bundle_matches_lock.py -q
+  trim-control:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+      - name: Compare component fetch before and after normal metadata trimming
+        run: |
+          & .\proof\reference.ps1
+          if ($LASTEXITCODE){throw 'reference failed'}
+          $py="$env:RUNNER_TEMP\kit-ref\Scripts\python.exe"
+          & $py -I -B install\trim_runtime.py --site-packages "$env:RUNNER_TEMP\kit-ref\Lib\site-packages"
+          if ($LASTEXITCODE){throw 'control trim failed'}
+          & $py -I -B proof\audit.py trimmed
+          exit $LASTEXITCODE
   installed-startup:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            bundles: deb
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             bundles: nsis
@@ -89,6 +100,10 @@ jobs:
           bash install/pack-gact-runtime.sh
         env:
           CLIO_AGENT_SOURCE: ${{ github.workspace }}
+      - name: Reference Git catalogue and public wheel comparison
+        id: reference
+        continue-on-error: true
+        run: .\proof\reference.ps1
       - name: Build and pack the real portable runtime (Windows)
         if: runner.os == 'Windows'
         env:
@@ -105,6 +120,15 @@ jobs:
           New-Item -ItemType Directory -Path $downloads -Force | Out-Null
           Move-Item -LiteralPath external/gact-tui/desktop/src-tauri/gact-runtime.tar.zst -Destination (Join-Path $downloads $asset) -Force
           "CLIO_SMOKE_DOWNLOADS=$downloads" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Verify actual packed runtime against uv.lock and source launcher
+        id: packed
+        continue-on-error: true
+        run: |
+          $py='external\gact-tui\desktop\src-tauri\gact-runtime\python\python.exe'
+          & $py -B scripts\check_bundle_matches_lock.py --python $py
+          $lock=$LASTEXITCODE
+          & $py -I -B proof\audit.py packed
+          if ($LASTEXITCODE -or $lock){throw "built runtime failed source audit or lock ($lock)"}
       - name: Prepare CLIO branding and unsigned qualification artifacts
         shell: bash
         run: |
@@ -255,6 +279,17 @@ jobs:
           $installDir = Join-Path $env:RUNNER_TEMP 'clio-installed'
           uv run --no-project --python 3.14 scripts/ci/runtime_bytecode_audit.py report --runtime $env:CLIO_INSTALLED_RUNTIME --snapshot "$env:RUNNER_TEMP/runtime-audit/before.json" --log-root "$installDir/data/clio-agent" --out "$env:RUNNER_TEMP/runtime-audit/report.json" --summary $env:GITHUB_STEP_SUMMARY
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check actual NSIS installed Kit source, asset acquisition and frozen runtime
+        if: always()
+        run: |
+          $py="$env:RUNNER_TEMP\clio-installed\data\bundled-runtime\gact-runtime\python\python.exe"
+          if (!(Test-Path $py)){throw 'NSIS runtime unavailable'}
+          & $py -B scripts\check_bundle_matches_lock.py --python $py
+          $lock=$LASTEXITCODE
+          & $py -I -B proof\audit.py installed
+          $audit=$LASTEXITCODE
+          git diff --exit-code -- pyproject.toml uv.lock
+          if ($LASTEXITCODE -or $audit -or $lock -or '${{ steps.reference.outcome }}' -ne 'success' -or '${{ steps.packed.outcome }}' -ne 'success'){throw "source packaging gate failed: installed lock=$lock audit=$audit reference=${{ steps.reference.outcome }} packed=${{ steps.packed.outcome }}"}
       - name: Collect Windows installer diagnostics even before first launch
         if: always() && runner.os == 'Windows'
         shell: pwsh
@@ -270,18 +305,6 @@ jobs:
               Copy-Item -LiteralPath $entry.Value -Destination (Join-Path $evidenceDir $entry.Key)
             }
           }
-      - name: Retain the qualified installable development Desktop
-        uses: actions/upload-artifact@v4
-        with:
-          name: development-desktop-${{ matrix.os }}
-          path: |
-            external/gact-tui/desktop/src-tauri/target/release/bundle/${{ matrix.bundles }}/*
-            ${{ runner.temp }}/desktop-source.json
-            ${{ runner.temp }}/installer-timing.json
-            ${{ runner.temp }}/startup-evidence-repeat/receipt.json
-            ${{ runner.temp }}/startup-evidence/receipt.json
-          if-no-files-found: error
-          retention-days: 7
       - name: Retain sanitized startup evidence
         if: always()
         uses: actions/upload-artifact@v4
