@@ -666,13 +666,14 @@ async def scenario_1_exact_args_and_real_tools(work_dir: Path) -> dict[str, Any]
             )
         )
         sync_engine = CopilotEngine("gpt-5", cwd=str(work_dir))
-        sync_resp = sync_engine.complete(
+        sync_resp = await asyncio.to_thread(
+            sync_engine.complete,
             Request(
                 model="copilot/gpt-5",
                 system="System.",
                 messages=(Message.user("sync check"),),
                 tools=(write_tool,),
-            )
+            ),
         )
         sync_calls = [p for p in sync_resp.message.parts if isinstance(p, ToolCallPart)]
         assert len(sync_calls) == 1 and sync_calls[0].input["content"] == EXACT_PAYLOAD
