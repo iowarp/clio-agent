@@ -171,8 +171,10 @@ def test_parent_receives_child_command_failure_and_finishes(server: Clio, builde
                 say="Delegating.",
                 then="Collected: {{tool_result}}",
             ),
+            # A delegated assignment has no person message. Match its first call
+            # after the parent's more specific rule, then relay only observed fields.
             *tool_turn(
-                "check the row count",
+                "",
                 "shell_bash",
                 {"command": command},
                 say="Checking.",
