@@ -203,12 +203,18 @@ def _answered(
 
 
 def _report(
-    clio: Clio, client: ClioClient, sid: str, receipt: str, *, attended: bool = False
+    clio: Clio,
+    client: ClioClient,
+    sid: str,
+    receipt: str,
+    *,
+    attended: bool = False,
+    count: int = 1,
 ) -> tuple[Message, dict[str, Any]]:
     approvals: set[str] | None = set() if attended else None
     try:
         messages = wait_for(
-            lambda: _answered(client, sid, approvals),
+            lambda: _answered(client, sid, approvals, count),
             90,
             "the coding worker's response",
         )
@@ -438,6 +444,54 @@ def test_installed_coder(coding_server: Clio) -> None:
             clio.post("/v1/external-agents/clio-coder/sessions", {"workspace_id": "ws_default"})
         assert locked.value.response.json()["error"]["error"] == "vault_locked"
         assert len(clio.model.requests()) == before
+
+
+# Restart the installed server and resume the same native thread before editing and landing.
+@pytest.mark.timeout(420)
+def test_installed_coder_repo_path(coding_server: Clio) -> None:
+    clio = coding_server
+    initial, receipt = uuid4().hex, uuid4().hex
+    clio.model.play(
+        [
+            {"when": {"user": "identify this checkout"}, "reply": {"text": initial}},
+            *_edit_rules("resumed receipt", receipt),
+        ]
+    )
+    source = clio.workspace
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source)
+    with clio.client() as client:
+        created = clio.post(
+            "/v1/external-agents/clio-coder/sessions", {"repo_path": str(source)}, timeout=90
+        )
+        sid = created["session"]["id"]
+        assert created["session"]["workspace_id"] == ""
+        binding = created["external_agent"]
+        assert binding["remote_session_id"]
+        client.messages.post(sid, "Identify this checkout.")
+        _, first = _report(clio, client, sid, initial)
+        _direct_requests(clio, "identify this checkout")
+        wait_for(lambda: client.sessions.get(sid).status == "idle", 30, "the initial turn")
+        clio.stop()
+        _start_coding_server(clio)
+        client.messages.post(sid, "Write and commit a resumed receipt.")
+        _, resumed = _report(clio, client, sid, receipt, attended=True, count=2)
+        _direct_requests(clio, "resumed receipt")
+        wait_for(lambda: client.sessions.get(sid).status == "idle", 30, "the resumed edit")
+        session = client.sessions.get(sid)
+        assert session.workspace_id == ""
+        assert (
+            session.metadata["external_agent"]["remote_session_id"] == binding["remote_session_id"]
+        )
+        assert first["session_id"] == resumed["session_id"] == sid
+        assert first["branch"] == resumed["branch"] == binding["branch"]
+        assert Path(first["worktree_path"]).samefile(resumed["worktree_path"])
+        _review(clio, sid, resumed, receipt)
+        assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source) == head
+        assert not subprocess.check_output(["git", "status", "--porcelain"], cwd=source)
+
+        landed = clio.post(f"/v1/sessions/{sid}/external-agent/land", {"strategy": "ff_only"})
+        assert landed["landed"] and landed["base_after"] == resumed["head_commit"], landed
+        assert (source / "receipt.txt").read_text() == receipt + "\n"
 
 
 # These journeys start fresh servers so an early REST failure cannot hide SDK failures.
