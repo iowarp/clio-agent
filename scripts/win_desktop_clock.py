@@ -57,19 +57,26 @@ def native_view(hwnd, marks):
         "boxes": names,
         "editable": bool(edits),
         "draft": draft,
-        "page": [b.window_text()[:28] for b in buttons[:6]],
+        "page": [b.window_text()[:30] for b in buttons[:42]],
+        "fields": [
+            (e.element_info.control_type, e.window_text()[:40])
+            for e in controls
+            if e.element_info.control_type in ("Edit", "Document")
+        ][:8],
     }
 
 
 def native_quit(hwnd, child):
     assert hwnd
     ctypes.windll.user32.PostMessageW(hwnd, 0x10, 0, 0)
-    for _ in range(60):
+    for attempt in range(60):
         if child.poll() is not None:
             return
         buttons = desktop.window(handle=hwnd).wrapper_object().descendants(control_type="Button")
+        if attempt in (2, 10):
+            print("CLOSE CONTROLS", [b.window_text()[:55] for b in buttons])
         for b in buttons:
-            if b.window_text() in ("Quit CLIO", "Quit") and b.is_visible():
+            if b.window_text().lower().strip().startswith("quit") and b.is_visible():
                 b.invoke()
                 return
         time.sleep(0.15)
@@ -142,6 +149,14 @@ def measure(kind):
             for item in proc.children(recursive=True):
                 try:
                     owners[item.pid, item.create_time()] = item
+                    if (
+                        item.name().lower() == "msedgewebview2.exe"
+                        and "webview-process" not in marks
+                    ):
+                        mark(
+                            "webview-process",
+                            [a for a in item.cmdline() if a.startswith("--remote-debugging-port")],
+                        )
                     if connection is None and (conn := smoke.backend_connection(item)):
                         connection = conn
                         mark("backend-created", round(item.create_time() - wall, 3))
@@ -213,17 +228,29 @@ def measure(kind):
                         mark("visible-window", hwnd)
                 if not session:
                     try:
-                        with socket.create_connection(("127.0.0.1", debug), timeout=0.04):
-                            pass
+                        for host in ["::1", "127.0.0.1"]:
+                            try:
+                                with socket.create_connection((host, debug), timeout=0.025):
+                                    break
+                            except OSError:
+                                continue
+                        else:
+                            raise TimeoutError("CDP unavailable")
                         mark("cdp-port")
-                        targets = cdp.list_targets(debug, timeout=0.5)
+                        targets = cdp.list_targets(
+                            debug, host="[::1]" if host == "::1" else host, timeout=0.5
+                        )
                         if targets:
                             mark("target-types", [t.get("type") for t in targets])
                         target = cdp.find_page_target(targets) or next(
                             (t for t in targets if t.get("type") == "webview"), None
                         )
                         if target:
-                            session = cdp.CDPSession(target["webSocketDebuggerUrl"])
+                            session = cdp.CDPSession(
+                                target["webSocketDebuggerUrl"].replace("127.0.0.1", "[::1]")
+                                if host == "::1"
+                                else target["webSocketDebuggerUrl"]
+                            )
                             mark("webview")
                     except (OSError, requests.RequestException) as exc:
                         mark("cdp-wait", type(exc).__name__)
@@ -273,13 +300,10 @@ def measure(kind):
                     ):
                         break
                     if time.perf_counter() - start - marks["answer-verified"] > 20:
-                        raise AssertionError(last)
+                        print("BLOCKED input", kind, last)
+                        break
                 time.sleep(0.055)
-            assert (
-                "interactive" in marks
-                and "answer-verified" in marks
-                and "draft-with-ready-backend" in marks
-            )
+            assert "answer-verified" in marks
         finally:
             running.set()
             owned = [
@@ -302,10 +326,12 @@ def measure(kind):
                 if "Startup checkpoint" in line or "BOOT step=" in line or "BOOT mark=" in line:
                     print("BOOT", kind, line[:180])
     print("RESULT", kind, marks)
+    return "interactive" in marks and "draft-with-ready-backend" in marks
 
 
 try:
-    measure("cold")
-    measure("repeat")
+    cold = measure("cold")
+    repeat = measure("repeat")
+    assert cold and repeat, "missing input proof"
 finally:
     model.close()
