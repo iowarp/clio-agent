@@ -201,6 +201,40 @@ class _DirectWatchEnv:
 
 
 @pytest.mark.asyncio
+async def test_shutdown_retires_an_unfinished_direct_handshake(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pending warmup must release its transport without waiting for the server."""
+    from fastmcp.client.transports import StdioTransport
+
+    from clio_agent.tools.shared_direct_connections import ConnectionClosing
+
+    entered, retired = asyncio.Event(), asyncio.Event()
+
+    @contextlib.asynccontextmanager
+    async def connecting(**kwargs: Any) -> AsyncIterator[Any]:
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+            yield
+        finally:
+            retired.set()
+
+    transport = StdioTransport(command="unused", args=[])
+    monkeypatch.setattr(transport, "connect_session", connecting)
+    app = SimpleNamespace(state=SimpleNamespace(task_history=None, task_recovery=None))
+    tasks = ExternalTasks(app)
+    warmup = asyncio.create_task(
+        external_task_connections.hold(tasks, "demo", "scope", object(), Client(transport))
+    )
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    await asyncio.wait_for(external_task_connections.close_connections(tasks), timeout=2)
+    with pytest.raises(ConnectionClosing):
+        await warmup
+    assert retired.is_set()
+
+
+@pytest.mark.asyncio
 async def test_close_connections_quiesces_held_watches_without_respawn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -156,6 +156,8 @@ class ExternalTasks:
         self.app, self.history, self.recovery = app, app.state.task_history, app.state.task_recovery
         self.connections: dict[tuple[str, str, str], ExternalConnection] = {}
         self._opening: dict[tuple[str, str, str], asyncio.Task[ExternalConnection]] = {}
+        self._handshakes: set[tuple[str, str, str]] = set()
+        self._handshakes_stopped = False
         self._pool_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
         self._pool_opening: dict[tuple[str, str, str], tuple[asyncio.Task[Any], Any]] = {}
         self._retiring: set[asyncio.Task[None]] = set()
@@ -1034,6 +1036,15 @@ class ExternalTasks:
         from clio_agent.gact.external_task_controls import cancel
 
         return await cancel(self, handle, caller=caller)
+
+    def stop_handshakes(self) -> None:
+        """Signal pending pooled launches only, never registered hosts or their RPCs."""
+        if self._handshakes_stopped:
+            return
+        self._handshakes_stopped = True
+        for key in self._handshakes:
+            logger.info("external_mcp_open_cancelled server=%s reason=server_shutdown", key[0])
+            self._opening[key].cancel()
 
     async def close(self) -> None:
         """Retire observation without claiming surviving external jobs were cancelled."""

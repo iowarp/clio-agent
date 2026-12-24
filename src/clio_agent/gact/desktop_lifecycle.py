@@ -102,10 +102,11 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
 
     Called by the authenticated ``POST /v1/desktop/shutdown`` (desktop) or
     ``POST /v1/server/shutdown`` (``clio_agent.serve``) route once the caller's
-    bearer token is verified. Three signals, in order: latch the
+    bearer token is verified. Latch the
     runtime against late reacquisition (synchronous, so it closes the race
     immediately), wake any blocked LM Studio discovery retry so it cannot add
-    its window to Desktop Quit, then ask uvicorn to exit after this response
+    its window to Desktop Quit, cancel pending pooled MCP handshakes, then
+    ask uvicorn to exit after this response
     has had a chance to flush.
 
     This function does NOT call ``release_runtime_client``. Doing so from the
@@ -135,6 +136,11 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     # (it happens later, in release_runtime_after_drain).
     storage.prepare_runtime_shutdown()
     request_discovery_shutdown()
+    # Let cold MCP launches unwind alongside the request and turn drain. The
+    # task owner still joins them before releasing Core.
+    external = getattr(app.state, "external_tasks", None)
+    if external is not None:
+        external.stop_handshakes()
 
     # Close active SSE feeds immediately so uvicorn's pre-lifespan connection
     # wait finishes in milliseconds instead of burning the desktop supervisor's

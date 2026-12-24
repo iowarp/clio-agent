@@ -99,7 +99,7 @@ async def connection(
     from clio_agent.gact.external_tasks import ExternalConnection
 
     if self._closing:
-        raise ValueError("External task observation is closing")
+        raise shared_direct_connections.ConnectionClosing("External task observation is closing")
     isolated = isinstance(configured.transport, (StdioTransport, SSETransport))
     pool = (
         pool_key(server, auth_scope, pool_owner)
@@ -133,6 +133,10 @@ async def connection(
     if opening is None:
 
         async def open_client() -> ExternalConnection:
+            if self._closing or (pool is not None and self._handshakes_stopped):
+                raise shared_direct_connections.ConnectionClosing(
+                    "External task observation is closing"
+                )
             host = ExternalConnection(
                 original.model_copy(update={"task_id": ""})
                 if original is not None
@@ -238,12 +242,27 @@ async def connection(
             )
             try:
                 # The connection outlives the turn whose call opened it (enter_connection).
-                host.client = await enter_connection(client)
+                # A pooled handshake has not submitted anything. Once connected,
+                # this opener can retire an older host with accepted work.
+                if pool is not None:
+                    self._handshakes.add(key)
+                try:
+                    host.client = await enter_connection(client)
+                finally:
+                    self._handshakes.discard(key)
                 host.tools = None
                 host.stack.push_async_exit(client)
-            except BaseException:
+            except BaseException as exc:
                 await host.stack.aclose()
                 await client.close()
+                if (
+                    pool is not None
+                    and self._handshakes_stopped
+                    and isinstance(exc, asyncio.CancelledError)
+                ):
+                    raise shared_direct_connections.ConnectionClosing(
+                        "External task observation is closing"
+                    ) from None
                 raise
             self.connections[key] = host
             await _retire_superseded(self, host)
@@ -907,6 +926,7 @@ async def _quiesce_holders(self: ExternalTasks) -> None:
 async def close_connections(self: ExternalTasks) -> None:
     """Finish acceptance, then close observation without cancelling external server jobs."""
     self._closing = True
+    self.stop_handshakes()
     # Quiesce watches ONLY on executors holding connections owned by this ExternalTasks
     # before unsharing/retiring them so shutdown never disturbs unrelated executors on
     # the same event loop.

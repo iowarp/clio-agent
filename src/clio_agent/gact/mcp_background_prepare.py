@@ -119,6 +119,7 @@ def prepare_in_background(
 
     from clio_agent.gact.mcp_readiness import background_prepare_context  # noqa: PLC0415
     from clio_agent.tools import mcp_prepare  # noqa: PLC0415
+    from clio_agent.tools.shared_direct_connections import ConnectionClosing  # noqa: PLC0415
 
     key = (_fleet_key(tool_executor), namespace)
     with _lock:
@@ -154,6 +155,9 @@ def prepare_in_background(
                         _prepare_and_settle, tool_executor, namespace, spec, background
                     )
                 future.set_result(result)
+            except ConnectionClosing as exc:
+                logger.info("mcp_prepare_cancelled namespace=%s reason=server_shutdown", namespace)
+                future.set_exception(exc)
             except Exception as exc:
                 # Already recorded typed (``failed`` + reason); the traceback is for the log.
                 logger.exception("mcp_prepare_background_failed namespace=%s", namespace)
