@@ -7,6 +7,11 @@ saved sources, and GitHub/Google Drive/Globus account status. Empty remote sourc
 do not establish that workspace files are missing. Its Activity presentation is
 the inventory the agent received, without an embedded setup button.
 
+Promoting a permitted folder to primary removes its separate grant. Changing
+the primary again does not keep access to the previous folder unless you grant
+it again. Other distinct grants stay in place. Alternate spellings of the same
+folder, including Windows short names, count only once.
+
 An ordinary A2UI Button in the answer can use the returned
 `data_source/login/{provider}` event. The server audits an owner-bound click as
 `client_ui`; it does not start an agent turn or obtain credentials. The persistent

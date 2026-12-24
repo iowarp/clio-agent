@@ -8,17 +8,20 @@ decides when two roots are the same folder.
 Roots are compared on the server's own filesystem, where
 :func:`~clio_agent.gact.routes.workspace_root_materialization.materialize_workspace_root`
 creates them. ``~``, ``..``, trailing separators and symlinks are resolved, and
-``os.path.samefile`` covers case-insensitive filesystems. The stored root keeps
+the device and file ID cover filesystem aliases. The stored root keeps
 the spelling the user gave; only the comparison is canonical.
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from clio_agent.gact.workspaces import Workspace
+
+GRANTED_ROOTS_CONFIG_KEY = "granted_write_roots"
 
 
 class WorkspaceRootConflict(ValueError):
@@ -53,6 +56,17 @@ def canonical_root(root_path: str) -> str:
     return os.path.normcase(os.path.realpath(os.path.expanduser(raw)))
 
 
+def _root_identity(path: str) -> tuple[int, int] | str:
+    """Use samefile's identity when available, including for Windows 8.3 names."""
+    resolved = os.path.realpath(os.path.expanduser(path))
+    try:
+        info = os.stat(resolved)
+    except OSError:
+        # A moved or offline directory can only be compared by its path.
+        return os.path.normcase(resolved)
+    return (info.st_dev, info.st_ino) if info.st_ino else os.path.normcase(resolved)
+
+
 def same_root(left: str, right: str) -> bool:
     """Whether two roots name the same folder. An empty root matches nothing.
 
@@ -64,13 +78,20 @@ def same_root(left: str, right: str) -> bool:
         True when both are non-empty and resolve to the same directory.
     """
 
-    left_key, right_key = canonical_root(left), canonical_root(right)
-    if not left_key or not right_key:
+    if not left.strip() or not right.strip():
         return False
-    if left_key == right_key:
-        return True
-    try:
-        return os.path.samefile(left_key, right_key)
-    except OSError:
-        # Either root is missing on disk, so the canonical strings decided it.
-        return False
+    return left == right or _root_identity(left) == _root_identity(right)
+
+
+def additional_roots(primary: str, paths: Sequence[str]) -> list[str]:
+    """Keep the first spelling of each distinct grant, never the primary itself."""
+    result: list[str] = []
+    seen = {_root_identity(primary)} if primary.strip() and paths else set()
+    for path in paths:
+        if not path.strip():
+            continue
+        identity = _root_identity(path)
+        if identity not in seen:
+            seen.add(identity)
+            result.append(path)
+    return result

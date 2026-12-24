@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 
 from clio_agent.client import ClioClient, NotFoundError, Workspace
@@ -30,6 +33,24 @@ def test_workspace_round_trip(client: ClioClient, tmp_path) -> None:
     client.workspaces.delete(created.id)
     with pytest.raises(NotFoundError):
         client.workspaces.get(created.id)
+
+
+def test_promoting_folder_consumes_only_its_grant(client: ClioClient, tmp_path: Path) -> None:
+    workspaces = client.workspaces
+    ws = workspaces.create("lab", root_path=str(tmp_path / "first"))
+    promoted = tmp_path / "LabTwo"
+    retained = tmp_path / "LabTwoOther"
+    workspaces.grant(ws.id, folder=str(promoted))
+    workspaces.grant(ws.id, folder=str(retained))
+    alias = str(promoted) + os.sep
+    if os.name == "nt":
+        alias = alias[0].lower() + alias[1:]
+    workspaces.update(ws.id, root_path=alias)
+    assert workspaces.grants(ws.id).folders == [str(retained.resolve())]
+    workspaces.grant(ws.id, folder=str(promoted))
+    workspaces.update(ws.id, root_path=str(tmp_path / "third"))
+    assert workspaces.grants(ws.id).folders == [str(retained.resolve())]
+    workspaces.revoke(ws.id, folder=str(retained))
 
 
 def test_sessions_scope_to_workspace(client: ClioClient, tmp_path) -> None:

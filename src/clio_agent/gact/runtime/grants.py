@@ -65,6 +65,7 @@ from clio_agent.gact.runtime.permission_policies import (
     NETWORK_EGRESS_REQUEST_KIND,
     _host_action_for,
 )
+from clio_agent.gact.workspace_roots import GRANTED_ROOTS_CONFIG_KEY, same_root
 from clio_agent.runtime.commitment_activity import track
 from clio_agent.runtime.net_refusals import EgressDenial
 
@@ -107,10 +108,6 @@ REASON_GRANT_RECORDED_NO_FENCE = "grant_recorded_no_active_fence"  # floor: advi
 #: so surface it honestly instead of collapsing to ``grant_applied_live`` (#1033).
 REASON_GRANT_RESTART_FAILED = "grant_restart_failed"
 REASON_GRANT_ROOT_MISSING = "grant_root_missing"  # absent, not creatable: no fence rules on it
-
-#: Persisted list of granted write roots on the workspace ``config`` (replayed into the live
-#: registry at boot so a recorded grant survives a restart — RULE 4, no new store).
-GRANTED_ROOTS_CONFIG_KEY = "granted_write_roots"
 
 #: An egress prompt waits for the person's answer, counted as turn progress (CT13); tests only.
 _EGRESS_GATE_TIMEOUT_S: float | None = None
@@ -382,15 +379,20 @@ def apply_root_grant(
 
     ws = app.state.workspaces.get(workspace_id)
     workspace_root = str(getattr(ws, "root_path", "") or "") if ws is not None else ""
-    resolved = register_write_root_grant(workspace_root, path)
+    primary = same_root(workspace_root, path)
+    resolved = (
+        Path(workspace_root).expanduser().resolve()
+        if primary
+        else register_write_root_grant(workspace_root, path)
+    )
     pattern = str(resolved)
     # Persist onto the workspace record (no new store — RULE 4) BEFORE the flush so ``update``
     # serialises the new list under the lock. ``widened`` tracks whether the territory ACTUALLY
     # changed (risk #1: an idempotent re-grant must not recycle the shared fleet).
-    widened = True
-    if ws is not None:
+    widened = not primary
+    if ws is not None and not primary:
         existing = list(ws.config.get(GRANTED_ROOTS_CONFIG_KEY) or [])
-        widened = pattern not in existing
+        widened = not any(same_root(item, pattern) for item in existing)
         if widened:
             existing.append(pattern)
         ws.config[GRANTED_ROOTS_CONFIG_KEY] = existing
@@ -435,12 +437,12 @@ def applied_reason(
 
 def workspace_keeps(app: "FastAPI", workspace_root: str, folder: Path) -> bool:
     """Whether a workspace on ``workspace_root`` has ``folder`` as a lasting grant."""
-    key = Path(workspace_root).expanduser().resolve()
     return any(
-        str(folder) in (row.config.get(GRANTED_ROOTS_CONFIG_KEY) or [])
-        and Path(row.root_path).expanduser().resolve() == key
+        same_root(row.root_path, workspace_root)
+        and any(
+            same_root(item, str(folder)) for item in row.config.get(GRANTED_ROOTS_CONFIG_KEY) or []
+        )
         for row in app.state.workspaces.list()
-        if row.root_path
     )
 
 
