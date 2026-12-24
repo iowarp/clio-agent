@@ -244,10 +244,6 @@ async function openDetails(page) {
   await pane.waitFor({ state: 'visible', timeout: 30_000 });
   return { row, pane };
 }
-const waitForPost = (page, test) =>
-  page.waitForResponse((r) => r.request().method() === 'POST' && test(r.url()), {
-    timeout: 120_000,
-  });
 
 // ---------------------------------------------------------------- phases
 async function phasePre(page, api) {
@@ -274,11 +270,25 @@ async function phasePre(page, api) {
     await dialog.getByLabel('Pinned commit').fill(commit);
     await dialog.getByLabel('Name', { exact: true }).fill(name);
   };
+  // Desktop sends REST through Tauri IPC, which the page cannot observe or hold, so
+  // an attempt's outcome is what the person sees: the form closes, or it shows a reason.
   const submit = async () => {
-    const response = waitForPost(page, (u) => u.endsWith('/v1/plugins/marketplaces'));
     await dialog.getByRole('button', { name: 'Install', exact: true }).click();
-    const r = await response;
-    return { status: r.status(), body: await r.text().catch(() => '') };
+    const closed = await poll(
+      async () => {
+        if (!(await dialog.isVisible())) return 'closed';
+        if ((await alert.count()) > 0 && (await alert.innerText()).trim()) return 'refused';
+        return null;
+      },
+      Boolean,
+      { timeout: 120_000, interval: 300, what: 'the install outcome in the form' },
+    );
+    return { closed: closed === 'closed' };
+  };
+  const reopenForm = async () => {
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached', timeout: 15_000 });
+    await openForm();
   };
 
   // Refused sources stay in the form with the service's own reason; nothing installs.
@@ -296,15 +306,25 @@ async function phasePre(page, api) {
   ];
   const refusals = {};
   await openForm();
-  for (const attempt of refused) {
+  for (const [index, attempt] of refused.entries()) {
+    // Each attempt starts from a fresh form, so the reason shown belongs to it alone.
+    if (index > 0) await reopenForm();
+    assert((await alert.count()) === 0, `${attempt.key} starts without an earlier refusal`);
     await fill(attempt);
-    const response = await submit();
-    await alert.waitFor({ state: 'visible', timeout: 90_000 });
-    await poll(() => alert.innerText(), (text) => text.trim().length > 0, { what: 'alert text' });
+    const outcome = await submit();
+    assert(!outcome.closed, `${attempt.key} keeps the form open`);
     const text = await alert.innerText();
     const lower = text.toLowerCase();
+    // The page cannot see IPC bodies; ask the service itself with the same request.
+    const direct = attempt.secret
+      ? await rest(api, 'POST', '/v1/plugins/marketplaces', {
+          source: attempt.source,
+          ...(attempt.ref ? { ref: attempt.ref } : {}),
+          name,
+        })
+      : undefined;
     const record = {
-      status: response.status,
+      service_status: direct?.status,
       alert: text,
       // The actual cause from git/ssh, not only its last line.
       cause_shown: attempt.ssh
@@ -313,12 +333,12 @@ async function phasePre(page, api) {
         : true,
       truncated_to_last_line: /failed:\s*and the repository exists\.?\s*$/i.test(text.trim()),
       secret_in_alert: attempt.secret ? text.includes(attempt.secret) : false,
-      secret_in_response: attempt.secret ? response.body.includes(attempt.secret) : false,
+      secret_in_response: direct ? direct.text.includes(attempt.secret) : false,
     };
     refusals[attempt.key] = record;
     observe('refusals', refusals);
     await shot(page, `pre-1-refused-${attempt.key}`);
-    assert(response.status >= 400, `${attempt.key} is refused (${response.status})`);
+    if (direct) assert(direct.status >= 400, `${attempt.key} is refused by the service (${direct.status})`);
     assert(!(await find(api)), `${attempt.key} installs nothing`);
     assert(record.cause_shown, `${attempt.key} shows the SSH cause: ${text}`);
     assert(!record.truncated_to_last_line, `${attempt.key} is not cut to its last line`);
@@ -326,9 +346,7 @@ async function phasePre(page, api) {
   }
 
   // Cancel, then Add again: a new form, not the last attempt's refusal.
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await dialog.waitFor({ state: 'detached', timeout: 15_000 });
-  await openForm();
+  await reopenForm();
   const reopened = {
     source: await dialog.getByLabel('Source', { exact: true }).inputValue(),
     alerts: await alert.count(),
@@ -341,8 +359,10 @@ async function phasePre(page, api) {
   // Install pinned to the first commit on main.
   await fill({ source: url, ref: 'main', commit: first });
   const install = await submit();
-  assert(install.status < 300, `install answered ${install.status}: ${install.body}`);
-  await dialog.waitFor({ state: 'detached', timeout: 120_000 });
+  if (!install.closed) {
+    await shot(page, 'pre-3-install-refused');
+    throw new Error(`install was refused: ${await alert.innerText()}`);
+  }
   observe('install.toasts', await toasts(page));
   await shot(page, 'pre-3-installed');
   await dismissToasts(page, 'en');
@@ -377,10 +397,10 @@ async function phasePre(page, api) {
   git(repoDir, 'switch', '-q', '-c', 'next');
   const third = commitMarketplace(repoDir, '3.0.0');
   git(repoDir, 'switch', '-q', 'main');
+  // Reload's result is read from its notice and the service, below.
   const reload = async () => {
-    const response = waitForPost(page, (u) => u.includes(`/v1/plugins/marketplaces/${name}/update`));
     await pane.getByRole('button', { name: 'Reload', exact: true }).click();
-    return (await response).status();
+    return 'clicked';
   };
   const pinnedReload = await reload();
   const pinnedToasts = await poll(
@@ -574,8 +594,10 @@ function setNativeSize(page, width, height) {
 }
 
 /** Whether the whole question and both buttons are on screen, unclipped and uncovered. */
-function measureConfirm(confirm) {
-  return confirm.evaluate((group) => {
+async function installPageHelpers(page) {
+  await page.evaluate(() => {
+    if (window.__proof128Measure) return;
+    window.__proof128Measure = (group) => {
     const alert = group.querySelector('[role="alert"]');
     const rect = alert.getBoundingClientRect();
     const inside = (r, box, slack = 1) =>
@@ -611,7 +633,43 @@ function measureConfirm(confirm) {
       row_overflows: group.scrollWidth > group.clientWidth + 1,
       buttons,
     };
+    };
   });
+}
+async function measureConfirm(confirm) {
+  await installPageHelpers(confirm.page());
+  return confirm.evaluate((group) => window.__proof128Measure(group));
+}
+/** Records the first render of the busy button, however brief, with a measurement. */
+async function watchBusy(page, { busyLabel, keepLabel }) {
+  await installPageHelpers(page);
+  await page.evaluate(({ busyLabel, keepLabel }) => {
+    window.__proof128BusyObserver?.disconnect();
+    window.__proof128Busy = null;
+    const name = (b) => (b.getAttribute('aria-label') || b.textContent || '').trim();
+    const off = (b) => Boolean(b?.disabled || b?.getAttribute('aria-disabled') === 'true');
+    const check = () => {
+      if (window.__proof128Busy) return;
+      const button = [...document.querySelectorAll('button')].find((b) => name(b) === busyLabel);
+      if (!button) return;
+      const group = button.closest('[role="group"]');
+      const keep = group && [...group.querySelectorAll('button')].find((b) => name(b) === keepLabel);
+      window.__proof128Busy = {
+        label: button.textContent.trim(),
+        disabled: off(button),
+        keep_disabled: keep ? off(keep) : null,
+        confirm: group ? window.__proof128Measure(group) : null,
+      };
+      window.__proof128BusyObserver.disconnect();
+    };
+    window.__proof128BusyObserver = new MutationObserver(check);
+    window.__proof128BusyObserver.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+  }, { busyLabel, keepLabel });
 }
 function assertWholeConfirm(m, question, where) {
   assert(m.question === question, `${where}: the question reads "${question}" (got "${m.question}")`);
@@ -793,43 +851,27 @@ async function phaseAgentDelete(page, api) {
     await page.waitForTimeout(500);
   }
 
-  // Delete, holding the request so the busy state can be read.
+  // Delete. Desktop's request goes through IPC and cannot be held from the page, so an
+  // observer records the busy state when it renders, and a screenshot follows if it lasts.
   await ask();
-  let release;
-  const held = new Promise((resolve) => (release = resolve));
-  const isDelete = (url) => url.pathname.startsWith('/v1/agents/user/');
-  await page.route(isDelete, async (route) => {
-    if (route.request().method() !== 'DELETE') return route.continue();
-    await held;
-    return route.continue();
-  });
-  const deleted = page.waitForResponse(
-    (r) => r.request().method() === 'DELETE' && new URL(r.url()).pathname.startsWith('/v1/agents/user/'),
-    { timeout: 60_000 },
-  );
-  let busy;
-  try {
-    await action.click();
-    const busyButton = confirm.getByRole('button', { name: label('el', 'Deleting…'), exact: true });
-    await busyButton.waitFor({ state: 'visible', timeout: 10_000 });
-    await settle(page);
-    busy = {
-      label: await busyButton.innerText(),
-      disabled: await busyButton.isDisabled(),
-      keep_disabled: await keep.isDisabled(),
-      confirm: await measureConfirm(confirm),
-    };
-    await shot(page, 'agentdel-5-deleting-busy-el-narrow');
-  } finally {
-    release();
-  }
-  const status = (await deleted).status();
-  await page.unroute(isDelete);
-  observe('busy', busy);
-  observe('delete_status', status);
+  const busyLabel = label('el', 'Deleting…');
+  await watchBusy(page, { busyLabel, keepLabel: label('el', 'Keep') });
+  await action.click();
+  const busyButton = confirm.getByRole('button', { name: busyLabel, exact: true });
+  const busyShot = await busyButton
+    .waitFor({ state: 'visible', timeout: 2_000 })
+    .then(() => shot(page, 'agentdel-5-deleting-busy-el-narrow').then(() => true))
+    .catch(() => false);
+  const busy = await poll(() => page.evaluate(() => window.__proof128Busy), Boolean, {
+    timeout: 30_000,
+    interval: 100,
+    what: 'the Greek busy state to render',
+  }).catch(() => null);
+  observe('busy', { ...busy, screenshot: busyShot });
+  assert(busy, `the busy label "${busyLabel}" rendered while deleting`);
   assert(busy.disabled && busy.keep_disabled, 'both buttons wait while deleting');
+  assert(busy.confirm, 'the busy state stays inside its confirmation');
   assertWholeConfirm(busy.confirm, question, 'while deleting');
-  assert(status < 300, `DELETE answered ${status}`);
 
   // The intended removal: only the synthetic agent, gone from the list and the service.
   await confirm.waitFor({ state: 'detached', timeout: 30_000 });
