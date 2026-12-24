@@ -1,0 +1,115 @@
+name: Hosted Windows Claude Code #716/#717 Proof
+on:
+  push:
+    branches: [jaimecernuda-716-717-win-proof]
+permissions:
+  contents: read
+
+jobs:
+  baseline-repro:
+    name: Baseline ed1e18fa3 reproduction (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PRODUCT_SHA: ed1e18fa3cc397bdb6e2f3170e187620d850cb44
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Build and install exact baseline wheel (separate from proof harness)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $probe = "$env:RUNNER_TEMP\win_claude_code_716_717_proof.py"
+          $venv = "$env:RUNNER_TEMP\venv-baseline"
+          Copy-Item scripts\win_claude_code_716_717_proof.py $probe
+          git checkout --detach $env:PRODUCT_SHA
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:PRODUCT_SHA) { throw "SHA mismatch: $actual" }
+          if (Test-Path scripts\win_claude_code_716_717_proof.py) { throw "Proof harness leaked into product!" }
+          $env:UV_PROJECT_ENVIRONMENT = $venv
+          uv sync --locked --no-install-project --python 3.14 --extra dev --quiet
+          uv build --wheel --out-dir "$env:RUNNER_TEMP\dist-baseline" --quiet
+          $wheel = (Get-Item "$env:RUNNER_TEMP\dist-baseline\clio_agent-*.whl").FullName
+          $py = "$venv\Scripts\python.exe"
+          uv pip install --python $py --no-deps $wheel
+          "PY=$py" >> $env:GITHUB_ENV
+          "PROBE=$probe" >> $env:GITHUB_ENV
+          "$venv\Scripts" >> $env:GITHUB_PATH
+      - name: Provision ephemeral Windows sandbox
+        run: '& $env:PY -B -m clio_agent.ui.cli sandbox setup --json --yes'
+      - name: Run baseline reproduction proof
+        run: '& $env:PY -B -u $env:PROBE --mode baseline --out "$env:RUNNER_TEMP\evidence-baseline.json"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-baseline-ed1e18fa3
+          path: ${{ runner.temp }}/evidence-baseline.json
+          retention-days: 5
+
+  fix-qualification:
+    name: Product fix 622635b7a qualification (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PRODUCT_SHA: 622635b7a9609223e3c5ddd0268d6d2405b5e65a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Build and install exact product-fix wheel (separate from proof harness)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $probe = "$env:RUNNER_TEMP\win_claude_code_716_717_proof.py"
+          $venv = "$env:RUNNER_TEMP\venv-fix"
+          Copy-Item scripts\win_claude_code_716_717_proof.py $probe
+          git checkout --detach $env:PRODUCT_SHA
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:PRODUCT_SHA) { throw "SHA mismatch: $actual" }
+          if (Test-Path scripts\win_claude_code_716_717_proof.py) { throw "Proof harness leaked into product!" }
+          $env:UV_PROJECT_ENVIRONMENT = $venv
+          uv sync --locked --no-install-project --python 3.14 --extra dev --quiet
+          uv build --wheel --out-dir "$env:RUNNER_TEMP\dist-fix" --quiet
+          $wheel = (Get-Item "$env:RUNNER_TEMP\dist-fix\clio_agent-*.whl").FullName
+          $py = "$venv\Scripts\python.exe"
+          uv pip install --python $py --no-deps $wheel
+          "PY=$py" >> $env:GITHUB_ENV
+          "PROBE=$probe" >> $env:GITHUB_ENV
+          "$venv\Scripts" >> $env:GITHUB_PATH
+      - name: Static checks on product-fix commit
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $files = @(
+            "src/clio_agent/providers/claude_code_bridge.py",
+            "src/clio_agent/providers/claude_code_engine.py",
+            "src/clio_agent/gact/runtime/context_tokens.py",
+            "src/clio_agent/gact/usage.py",
+            "src/clio_agent/gact/turn_state.py",
+            "src/clio_agent/gact/turn_forward.py",
+            "src/clio_agent/gact/turn_usage.py",
+            "src/clio_agent/gact/routes/context.py"
+          )
+          ruff check @files
+          ruff format --check @files
+          mypy --follow-imports=silent @files
+      - name: Provision ephemeral Windows sandbox
+        run: '& $env:PY -B -m clio_agent.ui.cli sandbox setup --json --yes'
+      - name: Run strict hosted Windows qualification proof
+        run: '& $env:PY -B -u $env:PROBE --mode strict --out "$env:RUNNER_TEMP\evidence-fix.json"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-fix-622635b7a
+          path: ${{ runner.temp }}/evidence-fix.json
+          retention-days: 5
