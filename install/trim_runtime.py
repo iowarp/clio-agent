@@ -8,7 +8,8 @@ Two safe, OS-neutral reductions that shrink file count (and Defender/copy cost):
 1. Trim ``*.dist-info`` directories to the files ``importlib.metadata`` actually
    reads (``METADATA``, ``entry_points.txt``, ``top_level.txt``). Keeps
    ``RECORD`` only for ``clio_agent-*.dist-info`` so in-place bytecode repair
-   still works.
+   still works, and the public Git origin of a source-built Kit so it can
+   retrieve unpublished components from the commit matching its catalogue.
 2. Remove non-runtime type stubs, C/Cython sources, and prose docs inside
    third-party ``site-packages`` (``.pyi``, ``.pxd``, ``.pyx``, ``.c``, ``.h``,
    ``.hpp``, ``.md``, ``.rst``, ``py.typed``). Never touches ``clio_agent/``
@@ -18,6 +19,8 @@ Two safe, OS-neutral reductions that shrink file count (and Defender/copy cost):
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import shutil
 from pathlib import Path
 
@@ -68,6 +71,26 @@ def _package_reads_pyi(pkg_dir: Path) -> bool:
     return False
 
 
+def _keep_kit_origin(path: Path, *, dry_run: bool) -> bool:
+    """Keep only the public Kit repository and exact commit, never raw installer metadata."""
+    if not path.is_file() or path.is_symlink():
+        return False
+    origin = json.loads(path.read_text(encoding="utf-8"))
+    repository = "https://github.com/iowarp/clio-kit"
+    if not isinstance(origin, dict) or origin.get("url") not in (repository, repository + ".git"):
+        return False
+    vcs = origin.get("vcs_info")
+    if not isinstance(vcs, dict) or vcs.get("vcs") != "git":
+        return False
+    commit = vcs.get("commit_id")
+    if not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{40}", commit):
+        return False
+    if not dry_run:
+        safe = {"url": origin["url"], "vcs_info": {"vcs": "git", "commit_id": commit}}
+        path.write_text(json.dumps(safe) + "\n", encoding="utf-8")
+    return True
+
+
 def trim_site_packages(site: Path, *, dry_run: bool = False) -> tuple[int, int]:
     """Trim ``*.dist-info`` and non-runtime stubs/docs under ``site``.
 
@@ -81,6 +104,10 @@ def trim_site_packages(site: Path, *, dry_run: bool = False) -> tuple[int, int]:
             keep = set(_KEEP_DIST_INFO_FILES)
             if entry.name.lower().startswith("clio_agent-"):
                 keep.add("RECORD")
+            elif entry.name.lower().startswith("clio_kit-") and _keep_kit_origin(
+                entry / "direct_url.json", dry_run=dry_run
+            ):
+                keep.add("direct_url.json")
             for child in list(entry.iterdir()):
                 if child.is_dir():
                     count = sum(1 for item in child.rglob("*") if item.is_file())

@@ -43,6 +43,36 @@ def _load_module() -> ModuleType:
 cbl = _load_module()
 
 
+def test_bundle_trim_keeps_only_pinned_public_kit_provenance(tmp_path: Path) -> None:
+    """The installed launcher needs its commit for missing assets, not build paths or credentials."""
+    site = tmp_path / "python" / "Lib" / "site-packages"
+    url = "https://github.com/iowarp/clio-kit.git"
+    vcs = {"vcs": "git", "commit_id": "a" * 40}
+    origins = {
+        "clio_kit-1": {"url": url, "vcs_info": {**vcs, "requested_revision": "private-branch"}},
+        "clio_kit-2": {"url": "file:///build/local", "dir_info": {}},
+        "clio_kit-3": {"url": url.replace("https://", "https://user@"), "vcs_info": vcs},
+        "clio_kit-4": {"url": url, "vcs_info": {**vcs, "commit_id": "main"}},
+        "clio_kit-5": {"url": url + "?token=example", "vcs_info": vcs},
+        "other-1": {"url": url, "vcs_info": vcs},
+    }
+    for name, origin in origins.items():
+        info = site / f"{name}.dist-info"
+        info.mkdir(parents=True)
+        (info / "direct_url.json").write_text(json.dumps(origin), encoding="utf-8")
+    command = [sys.executable, "-I", str(REPO_ROOT / "install" / "trim_runtime.py")]
+    command.extend(["--site-packages", str(site)])
+    subprocess.run([*command, "--dry-run"], check=True, timeout=10)
+    assert {
+        path.parent.name.removesuffix(".dist-info"): json.loads(path.read_text(encoding="utf-8"))
+        for path in site.glob("*.dist-info/direct_url.json")
+    } == origins
+    subprocess.run(command, check=True, timeout=10)
+    (remaining,) = site.glob("*.dist-info/direct_url.json")
+    assert remaining.parent.name == "clio_kit-1.dist-info"
+    assert json.loads(remaining.read_text(encoding="utf-8")) == {"url": url, "vcs_info": vcs}
+
+
 def test_standalone_resolution_entry_point_needs_no_site_packages() -> None:
     """The bare-interpreter CI resolution command must import without runtime dependencies."""
     result = subprocess.run(
