@@ -556,9 +556,12 @@ async function openAgentSettings(page, locale) {
   const target = new URL('/settings/agents', page.url());
   target.searchParams.set('locale', locale);
   await page.goto(target.href, { waitUntil: 'domcontentloaded' });
-  await page
-    .getByRole('dialog')
-    .getByRole('link', { name: label(locale, 'Agents'), exact: true })
+  // The section heading renders at every width; the sidebar link becomes a menu when narrow.
+  const dialog = page.getByRole('dialog');
+  const name = label(locale, 'Agents');
+  await dialog
+    .getByRole('heading', { name, exact: true })
+    .or(dialog.getByRole('link', { name, exact: true }))
     .first()
     .waitFor({ state: 'visible', timeout: 90_000 });
 }
