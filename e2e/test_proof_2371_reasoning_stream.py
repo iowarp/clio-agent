@@ -65,6 +65,15 @@ class ReasoningHandler(scripted.Handler):
 
     def _complete(self, body: dict[str, Any]) -> None:
         convo = scripted.Conversation(body)
+        if not _user_text(body):
+            roles = [
+                (str(m.get("role")), len(scripted._text_of(m.get("content"))))
+                for m in body.get("messages") or []
+                if isinstance(m, dict)
+            ]
+            self.srv.script.record(
+                {"at": time.time(), "no_user_message": True, "roles": roles, "rule": "-"}
+            )
         label, reply, _calls = self.srv.script.choose(convo)
         if not reply.get("reason_forever"):
             super()._complete(body)
@@ -143,6 +152,28 @@ class ReasoningHandler(scripted.Handler):
             record["end"] = f"client_disconnected:{type(exc).__name__}"
         finally:
             record["ended"] = time.time()
+
+
+def _user_text(body: dict[str, Any]) -> str:
+    messages = [m for m in body.get("messages") or [] if isinstance(m, dict)]
+    users = [m for m in messages if m.get("role") == "user"]
+    return scripted._text_of(users[-1].get("content")) if users else ""
+
+
+class _ProofConversation(scripted.Conversation):
+    """A child turn may carry its assignment outside a user message; match on its text."""
+
+    def __init__(self, body: dict[str, Any]) -> None:
+        super().__init__(body)
+        if not self.user:
+            self.user = "\n".join(
+                scripted._text_of(m.get("content"))
+                for m in body.get("messages") or []
+                if isinstance(m, dict) and m.get("role") != "tool"
+            )
+
+
+scripted.Conversation = _ProofConversation  # scratch harness: the base handler reads this name
 
 
 class ReasoningServer(scripted.Server):
