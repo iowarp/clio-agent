@@ -1,0 +1,161 @@
+# Disposable proof-only workflow for iowarp/clio-agent (staged in session files only).
+# Adapted from session 2bcab7e6's proof-issue-1437-desktop.yml (same bundle download).
+#
+# A workflow_dispatch workflow that is absent from the default branch cannot be
+# dispatched, so this runs on push to one dedicated proof branch only and never
+# touches the default branch. Before the single push, replace the three
+# placeholders under env with the coordinator-supplied values. The first step
+# fails closed while any placeholder remains or a value is malformed.
+name: Proof gact-tui #128 Desktop Git Marketplace (Disposable)
+
+on:
+  push:
+    branches:
+      - jaimecernuda-128-desktop-proof
+    paths:
+      - '.github/workflows/proof-128-desktop.yml'
+      - 'scripts/proof_issue_128_desktop/**'
+
+concurrency:
+  group: proof-128-desktop
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PROOF_BRANCH: jaimecernuda-128-desktop-proof
+  PROOF_ARTIFACT_ID: '17804264438'
+  PROOF_EXPECTED_BUNDLE_ZIP_SHA256: 'c414f260b364fab29023b1862d76cabc2d663111392e129009299bdf56314993'
+  PROOF_EXPECTED_CLIO_AGENT_COMMIT: 'dbe35d7b1aea626fd65283c043121cfe2b146290'
+  PROOF_EXPECTED_GACT_TUI_COMMIT: 'e2b1fe1c153d0ed3d03bf3224bd0311f3302b781'
+
+jobs:
+  proof-issue-128-desktop:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Fail closed on branch, placeholders or malformed pins
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GIT_REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if ($env:EVENT_NAME -ne 'push' -or $env:GIT_REF -ne "refs/heads/$env:PROOF_BRANCH") {
+            throw "This proof runs only on push to $env:PROOF_BRANCH (got $env:EVENT_NAME $env:GIT_REF)"
+          }
+          if ([string]::IsNullOrWhiteSpace($env:DEFAULT_BRANCH) -or $env:GIT_REF -eq "refs/heads/$env:DEFAULT_BRANCH") {
+            throw 'Refusing to run on the default branch or without knowing it'
+          }
+          $values = [ordered]@{
+            PROOF_ARTIFACT_ID = $env:PROOF_ARTIFACT_ID
+            PROOF_EXPECTED_BUNDLE_ZIP_SHA256 = $env:PROOF_EXPECTED_BUNDLE_ZIP_SHA256
+            PROOF_EXPECTED_CLIO_AGENT_COMMIT = $env:PROOF_EXPECTED_CLIO_AGENT_COMMIT
+            PROOF_EXPECTED_GACT_TUI_COMMIT = $env:PROOF_EXPECTED_GACT_TUI_COMMIT
+          }
+          foreach ($k in $values.Keys) {
+            if ([string]::IsNullOrWhiteSpace($values[$k]) -or $values[$k] -match 'REPLACE_WITH') {
+              throw "$k still holds its placeholder"
+            }
+          }
+          if ($env:PROOF_ARTIFACT_ID -cnotmatch '^\d+$') { throw "PROOF_ARTIFACT_ID is not numeric: '$env:PROOF_ARTIFACT_ID'" }
+          if ($env:PROOF_EXPECTED_BUNDLE_ZIP_SHA256 -cnotmatch '^[0-9a-f]{64}$') { throw "PROOF_EXPECTED_BUNDLE_ZIP_SHA256 is not a lowercase 64-char SHA-256: '$env:PROOF_EXPECTED_BUNDLE_ZIP_SHA256'" }
+          foreach ($k in @('PROOF_EXPECTED_CLIO_AGENT_COMMIT', 'PROOF_EXPECTED_GACT_TUI_COMMIT')) {
+            if ($values[$k] -cnotmatch '^[0-9a-f]{40}$') { throw "$k is not a full lowercase 40-char SHA: '$($values[$k])'" }
+          }
+          "Proof pins: artifact $env:PROOF_ARTIFACT_ID, clio_agent $env:PROOF_EXPECTED_CLIO_AGENT_COMMIT, gact_tui $env:PROOF_EXPECTED_GACT_TUI_COMMIT"
+
+      - name: Checkout disposable proof branch
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install playwright-core (CDP client only, no browser download)
+        shell: pwsh
+        run: |
+          $pkgDir = Join-Path $env:RUNNER_TEMP 'pw-cdp'
+          New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
+          Push-Location $pkgDir
+          try {
+            npm init -y | Out-Null
+            npm install --no-save playwright-core@1.52.0
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          "PLAYWRIGHT_CORE_DIR=$(Join-Path $pkgDir 'node_modules\playwright-core')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Download clio-windows-candidate-bundle from same repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          $artifactId = $env:PROOF_ARTIFACT_ID.Trim()
+          if ($artifactId -cnotmatch '^\d+$') {
+            throw "Invalid numeric artifact ID: '$artifactId'"
+          }
+          $bundleZip = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle.zip'
+          $bundleErr = Join-Path $env:RUNNER_TEMP 'artifact-download.err.log'
+          $bundleDir = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle'
+          New-Item -ItemType Directory -Path $bundleDir -Force | Out-Null
+          # Same-repo Actions API download using workflow github.token with actions:read (no cross-repo token sharing or mirror).
+          # Start-Process redirects raw stdout bytes at the OS handle level so binary ZIP bytes are never text-encoded.
+          $dl = Start-Process -FilePath 'gh' `
+            -ArgumentList @('api', "repos/$env:REPOSITORY/actions/artifacts/$artifactId/zip") `
+            -RedirectStandardOutput $bundleZip `
+            -RedirectStandardError $bundleErr `
+            -NoNewWindow -PassThru
+          $dl.WaitForExit()
+          if ($dl.ExitCode -ne 0) {
+            if (Test-Path -LiteralPath $bundleErr) { Get-Content -LiteralPath $bundleErr }
+            throw "Artifact download failed with exit code $($dl.ExitCode)"
+          }
+          $zipSha = (Get-FileHash -LiteralPath $bundleZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($zipSha -ne $env:PROOF_EXPECTED_BUNDLE_ZIP_SHA256) {
+            throw "Bundle ZIP SHA-256 $zipSha differs from the expected $env:PROOF_EXPECTED_BUNDLE_ZIP_SHA256"
+          }
+          "Bundle ZIP SHA-256 verified: $zipSha"
+          Expand-Archive -LiteralPath $bundleZip -DestinationPath $bundleDir -Force
+          Remove-Item -LiteralPath $bundleZip -Force
+          "CLIO_BUNDLE_DIR=$bundleDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Fetch the pinned gact-tui Greek catalog (public, read-only)
+        shell: pwsh
+        run: |
+          $sha = $env:PROOF_EXPECTED_GACT_TUI_COMMIT.Trim()
+          if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw "Invalid expected gact_tui commit: '$sha'" }
+          $po = Join-Path $env:RUNNER_TEMP 'gact-tui-el-messages.po'
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/iowarp/gact-tui/$sha/web/src/locales/el/messages.po" -OutFile $po
+          "CLIO_PROOF_EL_PO=$po" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 'Run gact-tui #128 Desktop Git Marketplace Proof (strict)'
+        shell: pwsh
+        run: |
+          git --version
+          $evidenceDir = Join-Path $env:RUNNER_TEMP 'issue-128-desktop-evidence'
+          & scripts/proof_issue_128_desktop/run_issue_128_desktop_proof.ps1 `
+            -BundleDir $env:CLIO_BUNDLE_DIR `
+            -ExpectedClioAgentCommit $env:PROOF_EXPECTED_CLIO_AGENT_COMMIT `
+            -ExpectedGactTuiCommit $env:PROOF_EXPECTED_GACT_TUI_COMMIT `
+            -EvidenceDir $evidenceDir `
+            -ElPo $env:CLIO_PROOF_EL_PO
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload sanitized proof evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-issue-128-desktop-evidence
+          path: |
+            ${{ runner.temp }}/issue-128-desktop-evidence/*.png
+            ${{ runner.temp }}/issue-128-desktop-evidence/*.json
+            ${{ runner.temp }}/issue-128-desktop-evidence/*.log
