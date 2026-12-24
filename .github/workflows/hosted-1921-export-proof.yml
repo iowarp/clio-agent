@@ -1,0 +1,155 @@
+name: "Hosted Windows proof for #1921"
+
+on:
+  push:
+    branches: [jaimecernuda-export-1921-proof]
+  workflow_dispatch: {}
+
+jobs:
+  export-1921-windows:
+    name: "session export #1921 + rewind (windows-latest)"
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --python 3.14 --extra dev
+      - name: "Static checks on #1921 files"
+        shell: pwsh
+        run: |
+          uv run --no-sync ruff check src/clio_agent/gact/session_export_archive.py src/clio_agent/gact/session_export_recorded_read.py tests/test_gact/test_session_export_changed_files.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync ruff format --check --diff src/clio_agent/gact/session_export_archive.py src/clio_agent/gact/session_export_recorded_read.py tests/test_gact/test_session_export_changed_files.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync mypy src/clio_agent/gact/session_export_archive.py src/clio_agent/gact/session_export_recorded_read.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: "Run export contract tests with normal repo fixtures on Windows"
+        shell: pwsh
+        run: |
+          uv run --no-sync python -B scripts/run_tests.py tests/test_gact/test_session_export_changed_files.py tests/test_gact/test_session_export_pieces.py tests/test_gact/test_session_export_rewind.py -q -rs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: "Live TCP HTTP download proof on hosted Windows"
+        shell: pwsh
+        run: |
+          @'
+          import hashlib, io, json, os, socket, tempfile, threading, time, urllib.error, urllib.request, zipfile
+          from pathlib import Path
+          import uvicorn
+          from clio_agent.gact.app import build_app
+          from clio_agent.gact.artifacts.cas import ingest_identity
+          from clio_agent.gact.artifacts.records import ArtifactKind, Custody, IdentityEvidence, Mechanism
+          from clio_agent.gact.artifacts.registry import get_registry
+
+          def sha(b: bytes) -> str:
+              return hashlib.sha256(b).hexdigest()
+
+          def free_port() -> int:
+              with socket.socket() as s:
+                  s.bind(("127.0.0.1", 0))
+                  return int(s.getsockname()[1])
+
+          with tempfile.TemporaryDirectory(prefix="c1921_") as td:
+              root = Path(td)
+              os.environ["CLIO_AGENT_HOME"] = str(root / "h")
+              os.environ["CLIO_RUNTIME_STATE_DIR"] = str(root / "s")
+              os.environ["CLIO_BROWSER_PREPARE_AT_START"] = "0"
+              ws = root / "ws"
+              ws.mkdir()
+              app = build_app(sessions_path=root / "sessions.json", agent=None)
+              port = free_port()
+              server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+              thread = threading.Thread(target=server.run, daemon=True)
+              thread.start()
+              base = f"http://127.0.0.1:{port}"
+              for _ in range(100):
+                  try:
+                      with urllib.request.urlopen(f"{base}/v1/health", timeout=2) as r:
+                          if r.status == 200:
+                              break
+                  except Exception:
+                      time.sleep(0.1)
+              else:
+                  raise RuntimeError("GACT server did not become ready")
+              try:
+                  def post_json(path: str, body: dict) -> dict:
+                      req = urllib.request.Request(
+                          f"{base}{path}",
+                          data=json.dumps(body).encode("utf-8"),
+                          headers={"Content-Type": "application/json"},
+                          method="POST",
+                      )
+                      with urllib.request.urlopen(req, timeout=30) as r:
+                          assert r.status in (200, 201), r.status
+                          return json.loads(r.read().decode("utf-8"))
+
+                  wid = post_json("/v1/workspaces", {"name": "Live1921", "root_path": str(ws)})["id"]
+                  sid = post_json("/v1/sessions", {"title": "Live1921", "workspace_id": wid})["id"]
+                  reg = get_registry(app)
+
+                  changed = ws / "changed.csv"
+                  v1, v2 = b"a,1\n", b"a,2_changed\n"
+                  changed.write_bytes(v1)
+                  aid_changed = reg.mint(
+                      workspace_id=wid, name="changed.csv", event_id="ev1", kind=ArtifactKind.DATASET,
+                      custody=Custody.WORKSPACE_REFERENCED, mechanism=Mechanism.HARNESS,
+                      evidence=IdentityEvidence.hashed_at_use(sha256=sha(v1), size_bytes=len(v1)),
+                      producer={"session_id": sid, "call_id": "c1", "tool": "fs_write_file"},
+                      path=str(changed), created_at="2026-07-01T10:00:00Z", annotation="c", session_id=sid,
+                  ).version.artifact_id
+
+                  backed = ws / "backed.csv"
+                  bv1, bv2 = b"b,1\n", b"b,2_changed\n"
+                  backed.write_bytes(bv1)
+                  ingest_identity(backed, workspace_root=ws)
+                  aid_backed = reg.mint(
+                      workspace_id=wid, name="backed.csv", event_id="ev2", kind=ArtifactKind.DATASET,
+                      custody=Custody.CAS, mechanism=Mechanism.HARNESS,
+                      evidence=IdentityEvidence.hashed_at_use(sha256=sha(bv1), size_bytes=len(bv1)),
+                      producer={"session_id": sid, "call_id": "c2", "tool": "fs_write_file"},
+                      path=str(backed), created_at="2026-07-01T10:00:01Z", annotation="b", session_id=sid,
+                  ).version.artifact_id
+
+                  changed.write_bytes(v2)
+                  backed.write_bytes(bv2)
+
+                  ticket = post_json(f"/v1/sessions/{sid}/export-download", {
+                      "mode": "full",
+                      "visual_review": {"javascript": "/*review*/", "stylesheet": "", "snapshot": {}},
+                  })
+                  dl_url = f"{base}{ticket['download_path']}"
+                  with urllib.request.urlopen(dl_url, timeout=30) as r:
+                      assert r.status == 200
+                      zip_bytes = r.read()
+                  with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+                      names = set(zf.namelist())
+                      manifest = json.loads(zf.read("manifest.json"))
+                      for f in manifest["files"]:
+                          data = zf.read(f["archive_path"])
+                          assert len(data) == f["bytes"] and sha(data) == f["sha256"]
+                      by_id = {a["artifact_id"]: a for a in manifest["artifacts"]}
+                      assert by_id[aid_changed]["archive_path"] is None
+                      assert not any(n.startswith(f"effects/{aid_changed}/") for n in names)
+                      assert any(
+                          o.get("artifact_id") == aid_changed
+                          and o.get("reason") == "recorded_bytes_changed"
+                          and o.get("expected_sha256") == sha(v1)
+                          and o.get("actual_sha256") == sha(v2)
+                          for o in manifest["omissions"]
+                      )
+                      assert zf.read(by_id[aid_backed]["archive_path"]) == bv1
+                      assert zf.read(f"workspace/{wid}/0/changed.csv") == v2
+                      assert zf.read(f"workspace/{wid}/0/backed.csv") == bv2
+
+                  try:
+                      urllib.request.urlopen(f"{base}/v1/sessions/unknown-sid/export?mode=effects", timeout=10)
+                      raise AssertionError("expected 404")
+                  except urllib.error.HTTPError as err:
+                      assert err.code == 404
+                  print("LIVE_HTTP_1921_PROOF_OK", len(zip_bytes), len(names))
+              finally:
+                  server.should_exit = True
+                  thread.join(timeout=10)
+          '@ | uv run --no-sync python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

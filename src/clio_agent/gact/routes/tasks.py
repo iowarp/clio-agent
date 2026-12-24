@@ -412,11 +412,24 @@ def register_task_routes(app: FastAPI) -> None:
         updated_since: str | None = None,
     ) -> Response:
         """Project retained work; the Work pane explicitly requests direct children."""
+        from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+            peek_rollback_etag_signature,
+            rollback_etag_signature,
+        )
+
+        rb_hit, rb_tag = peek_rollback_etag_signature(
+            app, sid, include_descendants=include_descendants
+        )
+        if not rb_hit:
+            rb_tag = await app.state.task_history.io.run(
+                lambda: rollback_etag_signature(app, sid, include_descendants=include_descendants)
+            )
         rev = app.state.task_history.revision
         sig = hashlib.sha256(
             json.dumps(
                 [
                     rev,
+                    rb_tag,
                     sid,
                     cursor,
                     limit,
@@ -463,6 +476,7 @@ def register_task_routes(app: FastAPI) -> None:
                 json.dumps(
                     [
                         body_rev,
+                        rb_tag,
                         sid,
                         cursor,
                         limit,
@@ -493,12 +507,17 @@ def register_task_routes(app: FastAPI) -> None:
     @app.get("/v1/agent-tasks/{handle}")
     async def agent_task(handle: str) -> dict[str, Any]:
         def project() -> dict[str, Any]:
+            from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
+
             access = TaskAccess(
                 app.state.task_history,
                 TaskCaller("", app.state.human_principal, human_action=True),
             )
             task = access.require(handle, "read")
             if task.kind not in {"Session", "Subagent"}:
+                raise ValueError("Task is unavailable for this operation")
+            rollback_filter = TaskRollbackFilter(app, app.state.task_history)
+            if rollback_filter.is_discarded(task):
                 raise ValueError("Task is unavailable for this operation")
             view = access.view(task)
             if waiting_for_approval(task, pending_approval_assignments(app)):

@@ -19,7 +19,7 @@ import logging
 import os
 import re
 import stat
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1891,6 +1891,610 @@ def _discarded_artifact_ids_from_scope(scope: ActiveBranchScope) -> frozenset[st
     return frozenset(found)
 
 
+def _observe_key_is_discarded(key: str, all_discarded_handles: Collection[str]) -> bool:
+    """Return True when a ``POST .../tasks/observe`` key only targets discarded handles."""
+    if not all_discarded_handles or "/tasks/observe" not in key:
+        return False
+    _, _, rest = key.partition("/tasks/observe")
+    raw_body = rest.strip()
+    if not raw_body.startswith("{"):
+        return False
+    try:
+        parsed = json.loads(raw_body)
+    except ValueError:
+        return False
+    if not isinstance(parsed, Mapping):
+        return False
+    raw_tasks = parsed.get("tasks")
+    if isinstance(raw_tasks, str):
+        handles = [raw_tasks] if raw_tasks else []
+    elif isinstance(raw_tasks, list):
+        handles = [str(item) for item in raw_tasks if isinstance(item, str) and item]
+    else:
+        return False
+    return bool(handles) and all(handle in all_discarded_handles for handle in handles)
+
+
+def _diff_row_is_discarded(
+    row: Mapping[str, Any],
+    *,
+    scope: ActiveBranchScope,
+    dropped_artifact_ids: Collection[str] = (),
+) -> bool:
+    """Return True when a file diff/change row belongs to a rolled-back call/turn/message."""
+    call_id = str(row.get("call_id") or "")
+    if call_id and call_id in scope.discarded_call_ids:
+        return True
+    turn_id = str(row.get("turn_id") or "")
+    if turn_id and turn_id in scope.discarded_turn_ids:
+        return True
+    message_id = str(row.get("message_id") or "")
+    if message_id and message_id in scope.discarded_message_ids:
+        return True
+    if dropped_artifact_ids:
+        after = row.get("after")
+        after_aid = str(after.get("artifact_id") or "") if isinstance(after, Mapping) else ""
+        row_aid = str(row.get("artifact_id") or "")
+        if (after_aid and after_aid in dropped_artifact_ids) or (
+            row_aid and row_aid in dropped_artifact_ids
+        ):
+            return True
+    return False
+
+
+def _session_has_rollback_marker(session: Any) -> bool:
+    meta = getattr(session, "metadata", None)
+    if not isinstance(meta, Mapping) and isinstance(session, Mapping):
+        meta = session.get("metadata")
+    if not isinstance(meta, Mapping):
+        return False
+    return bool(meta.get("last_rollback") or meta.get("rollback_history"))
+
+
+@dataclass(frozen=True)
+class _SessionTaskRollbackSummary:
+    """Compact cached active-branch discard summary for one rewound session."""
+
+    has_discarded_history: bool
+    discarded_handles: frozenset[str]
+    discarded_invocations: frozenset[str]
+    discarded_call_ids: frozenset[str]
+    discarded_turn_ids: frozenset[str]
+    discarded_message_ids: frozenset[str]
+    dropped_artifact_ids: frozenset[str]
+    excluded_children: frozenset[str]
+
+
+_MAX_TASK_ROLLBACK_CACHE = 256
+_MAX_SESSION_PARENT_HOPS = 16
+
+
+def _sessions_registry(app: Any) -> Any | None:
+    sessions = getattr(getattr(app, "state", None), "sessions", None)
+    if sessions is None or not callable(getattr(sessions, "get", None)):
+        return None
+    return sessions
+
+
+def _session_stamp_from_obj(session: Any) -> tuple[int, str, str, int] | None:
+    from clio_agent.gact.sessions import session_rollback_stamp  # noqa: PLC0415
+
+    return session_rollback_stamp(session)
+
+
+def _peek_session_rollback_stamp(
+    sessions: Any, sid: str
+) -> tuple[bool, tuple[int, str, str, int] | None]:
+    peek = getattr(sessions, "peek_rollback_stamp", None)
+    if callable(peek):
+        res: Any = peek(sid)
+        known, stamp = res
+        return bool(known), stamp
+    return True, _session_stamp_from_obj(sessions.get(sid))
+
+
+def _session_rollback_stamp(sessions: Any, sid: str) -> tuple[int, str, str, int] | None:
+    lookup = getattr(sessions, "rollback_stamp", None)
+    if callable(lookup):
+        res: Any = lookup(sid)
+        return res
+    return _session_stamp_from_obj(sessions.get(sid))
+
+
+def _session_parent_id(sessions: Any, sid: str) -> str:
+    sess = sessions.get(sid)
+    if sess is None:
+        return ""
+    if isinstance(sess, Mapping):
+        return str(sess.get("parent_session_id") or "")
+    return str(getattr(sess, "parent_session_id", "") or "")
+
+
+def _session_descendant_ids(sessions: Any, sid: str) -> tuple[str, ...]:
+    children_fn = getattr(sessions, "child_ids_by_parent", None)
+    by_parent: dict[str, list[str]]
+    if callable(children_fn):
+        raw = children_fn()
+        by_parent = raw if isinstance(raw, dict) else {}
+    elif isinstance(sessions, Mapping):
+        by_parent = {}
+        for child_sid, child_obj in sessions.items():
+            parent_sid = (
+                str(child_obj.get("parent_session_id") or "")
+                if isinstance(child_obj, Mapping)
+                else str(getattr(child_obj, "parent_session_id", "") or "")
+            )
+            if parent_sid:
+                by_parent.setdefault(parent_sid, []).append(str(child_sid))
+    else:
+        return ()
+    ordered: list[str] = []
+    seen = {sid}
+    queue = list(by_parent.get(sid, ()))
+    while queue:
+        cur = queue.pop(0)
+        if not cur or cur in seen:
+            continue
+        seen.add(cur)
+        ordered.append(cur)
+        queue.extend(by_parent.get(cur, ()))
+    return tuple(ordered)
+
+
+def _session_ancestor_ids(sessions: Any, sid: str) -> tuple[str, ...]:
+    ancestors: list[str] = []
+    seen = {sid}
+    cur = _session_parent_id(sessions, sid)
+    while cur and cur not in seen and len(ancestors) < _MAX_SESSION_PARENT_HOPS:
+        seen.add(cur)
+        ancestors.append(cur)
+        cur = _session_parent_id(sessions, cur)
+    return tuple(ancestors)
+
+
+def _peek_session_messages(state: Any, sid: str) -> list[Any]:
+    messages = getattr(state, "messages", None)
+    if messages is None:
+        return []
+    peek = getattr(messages, "peek", None)
+    if callable(peek):
+        rows = peek(sid)
+        return list(rows) if isinstance(rows, Sequence) else []
+    get_fn = getattr(messages, "get", None)
+    if callable(get_fn):
+        rows = get_fn(sid, ())
+        return list(rows) if isinstance(rows, Sequence) else []
+    return []
+
+
+def _descendant_walk_for_rollback(app: Any, sessions: Any, sid: str) -> list[Any]:
+    if callable(getattr(sessions, "child_ids_by_parent", None)):
+        from clio_agent.gact.session_descendants import descendant_walk  # noqa: PLC0415
+
+        walk, _ = descendant_walk(app, sid)
+        return list(walk)
+    if not isinstance(sessions, Mapping):
+        return []
+    from clio_agent.gact.session_descendants import (  # noqa: PLC0415
+        SESSION_FORK_ATTRIBUTION,
+        SessionDescendant,
+    )
+
+    walk_rows: list[Any] = []
+    for child_sid in _session_descendant_ids(sessions, sid):
+        child = sessions.get(child_sid)
+        if child is None:
+            continue
+        parent_sid = (
+            str(child.get("parent_session_id") or "")
+            if isinstance(child, Mapping)
+            else str(getattr(child, "parent_session_id", "") or "")
+        )
+        walk_rows.append(
+            SessionDescendant(
+                session_id=child_sid,
+                parent_session_id=parent_sid,
+                depth=1,
+                attribution=SESSION_FORK_ATTRIBUTION,
+            )
+        )
+    return walk_rows
+
+
+def _cached_session_task_rollback_summary(app: Any, sid: str) -> _SessionTaskRollbackSummary | None:
+    """Return a cached rollback summary for ``sid`` without rescanning traces on polls."""
+    state = getattr(app, "state", None)
+    sessions = _sessions_registry(app)
+    if state is None or sessions is None:
+        return None
+    stamp = _session_rollback_stamp(sessions, sid)
+    if stamp is None:
+        return None
+    cache: dict[str, tuple[tuple[int, str, str, int], _SessionTaskRollbackSummary]] | None = (
+        getattr(state, "_task_rollback_summary_cache", None)
+    )
+    if cache is None:
+        cache = {}
+        state._task_rollback_summary_cache = cache
+    cached = cache.get(sid)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+
+    from clio_agent.gact.session_export import _events  # noqa: PLC0415
+
+    sess = sessions.get(sid)
+    if sess is None:
+        return None
+    msg_rows = _peek_session_messages(state, sid)
+    raw_events, _ = _events(app, sid)
+    scope = resolve_active_branch(
+        app,
+        sid,
+        session=sess,
+        messages=msg_rows,
+        raw_events=raw_events,
+    )
+    if not scope.has_discarded_history:
+        summary = _SessionTaskRollbackSummary(
+            has_discarded_history=False,
+            discarded_handles=frozenset(),
+            discarded_invocations=frozenset(),
+            discarded_call_ids=frozenset(),
+            discarded_turn_ids=frozenset(),
+            discarded_message_ids=frozenset(),
+            dropped_artifact_ids=frozenset(),
+            excluded_children=frozenset(),
+        )
+    else:
+        excluded_children: set[str] = set()
+        for item in _descendant_walk_for_rollback(app, sessions, sid):
+            if item.parent_session_id in excluded_children:
+                excluded_children.add(item.session_id)
+                continue
+            if item.parent_session_id == sid and not is_descendant_active_for_parent(
+                app, item, scope
+            ):
+                excluded_children.add(item.session_id)
+        summary = _SessionTaskRollbackSummary(
+            has_discarded_history=True,
+            discarded_handles=scope.discarded_task_handles,
+            discarded_invocations=(
+                scope.discarded_message_ids | scope.discarded_turn_ids | scope.discarded_call_ids
+            ),
+            discarded_call_ids=scope.discarded_call_ids,
+            discarded_turn_ids=scope.discarded_turn_ids,
+            discarded_message_ids=scope.discarded_message_ids,
+            dropped_artifact_ids=_discarded_artifact_ids_from_scope(scope),
+            excluded_children=frozenset(excluded_children),
+        )
+
+    if len(cache) >= _MAX_TASK_ROLLBACK_CACHE and sid not in cache:
+        cache.pop(next(iter(cache)), None)
+    cache[sid] = (stamp, summary)
+    return summary
+
+
+def peek_rollback_etag_signature(
+    app: Any,
+    sid: str,
+    *,
+    include_descendants: bool = False,
+) -> tuple[bool, tuple[tuple[str, tuple[int, str, str, int]], ...]]:
+    """Return ``(hit, sig)`` from in-memory rollback stamps for ``sid``'s family only."""
+    sessions = _sessions_registry(app)
+    if sessions is None or not sid:
+        return True, ()
+    known, self_stamp = _peek_session_rollback_stamp(sessions, sid)
+    if not known:
+        return False, ()
+    peek_parents = getattr(sessions, "peek_parent_chain", None)
+    if callable(peek_parents):
+        parents_res: Any = peek_parents(sid, max_hops=_MAX_SESSION_PARENT_HOPS)
+        parents_known, parent_chain = parents_res
+        if not parents_known:
+            return False, ()
+        ancestors = list(parent_chain)
+    else:
+        ancestors = list(_session_ancestor_ids(sessions, sid))
+    family: list[str] = [sid, *ancestors]
+    if include_descendants:
+        family.extend(_session_descendant_ids(sessions, sid))
+    stamps: list[tuple[str, tuple[int, str, str, int]]] = []
+    if self_stamp is not None:
+        stamps.append((sid, self_stamp))
+    for member in family[1:]:
+        m_known, m_stamp = _peek_session_rollback_stamp(sessions, member)
+        if not m_known:
+            return False, ()
+        if m_stamp is not None:
+            stamps.append((member, m_stamp))
+    stamps.sort()
+    return True, tuple(stamps)
+
+
+def rollback_etag_signature(
+    app: Any,
+    sid: str,
+    *,
+    include_descendants: bool = False,
+) -> tuple[tuple[str, tuple[int, str, str, int]], ...]:
+    """Scoped ETag fingerprint for ``sid``, its ancestors, and optionally its descendants."""
+    sessions = _sessions_registry(app)
+    if sessions is None or not sid:
+        return ()
+    family: list[str] = [sid, *_session_ancestor_ids(sessions, sid)]
+    if include_descendants:
+        family.extend(_session_descendant_ids(sessions, sid))
+    stamps: list[tuple[str, tuple[int, str, str, int]]] = []
+    seen: set[str] = set()
+    for member in family:
+        if not member or member in seen:
+            continue
+        seen.add(member)
+        stamp = _session_rollback_stamp(sessions, member)
+        if stamp is not None:
+            stamps.append((member, stamp))
+    stamps.sort()
+    return tuple(stamps)
+
+
+class TaskRollbackFilter:
+    """Scoped active-branch predicate for ``TaskHistory`` queries and live observations."""
+
+    def __init__(self, app: Any, history: Any) -> None:
+        self._app = app
+        self._history = history
+        self._sessions = _sessions_registry(app)
+        self._local: dict[str, _SessionTaskRollbackSummary | None] = {}
+
+    def _summary(self, sid: str) -> _SessionTaskRollbackSummary | None:
+        if not sid or self._sessions is None:
+            return None
+        if sid in self._local:
+            return self._local[sid]
+        summary = _cached_session_task_rollback_summary(self._app, sid)
+        self._local[sid] = summary
+        return summary
+
+    def is_session_excluded(self, sid: str) -> bool:
+        """Return True when ``sid`` was created on a rewound-away branch of an ancestor."""
+        if not sid or self._sessions is None:
+            return False
+        child_sid = sid
+        seen = {sid}
+        parent_sid = _session_parent_id(self._sessions, sid)
+        while parent_sid and parent_sid not in seen and len(seen) <= _MAX_SESSION_PARENT_HOPS:
+            seen.add(parent_sid)
+            parent_summary = self._summary(parent_sid)
+            if parent_summary is not None and parent_summary.has_discarded_history:
+                if (
+                    child_sid in parent_summary.excluded_children
+                    or sid in parent_summary.excluded_children
+                ):
+                    return True
+            child_sid = parent_sid
+            parent_sid = _session_parent_id(self._sessions, parent_sid)
+        return False
+
+    def rewound_sessions_among(
+        self,
+        sids: Iterable[str],
+        *,
+        max_cold_reads: int | None = None,
+    ) -> tuple[str, ...] | None:
+        """Return the subset of ``sids`` carrying rollback metadata, bounding cold reads."""
+        if self._sessions is None:
+            return ()
+        rewound: list[str] = []
+        seen: set[str] = set()
+        cold_reads = 0
+        for sid in sids:
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            known, stamp = _peek_session_rollback_stamp(self._sessions, sid)
+            if not known:
+                if max_cold_reads is not None and cold_reads >= max_cold_reads:
+                    return None
+                cold_reads += 1
+                stamp = _session_rollback_stamp(self._sessions, sid)
+            if stamp is not None:
+                rewound.append(sid)
+        return tuple(rewound)
+
+    def discarded_handles_for_sessions(self, rewound_sids: Iterable[str]) -> frozenset[str]:
+        """Return discarded task handles for ``rewound_sids`` using TaskHistory indexes only."""
+        if self._sessions is None:
+            return frozenset()
+        state = getattr(self._app, "state", None)
+        cache: dict[str, tuple[tuple[int, str, str, int], int, frozenset[str]]] | None = (
+            getattr(state, "_task_discarded_handles_cache", None) if state is not None else None
+        )
+        if state is not None and cache is None:
+            cache = {}
+            state._task_discarded_handles_cache = cache
+        revision = int(getattr(self._history, "revision", 0) or 0)
+        combined: set[str] = set()
+        for rsid in rewound_sids:
+            if not rsid:
+                continue
+            stamp = _session_rollback_stamp(self._sessions, rsid)
+            if stamp is None:
+                continue
+            if cache is not None:
+                cached = cache.get(rsid)
+                if cached is not None and cached[0] == stamp and cached[1] == revision:
+                    combined.update(cached[2])
+                    continue
+            summary = self._summary(rsid)
+            if summary is None or not summary.has_discarded_history:
+                session_handles: frozenset[str] = frozenset()
+            else:
+                handles: set[str] = set(summary.discarded_handles)
+                if summary.discarded_invocations:
+                    inv_fn = getattr(self._history, "invocation_handles", None)
+                    if callable(inv_fn):
+                        inv_handles: Any = inv_fn(rsid, set(summary.discarded_invocations))
+                        handles.update(inv_handles)
+                desc_fn = getattr(self._history, "descendant_handles", None)
+                if callable(desc_fn):
+                    for handle in tuple(handles):
+                        desc_handles: Any = desc_fn(handle)
+                        handles.update(desc_handles)
+                tree_fn = getattr(self._history, "tree_handles", None)
+                if callable(tree_fn):
+                    for child_sid in summary.excluded_children:
+                        child_handles: Any = tree_fn(child_sid)
+                        handles.update(child_handles)
+                session_handles = frozenset(handles)
+            if cache is not None:
+                if len(cache) >= _MAX_TASK_ROLLBACK_CACHE and rsid not in cache:
+                    cache.pop(next(iter(cache)), None)
+                cache[rsid] = (stamp, revision, session_handles)
+            combined.update(session_handles)
+        return frozenset(combined)
+
+    def is_discarded(self, task: Any) -> bool:
+        """Return True when ``task`` (or any ancestor task/session) was rewound away."""
+        if self._sessions is None:
+            return False
+        current = task
+        seen: set[str] = set()
+        while current is not None:
+            handle = str(getattr(current, "handle", "") or "")
+            if not handle or handle in seen:
+                break
+            seen.add(handle)
+            owner = getattr(current, "owner", None)
+            owner_sid = str(getattr(owner, "session_id", "") or "")
+            invocation_id = str(getattr(current, "invocation_id", "") or "")
+            owner_summary = self._summary(owner_sid)
+            if owner_summary is not None and owner_summary.has_discarded_history:
+                if handle in owner_summary.discarded_handles:
+                    return True
+                if invocation_id and invocation_id in owner_summary.discarded_invocations:
+                    return True
+            parent_handle = str(getattr(owner, "parent_handle", "") or "")
+            parent = self._history.task_snapshot(parent_handle) if parent_handle else None
+            if parent is not None:
+                parent_owner = getattr(parent, "owner", None)
+                parent_sid = str(getattr(parent_owner, "session_id", "") or "")
+                if parent_sid and parent_sid != owner_sid:
+                    parent_summary = self._summary(parent_sid)
+                    if parent_summary is not None and parent_summary.has_discarded_history:
+                        if owner_sid in parent_summary.excluded_children:
+                            return True
+                        if handle in parent_summary.discarded_handles:
+                            return True
+                        if invocation_id and invocation_id in parent_summary.discarded_invocations:
+                            return True
+                current = parent
+                continue
+            # Root-level Subagent/Session task without parent_handle: check session parent chain.
+            parent_sid = _session_parent_id(self._sessions, owner_sid)
+            child_sid = owner_sid
+            visited_sids = {owner_sid}
+            while (
+                parent_sid
+                and parent_sid not in visited_sids
+                and len(visited_sids) <= _MAX_SESSION_PARENT_HOPS
+            ):
+                visited_sids.add(parent_sid)
+                parent_summary = self._summary(parent_sid)
+                if parent_summary is not None and parent_summary.has_discarded_history:
+                    if (
+                        child_sid in parent_summary.excluded_children
+                        or owner_sid in parent_summary.excluded_children
+                    ):
+                        return True
+                    if handle in parent_summary.discarded_handles:
+                        return True
+                    if invocation_id and invocation_id in parent_summary.discarded_invocations:
+                        return True
+                child_sid = parent_sid
+                parent_sid = _session_parent_id(self._sessions, parent_sid)
+            break
+        return False
+
+
+def _diff_row_is_discarded_by_summary(
+    row: Mapping[str, Any],
+    *,
+    summary: _SessionTaskRollbackSummary,
+) -> bool:
+    call_id = str(row.get("call_id") or "")
+    if call_id and call_id in summary.discarded_call_ids:
+        return True
+    turn_id = str(row.get("turn_id") or "")
+    if turn_id and turn_id in summary.discarded_turn_ids:
+        return True
+    message_id = str(row.get("message_id") or "")
+    if message_id and message_id in summary.discarded_message_ids:
+        return True
+    if summary.dropped_artifact_ids:
+        after = row.get("after")
+        after_aid = str(after.get("artifact_id") or "") if isinstance(after, Mapping) else ""
+        row_aid = str(row.get("artifact_id") or "")
+        if (after_aid and after_aid in summary.dropped_artifact_ids) or (
+            row_aid and row_aid in summary.dropped_artifact_ids
+        ):
+            return True
+    return False
+
+
+def filter_session_diffs(
+    app: Any,
+    session: Any,
+    diffs: Sequence[dict[str, Any]],
+    changes: Sequence[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Filter live ``GET /v1/sessions/{sid}/diffs`` rows to the active branch."""
+    if not diffs and not changes:
+        return list(diffs), list(changes)
+    sid = str(
+        getattr(session, "id", "") or (session.get("id") if isinstance(session, Mapping) else "")
+    )
+    if not sid:
+        return list(diffs), list(changes)
+    summary = _cached_session_task_rollback_summary(app, sid)
+    if summary is None or not summary.has_discarded_history:
+        return list(diffs), list(changes)
+    kept_diffs = [
+        row for row in diffs if not _diff_row_is_discarded_by_summary(row, summary=summary)
+    ]
+    kept_changes = [
+        row for row in changes if not _diff_row_is_discarded_by_summary(row, summary=summary)
+    ]
+    return kept_diffs, kept_changes
+
+
+def _filter_context_usage_metadata(
+    meta: Mapping[str, Any],
+    scope: ActiveBranchScope | None,
+) -> tuple[dict[str, Any], bool]:
+    if scope is None or not scope.has_discarded_history or not scope.discarded_turn_ids:
+        return dict(meta), False
+    usage_by_scope = meta.get("context_usage_by_scope")
+    if not isinstance(usage_by_scope, Mapping):
+        return dict(meta), False
+    kept_usage = {
+        scope_key: entry
+        for scope_key, entry in usage_by_scope.items()
+        if not (
+            isinstance(entry, Mapping)
+            and str(entry.get("turn_id") or "") in scope.discarded_turn_ids
+        )
+    }
+    if len(kept_usage) == len(usage_by_scope):
+        return dict(meta), False
+    next_meta = dict(meta)
+    if kept_usage:
+        next_meta["context_usage_by_scope"] = kept_usage
+    else:
+        next_meta.pop("context_usage_by_scope", None)
+    return next_meta, True
+
+
 def filter_session_artifact_metadata(
     session_wire: Mapping[str, Any],
     *,
@@ -1899,12 +2503,15 @@ def filter_session_artifact_metadata(
     dropped_artifact_ids: Collection[str] = (),
     rolled_back_heads: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], bool]:
-    """Project active-branch ``session.metadata['artifacts']`` without mutating stored audit."""
+    """Project active-branch ``session.metadata`` (artifacts + context usage) without mutating stored audit."""
     meta = session_wire.get("metadata")
     if not isinstance(meta, Mapping):
         return dict(session_wire), False
-    raw_art = meta.get("artifacts")
+    base_meta, usage_changed = _filter_context_usage_metadata(meta, scope)
+    raw_art = base_meta.get("artifacts")
     if not isinstance(raw_art, Mapping):
+        if usage_changed:
+            return {**session_wire, "metadata": base_meta}, True
         return dict(session_wire), False
 
     excluded_ids = set(dropped_artifact_ids)
@@ -1912,6 +2519,8 @@ def filter_session_artifact_metadata(
         excluded_ids.update(_discarded_artifact_ids_from_scope(scope))
     has_scope_rewinds = scope is not None and scope.has_discarded_history
     if not has_scope_rewinds and not excluded_ids and not rolled_back_heads:
+        if usage_changed:
+            return {**session_wire, "metadata": base_meta}, True
         return dict(session_wire), False
 
     sid = str(session_wire.get("id") or (scope.session_id if scope is not None else ""))
@@ -1951,18 +2560,20 @@ def filter_session_artifact_metadata(
                         "names": filtered_names,
                         "count": max(len(filtered_names), int(rebuilt.get("count", 0)) - removed),
                     }
-            if rebuilt != dict(raw_art):
-                next_meta = {**meta, "artifacts": rebuilt}
+            if rebuilt != dict(raw_art) or usage_changed:
+                next_meta = {**base_meta, "artifacts": rebuilt}
                 return {**session_wire, "metadata": next_meta}, True
             return dict(session_wire), False
 
     raw_names = raw_art.get("names")
     if not isinstance(raw_names, Mapping):
+        if usage_changed:
+            return {**session_wire, "metadata": base_meta}, True
         return dict(session_wire), False
 
     kept_names: dict[str, Any] = {}
     removed_count = 0
-    changed = False
+    changed = usage_changed
     rb_heads = rolled_back_heads or {}
     for name, info in raw_names.items():
         if name in rb_heads:
@@ -1984,7 +2595,7 @@ def filter_session_artifact_metadata(
     next_art["names"] = kept_names
     if isinstance(raw_art.get("count"), int):
         next_art["count"] = max(len(kept_names), raw_art["count"] - removed_count)
-    next_meta = {**meta, "artifacts": next_art}
+    next_meta = {**base_meta, "artifacts": next_art}
     return {**session_wire, "metadata": next_meta}, True
 
 
@@ -2614,7 +3225,10 @@ def filter_snapshot_for_active_branch(
                 if isinstance(payload.get("total"), int):
                     updated_payload["total"] = len(filtered)
 
-        # 2. Task query lists (/v1/tasks/query, /v1/sessions/{sid}/tasks/query) & single-task rows
+        # 2. Task & process lists (/tasks/query, /async-processes, /tasks/observe) & single-task rows
+        if all_discarded_handles and _observe_key_is_discarded(key, all_discarded_handles):
+            changed = True
+            continue
         if isinstance(payload.get("tasks"), list) and (
             all_discarded_handles or all_discarded_invocations or excluded_session_ids
         ):
@@ -2634,10 +3248,25 @@ def filter_snapshot_for_active_branch(
                 )
             ]
             if len(filtered_tasks) != len(payload["tasks"]):
+                removed_tasks = len(payload["tasks"]) - len(filtered_tasks)
                 entry_changed = True
                 updated_payload["tasks"] = filtered_tasks
                 if isinstance(payload.get("total"), int):
-                    updated_payload["total"] = len(filtered_tasks)
+                    updated_payload["total"] = max(
+                        len(filtered_tasks), payload["total"] - removed_tasks
+                    )
+            if isinstance(payload.get("views"), Mapping) and all_discarded_handles:
+                filtered_views = {
+                    handle: evidence
+                    for handle, evidence in payload["views"].items()
+                    if handle not in all_discarded_handles
+                }
+                if len(filtered_views) != len(payload["views"]):
+                    entry_changed = True
+                    if filtered_views:
+                        updated_payload["views"] = filtered_views
+                    else:
+                        updated_payload.pop("views", None)
         elif (
             ("/tasks/" in key or "/agent-tasks/" in key)
             and (all_discarded_handles or all_discarded_invocations or excluded_session_ids)
@@ -2652,6 +3281,33 @@ def filter_snapshot_for_active_branch(
         ):
             changed = True
             continue
+
+        if isinstance(payload.get("processes"), list) and (
+            all_discarded_handles or all_discarded_invocations or excluded_session_ids
+        ):
+            filtered_processes = [
+                item
+                for item in payload["processes"]
+                if not (
+                    isinstance(item, Mapping)
+                    and _snapshot_task_is_discarded(
+                        item,
+                        url_sid=url_sid,
+                        rewound_scopes=rewound_scopes,
+                        all_discarded_handles=all_discarded_handles,
+                        all_discarded_invocations=all_discarded_invocations,
+                        excluded_sessions=excluded_session_ids,
+                    )
+                )
+            ]
+            if len(filtered_processes) != len(payload["processes"]):
+                removed_processes = len(payload["processes"]) - len(filtered_processes)
+                entry_changed = True
+                updated_payload["processes"] = filtered_processes
+                if isinstance(payload.get("total"), int):
+                    updated_payload["total"] = max(
+                        len(filtered_processes), payload["total"] - removed_processes
+                    )
 
         # 3. Artifact lists (/artifacts -> artifacts[], used[])
         if discarded_calls_by_sid or excluded_session_ids:
@@ -2800,6 +3456,36 @@ def filter_snapshot_for_active_branch(
 
             next_payload: dict[str, Any] = dict(payload)
             payload_changed = False
+
+            # File diffs/changes (/v1/sessions/{sid}/diffs, /messages/{mid}/diffs)
+            if "/diffs" in key and (rewound_scopes or excluded_session_ids):
+                diff_sid = _snapshot_url_session_id(key)
+                if diff_sid and diff_sid in excluded_session_ids:
+                    changed = True
+                    continue
+                diff_scope = rewound_scopes.get(diff_sid)
+                if diff_scope is not None:
+                    diff_dropped_aids = dropped_artifact_ids | _discarded_artifact_ids_from_scope(
+                        diff_scope
+                    )
+                    for list_key in ("diffs", "changes"):
+                        raw_rows = payload.get(list_key)
+                        if isinstance(raw_rows, list):
+                            kept_rows = [
+                                row
+                                for row in raw_rows
+                                if not (
+                                    isinstance(row, Mapping)
+                                    and _diff_row_is_discarded(
+                                        row,
+                                        scope=diff_scope,
+                                        dropped_artifact_ids=diff_dropped_aids,
+                                    )
+                                )
+                            ]
+                            if len(kept_rows) != len(raw_rows):
+                                next_payload[list_key] = kept_rows
+                                payload_changed = True
 
             # Workspace file listing (/v1/workspaces/{wid}/files?...)
             if url_wid and isinstance(payload.get("entries"), list):
