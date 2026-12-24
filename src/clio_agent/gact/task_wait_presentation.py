@@ -73,10 +73,6 @@ def mark_wait_interrupted(presentation: dict[str, Any], source: str = "") -> Non
     reason = {
         "mail_received": "Interrupted by mail; unfinished tasks continue.",
         "stopped": "Interrupted by a stop request; unfinished tasks continue.",
-        "awaiting_input": (
-            "Returned early: the unfinished agents ended their turn waiting for a message, "
-            "and nothing else will wake them."
-        ),
         "session_cancelled": "Interrupted by session cancellation; unfinished tasks may continue.",
     }.get(source, "Interrupted; unfinished tasks may continue.")
     presentation["diagnostic"] = reason
@@ -223,11 +219,6 @@ def wait_presentation(args: Mapping[str, Any], result: Mapping[str, Any]) -> dic
         policy += " New input is available to this agent; unfinished tasks continue."
     elif result.get("interrupted") == "stopped":
         policy += " This wait stopped; unfinished tasks continue."
-    elif result.get("interrupted") == "awaiting_input":
-        policy += (
-            " It returned early: the unfinished agents are waiting for a message"
-            " and nothing else will wake them."
-        )
     elif pending:
         policy += " Unfinished tasks continue."
     blocks: list[dict[str, Any]] = [

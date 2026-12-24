@@ -342,9 +342,9 @@ class TaskOperations:
         ``settle_stopped`` (an agent's wait) settles only the stopped child: a person's
         Stop on the child alone leaves its assignment open, and nothing else would end
         the parent's wait. The parent is told, and decides what follows. A yielded child
-        stays open; once every member still awaited has yielded with nothing to wake it,
-        the wait returns ``interrupted`` ``awaiting_input`` with those members marked
-        ``waiting`` in ``unfinished`` and their last reports (#1971).
+        stays open and the wait goes on (the person or a message may still answer it);
+        whenever the wait returns with it unfinished, its row is marked ``waiting``
+        ``awaiting_input`` with its last report (#1971).
         ``interrupt_on_mail`` returns a truthful snapshot when authorized
         coordination/input needs the caller. It never settles or consumes a task.
         ``report`` (an agent's wait) returns a finished child agent's report without its
@@ -410,20 +410,6 @@ class TaskOperations:
                     )
                     if not pending or uncertain or (return_when == "any" and outcomes):
                         return _wait_value(outcomes, unfinished, timed_out=False, awaiting=awaiting)
-                    left_open = [
-                        row["handle"] for row in unfinished if row.get("waiting") == AWAITING_INPUT
-                    ]
-                    if left_open and len(left_open) == len(pending):
-                        # Every remaining member yielded and nothing in CLIO will wake it:
-                        # the wait would never end (#1971). They stay open; the parent is
-                        # told, with their last reports, and decides what follows.
-                        return _wait_value(
-                            outcomes,
-                            unfinished,
-                            timed_out=False,
-                            interrupted=AWAITING_INPUT,
-                            awaiting=awaiting,
-                        )
                     remaining = None if deadline is None else max(0.0, deadline - loop.time())
                     if remaining == 0:
                         return _wait_value(outcomes, unfinished, timed_out=True, awaiting=awaiting)
