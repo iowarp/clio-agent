@@ -48,7 +48,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: iowarp/gact-tui
-          ref: bf7f3f719e603884fdc8ef7967ddda1149ec0431
+          ref: ${{ env.EXPECTED_WEB_PRODUCT_SHA }}
           path: web-repo
 
       - name: Setup Node + pnpm
