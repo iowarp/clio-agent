@@ -411,8 +411,13 @@ class PluginStore:
             state = self.read_state()
             if not default:
                 self._check_name_free(state, market, fetched.url, parent)
+            current_entry = state["marketplaces"].get(market)
+            if current_entry:
+                self._guard_reload_errors(state, market, prepared)
             state["marketplaces"][market] = entry
-            summary = self._commit_apply(state, market, entry, prepared)
+            summary = self._commit_apply(
+                state, market, entry, prepared, preserve_failed=bool(current_entry)
+            )
             self._write_state(state)
         for pin in summary.pop("federated_pins", []):
             try:
@@ -496,32 +501,148 @@ class PluginStore:
         records: list[PluginRecord] = []
         held: list[str] = []
         pending_updates: dict[str, dict[str, Any]] = {}
+        failed_record_ids: set[str] = set()
+        record_error_diags: list[Diagnostic] = []
         for record in [*contents.plugins, *git_records]:
+            prev_digest = digests.get(record.id)
             if approve and (not only or record.id in only):
                 digests[record.id] = record.executable_digest
             known = digests.get(record.id)
+            trusted_ok = True
             if trusted and known == record.executable_digest:
-                record = self._load_trusted(record, market, diagnostics)
+                record, trusted_ok = self._load_trusted(record, market, diagnostics)
             elif trusted and record.has_executable_parts:
                 held.append(record.id)
                 if known:
                     pending_updates[f"{market}/{record.id}"] = record.to_dict()
                     continue
+            rec_errors = [d for d in record.diagnostics if d.severity == "error"]
+            if not trusted_ok or rec_errors:
+                failed_record_ids.add(record.id)
+                record_error_diags.extend(rec_errors)
+                if prev_digest is not None:
+                    digests[record.id] = prev_digest
+                else:
+                    digests.pop(record.id, None)
             records.append(record)
         # Trust in some plugins of a marketplace is none in its agents' Python.
         agents = approve and (not only or AGENTS_DIGEST in only)
+        agent_diag_start = len(diagnostics)
         agent_specs = self._prepare_agents(market, snapshot, entry, digests, agents, diagnostics)
+        failed_agents = any(d.severity == "error" for d in diagnostics[agent_diag_start:])
+        loaded_valid_ids = {r.id for r in records if r.id not in failed_record_ids}
+        failed_plugins = (
+            {d.plugin for d in diagnostics if d.severity == "error" and d.plugin} - loaded_valid_ids
+        ) | failed_record_ids
         return {
             "trusted": trusted,
             "digests": digests,
             "git_cached": git_cached,
             "diagnostics": diagnostics,
+            "record_error_diags": record_error_diags,
             "records": records,
             "held": held,
             "pending_updates": pending_updates,
             "agent_specs": agent_specs,
+            "failed_plugins": failed_plugins,
+            "failed_record_ids": failed_record_ids,
+            "failed_agents": failed_agents,
             "federated": list(contents.federated),
         }
+
+    @staticmethod
+    def _reload_has_valid_progress(
+        state: dict[str, Any], market: str, prepared: dict[str, Any]
+    ) -> bool:
+        """Whether reloading ``market`` advances at least one valid plugin or agent."""
+
+        failed_plugins: set[str] = set(prepared.get("failed_plugins") or ())
+        failed_record_ids: set[str] = set(prepared.get("failed_record_ids") or ())
+        failed_agents = bool(prepared.get("failed_agents"))
+
+        prev_plugins = {
+            k.split("/", 1)[1]: v
+            for k, v in state["plugins"].items()
+            if k.split("/", 1)[0] == market
+        }
+        prev_pending = {
+            k.split("/", 1)[1]: v
+            for k, v in state["pending"].items()
+            if k.split("/", 1)[0] == market
+        }
+        prev_agents = {
+            k.split("/", 1)[1]: v
+            for k, v in state["agents"].items()
+            if k.split("/", 1)[0] == market
+        }
+
+        def _plugin_sig(row: dict[str, Any]) -> tuple[str, str, str]:
+            return (
+                str(row.get("version") or ""),
+                str(row.get("executable_digest") or ""),
+                str(row.get("text_digest") or ""),
+            )
+
+        records: list[PluginRecord] = prepared["records"]
+        valid_records = [r for r in records if r.id not in failed_record_ids]
+        for record in valid_records:
+            prev = prev_plugins.get(record.id)
+            if prev is None or _plugin_sig(prev) != (
+                record.version,
+                record.executable_digest,
+                record.text_digest,
+            ):
+                return True
+
+        held_set = set(prepared["held"])
+        for key, row in prepared["pending_updates"].items():
+            pid = key.split("/", 1)[1]
+            if pid in failed_plugins:
+                continue
+            prev = prev_pending.get(pid)
+            if prev is None or _plugin_sig(prev) != _plugin_sig(row):
+                return True
+
+        # Legitimate removal of a previously installed plugin that did not fail loading.
+        present_or_failed = {r.id for r in records} | held_set | failed_plugins
+        if any(pid not in present_or_failed for pid in prev_plugins):
+            return True
+
+        agent_specs = prepared["agent_specs"]
+        if agent_specs is not None:
+            for spec in agent_specs:
+                prev = prev_agents.get(spec.id)
+                if prev is None or str(prev.get("checksum") or "") != spec.checksum:
+                    return True
+            if not failed_agents:
+                new_agent_ids = {spec.id for spec in agent_specs}
+                if any(aid not in new_agent_ids for aid in prev_agents):
+                    return True
+
+        return False
+
+    @classmethod
+    def _guard_reload_errors(
+        cls, state: dict[str, Any], market: str, prepared: dict[str, Any]
+    ) -> None:
+        """Abort an existing marketplace reload if it only produced errors and no valid progress."""
+
+        error_diags = [
+            *(d for d in prepared["diagnostics"] if d.severity == "error"),
+            *(prepared.get("record_error_diags") or ()),
+        ]
+        if not error_diags:
+            return
+        if cls._reload_has_valid_progress(state, market, prepared):
+            return
+        details = "; ".join(
+            f"{d.plugin}: {d.message}" if d.plugin else d.message for d in error_diags[:3]
+        )
+        raise StoreError(
+            "marketplace_invalid",
+            f"reload of marketplace {market!r} failed validation; kept previous working "
+            f"revision: {details}",
+        )
 
     @staticmethod
     def _commit_apply(
@@ -529,6 +650,8 @@ class PluginStore:
         market: str,
         entry: dict[str, Any],
         prepared: dict[str, Any],
+        *,
+        preserve_failed: bool = False,
     ) -> dict[str, Any]:
         """Merge a prepared apply into ``state`` (fast, in-memory, under ``self.lock``)."""
 
@@ -536,28 +659,54 @@ class PluginStore:
         entry["fetch_cache"] = sorted({*(entry.get("fetch_cache") or []), *prepared["git_cached"]})
         records: list[PluginRecord] = prepared["records"]
         held: list[str] = prepared["held"]
+        failed_plugins: set[str] = (
+            set(prepared.get("failed_plugins") or ()) if preserve_failed else set()
+        )
+        failed_record_ids: set[str] = (
+            set(prepared.get("failed_record_ids") or ()) if preserve_failed else set()
+        )
+        failed_agents = bool(prepared.get("failed_agents")) if preserve_failed else False
         for key, value in prepared["pending_updates"].items():
             state["pending"][key] = value
         for key in [k for k in state["plugins"] if k.split("/", 1)[0] == market]:
-            if key.split("/", 1)[1] not in {record.id for record in records} | set(held):
+            pid = key.split("/", 1)[1]
+            if pid not in {record.id for record in records} | set(held) | failed_plugins:
                 del state["plugins"][key]
         held_now = {f"{market}/{rid}" for rid in held}
         for key in [k for k in state["pending"] if k.split("/", 1)[0] == market]:
             if key not in held_now:
                 del state["pending"][key]
+        applied_ids: list[str] = []
         for record in records:
-            state["plugins"][f"{market}/{record.id}"] = record.to_dict()
+            key = f"{market}/{record.id}"
+            if record.id in failed_record_ids and key in state["plugins"]:
+                # Preserve the last working plugin record when its reload failed validation.
+                continue
+            state["plugins"][key] = record.to_dict()
+            if record.id not in held:
+                applied_ids.append(record.id)
         agent_specs = prepared["agent_specs"]
         agents: list[str] | None
         if agent_specs is None:
             agents = None
         else:
+            loaded_agent_ids = {spec.id for spec in agent_specs}
             for key in [k for k in state["agents"] if k.split("/", 1)[0] == market]:
+                aid = key.split("/", 1)[1]
+                if failed_agents and aid not in loaded_agent_ids:
+                    # Preserve previously working agents when agent import failed on reload.
+                    continue
                 del state["agents"][key]
             for spec in agent_specs:
                 state["agents"][f"{market}/{spec.id}"] = spec.to_dict()
             agents = [spec.id for spec in agent_specs]
-        diagnostics: list[Diagnostic] = prepared["diagnostics"]
+        seen_diags: set[tuple[str, str, str, str]] = set()
+        diagnostics: list[Diagnostic] = []
+        for diag in [*prepared["diagnostics"], *(prepared.get("record_error_diags") or ())]:
+            sig = (diag.severity, diag.code, diag.message, diag.plugin)
+            if sig not in seen_diags:
+                seen_diags.add(sig)
+                diagnostics.append(diag)
         federated = prepared["federated"]
         entry["diagnostics"] = [row.to_dict() for row in diagnostics]
         # Read by this reader: the next start does not re-read it (B4, nothing rescanned).
@@ -570,7 +719,7 @@ class PluginStore:
             "format": entry["format"],
             "trusted": prepared["trusted"],
             "commit": str(entry.get("commit") or ""),
-            "plugins": [record.id for record in records if record.id not in held],
+            "plugins": applied_ids,
             "pending_trust": held + (["agents"] if agents is None else []),
             "agents": agents or [],
             "diagnostics": [row.to_dict() for row in diagnostics],
@@ -598,14 +747,14 @@ class PluginStore:
     @staticmethod
     def _load_trusted(
         record: PluginRecord, market: str, diagnostics: list[Diagnostic]
-    ) -> PluginRecord:
+    ) -> tuple[PluginRecord, bool]:
         if record.format != "agent-plugins" or not record.python_pending:
-            return record
+            return record, True
         try:
-            return load_plugin(Path(record.root), marketplace=market, trusted=True)
+            return load_plugin(Path(record.root), marketplace=market, trusted=True), True
         except PluginLoadError as exc:
             diagnostics.append(Diagnostic("error", "plugin_invalid", str(exc), record.id))
-            return record
+            return record, False
 
     @staticmethod
     def _prepare_agents(

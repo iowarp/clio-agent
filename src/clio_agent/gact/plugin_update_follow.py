@@ -139,11 +139,15 @@ def follow_session(
         pin_session_agent,
         pinned_resolution,
     )
+    from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
 
     session = app.state.sessions.get(session_id)
     metadata = getattr(session, "metadata", None) or {}
     previous = str(metadata.get(AGENT_RESOLUTION_KEY) or "")
     if not previous or metadata.get(SUBAGENT_KEY):
+        return []
+    if turn_running(app, session_id):
+        trace.event("PLUGINS", "plugin_update_follow_deferred_busy session=%s", session_id)
         return []
     try:
         pinned = pinned_resolution(app, previous, str(metadata.get(AGENT_REF_KEY) or ""))
@@ -206,7 +210,9 @@ def stale_fleets(app: Any, records: Iterable[Any]) -> list[str]:
     installed: dict[str, set[str]] = {}
     for record in records:
         installed.setdefault(str(record.id), set()).add(str(record.root))
-    data_root = plugin_store_root() / "data"
+    svc = getattr(getattr(app, "state", None), "plugin_service", None)
+    store_root = getattr(getattr(svc, "store", None), "root", None) or plugin_store_root()
+    data_root = Path(store_root) / "data"
     lock, executors, _leases = cast(tuple[Any, dict[str, Any], Any], state())
     with lock:
         fleets = list(executors.items())
@@ -256,10 +262,12 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
 
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.gact.connector_follow import open_session_ids  # noqa: PLC0415
+    from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
 
     store = plugin_service(app).store
     sessions = open_session_ids(app)
-    key = (store.revision(), tuple(sessions))
+    busy = tuple(sid for sid in sessions if turn_running(app, sid))
+    key = (store.revision(), tuple(sessions), busy)
     if key == last:
         return key, {}
     store_changed = not isinstance(last, tuple) or last[:1] != key[:1]

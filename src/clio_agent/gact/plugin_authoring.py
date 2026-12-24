@@ -99,6 +99,7 @@ def installed_changed(app: Any) -> None:
 
     A newly installed, updated or trusted plugin's server environments start building
     in the background (:mod:`clio_agent.gact.plugin_prebuild`); that never fails here.
+    Connected SSE clients on the global event stream are notified via ``plugins.updated``.
     """
 
     registry = getattr(app.state, "a2ui_catalogs", None)
@@ -107,6 +108,17 @@ def installed_changed(app: Any) -> None:
     from clio_agent.gact import plugin_prebuild  # noqa: PLC0415
 
     plugin_prebuild.schedule(app)
+    bus = getattr(app.state, "bus", None)
+    if bus is not None:
+        from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event  # noqa: PLC0415
+
+        bus.publish(
+            Event(
+                type="plugins.updated",
+                session_id=GLOBAL_EVENT_STREAM,
+                payload={"reason": "installed_changed"},
+            )
+        )
 
 
 def installed_review(app: Any, name: str) -> dict[str, Any]:
