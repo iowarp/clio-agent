@@ -1,9 +1,11 @@
 """Isolated, hosted-only mechanism probe; scripted calls are not model-choice evidence."""
 
+import ctypes
 import hashlib
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from ctypes import wintypes
 from pathlib import Path
 
 import httpx
@@ -69,6 +71,80 @@ def enable(name):
     return row
 
 
+def diagnostics(client, sid):
+    print("Model", [(r["after_tool"], str(r["tool_result"])[:180]) for r in model.requests()[-3:]])
+    print("Session", client.sessions.get(sid).status)
+    clio._remember_tree()
+    user = ctypes.windll.user32
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    windows = []
+    owned = set()
+    for child in psutil.Process(clio.process.pid).children(recursive=True):
+        try:
+            name = child.name()
+            if name.lower() in ("pcbnew.exe", "pvpython.exe", "kicad.exe", "kicad-cli.exe"):
+                owned.add(child.pid)
+            print(
+                "Child",
+                name,
+                child.pid,
+                child.ppid(),
+                child.create_time(),
+                round(child.cpu_times().user, 1),
+                child.num_threads(),
+            )
+        except psutil.Error as exc:
+            print("Process status", str(exc))
+
+    @callback
+    def observe(hwnd, parent):
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in owned and user.IsWindowVisible(hwnd):
+            label = ctypes.create_unicode_buffer(512)
+            user.GetWindowTextW(hwnd, label, len(label))
+            cls = ctypes.create_unicode_buffer(128)
+            user.GetClassNameW(hwnd, cls, len(cls))
+            windows.append((pid.value, parent, cls.value, label.value))
+            if not parent:
+                user.EnumChildWindows(hwnd, observe, hwnd)
+        return True
+
+    user.EnumWindows(observe, 0)
+    print("Owned windows", windows[:55])
+    print(
+        "Interactions",
+        [
+            (r["kind"], r["status"])
+            for r in clio.get(f"/v1/sessions/{sid}/interactions")["interactions"]
+        ],
+    )
+    for part in walk_parts(client.messages.list(sid)[:4]):
+        if part.type in ("tool_call", "tool_result"):
+            print(part.type, part.tool_name, part.text[:300], list(part.metadata))
+    logs = list((clio.home / "state" / "logs" / "mcp").glob(f"{app}-*.log"))
+    pv = clio.home / "cache" / "mcp-runtime" / "paraview-node"
+    if pv.exists():
+        print("PV state", [p.name for p in pv.glob("*/*")][:30])
+        logs.extend(pv.glob("*/*.log"))
+    for base in {root.parent, Path(os.environ["TEMP"]), clio.home / "cache"}:
+        logs.extend(base.glob("kicad-mcp-*/instance/boards/*/*.log"))
+    for path in logs[-5:]:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        print(
+            "App log",
+            path.name,
+            len(lines),
+            [
+                line[:220]
+                for line in lines[-16:]
+                if not any(
+                    key in line.lower() for key in ("token", "authorization", "password", "http://")
+                )
+            ],
+        )
+
+
 def attend(client, sid, tool, args):
     print("Request", sid, tool, args)
     prompt = "exercise " + tool.replace("_", " ")
@@ -78,8 +154,13 @@ def attend(client, sid, tool, args):
     client.messages.post(sid, prompt)
     submitted = False
     with ThreadPoolExecutor(max_workers=1) as pool:
-        deadline = time.monotonic() + 520
+        started = time.monotonic()
+        deadline = started + (220 if tool != "offer_plugin" else 450)
+        report = started + 25
         while time.monotonic() < deadline:
+            if time.monotonic() >= report:
+                diagnostics(client, sid)
+                report = time.monotonic() + 85
             if tool == "offer_plugin" and not submitted:
                 cards = clio.get(f"/v1/sessions/{sid}/interactions")["interactions"]
                 for card in cards:
@@ -120,6 +201,8 @@ def attend(client, sid, tool, args):
                 break
             time.sleep(0.7)
         else:
+            diagnostics(client, sid)
+            clio.post(f"/v1/sessions/{sid}/cancel")
             raise TimeoutError(tool)
     messages = [m for m in client.messages.list(sid) if m.id not in before]
     for r in model.requests()[start:]:
@@ -180,6 +263,7 @@ try:
         assert row["state"]["status"] == "ready" and row["tool_count"]
         if app == "kicad":
             attend(client, sid, "kicad_set_project", {"project_dir": str(clio.workspace)})
+            attend(client, sid, "run_drc", {})
             status = attend(client, sid, "kicad_session_status", {"start": True})
             print(
                 "Editors",
