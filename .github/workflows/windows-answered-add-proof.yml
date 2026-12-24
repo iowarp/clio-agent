@@ -1,0 +1,81 @@
+name: Isolated Windows answered-Add proof
+
+on:
+  push:
+    branches:
+      - jaimecernuda-gate-fixes-capture-conflicts
+  workflow_dispatch: {}
+
+concurrency:
+  group: windows-answered-add-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-answered-add-proof:
+    name: Windows answered-Add Web proof
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install Python dependencies
+        run: uv sync --python 3.14 --extra dev --extra claude-code --extra copilot
+
+      - name: Install pinned ripgrep
+        run: dirname "$(uv run python -m clio_agent.runtime.ripgrep)" >> "$GITHUB_PATH"
+
+      - name: Provision Windows write fence
+        run: |
+          uv run clio-agent sandbox setup --json --yes
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "9.15.9"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: pnpm
+          cache-dependency-path: external/gact-tui/pnpm-lock.yaml
+
+      - name: Build real CLIO Web bundle and install Playwright Chromium
+        working-directory: external/gact-tui
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm --filter @clio/workspace build
+          (cd web && pnpm exec playwright install chromium)
+
+      - name: Run isolated Windows answered-Add Web proof
+        env:
+          CLIO_E2E_READY_TIMEOUT: "300"
+        run: |
+          set -euo pipefail
+          web_dist="$(cygpath -w "$GITHUB_WORKSPACE/external/gact-tui/web/dist")"
+          mkt_dir="$(cygpath -w "$GITHUB_WORKSPACE/external/clio-agent-marketplace")"
+          proof_out="$(cygpath -w "$GITHUB_WORKSPACE/.proof-out")"
+          mkdir -p "$GITHUB_WORKSPACE/.proof-out"
+          export CLIO_E2E_WEB_DIR="$web_dist"
+          export CLIO_DEFAULT_MARKETPLACE="$mkt_dir"
+          export CLIO_E2E_PROOF_OUT="$proof_out"
+          uv run --no-sync python -B -m pytest -v -s -rs e2e/test_ui_answered_add.py
+
+      - name: Upload proof artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-answered-add-proof-${{ github.run_id }}
+          path: |
+            .proof-out/
+            .cloud-run/shots/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
