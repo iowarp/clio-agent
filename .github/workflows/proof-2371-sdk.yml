@@ -1,7 +1,7 @@
 name: "Proof #1971 and held mail: installed Windows SDK children, tasks and peers"
 on:
   push:
-    branches: [jaimecernuda-1971-proof]
+    branches: [jaimecernuda-1971-mixed-proof]
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -112,7 +112,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        surface: [tasks, peers, children]
+        surface: [mixed]
     env:
       CLIO_DEFAULT_MARKETPLACE: ${{ github.workspace }}\qualified\external\clio-agent-marketplace
       CLIO_WEB_DIR: ${{ github.workspace }}\qualified\external\gact-tui\web\dist
@@ -188,6 +188,7 @@ jobs:
           switch ('${{ matrix.surface }}') {
             'tasks' { & $env:PY -B -m pytest e2e/test_controls.py -s -q -rs --tb=short -p no:cacheprovider }
             'children' { & $env:PY -B -m pytest e2e/test_children_2371.py -s -q -rs --tb=short -p no:cacheprovider }
+            'mixed' { & $env:PY -B -m pytest e2e/test_mixed_1971.py -s -q -rs --tb=short -p no:cacheprovider }
             'peers' { & $env:PY -B -m pytest e2e/test_acp_peer.py e2e/test_external_agent.py -s -q -rs --tb=short -p no:cacheprovider }
           }
           exit $LASTEXITCODE
