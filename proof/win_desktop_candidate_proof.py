@@ -4069,13 +4069,13 @@ def _preconfigure_controlled_provider_home(
         "lm:\n"
         f"  provider: {PROVIDER_ID}\n"
         f"  model: {model.model_id}\n"
-        f"  api_base: {model.base_url}\n"
+        f"  api_base: {model.address}\n"
         "providers:\n"
         "  servers:\n"
         f"    - id: {PROVIDER_ID}\n"
         f"      preset_id: {PROVIDER_ID}\n"
         "      label: LM Studio\n"
-        f"      address: {model.base_url}\n"
+        f"      address: {model.address}\n"
     )
     config_yaml_path.write_text(config_yaml, encoding="utf-8")
 
@@ -4090,7 +4090,7 @@ def _preconfigure_controlled_provider_home(
         "session_defaults_path": str(defaults_path),
         "provider_id": PROVIDER_ID,
         "model_id": model.model_id,
-        "api_base": model.base_url,
+        "api_base": model.address,
     }
 
 
