@@ -393,19 +393,21 @@ def _windows_dacl_protected(path: Path) -> bool | None:
     return bool(control.value & 0x1000)  # SE_DACL_PROTECTED
 
 
-def _inherited_windows_write(path: Path, filesystem: dict[str, str]) -> bool:
+def _inherited_windows_write(path: Path, filesystem: dict[str, str], barriers: set[Path]) -> bool:
     """Whether this root already inherits the nearest explicit Windows grant.
 
     Elevated sandbox setup assigns a capability per write root. Stamping both
     an ancestor and a descendant can race propagation of the ancestor's ACL.
     Never cross a more specific rule, a reparse point or a protected DACL.
     """
-    if not path.is_absolute() or ".." in path.parts:
+    if sys.platform != "win32" or not path.is_absolute() or ".." in path.parts:
         return False
-    parent = next((p for p in path.parents if str(p) in filesystem), None)
-    if parent is None or filesystem[str(parent)] != "write":
+    parent = next((p for p in path.parents if filesystem.get(str(p)) == "write"), None)
+    if parent is None:
         return False
     while True:
+        if path in barriers:
+            return False
         try:
             info = path.lstat()
         except OSError:
@@ -559,14 +561,16 @@ def compose_codex_spawn(
         if windows_sandbox == "elevated":
             mxc = False
     profile = synthesize_codex_profile(roots, platform=platform, mxc=mxc, read_spec=read_spec)
-    if sys.platform == "win32" and platform.startswith("win") and not mxc:
+    if platform.startswith("win") and not mxc:
         # Only compact the final ACL requests. The caller's ordered roots still
         # select the cwd, cache owner and workspace for this spawn.
         filesystem = profile["filesystem"]
+        # Require an exact ancestor spelling, but honor case aliases of restrictions.
+        barriers = {Path(key) for key, mode in filesystem.items() if mode != "write"}
         profile["filesystem"] = {
             path: mode
             for path, mode in filesystem.items()
-            if mode != "write" or not _inherited_windows_write(Path(path), filesystem)
+            if mode != "write" or not _inherited_windows_write(Path(path), filesystem, barriers)
         }
     layer = write_codex_layer(
         "clio",
