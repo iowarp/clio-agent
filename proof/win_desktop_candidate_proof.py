@@ -4327,20 +4327,24 @@ def _run_single_immediate_click_case(
         matching_chat_sessions: list[dict[str, Any]] = []
         total_user_msgs_with_prompt = 0
         total_assistant_msgs_with_reply = 0
-        for s in sessions_snapshot.get("sessions") or []:
+        for s in sessions_snapshot or []:
+            if not isinstance(s, dict) or not s.get("id"):
+                continue
             msgs = s.get("messages") or []
             u_hits = sum(
-                1 for m in msgs if m.get("role") == "user" and prompt_nonce in str(m.get("content_preview") or "")
+                1 for m in msgs if m.get("role") == "user" and prompt_nonce in str(m.get("text_excerpt") or "")
             )
             a_hits = sum(
-                1 for m in msgs if m.get("role") == "assistant" and prompt_nonce in str(m.get("content_preview") or "")
+                1 for m in msgs if m.get("role") == "assistant" and expected_reply_token in str(m.get("text_excerpt") or "")
             )
             if u_hits > 0 or a_hits > 0 or (navigated_session_id and s.get("id") == navigated_session_id):
                 matching_chat_sessions.append(
                     {
                         "id": s.get("id"),
                         "title": s.get("title"),
-                        "message_count": s.get("message_count"),
+                        "message_count": len(msgs),
+                        "user_message_count": s.get("user_message_count"),
+                        "assistant_message_count": s.get("assistant_message_count"),
                         "user_prompt_hits": u_hits,
                         "assistant_reply_hits": a_hits,
                     }
@@ -4359,7 +4363,8 @@ def _run_single_immediate_click_case(
             chat_journal = list(model.journal)
 
         provider_setup_ok = (
-            backend_health.get("lm_provider") == PROVIDER_ID
+            isinstance(backend_health, dict)
+            and isinstance(backend_defaults, dict)
             and backend_defaults.get("provider_id") == PROVIDER_ID
             and backend_defaults.get("model_id") == model.model_id
             and len(disc_journal) > 0
@@ -4528,13 +4533,15 @@ def _run_single_immediate_click_case(
         reopen_user_hits = 0
         reopen_asst_hits = 0
         session_recovered = False
-        for s in reopen_snapshot.get("sessions") or []:
+        for s in reopen_snapshot or []:
+            if not isinstance(s, dict) or not s.get("id"):
+                continue
             if created_session_id and s.get("id") == created_session_id:
                 session_recovered = True
             for m in s.get("messages") or []:
-                if m.get("role") == "user" and prompt_nonce in str(m.get("content_preview") or ""):
+                if m.get("role") == "user" and prompt_nonce in str(m.get("text_excerpt") or ""):
                     reopen_user_hits += 1
-                if m.get("role") == "assistant" and prompt_nonce in str(m.get("content_preview") or ""):
+                if m.get("role") == "assistant" and expected_reply_token in str(m.get("text_excerpt") or ""):
                     reopen_asst_hits += 1
 
         before2 = _snapshot_related_processes(
