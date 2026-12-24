@@ -90,6 +90,20 @@ def _sign_in(clio: Clio) -> str:
     return key
 
 
+def _start_coding_server(clio: Clio) -> None:
+    """Task routes may be ready before the configured agent can accept a message."""
+    clio.start()
+
+    def agent_ready() -> bool:
+        health = clio.get("/v1/health")
+        for row in health.get("integrations") or []:
+            if row.get("reason") == "agent_init_failed":
+                pytest.fail(f"{row['summary']}\n{clio.log_tail()}")
+        return "agent_ready" in health["boot"]["marks"]
+
+    wait_for(agent_ready, 90, "the configured coding host to accept messages")
+
+
 @pytest.fixture
 def coding_server(own_clio: Callable[..., Clio]) -> Clio:
     engine, source = resolve_fx_binary()
@@ -126,7 +140,7 @@ def coding_server(own_clio: Callable[..., Clio]) -> Clio:
         cwd=root,
         check=True,
     )
-    clio.start()
+    _start_coding_server(clio)
     if sys.platform == "linux":
         grant = clio.post("/v1/workspaces/ws_default/grants", {"domain": endpoint})
         assert grant["domain"] == {"granted": True, "host_pattern": endpoint}, grant
@@ -383,10 +397,11 @@ def test_installed_coder(coding_server: Clio) -> None:
             assert fresh not in text
             assert json.loads(text)["providers"]["clio_direct"]["base_url"] == clio.model.base_url
         clio.stop()
-        clio.start()
+        _start_coding_server(clio)
         client.messages.post(sid, "Add a second file.")
         approvals: set[str] = set()
         later = wait_for(lambda: _answered(client, sid, approvals, 3), 90, "edit after restart")[0]
+        _direct_requests(clio, "second file")
         extra_path = Path(first["worktree_path"]) / "extra.txt"
         assert extra_path.read_text() == extra, later
         wait_for(lambda: client.sessions.get(sid).status == "idle", 30, "the resumed turn")
