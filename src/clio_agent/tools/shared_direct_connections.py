@@ -25,7 +25,7 @@ ShutdownHook = Callable[[], Awaitable[None]]
 
 
 class Holder(Protocol):
-    """``hold(server, auth_scope, owner, configured, *, on_shutdown=None)`` returns the
+    """``hold(server, auth_scope, owner, configured, /, *, on_shutdown=None)`` returns the
     connected client and the coroutine function that releases the hold.
 
     ``owner`` is the fleet's namespace proxy; ``configured`` is a fresh, unentered
@@ -40,6 +40,7 @@ class Holder(Protocol):
         auth_scope: str,
         owner: Any,
         configured: Any,
+        /,
         *,
         on_shutdown: ShutdownHook | None = None,
     ) -> Awaitable[tuple[Any, Callable[[], Awaitable[None]]]]: ...
