@@ -228,6 +228,7 @@ def timeout(tag):
             "real worker parked",
         )
         print("BEFORE", (root / "before").read_text())
+        assert "clio-session-" + sid in (root / "before").read_text()
         assert "cancelled=False" in (root / "before").read_text()
 
     def timeout_message():
@@ -373,7 +374,7 @@ finally:
         model.close()
         log = server.log_path().read_text(encoding="utf-8", errors="replace")
         for line in log.splitlines():
-            if any(
+            if "PROOF_" in line or any(
                 s in line
                 for s in (
                     "reason=session_worker_",

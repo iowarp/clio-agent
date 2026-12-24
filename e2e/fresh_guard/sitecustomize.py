@@ -31,17 +31,9 @@ from pathlib import Path
 def install_delay(root):
     # Pause only the real worker waiting on a live model stream. Neither watchdog,
     # timers, cancellation state, stream handling nor production code is replaced.
-    deadline = time.monotonic() + 150
-    while time.monotonic() < deadline:
-        module = sys.modules.get("clio_agent.lm.engines.lm_loop")
-        if hasattr(module, "run_on_lm_loop"):
-            break
-        time.sleep(0.05)
-    else:
-        return
-    code = module.run_on_lm_loop.__code__
-    lines = Path(code.co_filename).read_text(encoding="utf-8").splitlines()
-    check = next(i for i, line in enumerate(lines, 1) if "if not cancellation_requested():" in line)
+    from concurrent.futures import Future
+
+    result = Future.result
 
     def hold(owner):
         (root / (owner + "-held")).touch()
@@ -52,13 +44,12 @@ def install_delay(root):
                 break
             time.sleep(0.01)
 
-    def observe(co, lineno):
-        if co is not code or lineno != check or not (root / "delay").exists():
-            return
+    def observe(self, timeout=None):
         frame = sys._getframe(1)
+        if frame.f_code.co_name != "run_on_lm_loop" or not (root / "delay").exists():
+            return result(self, timeout)
         worker = threading.current_thread()
-        if not worker.name.startswith("clio-session-"):
-            return
+        print("PROOF_WORKER", worker.name, frame.f_code.co_filename, flush=True)
         (root / "delay").unlink()
         cancelled = frame.f_locals["cancellation_requested"]
         (root / "before").write_text(f"{worker.name} cancelled={cancelled()}")
@@ -72,12 +63,28 @@ def install_delay(root):
                 (root / "exited").touch()
 
         threading.Thread(target=exited, daemon=True).start()
+        return result(self, timeout)
 
-    monitor = sys.monitoring
-    monitor.use_tool_id(3, "proof_worker_delay")
-    monitor.register_callback(3, monitor.events.LINE, observe)
-    monitor.set_local_events(3, code, monitor.events.LINE)
+    Future.result = observe
     (root / "installed").touch()
+    until = time.monotonic() + 240
+    while (
+        not (root / "delay").exists()
+        and not (root / "session-held").exists()
+        and time.monotonic() < until
+    ):
+        time.sleep(0.1)
+    time.sleep(1)
+    threads = {t.ident: t.name for t in threading.enumerate()}
+    for tid, frame in sys._current_frames().items():
+        stack = []
+        while frame is not None:
+            stack.append(Path(frame.f_code.co_filename).name + ":" + frame.f_code.co_name)
+            frame = frame.f_back
+        if threads.get(tid, "").startswith(("clio-session-", "clio-lm-loop")) or any(
+            "run_on_lm_loop" in s for s in stack
+        ):
+            print("PROOF_STACK", threads.get(tid), stack[:24], flush=True)
 
 
 if os.environ.get("WORKER_PROOF") and "serve" in sys.argv:
