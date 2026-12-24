@@ -11,6 +11,8 @@ import httpx
 import pytest
 from conftest import Clio, tool_parts, wait_for
 
+from clio_agent.client import MessagePartDelta
+
 pytestmark = pytest.mark.e2e
 
 
@@ -110,6 +112,21 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
             lambda: any(m.stop_reason == "cancelled" for m in client.messages.list(sid)),
             60,
             "a cancelled turn",
+        )
+        stream = client.session(id=sid).stream("Wait", timeout=60)
+        for event in stream:
+            if isinstance(event, MessagePartDelta) and event.text_append:
+                stream.cancel()
+                break
+        result = stream.finish()
+        assert result.status == "cancelled" and result.message_id
+        assert result.error and result.error.details["reason"] == "cancel"
+        stopped = client.messages.get(sid, result.message_id)
+        assert stopped.stop_reason == "cancelled" and stopped.text() == "Watching notes"
+        wait_for(
+            lambda: client.sessions.get(sid).status not in {"running", "stopping"},
+            60,
+            "the cancelled peer to retire",
         )
         client.messages.post(sid, "Refuse")
         wait_for(

@@ -1173,6 +1173,16 @@ class ExternalAgentManager:
                 message=str(outcome.error.get("message") or "External agent failed"),
                 recoverable=bool(outcome.error.get("recoverable", True)),
             )
+        elif outcome.status == "cancelled":
+            from clio_agent.gact.runtime.turn_cancellation_info import _cancelled_error_info
+
+            assistant_msg.error_info = (
+                _cancelled_error_info(sid, execution_cancellation="best_effort", app=self._app)
+                if self._app.state.turn_runner.stopped(sid)
+                else ErrorInfo(
+                    error="cancelled", message="External agent turn was cancelled", recoverable=True
+                )
+            )
 
         updated = self._app.state.sessions.get(sid)
         outputs: dict[str, Any] = {
