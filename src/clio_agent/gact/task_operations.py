@@ -18,7 +18,11 @@ from clio_agent.gact.assignment_input import (
     awaiting_input_outcome,
     waiting_for_input,
 )
-from clio_agent.gact.assignment_report import assignment_report, reports_work
+from clio_agent.gact.assignment_report import (
+    active_assignment_result,
+    assignment_report,
+    reports_work,
+)
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.relay_job_runs import split_relay_job_run_handle
@@ -199,7 +203,7 @@ class TaskOperations:
 
         ``report`` reads a finished child agent's result as its report, without its work
         record (:mod:`clio_agent.gact.assignment_report`); a selection or cursor reads
-        the record itself.
+        the active work record, excluding calls discarded by rewind.
         """
         value = self._read_result(caller, handle, cursor, select, report)
         if value.get("result_kind") == "shared_evidence":
@@ -303,6 +307,14 @@ class TaskOperations:
         if current.result is None:
             result["result"] = None
             return result
+
+        save = self._saver(caller, current.handle)
+
+        def project(value: Any) -> Any:
+            if report and save is not None and select is None and not position:
+                return assignment_report(value, current, session_id=caller.session_id, app=self.app)
+            return active_assignment_result(value, current, app=self.app)
+
         result.update(
             result_page(
                 self.history,
@@ -312,14 +324,8 @@ class TaskOperations:
                 "task_result",
                 position,
                 select,
-                self._saver(caller, current.handle),
-                (
-                    lambda value: assignment_report(
-                        value, current, session_id=caller.session_id, app=self.app
-                    )
-                )
-                if report and reports_work(current)
-                else None,
+                save,
+                project if reports_work(current) else None,
             )
         )
         return result

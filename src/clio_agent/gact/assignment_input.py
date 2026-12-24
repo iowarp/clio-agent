@@ -26,6 +26,7 @@ from __future__ import annotations
 from typing import Any, Final, Literal
 
 from clio_agent.arc.task_types import AssignmentDetails, TaskSnapshot
+from clio_agent.gact.assignment_report import active_assignment_result
 
 AWAITING_INPUT: Final = "awaiting_input"
 STOPPED: Final = "stopped"
@@ -95,7 +96,12 @@ def awaiting_input_outcome(
     with history.serialized():
         details = _details(history, task)
         last = history.read_content(details.last_output) if details.last_output else None
-    return {"handle": task.handle, "status": status, "reason": _REASONS[status], "result": last}
+    return {
+        "handle": task.handle,
+        "status": status,
+        "reason": _REASONS[status],
+        "result": active_assignment_result(last, task, app=app),
+    }
 
 
 def _details(history: Any, task: TaskSnapshot) -> AssignmentDetails:

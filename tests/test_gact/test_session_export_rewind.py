@@ -914,6 +914,7 @@ def _record_task_snapshot(
     parent_handle: str | None = None,
     parent_turn_id: str | None = None,
     invocation_id: str = "",
+    result: dict[str, Any] | None = None,
 ) -> TaskSnapshot:
     history = app.state.task_history
     details = (
@@ -942,10 +943,56 @@ def _record_task_snapshot(
         raw_status="completed",
         status="completed",
         activity="stopped",
+        terminal_at="2026-07-01T13:00:00Z" if result is not None else None,
+        result=history.write_content(sid, result) if result is not None else None,
         details=details,
     )
     history.record_snapshot(snap, observation_id=uuid4().hex)
     return snap
+
+
+def test_retained_assignment_result_and_wait_follow_child_rewind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The parent can still read the child, but only its active calls, even by index."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+    app = build_app(sessions_path=tmp_path / "sessions.json")
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        sessions = app.state.sessions
+        parent = sessions.create(workspace_id="ws_default", title="Parent")
+        child = sessions.create(
+            workspace_id="ws_default", title="Child", parent_session_id=parent.id
+        )
+        _record_task_snapshot(app, handle="root", sid=parent.id, kind="Session")
+        removed = {"call_id": "call_1", "ok": False, "error": REMOVED_MARKER}
+        kept = {"call_id": "call_10", "ok": True, "result": KEPT_AFTER_MARKER}
+        original = {"answer": "done", "tools_called": [removed, kept]}
+        task = _record_task_snapshot(
+            app,
+            handle="child",
+            sid=child.id,
+            kind="Subagent",
+            parent_handle="root",
+            result=original,
+        )
+        tasks = f"/v1/sessions/{parent.id}/tasks"
+        url = f"{tasks}/child/result"
+        assert client.get(url).json()["result"] == original
+        rollback = {
+            "occurred_at": "2026-07-01T13:01:00Z",
+            "deleted_call_ids": ["call_1"],
+            "deleted_turn_ids": ["removed_turn"],
+        }
+        sessions.update(child.id, metadata_patch={"rollback_history": [rollback]})
+
+        active = {"answer": "done", "tools_called": [kept]}
+        assert client.get(url).json()["result"] == active
+        selected = client.get(url, params={"select": "/tools_called/0"}).json()
+        assert selected["result"] == {"/tools_called/0": kept}
+        waited = client.post(f"{tasks}/wait", json={"tasks": ["child"], "timeout_s": 1}).json()
+        assert waited["outcomes"][0]["result"] == active
+        assert app.state.task_history.read_content(task.result) == original
 
 
 def test_retained_child_rewind_excludes_discarded_grandchild_and_prefix_mentions(

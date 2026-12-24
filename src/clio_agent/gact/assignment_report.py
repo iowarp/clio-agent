@@ -5,6 +5,7 @@ response parts and typed state, and also the record of how it got there, every t
 call it made with its arguments and result (``tools_called``) and every expert it
 handed work to (``expert_handoffs``). That record stays in the result, where a flow
 reads it (a workflow editor's proposals) and ``get_task_result`` returns it.
+Active reads omit rewound calls; the original result remains intact for audit.
 
 The parent started the child for its report, so every delivery of the outcome, its
 completion notice, a ``wait_tasks`` outcome (and ``spawn_agents_parallel`` with
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 __all__ = [
     "WORK_RECORD",
     "WORK_RECORD_SOURCE",
+    "active_assignment_result",
     "assignment_report",
     "notice_report",
     "reports_work",
@@ -47,6 +49,25 @@ _FAILED_CALLS_SHOWN = 12
 _FAILED_ERROR_CHARS = 600
 
 
+def _discarded_call(call: Any, discarded: frozenset[str]) -> bool:
+    return isinstance(call, dict) and str(call.get("call_id") or "").strip() in discarded
+
+
+def active_assignment_result(value: Any, task: TaskSnapshot, *, app: Any) -> Any:
+    """Remove rewound calls from a live work record without editing its stored source."""
+    if not isinstance(value, dict):
+        return value
+    calls = value.get("tools_called")
+    if not isinstance(calls, list) or not calls:
+        return value
+    from clio_agent.gact.session_export_active import discarded_task_call_ids
+
+    discarded = discarded_task_call_ids(app, task.owner.session_id)
+    if not discarded:
+        return value
+    return {**value, "tools_called": [row for row in calls if not _discarded_call(row, discarded)]}
+
+
 def failed_tool_calls(calls: Any, discarded: frozenset[str]) -> list[dict[str, Any]]:
     """The distinct failed calls of ``tools_called``, latest last, with how often each failed.
 
@@ -58,7 +79,7 @@ def failed_tool_calls(calls: Any, discarded: frozenset[str]) -> list[dict[str, A
     for call in calls:
         if not isinstance(call, dict) or call.get("ok") is not False:
             continue
-        if str(call.get("call_id") or "").strip() in discarded:
+        if _discarded_call(call, discarded):
             continue
         name = str(call.get("name") or call.get("tool") or "")
         error = str(call.get("error") or "")[:_FAILED_ERROR_CHARS]
