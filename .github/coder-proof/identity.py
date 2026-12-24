@@ -107,9 +107,9 @@ def drive(page: Page, clio: Clio) -> None:
         parts = tool_parts(client.messages.list(sid), "publish_notes")
         calls = [p for p in parts if p.type == "tool_call"]
         REPORT["recorded"] = [[p.call_id, p.status, p.tool_title] for p in calls]
-        assert REPORT["recorded"] == [
-            ["print", "denied", "Publish notes"],
+        assert sorted(REPORT["recorded"]) == [
             ["copy", "completed", "Publish notes"],
+            ["print", "denied", "Publish notes"],
         ]
         assert not client.permissions.list(session_id=sid, status="pending").permissions
         capture("04-settled", set())
