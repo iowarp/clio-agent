@@ -159,10 +159,34 @@ def register_context_routes(app: FastAPI, deps: "GactDeps") -> None:
         except ContextFoldError as exc:
             raise _fold_failed(exc, sid, req.scope) from exc
 
-    def _context_window_for_state() -> int:
+    def _context_window_for_state(session: Any = None) -> int:
         agent = getattr(app.state, "agent", None)
-        cfg = getattr(agent, "_provider_config", None)
-        return _resolve_expert_context_window(cfg) if cfg is not None else 0
+        global_cfg = getattr(agent, "_provider_config", None)
+        pinned = getattr(session, "model", None) if session is not None else None
+        if isinstance(pinned, dict):
+            provider_id = str(pinned.get("provider_id") or "").strip()
+            model_id = str(pinned.get("model_id") or "").strip()
+            if provider_id and model_id:
+                from clio_agent.providers.catalog import get_provider  # noqa: PLC0415
+
+                preset = get_provider(provider_id)
+                kind = preset.provider_kind if preset is not None else provider_id
+                if global_cfg is not None:
+                    global_pid = str(
+                        getattr(global_cfg, "provider_id", "")
+                        or getattr(global_cfg, "provider", "")
+                        or ""
+                    )
+                    global_model = str(getattr(global_cfg, "model", "") or "")
+                    if global_pid in (provider_id, kind) and global_model == model_id:
+                        return _resolve_expert_context_window(global_cfg)
+                pinned_cfg = SimpleNamespace(
+                    provider=kind,
+                    provider_id=provider_id,
+                    model=model_id,
+                )
+                return _resolve_expert_context_window(pinned_cfg)
+        return _resolve_expert_context_window(global_cfg) if global_cfg is not None else 0
 
     def _build_context_state(
         sid: str, scope: str, as_of: int | None = None
@@ -175,8 +199,8 @@ def register_context_routes(app: FastAPI, deps: "GactDeps") -> None:
         tokens_by_kind = arc.segment_tokens_by_kind(sid, scope)
         segments = arc.render_segments(sid, scope, as_of=as_of)
         live_tokens = sum(tokens_by_kind.values())
-        window = _context_window_for_state()
         session = app.state.sessions.get(sid)
+        window = _context_window_for_state(session)
         usage_by_scope = (
             getattr(session, "metadata", {}).get("context_usage_by_scope", {})
             if session is not None
@@ -390,7 +414,7 @@ def register_context_routes(app: FastAPI, deps: "GactDeps") -> None:
         result_dict = None if req.op == "delete" else msgspec.to_builtins(result)
         tokens_by_kind = arc.segment_tokens_by_kind(sid, req.scope)
         live_tokens = sum(tokens_by_kind.values())
-        window = _context_window_for_state()
+        window = _context_window_for_state(app.state.sessions.get(sid))
         return ContextOpResponse(
             session_id=sid,
             scope=req.scope,

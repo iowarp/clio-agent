@@ -224,6 +224,7 @@ class TurnState:
     active_agent_id: str = ""
     agent_runtime: dict[str, Any] = field(default_factory=dict)
     dynamic_agent_used: "AgentDef | None" = None
+    turn_provider_config: Any = None
     prompt_resolution: dict[str, Any] = field(default_factory=dict)
     tools_called: list[dict[str, Any]] = field(default_factory=list)
     expert_handoffs: list[dict[str, Any]] = field(default_factory=list)

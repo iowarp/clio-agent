@@ -223,6 +223,23 @@ def _provider_prompt_tokens(entry: Mapping[str, Any] | None = None) -> int:
     return -(-tokens * window // limit)
 
 
+def _usage_is_aggregate_billing(entry: Mapping[str, Any] | None = None) -> bool:
+    """Whether ``entry``'s usage totals aggregate multiple models rather than one prompt."""
+    from clio_agent.runtime.turn_lm_ledger import last_call  # noqa: PLC0415
+
+    if entry is None:
+        entry = last_call()
+    response = entry.get("response") if isinstance(entry, Mapping) else None
+    provider_data = (
+        response.get("provider_data")
+        if isinstance(response, Mapping)
+        else getattr(response, "provider_data", None)
+    )
+    return (
+        isinstance(provider_data, Mapping) and provider_data.get("aggregate_billing_only") is True
+    )
+
+
 def _last_prompt_tokens() -> int:
     """The LAST LM call's prompt-token count (0 if it cannot be determined).
 
@@ -253,8 +270,11 @@ def _last_prompt_tokens() -> int:
     provider_tokens = _provider_prompt_tokens()
     if provider_tokens > 0:
         return provider_tokens
-    # 1. Provider-exact prompt_tokens from the usage tracker.
-    tracker = getattr(dspy.settings, "usage_tracker", None)
+    # 1. Provider-exact prompt_tokens from the usage tracker (skip when the call's
+    # usage totals aggregate multiple models rather than the serving prompt).
+    tracker = (
+        None if _usage_is_aggregate_billing() else getattr(dspy.settings, "usage_tracker", None)
+    )
     data = getattr(tracker, "usage_data", None) if tracker is not None else None
     if data:
         try:
@@ -400,6 +420,16 @@ def _provider_prompt_budget(cfg: Any) -> int | None:
     return window
 
 
+def _normalize_claude_code_model(model: str) -> str:
+    """Strip provider and legacy ``cc-`` prefixes from a Claude Code model id."""
+    bare = model.strip()
+    if bare.startswith("claude_code/"):
+        bare = bare.split("/", 1)[1]
+    if bare.startswith("cc-"):
+        bare = bare[3:]
+    return bare
+
+
 def _resolve_expert_context_window(cfg: Any) -> int:
     """Resolve the expert model's context window (the auto-compaction denominator).
 
@@ -413,7 +443,14 @@ def _resolve_expert_context_window(cfg: Any) -> int:
 
     kind = str(getattr(cfg, "provider", "") or "")
     model = str(getattr(cfg, "model", "") or "")
-    keys = (model, f"{kind}/{model}") if kind and not model.startswith(f"{kind}/") else (model,)
+    key_list: list[str] = []
+    if kind == "claude_code" and model:
+        bare = _normalize_claude_code_model(model)
+        key_list.extend([f"claude_code/{bare}", bare])
+    key_list.append(model)
+    if kind and model and not model.startswith(f"{kind}/"):
+        key_list.append(f"{kind}/{model}")
+    keys = tuple(dict.fromkeys(k for k in key_list if k))
     return enforced_window(_listed_context_window(cfg), *keys)
 
 
@@ -456,6 +493,7 @@ def _listed_context_window(cfg: Any) -> int:
     if str(getattr(cfg, "provider", "") or "") == "claude_code":
         from clio_agent.providers.capabilities.dialects import claude_code  # noqa: PLC0415
 
-        bare = model.removesuffix(claude_code.EXTENDED_CONTEXT_SUFFIX)
-        return claude_code.served_context_window(model, lookup_native_context(bare)) or 0
+        normalized = _normalize_claude_code_model(model)
+        bare = normalized.removesuffix(claude_code.EXTENDED_CONTEXT_SUFFIX)
+        return claude_code.served_context_window(normalized, lookup_native_context(bare)) or 0
     return lookup_native_context(model) or 0

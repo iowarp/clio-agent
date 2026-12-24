@@ -170,13 +170,28 @@ def _last_prompt_usage_from_turn_calls(start: int) -> dict[str, Any]:
     if not isinstance(usage, dict):
         usage = {}
     model = str(entry.get("model") or "")
-    from clio_agent.gact.runtime.context_tokens import _provider_prompt_tokens  # noqa: PLC0415
+    from clio_agent.gact.runtime.context_tokens import (  # noqa: PLC0415
+        _provider_prompt_tokens,
+        _usage_is_aggregate_billing,
+    )
 
     # The provider's own count of the prompt wins when it enforces its limit on that.
-    used_tokens = _provider_prompt_tokens(entry) or int(
-        usage.get("prompt_tokens") or usage.get("input_tokens") or 0
+    # Multi-model aggregate billing totals are never treated as one prompt's fullness.
+    aggregate_only = _usage_is_aggregate_billing(entry)
+    provider_prompt = _provider_prompt_tokens(entry)
+    used_tokens = (
+        provider_prompt
+        if provider_prompt > 0
+        else (
+            0
+            if aggregate_only
+            else int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+        )
     )
-    cache_read, cache_write, cache_measured = _usage_cache_tokens(usage)
+    if aggregate_only and provider_prompt <= 0:
+        cache_read, cache_write, cache_measured = 0, 0, False
+    else:
+        cache_read, cache_write, cache_measured = _usage_cache_tokens(usage)
     source = "provider" if used_tokens > 0 else ""
     if used_tokens <= 0:
         messages = entry.get("messages")
