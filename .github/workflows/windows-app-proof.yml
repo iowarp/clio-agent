@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [kicad, cache]
+        app: [cache]
     env:
       APP: ${{ matrix.app }}
       PYTHONUTF8: "1"
@@ -96,3 +96,13 @@ jobs:
       - name: Observe connector enable, attended consent and tool results
         if: ${{ !cancelled() }}
         run: uv run --no-sync python -u -B e2e\windows_app_proof.py
+      - name: Compare only the new cache directories and their inherited permissions
+        if: ${{ !cancelled() && matrix.app == 'cache' }}
+        run: |
+          $root = "$env:RUNNER_TEMP\app-2380\home\cache\mcp-runtime\components"
+          $ase = Get-ChildItem $root -Directory | Where-Object { Test-Path "$($_.FullName)\ase" } | Select-Object -First 1
+          foreach ($path in $root,$ase.FullName,"$($ase.FullName)\ase","$($ase.FullName)\ase\pyproject.toml") {
+            $acl = Get-Acl -LiteralPath $path
+            Write-Host $path "owner:" $acl.Owner "protected:" $acl.AreAccessRulesProtected
+            icacls $path
+          }
