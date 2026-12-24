@@ -4272,7 +4272,13 @@ def _run_single_immediate_click_case(
                 if agent_ready_s is None:
                     try:
                         health_snap = _call_json(f"{backend_url}/v1/health", backend_token, timeout=1.5)
-                        if health_snap.get("agent_ready") is True:
+                        integrations = {
+                            str(row.get("name")): row
+                            for row in (health_snap.get("integrations") or [])
+                            if isinstance(row, dict)
+                        }
+                        agent_row = integrations.get("agent") or {}
+                        if health_snap.get("agent_ready") is True or agent_row.get("status") == "ready":
                             agent_ready_s = now_s
                     except Exception:
                         health_snap = None
@@ -4317,6 +4323,18 @@ def _run_single_immediate_click_case(
         backend_defaults = _call_json(f"{backend_url}/v1/session-defaults", backend_token, timeout=5.0)
         backend_providers = _call_json(f"{backend_url}/v1/providers", backend_token, timeout=5.0)
         backend_servers = _call_json(f"{backend_url}/v1/providers/servers", backend_token, timeout=5.0)
+        try:
+            backend_providers_lm = _call_json(f"{backend_url}/v1/providers/lm", backend_token, timeout=5.0)
+        except Exception as exc:
+            backend_providers_lm = {"error": str(exc)}
+        try:
+            backend_provider_catalog = _call_json(f"{backend_url}/v1/providers/catalog", backend_token, timeout=8.0)
+        except Exception as exc:
+            backend_provider_catalog = {"error": str(exc)}
+        try:
+            backend_capabilities = _call_json(f"{backend_url}/v1/capabilities", backend_token, timeout=5.0)
+        except Exception as exc:
+            backend_capabilities = {"error": str(exc)}
         sessions_snapshot = _snapshot_backend_sessions_and_messages(
             backend_url,
             backend_token,
@@ -4362,12 +4380,76 @@ def _run_single_immediate_click_case(
             disc_journal = list(model.discovery_journal)
             chat_journal = list(model.journal)
 
-        provider_setup_ok = (
-            isinstance(backend_health, dict)
-            and isinstance(backend_defaults, dict)
-            and backend_defaults.get("provider_id") == PROVIDER_ID
-            and backend_defaults.get("model_id") == model.model_id
-            and len(disc_journal) > 0
+        health_integrations = {
+            str(row.get("name")): row
+            for row in ((backend_health.get("integrations") or []) if isinstance(backend_health, dict) else [])
+            if isinstance(row, dict)
+        }
+        lm_health_row = health_integrations.get("lm_provider") or {}
+        agent_health_row = health_integrations.get("agent") or {}
+        catalog_entries = (
+            backend_provider_catalog.get("providers") or []
+            if isinstance(backend_provider_catalog, dict)
+            else []
+        )
+        lm_studio_catalog_entry = next(
+            (e for e in catalog_entries if isinstance(e, dict) and e.get("id") == PROVIDER_ID),
+            None,
+        )
+        lm_studio_preset_entry = next(
+            (
+                p
+                for p in (
+                    (backend_providers_lm.get("presets") or [])
+                    if isinstance(backend_providers_lm, dict)
+                    else []
+                )
+                if isinstance(p, dict) and p.get("id") == PROVIDER_ID
+            ),
+            None,
+        )
+        backend_providers_lm_summary = (
+            {
+                "configured": backend_providers_lm.get("configured"),
+                "provider_id": backend_providers_lm.get("provider_id"),
+                "provider": backend_providers_lm.get("provider"),
+                "api_base": backend_providers_lm.get("api_base"),
+                "model": backend_providers_lm.get("model"),
+                "status": backend_providers_lm.get("status"),
+                "refused": backend_providers_lm.get("refused"),
+                "lm_studio_preset": lm_studio_preset_entry,
+            }
+            if isinstance(backend_providers_lm, dict) and "error" not in backend_providers_lm
+            else backend_providers_lm
+        )
+        provider_setup_signals = {
+            "lm_provider_health_ready": lm_health_row.get("status") == "ready",
+            "agent_health_ready": agent_health_row.get("status") == "ready",
+            "providers_lm_configured": bool(
+                isinstance(backend_providers_lm, dict)
+                and backend_providers_lm.get("configured") is True
+                and backend_providers_lm.get("provider_id") == PROVIDER_ID
+                and backend_providers_lm.get("model") == model.model_id
+            ),
+            "providers_catalog_lm_studio_has_model": bool(
+                isinstance(lm_studio_catalog_entry, dict)
+                and any(
+                    isinstance(m, dict) and m.get("model_id") == model.model_id
+                    for m in (lm_studio_catalog_entry.get("models") or [])
+                )
+            ),
+            "session_defaults_loaded": bool(
+                isinstance(backend_defaults, dict)
+                and backend_defaults.get("provider_id") == PROVIDER_ID
+                and backend_defaults.get("model_id") == model.model_id
+            ),
+            "discovery_requests_received": len(disc_journal) > 0,
+        }
+        provider_setup_ok = bool(
+            provider_setup_signals["lm_provider_health_ready"]
+            and provider_setup_signals["providers_lm_configured"]
+            and provider_setup_signals["providers_catalog_lm_studio_has_model"]
+            and provider_setup_signals["discovery_requests_received"]
         )
         if (
             len(chat_journal) == 1
@@ -4449,9 +4531,30 @@ def _run_single_immediate_click_case(
             "stored_assistant_reply_count": total_assistant_msgs_with_reply,
             "reply_rendered_in_ui": first_reply_visible_s is not None,
             "provider_setup_ok": provider_setup_ok,
+            "provider_setup_signals": provider_setup_signals,
             "classification": classification,
             "backend_health": backend_health,
             "backend_session_defaults": backend_defaults,
+            "backend_providers_lm": backend_providers_lm_summary,
+            "backend_lm_studio_catalog": lm_studio_catalog_entry,
+            "backend_catalog_summary": [
+                {
+                    "id": e.get("id"),
+                    "health": e.get("health"),
+                    "endpoint": e.get("endpoint"),
+                    "model_count": len(e.get("models") or []),
+                }
+                for e in catalog_entries
+                if isinstance(e, dict)
+            ],
+            "backend_capabilities": {
+                "active_model": backend_capabilities.get("active_model")
+                if isinstance(backend_capabilities, dict)
+                else None,
+                "error": backend_capabilities.get("error")
+                if isinstance(backend_capabilities, dict)
+                else None,
+            },
             "backend_servers": backend_servers,
             "backend_providers_summary": [
                 {
@@ -4469,6 +4572,7 @@ def _run_single_immediate_click_case(
                 "composerText": final_probe.get("composerText"),
                 "modelPickerText": final_probe.get("modelPickerText"),
                 "visibleErrors": final_probe.get("visibleErrors") or [],
+                "pageErrors": final_probe.get("pageErrors") or [],
                 "bodyTextSample": str(final_probe.get("bodyTextSample") or "")[:600],
             },
             "timeline": timeline,
