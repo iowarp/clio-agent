@@ -1,0 +1,111 @@
+name: Windows Draft Defaults Invalidation Paired Proof
+
+on:
+  push:
+    branches:
+      - jaimecernuda-defaults-invalidation-proof
+    paths:
+      - .github/workflows/win-defaults-invalidation-proof.yml
+      - e2e/win_defaults_invalidation_proof.py
+
+permissions:
+  contents: read
+
+env:
+  EXPECTED_AGENT_PRODUCT_SHA: "0fc823f380958d5d09ccd85d0f5b5272a084b9e4"
+  EXPECTED_WEB_PRODUCT_SHA: "bf7f3f719e603884fdc8ef7967ddda1149ec0431"
+
+jobs:
+  paired-proof:
+    if: github.ref == 'refs/heads/jaimecernuda-defaults-invalidation-proof'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout clio-agent proof branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify clio-agent product ancestor matches expected isolated SHA
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = $env:EXPECTED_AGENT_PRODUCT_SHA
+          git merge-base --is-ancestor $expected HEAD
+          if ($LASTEXITCODE -ne 0) {
+            throw "Expected product SHA $expected is not an ancestor of HEAD"
+          }
+          $prodDiff = git diff --name-only "$expected..HEAD" -- src/
+          if ($prodDiff) {
+            throw "Proof branch diverged from product SHA $expected under src/: $prodDiff"
+          }
+          Write-Host "Verified src/ matches exact isolated product SHA $expected"
+
+      - name: Checkout iowarp/gact-tui at isolated Web product SHA
+        uses: actions/checkout@v4
+        with:
+          repository: iowarp/gact-tui
+          ref: bf7f3f719e603884fdc8ef7967ddda1149ec0431
+          path: web-repo
+
+      - name: Setup Node + pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: web-repo/pnpm-lock.yaml
+
+      - name: Install, lint, typecheck, and build gact-tui Web dist
+        shell: pwsh
+        working-directory: web-repo
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm typecheck
+          pnpm --filter @clio/core build
+          pnpm --filter @clio/workspace build
+          if (-not (Test-Path "web/dist/index.html")) {
+            throw "Expected web/dist/index.html after build"
+          }
+
+      - name: Setup uv and Python 3.14 for clio-agent
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install clio-agent + Playwright Chromium
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          uv sync --python 3.14 --extra dev
+          uv run --no-sync python -m playwright install chromium
+
+      - name: Run hosted Windows API SSE contracts + paired Playwright Web UI proof
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $workDir = Join-Path $env:RUNNER_TEMP "defaults-invalidation-proof"
+          $evidenceOut = Join-Path $workDir "evidence.json"
+          $webDist = (Resolve-Path "web-repo/web/dist").Path
+          uv run --no-sync python e2e/win_defaults_invalidation_proof.py `
+            --work-dir $workDir `
+            --evidence-out $evidenceOut `
+            --web-dist $webDist
+
+      - name: Upload proof evidence and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-defaults-invalidation-proof-evidence
+          path: |
+            ${{ runner.temp }}/defaults-invalidation-proof/evidence.json
+            ${{ runner.temp }}/defaults-invalidation-proof/shots/*.png
+            ${{ runner.temp }}/defaults-invalidation-proof/*/server.log
+          retention-days: 7
