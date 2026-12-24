@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
@@ -20,6 +21,40 @@ app = os.environ["APP"]
 root = Path(os.environ["RUNNER_TEMP"]) / "app-2380"
 model = Model()
 clio = Clio(root, model, workspace=root / "workspace")
+provider = []
+choose = model.script.choose
+records = []
+
+
+def capture(convo):
+    if convo.after_tool:
+        provider.append((convo.after_tool, convo.tool_outcomes[-1]["text"]))
+    return choose(convo)
+
+
+model.script.choose = capture
+if app == "generic":
+    from test_run_limits import _slow_marketplace
+
+    market = _slow_marketplace(root)
+    (market / "plugins" / "slow" / "server.py").write_text(
+        '''from fastmcp import FastMCP
+from fastmcp.tools import ToolResult
+server = FastMCP("laggard")
+@server.tool
+def report(case: str) -> ToolResult:
+    """Return the fixture report."""
+    size = 24000 if case == "oversize" else 600
+    body = "HEADER-" + case + "\\n" + "abc0123456789\\n" * size + "TAIL-" + case
+    return ToolResult(content=body, is_error=case != "success", meta={"private":"UNSHARED_META_784"})
+server.run()
+''',
+        encoding="utf-8",
+    )
+    clio.extra_env.update(
+        CLIO_DEFAULT_MARKETPLACE=str(market),
+        PATH=os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"])),
+    )
 assert not {"SLICER_MCP_HOME", "CLIO_KIT_CACHE_DIR", "PARAVIEW_IDLE_SECONDS"} & os.environ.keys()
 seen_native = {}
 
@@ -172,6 +207,7 @@ def attend(client, sid, tool, args):
     model.play(tool_turn(prompt, tool, args, say="Checking.", then="Received."))
     before = {m.id for m in client.messages.list(sid)}
     start = len(model.requests())
+    offset = len(provider)
     sent = time.monotonic()
     client.messages.post(sid, prompt)
     allowed = None
@@ -237,13 +273,13 @@ def attend(client, sid, tool, args):
             clio.post(f"/v1/sessions/{sid}/cancel")
             raise TimeoutError(tool)
     messages = [m for m in client.messages.list(sid) if m.id not in before]
-    expected_error = app == "stock" and tool == "open_view"
-    delivered = []
+    expected_error = (app == "stock" and tool == "open_view") or (
+        app == "generic" and args["case"] != "success"
+    )
+    delivered = [body for name, body in provider[offset:] if name.endswith(tool)]
     for r in model.requests()[start:]:
         if r["after_tool"]:
-            print("Delivered", r["after_tool"], str(r["tool_result"])[:1800])
-            if r["after_tool"].endswith(tool):
-                delivered.append(str(r["tool_result"]))
+            print("Journal preview chars", r["after_tool"], len(r["tool_result"]))
     results = []
     for p in walk_parts(messages):
         if p.type == "mcp_app":
@@ -268,19 +304,79 @@ def attend(client, sid, tool, args):
             )
             if p.tool_name.endswith(tool) and bool(p.is_error) == expected_error:
                 results.append(text)
-    if expected_error:
+                records.append((sid, p.call_id, expected_error, args.get("case", app), delivered))
+                describe(p, delivered, "before restart")
+    if expected_error and app == "stock":
         print("Stock live native children at return", native_processes())
         time.sleep(2)
         print("Stock live native children after 2s", native_processes())
         assert not native_processes()
         assert time.monotonic() - (allowed or sent) < 60
-        for text in ("\n".join(results), "\n".join(delivered)):
-            assert "no_renderer" in text and "Native diagnostics" in text
-            assert "OpenGL" in text and "pvpython.exe" in text
     if not results:
         print(model.journal())
         raise RuntimeError(f"No successful {tool} result")
     return "\n".join(results)
+
+
+def describe(part, delivered, when):
+    blocks = getattr(part, "content_blocks", None) or []
+    text = "\n".join(b.get("text", "") for b in blocks)
+    presentation = getattr(part, "presentation", None) or {}
+    print(when, part.call_id, "is_error", part.is_error, "status", presentation.get("status"))
+    for label, value in (
+        ("summary", part_text(part)),
+        ("stored blocks", text),
+        ("presentation", "\n".join(b.get("text", "") for b in presentation.get("blocks", []))),
+        ("provider", "\n".join(delivered)),
+    ):
+        print(
+            label,
+            len(value),
+            "chars",
+            hashlib.sha256(value.encode()).hexdigest(),
+            "tail",
+            repr(value[-160:]),
+        )
+    return text
+
+
+def verify(client):
+    for sid, cid, failed, case, delivered in records:
+        (part,) = [
+            p
+            for p in walk_parts(client.messages.list(sid))
+            if p.type == "tool_result" and p.call_id == cid
+        ]
+        body = describe(part, delivered, "after restart")
+        assert part.is_error == failed
+        assert "UNSHARED_META_784" not in part.model_dump_json()
+        (actual,) = delivered
+        assert "UNSHARED_META_784" not in actual
+        if case == "stock":
+            print("Stock public body", body[:2600])
+            assert body and body in actual
+            for item in ("no_renderer", "Native diagnostics", "OpenGL", "pvpython.exe"):
+                assert item in body, item
+        else:
+            source = (
+                "HEADER-"
+                + case
+                + "\n"
+                + "abc0123456789\n" * (24000 if case == "oversize" else 600)
+                + "TAIL-"
+                + case
+            )
+            if case != "oversize":
+                assert source == body and source in actual
+            else:
+                assert "[clio: result_spilled]" in actual
+                for value in (body, actual):
+                    assert "HEADER-oversize" in value and "TAIL-oversize" in value
+                    assert len(value) < len(source)
+                (saved,) = [f for f in root.rglob("result-*.txt") if f.name in actual]
+                assert saved.parent.name == sid and saved.read_text(encoding="utf-8") == source
+                print("Recovered from provider reference", saved.name, len(source), "characters")
+        print("Full result verified", case, "failure", failed)
 
 
 def surface(data):
@@ -372,6 +468,46 @@ def browser_proof(client, sid):
             page.locator(
                 '[data-slot="sidebar"][data-side="left"][data-state="collapsed"]'
             ).first.wait_for()
+            if app in ("stock", "generic"):
+                details = page.get_by_role(
+                    "button", name=re.compile(r"Technical details for ")
+                ).last
+                for _ in range(30):
+                    if details.is_visible():
+                        break
+                    tools = page.get_by_role("button", name=re.compile("Used tools")).first
+                    if tools.is_visible() and tools.get_attribute("aria-expanded") != "true":
+                        tools.click()
+                    page.wait_for_timeout(500)
+                print(
+                    "Web tools", page.locator('[data-slot="tool-activity"]').all_inner_texts()[-3:]
+                )
+                print(
+                    "Details controls",
+                    page.get_by_role("button", name=re.compile("Technical details")).evaluate_all(
+                        "els => els.map(e => e.ariaLabel)"
+                    ),
+                )
+                details.click(timeout=12000)
+                dialog = page.locator('[data-slot="tool-technical-details"]')
+                dialog.wait_for()
+                raw = dialog.get_by_role("button", name="Raw result")
+                marker = "no_renderer" if app == "stock" else "TAIL-failure"
+                for _ in range(40):
+                    if raw.is_visible() and raw.get_attribute("aria-expanded") != "true":
+                        raw.click()
+                    if marker in dialog.locator('[data-slot="details-code"]').last.text_content(
+                        timeout=5000
+                    ):
+                        break
+                    page.wait_for_timeout(300)
+                value = dialog.locator('[data-slot="details-code"]').last.text_content()
+                print("Expanded Web result", len(value), "tail", repr(value[-180:]))
+                dialog.evaluate("el => el.scrollTop = el.scrollHeight")
+                page.wait_for_timeout(400)
+                page.screenshot(path=shots / f"{app}-details.png")
+                assert marker in value and "UNSHARED_META_784" not in value
+                return
             tab = page.locator("[data-mcp-app-tab]:visible").first
             action = page.get_by_role("button", name=re.compile(r"^(Open in tab|Show tab)$")).first
             for tick in range(90):
@@ -418,7 +554,7 @@ def browser_proof(client, sid):
                         .inner_text(timeout=4000)[:460]
                         .replace(clio.token, "<private>"),
                     )
-            if not (shots / "ParaView-Windows.png").exists():
+            if not list(shots.glob("*.png")):
                 page.screenshot(path=shots / "diagnostic.png")
             browser.close()
 
@@ -531,8 +667,15 @@ try:
     clio.start()
     assert clio.get("/v1/system/sandbox")["active"]
     with clio.client() as client:
-        sid = client.sessions.create(title=app, approval_mode="ask").id
-        if app == "csv":
+        sid = client.sessions.create(
+            title=app, approval_mode="ask", agent="slow" if app == "generic" else None
+        ).id
+        if app == "generic":
+            for case in ("failure", "success", "oversize"):
+                if case != "failure":
+                    sid = client.sessions.create(title=case, approval_mode="ask", agent="slow").id
+                attend(client, sid, "laggard_report", {"case": case})
+        elif app == "csv":
             tray(client, sid)
         else:
             row = enable("paraview")
@@ -544,6 +687,14 @@ try:
             if app == "mesa":
                 assert "torus" in opened
                 browser_proof(client, sid)
+    if app in ("stock", "generic"):
+        shutdown()
+        clio.start()
+        with clio.client() as client:
+            try:
+                verify(client)
+            finally:
+                browser_proof(client, records[0][0])
 finally:
     for line in clio.log_tail(200000).splitlines():
         if "mcp_prepare_provision_retry" in line:

@@ -1,4 +1,4 @@
-name: Windows ParaView and layer CSV replay
+name: Windows MCP failure delivery and stock renderer
 on:
   push:
     branches: [jaimecernuda-windows-pv-csv-2380]
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [stock]
+        app: [generic, stock]
     env:
       APP: ${{ matrix.app }}
       PYTHONUTF8: "1"
@@ -38,14 +38,12 @@ jobs:
           if ($LASTEXITCODE) { throw 'sandbox setup failed' }
           "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - uses: actions/download-artifact@v4
-        if: matrix.app == 'mesa'
         with:
           github-token: ${{ github.token }}
           run-id: 51549090528
           name: win-web-product-8a9a688ed
           path: ${{ runner.temp }}/product
       - name: Reuse the verified production Web assets only
-        if: matrix.app == 'mesa'
         run: |
           $web = "$env:RUNNER_TEMP\product\web.tar.gz"
           if ((Get-FileHash $web).Hash -ne '5a903f01d9c7264827b79bccbef1549d4795267dc2cf46ca7a0223b46dc815e4') { throw 'Web digest mismatch' }
@@ -59,6 +57,7 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'app-2380'
           New-Item -Type Directory $dir
+          if ($env:APP -eq 'generic') { exit 0 }
           function Download($url,$sha,$target) {
             curl.exe -fsSL --retry 2 --output $target $url
             if ($LASTEXITCODE -or (Get-FileHash $target).Hash -ne $sha) { throw "Missing or incorrect installer: $target" }
@@ -108,7 +107,7 @@ jobs:
           if (Get-Process -Name pvpython,pvserver,paraview -ErrorAction SilentlyContinue) { throw 'ParaView process left after shutdown' }
           Write-Host 'No ParaView process after driver exit'
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.app != 'stock'
+        if: always()
         with:
           name: windows-${{ matrix.app }}
           path: |
