@@ -85,6 +85,7 @@ from clio_agent.gact.permission_delivery import (
     permission_summary,
     publish_permission_event,
     publish_waiting_call,
+    sanitize_title,
 )
 from clio_agent.gact.permission_delivery import (
     record_resolved_permission as _record_resolved_permission,
@@ -450,11 +451,15 @@ def _ask_and_wait(
         return "deny"
     pid = f"perm_{uuid.uuid4().hex[:12]}"
     evt = threading.Event()
-    call_id = peek_call_identity()
+    # A peer already projects its own tool. Link the approval without publishing
+    # a native waiting row that would replace the peer's name and arguments.
+    invocation_id = (context or {}).get("permission_invocation_id")
+    call_id = peek_call_identity() if invocation_id is None else ""
     row = {
         "id": pid,
         "session_id": sid,
         **permission_identity(app, sid),
+        **({"invocation_id": invocation_id} if invocation_id else {}),
         "tool_call": {
             "tool_name": name,
             "input": dict(args),
@@ -465,6 +470,8 @@ def _ask_and_wait(
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "pending",
     }
+    if title := sanitize_title((context or {}).get("permission_title")):
+        row["title"] = title
     if _is_external_mcp_permission_context(context):
         row["kind"] = _EXTERNAL_MCP_PERMISSION_CONTEXT_KIND
         from clio_agent.gact import surface_consent  # noqa: PLC0415

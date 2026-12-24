@@ -1116,9 +1116,9 @@ class AcpExternalAgent(ExternalAgent):
         merged_tc: dict[str, Any] = (
             {k: v for k, v in stored.items() if k != "presentation"} if stored else {}
         )
-        if call_id and not merged_tc.get("toolCallId"):
+        if call_id:
             merged_tc["toolCallId"] = call_id
-        for scalar_field in ("toolCallId", "name", "title", "kind", "status"):
+        for scalar_field in ("name", "title", "kind", "status"):
             val = tc.get(scalar_field)
             if val is not None and (not isinstance(val, str) or val.strip()):
                 merged_tc[scalar_field] = val
@@ -1146,10 +1146,20 @@ class AcpExternalAgent(ExternalAgent):
             except ExternalAgentError as exc:
                 unmapped_err = str(exc)
 
+        # A permission can name the requested access rather than the operation.
+        # Keep its raw title for the gate, not as a rename of the same tool call.
+        operation = dict(merged_tc)
+        if (
+            stored
+            and stored.get("title")
+            and all(stored.get(key) == merged_tc.get(key) for key in ("name", "kind"))
+        ):
+            operation["title"] = stored["title"]
+
         def _record_declined(reason_code: str, notice_text: str) -> None:
             if not call_id:
                 return
-            entry = {**turn.tool_calls.get(call_id, {}), **merged_tc}
+            entry = {**turn.tool_calls.get(call_id, {}), **operation}
             entry["toolCallId"] = call_id
             entry["status"] = "denied"
             entry["error"] = notice_text
@@ -1184,9 +1194,9 @@ class AcpExternalAgent(ExternalAgent):
             return select_permission_outcome(params, action="deny")
 
         if merged_tc:
-            mapped["toolCall"] = merged_tc
+            mapped["toolCall"] = {**merged_tc, "tool_title": operation.get("title")}
             if call_id:
-                turn.record_tool(dict(merged_tc))
+                turn.record_tool(operation)
         raw_outcome = await turn.on_permission(session_id, mapped)
         if rec.active_turn is not turn or turn.cancelled:
             return {"outcome": {"outcome": "cancelled"}}

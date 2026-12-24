@@ -17,6 +17,7 @@ def main() -> None:
     option = {"id": "compact", "name": "Compact", "type": "boolean", "currentValue": False}
     session = ""
     prompt = None
+    pending: set[str] = set()
     for line in sys.stdin:
         frame = json.loads(line)
         params = frame.get("params", {})
@@ -39,22 +40,37 @@ def main() -> None:
             text = params["prompt"][0]["text"]
             if text == "Publish notes":
                 assert option["currentValue"]
-                send(
-                    id="publish",
-                    method="session/request_permission",
-                    params={
-                        "sessionId": session,
-                        "toolCall": {
-                            "toolCallId": "print",
-                            "kind": "execute",
-                            "title": "Publish notes",
+                for call_id in ("print", "copy"):
+                    pending.add(call_id)
+                    send(
+                        method="session/update",
+                        params={
+                            "sessionId": session,
+                            "update": {
+                                "sessionUpdate": "tool_call",
+                                "toolCallId": call_id,
+                                "name": "publish_notes",
+                                "kind": "execute",
+                                "title": "Publish notes",
+                                "status": "pending",
+                            },
                         },
-                        "options": [
-                            {"optionId": "yes", "kind": "allow_once", "name": "Allow"},
-                            {"optionId": "no", "kind": "reject_once", "name": "Deny"},
-                        ],
-                    },
-                )
+                    )
+                    send(
+                        id=call_id,
+                        method="session/request_permission",
+                        params={
+                            "sessionId": session,
+                            "toolCall": {
+                                "toolCallId": call_id,
+                                "title": "publication_access",
+                            },
+                            "options": [
+                                {"optionId": "yes", "kind": "allow_once", "name": "Allow"},
+                                {"optionId": "no", "kind": "reject_once", "name": "Deny"},
+                            ],
+                        },
+                    )
             elif text == "Wait":
                 Path("waiting").write_text(session, encoding="utf-8")
             else:
@@ -62,15 +78,32 @@ def main() -> None:
         elif method == "session/cancel":
             assert session == params["sessionId"] and prompt is not None
             send(id=prompt, result={"stopReason": "cancelled"})
-        elif frame.get("id") == "publish":
-            assert frame["result"]["outcome"] == {"outcome": "selected", "optionId": "no"}
+        elif frame.get("id") in pending:
+            call_id = frame["id"]
+            pending.remove(call_id)
+            option_id = "yes" if call_id == "copy" else "no"
+            assert frame["result"]["outcome"] == {"outcome": "selected", "optionId": option_id}
+            if option_id == "yes":
+                send(
+                    method="session/update",
+                    params={
+                        "sessionId": session,
+                        "update": {
+                            "sessionUpdate": "tool_call_update",
+                            "toolCallId": call_id,
+                            "status": "completed",
+                        },
+                    },
+                )
+            if pending:
+                continue
             send(
                 method="session/update",
                 params={
                     "sessionId": session,
                     "update": {
                         "sessionUpdate": "agent_message_chunk",
-                        "content": {"type": "text", "text": f"Not published: {session}"},
+                        "content": {"type": "text", "text": f"Copy only: {session}"},
                     },
                 },
             )
