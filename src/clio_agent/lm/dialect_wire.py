@@ -154,14 +154,17 @@ def _effort_value(decision: ThinkingDecision, level: str) -> str | None:
     return spec.effort_by_level.get(level, level)
 
 
-def _budget_for_level(decision: ThinkingDecision, level: str, explicit_budget: int) -> int:
-    """The token budget to send for ``level`` on a ``budget_tokens`` mechanism.
+def _budget_for_level(decision: ThinkingDecision, level: str, explicit_budget: int) -> int | None:
+    """The token budget to send for ``level`` on a ``budget_tokens`` mechanism, or ``None``.
 
     An explicit ``thinking_budget`` override (``config.thinking_budget``, a
-    real user setting) always wins. Otherwise the model's OWN
-    ``budget_range`` (when it reports one) supplies the ceiling; failing
-    that, CLIO's generic level -> budget ladder
-    (:data:`clio_agent.providers.thinking_levels.LEVEL_BUDGET`) is the
+    real user setting) always wins. Otherwise the model's OWN per-level
+    budget (``budget_by_level``, e.g. an overlay's ``budgetByLevel``) is sent
+    for the level it names. ``None`` (fail closed, never guessed, like
+    :func:`_effort_value`) when the model reports a non-empty ``levels`` set
+    and ``level`` isn't in it. A model with no per-level schedule gets CLIO's
+    generic ladder (:data:`clio_agent.providers.thinking_levels.LEVEL_BUDGET`),
+    kept inside the model's own ``budget_range`` when it reports one -- the
     documented default schedule, never a per-model guess.
     """
 
@@ -169,9 +172,16 @@ def _budget_for_level(decision: ThinkingDecision, level: str, explicit_budget: i
         return explicit_budget
     spec = decision.spec
     assert spec is not None
+    if spec.levels and level not in spec.levels:
+        return None
+    own = spec.budget_by_level.get(level)
+    if own is not None:
+        return own
+    budget = LEVEL_BUDGET.get(level, LEVEL_BUDGET["medium"])
     if spec.budget_range is not None:
-        return spec.budget_range[1]
-    return LEVEL_BUDGET.get(level, LEVEL_BUDGET["medium"])
+        low, high = spec.budget_range
+        budget = min(max(budget, low), high)
+    return budget
 
 
 #: Typed reason: a thinking level was requested for a model whose reasoning
@@ -315,7 +325,8 @@ def thinking_wire(
         if control == "thinking_token_budget":
             if off:
                 return {"chat_template_kwargs": {"enable_thinking": False}}
-            return {"thinking_token_budget": _budget_for_level(decision, wire_level, budget_tokens)}
+            budget = _budget_for_level(decision, wire_level, budget_tokens)
+            return {"thinking_token_budget": budget} if budget is not None else {}
         if control == "chat_template_kwargs":
             kwarg = decision.spec.template_kwarg or "enable_thinking"
             if off:
@@ -356,8 +367,8 @@ def thinking_wire(
         if off:
             return {"reasoning": {"enabled": False}}
         if decision.spec.budget_range is not None and control == "thinking_token_budget":
-            _lo, hi = decision.spec.budget_range
-            return {"reasoning": {"max_tokens": hi}}
+            budget = _budget_for_level(decision, wire_level, budget_tokens)
+            return {"reasoning": {"max_tokens": budget}} if budget is not None else {}
         value = _effort_value(decision, wire_level)
         return {"reasoning": {"effort": value}} if value is not None else {}
 
@@ -387,6 +398,8 @@ def thinking_wire(
         # control == "anthropic_thinking": a token budget (LiteLLM's own
         # `thinking={"type":"enabled","budget_tokens":N}` kwarg).
         budget = _budget_for_level(decision, wire_level, budget_tokens)
+        if budget is None:
+            return {}
         return {"thinking": {"type": "enabled", "budget_tokens": budget}}
 
     if dialect == "codex":
@@ -425,6 +438,8 @@ def thinking_wire(
             }
         # control == "claude_code_thinking": a token budget.
         budget = _budget_for_level(decision, wire_level, budget_tokens)
+        if budget is None:
+            return {}
         return {
             "claude_code_thinking": {
                 "type": "enabled",
@@ -457,10 +472,11 @@ def apply_thinking_wire(extras: dict[str, Any], dialect: str, wire: dict[str, An
     Studio's ``reasoning_effort`` -- otherwise ``extra_body``), except
     ``chat_template_kwargs`` (merged, since thinking and a user's own
     ``chat_template_kwargs`` override may both want to contribute keys),
-    ``thinking_token_budget`` (a LiteLLM-recognized top-level budget kwarg,
-    never a clio-invented field), and OpenRouter's ``reasoning``/``provider``
-    keys (always ``extra_body`` -- OpenRouter-specific JSON body extensions
-    with no OpenAI-standard shape at all).
+    ``thinking_token_budget`` (vLLM reads it at the top of the JSON body, which
+    only ``extra_body`` reaches -- a top-level LM kwarg has no request-config
+    spelling and would refuse the whole request), and OpenRouter's
+    ``reasoning``/``provider`` keys (always ``extra_body`` -- OpenRouter-specific
+    JSON body extensions with no OpenAI-standard shape at all).
     """
 
     for key, value in wire.items():
@@ -470,11 +486,7 @@ def apply_thinking_wire(extras: dict[str, Any], dialect: str, wire: dict[str, An
             merged.update(value)
             body["chat_template_kwargs"] = merged
             extras["extra_body"] = body
-        elif key == "thinking_token_budget":
-            # A LiteLLM-recognized top-level budget kwarg (brief 7.4's own
-            # control name), not a dialect-invented field -- never extra_body.
-            extras[key] = value
-        elif dialect == "openrouter":
+        elif key == "thinking_token_budget" or dialect == "openrouter":
             body = dict(extras.get("extra_body") or {})
             body[key] = value
             extras["extra_body"] = body
