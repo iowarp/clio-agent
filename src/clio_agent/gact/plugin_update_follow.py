@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 from clio_agent.gact.tool_host import fleet_host
@@ -55,6 +55,22 @@ def _changes(resolution: Any, records: Iterable[Any]) -> list[tuple[str, bool]]:
         if record is not None and _copy(record) != _copy(row):
             changes.append((str(row["id"]), _copy(record)[1] != _copy(row)[1]))
     return changes
+
+
+def _agent_changed(resolution: Any, agent_specs: Mapping[str, Any] | None) -> str:
+    """Return the pinned agent ref if its installed blueprint spec changed."""
+
+    if not agent_specs:
+        return ""
+    agent = getattr(resolution, "agent", None) or {}
+    ref = str(agent.get("ref") or "")
+    pinned_checksum = str(agent.get("spec_checksum") or "")
+    if not ref or not pinned_checksum:
+        return ""
+    current = agent_specs.get(ref)
+    if current is not None and str(getattr(current, "checksum", "") or "") != pinned_checksum:
+        return ref
+    return ""
 
 
 def _restart_fleet(
@@ -121,9 +137,14 @@ def _publish_session(app: Any, session_id: str, plugins: list[str]) -> None:
 
 
 def follow_session(
-    app: Any, session_id: str, records: list[Any], restarted: set[str] | None = None
+    app: Any,
+    session_id: str,
+    records: list[Any],
+    restarted: set[str] | None = None,
+    *,
+    agent_specs: Mapping[str, Any] | None = None,
 ) -> list[str]:
-    """Pin ``session_id`` again if a plugin it holds was updated; the plugins moved.
+    """Pin ``session_id`` again if a plugin or agent blueprint it holds was updated.
 
     ``restarted`` collects the fleet keys already restarted in this pass, so
     conversations sharing a fleet restart it once.
@@ -138,6 +159,7 @@ def follow_session(
         SessionAgentUnavailable,
         pin_session_agent,
         pinned_resolution,
+        plugin_service,
     )
     from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
 
@@ -155,6 +177,10 @@ def follow_session(
         return []
     changes = _changes(pinned, records)
     updated = [plugin for plugin, _executable in changes]
+    specs = agent_specs if agent_specs is not None else plugin_service(app).store.agent_specs()
+    changed_agent = _agent_changed(pinned, specs)
+    if changed_agent:
+        updated.append(changed_agent)
     if not updated:
         return []
     try:
@@ -173,7 +199,9 @@ def follow_session(
     restarted_now = "unchanged"
     if any(executable for _plugin, executable in changes):
         restarted_now = _restart_fleet(app, session_id, records, restarted)
-    prompt_basis.hold_basis(app, session_id, previous)
+    # In-place plugin/blueprint reloads replace existing prompt fragments or agent role,
+    # so holding the pre-reload prompt basis would keep feeding stale v1 instructions.
+    prompt_basis.settle_basis(app, session_id)
     session_warmup.start_session_warmup(app, session_id, trigger=PLUGIN_UPDATED)
     plugin_tabs.session_agent_changed(app, session_id)
     _publish_session(app, session_id, updated)
@@ -276,11 +304,12 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
             _restart_stale_fleets(app, store)
         return key, {}
     records = store.records()
+    agent_specs = store.agent_specs()
     moved: dict[str, list[str]] = {}
     restarted: set[str] = set()
     for session_id in sessions:
         try:
-            updated = follow_session(app, session_id, records, restarted)
+            updated = follow_session(app, session_id, records, restarted, agent_specs=agent_specs)
         except Exception:  # noqa: BLE001 - one session's failure must not stop the others
             logger.exception("plugin update follow failed session=%s", session_id)
             continue

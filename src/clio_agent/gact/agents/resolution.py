@@ -330,6 +330,18 @@ def session_resolution(app: Any, session_id: str) -> Resolution:
         from clio_agent.gact.connector_follow import follow_connectors  # noqa: PLC0415
 
         return follow_connectors(app, session_id)
+    from clio_agent.gact.plugin_update_follow import follow_session  # noqa: PLC0415
+    from clio_agent.gact.session_settings_change import turn_running  # noqa: PLC0415
+
+    if not turn_running(app, session_id) and follow_session(
+        app,
+        session_id,
+        svc.store.records(),
+        agent_specs=svc.store.agent_specs(),
+    ):
+        updated_digest = str(_session_metadata(app, session_id).get(AGENT_RESOLUTION_KEY) or "")
+        if updated_digest and updated_digest != digest:
+            return pinned_resolution(app, updated_digest, ref)
     return resolution
 
 

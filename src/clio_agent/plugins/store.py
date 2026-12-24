@@ -709,6 +709,7 @@ class PluginStore:
                 diagnostics.append(diag)
         federated = prepared["federated"]
         entry["diagnostics"] = [row.to_dict() for row in diagnostics]
+        entry["agents_pending_trust"] = agents is None
         # Read by this reader: the next start does not re-read it (B4, nothing rescanned).
         entry["reader"] = READER_VERSION
         entry["federated"] = [
