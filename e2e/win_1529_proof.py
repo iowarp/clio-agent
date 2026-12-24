@@ -350,17 +350,26 @@ def _open_web_session(page: Page, clio: Clio, workspace_id: str, sid: str) -> No
     page.wait_for_timeout(1200)
 
 
-def _select_composer_model(page: Page, target_model_id: str) -> bool:
+def _select_composer_model(page: Page, provider_label: str, target_model_id: str) -> bool:
     picker = page.locator('[data-tour="model-picker"]').first
     picker.wait_for(state="visible", timeout=15_000)
     picker.click()
-    page.wait_for_timeout(700)
+    page.wait_for_timeout(600)
+    provider_row = page.get_by_text(provider_label, exact=False).first
+    if provider_row.count() > 0:
+        provider_row.wait_for(state="visible", timeout=10_000)
+        provider_row.click()
+        page.wait_for_timeout(500)
     option = page.get_by_text(target_model_id, exact=False).first
     if option.count() == 0:
+        page.keyboard.press("Escape")
         return False
     option.wait_for(state="visible", timeout=10_000)
     option.click()
-    page.wait_for_timeout(600)
+    shield = page.locator('[data-slot="modal-shield"]')
+    if shield.count() > 0:
+        shield.first.wait_for(state="hidden", timeout=10_000)
+    page.wait_for_timeout(500)
     return True
 
 
@@ -500,7 +509,7 @@ def main() -> int:
             ui_t1 = _collect_ui_alerts(page)
             page.screenshot(path=str(SHOTS / "s1-01-after-rate-limit.png"), full_page=True)
 
-            picked_s1 = _select_composer_model(page, PROVIDER_B_MODEL)
+            picked_s1 = _select_composer_model(page, "llama.cpp server", PROVIDER_B_MODEL)
             page.screenshot(path=str(SHOTS / "s1-02-picked-provider-b.png"), full_page=True)
 
             # Send Turn 2 from Web UI composer after picking Provider B
@@ -595,7 +604,7 @@ def main() -> int:
             b_before_s2_retry = provider_b.chat_count()
 
             _open_web_session(page, clio, workspace_id, s2_id)
-            picked_s2 = _select_composer_model(page, PROVIDER_B_MODEL)
+            picked_s2 = _select_composer_model(page, "llama.cpp server", PROVIDER_B_MODEL)
 
             retry_responses: list[dict[str, Any]] = []
 
@@ -821,11 +830,11 @@ def main() -> int:
             evidence["console_errors"] = console_errors[:30]
             browser.close()
     finally:
+        EVIDENCE_PATH.write_text(json.dumps(evidence, indent=2, default=str), encoding="utf-8")
         clio.close()
         provider_a.close()
         provider_b.close()
 
-    EVIDENCE_PATH.write_text(json.dumps(evidence, indent=2, default=str), encoding="utf-8")
     summary = {
         k: {
             "passed": v.get("passed"),
