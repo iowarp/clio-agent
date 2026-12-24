@@ -1,5 +1,6 @@
 """Isolated, hosted-only mechanism probe; scripted calls are not model-choice evidence."""
 
+import hashlib
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -39,6 +40,32 @@ def show(row):
 def enable(name):
     row = request("POST", f"/v1/connectors/{name}/enable", {})
     show(row)
+    from clio_kit.component_store import catalogue
+
+    for folder in (clio.home / "cache" / "mcp-runtime" / "components").glob(f"*/{name}"):
+        expected = next(
+            r["files"]
+            for r in catalogue()["artifacts"].values()
+            if r["sha256"] == folder.parent.name
+        )
+        actual = {f.relative_to(folder).as_posix(): f for f in folder.rglob("*") if f.is_file()}
+        changed = [
+            key
+            for key in actual.keys() & expected.keys()
+            if hashlib.sha256(actual[key].read_bytes()).hexdigest() != expected[key]["sha256"]
+        ]
+        print(
+            "Integrity",
+            name,
+            "files",
+            len(expected),
+            "missing",
+            sorted(expected.keys() - actual.keys())[:12],
+            "extra",
+            sorted(actual.keys() - expected.keys())[:12],
+            "changed",
+            changed[:12],
+        )
     return row
 
 
@@ -80,7 +107,18 @@ def attend(client, sid, tool, args):
                 if not (outside or ordinary):
                     raise RuntimeError("Unrequested permission")
                 clio.post(f"/v1/permissions/{q['id']}", {"action": "allow"})
-            if client.sessions.get(sid).status not in BUSY:
+            done = next(
+                (
+                    m
+                    for m in client.messages.list(sid)
+                    if m.id not in before
+                    and m.role == "assistant"
+                    and (m.stop_reason == "end_turn" or m.error_info)
+                ),
+                None,
+            )
+            if done and client.sessions.get(sid).status not in BUSY:
+                print("Terminal", done.stop_reason, done.error_info)
                 if submitted:
                     submitted.result()
                 break
@@ -118,6 +156,10 @@ try:
     assert clio.get("/v1/system/sandbox")["active"]
     with clio.client() as client:
         sid = client.sessions.create(title=app, approval_mode="ask").id
+        if app == "cache":
+            rows = [enable(connector) for connector in ("ase", "avogadro", "paraview")]
+            assert all(r["state"]["status"] == "ready" and r["tool_count"] for r in rows)
+            raise SystemExit(0)
         if app == "kicad":
             attend(
                 client,

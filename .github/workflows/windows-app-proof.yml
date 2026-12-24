@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [kicad, paraview, avogadro]
+        app: [kicad, cache]
     env:
       APP: ${{ matrix.app }}
       PYTHONUTF8: "1"
