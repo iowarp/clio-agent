@@ -677,10 +677,13 @@ class ExternalAgentManager:
 
                 launch_metadata = binding
                 if coder_provider.first_party(decl):
-                    # Network policy belongs to the session workspace, not its private checkout.
+                    # A repo_path-only session has no registered workspace. Its binding
+                    # retains the original repository even after cwd moves to the worktree.
                     launch_metadata = {
                         **binding,
-                        "egress_root": self._workspace_cwd(session, allow_process_cwd=False),
+                        "egress_root": self._workspace_cwd(session, allow_process_cwd=False)
+                        if session.workspace_id
+                        else binding["repo_root"],
                     }
                 state = await agent.start_session(
                     session_id,
