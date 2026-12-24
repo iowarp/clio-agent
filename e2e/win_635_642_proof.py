@@ -213,14 +213,21 @@ def _post_turn(server: Clio, sid: str, prompt: str) -> None:
     resp.raise_for_status()
 
 
-def _wait_session_idle(server: Clio, sid: str, timeout: float = 45.0) -> dict[str, Any]:
+def _post_turn_and_wait_idle(
+    server: Clio, model: Model, sid: str, prompt: str, timeout: float = 90.0
+) -> dict[str, Any]:
+    start_reqs = len(model.requests())
+    _post_turn(server, sid, prompt)
+
     def _done() -> dict[str, Any] | None:
+        if len(model.requests()) <= start_reqs:
+            return None
         row = server.get(f"/v1/sessions/{sid}")
         if row.get("status") not in {"running", "stopping"}:
             return row
         return None
 
-    row = wait_for(_done, timeout, f"session {sid} settle")
+    row = wait_for(_done, timeout, f"session {sid} settle after turn")
     assert row["status"] == "idle", f"Expected idle for {sid}, got {row}"
     return row
 
@@ -584,14 +591,14 @@ def main() -> None:
         assert s_a_v2.snapshot()[1].data["payload"]["authoritative"] is True
 
         # 1a. Run Session A turn -> verify live delivery on A, zero leakage to B
-        _post_turn(server, sid_a, "Say alpha")
-        _wait_session_idle(server, sid_a)
+        _post_turn_and_wait_idle(server, model, sid_a, "Say alpha")
         s_a_v2.wait_for(
             lambda fs: any(
                 f.event_type == "session.status_changed"
                 and (f.data.get("payload") or {}).get("status") == "idle"
                 for f in fs
             ),
+            timeout=30.0,
             what="A-v2 idle status",
         )
         s_a_v3.wait_for(
@@ -602,6 +609,7 @@ def main() -> None:
                 and (f.data.get("payload") or {}).get("state") == "completed"
                 for f in fs
             ),
+            timeout=30.0,
             what="A-v3 completed status",
         )
         time.sleep(0.5)
@@ -685,8 +693,7 @@ def main() -> None:
         assert all("replay" not in f.data for f in (err_a_v2, err_a_v3, err_b_v3, err_g_v3))
 
         # 1d. Run Session B turn -> verify live delivery on B, zero leakage to A
-        _post_turn(server, sid_b, "Say beta")
-        _wait_session_idle(server, sid_b)
+        _post_turn_and_wait_idle(server, model, sid_b, "Say beta")
         s_b_v3.wait_for(
             lambda fs: any(
                 f.event_type == "session.upserted"
@@ -694,6 +701,7 @@ def main() -> None:
                 and (f.data.get("payload") or {}).get("state") == "completed"
                 for f in fs
             ),
+            timeout=30.0,
             what="B-v3 completed status",
         )
         time.sleep(0.5)
