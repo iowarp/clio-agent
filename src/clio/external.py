@@ -2,12 +2,32 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from clio.agent import Agent, AgentDefinitionError
 from clio.versions import valid_plugin_id
+
+
+def is_clio_coder(
+    *,
+    id: str,
+    profile: str,
+    command: str,
+    args: tuple[str, ...],
+    launcher: Mapping[str, str],
+    workspace_mode: str,
+) -> bool:
+    """Match the built-in coding launcher, not its trust or permission to use a provider."""
+
+    return (
+        id == profile == command == "clio-coder"
+        and args == ("acp",)
+        and launcher == {"module": "clio_coder.launcher", "attr": "CoderLauncher"}
+        and workspace_mode == "worktree"
+    )
 
 
 class CodeTask(BaseModel):
