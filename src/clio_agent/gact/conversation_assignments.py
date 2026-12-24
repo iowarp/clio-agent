@@ -311,7 +311,9 @@ def _new_assignment(
 
 def _finish_segment(
     self: Conversations, segment: ConversationSegment, outcome: ConversationOutcome
-) -> None:
+) -> TaskSnapshot | None:
+    """Return this segment's confirmed observation, never a subsequent turn's snapshot."""
+
     def settle_session(recorded: TaskSnapshot) -> None:
         # Core can defer this write beyond slot release. Neither release nor the
         # peer's final message alone means the assignment has been recorded.
@@ -326,12 +328,14 @@ def _finish_segment(
 
     with self.history.serialized():
         current = self.history.task_snapshot(segment.assignment.handle)
-        if current is not None and current.terminal_at is not None:
+        if current is None or current.turn != segment.assignment.turn:
+            return None
+        if current.terminal_at is not None:
             publish_task_notice(self.history, current)
             settle_session(current)
-            return
-        if current is None or current.cancellation_requested_at is not None:
-            return
+            return None
+        if current.cancellation_requested_at is not None:
+            return None
         pending = pending_work(self.history, segment.session_id, current.handle)
         details = (
             AssignmentDetails.model_validate(self.history.read_content(current.details))
@@ -347,7 +351,7 @@ def _finish_segment(
                     current.model_copy(update={"activity": "yielded", "updated_at": now()}),
                     observation_id=uuid4().hex,
                 )
-            return
+            return None
         if details.execution_deadline is not None and datetime.now(
             timezone.utc
         ) >= datetime.fromisoformat(details.execution_deadline):
@@ -355,7 +359,7 @@ def _finish_segment(
                 self._loop.call_soon_threadsafe(
                     self.arm_deadline, current.handle, details.execution_deadline
                 )
-            return
+            return None
         # A veto/setup failure has not consumed its trigger. Keep that exact
         # revision pending, without letting ordinary wake signals retry it.
         # Early approval/retry may already have changed or withdrawn the input.
@@ -496,6 +500,7 @@ def _finish_segment(
             episode=observed.attention_episode or "" if startup_error else "",
         )
         settle_session(observed)
+        return observed
 
 
 async def complete_deferred(

@@ -175,6 +175,8 @@ class Conversations:
             return False
         if conversation_stop_hold.holds(self.sessions, self.history, sid, item):
             return False  # stopped by the person: waits for their next message
+        if child_yield_notice.is_stale(self.app, item):
+            return False
         if conversation_restart_hold.holds(
             self.app,
             self.sessions,
@@ -771,16 +773,16 @@ class Conversations:
             )
 
         async def finish() -> None:
-            await _confirm_segment_write(
+            recorded = await _confirm_segment_write(
                 self.history,
                 lambda: conversation_assignments._finish_segment(self, segment, outcome),
             )
+            if recorded is not None and recorded.kind == "Subagent":
+                child_yield_notice.report_yield(self, recorded, segment.turn_id)
             self._recording_confirmed(sid, "finish:" + segment.turn_id)
 
         try:
             await finish()
-            if segment.assignment.kind == "Subagent":
-                child_yield_notice.report_yield(self, sid, handle, segment.turn_id)
         except Exception:
             if not self.history.requires_recovery:
                 raise

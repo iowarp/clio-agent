@@ -601,7 +601,7 @@ def arm_deadline(self: Conversations, handle: str, deadline: str | None) -> None
     )
 
 
-async def _confirm_segment_write(history: TaskHistory, action: Callable[[], None]) -> None:
+async def _confirm_segment_write[T](history: TaskHistory, action: Callable[[], T]) -> T:
     """Retain a finite Core write through Stop before reconciling segment retirement."""
     recording = asyncio.create_task(history.io.run(action))
     interrupted = False
@@ -610,9 +610,10 @@ async def _confirm_segment_write(history: TaskHistory, action: Callable[[], None
             await asyncio.shield(recording)
         except asyncio.CancelledError:
             interrupted = True
-    recording.result()
+    result = recording.result()
     if interrupted:
         raise asyncio.CancelledError
+    return result
 
 
 #: Typed reason of a turn stopped before it began whose outcome could not be written.
