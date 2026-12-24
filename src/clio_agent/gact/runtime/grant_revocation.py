@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.gact.workspace_roots import same_root
+
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
@@ -29,21 +31,12 @@ def revoke_root_grant(
     resolved = Path(path).expanduser().resolve()
     pattern = str(resolved)
     existing = [str(item) for item in ws.config.get(grants.GRANTED_ROOTS_CONFIG_KEY, []) or []]
-    remaining = [item for item in existing if item != pattern]
+    remaining = [item for item in existing if not same_root(item, pattern)]
     changed = len(remaining) != len(existing)
     if changed:
         ws.config[grants.GRANTED_ROOTS_CONFIG_KEY] = remaining
         app.state.workspaces.update(workspace_id, metadata_patch=None)
-        retained = any(
-            row.id != workspace_id
-            and Path(row.root_path).expanduser().resolve() == Path(workspace_root).resolve()
-            and any(
-                Path(item).expanduser().resolve() == resolved
-                for item in row.config.get(grants.GRANTED_ROOTS_CONFIG_KEY, []) or []
-            )
-            for row in app.state.workspaces.list()
-        )
-        if retained:
+        if grants.workspace_keeps(app, workspace_root, resolved):
             restart = "grant_retained_shared_workspace"
         else:
             revoke_write_root_grant(workspace_root, pattern)

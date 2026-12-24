@@ -60,7 +60,11 @@ from clio_agent.gact.types import (
     ListWorkspacesResponse,
     Workspace,
 )
-from clio_agent.gact.workspace_roots import WorkspaceRootConflict
+from clio_agent.gact.workspace_roots import (
+    GRANTED_ROOTS_CONFIG_KEY,
+    WorkspaceRootConflict,
+    same_root,
+)
 from clio_agent.gact.workspace_warmup import start_workspace_warmup
 from clio_agent.runtime import trace
 
@@ -382,14 +386,18 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
                 ).model_dump(exclude_none=True),
             )
         prior_root = prior.root_path
+        prior_grants = tuple(prior.config.get(GRANTED_ROOTS_CONFIG_KEY) or [])
         new_root = root_path.strip() if isinstance(root_path, str) and root_path.strip() else None
         # Repointing a root carries the same guarantee create does: the pinned root
         # exists on disk before the workspace advertises it (and before the boundary
         # event below records a grant over it).
-        if new_root is not None and new_root != prior_root:
-            require_idle_workspace(app, wid)
+        if new_root is not None:
             refuse_taken_root(app.state.workspaces, new_root, current=prior)
-            materialize_workspace_root(new_root)
+            if same_root(new_root, prior_root):
+                new_root = None
+            else:
+                require_idle_workspace(app, wid)
+                materialize_workspace_root(new_root)
         # Route the mutation through the store so it serialises under the
         # WorkspaceStore lock (no torn write / flush racing a concurrent
         # create) and bumps ``updated_at`` — never mutate the live object
@@ -422,8 +430,8 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         # B5 #979.2: a root_path change is an effective write-territory boundary change —
         # emit revoked(old)→granted(new) so the mutation is on the record, not silent.
-        if new_root is not None and new_root != prior_root:
-            rebind_workspace_root_grants(app, ws, prior_root)
+        if new_root is not None:
+            rebind_workspace_root_grants(app, ws, prior_root, prior_grants)
             if prior_root:
                 await run_off_loop(
                     lambda: _emit_boundary_root(

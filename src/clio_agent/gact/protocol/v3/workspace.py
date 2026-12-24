@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from clio_agent.gact.protocol.v3 import CONNECTION_ID
+from clio_agent.gact.workspace_roots import GRANTED_ROOTS_CONFIG_KEY, additional_roots
 from clio_agent.gact.workspaces import workspace_display_name, workspace_path_basename
 
 
@@ -27,11 +28,7 @@ def workspace_to_v3(workspace: Any) -> dict[str, Any]:
     config = getattr(workspace, "config", {})
     if not isinstance(config, dict):
         config = {}
-    granted_roots = [
-        str(value)
-        for value in config.get("granted_write_roots", []) or []
-        if str(value).strip() and str(value) != root_path
-    ]
+    granted_roots = additional_roots(root_path, config.get(GRANTED_ROOTS_CONFIG_KEY) or [])
     source_folders = (
         [
             {
@@ -49,7 +46,7 @@ def workspace_to_v3(workspace: Any) -> dict[str, Any]:
             "name": workspace_path_basename(path) or path,
             "primary": False,
         }
-        for path in dict.fromkeys(granted_roots)
+        for path in granted_roots
     )
     return {
         "id": workspace_id,
