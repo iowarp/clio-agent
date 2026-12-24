@@ -606,6 +606,7 @@ def marketplace_row_dict(name: str, entry: Mapping[str, Any]) -> dict[str, Any]:
         "min_clio_version": entry.get("min_clio_version", ""),
         "format": entry.get("format", ""),
         "trusted": bool(entry.get("trusted")),
+        "agents_pending_trust": bool(entry.get("agents_pending_trust")),
         "trust_reason": entry.get("trust_reason", ""),
         "default": bool(entry.get("default")),
         "parent": entry.get("parent", ""),
