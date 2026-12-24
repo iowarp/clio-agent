@@ -1089,7 +1089,10 @@ plugin server on its first try.
 On Windows, CLIO finishes a deferred environment build before taking the shared
 launcher cache lock for server startup. The build takes that same lock itself.
 Listing tools and connecting for a call both follow this order; neither changes
-the server's sandbox permissions.
+the server's sandbox permissions. If Windows reports a sharing violation while
+uv renames the staged tool environment, CLIO retries the environment-only build
+once under the same lock and deadline. The trace records `mcp_prepare_provision_retry`;
+this does not retry server commands or tool calls.
 
 **Boundary feedback in the result (#1905).** A denial is diagnosed once, in the
 confinement layer (`runtime/sandbox_diagnosis.py`): a per-platform denial signature
