@@ -295,8 +295,22 @@ try:
     wait_for(lambda: "agent_ready" in server.get("/v1/health")["boot"]["marks"], 100, "agent_ready")
     assert server.get("/v1/system/sandbox")["active"]
     lm = server.get("/v1/providers/lm")
-    print("LM", {k: lm.get(k) for k in ("provider", "model", "configured", "thinking_level")})
-    assert lm["provider"] == "vllm" and lm["model"] == model_id
+    print(
+        "LM",
+        {
+            k: lm.get(k)
+            for k in (
+                "provider_id",
+                "provider",
+                "model",
+                "configured",
+                "thinking_level",
+                "thinking_effective",
+            )
+        },
+    )
+    assert lm["provider_id"] == "vllm" and lm["provider"] == "openai" and lm["model"] == model_id
+    assert lm["api_base"].rstrip("/") == model.base_url
     report = server.get(
         "/v1/providers/vllm/handshake?"
         + urlencode({"api_base": model.base_url, "refresh": "true"}),
