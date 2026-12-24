@@ -368,6 +368,8 @@ def _policy_maps() -> tuple[Mapping[str, Any], Mapping[str, Any]]:
     global _POLICY_UNAVAILABLE_LOGGED
     try:
         from clio_agent.policy.loader import locked_keys, managed_defaults  # noqa: PLC0415
+
+        return locked_keys(), managed_defaults()
     except ModuleNotFoundError as exc:
         if not _is_missing_clio_schemas(exc):
             raise
@@ -375,7 +377,6 @@ def _policy_maps() -> tuple[Mapping[str, Any], Mapping[str, Any]]:
             _POLICY_UNAVAILABLE_LOGGED = True
             logger.debug("managed policy layer unavailable reason=clio_schemas_not_installed")
         return {}, {}
-    return locked_keys(), managed_defaults()
 
 
 class ConfigStore:
@@ -528,11 +529,11 @@ class ConfigStore:
 
         try:
             from clio_agent.policy.loader import reload_managed_policy  # noqa: PLC0415
+
+            reload_managed_policy()
         except ModuleNotFoundError as exc:
             if not _is_missing_clio_schemas(exc):
                 raise
-        else:
-            reload_managed_policy()
 
     def file_value(self, key: str) -> Any:
         """Return the dotted-path value from the file layer, or ``_UNSET``."""

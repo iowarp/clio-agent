@@ -25,16 +25,14 @@ import sys
 import threading
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
-from clio_schemas.policy_profile import (
-    PolicyDeliverySource,
-    PolicyEnvelope,
-    PolicyProfile,
-)
 
 from clio_agent import paths
+
+if TYPE_CHECKING:
+    from clio_schemas.policy_profile import PolicyDeliverySource, PolicyEnvelope, PolicyProfile
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +107,14 @@ def _parse_policy_document(
     source: PolicyDeliverySource,
 ) -> PolicyEnvelope | None:
     """Parse either a full ``PolicyEnvelope`` or a raw ``PolicyProfile`` + optional locks."""
+    # A broken schema installation must not be logged as a bad policy and ignored.
+    try:
+        from clio_schemas.policy_profile import PolicyEnvelope, PolicyProfile  # noqa: PLC0415
+    except ImportError:
+        raise
+    except Exception as exc:
+        raise ImportError("Could not initialize managed policy schemas") from exc
+
     if not isinstance(data, Mapping) or not data:
         return None
     cleaned, dropped = _strip_deprecated_policy_fields(data, source=source)
@@ -274,6 +280,8 @@ def load_managed_policy() -> tuple[PolicyEnvelope | None, str]:
                 env = _parse_policy_document(doc, source="system_file")
                 if env is not None:
                     return env, str(path)
+            except ImportError:
+                raise
             except Exception as exc:  # noqa: BLE001
                 logger.warning("managed_policy_invalid path=%s error=%r", path, exc)
         return None, ""
@@ -285,6 +293,8 @@ def load_managed_policy() -> tuple[PolicyEnvelope | None, str]:
             env = _parse_policy_document(mdm_doc, source="os_mdm")
             if env is not None:
                 return env, "os_mdm"
+        except ImportError:
+            raise
         except Exception as exc:  # noqa: BLE001
             logger.warning("managed_policy_mdm_invalid error=%r", exc)
 
@@ -296,6 +306,8 @@ def load_managed_policy() -> tuple[PolicyEnvelope | None, str]:
                 env = _parse_policy_document(doc, source="system_file")
                 if env is not None:
                     return env, str(candidate)
+            except ImportError:
+                raise
             except Exception as exc:  # noqa: BLE001
                 logger.warning("managed_policy_invalid path=%s error=%r", candidate, exc)
 
@@ -307,6 +319,8 @@ def load_managed_policy() -> tuple[PolicyEnvelope | None, str]:
             env = _parse_policy_document(doc, source="hub_enrollment")
             if env is not None:
                 return env, str(enrolled)
+    except ImportError:
+        raise
     except Exception as exc:  # noqa: BLE001
         logger.debug("managed_policy_enrolled_skipped error=%r", exc)
 
