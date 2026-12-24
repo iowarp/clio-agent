@@ -1,0 +1,254 @@
+name: Windows bundled Desktop candidate build, upgrade and last-client teardown proof (temp)
+
+on:
+  push:
+    branches:
+      - 'jaimecernuda-win-upgrade-proof-*'
+
+permissions:
+  contents: read
+
+env:
+  # Must be set to the explicitly assigned 40-hex product commit SHA when
+  # staging the temporary proof branch. Workflow fails closed otherwise.
+  CLIO_PRODUCT_SHA: 'dbe35d7b1aea626fd65283c043121cfe2b146290'
+
+concurrency:
+  group: win-upgrade-teardown-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  candidate-windows-handoff:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - name: Validate explicit product SHA parameter
+        shell: pwsh
+        run: |
+          $productSha = ([string]$env:CLIO_PRODUCT_SHA).Trim().ToLowerInvariant()
+          if ($productSha -notmatch '^[0-9a-f]{40}$') {
+            throw "CLIO_PRODUCT_SHA must be an explicit 40-hex product commit SHA, got '$($env:CLIO_PRODUCT_SHA)'"
+          }
+          $proofSha = ([string]$env:GITHUB_SHA).Trim().ToLowerInvariant()
+          if ($productSha -eq $proofSha) {
+            throw "CLIO_PRODUCT_SHA ($productSha) must be distinct from the disposable proof branch SHA ($proofSha)"
+          }
+          "CLIO_PRODUCT_SHA=$productSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CLIO_PRODUCT_SHA8=$($productSha.Substring(0, 8))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CLIO_PROOF_SHA=$proofSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Checkout disposable proof driver (no submodules)
+        uses: actions/checkout@v4
+        with:
+          path: proof
+          submodules: false
+          fetch-depth: 10
+      - name: Checkout exact verified product SHA (with submodules)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CLIO_PRODUCT_SHA }}
+          path: product
+          submodules: recursive
+      - name: Verify clean product checkout and distinct proof provenance
+        shell: pwsh
+        run: |
+          $productDir = Join-Path $env:GITHUB_WORKSPACE 'product'
+          $proofDir = Join-Path $env:GITHUB_WORKSPACE 'proof'
+          $actualProduct = (git -C $productDir rev-parse HEAD).Trim().ToLowerInvariant()
+          $actualProof = (git -C $proofDir rev-parse HEAD).Trim().ToLowerInvariant()
+          if ($actualProduct -ne $env:CLIO_PRODUCT_SHA) {
+            throw "Product checkout HEAD mismatch: got $actualProduct, expected $($env:CLIO_PRODUCT_SHA)"
+          }
+          if ($actualProof -ne $env:CLIO_PROOF_SHA) {
+            throw "Proof checkout HEAD mismatch: got $actualProof, expected $($env:CLIO_PROOF_SHA)"
+          }
+          if ($actualProduct -eq $actualProof) {
+            throw "Product SHA and proof SHA must be distinct ($actualProduct)"
+          }
+          $dirty = git -C $productDir status --porcelain
+          if ($dirty) {
+            throw "Product checkout must start clean, found:`n$dirty"
+          }
+          "CLIO_PRODUCT_DIR=$productDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CLIO_PROOF_DIR=$proofDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - uses: astral-sh/setup-uv@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.15.9'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - name: Build nonpublishing candidate portable runtime from verified product SHA (Windows)
+        env:
+          CLIO_CODEX_RELEASE_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $runtimeOut = Join-Path $env:CLIO_PRODUCT_DIR 'external\gact-tui\desktop\src-tauri\gact-runtime'
+          & (Join-Path $env:CLIO_PRODUCT_DIR 'install\build-gact-runtime.ps1') `
+            -Out $runtimeOut `
+            -Source $env:CLIO_PRODUCT_DIR
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify bundled runtime matches product uv.lock (Windows)
+        shell: pwsh
+        run: |
+          $runtimePy = Join-Path $env:CLIO_PRODUCT_DIR 'external\gact-tui\desktop\src-tauri\gact-runtime\python\python.exe'
+          & $runtimePy `
+            (Join-Path $env:CLIO_PRODUCT_DIR 'scripts\check_bundle_matches_lock.py') `
+            --project $env:CLIO_PRODUCT_DIR `
+            --python $runtimePy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Pack embedded clio-agent runtime (Windows)
+        shell: pwsh
+        run: |
+          $asset = "gact-runtime-candidate-$($env:CLIO_PRODUCT_SHA8)-windows-x64.tar.zst"
+          $tauriDir = Join-Path $env:CLIO_PRODUCT_DIR 'external\gact-tui\desktop\src-tauri'
+          $runtimeDir = Join-Path $tauriDir 'gact-runtime'
+          $archivePath = Join-Path $tauriDir 'gact-runtime.tar.zst'
+          $manifestPath = Join-Path $tauriDir 'gact-runtime.pack.json'
+          & (Join-Path $env:CLIO_PRODUCT_DIR 'install\pack-gact-runtime.ps1') `
+            -Runtime $runtimeDir `
+            -Archive $archivePath `
+            -Manifest $manifestPath `
+            -AssetName $asset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $downloads = Join-Path $env:RUNNER_TEMP 'candidate-downloads'
+          New-Item -ItemType Directory -Path $downloads -Force | Out-Null
+          Move-Item -LiteralPath $archivePath `
+            -Destination (Join-Path $downloads $asset) -Force
+          "CLIO_CANDIDATE_DOWNLOADS=$downloads" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CLIO_CANDIDATE_RUNTIME_ASSET=$asset" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Select CLIO brand and build Web dist + Desktop config from verified product SHA
+        shell: bash
+        env:
+          CLIO_DESKTOP_CHANGELOG: ${{ github.workspace }}/product/CHANGELOG.md
+        run: |
+          set -euo pipefail
+          product_root="${GITHUB_WORKSPACE//\\//}/product"
+          root="$product_root/branding"
+          printf '{ "profile": "clio", "brandingRoot": "%s" }\n' "$root" \
+            > "$product_root/external/gact-tui/brand.config.local.json"
+          bash "$product_root/external/gact-tui/desktop/scripts/fetch-sidecar.sh" x86_64-pc-windows-msvc
+          cd "$product_root/external/gact-tui"
+          pnpm install --frozen-lockfile
+          pnpm --filter @clio/workspace build
+          pnpm --filter @clio/desktop run gen-brand-backend
+          gen="desktop/src-tauri/gen/brand-backend.json"
+          jq -e '.mode == "managed" and .sidecarName == "clio-agent"' "$gen" >/dev/null
+          marker="$(jq -er '.landing.headline' "$product_root/branding/clio/brand.json")"
+          grep -rqIF -- "$marker" web/dist
+          if [ -f desktop/scripts/check-brand-icons.mjs ]; then
+            node desktop/scripts/check-brand-icons.mjs "$product_root/branding/clio/icons"
+          fi
+          cp -f "$product_root/branding/clio/icons"/* desktop/src-tauri/icons/
+          if [ -f desktop/scripts/check-installer-art.mjs ]; then
+            node desktop/scripts/check-installer-art.mjs "$product_root/branding/clio/installer"
+          fi
+          mkdir -p desktop/src-tauri/installer
+          cp -f "$product_root/branding/clio/installer"/*.bmp desktop/src-tauri/installer/
+          node - "$product_root" "$CLIO_PRODUCT_SHA" "$RUNNER_TEMP/candidate-config.json" <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const {execFileSync} = require('node:child_process');
+          const [root, expectedProductSha, outPath] = process.argv.slice(2);
+          const ui = path.join(root, 'external/gact-tui');
+          const agentRevision = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).trim().toLowerCase();
+          if (agentRevision !== expectedProductSha.toLowerCase()) {
+            throw new Error(`Product HEAD mismatch: ${agentRevision} !== ${expectedProductSha}`);
+          }
+          const projectVersion = fs.readFileSync(path.join(root, 'pyproject.toml'), 'utf8').match(/^version\s*=\s*"(\d+\.\d+\.\d+)/m)?.[1];
+          if (!projectVersion) throw new Error('Missing agent version for candidate Desktop');
+          const version = `${projectVersion}-dev.g${agentRevision.slice(0, 8)}`;
+          const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+          const merge = (a, b) => {
+            if (!isObj(a) || !isObj(b)) return b;
+            const out = {...a};
+            for (const [k, v] of Object.entries(b)) out[k] = k in out ? merge(out[k], v) : v;
+            return out;
+          };
+          const bundled = JSON.parse(fs.readFileSync(path.join(ui, 'desktop/src-tauri/tauri.bundled.conf.json'), 'utf8'));
+          const brand = JSON.parse(fs.readFileSync(path.join(root, 'branding/clio/tauri.clio.conf.json'), 'utf8'));
+          const winPack = JSON.parse(fs.readFileSync(path.join(ui, 'desktop/src-tauri/tauri.bundled.windows-pack.conf.json'), 'utf8'));
+          const config = merge(bundled, brand);
+          config.bundle = merge(config.bundle ?? {}, winPack.bundle);
+          config.bundle.createUpdaterArtifacts = false;
+          config.version = version;
+          fs.writeFileSync(outPath, JSON.stringify(config, null, 2));
+          fs.appendFileSync(process.env.GITHUB_ENV, `CLIO_CANDIDATE_DESKTOP_VERSION=${version}\n`);
+          NODE
+      - name: Build unsigned nonpublishing candidate NSIS package
+        working-directory: product/external/gact-tui
+        shell: bash
+        run: |
+          pnpm --filter @clio/desktop tauri build --bundles nsis \
+            --config "$RUNNER_TEMP/candidate-config.json"
+      - name: Verify pins, archive/pack integrity, and assemble reusable common Windows artifact
+        shell: pwsh
+        run: |
+          $nsisDir = Join-Path $env:CLIO_PRODUCT_DIR 'external\gact-tui\desktop\src-tauri\target\release\bundle\nsis'
+          $packages = @(Get-ChildItem -LiteralPath $nsisDir -Filter '*.exe')
+          if ($packages.Count -ne 1) { throw "Expected exactly one candidate NSIS installer, found $($packages.Count)" }
+          $artifactDir = Join-Path $env:RUNNER_TEMP 'common-windows-artifact'
+          uv run --no-project --python 3.14 (Join-Path $env:CLIO_PROOF_DIR 'scripts\build_windows_handoff_manifest.py') `
+            --repo $env:CLIO_PRODUCT_DIR `
+            --expected-product-sha $env:CLIO_PRODUCT_SHA `
+            --proof-sha $env:CLIO_PROOF_SHA `
+            --proof-ref "${{ github.ref }}" `
+            --workflow-run-id "${{ github.run_id }}" `
+            --repository "${{ github.repository }}" `
+            --runtime-dir (Join-Path $env:CLIO_PRODUCT_DIR 'external\gact-tui\desktop\src-tauri\gact-runtime') `
+            --runtime-archive (Join-Path $env:CLIO_CANDIDATE_DOWNLOADS $env:CLIO_CANDIDATE_RUNTIME_ASSET) `
+            --pack-manifest (Join-Path $env:CLIO_PRODUCT_DIR 'external\gact-tui\desktop\src-tauri\gact-runtime.pack.json') `
+            --web-dist (Join-Path $env:CLIO_PRODUCT_DIR 'external\gact-tui\web\dist') `
+            --nsis-installer $packages[0].FullName `
+            --desktop-version $env:CLIO_CANDIDATE_DESKTOP_VERSION `
+            --lock-check-passed `
+            --artifact-dir $artifactDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "CLIO_CANDIDATE_NSIS=$($packages[0].FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Upload reusable common Windows bundle artifact (NSIS + runtime + Web dist + manifest)
+        uses: actions/upload-artifact@v4
+        with:
+          name: clio-windows-candidate-bundle
+          path: ${{ runner.temp }}/common-windows-artifact
+          if-no-files-found: error
+      - name: Download official published v0.9.7.8 baseline bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $baseDir = Join-Path $env:RUNNER_TEMP 'baseline-downloads'
+          New-Item -ItemType Directory -Path $baseDir -Force | Out-Null
+          gh release download v0.9.7.8 --repo iowarp/clio-agent `
+            --pattern "CLIO.Desktop_0.9.7.8_x64-setup-bundled.exe" `
+            --pattern "gact-runtime-0.9.7.8-windows-x64.tar.zst" `
+            --dir $baseDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run candidate manual over-install and teardown proof (v0.9.7.8 -> candidate)
+        shell: pwsh
+        run: |
+          $baseDir = Join-Path $env:RUNNER_TEMP 'baseline-downloads'
+          $workDir = Join-Path $env:RUNNER_TEMP 'proof-work'
+          $evDir = Join-Path $env:RUNNER_TEMP 'proof-evidence'
+          uv run --no-project --python 3.14 --with psutil --with websockets `
+            (Join-Path $env:CLIO_PROOF_DIR 'scripts\proof_windows_upgrade_teardown.py') `
+            --mode manual-overinstall `
+            --baseline-tag v0.9.7.8 `
+            --baseline-installer (Join-Path $baseDir 'CLIO.Desktop_0.9.7.8_x64-setup-bundled.exe') `
+            --baseline-downloads $baseDir `
+            --candidate-installer $env:CLIO_CANDIDATE_NSIS `
+            --candidate-downloads $env:CLIO_CANDIDATE_DOWNLOADS `
+            --work-dir $workDir `
+            --evidence-dir $evDir `
+            --allow-same-python-version `
+            --require-clean-shutdown
+          exit $LASTEXITCODE
+      - name: Upload upgrade and teardown proof evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-v0978-to-candidate-overinstall
+          path: ${{ runner.temp }}/proof-evidence
+          if-no-files-found: warn
