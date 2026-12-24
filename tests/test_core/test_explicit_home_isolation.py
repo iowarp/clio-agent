@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,14 @@ from clio_agent.arc import clio_core_config, clio_core_effective_runtime, home_r
 from clio_agent.gact import conversation_restart_hold, store_migrations
 from clio_agent.gact.app import build_app
 from clio_agent.gact.sessions import SessionStore
+
+
+@pytest.fixture(autouse=True)
+def _fresh_home_runtime_selection() -> Iterator[None]:
+    """Simulate a fresh process instead of inheriting the test worker's selected daemon."""
+    home_runtime.reset()
+    yield
+    home_runtime.reset()
 
 
 def _isolate_os_home(monkeypatch: pytest.MonkeyPatch, fake_home: Path) -> None:
