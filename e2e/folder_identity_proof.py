@@ -4,6 +4,7 @@ import ctypes
 import hashlib
 import json
 import os
+import tempfile
 from pathlib import Path
 
 import httpx
@@ -14,7 +15,10 @@ base.mkdir()
 first = base / "LabOne"
 two = base / "LabTwo"
 third = base / "LabThree"
-long = base / "Distinct Folder With Long Name"
+# Match the Web proof's native runner temp for this synthetic folder only.
+# The Actions work volume does not generate 8.3 names.
+alias_parent = tempfile.TemporaryDirectory(dir=os.environ["TEMP"] if os.name == "nt" else base)
+long = Path(alias_parent.name).resolve() / "Distinct Folder With Long Name"
 other = base / ("LabTwoOther" if os.name == "nt" else "labtwo")
 outside = base / "Outside"
 for path in (first, two, third, long, other, outside):
@@ -179,3 +183,4 @@ try:
 finally:
     server.close()
     model.close()
+    alias_parent.cleanup()
