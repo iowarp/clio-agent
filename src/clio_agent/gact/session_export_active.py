@@ -1765,7 +1765,10 @@ def _normalize_workspace_relpath(raw_path: str, workspace_root: str = "") -> str
     elif text.startswith("\\\\?\\"):
         text = text[len("\\\\?\\") :]
     norm = text.replace("\\", "/")
-    root_norm = workspace_root.strip()
+    root_raw = workspace_root.strip()
+    if root_raw.startswith("~"):
+        root_raw = str(Path(root_raw).expanduser())
+    root_norm = root_raw
     if root_norm.startswith("\\\\?\\UNC\\"):
         root_norm = "//" + root_norm[len("\\\\?\\UNC\\") :]
     elif root_norm.startswith("\\\\?\\"):
@@ -1788,7 +1791,7 @@ def _normalize_workspace_relpath(raw_path: str, workspace_root: str = "") -> str
                 rel = (
                     Path(raw_path)
                     .resolve(strict=False)
-                    .relative_to(Path(workspace_root).resolve(strict=False))
+                    .relative_to(Path(root_raw).resolve(strict=False))
                 )
                 norm = rel.as_posix()
             except ValueError:
@@ -2212,9 +2215,9 @@ def _collect_workspace_roots(
     roots: dict[str, str] = {}
     ws_store = getattr(getattr(app, "state", None), "workspaces", None)
     if ws_store is not None:
-        list_all = getattr(ws_store, "list_all", None)
-        if callable(list_all):
-            ws_items = list_all()
+        list_fn = getattr(ws_store, "list", None) or getattr(ws_store, "list_all", None)
+        if callable(list_fn):
+            ws_items = list_fn()
             if isinstance(ws_items, Sequence):
                 for ws in ws_items:
                     wid = str(getattr(ws, "id", "") or "")
@@ -2244,6 +2247,14 @@ def _collect_workspace_roots(
         if not isinstance(entry, Mapping):
             continue
         payload = entry.get("json")
+        if isinstance(payload, list):
+            for ws in payload:
+                if isinstance(ws, Mapping):
+                    wid = str(ws.get("id") or "")
+                    root = str(ws.get("root_path") or "")
+                    if wid and root and not roots.get(wid):
+                        roots[wid] = root
+            continue
         if not isinstance(payload, Mapping):
             continue
         ws_list = payload.get("workspaces")
@@ -2254,12 +2265,35 @@ def _collect_workspace_roots(
                     root = str(ws.get("root_path") or "")
                     if wid and root and not roots.get(wid):
                         roots[wid] = root
+        elif isinstance(payload.get("workspace"), Mapping):
+            ws = payload["workspace"]
+            wid = str(ws.get("id") or "")
+            root = str(ws.get("root_path") or "")
+            if wid and root and not roots.get(wid):
+                roots[wid] = root
         elif payload.get("id") and payload.get("root_path"):
             wid = str(payload.get("id") or "")
             root = str(payload.get("root_path") or "")
             if wid and root and not roots.get(wid):
                 roots[wid] = root
+    if ws_store is not None:
+        get_ws = getattr(ws_store, "get", None)
+        if callable(get_ws):
+            for wid, root in list(roots.items()):
+                if root:
+                    continue
+                ws = get_ws(wid)
+                ws_root = str(getattr(ws, "root_path", "") or "") if ws is not None else ""
+                if ws_root:
+                    roots[wid] = ws_root
     return roots
+
+
+def _state_dir_workspace_relpath(raw_path: str, state_root: str) -> str:
+    if not state_root:
+        return ""
+    rel = _normalize_workspace_relpath(raw_path, state_root)
+    return f".clio-agent/local/{rel}" if rel else ""
 
 
 def _collect_registry_artifact_paths(
@@ -2280,9 +2314,11 @@ def _collect_registry_artifact_paths(
         resolve_owned_artifact_path,
         resolve_workspace_state_artifact_path,
     )
+    from clio_agent.paths import workspace_state_dir  # noqa: PLC0415
 
     for wid, ws_root in workspace_roots.items():
-        ws_root_path = Path(ws_root) if ws_root else None
+        ws_root_path = Path(ws_root).expanduser() if ws_root else None
+        state_root = str(workspace_state_dir(ws_root_path)) if ws_root_path is not None else ""
         for record in registry.list_for_workspace(wid):
             for ver in record.versions:
                 is_disc = _artifact_version_is_discarded(
@@ -2294,27 +2330,83 @@ def _collect_registry_artifact_paths(
                 if is_disc and ver.artifact_id:
                     dropped_artifact_ids.add(ver.artifact_id)
                 relpaths: set[str] = set()
+                candidate_paths: list[str] = []
                 if ver.path:
-                    rel = _normalize_workspace_relpath(str(ver.path), ws_root)
-                    if rel:
-                        relpaths.add(rel)
+                    candidate_paths.append(str(ver.path))
                 if ws_root_path is not None:
                     if app is not None:
                         owned = resolve_owned_artifact_path(app, ver, workspace_root=ws_root_path)
                         if owned is not None:
-                            rel = _normalize_workspace_relpath(str(owned), ws_root)
-                            if rel:
-                                relpaths.add(rel)
+                            candidate_paths.append(str(owned))
                     managed = resolve_workspace_state_artifact_path(
                         ver, workspace_root=ws_root_path
                     )
                     if managed is not None:
-                        rel = _normalize_workspace_relpath(str(managed), ws_root)
-                        if rel:
-                            relpaths.add(rel)
+                        candidate_paths.append(str(managed))
+                for raw_candidate in candidate_paths:
+                    rel = _normalize_workspace_relpath(raw_candidate, ws_root)
+                    if rel:
+                        relpaths.add(rel)
+                    state_rel = _state_dir_workspace_relpath(raw_candidate, state_root)
+                    if state_rel:
+                        relpaths.add(state_rel)
                 target = discarded_paths_by_wid if is_disc else retained_paths_by_wid
                 if relpaths:
                     target.setdefault(wid, set()).update(relpaths)
+
+
+def _prune_repo_map_tree(
+    node: Mapping[str, Any],
+    *,
+    ws_root: str,
+    discarded_only_keys: frozenset[str],
+    case_insensitive: bool,
+    excluded_sessions: frozenset[str],
+    rewound_scopes: Mapping[str, ActiveBranchScope],
+    discarded_spills_by_sid: Mapping[str, frozenset[str]],
+    retained_tool_outputs: Mapping[str, ReferencedToolOutputs] | None,
+) -> tuple[dict[str, Any], bool]:
+    raw_children = node.get("children")
+    if not isinstance(raw_children, list):
+        return dict(node), False
+    kept_children: list[Any] = []
+    changed = False
+    for child in raw_children:
+        if not isinstance(child, Mapping):
+            kept_children.append(child)
+            continue
+        norm_p = _normalize_workspace_relpath(str(child.get("path") or ""), ws_root)
+        if _should_drop_workspace_entry(
+            norm_path=norm_p,
+            entry_type=str(child.get("type") or "file"),
+            discarded_only_keys=discarded_only_keys,
+            case_insensitive=case_insensitive,
+            excluded_sessions=excluded_sessions,
+            rewound_scopes=rewound_scopes,
+            discarded_spills_by_sid=discarded_spills_by_sid,
+            retained_tool_outputs=retained_tool_outputs,
+        ):
+            changed = True
+            continue
+        if isinstance(child.get("children"), list):
+            next_child, child_changed = _prune_repo_map_tree(
+                child,
+                ws_root=ws_root,
+                discarded_only_keys=discarded_only_keys,
+                case_insensitive=case_insensitive,
+                excluded_sessions=excluded_sessions,
+                rewound_scopes=rewound_scopes,
+                discarded_spills_by_sid=discarded_spills_by_sid,
+                retained_tool_outputs=retained_tool_outputs,
+            )
+            if child_changed:
+                changed = True
+                kept_children.append(next_child)
+                continue
+        kept_children.append(child)
+    if not changed:
+        return dict(node), False
+    return {**node, "children": kept_children}, True
 
 
 def _should_drop_workspace_entry(
@@ -2676,14 +2768,17 @@ def filter_snapshot_for_active_branch(
             url_wid = _snapshot_url_workspace_id(key)
             if url_wid and "/files/read" in key:
                 parsed_url = urlsplit(key)
-                raw_qpaths = parse_qs(parsed_url.query).get("path") or []
-                if raw_qpaths:
-                    norm_qp = _normalize_workspace_relpath(
-                        raw_qpaths[0], workspace_roots.get(url_wid, "")
-                    )
-                    ci = _workspace_case_insensitive(workspace_roots.get(url_wid, ""))
-                    if _should_drop_workspace_entry(
-                        norm_path=norm_qp,
+                read_candidates = list(parse_qs(parsed_url.query).get("path") or [])
+                entry_payload = entry.get("json")
+                if isinstance(entry_payload, Mapping):
+                    payload_path = entry_payload.get("path")
+                    if isinstance(payload_path, str) and payload_path.strip():
+                        read_candidates.append(payload_path)
+                ws_root = workspace_roots.get(url_wid, "")
+                ci = _workspace_case_insensitive(ws_root)
+                if any(
+                    _should_drop_workspace_entry(
+                        norm_path=_normalize_workspace_relpath(raw_candidate, ws_root),
                         entry_type="file",
                         discarded_only_keys=discarded_only_keys_by_wid.get(url_wid, frozenset()),
                         case_insensitive=ci,
@@ -2691,9 +2786,11 @@ def filter_snapshot_for_active_branch(
                         rewound_scopes=rewound_scopes,
                         discarded_spills_by_sid=discarded_spills_by_sid,
                         retained_tool_outputs=retained_tool_outputs,
-                    ):
-                        changed = True
-                        continue
+                    )
+                    for raw_candidate in read_candidates
+                ):
+                    changed = True
+                    continue
 
             payload = entry.get("json")
             if not isinstance(payload, Mapping):
@@ -2729,6 +2826,23 @@ def filter_snapshot_for_active_branch(
                     kept_entries.append(fentry)
                 if len(kept_entries) != len(payload["entries"]):
                     next_payload["entries"] = kept_entries
+                    payload_changed = True
+
+            # Workspace repo map (/v1/workspaces/{wid}/repo_map)
+            if url_wid and "/repo_map" in key and isinstance(payload.get("tree"), Mapping):
+                ws_root = workspace_roots.get(url_wid, "")
+                next_tree, tree_changed = _prune_repo_map_tree(
+                    payload["tree"],
+                    ws_root=ws_root,
+                    discarded_only_keys=discarded_only_keys_by_wid.get(url_wid, frozenset()),
+                    case_insensitive=_workspace_case_insensitive(ws_root),
+                    excluded_sessions=excluded_session_ids,
+                    rewound_scopes=rewound_scopes,
+                    discarded_spills_by_sid=discarded_spills_by_sid,
+                    retained_tool_outputs=retained_tool_outputs,
+                )
+                if tree_changed:
+                    next_payload["tree"] = next_tree
                     payload_changed = True
 
             # Session objects carrying metadata.artifacts (/v1/sessions/{sid}, /v1/sessions)

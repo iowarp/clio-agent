@@ -608,6 +608,7 @@ def _include_store_folder(
 
     accounted_relpaths: set[str] = set()
     omitted_dir_prefixes: set[str] = set()
+    unreferenced_on_rewound_branch_count = 0
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
         spill_filename_matches_discarded_call,
     )
@@ -671,6 +672,7 @@ def _include_store_folder(
             ):
                 continue
             if only_referenced:
+                unreferenced_on_rewound_branch_count += 1
                 continue
         if render_index is not None:
             omitted_info = render_index.omitted_for_spill_file(sid, source)
@@ -714,6 +716,18 @@ def _include_store_folder(
                 "session_id": sid,
                 "path": _display_path(folder),
                 "reason": "tool_output_missing",
+            }
+        )
+    if unreferenced_on_rewound_branch_count:
+        store_kind = (
+            "legacy-spill" if archive_prefix.endswith(f"/{LEGACY_SPILL_SUBDIR}") else "tool-output"
+        )
+        manifest["omissions"].append(
+            {
+                "session_id": sid,
+                "store": store_kind,
+                "reason": "tool_output_unreferenced_on_rewound_branch",
+                "count": unreferenced_on_rewound_branch_count,
             }
         )
 

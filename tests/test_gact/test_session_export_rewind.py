@@ -3642,3 +3642,378 @@ def test_stale_snapshot_replay_cold_start_filters_supplied_interactions(
             assert "perm_drop_win" not in text, f"window permission leaked into piece {pid}"
         assert "perm_keep_live" in all_decoded
         assert "q_keep_snap" in all_decoded
+
+
+def test_fresh_and_stale_workspace_listing_drop_discarded_artifact_without_snapshot_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fresh live GET and stale snapshots drop discarded artifact files via WorkspaceStore."""
+    from clio_agent.gact.artifacts.records import (
+        ArtifactKind,
+        Custody,
+        EvidenceClass,
+        IdentityEvidence,
+        Mechanism,
+    )
+
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    (ws_root / "notes.txt").write_text("user notes", encoding="utf-8")
+    (ws_root / "subdir").mkdir()
+    (ws_root / "subdir" / "keep.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    kept_art_file = ws_root / "report.md"
+    kept_art_file.write_text("# Retained Report\n", encoding="utf-8")
+    discarded_backup_file = ws_root / "post_edit_backup_8811.bak"
+    discarded_backup_file.write_text("DISCARDED_BACKUP_BODY_8811", encoding="utf-8")
+
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "LiveListingWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions", json={"title": "Backup Listing Rewind", "workspace_id": wid}
+        ).json()["id"]
+
+        # Confirm the real WorkspaceStore uses .list()/.get(), not .list_all().
+        assert not hasattr(app.state.workspaces, "list_all")
+        assert app.state.workspaces.get(wid) is not None
+
+        registry = get_registry(app)
+        kept_bytes = kept_art_file.read_bytes()
+        disc_bytes = discarded_backup_file.read_bytes()
+        registry.mint(
+            workspace_id=wid,
+            name="report.md",
+            event_id="ev_art_keep_live",
+            kind=ArtifactKind.DATASET,
+            custody=Custody.WORKSPACE_REFERENCED,
+            mechanism=Mechanism.TOOL_SCHEMA,
+            evidence=IdentityEvidence(
+                evidence_class=EvidenceClass.HASHED_AT_USE,
+                sha256=hashlib.sha256(kept_bytes).hexdigest(),
+                size_bytes=len(kept_bytes),
+            ),
+            producer={"session_id": sid, "call_id": "call_keep_art", "tool": "create_artifact"},
+            path=str(kept_art_file),
+            created_at="2026-07-01T22:00:05Z",
+            session_id=sid,
+        )
+        registry.mint(
+            workspace_id=wid,
+            name="post_edit_backup_8811.bak",
+            event_id="ev_art_drop_live",
+            kind=ArtifactKind.OTHER,
+            custody=Custody.WORKSPACE_REFERENCED,
+            mechanism=Mechanism.TOOL_SCHEMA,
+            evidence=IdentityEvidence(
+                evidence_class=EvidenceClass.HASHED_AT_USE,
+                sha256=hashlib.sha256(disc_bytes).hexdigest(),
+                size_bytes=len(disc_bytes),
+            ),
+            producer={"session_id": sid, "call_id": "call_drop_art", "tool": "create_artifact"},
+            path=str(discarded_backup_file),
+            created_at="2026-07-01T22:01:05Z",
+            session_id=sid,
+        )
+
+        app.state.messages[sid] = [
+            _msg(sid, "u1", "user", "keep", turn_id="t1", created_at="2026-07-01T22:00:00Z"),
+            _msg(
+                sid,
+                "a1",
+                "assistant",
+                "Kept report",
+                turn_id="t1",
+                created_at="2026-07-01T22:00:10Z",
+                call_id="call_keep_art",
+                tool_name="create_artifact",
+                code=KEPT_BEFORE_MARKER,
+            ),
+        ]
+        _write_trace(
+            app,
+            sid,
+            [
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t1",
+                    user_mid="u1",
+                    asst_id="a1",
+                    call_id="call_keep_art",
+                    code=KEPT_BEFORE_MARKER,
+                    ts_start="2026-07-01T22:00:01Z",
+                    ts_mid="2026-07-01T22:00:05Z",
+                    ts_end="2026-07-01T22:00:10Z",
+                ),
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t2",
+                    user_mid="u2",
+                    asst_id="a2",
+                    call_id="call_drop_art",
+                    code=REMOVED_MARKER,
+                    ts_start="2026-07-01T22:01:01Z",
+                    ts_mid="2026-07-01T22:01:05Z",
+                    ts_end="2026-07-01T22:01:10Z",
+                ),
+            ],
+        )
+
+        # Fresh live GET responses directly from the server (no top-level workspace.root_path).
+        live_files = client.get(f"/v1/workspaces/{wid}/files?include_hidden=true")
+        assert live_files.status_code == 200
+        live_read_kept = client.get(f"/v1/workspaces/{wid}/files/read?path=notes.txt")
+        live_read_drop = client.get(
+            f"/v1/workspaces/{wid}/files/read?path=post_edit_backup_8811.bak"
+        )
+        live_repo_map = client.get(f"/v1/workspaces/{wid}/repo_map")
+        assert live_read_kept.status_code == 200
+        assert live_read_drop.status_code == 200
+        assert live_repo_map.status_code == 200
+
+        fresh_snapshot = {
+            "schema": "clio.visual-review-snapshot.v1",
+            "responses": {
+                f"GET /v1/workspaces/{wid}/files?include_hidden=true": {
+                    "status": 200,
+                    "json": live_files.json(),
+                },
+                f"GET /v1/workspaces/{wid}/files/read?path=notes.txt": {
+                    "status": 200,
+                    "text": live_read_kept.text,
+                },
+                f"GET /v1/workspaces/{wid}/files/read?path=post_edit_backup_8811.bak": {
+                    "status": 200,
+                    "text": live_read_drop.text,
+                },
+                f"GET /v1/workspaces/{wid}/repo_map": {
+                    "status": 200,
+                    "json": live_repo_map.json(),
+                },
+            },
+        }
+        stale_snapshot = {
+            "schema": "clio.visual-review-snapshot.v1",
+            "responses": {
+                f"/v1/workspaces/{wid}/files?include_hidden=true": {
+                    "status": 200,
+                    "json": {
+                        "entries": [
+                            {"path": "notes.txt", "type": "file"},
+                            {"path": "subdir/keep.csv", "type": "file"},
+                            {"path": "report.md", "type": "file"},
+                            {"path": "post_edit_backup_8811.bak", "type": "file"},
+                        ],
+                        "truncated": False,
+                    },
+                },
+                f"/v1/workspaces/{wid}/files/read?path=post_edit_backup_8811.bak": {
+                    "status": 200,
+                    "json": {
+                        "path": "post_edit_backup_8811.bak",
+                        "content": "DISCARDED_BACKUP_BODY_8811",
+                    },
+                },
+            },
+        }
+
+        for label, snap in (("fresh", fresh_snapshot), ("stale", stale_snapshot)):
+            resp = client.post(
+                f"/v1/sessions/{sid}/export",
+                json={
+                    "mode": "transcript",
+                    "visual_review": {"javascript": "/*v*/", "stylesheet": "", "snapshot": snap},
+                },
+            )
+            assert resp.status_code == 200, f"{label}: {resp.text}"
+            pieces = {
+                pid: raw.decode("utf-8", errors="ignore")
+                for pid, raw in parse_pieces_from_html(resp.text).items()
+            }
+            all_decoded = "\n".join(pieces.values())
+            assert "post_edit_backup_8811.bak" not in resp.text, label
+            assert "post_edit_backup_8811.bak" not in all_decoded, label
+            assert "DISCARDED_BACKUP_BODY_8811" not in all_decoded, label
+            assert "notes.txt" in all_decoded, label
+            assert "keep.csv" in all_decoded, label
+            assert "report.md" in all_decoded, label
+
+
+def test_unreferenced_pre_edit_spill_excluded_with_safe_omission_diagnostic_distinct_from_discarded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit-only spills on rewound branches stay excluded with a filename-free omission count."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "SpillOmissionWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions", json={"title": "Audit Spill Rewind", "workspace_id": wid}
+        ).json()["id"]
+
+        spill_dir = ws_root / ".clio" / "tool-output" / sid
+        spill_dir.mkdir(parents=True)
+        kept_spill = spill_dir / "call_keep_spill.stdout.txt"
+        kept_spill.write_text("RETAINED_SPILL_DATA_4411", encoding="utf-8")
+        discarded_spill = spill_dir / "call_drop_spill.stdout.txt"
+        discarded_spill.write_text("PROVEN_DISCARDED_SPILL_5522", encoding="utf-8")
+        audit_only_spill = spill_dir / "audit_only_unreferenced_6633.txt"
+        audit_only_spill.write_text("AUDIT_ONLY_SPILL_BODY_6633", encoding="utf-8")
+
+        app.state.messages[sid] = [
+            _msg(sid, "u1", "user", "run", turn_id="t1", created_at="2026-07-01T23:00:00Z"),
+            _msg(
+                sid,
+                "a1",
+                "assistant",
+                "done",
+                turn_id="t1",
+                created_at="2026-07-01T23:00:10Z",
+                call_id="call_keep_spill",
+                tool_name="run_shell",
+                code=KEPT_BEFORE_MARKER,
+            ),
+        ]
+        _write_trace(
+            app,
+            sid,
+            [
+                {
+                    "event_id": "ev_t1_s",
+                    "session_id": sid,
+                    "turn_id": "t1",
+                    "occurred_at": "2026-07-01T23:00:01Z",
+                    "event_type": "turn.started",
+                    "status": "running",
+                    "subject": {"message_id": "u1"},
+                    "payload": {},
+                },
+                {
+                    "event_id": "ev_t1_c",
+                    "session_id": sid,
+                    "turn_id": "t1",
+                    "occurred_at": "2026-07-01T23:00:05Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_keep_spill", "tool": "run_shell"},
+                    "payload": {
+                        "call_id": "call_keep_spill",
+                        "tool": "run_shell",
+                        "result": {"status": "spilled", "path": str(kept_spill)},
+                    },
+                },
+                # Audit-only reference in arc.op segments_written must NOT confer export ownership.
+                {
+                    "event_id": "ev_t1_arc",
+                    "session_id": sid,
+                    "turn_id": "t1",
+                    "occurred_at": "2026-07-01T23:00:06Z",
+                    "event_type": "arc.op",
+                    "status": "completed",
+                    "subject": {},
+                    "payload": {
+                        "segments_written": [
+                            {
+                                "content": {
+                                    "text": f"saw {audit_only_spill.name} in prompt audit",
+                                }
+                            }
+                        ]
+                    },
+                },
+                {
+                    "event_id": "ev_t1_e",
+                    "session_id": sid,
+                    "turn_id": "t1",
+                    "occurred_at": "2026-07-01T23:00:10Z",
+                    "event_type": "turn.completed",
+                    "status": "completed",
+                    "subject": {"message_id": "a1"},
+                    "payload": {"final_message": {"id": "a1"}},
+                },
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t2",
+                    user_mid="u2",
+                    asst_id="a2",
+                    call_id="call_drop_spill",
+                    code=REMOVED_MARKER,
+                    ts_start="2026-07-01T23:01:01Z",
+                    ts_mid="2026-07-01T23:01:05Z",
+                    ts_end="2026-07-01T23:01:10Z",
+                ),
+            ],
+        )
+
+        transcript = build_transcript(app, sid)
+        zip_path, _ = build_archive_with_summary(app, transcript, "full")
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                names = zf.namelist()
+                assert any(n.endswith("call_keep_spill.stdout.txt") for n in names)
+                assert not any("call_drop_spill.stdout.txt" in n for n in names)
+                assert not any("audit_only_unreferenced_6633.txt" in n for n in names)
+                manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+                omissions = manifest["omissions"]
+                unref = [
+                    o
+                    for o in omissions
+                    if o.get("reason") == "tool_output_unreferenced_on_rewound_branch"
+                ]
+                assert unref == [
+                    {
+                        "session_id": sid,
+                        "store": "tool-output",
+                        "reason": "tool_output_unreferenced_on_rewound_branch",
+                        "count": 1,
+                    }
+                ]
+                omissions_text = json.dumps(omissions)
+                assert "audit_only_unreferenced_6633.txt" not in omissions_text
+                assert "call_drop_spill.stdout.txt" not in omissions_text
+                assert "AUDIT_ONLY_SPILL_BODY_6633" not in omissions_text
+                assert "PROVEN_DISCARDED_SPILL_5522" not in omissions_text
+        finally:
+            zip_path.unlink(missing_ok=True)
+
+        # Native HTML export also keeps the unreferenced spill excluded and reports the same
+        # safe, filename-free omission diagnostic in archive-index.
+        html_resp = client.get(f"/v1/sessions/{sid}/export?mode=transcript")
+        assert html_resp.status_code == 200, html_resp.text
+        html_pieces = parse_pieces_from_html(html_resp.text)
+        archive_index = json.loads(html_pieces["archive-index"].decode("utf-8"))
+        html_omissions = archive_index["manifest"]["omissions"]
+        assert [
+            o
+            for o in html_omissions
+            if o.get("reason") == "tool_output_unreferenced_on_rewound_branch"
+        ] == [
+            {
+                "session_id": sid,
+                "store": "tool-output",
+                "reason": "tool_output_unreferenced_on_rewound_branch",
+                "count": 1,
+            }
+        ]
+        assert "audit_only_unreferenced_6633.txt" not in json.dumps(html_omissions)
+        assert "call_drop_spill.stdout.txt" not in json.dumps(html_omissions)
+        assert "AUDIT_ONLY_SPILL_BODY_6633" not in html_resp.text
+        assert "PROVEN_DISCARDED_SPILL_5522" not in html_resp.text
+        for pid, raw in html_pieces.items():
+            decoded = raw.decode("utf-8", errors="ignore")
+            assert "AUDIT_ONLY_SPILL_BODY_6633" not in decoded, pid
+            assert "PROVEN_DISCARDED_SPILL_5522" not in decoded, pid
+            assert "call_drop_spill.stdout.txt" not in decoded, pid
+            if pid != "raw-events-0":
+                assert "audit_only_unreferenced_6633.txt" not in decoded, pid
