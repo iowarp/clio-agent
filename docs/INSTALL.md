@@ -147,6 +147,9 @@ cd clio-agent && uv sync --extra optimizers --extra argonne
 uv run clio-agent serve
 ```
 
+This starts the API, not a Web build. For [Web from a Windows checkout](#web-from-a-windows-checkout),
+follow the steps below instead.
+
 CLIO pins verified DSPy, FastMCP, FastMCP Tasks and LiteLLM releases.
 Registry-backed uv tool installation uses the same exact SDK roots as the
 official installers.
@@ -157,6 +160,41 @@ ephemeral `uvx` / `uv tool run` path):
 uv tool install --python 3.14 --with dspy==3.4.0 --with fastmcp==4.2.4 --with fastmcp-tasks==4.2.4 --with mcp==2.3.0 clio-agent==0.9.7.8
 clio-agent serve
 ```
+
+### Web from a Windows checkout
+
+Use PowerShell at the repository root with Git, uv and Node.js 22 (including npm).
+The checkout provides `clio-agent`, not the installer's `clio` launcher. Codex
+support is in the base dependencies; there is no `--extra codex`. The commands
+below run pnpm via npm without installing global shims in `Program Files`.
+
+```powershell
+git submodule update --init --recursive
+uv sync --locked --python 3.14
+
+$branding = (Resolve-Path .\branding).Path
+Push-Location .\external\gact-tui
+try {
+    if (-not (Test-Path .\brand.config.local.json)) {
+        $brand = @{ profile = 'clio'; brandingRoot = $branding } | ConvertTo-Json
+        [IO.File]::WriteAllText((Join-Path $PWD 'brand.config.local.json'), $brand)
+    }
+    npm.cmd exec --yes --package=pnpm@9.15.9 -- pnpm install --frozen-lockfile
+    if ($LASTEXITCODE) { throw 'Web dependency install failed' }
+    npm.cmd exec --yes --package=pnpm@9.15.9 -- pnpm --filter '@clio/workspace' build
+    if ($LASTEXITCODE) { throw 'Web build failed' }
+} finally {
+    Pop-Location
+}
+$env:CLIO_WEB_DIR = (Resolve-Path .\external\gact-tui\web\dist).Path
+uv run --no-sync clio-agent serve --port 17800
+```
+
+Open `http://127.0.0.1:17800/`. Set `CLIO_WEB_DIR` **before starting the
+server** in each new shell; an API-only server can return 404 at `/`. If the
+page says **Agent Workspace**, check the existing `brand.config.local.json`
+for the `clio` profile and the absolute path to this checkout's `branding`
+folder, then rebuild Web. The commands preserve an existing branding file.
 
 ## Agent storage and upgrades
 

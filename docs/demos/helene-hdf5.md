@@ -62,6 +62,11 @@ is a fresh take on develop (`sess_255e12e2e60d`), with these differences from th
 ## Run it
 
 Use a cloud session or a local source checkout with ParaView 6 (`pvpython`) available.
+On Windows, run `pvpython --version` in the PowerShell session that will start
+CLIO. If it is missing or reports a version below 6.0, put the intended
+ParaView `bin` directory first on that session's `PATH` and check again
+before starting CLIO. A successful installer exit or a ready connector alone
+does not establish that the demo can use ParaView 6.
 
 1. Fetch the data, 18 files and about 4.4 GB:
 
