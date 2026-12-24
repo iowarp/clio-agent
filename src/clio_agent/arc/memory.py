@@ -442,9 +442,10 @@ class ARCMemory(SegmentPlane):
             index_key = (session_id, timestamp, trace_id)
             with self._lock:
                 self._cache.put(cache_key, invocation)
+                existed = index_key in self._inv_index
                 self._inv_index.insert(index_key, {"trace_id": trace_id})
                 self._disk_writes += 1
-                inv_count = self._inv_counts.get(session_id, 0) + 1
+                inv_count = self._inv_counts.get(session_id, 0) + (0 if existed else 1)
                 self._inv_counts[session_id] = inv_count
                 self._inv_residency_seq += 1
                 res_seq = self._inv_residency_seq
