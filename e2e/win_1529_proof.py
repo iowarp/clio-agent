@@ -8,13 +8,22 @@ SAME conversation across:
   4. Global provider switch (PUT /v1/providers/lm) -> Retry + follow-up Turn 2
   5. Negative contract check: retry with a genuinely unknown/unevidenced model refuses cleanly
      without mutating session selection or calling either provider
+  6. Long multi-sentence (>160-char) 429 provider message regression: first sentence with reason
+     and reset time renders inline with Technical details closed, technical second-sentence
+     boilerplate stays out of the inline reason (preserved in Technical details), and switching
+     to Provider B + reloading retains the exact single inline error without duplicate alerts
+
+Enforces both provider recovery and safe inline provider wording (reason + reset time with
+Technical details closed, no generic fallback or technical boilerplate inline, retention without
+duplicate alerts after switch/reload) while reporting provider_recovery_passed and
+inline_wording_passed distinguishably.
 
 Consumes ONE ``iowarp/clio-agent`` ``clio-windows-candidate-bundle`` artifact containing
 schema 1 ``artifact-manifest.json``, exact ``pins.clio_agent.commit`` (product, not proof)
 and ``pins.gact_tui.commit``, ``artifacts.{runtime_archive,web_dist}.{file,sha256,size_bytes}``,
 and ``artifacts.pack_manifest.{file,sha256,content}``. Verifies every pin, SHA-256 digest,
 byte size, and ``pack_manifest`` cross-check, unpacks the shipped Web ZIP (``web-dist/index.html``)
-and runtime ``.tar.zst`` (``python\\python.exe -I -B``), and runs the five synthetic scenarios
+and runtime ``.tar.zst`` (``python\\python.exe -I -B``), and runs the synthetic scenarios
 with zero rebuilds, zero source imports, no credentials, and loopback-only traffic.
 """
 
@@ -53,8 +62,43 @@ MARKETPLACE_ROW = "default_marketplace"
 
 PROVIDER_A_MODEL = "rate-limited-a"
 PROVIDER_B_MODEL = "healthy-b"
-PROVIDER_A_QUOTA_TEXT = (
-    "Provider A five-hour usage limit reached; quota resets at 2026-07-01T18:00:00Z."
+PROVIDER_A_REASON_PHRASE = "Provider A five-hour usage limit reached"
+PROVIDER_A_RESET_TIME = "2026-07-01T18:00:00Z"
+PROVIDER_A_QUOTA_TEXT = f"{PROVIDER_A_REASON_PHRASE}; quota resets at {PROVIDER_A_RESET_TIME}."
+PROVIDER_A_EXPECTED_INLINE = f"LM Studio: {PROVIDER_A_QUOTA_TEXT}"
+PROVIDER_A_LONG_FIRST_SENTENCE = (
+    f"{PROVIDER_A_REASON_PHRASE} for this workspace account after sustained generation; "
+    f"standard quota resets at {PROVIDER_A_RESET_TIME} while existing history stays intact."
+)
+PROVIDER_A_LONG_SECOND_SENTENCE = (
+    "Developers should enable exponential backoff and inspect status 429 headers at "
+    "https://status.example.invalid/limits before retrying."
+)
+PROVIDER_A_LONG_QUOTA_TEXT = f"{PROVIDER_A_LONG_FIRST_SENTENCE} {PROVIDER_A_LONG_SECOND_SENTENCE}"
+PROVIDER_A_LONG_EXPECTED_INLINE = f"LM Studio: {PROVIDER_A_LONG_FIRST_SENTENCE}"
+_GENERIC_INLINE_REASONS = frozenset(
+    {
+        "",
+        "provider error",
+        "provider error.",
+        "the service hit an error",
+        "the service hit an error.",
+    }
+)
+_TECHNICAL_INLINE_MARKERS = (
+    "To fix:",
+    "lm15",
+    "(HTTP 429)",
+    "HTTP 429",
+    "status 429",
+    "Traceback",
+    "ExceptionGroup",
+    "rate_limit_exceeded",
+    "https://",
+    "http://",
+    "{",
+    "}",
+    "At refusal,",
 )
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -910,6 +954,10 @@ class SyntheticOpenAIServer:
         with self.lock:
             return list(self.chat_requests)
 
+    def set_error_message(self, message: str) -> None:
+        with self.lock:
+            self.error_message = message
+
     def close(self) -> None:
         self.server.shutdown()
         self.server.server_close()
@@ -1039,12 +1087,45 @@ def _collect_ui_alerts(page: Page) -> dict[str, Any]:
             inTranscript: Boolean(el.closest('[data-slot="session-transcript"]')),
             text: (el.innerText || '').trim(),
           }));
+          const replyErrorBlocks = Array.from(
+            document.querySelectorAll('[data-slot="session-transcript"] [data-slot="reply-error"]')
+          ).map(el => {
+            const titleEl = el.querySelector('[role="alert"]');
+            const reasonEl = el.querySelector('[data-slot="reply-error-reason"]');
+            const collapsibleEl = el.querySelector('[data-slot="collapsible"]');
+            const preEl = collapsibleEl ? collapsibleEl.querySelector('pre') : null;
+            const reasonVisible = Boolean(
+              reasonEl &&
+                reasonEl.offsetParent !== null &&
+                getComputedStyle(reasonEl).display !== 'none'
+            );
+            const preVisible = Boolean(
+              preEl &&
+                preEl.offsetParent !== null &&
+                getComputedStyle(preEl).display !== 'none'
+            );
+            return {
+              title: (titleEl?.innerText || '').trim(),
+              reason: (reasonEl?.innerText || '').trim(),
+              reasonVisible,
+              hasTechnicalDetails: Boolean(collapsibleEl),
+              technicalDetailsState: collapsibleEl?.getAttribute('data-state') || '',
+              technicalDetailsVisible:
+                preVisible || collapsibleEl?.getAttribute('data-state') === 'open',
+            };
+          });
           const replyErrors = alerts
             .filter(a => a.inTranscript)
             .map(a => a.text);
           const composerModel = (document.querySelector('[data-tour="model-picker"]')?.innerText || '').trim();
           const bodyText = (document.body.innerText || '');
-          return { alerts, replyErrors, composerModel, hasTraceback: bodyText.includes('Traceback') || bodyText.includes('ExceptionGroup') };
+          return {
+            alerts,
+            replyErrors,
+            replyErrorBlocks,
+            composerModel,
+            hasTraceback: bodyText.includes('Traceback') || bodyText.includes('ExceptionGroup'),
+          };
         }"""
     )
 
@@ -1056,7 +1137,11 @@ def _msg_text(msg: dict[str, Any]) -> str:
     )
 
 
-def _error_history_preserved(msgs: list[dict[str, Any]], original_failed_id: Any) -> dict[str, Any]:
+def _error_history_preserved(
+    msgs: list[dict[str, Any]],
+    original_failed_id: Any,
+    expected_error_text: str = PROVIDER_A_QUOTA_TEXT,
+) -> dict[str, Any]:
     """Verify original Turn 1 error is preserved once and never reissued on later turns."""
     assistants = [m for m in msgs if m.get("role") == "assistant"]
     error_assistants = [
@@ -1067,14 +1152,15 @@ def _error_history_preserved(msgs: list[dict[str, Any]], original_failed_id: Any
         and len(error_assistants) == 1
         and error_assistants[0].get("id") == original_failed_id
         and assistants[0].get("id") == original_failed_id
-        and PROVIDER_A_QUOTA_TEXT
+        and expected_error_text
         in str((error_assistants[0].get("error_info") or {}).get("message", ""))
     )
     later = assistants[1:]
     no_reissued_error = bool(later) and all(
         m.get("stop_reason") == "end_turn"
         and m.get("error_info") is None
-        and PROVIDER_A_QUOTA_TEXT not in _msg_text(m)
+        and expected_error_text not in _msg_text(m)
+        and PROVIDER_A_REASON_PHRASE not in _msg_text(m)
         for m in later
     )
     return {
@@ -1087,16 +1173,147 @@ def _error_history_preserved(msgs: list[dict[str, Any]], original_failed_id: Any
 
 
 def _ui_has_only_original_error(ui: dict[str, Any]) -> bool:
+    """Provider-recovery UI guard: exactly one transcript alert, no crash, no stale popup."""
     reply_errors = ui.get("replyErrors") or []
+    reply_blocks = ui.get("replyErrorBlocks") or []
     alerts = ui.get("alerts") or []
     return (
         len(reply_errors) == 1
+        and len(reply_blocks) == 1
         and not ui.get("hasTraceback")
         and not any(
-            PROVIDER_A_QUOTA_TEXT in str(a.get("text", "")) and not a.get("inTranscript")
+            not a.get("inTranscript")
+            and (
+                PROVIDER_A_REASON_PHRASE in str(a.get("text", ""))
+                or PROVIDER_A_RESET_TIME in str(a.get("text", ""))
+            )
             for a in alerts
         )
     )
+
+
+def _audit_inline_reply_error(
+    ui: dict[str, Any],
+    *,
+    expected_inline: str,
+    expected_reason_phrase: str = PROVIDER_A_REASON_PHRASE,
+    expected_reset_time: str = PROVIDER_A_RESET_TIME,
+    forbidden_inline_fragments: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Enforce safe inline provider wording with Technical details closed and zero duplicates."""
+    reply_blocks = ui.get("replyErrorBlocks") or []
+    reply_errors = ui.get("replyErrors") or []
+    alerts = ui.get("alerts") or []
+    non_transcript_quota_alerts = [
+        str(a.get("text", ""))
+        for a in alerts
+        if not a.get("inTranscript")
+        and (
+            expected_reason_phrase in str(a.get("text", ""))
+            or expected_reset_time in str(a.get("text", ""))
+        )
+    ]
+    single_block = len(reply_blocks) == 1
+    single_transcript_alert = len(reply_errors) == 1
+    no_duplicate_alerts = (
+        single_block
+        and single_transcript_alert
+        and not non_transcript_quota_alerts
+        and not ui.get("hasTraceback")
+    )
+    block = reply_blocks[0] if single_block else {}
+    observed_reason = str(block.get("reason", "")).strip()
+    reason_visible = bool(block.get("reasonVisible"))
+    details_closed = (
+        bool(block.get("hasTechnicalDetails"))
+        and block.get("technicalDetailsState") == "closed"
+        and not bool(block.get("technicalDetailsVisible"))
+    )
+    reason_not_generic = observed_reason.lower() not in _GENERIC_INLINE_REASONS
+    reason_has_phrase = expected_reason_phrase in observed_reason
+    reason_has_reset_time = expected_reset_time in observed_reason
+    reason_matches_expected = observed_reason == expected_inline
+    leaked_markers = [
+        marker
+        for marker in (*_TECHNICAL_INLINE_MARKERS, *forbidden_inline_fragments)
+        if marker in observed_reason
+    ]
+    reason_no_technical_boilerplate = not leaked_markers
+    passed = (
+        no_duplicate_alerts
+        and details_closed
+        and reason_visible
+        and reason_not_generic
+        and reason_has_phrase
+        and reason_has_reset_time
+        and reason_matches_expected
+        and reason_no_technical_boilerplate
+    )
+    return {
+        "passed": passed,
+        "expected_inline": expected_inline,
+        "observed_reason": observed_reason,
+        "observed_reason_length": len(observed_reason),
+        "reason_visible": reason_visible,
+        "details_closed": details_closed,
+        "technical_details_state": block.get("technicalDetailsState", ""),
+        "reply_error_count": len(reply_blocks),
+        "transcript_alert_count": len(reply_errors),
+        "non_transcript_quota_alerts": non_transcript_quota_alerts,
+        "no_duplicate_alerts": no_duplicate_alerts,
+        "reason_not_generic": reason_not_generic,
+        "reason_has_phrase": reason_has_phrase,
+        "reason_has_reset_time": reason_has_reset_time,
+        "reason_matches_expected": reason_matches_expected,
+        "reason_no_technical_boilerplate": reason_no_technical_boilerplate,
+        "leaked_technical_markers": leaked_markers,
+    }
+
+
+def _inspect_technical_details(
+    page: Page,
+    shot_path: Path,
+    *,
+    required_fragments: tuple[str, ...],
+) -> dict[str, Any]:
+    """Expand Technical details, capture evidence, and collapse it back to closed."""
+    tech_toggle = (
+        page.locator('[data-slot="session-transcript"]')
+        .get_by_text("Technical details", exact=False)
+        .first
+    )
+    if tech_toggle.count() == 0:
+        return {
+            "passed": False,
+            "toggle_found": False,
+            "expanded_state": "",
+            "reclosed_state": "",
+            "missing_fragments": list(required_fragments),
+        }
+    tech_toggle.click()
+    page.wait_for_timeout(400)
+    ui_expanded = _collect_ui_alerts(page)
+    expanded_text = page.locator('[data-slot="session-transcript"]').inner_text() or ""
+    page.screenshot(path=str(shot_path), full_page=True)
+    tech_toggle.click()
+    page.wait_for_timeout(300)
+    ui_reclosed = _collect_ui_alerts(page)
+    expanded_blocks = ui_expanded.get("replyErrorBlocks") or []
+    reclosed_blocks = ui_reclosed.get("replyErrorBlocks") or []
+    expanded_state = (
+        str(expanded_blocks[0].get("technicalDetailsState", "")) if expanded_blocks else ""
+    )
+    reclosed_state = (
+        str(reclosed_blocks[0].get("technicalDetailsState", "")) if reclosed_blocks else ""
+    )
+    missing = [frag for frag in required_fragments if frag not in expanded_text]
+    return {
+        "passed": expanded_state == "open" and reclosed_state == "closed" and not missing,
+        "toggle_found": True,
+        "expanded_state": expanded_state,
+        "reclosed_state": reclosed_state,
+        "missing_fragments": missing,
+    }
 
 
 def run_proof() -> int:
@@ -1132,7 +1349,11 @@ def run_proof() -> int:
         "expected_agent_sha": os.environ.get("EXPECTED_AGENT_SHA", ""),
         "expected_web_sha": os.environ.get("EXPECTED_WEB_SHA", ""),
         "web_dir": str(web_dir),
+        "provider_recovery_passed": False,
+        "inline_wording_passed": False,
         "scenarios": {},
+        "provider_recovery_defects": [],
+        "inline_wording_defects": [],
         "defects_found": [],
     }
     provider_a = SyntheticOpenAIServer(
@@ -1250,21 +1471,11 @@ def run_proof() -> int:
             _open_web_session(page, clio, workspace_id, s1_id)
             ui_t1 = _collect_ui_alerts(page)
             page.screenshot(path=str(shots / "s1-01-after-rate-limit.png"), full_page=True)
-            tech_toggle = (
-                page.locator('[data-slot="session-transcript"]')
-                .get_by_text("Technical details", exact=False)
-                .first
+            s1_technical = _inspect_technical_details(
+                page,
+                shots / "s1-01b-technical-details.png",
+                required_fragments=(PROVIDER_A_QUOTA_TEXT, "HTTP 429"),
             )
-            ui_t1_technical_text = ""
-            if tech_toggle.count() > 0:
-                tech_toggle.click()
-                page.wait_for_timeout(400)
-                ui_t1_technical_text = (
-                    page.locator('[data-slot="session-transcript"]').inner_text() or ""
-                )
-                page.screenshot(path=str(shots / "s1-01b-technical-details.png"), full_page=True)
-                tech_toggle.click()
-                page.wait_for_timeout(300)
 
             picked_s1 = _select_composer_model(page, "llama.cpp server", PROVIDER_B_MODEL)
             page.screenshot(path=str(shots / "s1-02-picked-provider-b.png"), full_page=True)
@@ -1303,8 +1514,21 @@ def run_proof() -> int:
             t3_asst = [m for m in msgs_t3 if m.get("role") == "assistant"][2]
             b_reqs_s1 = provider_b.snapshot_requests()
             s1_error_audit = _error_history_preserved(msgs_t3, t1_asst.get("id"))
+            t1_backend_error_msg = str((t1_asst.get("error_info") or {}).get("message", ""))
+            s1_inline_t1 = _audit_inline_reply_error(
+                ui_t1,
+                expected_inline=PROVIDER_A_EXPECTED_INLINE,
+            )
+            s1_inline_t2 = _audit_inline_reply_error(
+                ui_t2,
+                expected_inline=PROVIDER_A_EXPECTED_INLINE,
+            )
+            s1_inline_reload = _audit_inline_reply_error(
+                ui_t2_reload,
+                expected_inline=PROVIDER_A_EXPECTED_INLINE,
+            )
 
-            s1_ok = (
+            s1_recovery_ok = (
                 s1_error_audit["passed"]
                 and picked_s1
                 and a_after_t2 == a_after_t1
@@ -1320,9 +1544,27 @@ def run_proof() -> int:
                 and _ui_has_only_original_error(ui_t2)
                 and _ui_has_only_original_error(ui_t2_reload)
             )
+            s1_inline_ok = (
+                len(t1_backend_error_msg) > 160
+                and s1_inline_t1["passed"]
+                and s1_technical["passed"]
+                and s1_inline_t2["passed"]
+                and s1_inline_reload["passed"]
+            )
+            s1_ok = s1_recovery_ok and s1_inline_ok
             evidence["scenarios"]["s1_composer_switch_followup"] = {
                 "passed": s1_ok,
+                "provider_recovery_passed": s1_recovery_ok,
+                "inline_wording_passed": s1_inline_ok,
                 "error_audit": s1_error_audit,
+                "inline_audit": {
+                    "backend_error_length": len(t1_backend_error_msg),
+                    "backend_exceeds_160_chars": len(t1_backend_error_msg) > 160,
+                    "after_t1_details_closed": s1_inline_t1,
+                    "technical_details_expanded": s1_technical,
+                    "after_t2_switch": s1_inline_t2,
+                    "after_reload": s1_inline_reload,
+                },
                 "provider_a_calls": {
                     "before": a_before_s1,
                     "after_t1": a_after_t1,
@@ -1330,9 +1572,6 @@ def run_proof() -> int:
                     "after_t3": a_after_t3,
                 },
                 "picked_provider_b_in_ui": picked_s1,
-                "ui_t1_inline_has_quota_text": PROVIDER_A_QUOTA_TEXT
-                in " ".join(ui_t1.get("replyErrors") or []),
-                "ui_t1_technical_has_quota_text": PROVIDER_A_QUOTA_TEXT in ui_t1_technical_text,
                 "session_after_t1": _session_summary(s1_after_t1),
                 "session_after_t2": _session_summary(s1_after_t2),
                 "session_after_t3": _session_summary(s1_after_t3),
@@ -1342,8 +1581,10 @@ def run_proof() -> int:
                 "ui_after_reload": ui_t2_reload,
                 "provider_b_first_request": b_reqs_s1[0] if b_reqs_s1 else None,
             }
-            if not s1_ok:
-                evidence["defects_found"].append("s1_composer_switch_followup_failed")
+            if not s1_recovery_ok:
+                evidence["provider_recovery_defects"].append("s1_provider_recovery_failed")
+            if not s1_inline_ok:
+                evidence["inline_wording_defects"].append("s1_inline_wording_failed")
 
             # ================================================================
             # SCENARIO 2: Turn 1 HTTP 429 on Provider A -> switch composer to
@@ -1363,6 +1604,7 @@ def run_proof() -> int:
             b_before_s2_retry = provider_b.chat_count()
 
             _open_web_session(page, clio, workspace_id, s2_id)
+            ui_s2_before_retry = _collect_ui_alerts(page)
             picked_s2 = _select_composer_model(page, "llama.cpp server", PROVIDER_B_MODEL)
 
             retry_responses: list[dict[str, Any]] = []
@@ -1386,7 +1628,7 @@ def run_proof() -> int:
             page.wait_for_timeout(2500)
             page.remove_listener("response", _capture_retry)
 
-            s2_retry_succeeded = False
+            s2_recovery_ok = False
             s2_after_retry = _get_session(clio, s2_id)
             s2_msgs_after_retry = _get_messages(clio, s2_id)
             if retry_responses and retry_responses[0]["status"] == 202:
@@ -1394,8 +1636,16 @@ def run_proof() -> int:
                 page.wait_for_timeout(1200)
             ui_s2_after_retry = _collect_ui_alerts(page)
             s2_error_audit = _error_history_preserved(s2_msgs_after_retry, s2_failed_asst_id)
+            s2_inline_before = _audit_inline_reply_error(
+                ui_s2_before_retry,
+                expected_inline=PROVIDER_A_EXPECTED_INLINE,
+            )
+            s2_inline_after = _audit_inline_reply_error(
+                ui_s2_after_retry,
+                expected_inline=PROVIDER_A_EXPECTED_INLINE,
+            )
             if retry_responses and retry_responses[0]["status"] == 202:
-                s2_retry_succeeded = (
+                s2_recovery_ok = (
                     s2_error_audit["passed"]
                     and _ui_has_only_original_error(ui_s2_after_retry)
                     and s2_after_retry.get("state") == "completed"
@@ -1404,23 +1654,34 @@ def run_proof() -> int:
                     and provider_a.chat_count() == a_before_s2_retry
                     and provider_b.chat_count() > b_before_s2_retry
                 )
+            s2_inline_ok = s2_inline_before["passed"] and s2_inline_after["passed"]
+            s2_ok = s2_recovery_ok and s2_inline_ok
 
             page.screenshot(path=str(shots / "s2-after-ui-retry.png"), full_page=True)
             evidence["scenarios"]["s2_composer_switch_ui_retry"] = {
-                "passed": s2_retry_succeeded,
+                "passed": s2_ok,
+                "provider_recovery_passed": s2_recovery_ok,
+                "inline_wording_passed": s2_inline_ok,
                 "error_audit": s2_error_audit,
+                "inline_audit": {
+                    "before_retry_details_closed": s2_inline_before,
+                    "after_retry_details_closed": s2_inline_after,
+                },
                 "picked_provider_b_in_ui": picked_s2,
                 "retry_http_responses": retry_responses,
                 "provider_a_calls_delta": provider_a.chat_count() - a_before_s2_retry,
                 "provider_b_calls_delta": provider_b.chat_count() - b_before_s2_retry,
                 "session_after_retry": _session_summary(s2_after_retry),
                 "messages": [_msg_summary(m) for m in s2_msgs_after_retry],
+                "ui_before_retry": ui_s2_before_retry,
                 "ui_after_retry": ui_s2_after_retry,
             }
-            if not s2_retry_succeeded:
-                evidence["defects_found"].append(
-                    f"s2_composer_switch_ui_retry_failed:status={retry_responses[0]['status'] if retry_responses else 'none'}"
+            if not s2_recovery_ok:
+                evidence["provider_recovery_defects"].append(
+                    f"s2_provider_recovery_failed:status={retry_responses[0]['status'] if retry_responses else 'none'}"
                 )
+            if not s2_inline_ok:
+                evidence["inline_wording_defects"].append("s2_inline_wording_failed")
 
             # ================================================================
             # SCENARIO 3: Direct cross-model retry API (exact TurnModelExhausted
@@ -1471,6 +1732,8 @@ def run_proof() -> int:
 
             evidence["scenarios"]["s3_cross_model_retry_api"] = {
                 "passed": s3_ok,
+                "provider_recovery_passed": s3_ok,
+                "inline_wording_passed": None,
                 "error_audit": s3_error_audit,
                 "http_status": s3_retry_resp.status_code,
                 "response_body": s3_retry_body,
@@ -1480,8 +1743,8 @@ def run_proof() -> int:
                 "messages": [_msg_summary(m) for m in s3_msgs_final],
             }
             if not s3_ok:
-                evidence["defects_found"].append(
-                    f"s3_cross_model_retry_api_failed:status={s3_retry_resp.status_code}"
+                evidence["provider_recovery_defects"].append(
+                    f"s3_provider_recovery_failed:status={s3_retry_resp.status_code}"
                 )
 
             # ================================================================
@@ -1515,6 +1778,8 @@ def run_proof() -> int:
             )
             evidence["scenarios"]["s5_unknown_model_retry_refused"] = {
                 "passed": s5_ok,
+                "provider_recovery_passed": s5_ok,
+                "inline_wording_passed": None,
                 "error_audit": s5_error_audit,
                 "http_status": s5_resp.status_code,
                 "provider_a_calls_delta": provider_a.chat_count() - a_before_s5,
@@ -1528,9 +1793,136 @@ def run_proof() -> int:
                 else s5_resp.text[:500],
             }
             if not s5_ok:
-                evidence["defects_found"].append(
-                    f"s5_unknown_model_retry_refused_failed:status={s5_resp.status_code}"
+                evidence["provider_recovery_defects"].append(
+                    f"s5_provider_recovery_failed:status={s5_resp.status_code}"
                 )
+
+            # ================================================================
+            # SCENARIO 6 (before global switch): Long multi-sentence (>160-char)
+            # provider 429 regression — safe first sentence renders verbatim
+            # inline with Technical details closed while developer boilerplate
+            # stays inside Technical details, and survives switch + reload
+            # ================================================================
+            s6_id = _create_session(clio, workspace_id, "Issue 1529 Long Provider Message")
+            provider_a.set_error_message(PROVIDER_A_LONG_QUOTA_TEXT)
+            try:
+                _api(
+                    clio,
+                    "POST",
+                    f"/v1/sessions/{s6_id}/messages",
+                    json={"text": "Scenario 6 Turn 1: trigger long multi-sentence 429"},
+                ).raise_for_status()
+                s6_after_t1, s6_msgs_t1 = _wait_assistant_count(clio, s6_id, 1)
+            finally:
+                provider_a.set_error_message(PROVIDER_A_QUOTA_TEXT)
+
+            s6_t1_asst = [m for m in s6_msgs_t1 if m.get("role") == "assistant"][0]
+            s6_failed_asst_id = s6_t1_asst["id"]
+            s6_backend_error_msg = str((s6_t1_asst.get("error_info") or {}).get("message", ""))
+            a_after_s6_t1 = provider_a.chat_count()
+            b_before_s6_t2 = provider_b.chat_count()
+
+            _open_web_session(page, clio, workspace_id, s6_id)
+            ui_s6_t1 = _collect_ui_alerts(page)
+            page.screenshot(path=str(shots / "s6-01-long-rate-limit.png"), full_page=True)
+            s6_technical = _inspect_technical_details(
+                page,
+                shots / "s6-01b-long-technical-details.png",
+                required_fragments=(
+                    PROVIDER_A_LONG_FIRST_SENTENCE,
+                    PROVIDER_A_LONG_SECOND_SENTENCE,
+                    "HTTP 429",
+                ),
+            )
+
+            picked_s6 = _select_composer_model(page, "llama.cpp server", PROVIDER_B_MODEL)
+            editor = page.locator('[contenteditable="true"], textarea').first
+            editor.click()
+            editor.fill("Scenario 6 Turn 2: continue on healthy Provider B after long 429")
+            editor.press("Enter")
+            s6_after_t2, s6_msgs_t2 = _wait_assistant_count(clio, s6_id, 2)
+            page.wait_for_timeout(1200)
+            ui_s6_t2 = _collect_ui_alerts(page)
+            page.screenshot(path=str(shots / "s6-02-after-switch.png"), full_page=True)
+
+            page.reload(wait_until="domcontentloaded", timeout=30_000)
+            page.wait_for_selector('[data-slot="session-transcript"]', timeout=25_000)
+            page.wait_for_timeout(1200)
+            ui_s6_reload = _collect_ui_alerts(page)
+            page.screenshot(path=str(shots / "s6-03-after-reload.png"), full_page=True)
+
+            s6_error_audit = _error_history_preserved(
+                s6_msgs_t2,
+                s6_failed_asst_id,
+                expected_error_text=PROVIDER_A_LONG_QUOTA_TEXT,
+            )
+            s6_forbidden = (
+                "Developers should enable exponential backoff",
+                "status.example.invalid",
+            )
+            s6_inline_t1 = _audit_inline_reply_error(
+                ui_s6_t1,
+                expected_inline=PROVIDER_A_LONG_EXPECTED_INLINE,
+                forbidden_inline_fragments=s6_forbidden,
+            )
+            s6_inline_t2 = _audit_inline_reply_error(
+                ui_s6_t2,
+                expected_inline=PROVIDER_A_LONG_EXPECTED_INLINE,
+                forbidden_inline_fragments=s6_forbidden,
+            )
+            s6_inline_reload = _audit_inline_reply_error(
+                ui_s6_reload,
+                expected_inline=PROVIDER_A_LONG_EXPECTED_INLINE,
+                forbidden_inline_fragments=s6_forbidden,
+            )
+            s6_recovery_ok = (
+                s6_error_audit["passed"]
+                and picked_s6
+                and provider_a.chat_count() == a_after_s6_t1
+                and provider_b.chat_count() > b_before_s6_t2
+                and s6_after_t2.get("state") == "completed"
+                and s6_after_t2.get("provider_id") == "llama_cpp"
+                and s6_after_t2.get("model_id") == PROVIDER_B_MODEL
+                and _ui_has_only_original_error(ui_s6_t2)
+                and _ui_has_only_original_error(ui_s6_reload)
+            )
+            s6_inline_ok = (
+                len(PROVIDER_A_LONG_EXPECTED_INLINE) > 160
+                and len(s6_backend_error_msg) > 300
+                and s6_inline_t1["passed"]
+                and s6_technical["passed"]
+                and s6_inline_t2["passed"]
+                and s6_inline_reload["passed"]
+            )
+            s6_ok = s6_recovery_ok and s6_inline_ok
+            evidence["scenarios"]["s6_long_provider_message_regression"] = {
+                "passed": s6_ok,
+                "provider_recovery_passed": s6_recovery_ok,
+                "inline_wording_passed": s6_inline_ok,
+                "error_audit": s6_error_audit,
+                "inline_audit": {
+                    "expected_inline_length": len(PROVIDER_A_LONG_EXPECTED_INLINE),
+                    "expected_inline_exceeds_160_chars": len(PROVIDER_A_LONG_EXPECTED_INLINE) > 160,
+                    "backend_error_length": len(s6_backend_error_msg),
+                    "after_t1_details_closed": s6_inline_t1,
+                    "technical_details_expanded": s6_technical,
+                    "after_t2_switch": s6_inline_t2,
+                    "after_reload": s6_inline_reload,
+                },
+                "picked_provider_b_in_ui": picked_s6,
+                "provider_a_calls_delta": provider_a.chat_count() - a_after_s6_t1,
+                "provider_b_calls_delta": provider_b.chat_count() - b_before_s6_t2,
+                "session_after_t1": _session_summary(s6_after_t1),
+                "session_after_t2": _session_summary(s6_after_t2),
+                "messages": [_msg_summary(m) for m in s6_msgs_t2],
+                "ui_after_t1": ui_s6_t1,
+                "ui_after_t2": ui_s6_t2,
+                "ui_after_reload": ui_s6_reload,
+            }
+            if not s6_recovery_ok:
+                evidence["provider_recovery_defects"].append("s6_provider_recovery_failed")
+            if not s6_inline_ok:
+                evidence["inline_wording_defects"].append("s6_inline_wording_failed")
 
             # ================================================================
             # SCENARIO 4: Global provider switch (PUT /v1/providers/lm) to
@@ -1593,7 +1985,11 @@ def run_proof() -> int:
             page.screenshot(path=str(shots / "s4-after-global-switch.png"), full_page=True)
 
             s4_error_audit = _error_history_preserved(s4_msgs_final, s4_failed_asst_id)
-            s4_ok = (
+            s4_inline_final = _audit_inline_reply_error(
+                ui_s4,
+                expected_inline=PROVIDER_A_EXPECTED_INLINE,
+            )
+            s4_recovery_ok = (
                 s4_retry_ok
                 and s4_error_audit["passed"]
                 and s4_final.get("state") == "completed"
@@ -1601,9 +1997,14 @@ def run_proof() -> int:
                 and provider_b.chat_count() >= b_before_s4 + 2
                 and _ui_has_only_original_error(ui_s4)
             )
+            s4_inline_ok = s4_inline_final["passed"]
+            s4_ok = s4_recovery_ok and s4_inline_ok
             evidence["scenarios"]["s4_global_provider_switch"] = {
                 "passed": s4_ok,
+                "provider_recovery_passed": s4_recovery_ok,
+                "inline_wording_passed": s4_inline_ok,
                 "error_audit": s4_error_audit,
+                "inline_audit": {"final_details_closed": s4_inline_final},
                 "session_after_global_switch": _session_summary(s4_after_global_switch),
                 "retry_http_status": s4_retry.status_code,
                 "provider_a_calls_delta": provider_a.chat_count() - a_before_s4,
@@ -1612,9 +2013,17 @@ def run_proof() -> int:
                 "messages": [_msg_summary(m) for m in s4_msgs_final],
                 "ui_final": ui_s4,
             }
-            if not s4_ok:
-                evidence["defects_found"].append("s4_global_provider_switch_failed")
+            if not s4_recovery_ok:
+                evidence["provider_recovery_defects"].append("s4_provider_recovery_failed")
+            if not s4_inline_ok:
+                evidence["inline_wording_defects"].append("s4_inline_wording_failed")
 
+            evidence["provider_recovery_passed"] = not evidence["provider_recovery_defects"]
+            evidence["inline_wording_passed"] = not evidence["inline_wording_defects"]
+            evidence["defects_found"] = [
+                *evidence["provider_recovery_defects"],
+                *evidence["inline_wording_defects"],
+            ]
             evidence["console_errors"] = console_errors[:30]
             browser.close()
     finally:
@@ -1624,25 +2033,37 @@ def run_proof() -> int:
         provider_b.close()
 
     summary = {
-        k: {
-            "passed": v.get("passed"),
-            **{
-                sk: v[sk]
-                for sk in (
-                    "http_status",
-                    "retry_http_status",
-                    "provider_a_calls_delta",
-                    "provider_b_calls_delta",
-                )
-                if sk in v
-            },
-        }
-        for k, v in evidence["scenarios"].items()
+        "provider_recovery_passed": evidence["provider_recovery_passed"],
+        "inline_wording_passed": evidence["inline_wording_passed"],
+        "scenarios": {
+            k: {
+                "passed": v.get("passed"),
+                "provider_recovery_passed": v.get("provider_recovery_passed"),
+                "inline_wording_passed": v.get("inline_wording_passed"),
+                **{
+                    sk: v[sk]
+                    for sk in (
+                        "http_status",
+                        "retry_http_status",
+                        "provider_a_calls_delta",
+                        "provider_b_calls_delta",
+                    )
+                    if sk in v
+                },
+            }
+            for k, v in evidence["scenarios"].items()
+        },
     }
     print("::notice title=1529-summary::" + json.dumps(summary, separators=(",", ":")))
     print(
         "::notice title=1529-defects::"
-        + json.dumps(evidence["defects_found"], separators=(",", ":"))
+        + json.dumps(
+            {
+                "provider_recovery": evidence["provider_recovery_defects"],
+                "inline_wording": evidence["inline_wording_defects"],
+            },
+            separators=(",", ":"),
+        )
     )
     print(json.dumps(evidence, indent=2, default=str))
 
