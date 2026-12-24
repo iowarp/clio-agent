@@ -437,6 +437,34 @@ class TaskOperations:
         conversations = getattr(getattr(self.app, "state", None), "conversations", None)
         return conversations.cancellation_job(handle) if conversations is not None else None
 
+    def _observed_watch_handles(
+        self, caller: TaskCaller, handles: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        """Include authorized parent handles for projected relay ``:job:`` observations."""
+        from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+            resolve_relay_job_run,
+            split_relay_job_run_handle,
+        )
+
+        with self.history.serialized():
+            access = TaskAccess(self.history, caller)
+            watched: list[str] = list(handles)
+            for handle in handles:
+                split = split_relay_job_run_handle(handle)
+                if split is None:
+                    continue
+                parent_handle, _ = split
+                try:
+                    parent = access.require(parent_handle, "observe")
+                except TaskAccessDenied:
+                    continue
+                if (
+                    parent.handle == parent_handle
+                    and resolve_relay_job_run(access.view(parent), handle) is not None
+                ):
+                    watched.append(parent.handle)
+            return tuple(dict.fromkeys(watched))
+
     def _canonical_observed(self, caller: TaskCaller, handles: tuple[str, ...]) -> tuple[str, ...]:
         """Authorize aliases before registering for canonical owner observations."""
         with self.history.serialized():
@@ -581,6 +609,7 @@ class TaskOperations:
             )
         with track(pattern is not None and timeout_s != 0, session_id=caller.session_id):
             handles = await self.history.io.run(self._canonical_observed, caller, _handles(tasks))
+            watched = await self.history.io.run(self._observed_watch_handles, caller, handles)
             timeout, previous = _timeout(timeout_s), _decode(cursor)
             search_start = _cursor(previous) if previous else None
             scanned_pages = 0
@@ -594,7 +623,7 @@ class TaskOperations:
             def wake(revision: int) -> None:
                 loop.call_soon_threadsafe(changed.set)
 
-            remove = self.history.listen(wake, handles=handles, recipient_session=caller.session_id)
+            remove = self.history.listen(wake, handles=watched, recipient_session=caller.session_id)
             try:
                 initial: dict[str, Any] | None = await self.history.io.run(
                     self._observations,
@@ -606,7 +635,7 @@ class TaskOperations:
                     expression,
                 )
                 if self.refresh_owner is not None:
-                    for handle in handles:
+                    for handle in watched:
                         try:
                             task = await self.history.io.run(
                                 TaskAccess(self.history, caller).require, handle, "observe"

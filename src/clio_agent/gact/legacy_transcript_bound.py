@@ -81,8 +81,19 @@ def _safe_token(value: Any, fallback: str = "item") -> str:
     return text[:64] if text else fallback
 
 
-def _legacy_spill_dir(session_id: str) -> Path:
-    return user_data_dir() / "tool-output" / _safe_token(session_id, "session") / "legacy-spill"
+LEGACY_SPILL_SUBDIR = "legacy-spill"
+LEGACY_TEXT_SPILL_RE = re.compile(
+    r"\n\[Full legacy output \([\d,]+ chars\) saved to ([^\r\n\]]+)\]\Z"
+)
+
+
+def legacy_spill_dir(session_id: str) -> Path:
+    return (
+        user_data_dir() / "tool-output" / _safe_token(session_id, "session") / LEGACY_SPILL_SUBDIR
+    )
+
+
+_legacy_spill_dir = legacy_spill_dir
 
 
 def _write_spill_text(spill_dir: Path, stem: str, ext: str, text: str) -> Path:

@@ -234,8 +234,20 @@ def query_tasks(
                 for _, key in orders[0]
                 if (task := self.history.task_snapshot(key)) is not None and underway(task)
             )
+        projected_job_handle: str | None = None
         if handle is not None:
             resolved = self.history.resolve_handle(handle)
+            if resolved is None:
+                from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+                    split_relay_job_run_handle,
+                )
+
+                split = split_relay_job_run_handle(handle)
+                if split is not None:
+                    parent_resolved = self.history.resolve_handle(split[0])
+                    if parent_resolved == split[0]:
+                        resolved = parent_resolved
+                        projected_job_handle = handle
             task = self.history.task_snapshot(resolved) if resolved is not None else None
             orders = (((task.created_at, task.handle),),) if task is not None else ((),)
             total = None
@@ -266,7 +278,21 @@ def query_tasks(
             raise ValueError("Task query visibility changed; restart the query")
         last = key
         last_readable = "read" in access.rights(current)
-        if (
+        if projected_job_handle is not None:
+            matched = (
+                relation != "direct"
+                and (kind is None or current.kind.casefold() == kind.casefold())
+                and (tool is None or current.tool == tool)
+                and (
+                    agent is None
+                    or current.owner.session_id == agent
+                    or current.owner.assignment_id == agent
+                )
+                and not content_filter
+            )
+            if matched:
+                page.append(current)
+        elif (
             (relation == "direct" and not _direct_child(self.history, current, caller.session_id))
             or (kind is not None and current.kind.casefold() != kind.casefold())
             or (status is not None and current.status != status)
@@ -313,11 +339,27 @@ def query_tasks(
             raise TaskAccessDenied("Task query visibility changed; restart the query")
     latest_updated_at = max((task.updated_at for task in page), default=updated_since)
     projected: list[dict[str, Any]] = []
-    from clio_agent.gact.relay_job_runs import expand_relay_job_runs  # noqa: PLC0415
+    from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+        expand_relay_job_runs,
+        resolve_relay_job_run,
+    )
 
     expand_runs = handle is None and relation != "direct"
     for task in page:
         task_view = access.view(task)
+        if projected_job_handle is not None:
+            job_row = resolve_relay_job_run(
+                task_view,
+                projected_job_handle,
+                active_only=active_only,
+                underway_only=underway_only,
+                status_filter=status,
+                updated_since_raw=updated_since,
+                updated_since_dt=updated_since_dt,
+            )
+            if job_row is not None:
+                projected.append(job_row)
+            continue
         projected.append(task_view)
         if expand_runs:
             projected.extend(
@@ -330,6 +372,9 @@ def query_tasks(
                     updated_since_dt=updated_since_dt,
                 )
             )
+    if projected_job_handle is not None:
+        total = len(projected)
+        latest_updated_at = projected[0]["updated_at"] if projected else updated_since
     value = {
         "tasks": projected,
         "total": total,
