@@ -296,7 +296,7 @@ def rules(handles: dict[str, Any]) -> list[dict[str, Any]]:
             {"tasks": ["{{tool_json:task_id}}"], "return_when": "all"},
         ),
         {"when": _pw("ALPHA-D", "wait_tasks"), "reply": {"text": "ALPHA-D-SAW {{tool_result}}"}},
-        # Case E, first turn: spawn, untimed wait, report.
+        # Case E, first turn: spawn, a bounded wait (a yielded child stays open), report.
         _call(
             _pw("ALPHA-E", None),
             "spawn_agent_task",
@@ -305,7 +305,7 @@ def rules(handles: dict[str, Any]) -> list[dict[str, Any]]:
         _call(
             _pw("ALPHA-E", "spawn_agent_task"),
             "wait_tasks",
-            {"tasks": ["{{tool_json:task_id}}"], "return_when": "all"},
+            {"tasks": ["{{tool_json:task_id}}"], "return_when": "all", "timeout_s": 25},
         ),
         {"when": _pw("ALPHA-E", "wait_tasks"), "reply": {"text": "ALPHA-E-SAW {{tool_result}}"}},
         # Cases G and H (#1971): spawn, untimed wait, report.
@@ -460,8 +460,25 @@ def _texts(clio: Clio, sid: str) -> list[str]:
     return [m.text() for m in messages if m.role == "assistant"]
 
 
+def _whole_output(clio: Clio, sid: str, call_id: str) -> str:
+    """A tool call's whole stored output (a transcript part holds a bounded preview)."""
+    if not call_id:
+        return ""
+    body = clio.get(f"/v1/sessions/{sid}/tools?ids={call_id}")
+    rows = body.get("tools") or []
+    if not rows:
+        return ""
+    output = rows[0].get("output")
+    if isinstance(output, str):
+        try:
+            output = json.loads(output)
+        except ValueError:
+            return output
+    return json.dumps(output, default=str)
+
+
 def _tool_parts(clio: Clio, sid: str) -> list[dict[str, Any]]:
-    """The delegation tool parts, oldest first."""
+    """The delegation tool parts, oldest first, each result with its whole output."""
     with clio.client() as client:
         messages = list(client.messages.list(sid))[::-1]
     found = []
@@ -471,20 +488,30 @@ def _tool_parts(clio: Clio, sid: str) -> list[dict[str, Any]]:
             if name.endswith(
                 ("wait_tasks", "spawn_agent_task", "spawn_agents_parallel", "send_agent_message")
             ):
+                is_result = getattr(part, "type", "") == "tool_result"
+                call_id = str(getattr(part, "call_id", "") or "")
                 found.append(
                     {
                         "tool": name,
+                        "type": getattr(part, "type", None),
+                        "call_id": call_id,
                         "state": getattr(part, "state", None),
                         "input": part.input,
                         "text": (part.text or "")[:16000],
                         "content": [(c.text or "")[:16000] for c in (part.content or [])],
+                        "whole": _whole_output(clio, sid, call_id) if is_result else "",
                     }
                 )
     return found
 
 
 def _results(parts: list[dict[str, Any]], tool: str) -> list[str]:
-    return [p["text"] + "\n".join(p["content"]) for p in parts if p["tool"].endswith(tool)]
+    """Each call's result: its whole output when stored, else the part's own text."""
+    return [
+        p.get("whole") or p["text"] + "\n".join(p["content"])
+        for p in parts
+        if p["tool"].endswith(tool)
+    ]
 
 
 def _task(clio: Clio, handle: str) -> dict[str, Any]:
@@ -647,7 +674,7 @@ def _case_e(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         task = wait_for(lambda: (_tasks(clio, parent) or [None])[0], 240, "the E child task")
         handle, child = task["task_id"], task["child_session_id"]
         proof.data.update(handle=handle, child=child)
-        _idle(clio, parent, "the E parent's untimed wait to return")
+        _idle(clio, parent, "the E parent's bounded wait to return")
         proof.mark("parent_idle_after_wait")
         proof.data["task_after_wait"] = _task(clio, handle)
         proof.data["child_status_after_wait"] = _status(clio, child)
@@ -658,14 +685,15 @@ def _case_e(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         waits = _results(parts, "wait_tasks")
         assert waits, "the E parent never waited"
         assert '"stopped"' not in waits[-1], waits[-1]
-        assert '"completed"' not in waits[-1], waits[-1]
-        # An untimed wait on a child that only yielded returns instead of waiting forever,
-        # and says what the child is waiting for and what it was refused.
-        assert '"interrupted": "awaiting_input"' in waits[-1], waits[-1]
-        assert '"timed_out": false' in waits[-1], waits[-1]
+        # A yielded child stays open: the wait does not end early for it (a person or a
+        # message may still answer it), and when the wait returns it says what the child
+        # is waiting for and what it was refused.
+        assert '"timed_out": true' in waits[-1], waits[-1]
+        assert '"interrupted"' not in waits[-1], waits[-1]
         assert '"waiting": "awaiting_input"' in waits[-1], waits[-1]
         assert "PARTIAL-E" in waits[-1], waits[-1]
         assert '"outcome": "denied"' in waits[-1] and "vault-e.txt" in waits[-1], waits[-1]
+        assert proof.data["task_after_wait"].get("status") not in {"completed", "failed"}
         assert any("ALPHA-E-SAW" in t for t in proof.data["parent_texts_after_wait"])
 
         handles["E"] = handle
@@ -705,6 +733,8 @@ def _case_refused(clio: Clio, model: ReasoningModel, proof: Proof, case: str) ->
     proof.data.update(handle=handle, child=child)
     _idle(clio, parent, f"the {case} parent's untimed wait to return")
     proof.data["wait_returned_after_s"] = round(proof.mark("parent_idle") - sent, 1)
+    # Bounded by the child's own end, not by a timeout: the untimed wait returned.
+    assert proof.data["wait_returned_after_s"] < 120, proof.data["wait_returned_after_s"]
     proof.data["task_after_wait"] = _task(clio, handle)
     proof.data["child_status_after_wait"] = _status(clio, child)
     proof.data["child_texts"] = _texts(clio, child)
@@ -726,7 +756,8 @@ def _case_g(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
     try:
         waits = _case_refused(clio, model, proof, "G")
         final = waits[-1]
-        assert '"completed"' in final and "PLACEHOLDER-G" in final, final
+        assert proof.data["task_after_wait"].get("status") == "completed", proof.data
+        assert "PLACEHOLDER-G" in final, final
         assert '"failed_tool_calls"' in final, final
         assert '"outcome": "denied"' in final and "vault-g.txt" in final, final
         assert "missing-g.txt" in final, final
@@ -739,8 +770,11 @@ def _case_h(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
     try:
         waits = _case_refused(clio, model, proof, "H")
         final = waits[-1]
-        assert '"failed"' in final, final
-        assert "without user-visible output" in final, final
+        # The child's turn made a (refused) call, which counts as operation output, so it
+        # settles completed with an empty answer; the parent still gets the real reason.
+        assert proof.data["task_after_wait"].get("status") == "completed", proof.data
+        assert not any(t.strip() for t in proof.data["child_texts"]), proof.data["child_texts"]
+        assert '"failed_tool_calls"' in final, final
         assert '"outcome": "denied"' in final and "vault-h.txt" in final, final
     finally:
         proof.save()
