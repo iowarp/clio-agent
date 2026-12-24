@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -352,6 +353,36 @@ def _person_words(app: Any, task: TaskSnapshot, verdict: str) -> str:
     return f"The person {verdict} the {binding(app, task).event} hook's request and said: {comment}"
 
 
+def _turn_caller_model(app: Any, sid: str, turn_id: str) -> dict[str, Any] | None:
+    """Read the recorded caller model from the user message for ``turn_id``."""
+    if not turn_id:
+        return None
+    messages = getattr(app.state, "messages", None)
+    if messages is None:
+        return None
+    for row in messages.get(sid, ()):
+        if getattr(row, "id", None) == turn_id and getattr(row, "role", None) == "user":
+            meta = getattr(row, "metadata", None)
+            model = meta.get("effective_model") if isinstance(meta, Mapping) else None
+            return dict(model) if isinstance(model, Mapping) else None
+    return None
+
+
+def _needs_deferred_goal(app: Any, sid: str, captured: HookApproval) -> bool:
+    """Whether an approved deferred Stop still owes its turn-end goal check."""
+    if not captured.turn_id:
+        return False
+    from clio_agent.gact.goal import _get_goal
+
+    goal = _get_goal(app, sid)
+    return bool(
+        goal
+        and goal.get("active")
+        and not goal.get("cleared")
+        and goal.get("last_evaluated_turn_id") != captured.turn_id
+    )
+
+
 def resolve(app: Any, task: TaskSnapshot) -> None:
     """Apply a frozen decision; input release is idempotent and never a delivery ACK."""
     if task.terminal_at is None:
@@ -386,21 +417,46 @@ def resolve(app: Any, task: TaskSnapshot) -> None:
             owner.runner.signal(sid)
 
         if captured.event == "Stop" and frozen["approved"]:
-            if _completion_applied(app, captured, sid):
+            if _completion_applied(app, captured, sid) and not _needs_deferred_goal(
+                app, sid, captured
+            ):
                 release()
                 return
 
             async def complete() -> None:
-                if captured.completion is None:
-                    raise ValueError(
-                        "Deferred completion has no verified exact output; gate retained"
+                if not await history.io.run(_completion_applied, app, captured, sid):
+                    if captured.completion is None:
+                        raise ValueError(
+                            "Deferred completion has no verified exact output; gate retained"
+                        )
+                    await owner.complete_deferred(
+                        sid,
+                        captured.assignment,
+                        context_epoch=captured.context_epoch,
+                        completion=captured.completion,
                     )
-                await owner.complete_deferred(
-                    sid,
-                    captured.assignment,
-                    context_epoch=captured.context_epoch,
-                    completion=captured.completion,
-                )
+                if await history.io.run(_completion_applied, app, captured, sid):
+                    from clio_agent.gact.goal import dispatch_goal_at_finalize
+                    from clio_agent.gact.goal_control import (
+                        pause_failed_goal,
+                        retain_shutdown_goal,
+                    )
+
+                    if getattr(getattr(app.state, "uvicorn_server", None), "should_exit", False):
+                        await history.io.run(retain_shutdown_goal, app, sid)
+                        return
+                    if captured.completion is not None and captured.completion.failed:
+                        await history.io.run(pause_failed_goal, app, sid, "goal_turn_failed")
+                    elif captured.turn_id:
+                        caller_model = await history.io.run(
+                            _turn_caller_model, app, sid, captured.turn_id
+                        )
+                        await dispatch_goal_at_finalize(
+                            app,
+                            session_id=sid,
+                            turn_id=captured.turn_id,
+                            caller_model=caller_model,
+                        )
                 await history.io.run(release)
 
             async def finish() -> None:

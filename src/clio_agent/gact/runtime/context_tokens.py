@@ -138,6 +138,7 @@ def _session_autocompact_preferences(
 # no 40 MB vocab pinned in server-main for the subscription-CLI providers.
 _TIKTOKEN_MODEL_PREFIXES = (
     "gpt",
+    "chatgpt",
     "o1",
     "o3",
     "o4",
@@ -153,12 +154,12 @@ _TIKTOKEN_MODEL_PREFIXES = (
 def _model_uses_tiktoken(model: str) -> bool:
     """Whether ``litellm.token_counter`` would tokenise ``model`` with a tiktoken
     encoding that is *authoritative* for it (OpenAI family). Cheap string check —
-    never imports tiktoken/litellm (which would defeat the memory saving)."""
-    m = str(model or "").lower()
-    # Strip a litellm provider prefix ("openai/gpt-4o", "azure/gpt-4o").
-    if m.startswith("openai/") or m.startswith("azure/"):
-        return True
-    m = m.rsplit("/", 1)[-1].removeprefix("cc-")
+    never imports tiktoken/litellm (which would defeat the memory saving).
+
+    LiteLLM uses the ``openai/`` provider prefix for OpenAI-compatible servers too
+    (LM Studio, vLLM, local proxies), so strip the prefix first and match the model
+    id rather than assuming every ``openai/`` or ``azure/`` route is an OpenAI model."""
+    m = str(model or "").lower().rsplit("/", 1)[-1].removeprefix("cc-").removeprefix("ft:")
     return any(m.startswith(p) for p in _TIKTOKEN_MODEL_PREFIXES)
 
 
