@@ -17,7 +17,8 @@ from clio_agent.arc.response_feedback import ResponseFeedback
 from clio_agent.arc.task_types import (
     AssignmentDetails,
     BackendReference,
-    QuestionDetails,
+    QuestionDefinition,
+    QuestionReply,
     TaskKind,
     TaskOwner,
     TaskSnapshot,
@@ -1529,12 +1530,17 @@ def _record_question_snapshot(
     history = app.state.task_history
     details = history.write_content(
         sid,
-        QuestionDetails(
-            question_id=handle,
+        QuestionDefinition(
             prompt=prompt,
             allow_freeform=True,
-            answer=answer,
             metadata=metadata or {},
+        ).model_dump(mode="json"),
+    )
+    result = history.write_content(
+        sid,
+        QuestionReply(
+            answer=answer,
+            responder_human=app.state.human_principal,
         ).model_dump(mode="json"),
     )
     snap = TaskSnapshot(
@@ -1550,11 +1556,13 @@ def _record_question_snapshot(
         tool="ask_user",
         created_at=created_at,
         updated_at=created_at,
+        terminal_at=created_at,
         backend=BackendReference(owner="conversation", server="clio", session=sid, task_id=handle),
         raw_status="answered",
         status="completed",
         activity="stopped",
         details=details,
+        result=result,
     )
     history.record_snapshot(snap, observation_id=uuid4().hex)
     return snap
@@ -1637,24 +1645,42 @@ def test_occurred_at_events_preserve_retained_questions_permissions_and_strip_wa
         ).json()["id"]
 
         # Active ledger keeps turns t1 (before) and t3 (after); t2 (u_mid/a_mid) was rewound away.
-        a1 = _msg(
-            sid,
-            "a_before",
-            "assistant",
-            KEPT_BEFORE_MARKER,
-            turn_id="t1",
-            created_at="2026-07-01T15:00:10Z",
-            call_id="call_before",
-            code=KEPT_BEFORE_MARKER,
-        )
-        a1.parts.append(
+        a1 = Message.model_validate(
             {
-                "id": "part_q_win",
-                "type": "tool_result",
-                "tool": "ask_user",
-                "call_id": "call_q_win",
-                "metadata": {"task_handle": "q_kept_win"},
-                "result": {"question_id": "q_kept_win", "answer": "yes"},
+                **_msg(
+                    sid,
+                    "a_before",
+                    "assistant",
+                    KEPT_BEFORE_MARKER,
+                    turn_id="t1",
+                    created_at="2026-07-01T15:00:10Z",
+                    call_id="call_before",
+                    code=KEPT_BEFORE_MARKER,
+                ).model_dump(mode="json"),
+                "parts": [
+                    *_msg(
+                        sid,
+                        "a_before",
+                        "assistant",
+                        KEPT_BEFORE_MARKER,
+                        turn_id="t1",
+                        created_at="2026-07-01T15:00:10Z",
+                        call_id="call_before",
+                        code=KEPT_BEFORE_MARKER,
+                    ).model_dump(mode="json")["parts"],
+                    {
+                        "id": "part_q_win",
+                        "type": "tool_result",
+                        "tool_name": "ask_user",
+                        "call_id": "call_q_win",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": json.dumps({"question_id": "q_kept_win", "answer": "yes"}),
+                            }
+                        ],
+                    },
+                ],
             }
         )
         app.state.messages[sid] = [
@@ -2017,14 +2043,17 @@ def test_native_export_snapshot_strips_discarded_tasks_and_artifact_versions(
             assert "tsk_keep" in html_text
             assert "tsk_other_sess" in html_text
             pieces = parse_pieces_from_html(html_text)
-            art_responses = [
-                p["json"]
-                for k, p in pieces.items()
-                if k.startswith("resp-")
-                and isinstance(p, dict)
-                and isinstance(p.get("json"), dict)
-                and "artifacts" in p["json"]
-            ]
+            art_responses: list[dict[str, Any]] = []
+            for k, raw_bytes in pieces.items():
+                if not k.startswith("resp-"):
+                    continue
+                parsed = json.loads(raw_bytes.decode("utf-8"))
+                if (
+                    isinstance(parsed, dict)
+                    and isinstance(parsed.get("json"), dict)
+                    and "artifacts" in parsed["json"]
+                ):
+                    art_responses.append(parsed["json"])
             assert len(art_responses) == 1
             arts = art_responses[0]["artifacts"]
             assert [a["name"] for a in arts] == ["report.md"]
@@ -2110,8 +2139,8 @@ def test_cold_start_resolved_connector_offer_history_and_unavailable_pre_fix_sou
             "created_at": "2026-07-01T17:00:02Z",
         }
 
-        asyncio.run(connector_setup.respond(app, sid, "connector:offer_add_1", "submit"))
-        asyncio.run(connector_setup.respond(app, sid, "connector:offer_dec_2", "decline"))
+        asyncio.run(connector_setup.respond(app, sid, "connector:offer_add_1", "submit", {}))
+        asyncio.run(connector_setup.respond(app, sid, "connector:offer_dec_2", "decline", {}))
         assert add_calls == ["offer_add_1:submit", "offer_dec_2:decline"]
 
         # Verify persisted metadata contains no secrets/form values/waiters.
@@ -2163,23 +2192,45 @@ def test_cold_start_resolved_connector_offer_history_and_unavailable_pre_fix_sou
 
         app.state.messages[sid] = [
             _msg(sid, "u_o1", "user", "offer", turn_id="t_o1", created_at="2026-07-01T17:00:00Z"),
-            Message(
-                id="a_o1",
-                session_id=sid,
-                role="assistant",
+            _msg(
+                sid,
+                "a_o1",
+                "assistant",
+                "Use the Add card",
                 turn_id="t_o1",
                 created_at="2026-07-01T17:00:06Z",
-                parts=[
-                    {
-                        "id": "p_offer_1",
-                        "type": "tool_call",
+                call_id="call_offer_1",
+                tool_name="offer_plugin",
+                code="demo-plugin",
+            ),
+        ]
+        _write_trace(
+            app,
+            sid,
+            [
+                {
+                    "event_id": "ev_offer_1_start",
+                    "session_id": sid,
+                    "turn_id": "t_o1",
+                    "occurred_at": "2026-07-01T17:00:01Z",
+                    "event_type": "tool.call.started",
+                    "status": "running",
+                    "subject": {"call_id": "call_offer_1", "tool": "offer_plugin"},
+                    "payload": {
                         "call_id": "call_offer_1",
                         "tool": "offer_plugin",
-                        "input": {"plugin": "demo-plugin"},
+                        "args": {"plugin": "demo-plugin"},
                     },
-                    {
-                        "id": "p_offer_1_res",
-                        "type": "tool_result",
+                },
+                {
+                    "event_id": "ev_offer_1_end",
+                    "session_id": sid,
+                    "turn_id": "t_o1",
+                    "occurred_at": "2026-07-01T17:00:05Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_offer_1", "tool": "offer_plugin"},
+                    "payload": {
                         "call_id": "call_offer_1",
                         "tool": "offer_plugin",
                         "result": {
@@ -2188,9 +2239,9 @@ def test_cold_start_resolved_connector_offer_history_and_unavailable_pre_fix_sou
                             "offered": True,
                         },
                     },
-                ],
-            ),
-        ]
+                },
+            ],
+        )
         transcript = build_transcript(app, sid)
         assert {r["id"] for r in transcript["interactions"]} == {
             "connector:offer_add_1",
@@ -2214,23 +2265,45 @@ def test_cold_start_resolved_connector_offer_history_and_unavailable_pre_fix_sou
                 turn_id="t_leg",
                 created_at="2026-07-01T17:10:00Z",
             ),
-            Message(
-                id="a_leg",
-                session_id=legacy_sid,
-                role="assistant",
+            _msg(
+                legacy_sid,
+                "a_leg",
+                "assistant",
+                "Use the Add card",
                 turn_id="t_leg",
                 created_at="2026-07-01T17:10:05Z",
-                parts=[
-                    {
-                        "id": "p_leg_call",
-                        "type": "tool_call",
+                call_id="call_offer_legacy",
+                tool_name="offer_plugin",
+                code="legacy-plugin",
+            ),
+        ]
+        _write_trace(
+            app,
+            legacy_sid,
+            [
+                {
+                    "event_id": "ev_leg_start",
+                    "session_id": legacy_sid,
+                    "turn_id": "t_leg",
+                    "occurred_at": "2026-07-01T17:10:01Z",
+                    "event_type": "tool.call.started",
+                    "status": "running",
+                    "subject": {"call_id": "call_offer_legacy", "tool": "offer_plugin"},
+                    "payload": {
                         "call_id": "call_offer_legacy",
                         "tool": "offer_plugin",
-                        "input": {"plugin": "legacy-plugin"},
+                        "args": {"plugin": "legacy-plugin"},
                     },
-                    {
-                        "id": "p_leg_res",
-                        "type": "tool_result",
+                },
+                {
+                    "event_id": "ev_leg_end",
+                    "session_id": legacy_sid,
+                    "turn_id": "t_leg",
+                    "occurred_at": "2026-07-01T17:10:04Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_offer_legacy", "tool": "offer_plugin"},
+                    "payload": {
                         "call_id": "call_offer_legacy",
                         "tool": "offer_plugin",
                         "result": {
@@ -2239,9 +2312,9 @@ def test_cold_start_resolved_connector_offer_history_and_unavailable_pre_fix_sou
                             "offered": True,
                         },
                     },
-                ],
-            ),
-        ]
+                },
+            ],
+        )
         legacy_transcript = build_transcript(app, legacy_sid)
         assert legacy_transcript["interactions"] == []
         unavail = [

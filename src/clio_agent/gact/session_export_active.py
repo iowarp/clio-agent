@@ -432,6 +432,19 @@ def _extract_message_question_ids(messages: Sequence[Any]) -> set[str]:
                         parsed = None
                     if isinstance(parsed, Mapping):
                         _collect_question_ids_from_mapping(parsed, ids)
+            part_content = _msg_field(part, "content")
+            if isinstance(part_content, list):
+                for block in part_content:
+                    text = _msg_field(block, "text")
+                    if isinstance(text, str):
+                        stripped = text.lstrip()
+                        if stripped.startswith("{"):
+                            try:
+                                parsed = json.loads(stripped)
+                            except ValueError:
+                                parsed = None
+                            if isinstance(parsed, Mapping):
+                                _collect_question_ids_from_mapping(parsed, ids)
     return ids
 
 
