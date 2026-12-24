@@ -546,18 +546,62 @@ $venvCfg = @(Get-ChildItem -LiteralPath (Join-Path $Out 'python') -Recurse -Filt
 if ($venvCfg.Count -gt 0) {
   throw "build-gact-runtime: pyvenv.cfg found -- runtime is venv-shaped, not portable"
 }
-$reloc = Join-Path ([System.IO.Path]::GetTempPath()) ("gact-runtime-relocated-" + [System.IO.Path]::GetRandomFileName())
-Copy-Item -LiteralPath $Out -Destination $reloc -Recurse
-$relocPy = Join-Path $reloc 'python\python.exe'
-Write-Host "[build-gact-runtime] sanity (relocated): $relocPy -m clio_agent.gact --help"
-Invoke-Native -Exe $relocPy -Args @('-I', '-B', '-m', 'clio_agent.gact', '--help') | Out-Null
-Invoke-Native -Exe (Join-Path $reloc 'python\Scripts\clio-coder.exe') -Args @('acp', '--help') | Out-Null
-Invoke-Native -Exe $relocPy -Args @('-I', '-B', '-c', 'from clio_kit import cli; cli()', '--help') | Out-Null
-$relocUv = Join-Path $reloc 'bin\uv.exe'
-Invoke-Native -Exe $relocUv -Args @('--version') | Out-Null
-# The bundled git must work through CLIO's resolver with no git on PATH.
-Write-Host "[build-gact-runtime] sanity (relocated): bundled git ls-remote without git on PATH"
-$gitProbe = @'
+function New-ExclusiveSmokeDir {
+  param(
+    [Parameter(Mandatory)][string] $Parent,
+    [Parameter(Mandatory)][string] $Prefix
+  )
+  for ($alloc = 1; $alloc -le 16; $alloc++) {
+    $candidate = Join-Path $Parent ("$Prefix-$PID-" + [System.Guid]::NewGuid().ToString('N'))
+    try {
+      New-Item -ItemType Directory -Path $candidate -ErrorAction Stop | Out-Null
+      return $candidate
+    } catch [System.IO.IOException] {
+      if ($alloc -eq 16 -or -not (Test-Path -LiteralPath $candidate)) { throw }
+    }
+  }
+  throw "build-gact-runtime: failed to allocate unique smoke directory ($Prefix) under $Parent"
+}
+function Remove-OwnedDirWithRetry {
+  param(
+    [Parameter(Mandatory)][string] $Path
+  )
+  if (-not (Test-Path -LiteralPath $Path)) { return $null }
+  $removed = $false
+  for ($attempt = 1; $attempt -le 10; $attempt++) {
+    try {
+      Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+      $removed = $true
+      break
+    } catch {
+      if ($attempt -eq 10) {
+        return "failed to remove ${Path}: $($_.Exception.Message)"
+      }
+      Start-Sleep -Milliseconds 500
+    }
+  }
+  if ($removed -and (Test-Path -LiteralPath $Path)) {
+    return "directory still present after removal: $Path"
+  }
+  return $null
+}
+$reloc = $null
+$relocError = $null
+try {
+  $reloc = New-ExclusiveSmokeDir -Parent ([System.IO.Path]::GetTempPath()) -Prefix 'gact-runtime-relocated'
+  foreach ($entry in @(Get-ChildItem -LiteralPath $Out -Force)) {
+    Copy-Item -LiteralPath $entry.FullName -Destination $reloc -Recurse -Force
+  }
+  $relocPy = Join-Path $reloc 'python\python.exe'
+  Write-Host "[build-gact-runtime] sanity (relocated): $relocPy -m clio_agent.gact --help"
+  Invoke-Native -Exe $relocPy -Args @('-I', '-B', '-m', 'clio_agent.gact', '--help') | Out-Null
+  Invoke-Native -Exe (Join-Path $reloc 'python\Scripts\clio-coder.exe') -Args @('acp', '--help') | Out-Null
+  Invoke-Native -Exe $relocPy -Args @('-I', '-B', '-c', 'from clio_kit import cli; cli()', '--help') | Out-Null
+  $relocUv = Join-Path $reloc 'bin\uv.exe'
+  Invoke-Native -Exe $relocUv -Args @('--version') | Out-Null
+  # The bundled git must work through CLIO's resolver with no git on PATH.
+  Write-Host "[build-gact-runtime] sanity (relocated): bundled git ls-remote without git on PATH"
+  $gitProbe = @'
 from clio_agent.runtime.git_executable import resolve_git, run_git
 git = resolve_git()
 if git.source != "bundled":
@@ -566,114 +610,147 @@ run_git(["ls-remote", "https://github.com/iowarp/clio-agent-marketplace.git", "H
         check=True, capture_output=True, timeout=120)
 print(f"[build-gact-runtime] bundled git OK: {git.path}")
 '@
-# A script file, not -c: Windows PowerShell 5.1 mangles quotes in native arguments.
-$gitProbeFile = Join-Path ([System.IO.Path]::GetTempPath()) ("clio-git-probe-" + [System.IO.Path]::GetRandomFileName() + ".py")
-[System.IO.File]::WriteAllText($gitProbeFile, $gitProbe)
-$previousPath = $env:PATH
-$previousGitExecPath = $env:GIT_EXEC_PATH
-try {
-  $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-  Remove-Item Env:GIT_EXEC_PATH -ErrorAction SilentlyContinue
-  Invoke-Native -Exe $relocPy -Args @('-I', '-B', $gitProbeFile)
-} finally {
-  $env:PATH = $previousPath
-  if ($null -ne $previousGitExecPath) { $env:GIT_EXEC_PATH = $previousGitExecPath }
-  Remove-Item -LiteralPath $gitProbeFile -Force -ErrorAction SilentlyContinue
-}
-# Imports and /v1/capabilities do not initialize ARC under --no-agent. Prove
-# the relocated image can launch clio-core and select the intended tiered
-# backend instead of degrading to LocalFS after installation.
-$relocCoreLauncher = @('clio-run.exe', 'clio_run.exe') |
-  ForEach-Object { Join-Path $reloc "python\Lib\site-packages\iowarp_core\bin\$_" } |
-  Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if (-not $relocCoreLauncher) {
-  throw 'build-gact-runtime: relocated clio-core launcher is missing'
-}
-$previousUserDir = $env:CLIO_USER_DIR
-$previousFileCapacity = $env:CLIO_ARC_CTE_FILE_CAPACITY
-# The smoke proves the RELOCATED IMAGE can init clio-core; where its user
-# state lands is irrelevant to that, so keep it OFF the temp volume holding
-# the relocated copy (the build just wrote two ~1 GB trees there) and beside
-# $Out instead -- outside $Out so it can never reach the bundle. The file
-# tier is deliberately tiny because ARC's preflight demands
-# capacity + a 1 GiB free-space reserve on that volume, and a gigabyte-scale
-# request on a build volume buys nothing this gate is trying to prove: any
-# shortfall surfaces as a LOUD degrade to LocalFS indistinguishable from the
-# prune casualty the gate exists to catch.
-$smokeUser = (Join-Path ([System.IO.Path]::GetDirectoryName($Out)) 'gact-runtime-arc-smoke')
-$previousRuntimeStateDir = $env:CLIO_RUNTIME_STATE_DIR
-$previousCorePort = $env:CLIO_CORE_PORT
-Remove-Item -LiteralPath $smokeUser -Recurse -Force -ErrorAction SilentlyContinue
-try {
-  $env:CLIO_USER_DIR = $smokeUser
-  $env:CLIO_ARC_CTE_FILE_CAPACITY = '64MB'
-  # Hermetic by explicit selection, not by degrade: the spawn lock, pidfile,
-  # client registry and daemon log default to the host-global ~/.clio, which
-  # on a build machine means sharing a daemon (and a log) with whatever else
-  # runs there. Point them at the smoke's own directory so this proves the
-  # RELOCATED IMAGE, and so the daemon log lands where the failure path looks.
-  $env:CLIO_RUNTIME_STATE_DIR = (Join-Path $smokeUser 'runtime-state')
-  # Private state also needs a private RPC endpoint: otherwise a developer's
-  # running daemon on 9413 is mistaken for an unversioned smoke-owned daemon.
-  # clio-core binds five adjacent endpoints. Probe the complete block below
-  # OS ephemeral ranges so outgoing connections cannot take a neighbor.
-  $env:CLIO_CORE_PORT = [string](Invoke-Native -Exe $relocPy -Args @('-I', '-B', (Join-Path $checkout 'install/arc_smoke.py'), '--reserve-core-port'))
-  New-Item -ItemType Directory -Path $smokeUser -Force | Out-Null
-  New-Item -ItemType Directory -Path $env:CLIO_RUNTIME_STATE_DIR -Force | Out-Null
-  # Diagnostic only: never fail the build because free space could not be read.
-  $smokeFree = 'unknown'
+  # A script file, not -c: Windows PowerShell 5.1 mangles quotes in native arguments.
+  $gitProbeFile = Join-Path ([System.IO.Path]::GetTempPath()) ("clio-git-probe-" + [System.IO.Path]::GetRandomFileName() + ".py")
+  [System.IO.File]::WriteAllText($gitProbeFile, $gitProbe)
+  $previousPath = $env:PATH
+  $previousGitExecPath = $env:GIT_EXEC_PATH
   try {
-    $smokeFree = "$([math]::Round((New-Object System.IO.DriveInfo((Get-Item $smokeUser).Root)).AvailableFreeSpace / 1GB, 2)) GB"
-  } catch { }
-  Write-Host "[build-gact-runtime] sanity (relocated ARC): initialize clio-core store (user dir $smokeUser, free $smokeFree)"
-  # NOT swallowed: on a degrade the helper prints the typed reason, the stack
-  # from a wrapper-free re-run, and the daemon log. That output IS the gate's
-  # diagnostic value, and piping it away once already cost a release cycle.
-  Invoke-Native -Exe $relocPy -Args @('-I', '-B', (Join-Path $checkout 'install/arc_smoke.py'))
-} finally {
-  Remove-Item -LiteralPath $smokeUser -Recurse -Force -ErrorAction SilentlyContinue
-  if ($null -eq $previousRuntimeStateDir) {
-    Remove-Item Env:CLIO_RUNTIME_STATE_DIR -ErrorAction SilentlyContinue
-  } else { $env:CLIO_RUNTIME_STATE_DIR = $previousRuntimeStateDir }
-  if ($null -eq $previousCorePort) { Remove-Item Env:CLIO_CORE_PORT -ErrorAction SilentlyContinue }
-  else { $env:CLIO_CORE_PORT = $previousCorePort }
-  if ($null -eq $previousUserDir) { Remove-Item Env:CLIO_USER_DIR -ErrorAction SilentlyContinue }
-  else { $env:CLIO_USER_DIR = $previousUserDir }
-  if ($null -eq $previousFileCapacity) {
-    Remove-Item Env:CLIO_ARC_CTE_FILE_CAPACITY -ErrorAction SilentlyContinue
-  } else { $env:CLIO_ARC_CTE_FILE_CAPACITY = $previousFileCapacity }
-}
-# --help only proves imports; BOOT the relocated copy and poll the API --
-# the only automated proof a prune casualty or loader problem would fail.
-$port = Get-Random -Minimum 24000 -Maximum 44000
-Write-Host "[build-gact-runtime] sanity (relocated boot): /v1/capabilities on :$port"
-$srv = Start-Process -FilePath $relocPy -PassThru -WindowStyle Hidden `
-  -ArgumentList @('-I', '-B', '-m', 'clio_agent.gact', '--no-agent', '--host', '127.0.0.1', '--port', "$port")
-# The gate proves the image boots, not how fast: a loaded builder can take minutes
-# to start a cold interpreter. Stop early if the server exits; otherwise allow
-# CLIO_RUNTIME_BOOT_GATE_SECONDS (default 300).
-$bootBudget = 300
-if ($env:CLIO_RUNTIME_BOOT_GATE_SECONDS) { $bootBudget = [int]$env:CLIO_RUNTIME_BOOT_GATE_SECONDS }
-$bootWatch = [System.Diagnostics.Stopwatch]::StartNew()
-$bootOk = $false
-while ($bootWatch.Elapsed.TotalSeconds -lt $bootBudget -and -not $srv.HasExited) {
-  try {
-    $resp = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri "http://127.0.0.1:$port/v1/capabilities"
-    if ($resp.StatusCode -eq 200) { $bootOk = $true; break }
-  } catch {}
-  Start-Sleep -Seconds 1
-}
-$bootWatch.Stop()
-$bootExited = $srv.HasExited
-Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath $reloc -Recurse -Force -ErrorAction SilentlyContinue
-if (-not $bootOk) {
-  if ($bootExited) {
-    throw "build-gact-runtime: relocated runtime exited before serving /v1/capabilities"
+    $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+    Remove-Item Env:GIT_EXEC_PATH -ErrorAction SilentlyContinue
+    Invoke-Native -Exe $relocPy -Args @('-I', '-B', $gitProbeFile)
+  } finally {
+    $env:PATH = $previousPath
+    if ($null -ne $previousGitExecPath) { $env:GIT_EXEC_PATH = $previousGitExecPath }
+    Remove-Item -LiteralPath $gitProbeFile -Force -ErrorAction SilentlyContinue
   }
-  throw "build-gact-runtime: relocated runtime failed to serve /v1/capabilities within $bootBudget seconds"
+  # Imports and /v1/capabilities do not initialize ARC under --no-agent. Prove
+  # the relocated image can launch clio-core and select the intended tiered
+  # backend instead of degrading to LocalFS after installation.
+  $relocCoreLauncher = @('clio-run.exe', 'clio_run.exe') |
+    ForEach-Object { Join-Path $reloc "python\Lib\site-packages\iowarp_core\bin\$_" } |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  if (-not $relocCoreLauncher) {
+    throw 'build-gact-runtime: relocated clio-core launcher is missing'
+  }
+  $previousUserDir = $env:CLIO_USER_DIR
+  $previousFileCapacity = $env:CLIO_ARC_CTE_FILE_CAPACITY
+  # The smoke proves the RELOCATED IMAGE can init clio-core; where its user
+  # state lands is irrelevant to that, so keep it OFF the temp volume holding
+  # the relocated copy (the build just wrote two ~1 GB trees there) and beside
+  # $Out instead -- outside $Out so it can never reach the bundle. The file
+  # tier is deliberately tiny because ARC's preflight demands
+  # capacity + a 1 GiB free-space reserve on that volume, and a gigabyte-scale
+  # request on a build volume buys nothing this gate is trying to prove: any
+  # shortfall surfaces as a LOUD degrade to LocalFS indistinguishable from the
+  # prune casualty the gate exists to catch.
+  $smokeParent = [System.IO.Path]::GetDirectoryName($Out)
+  $smokeUser = $null
+  $previousAgentHome = $env:CLIO_AGENT_HOME
+  $previousRuntimeStateDir = $env:CLIO_RUNTIME_STATE_DIR
+  $previousCorePort = $env:CLIO_CORE_PORT
+  $arcSmokeError = $null
+  try {
+    $smokeUser = New-ExclusiveSmokeDir -Parent $smokeParent -Prefix 'gact-runtime-arc-smoke'
+    $env:CLIO_AGENT_HOME = $smokeUser
+    $env:CLIO_USER_DIR = $smokeUser
+    $env:CLIO_ARC_CTE_FILE_CAPACITY = '64MB'
+    # Hermetic by explicit selection, not by degrade: the spawn lock, pidfile,
+    # client registry and daemon log default to the host-global ~/.clio, which
+    # on a build machine means sharing a daemon (and a log) with whatever else
+    # runs there. Point them at the smoke's own directory so this proves the
+    # RELOCATED IMAGE, and so the daemon log lands where the failure path looks.
+    $env:CLIO_RUNTIME_STATE_DIR = (Join-Path $smokeUser 'runtime-state')
+    # Private state also needs a private RPC endpoint: otherwise a developer's
+    # running daemon on 9413 is mistaken for an unversioned smoke-owned daemon.
+    # clio-core binds five adjacent endpoints. Probe the complete block below
+    # OS ephemeral ranges so outgoing connections cannot take a neighbor.
+    $env:CLIO_CORE_PORT = [string](Invoke-Native -Exe $relocPy -Args @('-I', '-B', (Join-Path $checkout 'install/arc_smoke.py'), '--reserve-core-port'))
+    New-Item -ItemType Directory -Path $env:CLIO_RUNTIME_STATE_DIR -ErrorAction Stop | Out-Null
+    # Diagnostic only: never fail the build because free space could not be read.
+    $smokeFree = 'unknown'
+    try {
+      $smokeFree = "$([math]::Round((New-Object System.IO.DriveInfo((Get-Item $smokeUser).Root)).AvailableFreeSpace / 1GB, 2)) GB"
+    } catch { }
+    Write-Host "[build-gact-runtime] sanity (relocated ARC): initialize clio-core store (user dir $smokeUser, free $smokeFree)"
+    # NOT swallowed: on a degrade the helper prints the typed reason, the stack
+    # from a wrapper-free re-run, and the daemon log. That output IS the gate's
+    # diagnostic value, and piping it away once already cost a release cycle.
+    Invoke-Native -Exe $relocPy -Args @('-I', '-B', (Join-Path $checkout 'install/arc_smoke.py'))
+  } catch {
+    $arcSmokeError = $_
+  } finally {
+    $arcCleanupErr = if ($smokeUser) { Remove-OwnedDirWithRetry -Path $smokeUser } else { $null }
+    if ($null -eq $previousRuntimeStateDir) {
+      Remove-Item Env:CLIO_RUNTIME_STATE_DIR -ErrorAction SilentlyContinue
+    } else { $env:CLIO_RUNTIME_STATE_DIR = $previousRuntimeStateDir }
+    if ($null -eq $previousCorePort) { Remove-Item Env:CLIO_CORE_PORT -ErrorAction SilentlyContinue }
+    else { $env:CLIO_CORE_PORT = $previousCorePort }
+    if ($null -eq $previousUserDir) { Remove-Item Env:CLIO_USER_DIR -ErrorAction SilentlyContinue }
+    else { $env:CLIO_USER_DIR = $previousUserDir }
+    if ($null -eq $previousAgentHome) { Remove-Item Env:CLIO_AGENT_HOME -ErrorAction SilentlyContinue }
+    else { $env:CLIO_AGENT_HOME = $previousAgentHome }
+    if ($null -eq $previousFileCapacity) {
+      Remove-Item Env:CLIO_ARC_CTE_FILE_CAPACITY -ErrorAction SilentlyContinue
+    } else { $env:CLIO_ARC_CTE_FILE_CAPACITY = $previousFileCapacity }
+    if ($null -ne $arcSmokeError) {
+      if ($arcCleanupErr) {
+        Write-Warning "[build-gact-runtime] cleanup warning after ARC smoke failure: $arcCleanupErr"
+      }
+    } elseif ($arcCleanupErr) {
+      throw "build-gact-runtime: relocated ARC smoke cleanup left locked artifacts: $arcCleanupErr"
+    }
+  }
+  if ($null -ne $arcSmokeError) {
+    throw $arcSmokeError
+  }
+  # --help only proves imports; BOOT the relocated copy and poll the API --
+  # the only automated proof a prune casualty or loader problem would fail.
+  # Run in an isolated home/state/port and stop via CLIO's managed shutdown
+  # route so owned clio-core daemons, helpers, locks, and listeners retire
+  # cleanly on both normal and failed/early boots.
+  $bootBudget = 300
+  if ($env:CLIO_RUNTIME_BOOT_GATE_SECONDS) { $bootBudget = [int]$env:CLIO_RUNTIME_BOOT_GATE_SECONDS }
+  $bootSmoke = $null
+  $bootError = $null
+  try {
+    $bootSmoke = New-ExclusiveSmokeDir -Parent $smokeParent -Prefix 'gact-runtime-boot-smoke'
+    Invoke-Native -Exe $relocPy -Args @(
+      '-I', '-B', (Join-Path $checkout 'install/relocated_boot_smoke.py'),
+      '--runtime', $reloc,
+      '--state-dir', $bootSmoke,
+      '--budget', "$bootBudget"
+    )
+  } catch {
+    $bootError = $_
+  } finally {
+    $bootCleanupErr = if ($bootSmoke) { Remove-OwnedDirWithRetry -Path $bootSmoke } else { $null }
+    if ($null -ne $bootError) {
+      if ($bootCleanupErr) {
+        Write-Warning "[build-gact-runtime] cleanup warning after boot failure: $bootCleanupErr"
+      }
+    } elseif ($bootCleanupErr) {
+      throw "build-gact-runtime: relocated boot cleanup left locked artifacts: $bootCleanupErr"
+    }
+  }
+  if ($null -ne $bootError) {
+    throw $bootError
+  }
+} catch {
+  $relocError = $_
+} finally {
+  $relocCleanupErr = if ($reloc) { Remove-OwnedDirWithRetry -Path $reloc } else { $null }
+  if ($null -ne $relocError) {
+    if ($relocCleanupErr) {
+      Write-Warning "[build-gact-runtime] cleanup warning after relocated proof failure: $relocCleanupErr"
+    }
+  } elseif ($relocCleanupErr) {
+    throw "build-gact-runtime: relocated runtime cleanup left locked artifacts: $relocCleanupErr"
+  }
 }
-Write-Host ("[build-gact-runtime] relocated cold boot ready in {0:N2}s" -f $bootWatch.Elapsed.TotalSeconds)
+if ($null -ne $relocError) {
+  throw $relocError
+}
 
 if ($cleanupCheckout) {
   $cleanupRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
