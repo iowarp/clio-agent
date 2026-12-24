@@ -16,6 +16,9 @@ root = Path(os.environ["RUNNER_TEMP"]) / "app-2380"
 model = Model()
 clio = Clio(root, model, workspace=root / "workspace")
 ws = clio.workspace
+if app == "ase":
+    clio.extra_env["ASE_MCP_ENV_DIR"] = str(clio.home / "cache" / "mcp-runtime" / "ase-mcp")
+    print("Diagnostic worker cache", clio.extra_env["ASE_MCP_ENV_DIR"])
 
 
 def request(method, route, body):
@@ -125,6 +128,7 @@ def avogadro(path):
         return True
 
     try:
+        declined = set()
         for _ in range(30):
             time.sleep(1)
             assert p.poll() is None, p.returncode
@@ -132,6 +136,12 @@ def avogadro(path):
             owned = {p.pid, *(child.pid for child in descendants if child.is_running())}
             windows.clear()
             user.EnumWindows(observe, 0)
+            for hwnd, title, _ in windows:
+                if title.endswith("finish your setup") and hwnd not in declined:
+                    print("Decline optional Avogadro Python download", title)
+                    declined.add(hwnd)
+                    user.PostMessageW(hwnd, 0x100, 0x1B, 0)
+                    user.PostMessageW(hwnd, 0x101, 0x1B, 0)
             if any(path.name in title for _, title, _ in windows):
                 break
         print("Desktop windows", windows)
@@ -242,7 +252,7 @@ assert mesh.is_watertight and abs(mesh.volume-1472)<0.01
     tray = ws / "tray.stl"
     print("CAD files", tray.stat().st_size, (ws / "tray.step").stat().st_size)
     enable("slicer")
-    call("list_printers", vendor="PrusaResearch")
+    call("list_printers", vendor="Prusa Research")
     result = call("slice", model=str(tray), printer="Prusa MK4", material="PLA", quality="0.2 mm")
     assert "layer" in result.lower()
 
@@ -255,6 +265,8 @@ try:
         sid = client.sessions.create(title=app, approval_mode="ask").id
         {"ase": chemistry, "ocean": hydro, "earthdata": earth, "cad": manufacturing}[app]()
 finally:
+    for log in ws.rglob("worker.log"):
+        print("Worker log", log.read_text(encoding="utf-8", errors="replace")[-2200:])
     print(
         "Workspace",
         [(str(p.relative_to(ws)), p.stat().st_size) for p in ws.rglob("*") if p.is_file()][:28],
