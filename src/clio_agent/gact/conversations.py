@@ -25,6 +25,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
 )
 from clio_agent.gact import (
+    child_yield_notice,
     context,
     conversation_assignments,
     conversation_controls,
@@ -778,6 +779,8 @@ class Conversations:
 
         try:
             await finish()
+            if segment.assignment.kind == "Subagent":
+                child_yield_notice.report_yield(self, sid, handle, segment.turn_id)
         except Exception:
             if not self.history.requires_recovery:
                 raise
