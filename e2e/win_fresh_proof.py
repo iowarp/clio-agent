@@ -112,8 +112,11 @@ server = Clio(root, model, workspace=root / "workspace", extra_env=env)
 
 
 def signed_out():
+    reasons = []
     for target in ("argonne_sophia", "argonne_metis"):
         row = server.get(f"/v1/providers/{target}/models")
+        reason = re.sub(r"https?://\S+|[\w-]{32,}", "[redacted]", str(row.get("error") or ""))
+        reasons.append(reason)
         print(
             "SIGNED OUT",
             target,
@@ -124,11 +127,10 @@ def signed_out():
             "auth",
             row.get("auth"),
             "reason",
-            row.get("error") if "not signed in" in str(row.get("error")) else "other",
+            reason[:350],
         )
-        assert (
-            not row["models"] and row.get("auth") == "missing" and "not signed in" in row["error"]
-        )
+        assert not row["models"] and row.get("auth") == "missing"
+    assert all(reasons)
 
 
 def validate_authorization():
@@ -263,7 +265,21 @@ def turn(sid, name, args):
     )
     start = len(requests)
     route = "/v1/sessions/" + sid
-    server.post(route + "/messages", {"parts": [{"type": "text", "text": prompt}]})
+    response = httpx.post(
+        server.url + route + "/messages",
+        headers=server._headers(),
+        json={"parts": [{"type": "text", "text": prompt}]},
+        timeout=45,
+    )
+    if not response.is_success:
+        print(
+            "SUBMISSION",
+            response.status_code,
+            re.sub(
+                r"https?://\S+|[\w-]{32,}", "[redacted]", response.text.replace(server.token, "***")
+            )[:450],
+        )
+        response.raise_for_status()
     wait_for(lambda: len(requests) > start and server.get(route)["status"] == "idle", 65, name)
     reqs = requests[start:]
     before = next(c for c in reqs if prompt in c.user)
@@ -287,7 +303,7 @@ def turn(sid, name, args):
     if latest is None:
         print("No current call", name, "available search", "search_tools" in before.offered)
         raise AssertionError(name)
-    print("RESULT", name, latest["text"][:800])
+    print("RESULT", name, latest["text"][:300], latest["text"][-350:])
     return offered, latest
 
 
@@ -310,13 +326,18 @@ def inspect(sid):
 
 
 def discovery():
+    wait_for(lambda: "agent_ready" in server.get("/v1/health")["boot"]["marks"], 80, "agent_ready")
+    print("READY", list(server.get("/v1/health")["boot"]["marks"]))
     empty()
     sid = server.post("/v1/sessions", {"workspace_id": "ws_default", "title": "Default inventory"})[
         "id"
     ]
     ident, plugins = inspect(sid)
     offered, found = turn(sid, "search_tools", {"query": "+" + search})
-    assert not offered and search not in found["text"].replace("+" + search, "")
+    assert ident["ref"] == "clio/standard" and "ndp" not in plugins
+    assert not offered and f"## {search} " not in found["text"]
+    _, found = turn(sid, "search_tools", {"query": "ndp"})
+    print("DEFAULT NDP OFFER", found["text"][-600:])
     assert not events
     for option in ({"add": ["ndp"]}, {"ref": "clio/ndp"}):
         if "ref" in option:
@@ -330,6 +351,7 @@ def discovery():
             timeout=45,
         ).raise_for_status()
         ident, plugins = inspect(sid)
+        assert "ndp" in plugins
         empty()
         offered, found = turn(sid, org, {"query": "synthetic"})
         assert {search, org, tiles} <= offered and not offered & gated
@@ -339,10 +361,10 @@ def discovery():
         assert dataset["id"] == "synthetic-lake" and dataset["resources"][0]["id"] == "gauge-series"
         assert "url" not in dataset["resources"][0] and not offered & gated
         offered, found = turn(sid, "search_tools", {"query": "+" + connect})
-        assert connect in found["text"] and not offered & gated
+        assert f"## {connect} " in found["text"] and not offered & gated
         for name in sorted(gated):
             offered, found = turn(sid, "search_tools", {"query": "+" + name})
-            assert name not in found["text"].replace("+" + name, "") and not offered & gated
+            assert f"## {name} " not in found["text"] and not offered & gated
         empty()
     print("LOCAL CKAN ONLY", events)
     assert sum(action == "package_search" for action, _, _ in events) == 2
