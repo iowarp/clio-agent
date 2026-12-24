@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
+from clio_agent.gact.events import Event
 from clio_agent.gact.routes.runtime_settings import register_runtime_settings_routes
 from clio_agent.gact.session_defaults import (
     SessionDefaults,
@@ -53,8 +54,7 @@ def register_session_defaults_routes(app: FastAPI) -> None:
     @app.patch("/v1/session-defaults", response_model=SessionDefaultsResponse)
     async def patch_session_defaults(req: UpdateSessionDefaultsRequest) -> SessionDefaultsResponse:
         require_provider(req.provider_id or "", at="session_defaults")
-        before = app.state.session_defaults.get()
-        value = app.state.session_defaults.update(req)
+        before, value, changed_fields = app.state.session_defaults.apply_patch(req)
         if (
             value.agent_ref != before.agent_ref
             or value.conversation_mode != before.conversation_mode
@@ -62,4 +62,14 @@ def register_session_defaults_routes(app: FastAPI) -> None:
             from clio_agent.gact.workspace_warmup import start_launch_warmup  # noqa: PLC0415
 
             start_launch_warmup(app)  # the new default agent's servers, listed off this request
+        if changed_fields:
+            bus = getattr(app.state, "bus", None)
+            if bus is not None:
+                bus.publish(
+                    Event(
+                        type="session_defaults.updated",
+                        session_id="",
+                        payload={"changed_fields": changed_fields},
+                    )
+                )
         return _respond(value)

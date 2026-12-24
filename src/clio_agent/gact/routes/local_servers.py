@@ -27,6 +27,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from clio_agent.gact import local_server_store as store
+from clio_agent.gact.events import Event
 from clio_agent.gact.lm_provider_types import LMProviderRequest
 from clio_agent.gact.providers.response_settings import SETTING_FIELDS
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
@@ -142,6 +143,19 @@ def register_local_server_routes(app: FastAPI, presets: "list[LMProviderPreset]"
 
         # A custom server is its own catalog provider (and fleet account), keyed by its id.
         invalidate_provider(app, entry.id if entry.custom else entry.preset_id)
+
+    def publish_catalog_invalidated(entry: store.LocalServerEntry, reason: str) -> None:
+        bus = getattr(app.state, "bus", None)
+        if bus is None:
+            return
+        provider_id = entry.id if entry.custom else entry.preset_id
+        bus.publish(
+            Event(
+                type="provider_catalog.invalidated",
+                session_id="",
+                payload={"reason": reason, "provider_id": provider_id},
+            )
+        )
 
     async def checked(entry: store.LocalServerEntry) -> dict[str, Any]:
         result = await check_address(preset_for(entry.preset_id), entry.address, entry.id)
@@ -273,7 +287,7 @@ def register_local_server_routes(app: FastAPI, presets: "list[LMProviderPreset]"
             preset_for(req.preset_id)
         require_provider(req.preset_id or store.CUSTOM_SERVER_PRESET_ID, at="model_server")
         preset_id, label = own_entry(req.preset_id, req.address, req.label)
-        before = {e.id: e.address for e in entries()}
+        before = {e.id: e for e in entries()}
         try:
             # The key is matched through the preset the deployment was bound as
             # (a llama.cpp instance's own), though it is saved as a custom server.
@@ -286,11 +300,21 @@ def register_local_server_routes(app: FastAPI, presets: "list[LMProviderPreset]"
             )
         except store.LocalServerStoreError as exc:
             raise _error(422, "invalid_server", str(exc)) from exc
-        retire(entry)
-        previous = before.get(entry.id) or (
-            preset_for(entry.preset_id).api_base if not entry.custom else None
+        previous_entry = before.get(entry.id)
+        changed = previous_entry != entry
+        if changed:
+            retire(entry)
+        previous = (
+            previous_entry.address
+            if previous_entry is not None
+            else (preset_for(entry.preset_id).api_base if not entry.custom else None)
         )
-        return await answer(entry, previous, entry.address)
+        body = await answer(entry, previous, entry.address)
+        binding = body.get("binding")
+        if changed and not (isinstance(binding, dict) and binding.get("followed")):
+            reason = "server_added" if previous_entry is None else "server_updated"
+            publish_catalog_invalidated(entry, reason)
+        return body
 
     @app.patch("/v1/providers/servers/{server_id}")
     async def update_local_server(server_id: str, req: UpdateServerRequest) -> dict[str, Any]:
@@ -312,8 +336,14 @@ def register_local_server_routes(app: FastAPI, presets: "list[LMProviderPreset]"
             raise _error(404, "not_found", f"no saved server: {server_id}") from exc
         except store.LocalServerStoreError as exc:
             raise _error(422, "invalid_server", str(exc)) from exc
-        retire(entry)
-        return await answer(entry, current.address if current else None, entry.address)
+        changed = current != entry
+        if changed:
+            retire(entry)
+        body = await answer(entry, current.address if current else None, entry.address)
+        binding = body.get("binding")
+        if changed and not (isinstance(binding, dict) and binding.get("followed")):
+            publish_catalog_invalidated(entry, "server_updated")
+        return body
 
     @app.delete("/v1/providers/servers/{server_id}")
     async def remove_local_server(server_id: str) -> dict[str, Any]:
@@ -329,6 +359,8 @@ def register_local_server_routes(app: FastAPI, presets: "list[LMProviderPreset]"
         retire(entry)
         restored = None if entry.custom else preset_for(entry.preset_id).api_base
         binding = await follow_binding(entry, entry.address, restored)
+        if not (isinstance(binding, dict) and binding.get("followed")):
+            publish_catalog_invalidated(entry, "server_removed")
         return {"removed": server_id, **({"binding": binding} if binding else {})}
 
     @app.post("/v1/providers/servers/{server_id}/check")

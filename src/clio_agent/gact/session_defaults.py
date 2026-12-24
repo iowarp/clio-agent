@@ -181,8 +181,14 @@ class SessionDefaultsStore:
         with self._lock:
             return self._value.model_copy(deep=True)
 
-    def update(self, patch: UpdateSessionDefaultsRequest) -> SessionDefaults:
-        """Apply a validated partial update and persist it atomically."""
+    def apply_patch(
+        self, patch: UpdateSessionDefaultsRequest
+    ) -> tuple[SessionDefaults, SessionDefaults, list[str]]:
+        """Apply a validated partial update, persisting only when a field changes.
+
+        Returns ``(before, after, changed_fields)`` captured atomically under
+        the store lock so callers never race when deciding whether to broadcast.
+        """
 
         updates = patch.model_dump(exclude_none=True, exclude_unset=True)
         if "effort" in patch.model_fields_set:
@@ -191,9 +197,23 @@ class SessionDefaultsStore:
             updates["effort"] = patch.effort
             updates["effort_source"] = EFFORT_SOURCE_USER if patch.effort else None
         with self._lock:
-            self._value = self._value.model_copy(update=updates)
-            self._flush()
-            return self._value.model_copy(deep=True)
+            before = self._value.model_copy(deep=True)
+            candidate = self._value.model_copy(update=updates)
+            before_dump = before.model_dump()
+            after_dump = candidate.model_dump()
+            changed_fields = sorted(
+                field for field, new_val in after_dump.items() if before_dump.get(field) != new_val
+            )
+            if changed_fields:
+                self._value = candidate
+                self._flush()
+            return before, self._value.model_copy(deep=True), changed_fields
+
+    def update(self, patch: UpdateSessionDefaultsRequest) -> SessionDefaults:
+        """Apply a validated partial update and persist it atomically."""
+
+        _, after, _ = self.apply_patch(patch)
+        return after
 
     def clear_model_ref(self) -> SessionDefaults:
         """Clear the provider/model pair after the active provider changes."""
