@@ -1,10 +1,10 @@
 """Turn retry routes: list a session's attempts and retry a turn from a message (#333).
 
 A retry is a ``POST /messages`` sibling: it records a :class:`TurnAttempt` and, when
-asked to execute, queues the source user message again (with optional notes, and
-refusing a model other than the one the session's turns run on: its pinned model, else
-the active global LM). A2UI actions reuse the same handler
-through ``app.state.retry_turn_action`` so both share its provenance and gates.
+asked to execute, queues the source user message again (with optional notes and an
+optional model override gated by the same live-discovery checks as ``POST /messages``).
+A2UI actions reuse the same handler through ``app.state.retry_turn_action`` so both
+share its provenance and gates.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact import context_reference_retry, run_clock, run_trace
 from clio_agent.gact.agents.typed_output import repeated_request
+from clio_agent.gact.claude_code_auth_reprobe import reprobe_for_message
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_submission import (
     _apply_a2ui_client_metadata_guards,
@@ -23,15 +24,32 @@ from clio_agent.gact.message_submission import (
 )
 from clio_agent.gact.message_submission_errors import session_not_found
 from clio_agent.gact.messaging import raise_on_reserved_metadata
+from clio_agent.gact.modality_evidence import (
+    EVIDENCED_MODALITY_SOURCES,
+    live_model_modalities,
+)
+from clio_agent.gact.model_policy import require_message_model
 from clio_agent.gact.off_loop import join_off_loop
-from clio_agent.gact.providers.config import _model_ref_dict, _model_ref_is_empty
+from clio_agent.gact.providers.config import (
+    _bare_provider_kind_error,
+    _model_ref_dict,
+    _model_ref_is_empty,
+    _model_ref_matches_active,
+    _removed_transport_error,
+    raise_if_deployment_removed,
+)
 from clio_agent.gact.runtime.globals import _new_attempt_id, _new_message_id
 from clio_agent.gact.runtime.retention import enforce_dict_bound
+from clio_agent.gact.selected_model_refresh import refresh_for_selected_model
+from clio_agent.gact.session_host_agent import ensure_host_agent
+from clio_agent.gact.session_model_ref import remember_session_model
+from clio_agent.gact.thinking_level_guard import raise_if_selection_unusable
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
     Message,
     ModelRef,
+    PostMessageRequest,
     RetryTurnRequest,
     TurnAttempt,
 )
@@ -95,16 +113,34 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
             model_payload["provider_id"] = req.provider_id
         if req.model_id:
             model_payload["model_id"] = req.model_id
+        requested_model = ModelRef(**model_payload)
+        explicit_model = None if _model_ref_is_empty(requested_model) else requested_model
         active_model = deps.active_lm_model_ref(app)
-        # A retry runs as the session's own turn: on its pinned model, else the global LM.
+        # A retry runs on its explicit override, else the session's pinned model, else global LM.
         turn_model = (
             active_model if _model_ref_is_empty(sess.model) else _model_ref_dict(sess.model)
         )
+        selected_model = (
+            explicit_model
+            if explicit_model is not None
+            else ModelRef(
+                provider_id=str(turn_model.get("provider_id", "")),
+                model_id=str(turn_model.get("model_id", "")),
+                variant=str(turn_model.get("variant", "")),
+            )
+        )
+        model_selection_source = (
+            "retry"
+            if explicit_model is not None
+            else "session"
+            if not _model_ref_is_empty(sess.model)
+            else "global_active"
+        )
         model_changed = bool(
-            (model_payload.get("provider_id") or model_payload.get("model_id"))
+            explicit_model is not None
             and (
-                model_payload.get("provider_id", "") != turn_model.get("provider_id", "")
-                or model_payload.get("model_id", "") != turn_model.get("model_id", "")
+                explicit_model.provider_id != turn_model.get("provider_id", "")
+                or explicit_model.model_id != turn_model.get("model_id", "")
             )
         )
         warning = ""
@@ -117,11 +153,10 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
         execution_blocked_reason = ""
         source_user = _retry_source_user_message(messages, source)
         if req.execute:
-            if app.state.agent is None:
-                raise HTTPException(
-                    status_code=503,
-                    detail=deps.agent_not_available_error(app, sid).model_dump(exclude_none=True),
-                )
+            model_req = PostMessageRequest(model=explicit_model)
+            await ensure_host_agent(app, sid, model_req)
+            await reprobe_for_message(app, sid, model_req)
+            await refresh_for_selected_model(app, sid, model_req)
             lm_status = getattr(app.state, "lm_config_status", {}) or {}
             if lm_status.get("state") == "configuring":
                 raise HTTPException(
@@ -144,33 +179,66 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                         )
                     ).model_dump(exclude_none=True),
                 )
+            require_message_model(app, explicit_model, sess.model)
+            if app.state.agent is None:
+                raise HTTPException(
+                    status_code=503,
+                    detail=deps.agent_not_available_error(app, sid).model_dump(exclude_none=True),
+                )
             if not context_reference_retry.retryable_user_message(source_user):
                 execution_blocked_reason = "source_user_message_not_found"
-            elif model_changed:
-                envelope = deps.unsupported_model_ref_error(
-                    session_id=sid,
-                    source="retry",
-                    model_ref=model_payload,
-                    active_model=active_model,
+            else:
+                # Re-read active_model after ensure_host_agent / refresh_for_selected_model.
+                active_model = deps.active_lm_model_ref(app)
+                if explicit_model is None and _model_ref_is_empty(sess.model):
+                    selected_model = ModelRef(
+                        provider_id=str(active_model.get("provider_id", "")),
+                        model_id=str(active_model.get("model_id", "")),
+                        variant=str(active_model.get("variant", "")),
+                    )
+                _source = "retry" if explicit_model is not None else "session"
+                bare_kind_error = _bare_provider_kind_error(
+                    selected_model, session_id=sid, source=_source
                 )
-                envelope.error.details.update(
-                    {
-                        "message_id": message_id,
-                        "session_model": turn_model,
-                        "notes_present": bool(req.notes.strip()),
-                        "warning": warning,
-                        "recovery_actions": [
-                            "put_global_lm_provider",
-                            "retry_without_model_override",
-                            "retry_after_provider_switch",
-                            "exit",
-                        ],
-                    }
-                )
-                raise HTTPException(
-                    status_code=422,
-                    detail=envelope.model_dump(exclude_none=True),
-                )
+                if bare_kind_error is not None:
+                    raise HTTPException(
+                        status_code=400, detail=bare_kind_error.model_dump(exclude_none=True)
+                    )
+                removed = _removed_transport_error(selected_model, session_id=sid, source=_source)
+                if removed is not None:
+                    raise HTTPException(
+                        status_code=400, detail=removed.model_dump(exclude_none=True)
+                    )
+                raise_if_deployment_removed(app, selected_model, session_id=sid, source=_source)
+                raise_if_selection_unusable(app, selected_model, None, sid)
+                if not _model_ref_matches_active(selected_model, app) and (
+                    live_model_modalities(app, selected_model).evidence
+                    not in EVIDENCED_MODALITY_SOURCES
+                ):
+                    envelope = deps.unsupported_model_ref_error(
+                        session_id=sid,
+                        source=_source,
+                        model_ref=selected_model,
+                        active_model=active_model,
+                    )
+                    envelope.error.details.update(
+                        {
+                            "message_id": message_id,
+                            "session_model": turn_model,
+                            "notes_present": bool(req.notes.strip()),
+                            "warning": warning,
+                            "recovery_actions": [
+                                "put_global_lm_provider",
+                                "retry_without_model_override",
+                                "retry_after_provider_switch",
+                                "exit",
+                            ],
+                        }
+                    )
+                    raise HTTPException(
+                        status_code=501,
+                        detail=envelope.model_dump(exclude_none=True),
+                    )
         # The last turn's release starts a check for pending input, which holds the slot
         # and runs nothing: an idle session must not be refused for it.
         if req.execute and not execution_blocked_reason:
@@ -196,13 +264,14 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
             created_at=now_iso,
             updated_at=now_iso,
             notes=req.notes,
-            model=ModelRef(**model_payload),
+            model=requested_model,
             warning=warning,
             metadata={
                 **req.metadata,
                 "source_message_role": source.role,
                 "source_user_message_id": source_user.id if source_user is not None else "",
                 "active_model": active_model,
+                "effective_model": selected_model.model_dump(),
                 "retry_protocol": "queued_for_execution" if req.execute else "recorded_for_replay",
                 "execution_blocked_reason": execution_blocked_reason,
             },
@@ -229,6 +298,12 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                         retry_text,
                         metadata={
                             **req.metadata,
+                            "effective_model": selected_model.model_dump(),
+                            **(
+                                {"model_selection_source": model_selection_source}
+                                if model_selection_source != "global_active"
+                                else {}
+                            ),
                             "retry_attempt_id": attempt.id,
                             "retry_source_message_id": message_id,
                             "retry_source_user_message_id": source_id,
@@ -245,6 +320,10 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                         supersedes_input=source_id,
                         user_msg_id=identity,
                     )
+                    if explicit_model is not None:
+                        current = app.state.sessions.get(sid)
+                        if current is not None:
+                            remember_session_model(app, sid, current.model, selected_model)
                 return accepted, assignment.handle
 
             queued, assignment_handle = await join_off_loop(accept)
