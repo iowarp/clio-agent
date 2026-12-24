@@ -107,7 +107,13 @@ def _parse_policy_document(
     source: PolicyDeliverySource,
 ) -> PolicyEnvelope | None:
     """Parse either a full ``PolicyEnvelope`` or a raw ``PolicyProfile`` + optional locks."""
-    from clio_schemas.policy_profile import PolicyEnvelope, PolicyProfile  # noqa: PLC0415
+    # A broken schema installation must not be logged as a bad policy and ignored.
+    try:
+        from clio_schemas.policy_profile import PolicyEnvelope, PolicyProfile  # noqa: PLC0415
+    except ImportError:
+        raise
+    except Exception as exc:
+        raise ImportError("Could not initialize managed policy schemas") from exc
 
     if not isinstance(data, Mapping) or not data:
         return None
