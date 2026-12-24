@@ -1086,6 +1086,11 @@ data, cache and tool folders (`UV_TOOL_DIR` when set), the npm cache and clio-ki
 folders before granting them, so a fresh machine or a fresh `XDG_DATA_HOME` starts a
 plugin server on its first try.
 
+On Windows, CLIO finishes a deferred environment build before taking the shared
+launcher cache lock for server startup. The build takes that same lock itself.
+Listing tools and connecting for a call both follow this order; neither changes
+the server's sandbox permissions.
+
 **Boundary feedback in the result (#1905).** A denial is diagnosed once, in the
 confinement layer (`runtime/sandbox_diagnosis.py`): a per-platform denial signature
 in stderr (PowerShell "Access to the path … is denied", `UnauthorizedAccessException`,

@@ -409,6 +409,23 @@ def acquire_launcher_cache_lock(
 
 
 @asynccontextmanager
+async def launcher_for_connect(
+    server_id: str, spec: object | None, transport: object
+) -> AsyncIterator[None]:
+    """Serialize startup, never the wait for a build that takes the same lock."""
+    if spec is None or not uses_shared_launcher_cache(spec):
+        yield
+        return
+    if os.name == "nt":
+        from clio_agent.tools.spawn_diet_transport import RootedStdioTransport  # noqa: PLC0415
+
+        if isinstance(transport, RootedStdioTransport):
+            await transport.prepare_for_spawn()
+    async with aacquire_launcher_cache_lock(server_id, spec=spec):
+        yield
+
+
+@asynccontextmanager
 async def aacquire_launcher_cache_lock(
     server_id: str, *, spec: object | None = None, timeout_s: float | None = None
 ) -> AsyncIterator[None]:
@@ -483,5 +500,6 @@ __all__ = [
     "acquire_launcher_cache_lock",
     "launcher_cache_lock_hold_ceiling_s",
     "launcher_environment_key",
+    "launcher_for_connect",
     "uses_shared_launcher_cache",
 ]

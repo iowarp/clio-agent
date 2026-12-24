@@ -569,6 +569,7 @@ def _list_declared_tools(
     never affects ``listed`` itself.
     """
     from clio_agent.tools.call_cancellation import until_cancelled  # noqa: PLC0415
+    from clio_agent.tools.launcher_cache_lock import launcher_for_connect  # noqa: PLC0415
     from clio_agent.tools.mcp_header_mismatch import (  # noqa: PLC0415
         trace_dropped_x_mcp_header_tools,
     )
@@ -581,7 +582,7 @@ def _list_declared_tools(
         client = Client(transport_for(spec, cwd=cwd))
         listing_attempts.register(attempt_key, asyncio.get_running_loop(), client)
         try:
-            async with client:
+            async with launcher_for_connect(spec.name, spec, client.transport), client:
                 listed = await client.list_tools()
                 record_listing_facts(spec.name, client, listed)
                 await trace_dropped_x_mcp_header_tools(client, spec.name, listed)
