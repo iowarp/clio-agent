@@ -296,6 +296,11 @@ def user_data_dir(env: Mapping[str, str] | None = None) -> Path:
     return _root("data", env=env)
 
 
+def kit_data_dir(env: Mapping[str, str] | None = None) -> Path:
+    """Return the private durable clio-kit data root inside the Agent data directory."""
+    return user_data_dir(env=env) / "clio-kit"
+
+
 def user_state_dir() -> Path:
     """Return the generated Agent state root."""
     return _root("state")

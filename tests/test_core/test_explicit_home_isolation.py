@@ -316,3 +316,110 @@ def test_legitimate_recovery_in_explicit_homes_own_store_is_not_suppressed(
     conversation_restart_hold.release(own_sessions, own.id, boot_id="boot_1")
     assert conversation_restart_hold.is_held(own_sessions, own.id) is False
     assert own_sessions.get("sess_legacy_unrelated") is None
+
+
+def _clear_kit_storage_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in (
+        "CLIO_KIT_DATA_DIR",
+        "CLIO_KIT_CACHE_DIR",
+        "CLIO_KIT_LEGACY_DATA_FALLBACK",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+
+def test_clio_kit_data_dir_defaults_and_legacy_fallback_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Default home gets user_data_dir/clio-kit + legacy fallback; explicit homes and overrides stay isolated."""
+    from clio_agent.runtime.read_rules import runtime_read_roots
+    from clio_agent.runtime.sandbox_roots import PROFILE_FLEET, effective_write_roots
+    from clio_agent.tools import desktop_mcp_runtime
+    from clio_agent.tools.mcp_environment import stdio_environment
+
+    _clear_home_env(monkeypatch)
+    _clear_kit_storage_env(monkeypatch)
+    fake_user_home = tmp_path / "default_os_home"
+    _isolate_os_home(monkeypatch, fake_user_home)
+
+    # 1. Ordinary default home -> private durable subdir + opt-in legacy fallback.
+    default_env = stdio_environment({}, command="clio-kit", args=["mcp-server", "geo"])
+    expected_default = paths.kit_data_dir()
+    assert expected_default == paths.user_data_dir() / "clio-kit"
+    assert Path(default_env["CLIO_KIT_DATA_DIR"]) == expected_default
+    assert expected_default.is_dir()
+    assert Path(default_env["CLIO_KIT_DATA_DIR"]) != Path(default_env["CLIO_KIT_CACHE_DIR"])
+    assert default_env.get("CLIO_KIT_LEGACY_DATA_FALLBACK") == "1"
+    assert expected_default in runtime_read_roots()
+
+    # Explicit opt-out ("0") on default home is preserved.
+    opt_out = stdio_environment(
+        {"CLIO_KIT_LEGACY_DATA_FALLBACK": "0"}, command="clio-kit", args=["mcp-server", "geo"]
+    )
+    assert opt_out.get("CLIO_KIT_LEGACY_DATA_FALLBACK") == "0"
+
+    # Whitespace-only CLIO_KIT_DATA_DIR falls back to the CLIO home's durable subdir.
+    blank_env = stdio_environment(
+        {"CLIO_KIT_DATA_DIR": "   "}, command="clio-kit", args=["mcp-server", "geo"]
+    )
+    assert Path(blank_env["CLIO_KIT_DATA_DIR"]) == expected_default
+    assert blank_env.get("CLIO_KIT_LEGACY_DATA_FALLBACK") == "1"
+
+    # 2. Explicit CLIO_KIT_DATA_DIR override wins and disables implicit legacy fallback.
+    custom_dir = tmp_path / "custom_kit_data"
+    monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", "1")
+    override_env = stdio_environment(
+        {"CLIO_KIT_DATA_DIR": str(custom_dir)}, command="clio-kit", args=["mcp-server", "slicer"]
+    )
+    assert Path(override_env["CLIO_KIT_DATA_DIR"]) == custom_dir
+    assert "CLIO_KIT_LEGACY_DATA_FALLBACK" not in override_env
+
+    # 3. Explicit CLIO_AGENT_HOME / CLIO_USER_DIR / CLIO_AGENT_DATA_DIR stay strictly isolated.
+    for env_var in ("CLIO_AGENT_HOME", "CLIO_USER_DIR", "CLIO_AGENT_DATA_DIR"):
+        _clear_home_env(monkeypatch)
+        _clear_kit_storage_env(monkeypatch)
+        monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", "1")
+        isolated_root = tmp_path / f"isolated_{env_var.lower()}"
+        monkeypatch.setenv(env_var, str(isolated_root))
+
+        isolated_env = stdio_environment({}, command="clio-kit", args=["mcp-server", "geo"])
+        expected_isolated = paths.kit_data_dir()
+        assert isolated_root in expected_isolated.parents
+        assert Path(isolated_env["CLIO_KIT_DATA_DIR"]) == expected_isolated
+        assert expected_isolated.is_dir()
+        assert "CLIO_KIT_LEGACY_DATA_FALLBACK" not in isolated_env
+
+    # 4. Sandbox roots create paths.kit_data_dir() on a fresh home before fence grants run.
+    _clear_home_env(monkeypatch)
+    _clear_kit_storage_env(monkeypatch)
+    fresh_home = tmp_path / "fresh_sandbox_home"
+    workspace = tmp_path / "sandbox_ws"
+    workspace.mkdir()
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(fresh_home))
+    assert not paths.kit_data_dir().exists()
+    write_roots = effective_write_roots(PROFILE_FLEET, workspace_root=str(workspace))
+    assert paths.user_data_dir().resolve() in write_roots
+    assert paths.kit_data_dir().is_dir()
+
+    # 5. Bundled desktop launcher parity: prepare_desktop_stdio preserves raw command & overrides.
+    monkeypatch.setattr(
+        desktop_mcp_runtime,
+        "bundled_module_launcher",
+        lambda _cmd, _args: (
+            "bundled-python",
+            ["-c", desktop_mcp_runtime.CLIO_KIT_ENTRY, "mcp-server", "geo"],
+            {"CLIO_KIT_CACHE_DIR": str(fresh_home / "cache" / "mcp-runtime")},
+        ),
+    )
+    _, _, bundled_default = desktop_mcp_runtime.prepare_desktop_stdio(
+        "clio-kit", ["mcp-server", "geo"], None
+    )
+    assert Path(bundled_default["CLIO_KIT_DATA_DIR"]) == paths.kit_data_dir()
+    assert "CLIO_KIT_LEGACY_DATA_FALLBACK" not in bundled_default
+
+    _, _, bundled_override = desktop_mcp_runtime.prepare_desktop_stdio(
+        "clio-kit",
+        ["mcp-server", "geo"],
+        {"CLIO_KIT_DATA_DIR": str(custom_dir)},
+    )
+    assert Path(bundled_override["CLIO_KIT_DATA_DIR"]) == custom_dir
+    assert "CLIO_KIT_LEGACY_DATA_FALLBACK" not in bundled_override
