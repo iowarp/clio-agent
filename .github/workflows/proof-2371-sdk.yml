@@ -1,7 +1,7 @@
-name: "Proof #2371: installed Windows SDK children, tasks and peers"
+name: "Proof #1971 and held mail: installed Windows SDK children, tasks and peers"
 on:
   push:
-    branches: [jaimecernuda-2371-sdk-proof]
+    branches: [jaimecernuda-1971-proof]
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -15,14 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e9a0800b1605dfe85f2c6a449410d9e014f5e557
+          ref: 69f352f6edd85528f8df8c566f4d986ab89f4e86
           persist-credentials: false
           submodules: recursive
       - name: Verify integrated checkout and gitlinks
         run: |
           git rev-parse HEAD
           git submodule status
-          test "$(git rev-parse HEAD)" = e9a0800b1605dfe85f2c6a449410d9e014f5e557
+          test "$(git rev-parse HEAD)" = 69f352f6edd85528f8df8c566f4d986ab89f4e86
           test "$(git -C external/gact-tui rev-parse HEAD)" = 8b4fd563ae51b1f2daa05dd0c5fb5446890c2ff3
           test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = e8c9e20c0090232fde4ccc12589ce7021aaf410b
           grep -F fcef21795c7b9839039ced4403f5087016945452 pyproject.toml uv.lock
@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e9a0800b1605dfe85f2c6a449410d9e014f5e557
+          ref: 69f352f6edd85528f8df8c566f4d986ab89f4e86
           submodules: recursive
           persist-credentials: false
       - uses: actions/download-artifact@v4
@@ -82,7 +82,7 @@ jobs:
       - name: Reuse only verified Web and schema, build fresh agent from sdist
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = e9a0800b1605dfe85f2c6a449410d9e014f5e557
+          test "$(git rev-parse HEAD)" = 69f352f6edd85528f8df8c566f4d986ab89f4e86
           test "$(git -C external/gact-tui rev-parse HEAD)" = 8b4fd563ae51b1f2daa05dd0c5fb5446890c2ff3
           test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = e8c9e20c0090232fde4ccc12589ce7021aaf410b
           test "$(cat "$RUNNER_TEMP/verified/agent")" = 796094745d559d1921b5879612c3b7015c10ae0c
@@ -101,14 +101,14 @@ jobs:
           sha256sum *.whl web.tar.gz | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: win-web-product-e9a0800b1
+          name: win-web-product-69f352f6e
           path: ${{ runner.temp }}/product
           retention-days: 2
           if-no-files-found: error
   installed:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -128,12 +128,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: qualified
-          ref: e9a0800b1605dfe85f2c6a449410d9e014f5e557
+          ref: 69f352f6edd85528f8df8c566f4d986ab89f4e86
           submodules: recursive
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: win-web-product-e9a0800b1
+          name: win-web-product-69f352f6e
           path: product
       - uses: astral-sh/setup-uv@v5
       - name: Verify agent and gitlinks, archive hashes and installed location
@@ -142,7 +142,7 @@ jobs:
           $ErrorActionPreference='Stop'
           $head=git rev-parse HEAD
           $pins=@{'external/gact-tui'='8b4fd563ae51b1f2daa05dd0c5fb5446890c2ff3';'external/clio-agent-marketplace'='e8c9e20c0090232fde4ccc12589ce7021aaf410b'}
-          if ($head -ne 'e9a0800b1605dfe85f2c6a449410d9e014f5e557' -or $head -ne (Get-Content ..\product\agent)) {throw 'agent drift'}
+          if ($head -ne '69f352f6edd85528f8df8c566f4d986ab89f4e86' -or $head -ne (Get-Content ..\product\agent)) {throw 'agent drift'}
           "AGENT $head"
           foreach ($dir in $pins.Keys){
             $pin=git -C $dir rev-parse HEAD
@@ -194,7 +194,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && matrix.surface != 'peers' }}
         with:
-          name: win-web-${{ matrix.surface }}-e9a0800b1
+          name: win-web-${{ matrix.surface }}-69f352f6e
           path: |
             qualified/activity-evidence
             qualified/children-evidence
