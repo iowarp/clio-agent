@@ -85,7 +85,19 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
             assert tool["input"]["title"] == "publication_access"
             assert tool["input"]["tool_call_id"] == call_id
             assert card["title"] == "Publish notes"
+
+        def waiting_assignment() -> str:
+            (task,) = client.tasks.query(sid, kind="Session", active=True)
+            assert task.activity == "waiting_permission"
+            sessions = clio.get("/v1/activity")["active_sessions"]
+            assert [s["state"] for s in sessions if s["session_id"] == sid] == [
+                "waiting_permission"
+            ]
+            return task.handle
+
+        assignment = waiting_assignment()
         client.permissions.respond(by_id["copy"]["payload"]["permission_id"], "allow")
+        assert waiting_assignment() == assignment
         client.permissions.respond(by_id["print"]["payload"]["permission_id"], "deny")
         wait_for(
             lambda: (
@@ -102,6 +114,7 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
             ("print", "denied"),
         ]
         assert all(call.tool_title == by_id[call.call_id]["title"] for call in calls)
+        assert not client.tasks.query(sid, kind="Session", active=True)
     clio.stop()
     clio.start()
     with clio.client() as client:
@@ -109,6 +122,12 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
         marker = clio.workspace / "waiting"
         wait_for(lambda: marker.exists() and marker.stat().st_size, 60, "the reloaded peer")
         assert marker.read_text(encoding="utf-8") == remote
+        (watching,) = client.tasks.query(sid, kind="Session", active=True)
+        assert watching.activity == "busy"
+        assert all(
+            task.activity != "waiting_permission"
+            for task in client.tasks.query(sid, kind="Session")
+        )
         assert clio.post(route + "/cancel")["cancelled"]
         wait_for(
             lambda: any(m.stop_reason == "cancelled" for m in client.messages.list(sid)),

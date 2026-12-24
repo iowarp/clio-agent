@@ -1,4 +1,4 @@
-"""Durable, minimized receipts for tool permission decisions, never access grants."""
+"""Assignment ownership of live permission waits and durable decision receipts."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.arc.loop_guard import on_server_loop
+from clio_agent.arc.task_types import TaskSnapshot
 from clio_agent.gact.context import active_app, active_assignment_handle, active_session_id
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,38 @@ def permission_identity(app: Any, session_id: str) -> dict[str, str]:
     if owner_task_id:
         identity["task_id"] = owner_task_id
     return identity
+
+
+def pending_approval_assignments(app: Any) -> dict[str, set[str]]:
+    """Group open permission gates by their owning session and assignment.
+
+    Read only parked calls, not historical decisions, standalone cards or a
+    background script's own permission. Several calls may hold one assignment.
+    """
+    waiting: dict[str, set[str]] = {}
+    if app is None:
+        return waiting
+    state = app.state
+    for pid in tuple(getattr(state, "permission_events", ())):
+        row = state.permissions.get(pid)
+        if not row or row.get("status") != "pending" or row.get("task_handle"):
+            continue
+        sid, handle = row.get("session_id"), row.get("assignment_id")
+        if sid and handle:
+            waiting.setdefault(sid, set()).add(handle)
+    return waiting
+
+
+def waiting_for_approval(task: TaskSnapshot | None, approvals: dict[str, set[str]]) -> bool:
+    """Only a live, executing assignment can be parked by one of its own calls."""
+    return (
+        task is not None
+        and task.kind in {"Session", "Subagent"}
+        and task.terminal_at is None
+        and not task.cancellation_requested_at
+        and task.activity in {"busy", "executing"}
+        and task.handle in approvals.get(task.owner.session_id, ())
+    )
 
 
 def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:

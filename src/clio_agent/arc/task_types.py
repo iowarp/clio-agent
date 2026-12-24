@@ -42,6 +42,7 @@ TaskActivity = Literal[
     "recovering",
     "unavailable",
     "waiting_for_input",
+    "waiting_permission",
     "input_required",
     "submitting",
     "queued",

@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlparse
 
 from clio_agent.gact import context as _ctx
@@ -32,6 +32,9 @@ from clio_agent.gact.hooks.intercept import take_pre_tool_intercept
 from clio_agent.tools import tool_path_contract
 from clio_agent.tools.execution import tool_workspace_context
 from clio_agent.tools.write_scope import tool_write_root_context
+
+if TYPE_CHECKING:
+    from clio_agent.gact.conversation_assignments import ConversationSegment
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +170,8 @@ async def relay_permission(
     app: Any,
     session_id: str,
     params: Mapping[str, Any],
+    *,
+    segment: ConversationSegment,
 ) -> dict[str, Any]:
     """Evaluate a permission request through CLIO's shared ``PermissionGate``."""
     session = app.state.sessions.get(session_id)
@@ -237,8 +242,14 @@ async def relay_permission(
     context["permission_invocation_id"] = args["tool_call_id"]
 
     def _evaluate() -> tuple[Any, Any]:
-        app_tok = _ctx.set_app(app)
-        sess_tok = _ctx.set_session_id(session_id)
+        # The long-lived ACP reader may have been started before this assignment.
+        _ctx.set_turn_identity(
+            app=app,
+            session_id=session_id,
+            turn_id=segment.turn_id,
+            trace_id=segment.turn_id,
+            assignment_handle=segment.assignment.handle,
+        )
         tool_tok = _ctx.set_tool_session_id(session_id)
         prev_call = tool_path_contract._CALL.get()
         try:
@@ -254,8 +265,6 @@ async def relay_permission(
         finally:
             tool_path_contract._CALL.set(prev_call)
             _ctx.reset(tool_tok)
-            _ctx.reset(sess_tok)
-            _ctx.reset(app_tok)
 
     try:
         decision, intercept = await asyncio.to_thread(_evaluate)

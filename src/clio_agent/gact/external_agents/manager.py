@@ -944,7 +944,7 @@ class ExternalAgentManager:
                     turn_id=turn_id,
                     on_event=partial(record_update, self._app, ledger, agent_id),
                     on_settings=partial(self._publish_settings, sid),
-                    on_permission=partial(relay_permission, self._app),
+                    on_permission=partial(relay_permission, self._app, segment=segment),
                 )
                 logger.info(
                     "peer_return session=%s agent=%s turn=%s status=%s stop=%s",

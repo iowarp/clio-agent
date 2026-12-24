@@ -12,6 +12,7 @@ from itertools import islice
 from typing import TYPE_CHECKING, Any, get_args
 
 from clio_agent.arc.task_types import TaskKind, TaskSnapshot
+from clio_agent.gact.permission_evidence import pending_approval_assignments, waiting_for_approval
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_cursors import decode_cursor as _decode
 from clio_agent.gact.task_cursors import encode_cursor as _cursor
@@ -82,6 +83,7 @@ _UNDERWAY_ACTIVITIES = frozenset(
         "queued",
         "pending",
         "waiting_for_input",
+        "waiting_permission",
         "input_required",
         "paused",
     }
@@ -345,8 +347,11 @@ def query_tasks(
     )
 
     expand_runs = handle is None and relation != "direct"
+    approvals = pending_approval_assignments(self.app)
     for task in page:
         task_view = access.view(task)
+        if waiting_for_approval(task, approvals):
+            task_view["activity"] = "waiting_permission"
         if projected_job_handle is not None:
             job_row = resolve_relay_job_run(
                 task_view,

@@ -27,6 +27,7 @@ from clio_agent.gact.fleet.child_model import recorded_choice
 from clio_agent.gact.human_controls import intervene
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.permission_evidence import pending_approval_assignments, waiting_for_approval
 from clio_agent.gact.question_surface import question_view
 from clio_agent.gact.routes.session_question_helpers import (
     answer_question_response,
@@ -424,7 +425,12 @@ def register_task_routes(app: FastAPI) -> None:
         ).hexdigest()[:16]
         etag = f'"rev-{rev}-{sig}"'
         if_none_match = request.headers.get("if-none-match")
-        if if_none_match and any(tag.strip() in {etag, "*"} for tag in if_none_match.split(",")):
+        # Live approvals change independently of the durable history revision.
+        if (
+            if_none_match
+            and not app.state.permission_events
+            and any(tag.strip() in {etag, "*"} for tag in if_none_match.split(","))
+        ):
             return Response(status_code=304, headers={"ETag": etag})
 
         page = await tasks(
@@ -444,6 +450,8 @@ def register_task_routes(app: FastAPI) -> None:
             }
 
         body = await app.state.task_history.io.run(project)
+        if any(row["activity"] == "waiting_permission" for row in page["tasks"]):
+            return JSONResponse(content=body, headers={"Cache-Control": "no-store"})
         body_rev = body.get("revision", rev)
         if body_rev != rev:
             sig = hashlib.sha256(
@@ -487,7 +495,10 @@ def register_task_routes(app: FastAPI) -> None:
             task = access.require(handle, "read")
             if task.kind not in {"Session", "Subagent"}:
                 raise ValueError("Task is unavailable for this operation")
-            return agent_task_view(app, access.view(task))
+            view = access.view(task)
+            if waiting_for_approval(task, pending_approval_assignments(app)):
+                view["activity"] = "waiting_permission"
+            return agent_task_view(app, view)
 
         try:
             return await app.state.task_history.io.run(project)

@@ -1,8 +1,8 @@
 """Cross-session live activity snapshot for the top-level Activity view.
 
 ``GET /v1/activity`` returns:
-- ``active_sessions``: conversations currently generating a reply, with whether stopping
-  them would also affect child tasks/subagents.
+- ``active_sessions``: conversations generating a reply or waiting for approval,
+  with whether stopping them would also affect child tasks/subagents.
 - ``live_views``: open MCP App live views across conversations, ready to open or close.
 
 Tasks (background shells, subagents, MCP/cluster tasks, downloads, indexing) come from
@@ -18,6 +18,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
+from clio_agent.gact.permission_evidence import pending_approval_assignments, waiting_for_approval
 from clio_agent.gact.routes.session_cancellation import stop_scope
 
 
@@ -118,6 +119,7 @@ def _collect_activity(app: FastAPI) -> dict[str, Any]:
             all_sids = list(sessions_store.ids())
         except Exception:  # noqa: BLE001
             all_sids = []
+        approvals = pending_approval_assignments(app)
         for sid in all_sids:
             if not sid or sid.startswith("plugin_page:"):
                 continue
@@ -137,6 +139,9 @@ def _collect_activity(app: FastAPI) -> dict[str, Any]:
             if getattr(session, "archived_at", None):
                 continue
             scope = stop_scope(app, sid)
+            waiting = sid in approvals and waiting_for_approval(
+                app.state.task_history.latest_assignment(sid), approvals
+            )
             started_at = getattr(session, "updated_at", None) or getattr(
                 session, "created_at", None
             )
@@ -145,7 +150,7 @@ def _collect_activity(app: FastAPI) -> dict[str, Any]:
                     "session_id": sid,
                     "session_title": str(getattr(session, "title", "") or "").strip(),
                     "workspace_id": str(getattr(session, "workspace_id", "") or ""),
-                    "state": "running",
+                    "state": "waiting_permission" if waiting else "running",
                     "started_at": str(started_at) if started_at else datetime.now(UTC).isoformat(),
                     "updated_at": str(getattr(session, "updated_at", "") or ""),
                     "has_children": bool(scope),
