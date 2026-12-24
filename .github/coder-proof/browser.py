@@ -210,7 +210,27 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
         )
         expect(page.get_by_text("Tool details unavailable", exact=True)).to_have_count(0)
         REPORT.update(tool_id=activity.get_attribute("id"), pending_row=activity.inner_text())
+        action = activity.locator('[data-slot="tool-action-text"]')
+        heading = page.locator(
+            '[data-interaction-kind="permission"] [data-slot="pending-interaction-title"]'
+        )
+        expect(action).to_have_text("Writing")
+        expect(heading).to_have_text("Writing")
+        REPORT.update(
+            approval_heading=heading.inner_text(),
+            request_title=permission.tool_call.input["title"],
+            operation=action.inner_text(),
+        )
+        assert REPORT["request_title"] == "file_mutation"
         shot("02-approval")
+        stage("Check permission identity in technical details")
+        page.locator('[data-slot="permission-info-button"]').click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("external_edit")
+        expect(dialog).to_contain_text("file_mutation")
+        shot("02-technical")
+        page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
         for checkout in (tree, clio.workspace):
             assert git(checkout, "rev-parse", "HEAD") == base
             assert not git(checkout, "status", "--porcelain", "--untracked-files=all")
@@ -233,6 +253,10 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
             "data-tone", "success", timeout=15000
         )
         assert activity.get_attribute("id") == REPORT["tool_id"]
+        expect(action).to_have_text(REPORT["operation"])
+        (call,) = [p for p in answer.parts if p.type == "tool_call"]
+        assert call.tool_title == REPORT["operation"] and call.tool_name == "write_file"
+        REPORT.update(recorded_title=call.tool_title, recorded_name=call.tool_name)
         expect(page.get_by_text("Tool details unavailable", exact=True)).to_have_count(0)
         REPORT["completed_row"] = activity.inner_text()
         shot("03-reply")
@@ -242,6 +266,12 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
         expect(activity.locator('[data-slot="activity-info"]')).to_be_visible(timeout=5000)
         REPORT["details"] = activity.inner_text()[:700]
         shot("03-details")
+        stage("Check the settled tool's technical identifier")
+        activity.locator('[data-slot="activity-info"]').click()
+        expect(dialog).to_contain_text(call.tool_name)
+        shot("03-technical")
+        page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
     REPORT.update(approved_once=True, written=receipt, after=workers(clio, sid))
     stage("Select the same session and review the rendered diff")
     tab.click()
