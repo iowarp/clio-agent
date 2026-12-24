@@ -1111,17 +1111,20 @@ def build_archive_with_summary(
                     recorded_session_interactions,
                 )
                 from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+                    excluded_descendant_ids,
                     filter_session_interactions,
-                    filter_snapshot_interactions,
+                    filter_snapshot_for_active_branch,
                 )
 
                 snapshot = review_payload["snapshot"]
                 excluded_by_sid: dict[str, frozenset[str]] = {}
+                any_discarded = False
                 for row in [transcript, *transcript.get("children", [])]:
                     row_sid = row["session"]["id"]
                     row_scope = scopes[row_sid]
                     if not row_scope.has_discarded_history:
                         continue
+                    any_discarded = True
                     _, _, excluded_ids = filter_session_interactions(
                         row_scope, recorded_session_interactions(app, row_sid)
                     )
@@ -1129,9 +1132,14 @@ def build_archive_with_summary(
                         excluded_by_sid[row_sid] = frozenset(
                             excluded_ids | row_scope.discarded_permission_ids
                         )
-                if excluded_by_sid:
-                    snapshot = filter_snapshot_interactions(
-                        snapshot, excluded_ids_by_session=excluded_by_sid
+                if any_discarded or excluded_by_sid:
+                    snapshot = filter_snapshot_for_active_branch(
+                        snapshot,
+                        scopes=scopes,
+                        excluded_ids_by_session=excluded_by_sid,
+                        excluded_session_ids=excluded_descendant_ids(
+                            app, transcript["session"]["id"], scopes
+                        ),
                     )
                 if render_index is not None:
                     snapshot = scrub_snapshot_document_renders(snapshot, render_index, manifest)

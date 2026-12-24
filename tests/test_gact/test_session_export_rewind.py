@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import zipfile
@@ -16,10 +17,12 @@ from clio_agent.arc.response_feedback import ResponseFeedback
 from clio_agent.arc.task_types import (
     AssignmentDetails,
     BackendReference,
+    QuestionDetails,
     TaskKind,
     TaskOwner,
     TaskSnapshot,
 )
+from clio_agent.gact import connector_setup
 from clio_agent.gact import session_export as session_export_mod
 from clio_agent.gact.app import build_app
 from clio_agent.gact.artifacts.registry import get_registry
@@ -1510,3 +1513,742 @@ def test_pending_interactions_skips_full_history_and_export_reads_each_trace_onc
         omissions_resp = client.get(f"/v1/sessions/{sid}/export-document-omissions?mode=effects")
         assert omissions_resp.status_code == 200
         assert sorted(event_reads) == sorted([sid, child_sid])
+
+
+def _record_question_snapshot(
+    app: Any,
+    *,
+    handle: str,
+    sid: str,
+    prompt: str,
+    answer: str,
+    created_at: str,
+    invocation_id: str = "",
+    metadata: dict[str, Any] | None = None,
+) -> TaskSnapshot:
+    history = app.state.task_history
+    details = history.write_content(
+        sid,
+        QuestionDetails(
+            question_id=handle,
+            prompt=prompt,
+            allow_freeform=True,
+            answer=answer,
+            metadata=metadata or {},
+        ).model_dump(mode="json"),
+    )
+    snap = TaskSnapshot(
+        handle=handle,
+        kind="Question",
+        owner=TaskOwner(
+            human_id=app.state.human_principal,
+            session_id=sid,
+            assignment_id=handle,
+        ),
+        label=prompt,
+        invocation_id=invocation_id,
+        tool="ask_user",
+        created_at=created_at,
+        updated_at=created_at,
+        backend=BackendReference(owner="conversation", server="clio", session=sid, task_id=handle),
+        raw_status="answered",
+        status="completed",
+        activity="stopped",
+        details=details,
+    )
+    history.record_snapshot(snap, observation_id=uuid4().hex)
+    return snap
+
+
+def _occurred_at_turn_events(
+    sid: str,
+    *,
+    turn_id: str,
+    user_mid: str,
+    asst_id: str,
+    call_id: str,
+    code: str,
+    ts_start: str,
+    ts_mid: str,
+    ts_end: str,
+) -> list[dict[str, Any]]:
+    """Build real-shape semantic events using ``occurred_at`` (no ``ts`` field)."""
+    return [
+        {
+            "event_id": f"ev_{turn_id}_start",
+            "session_id": sid,
+            "turn_id": turn_id,
+            "occurred_at": ts_start,
+            "event_type": "turn.started",
+            "status": "running",
+            "subject": {"message_id": user_mid},
+            "payload": {},
+        },
+        {
+            "event_id": f"ev_{turn_id}_tool_start",
+            "session_id": sid,
+            "turn_id": turn_id,
+            "occurred_at": ts_mid,
+            "event_type": "tool.call.started",
+            "status": "running",
+            "subject": {"call_id": call_id, "tool": "run_python"},
+            "payload": {"call_id": call_id, "tool": "run_python", "args": {"code": code}},
+        },
+        {
+            "event_id": f"ev_{turn_id}_tool_end",
+            "session_id": sid,
+            "turn_id": turn_id,
+            "occurred_at": ts_mid,
+            "event_type": "tool.call.completed",
+            "status": "completed",
+            "subject": {"call_id": call_id, "tool": "run_python"},
+            "payload": {"call_id": call_id, "tool": "run_python", "result": {"stdout": code}},
+        },
+        {
+            "event_id": f"ev_{turn_id}_end",
+            "session_id": sid,
+            "turn_id": turn_id,
+            "occurred_at": ts_end,
+            "event_type": "turn.completed",
+            "status": "completed",
+            "subject": {"message_id": asst_id},
+            "payload": {"final_message": {"id": asst_id}},
+        },
+    ]
+
+
+def test_occurred_at_events_preserve_retained_questions_permissions_and_strip_wake_trigger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real ``occurred_at`` traces keep retained questions/permissions and strip wake_trigger leaks."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "OccurredAtWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions", json={"title": "OccurredAt Rewind", "workspace_id": wid}
+        ).json()["id"]
+
+        # Active ledger keeps turns t1 (before) and t3 (after); t2 (u_mid/a_mid) was rewound away.
+        a1 = _msg(
+            sid,
+            "a_before",
+            "assistant",
+            KEPT_BEFORE_MARKER,
+            turn_id="t1",
+            created_at="2026-07-01T15:00:10Z",
+            call_id="call_before",
+            code=KEPT_BEFORE_MARKER,
+        )
+        a1.parts.append(
+            {
+                "id": "part_q_win",
+                "type": "tool_result",
+                "tool": "ask_user",
+                "call_id": "call_q_win",
+                "metadata": {"task_handle": "q_kept_win"},
+                "result": {"question_id": "q_kept_win", "answer": "yes"},
+            }
+        )
+        app.state.messages[sid] = [
+            _msg(sid, "u_before", "user", "first", turn_id="t1", created_at="2026-07-01T15:00:00Z"),
+            a1,
+            _msg(sid, "u_after", "user", "third", turn_id="t3", created_at="2026-07-01T15:02:00Z"),
+            _msg(
+                sid,
+                "a_after",
+                "assistant",
+                KEPT_AFTER_MARKER,
+                turn_id="t3",
+                created_at="2026-07-01T15:02:10Z",
+                call_id="call_after",
+                code=KEPT_AFTER_MARKER,
+            ),
+        ]
+
+        # Four answered questions matching real wire shape (no top-level turn_id/call_id).
+        _record_question_snapshot(
+            app,
+            handle="q_kept_inv",
+            sid=sid,
+            prompt="Confirm before?",
+            answer="confirmed",
+            created_at="2026-07-01T15:00:04Z",
+            invocation_id="call_before",
+            metadata={"invocation_id": "call_before", "source_user_message_id": "u_before"},
+        )
+        _record_question_snapshot(
+            app,
+            handle="q_kept_win",
+            sid=sid,
+            prompt="Confirm window?",
+            answer="ok",
+            created_at="2026-07-01T15:02:05Z",
+        )
+        _record_question_snapshot(
+            app,
+            handle="q_disc_win",
+            sid=sid,
+            prompt=f"Discarded question {REMOVED_MARKER}",
+            answer="removed",
+            created_at="2026-07-01T15:01:05Z",
+        )
+        _record_question_snapshot(
+            app,
+            handle="q_ambig_out",
+            sid=sid,
+            prompt="Outside window question",
+            answer="unclear",
+            created_at="2026-07-01T15:09:00Z",
+        )
+
+        _write_trace(
+            app,
+            sid,
+            [
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t1",
+                    user_mid="u_before",
+                    asst_id="a_before",
+                    call_id="call_before",
+                    code=KEPT_BEFORE_MARKER,
+                    ts_start="2026-07-01T15:00:01Z",
+                    ts_mid="2026-07-01T15:00:05Z",
+                    ts_end="2026-07-01T15:00:10Z",
+                ),
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t2",
+                    user_mid="u_mid",
+                    asst_id="a_mid",
+                    call_id="call_mid",
+                    code=REMOVED_MARKER,
+                    ts_start="2026-07-01T15:01:01Z",
+                    ts_mid="2026-07-01T15:01:05Z",
+                    ts_end="2026-07-01T15:01:10Z",
+                ),
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t3",
+                    user_mid="u_after",
+                    asst_id="a_after",
+                    call_id="call_after",
+                    code=KEPT_AFTER_MARKER,
+                    ts_start="2026-07-01T15:02:01Z",
+                    ts_mid="2026-07-01T15:02:05Z",
+                    ts_end="2026-07-01T15:02:10Z",
+                ),
+                # Un-turned permission.resolved events (real wire shape: empty turn_id, occurred_at).
+                {
+                    "event_id": "ev_perm_keep",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "occurred_at": "2026-07-01T15:00:06Z",
+                    "event_type": "permission.resolved",
+                    "status": "completed",
+                    "subject": {"action": "allow", "permission_id": "perm_keep"},
+                    "payload": {
+                        "permission_id": "perm_keep",
+                        "action": "allow",
+                        "resolved_at": "2026-07-01T15:00:06Z",
+                    },
+                },
+                {
+                    "event_id": "ev_perm_disc",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "occurred_at": "2026-07-01T15:01:06Z",
+                    "event_type": "permission.resolved",
+                    "status": "completed",
+                    "subject": {"action": "allow", "permission_id": "perm_disc"},
+                    "payload": {
+                        "permission_id": "perm_disc",
+                        "action": "allow",
+                        "resolved_at": "2026-07-01T15:01:06Z",
+                    },
+                },
+                {
+                    "event_id": "ev_perm_ambig",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "occurred_at": "2026-07-01T15:08:00Z",
+                    "event_type": "permission.resolved",
+                    "status": "completed",
+                    "subject": {"action": "allow", "permission_id": "perm_ambig"},
+                    "payload": {
+                        "permission_id": "perm_ambig",
+                        "action": "allow",
+                        "resolved_at": "2026-07-01T15:08:00Z",
+                    },
+                },
+                # Retained root Session task observed during active turn (must survive).
+                {
+                    "event_id": "ev_task_root_keep",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "occurred_at": "2026-07-01T15:00:02Z",
+                    "event_type": "task.observed",
+                    "status": "running",
+                    "payload": {
+                        "observation_id": "obs_root_keep",
+                        "record": {
+                            "handle": "tsk_root",
+                            "kind": "Session",
+                            "invocation_id": "u_before",
+                            "wake_trigger": f"start {KEPT_BEFORE_MARKER}",
+                        },
+                    },
+                },
+                # Discarded follow-up Session task.observed carrying deleted user prose in wake_trigger.
+                {
+                    "event_id": "ev_task_disc_wake",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "occurred_at": "2026-07-01T15:01:02Z",
+                    "event_type": "task.observed",
+                    "status": "running",
+                    "payload": {
+                        "observation_id": "obs_disc_wake",
+                        "record": {
+                            "handle": "tsk_disc_followup",
+                            "kind": "Session",
+                            "invocation_id": "u_mid",
+                            "wake_trigger": f"rewound request {REMOVED_MARKER}",
+                        },
+                    },
+                },
+            ],
+        )
+
+        transcript = build_transcript(app, sid)
+        kept_iids = [row["id"] for row in transcript["interactions"]]
+        assert "question:q_kept_inv" in kept_iids
+        assert "question:q_kept_win" in kept_iids
+        assert "question:q_disc_win" not in kept_iids
+        assert "question:q_ambig_out" not in kept_iids
+
+        kept_eids = {ev["event_id"] for ev in transcript["semantic_events"]}
+        assert "ev_perm_keep" in kept_eids
+        assert "ev_perm_disc" not in kept_eids
+        assert "ev_perm_ambig" not in kept_eids
+        assert "ev_task_root_keep" in kept_eids
+        assert "ev_task_disc_wake" not in kept_eids
+        assert REMOVED_MARKER not in json.dumps(transcript)
+
+        issues = transcript["recording"]["issues"]
+        assert [
+            i["interaction_id"]
+            for i in issues
+            if i["reason"] == "ambiguous_rolled_back_interaction"
+        ] == ["question:q_ambig_out"]
+        assert [i["event_id"] for i in issues if i["reason"] == "ambiguous_rolled_back_event"] == [
+            "ev_perm_ambig"
+        ]
+
+        # /capture write_records receives the exact same scrubbed transcript.
+        written = write_records(app, sid, [sid])
+        assert written["written"] is True
+        rec_text = Path(written["records"][0]["path"]).read_text(encoding="utf-8")
+        assert REMOVED_MARKER not in rec_text
+        assert "q_kept_inv" in rec_text
+        assert "q_kept_win" in rec_text
+
+
+def test_native_export_snapshot_strips_discarded_tasks_and_artifact_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Native HTML export scrubs discarded snapshot tasks[] and artifacts[].versions[]."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "SnapWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions", json={"title": "Snap Rewind", "workspace_id": wid}
+        ).json()["id"]
+
+        app.state.messages[sid] = [
+            _msg(sid, "u1", "user", "keep1", turn_id="t1", created_at="2026-07-01T16:00:00Z"),
+            _msg(
+                sid,
+                "a1",
+                "assistant",
+                KEPT_BEFORE_MARKER,
+                turn_id="t1",
+                created_at="2026-07-01T16:00:10Z",
+                call_id="call_keep",
+                code=KEPT_BEFORE_MARKER,
+            ),
+        ]
+        _write_trace(
+            app,
+            sid,
+            [
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t1",
+                    user_mid="u1",
+                    asst_id="a1",
+                    call_id="call_keep",
+                    code=KEPT_BEFORE_MARKER,
+                    ts_start="2026-07-01T16:00:01Z",
+                    ts_mid="2026-07-01T16:00:05Z",
+                    ts_end="2026-07-01T16:00:10Z",
+                ),
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t2",
+                    user_mid="u_disc",
+                    asst_id="a_disc",
+                    call_id="call_disc",
+                    code=REMOVED_MARKER,
+                    ts_start="2026-07-01T16:01:01Z",
+                    ts_mid="2026-07-01T16:01:05Z",
+                    ts_end="2026-07-01T16:01:10Z",
+                ),
+            ],
+        )
+
+        snapshot = {
+            "schema": "clio.visual-review-snapshot.v1",
+            "responses": {
+                f"/v1/sessions/{sid}/tasks/query": {
+                    "status": 200,
+                    "json": {
+                        "total": 3,
+                        "tasks": [
+                            {
+                                "handle": "tsk_keep",
+                                "owner_session_id": sid,
+                                "invocation_id": "u1",
+                                "description": f"kept {KEPT_BEFORE_MARKER}",
+                            },
+                            {
+                                "handle": "tsk_disc",
+                                "owner_session_id": sid,
+                                "invocation_id": "u_disc",
+                                "description": f"discarded {REMOVED_MARKER}",
+                            },
+                            {
+                                "handle": "tsk_other_sess",
+                                "owner_session_id": "sess_unrelated",
+                                "invocation_id": "u_other",
+                                "description": "unrelated session task",
+                            },
+                        ],
+                    },
+                },
+                f"/v1/sessions/{sid}/artifacts": {
+                    "status": 200,
+                    "json": {
+                        "count": 2,
+                        "artifacts": [
+                            {
+                                "name": "report.md",
+                                "latest_version": 2,
+                                "head_artifact_id": "art_v2_disc",
+                                "aliases": {"latest": "art_v2_disc", "v1": "art_v1_keep"},
+                                "versions": [
+                                    {
+                                        "artifact_id": "art_v1_keep",
+                                        "version": 1,
+                                        "created_at": "2026-07-01T16:00:06Z",
+                                        "producer": {"session_id": sid, "call_id": "call_keep"},
+                                    },
+                                    {
+                                        "artifact_id": "art_v2_disc",
+                                        "version": 2,
+                                        "created_at": "2026-07-01T16:01:06Z",
+                                        "producer": {"session_id": sid, "call_id": "call_disc"},
+                                    },
+                                ],
+                            },
+                            {
+                                "name": "discarded.txt",
+                                "latest_version": 1,
+                                "head_artifact_id": "art_only_disc",
+                                "aliases": {},
+                                "versions": [
+                                    {
+                                        "artifact_id": "art_only_disc",
+                                        "version": 1,
+                                        "created_at": "2026-07-01T16:01:07Z",
+                                        "producer": {"session_id": sid, "call_id": "call_disc"},
+                                    }
+                                ],
+                            },
+                        ],
+                    },
+                },
+                "/v1/artifacts/art_only_disc/content": {
+                    "status": 200,
+                    "json": {"text": REMOVED_MARKER},
+                },
+            },
+        }
+
+        transcript = build_transcript(app, sid)
+        html_path, _ = build_session_export_with_summary(
+            app,
+            transcript,
+            "transcript",
+            visual_review={"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot},
+        )
+        try:
+            html_text = html_path.read_text(encoding="utf-8")
+            assert REMOVED_MARKER not in html_text
+            assert "art_v2_disc" not in html_text
+            assert "art_only_disc" not in html_text
+            assert "art_v1_keep" in html_text
+            assert "tsk_keep" in html_text
+            assert "tsk_other_sess" in html_text
+            pieces = parse_pieces_from_html(html_text)
+            art_responses = [
+                p["json"]
+                for k, p in pieces.items()
+                if k.startswith("resp-")
+                and isinstance(p, dict)
+                and isinstance(p.get("json"), dict)
+                and "artifacts" in p["json"]
+            ]
+            assert len(art_responses) == 1
+            arts = art_responses[0]["artifacts"]
+            assert [a["name"] for a in arts] == ["report.md"]
+            assert arts[0]["latest_version"] == 1
+            assert arts[0]["head_artifact_id"] == "art_v1_keep"
+            assert arts[0]["aliases"] == {"v1": "art_v1_keep"}
+            assert [v["artifact_id"] for v in arts[0]["versions"]] == ["art_v1_keep"]
+        finally:
+            html_path.unlink(missing_ok=True)
+
+
+def test_cold_start_resolved_connector_offer_history_and_unavailable_pre_fix_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resolved Add cards persist sanitized read-only history; pre-fix cold starts report absence."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "OfferHistoryWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions", json={"title": "Offer History", "workspace_id": wid}
+        ).json()["id"]
+
+        # 1. Resolve a detached Add card (submit) and a waited card (decline) via respond().
+        from clio_agent.gact import offer_detached, plugin_offer  # noqa: PLC0415
+
+        add_calls: list[str] = []
+
+        async def _fake_plugin_answer(_app: Any, row: dict[str, Any], action: str) -> None:
+            add_calls.append(f"{row['id']}:{action}")
+            row.update(
+                status="submitted" if action == "submit" else "declined",
+                updated_at="2026-07-01T17:00:05Z",
+            )
+
+        monkeypatch.setattr(plugin_offer, "answer", _fake_plugin_answer)
+        monkeypatch.setattr(offer_detached, "tell_agent", lambda *_a, **_kw: None)
+
+        connector_setup._rows(app)["offer_add_1"] = {
+            "id": "offer_add_1",
+            "intent": "add_plugin",
+            "detached": True,
+            "session_id": sid,
+            "connector_id": "",
+            "connector_name": "demo-plugin",
+            "plugin_id": "demo-plugin",
+            "plugin_ref": "market/demo-plugin",
+            "description": "Demo plugin",
+            "reason": "Need demo tools",
+            "agent_ref": "default",
+            "agent_name": "Default",
+            "tool_name": "offer_plugin",
+            "invocation_id": "call_offer_1",
+            "missing": [],
+            "offered_values": {"secret_token": "MUST_NOT_PERSIST"},
+            "status": "pending",
+            "created_at": "2026-07-01T17:00:01Z",
+        }
+        connector_setup._rows(app)["offer_dec_2"] = {
+            "id": "offer_dec_2",
+            "intent": "add_plugin",
+            "detached": False,
+            "session_id": sid,
+            "connector_id": "",
+            "connector_name": "other-plugin",
+            "plugin_id": "other-plugin",
+            "plugin_ref": "market/other-plugin",
+            "description": "Other plugin",
+            "reason": "Optional helper",
+            "agent_ref": "default",
+            "agent_name": "Default",
+            "tool_name": "offer_plugin",
+            "invocation_id": "call_offer_2",
+            "missing": [],
+            "status": "pending",
+            "created_at": "2026-07-01T17:00:02Z",
+        }
+
+        asyncio.run(connector_setup.respond(app, sid, "connector:offer_add_1", "submit"))
+        asyncio.run(connector_setup.respond(app, sid, "connector:offer_dec_2", "decline"))
+        assert add_calls == ["offer_add_1:submit", "offer_dec_2:decline"]
+
+        # Verify persisted metadata contains no secrets/form values/waiters.
+        sess = app.state.sessions.get(sid)
+        assert sess is not None
+        persisted = sess.metadata[connector_setup.RESOLVED_OFFERS_KEY]
+        assert len(persisted) == 2
+        assert "MUST_NOT_PERSIST" not in json.dumps(persisted)
+
+        # Inject a foreign-session record to verify strict ownership enforcement.
+        app.state.sessions.update(
+            sid,
+            metadata_patch={
+                connector_setup.RESOLVED_OFFERS_KEY: [
+                    *persisted,
+                    {
+                        "id": "foreign_1",
+                        "session_id": "sess_other",
+                        "intent": "add_plugin",
+                        "status": "submitted",
+                        "plugin_id": "foreign-plugin",
+                        "created_at": "2026-07-01T17:00:03Z",
+                    },
+                ]
+            },
+        )
+
+        # Simulate cold server restart: clear all in-memory connector_setups & block any replay.
+        app.state.connector_setups.clear()
+        add_calls.clear()
+
+        # Default pending /interactions must NOT re-offer or resurrect resolved cards.
+        pending_resp = client.get(f"/v1/sessions/{sid}/interactions")
+        assert pending_resp.status_code == 200
+        assert pending_resp.json()["interactions"] == []
+        assert app.state.connector_setups == {}
+        assert add_calls == []
+
+        # include_recent_resolved=true and export transcript both retain read-only history.
+        resolved_resp = client.get(f"/v1/sessions/{sid}/interactions?include_recent_resolved=true")
+        assert resolved_resp.status_code == 200
+        rows_by_id = {r["id"]: r for r in resolved_resp.json()["interactions"]}
+        assert set(rows_by_id) == {"connector:offer_add_1", "connector:offer_dec_2"}
+        assert rows_by_id["connector:offer_add_1"]["status"] == "answered"
+        assert rows_by_id["connector:offer_add_1"]["requires_human_response"] is False
+        assert rows_by_id["connector:offer_add_1"]["actions"] == []
+        assert rows_by_id["connector:offer_dec_2"]["status"] == "denied"
+        assert add_calls == []
+
+        app.state.messages[sid] = [
+            _msg(sid, "u_o1", "user", "offer", turn_id="t_o1", created_at="2026-07-01T17:00:00Z"),
+            Message(
+                id="a_o1",
+                session_id=sid,
+                role="assistant",
+                turn_id="t_o1",
+                created_at="2026-07-01T17:00:06Z",
+                parts=[
+                    {
+                        "id": "p_offer_1",
+                        "type": "tool_call",
+                        "call_id": "call_offer_1",
+                        "tool": "offer_plugin",
+                        "input": {"plugin": "demo-plugin"},
+                    },
+                    {
+                        "id": "p_offer_1_res",
+                        "type": "tool_result",
+                        "call_id": "call_offer_1",
+                        "tool": "offer_plugin",
+                        "result": {
+                            "outcome": "plugin_offer_shown",
+                            "plugin": "demo-plugin",
+                            "offered": True,
+                        },
+                    },
+                ],
+            ),
+        ]
+        transcript = build_transcript(app, sid)
+        assert {r["id"] for r in transcript["interactions"]} == {
+            "connector:offer_add_1",
+            "connector:offer_dec_2",
+        }
+        assert not any(
+            i["reason"] == "connector_setup_history_unavailable"
+            for i in transcript["recording"]["issues"]
+        )
+
+        # 2. Pre-fix cold-start session (no resolved_connector_offers on disk): report honestly.
+        legacy_sid = client.post(
+            "/v1/sessions", json={"title": "Legacy Offer Cold Start", "workspace_id": wid}
+        ).json()["id"]
+        app.state.messages[legacy_sid] = [
+            _msg(
+                legacy_sid,
+                "u_leg",
+                "user",
+                "need plugin",
+                turn_id="t_leg",
+                created_at="2026-07-01T17:10:00Z",
+            ),
+            Message(
+                id="a_leg",
+                session_id=legacy_sid,
+                role="assistant",
+                turn_id="t_leg",
+                created_at="2026-07-01T17:10:05Z",
+                parts=[
+                    {
+                        "id": "p_leg_call",
+                        "type": "tool_call",
+                        "call_id": "call_offer_legacy",
+                        "tool": "offer_plugin",
+                        "input": {"plugin": "legacy-plugin"},
+                    },
+                    {
+                        "id": "p_leg_res",
+                        "type": "tool_result",
+                        "call_id": "call_offer_legacy",
+                        "tool": "offer_plugin",
+                        "result": {
+                            "outcome": "plugin_offer_shown",
+                            "plugin": "legacy-plugin",
+                            "offered": True,
+                        },
+                    },
+                ],
+            ),
+        ]
+        legacy_transcript = build_transcript(app, legacy_sid)
+        assert legacy_transcript["interactions"] == []
+        unavail = [
+            i
+            for i in legacy_transcript["recording"]["issues"]
+            if i["reason"] == "connector_setup_history_unavailable"
+        ]
+        assert len(unavail) == 1
+        assert unavail[0]["call_id"] == "call_offer_legacy"
+        assert unavail[0]["plugin_id"] == "legacy-plugin"

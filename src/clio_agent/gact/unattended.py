@@ -53,6 +53,7 @@ RESERVED_METADATA_KEYS = frozenset(
         REFUSED_KEY,
         "mcp_app_view_grants",  # a person's allow of a view (mcp_app_view_grants)
         "pending_detached_offers",  # server-owned pending detached offer cards
+        "resolved_connector_offers",  # server-owned resolved offer card history (read-only)
     }
 )
 

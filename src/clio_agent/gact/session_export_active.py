@@ -62,6 +62,9 @@ class ActiveBranchScope:
     active_events: tuple[dict[str, Any], ...]
     discarded_events: tuple[dict[str, Any], ...]
     ambiguous_issues: tuple[dict[str, Any], ...]
+    active_question_ids: frozenset[str] = frozenset()
+    discarded_question_ids: frozenset[str] = frozenset()
+    discarded_task_handles: frozenset[str] = frozenset()
 
 
 def _parse_iso_ts(value: Any) -> float | None:
@@ -77,6 +80,15 @@ def _parse_iso_ts(value: Any) -> float | None:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.timestamp()
+
+
+def _event_ts(ev: Mapping[str, Any]) -> float | None:
+    """Parse the canonical timestamp of a semantic event (``occurred_at`` on real traces)."""
+    return (
+        _parse_iso_ts(ev.get("occurred_at"))
+        or _parse_iso_ts(ev.get("ts"))
+        or _parse_iso_ts(ev.get("timestamp"))
+    )
 
 
 def _canonical_input_key(value: Any) -> str:
@@ -323,6 +335,106 @@ def _event_permission_id(ev: Mapping[str, Any]) -> str:
     return ""
 
 
+_QUESTION_ID_KEYS = ("question_id", "task_handle", "pending_user_question_id")
+
+
+def _collect_question_ids_from_mapping(
+    mapping: Mapping[str, Any] | None, out: set[str], *, parse_json_fields: bool = False
+) -> None:
+    if not isinstance(mapping, Mapping):
+        return
+    for key in _QUESTION_ID_KEYS:
+        val = mapping.get(key)
+        if isinstance(val, str) and val:
+            out.add(val)
+    meta = mapping.get("metadata")
+    if isinstance(meta, Mapping):
+        for key in (*_QUESTION_ID_KEYS, "ask_user_question_id", "answers_question_id"):
+            val = meta.get(key)
+            if isinstance(val, str) and val:
+                out.add(val)
+    if parse_json_fields:
+        for key in ("result", "output"):
+            val = mapping.get(key)
+            if isinstance(val, Mapping):
+                _collect_question_ids_from_mapping(val, out)
+            elif isinstance(val, str):
+                stripped = val.lstrip()
+                if stripped.startswith("{"):
+                    try:
+                        parsed = json.loads(stripped)
+                    except ValueError:
+                        parsed = None
+                    if isinstance(parsed, Mapping):
+                        _collect_question_ids_from_mapping(parsed, out)
+
+
+def _event_question_ids(ev: Mapping[str, Any]) -> set[str]:
+    ids: set[str] = set()
+    etype = str(ev.get("event_type") or "")
+    subject = ev.get("subject")
+    payload = ev.get("payload")
+    if isinstance(subject, Mapping):
+        _collect_question_ids_from_mapping(subject, ids)
+        if etype.startswith(("question.", "ask_user.")):
+            for key in ("id", "handle"):
+                val = subject.get(key)
+                if isinstance(val, str) and val:
+                    ids.add(val)
+    if isinstance(payload, Mapping):
+        _collect_question_ids_from_mapping(payload, ids, parse_json_fields=True)
+        if etype.startswith(("question.", "ask_user.")):
+            for key in ("id", "handle"):
+                val = payload.get(key)
+                if isinstance(val, str) and val:
+                    ids.add(val)
+        if etype == "task.observed":
+            record = payload.get("record")
+            if isinstance(record, Mapping) and str(record.get("kind") or "") == "Question":
+                handle = record.get("handle")
+                if isinstance(handle, str) and handle:
+                    ids.add(handle)
+                details = record.get("details")
+                if isinstance(details, Mapping):
+                    _collect_question_ids_from_mapping(details, ids)
+    return ids
+
+
+def _extract_message_question_ids(messages: Sequence[Any]) -> set[str]:
+    """Extract exact structured question IDs / task handles from retained messages."""
+    ids: set[str] = set()
+    for msg in messages:
+        meta = _msg_field(msg, "metadata")
+        if isinstance(meta, Mapping):
+            for key in (*_QUESTION_ID_KEYS, "ask_user_question_id", "answers_question_id"):
+                val = meta.get(key)
+                if isinstance(val, str) and val:
+                    ids.add(val)
+            tools_called = meta.get("tools_called")
+            if isinstance(tools_called, list):
+                for item in tools_called:
+                    if isinstance(item, Mapping):
+                        _collect_question_ids_from_mapping(item, ids, parse_json_fields=True)
+        parts = _msg_field(msg, "parts") or ()
+        for part in parts:
+            part_meta = _msg_field(part, "metadata")
+            if isinstance(part_meta, Mapping):
+                _collect_question_ids_from_mapping(part_meta, ids)
+            part_result = _msg_field(part, "result")
+            if isinstance(part_result, Mapping):
+                _collect_question_ids_from_mapping(part_result, ids)
+            elif isinstance(part_result, str):
+                stripped = part_result.lstrip()
+                if stripped.startswith("{"):
+                    try:
+                        parsed = json.loads(stripped)
+                    except ValueError:
+                        parsed = None
+                    if isinstance(parsed, Mapping):
+                        _collect_question_ids_from_mapping(parsed, ids)
+    return ids
+
+
 def _event_tool_signature(ev: Mapping[str, Any]) -> tuple[str, str] | None:
     etype = str(ev.get("event_type") or "")
     if etype != "tool.call.started":
@@ -467,8 +579,10 @@ def resolve_active_branch(
 
     # Index every turn seen in raw_events.
     turn_completed_mids: dict[str, set[str]] = {}
+    turn_all_mids: dict[str, set[str]] = {}
     turn_call_ids: dict[str, set[str]] = {}
     turn_perm_ids: dict[str, set[str]] = {}
+    turn_question_ids: dict[str, set[str]] = {}
     turn_ts_bounds: dict[str, list[float]] = {}
     turn_terminal: set[str] = set()
     all_event_turns: set[str] = set()
@@ -482,6 +596,8 @@ def resolve_active_branch(
             continue
         all_event_turns.add(tid)
         mids = _event_message_ids(ev)
+        if mids:
+            turn_all_mids.setdefault(tid, set()).update(mids)
         if etype in _TERMINAL_TURN_EVENTS:
             turn_terminal.add(tid)
             if mids:
@@ -496,7 +612,10 @@ def resolve_active_branch(
         pid = _event_permission_id(ev)
         if pid:
             turn_perm_ids.setdefault(tid, set()).add(pid)
-        ts = _parse_iso_ts(ev.get("ts"))
+        qids = _event_question_ids(ev)
+        if qids:
+            turn_question_ids.setdefault(tid, set()).update(qids)
+        ts = _event_ts(ev)
         if ts is not None:
             bounds = turn_ts_bounds.get(tid)
             if bounds is None:
@@ -561,16 +680,20 @@ def resolve_active_branch(
     discarded_pids: set[str] = set()
     active_sigs: set[tuple[str, str]] = set()
     discarded_sigs: set[tuple[str, str]] = set()
+    active_qids: set[str] = _extract_message_question_ids(messages)
+    discarded_qids: set[str] = set()
 
     for tid in discarded_turns:
-        discarded_mids.update(turn_completed_mids.get(tid, set()) - retained_mids)
+        discarded_mids.update(turn_all_mids.get(tid, set()) - retained_mids)
         discarded_cids.update(turn_call_ids.get(tid, set()) - retained_call_ids)
         discarded_pids.update(turn_perm_ids.get(tid, set()))
+        discarded_qids.update(turn_question_ids.get(tid, set()))
 
     for tid in active_turns:
         completed_mids = turn_completed_mids.get(tid, set())
         discarded_attempt_mids = completed_mids - retained_mids
         discarded_mids.update(discarded_attempt_mids)
+        active_qids.update(turn_question_ids.get(tid, set()))
         if discarded_attempt_mids and (completed_mids & retained_mids):
             # Retried turn sharing a turn_id: only calls attached to retained messages survive.
             for cid in turn_call_ids.get(tid, set()):
@@ -583,6 +706,7 @@ def resolve_active_branch(
             active_pids.update(turn_perm_ids.get(tid, set()))
 
     discarded_pids -= active_pids
+    discarded_qids -= active_qids
 
     has_discarded = bool(has_rollback_meta or discarded_turns or discarded_mids or discarded_cids)
 
@@ -605,6 +729,9 @@ def resolve_active_branch(
             active_events=tuple(raw_events),
             discarded_events=(),
             ambiguous_issues=(),
+            active_question_ids=frozenset(active_qids),
+            discarded_question_ids=frozenset(),
+            discarded_task_handles=frozenset(),
         )
 
     active_windows = tuple(
@@ -613,6 +740,121 @@ def resolve_active_branch(
     discarded_windows = tuple(
         (bounds[0], bounds[1]) for tid, bounds in turn_ts_bounds.items() if tid in discarded_turns
     )
+
+    discarded_invocations = discarded_mids | discarded_turns | discarded_cids
+    retained_invocations = retained_mids | retained_turns | active_turns | active_cids
+
+    # Identify discarded task handles (e.g. Session tasks with wake_trigger/description or
+    # Question/Subagent tasks tied to deleted user messages, turns, or tool calls).
+    discarded_task_handles: set[str] = set()
+    observed_task_parents: list[tuple[str, str]] = []
+
+    for ev in raw_events:
+        if str(ev.get("event_type") or "") != "task.observed":
+            continue
+        payload = ev.get("payload")
+        if not isinstance(payload, Mapping):
+            continue
+        record = payload.get("record")
+        if not isinstance(record, Mapping):
+            continue
+        handle = str(record.get("handle") or "")
+        owner = record.get("owner")
+        parent_handle = str(owner.get("parent_handle") or "") if isinstance(owner, Mapping) else ""
+        if handle and parent_handle:
+            observed_task_parents.append((handle, parent_handle))
+        inv = str(record.get("invocation_id") or "")
+        ptid = str(record.get("parent_turn_id") or "")
+        obs_id = str(payload.get("observation_id") or "")
+        is_followup_discarded = (
+            obs_id.startswith("followup:") and obs_id.removeprefix("followup:") in discarded_cids
+        )
+        ev_tid = str(ev.get("turn_id") or "")
+        ev_ts = _event_ts(ev)
+        in_discarded_only = (
+            not ev_tid
+            and _in_windows(ev_ts, discarded_windows)
+            and not _in_windows(ev_ts, active_windows)
+        )
+        is_retained_task = bool(inv and inv in retained_invocations) or bool(
+            ptid and ptid in (retained_turns | active_turns | retained_mids)
+        )
+        is_question = str(record.get("kind") or "") == "Question"
+        if not is_retained_task and (
+            (inv and inv in discarded_invocations)
+            or (ptid and ptid in (discarded_turns | discarded_mids))
+            or is_followup_discarded
+            or (ev_tid and ev_tid in discarded_turns)
+            or (is_question and (handle in discarded_qids or (not inv and in_discarded_only)))
+        ):
+            if handle:
+                discarded_task_handles.add(handle)
+                if is_question:
+                    discarded_qids.add(handle)
+
+    history = getattr(getattr(app, "state", None), "task_history", None)
+    if history is not None:
+        from clio_agent.errors import ClioError  # noqa: PLC0415
+
+        session_handles_fn = getattr(history, "session_handles", None)
+        found_handles: Any = ()
+        if callable(session_handles_fn):
+            try:
+                found_handles = session_handles_fn(sid)
+            except (ClioError, OSError, ValueError):
+                found_handles = ()
+        if isinstance(found_handles, (set, frozenset, list, tuple)):
+            for handle in found_handles:
+                if not isinstance(handle, str) or not handle:
+                    continue
+                task = history.task_snapshot(handle)
+                if task is None:
+                    continue
+                parent_handle = str(getattr(task.owner, "parent_handle", "") or "")
+                if parent_handle:
+                    observed_task_parents.append((handle, parent_handle))
+                inv = str(getattr(task, "invocation_id", "") or "")
+                src_mid = ""
+                q_detail_id = ""
+                if task.kind == "Question" and task.details is not None:
+                    try:
+                        raw_details = history.read_content(task.details)
+                    except (ClioError, KeyError, OSError, ValueError):
+                        raw_details = None
+                    if isinstance(raw_details, Mapping):
+                        meta = raw_details.get("metadata")
+                        if isinstance(meta, Mapping):
+                            if not inv and isinstance(meta.get("invocation_id"), str):
+                                inv = meta["invocation_id"]
+                            if isinstance(meta.get("source_user_message_id"), str):
+                                src_mid = meta["source_user_message_id"]
+                        if isinstance(raw_details.get("question_id"), str):
+                            q_detail_id = raw_details["question_id"]
+                if (inv and inv in discarded_invocations) or (
+                    src_mid and src_mid in discarded_mids
+                ):
+                    discarded_task_handles.add(handle)
+                    if task.kind == "Question":
+                        discarded_qids.add(handle)
+                        if q_detail_id:
+                            discarded_qids.add(q_detail_id)
+                elif task.kind == "Question" and (
+                    (inv and inv in retained_invocations) or (src_mid and src_mid in retained_mids)
+                ):
+                    active_qids.add(handle)
+                    if q_detail_id:
+                        active_qids.add(q_detail_id)
+
+    # Propagate discarded status to child task handles whose parent task handle was discarded.
+    propagating = True
+    while propagating:
+        propagating = False
+        for handle, parent_handle in observed_task_parents:
+            if parent_handle in discarded_task_handles and handle not in discarded_task_handles:
+                discarded_task_handles.add(handle)
+                propagating = True
+
+    discarded_qids -= active_qids
 
     # Gather canonical tool signatures from turned events so unturned permissions can be matched.
     for ev in raw_events:
@@ -651,6 +893,33 @@ def resolve_active_branch(
             elif verdict == "discarded":
                 discarded_pids.add(pid)
 
+    # Pre-link un-turned permission.requested / permission.resolved pairs by permission_id
+    # when either event falls unambiguously inside a retained or discarded turn window.
+    for ev in raw_events:
+        etype = str(ev.get("event_type") or "")
+        if etype not in _PERMISSION_EVENTS or ev.get("turn_id"):
+            continue
+        pid = _event_permission_id(ev)
+        if not pid or pid in active_pids or pid in discarded_pids:
+            continue
+        mids = _event_message_ids(ev)
+        cids = _event_call_ids(ev)
+        if (mids and mids <= discarded_mids) or (cids and cids <= discarded_cids):
+            discarded_pids.add(pid)
+            continue
+        if (mids and mids & retained_mids) or (cids and cids & active_cids):
+            active_pids.add(pid)
+            continue
+        raw_payload = ev.get("payload")
+        payload = raw_payload if isinstance(raw_payload, Mapping) else {}
+        ev_ts = _event_ts(ev) or _parse_iso_ts(payload.get("resolved_at"))
+        in_active = _in_windows(ev_ts, active_windows)
+        in_discarded = _in_windows(ev_ts, discarded_windows)
+        if in_discarded and not in_active:
+            discarded_pids.add(pid)
+        elif in_active and not in_discarded:
+            active_pids.add(pid)
+
     # Filter semantic events into active vs discarded; surface genuinely ambiguous un-turned events.
     kept_events: list[dict[str, Any]] = []
     dropped_events: list[dict[str, Any]] = []
@@ -664,6 +933,32 @@ def resolve_active_branch(
         mids = _event_message_ids(ev)
         cids = _event_call_ids(ev)
         pid = _event_permission_id(ev)
+
+        if etype == "task.observed":
+            raw_payload = ev.get("payload")
+            t_payload: Mapping[str, Any] = raw_payload if isinstance(raw_payload, Mapping) else {}
+            record = t_payload.get("record")
+            record_map: Mapping[str, Any] = record if isinstance(record, Mapping) else {}
+            handle = str(record_map.get("handle") or "")
+            owner = record_map.get("owner")
+            parent_handle = (
+                str(owner.get("parent_handle") or "") if isinstance(owner, Mapping) else ""
+            )
+            inv = str(record_map.get("invocation_id") or "")
+            ptid = str(record_map.get("parent_turn_id") or "")
+            obs_id = str(t_payload.get("observation_id") or "")
+            if (
+                (handle and handle in discarded_task_handles)
+                or (parent_handle and parent_handle in discarded_task_handles)
+                or (inv and inv in discarded_invocations)
+                or (ptid and ptid in (discarded_turns | discarded_mids))
+                or (
+                    obs_id.startswith("followup:")
+                    and obs_id.removeprefix("followup:") in discarded_cids
+                )
+            ):
+                dropped_events.append(ev)
+                continue
 
         if tid:
             if tid in discarded_turns:
@@ -680,6 +975,7 @@ def resolve_active_branch(
             dropped_events.append(ev)
             continue
         if (mids and mids & retained_mids) or (cids and cids & active_cids):
+            active_qids.update(_event_question_ids(ev) - discarded_qids)
             kept_events.append(ev)
             continue
 
@@ -691,8 +987,8 @@ def resolve_active_branch(
                 kept_events.append(ev)
                 continue
             raw_payload = ev.get("payload")
-            payload: Mapping[str, Any] = raw_payload if isinstance(raw_payload, Mapping) else {}
-            ev_ts = _parse_iso_ts(ev.get("ts")) or _parse_iso_ts(payload.get("resolved_at"))
+            payload = raw_payload if isinstance(raw_payload, Mapping) else {}
+            ev_ts = _event_ts(ev) or _parse_iso_ts(payload.get("resolved_at"))
             in_active = _in_windows(ev_ts, active_windows)
             in_discarded = _in_windows(ev_ts, discarded_windows)
             if in_discarded and not in_active:
@@ -720,12 +1016,14 @@ def resolve_active_branch(
             )
             continue
 
-        ev_ts = _parse_iso_ts(ev.get("ts"))
+        ev_ts = _event_ts(ev)
         in_active = _in_windows(ev_ts, active_windows)
         in_discarded = _in_windows(ev_ts, discarded_windows)
         if in_discarded and not in_active:
             dropped_events.append(ev)
             continue
+        if in_active and not in_discarded:
+            active_qids.update(_event_question_ids(ev) - discarded_qids)
         kept_events.append(ev)
 
     return ActiveBranchScope(
@@ -746,6 +1044,9 @@ def resolve_active_branch(
         active_events=tuple(kept_events),
         discarded_events=tuple(dropped_events),
         ambiguous_issues=tuple(issues),
+        active_question_ids=frozenset(active_qids),
+        discarded_question_ids=frozenset(discarded_qids),
+        discarded_task_handles=frozenset(discarded_task_handles),
     )
 
 
@@ -823,13 +1124,28 @@ def _classify_interaction_row(
         return "active"
 
     if kind == "connector_setup":
+        source = row.get("source")
+        source = source if isinstance(source, Mapping) else {}
         mid = str(payload.get("message_id") or "")
         tid = str(payload.get("turn_id") or "")
-        cid = str(payload.get("call_id") or "")
+        cid = str(
+            payload.get("call_id")
+            or payload.get("invocation_id")
+            or source.get("invocation_id")
+            or ""
+        )
         if (
             (mid and mid in scope.discarded_message_ids)
             or (tid and tid in scope.discarded_turn_ids)
-            or (cid and cid in scope.discarded_call_ids)
+            or (
+                cid
+                and cid
+                in (
+                    scope.discarded_call_ids
+                    | scope.discarded_turn_ids
+                    | scope.discarded_message_ids
+                )
+            )
         ):
             return "discarded"
         return "active"
@@ -858,12 +1174,65 @@ def _classify_interaction_row(
         return verdict
 
     if kind == "question":
-        tid = str(payload.get("turn_id") or "")
-        cid = str(payload.get("call_id") or "")
-        if (tid and tid in scope.discarded_turn_ids) or (cid and cid in scope.discarded_call_ids):
+        source = row.get("source")
+        source = source if isinstance(source, Mapping) else {}
+        meta = payload.get("metadata")
+        meta = meta if isinstance(meta, Mapping) else {}
+        elicitation = meta.get("elicitation")
+        elicitation = elicitation if isinstance(elicitation, Mapping) else {}
+
+        tid = str(payload.get("turn_id") or meta.get("turn_id") or "")
+        if tid:
+            if tid in scope.discarded_turn_ids:
+                return "discarded"
+            if tid in scope.retained_turn_ids:
+                return "active"
+
+        inv_ids = {
+            v
+            for v in (
+                payload.get("call_id"),
+                source.get("invocation_id"),
+                meta.get("invocation_id"),
+                elicitation.get("invocation_id"),
+            )
+            if isinstance(v, str) and v
+        }
+        discarded_invocations = (
+            scope.discarded_call_ids | scope.discarded_message_ids | scope.discarded_turn_ids
+        )
+        retained_invocations = (
+            scope.retained_call_ids | scope.retained_message_ids | scope.retained_turn_ids
+        )
+        if inv_ids & discarded_invocations:
             return "discarded"
-        if (tid and tid in scope.retained_turn_ids) or (cid and cid in scope.retained_call_ids):
+        if inv_ids & retained_invocations:
             return "active"
+
+        src_mids = {
+            v
+            for v in (payload.get("message_id"), meta.get("source_user_message_id"))
+            if isinstance(v, str) and v
+        }
+        if src_mids & scope.discarded_message_ids:
+            return "discarded"
+        if src_mids & scope.retained_message_ids:
+            return "active"
+
+        q_ids = {
+            v
+            for v in (
+                row.get("task_id"),
+                payload.get("task_handle"),
+                payload.get("question_id"),
+            )
+            if isinstance(v, str) and v
+        }
+        if q_ids & (scope.discarded_question_ids | scope.discarded_task_handles):
+            return "discarded"
+        if q_ids & scope.active_question_ids:
+            return "active"
+
         ts = _parse_iso_ts(row.get("created_at") or payload.get("created_at"))
         in_discarded_win = _in_windows(ts, scope.discarded_turn_windows)
         in_active_win = _in_windows(ts, scope.active_turn_windows)
@@ -1185,48 +1554,365 @@ def discarded_tool_outputs(scope: ActiveBranchScope) -> ReferencedToolOutputs:
     return referenced_tool_outputs([synthetic_row]).get(scope.session_id, ReferencedToolOutputs())
 
 
+def excluded_descendant_ids(
+    app: Any,
+    root_sid: str,
+    scopes: Mapping[str, ActiveBranchScope],
+) -> frozenset[str]:
+    """Return descendant session IDs excluded from ``scopes`` by active-branch filtering."""
+    from clio_agent.gact.session_descendants import descendant_walk  # noqa: PLC0415
+
+    walk, _ = descendant_walk(app, root_sid)
+    excluded: set[str] = set()
+    for item in walk:
+        if item.session_id in scopes:
+            continue
+        if item.parent_session_id in excluded:
+            excluded.add(item.session_id)
+            continue
+        parent_scope = scopes.get(item.parent_session_id)
+        if parent_scope is not None and parent_scope.has_discarded_history:
+            excluded.add(item.session_id)
+    return frozenset(excluded)
+
+
+def _snapshot_url_session_id(key: str) -> str:
+    marker = "/v1/sessions/"
+    idx = key.find(marker)
+    if idx < 0:
+        return ""
+    rest = key[idx + len(marker) :]
+    return rest.split("/", 1)[0].split("?", 1)[0]
+
+
+def _snapshot_task_is_discarded(
+    item: Mapping[str, Any],
+    *,
+    url_sid: str,
+    rewound_scopes: Mapping[str, ActiveBranchScope],
+    all_discarded_handles: frozenset[str],
+    all_discarded_invocations: frozenset[str],
+    excluded_sessions: frozenset[str],
+) -> bool:
+    handle = str(
+        item.get("handle") or item.get("handle_id") or item.get("task_id") or item.get("id") or ""
+    )
+    if handle and handle in all_discarded_handles:
+        return True
+    owner = item.get("owner")
+    owner_map: Mapping[str, Any] = owner if isinstance(owner, Mapping) else {}
+    parent_handle = str(owner_map.get("parent_handle") or item.get("parent_handle") or "")
+    if parent_handle and parent_handle in all_discarded_handles:
+        return True
+    owner_sid = str(
+        owner_map.get("session_id")
+        or item.get("owner_session_id")
+        or item.get("session_id")
+        or item.get("parent_session_id")
+        or url_sid
+        or ""
+    )
+    parent_sid = str(item.get("parent_session_id") or "")
+    child_sid = str(item.get("child_session_id") or "")
+    if (owner_sid and owner_sid in excluded_sessions) or (
+        child_sid and child_sid in excluded_sessions
+    ):
+        return True
+    inv = str(item.get("invocation_id") or "")
+    ptid = str(item.get("parent_turn_id") or "")
+    matched_scopes = [
+        rewound_scopes[sid] for sid in (owner_sid, parent_sid) if sid and sid in rewound_scopes
+    ]
+    if matched_scopes:
+        for scope in matched_scopes:
+            scope_disc_inv = (
+                scope.discarded_message_ids | scope.discarded_turn_ids | scope.discarded_call_ids
+            )
+            if (inv and inv in scope_disc_inv) or (ptid and ptid in scope_disc_inv):
+                return True
+    elif not owner_sid and not parent_sid:
+        if (inv and inv in all_discarded_invocations) or (
+            ptid and ptid in all_discarded_invocations
+        ):
+            return True
+    return False
+
+
+def _artifact_version_is_discarded(
+    version: Mapping[str, Any],
+    *,
+    discarded_calls_by_sid: Mapping[str, frozenset[str]],
+    all_discarded_calls: frozenset[str],
+    excluded_sessions: frozenset[str],
+) -> bool:
+    producer = version.get("producer")
+    if not isinstance(producer, Mapping):
+        return False
+    producer_sid = str(producer.get("session_id") or "")
+    if producer_sid and producer_sid in excluded_sessions:
+        return True
+    call_id = str(producer.get("call_id") or "")
+    if not call_id:
+        return False
+    if producer_sid:
+        return call_id in discarded_calls_by_sid.get(producer_sid, frozenset())
+    return call_id in all_discarded_calls
+
+
+def _filter_artifact_list(
+    records: Sequence[Any],
+    *,
+    discarded_calls_by_sid: Mapping[str, frozenset[str]],
+    all_discarded_calls: frozenset[str],
+    excluded_sessions: frozenset[str],
+    dropped_artifact_ids: set[str],
+) -> tuple[list[Any], bool]:
+    kept: list[Any] = []
+    changed = False
+    for record in records:
+        if not isinstance(record, Mapping):
+            kept.append(record)
+            continue
+        versions = record.get("versions")
+        if isinstance(versions, list):
+            kept_versions: list[Any] = []
+            dropped_in_record: set[str] = set()
+            for ver in versions:
+                if isinstance(ver, Mapping) and _artifact_version_is_discarded(
+                    ver,
+                    discarded_calls_by_sid=discarded_calls_by_sid,
+                    all_discarded_calls=all_discarded_calls,
+                    excluded_sessions=excluded_sessions,
+                ):
+                    aid = str(ver.get("artifact_id") or ver.get("id") or "")
+                    if aid:
+                        dropped_in_record.add(aid)
+                        dropped_artifact_ids.add(aid)
+                else:
+                    kept_versions.append(ver)
+            if not dropped_in_record:
+                kept.append(record)
+                continue
+            changed = True
+            if not kept_versions:
+                for key in ("head_artifact_id", "artifact_id", "id"):
+                    aid = str(record.get(key) or "")
+                    if aid:
+                        dropped_artifact_ids.add(aid)
+                continue
+            updated_record = {**record, "versions": kept_versions}
+            version_maps = [v for v in kept_versions if isinstance(v, Mapping)]
+            if version_maps:
+                head = max(
+                    version_maps,
+                    key=lambda v: (
+                        int(v["version"]) if isinstance(v.get("version"), int) else 0,
+                        str(v.get("created_at") or ""),
+                    ),
+                )
+                if "latest_version" in updated_record and isinstance(head.get("version"), int):
+                    updated_record["latest_version"] = head["version"]
+                if "head_artifact_id" in updated_record and head.get("artifact_id"):
+                    updated_record["head_artifact_id"] = str(head["artifact_id"])
+            aliases = record.get("aliases")
+            if isinstance(aliases, Mapping):
+                updated_record["aliases"] = {
+                    k: v for k, v in aliases.items() if str(v or "") not in dropped_in_record
+                }
+            if isinstance(record.get("producing_session_ids"), list):
+                updated_record["producing_session_ids"] = sorted(
+                    {
+                        str((v.get("producer") or {}).get("session_id") or "")
+                        for v in version_maps
+                        if isinstance(v.get("producer"), Mapping)
+                    }
+                    - {""}
+                )
+            kept.append(updated_record)
+            continue
+        if _artifact_version_is_discarded(
+            record,
+            discarded_calls_by_sid=discarded_calls_by_sid,
+            all_discarded_calls=all_discarded_calls,
+            excluded_sessions=excluded_sessions,
+        ):
+            changed = True
+            for key in ("artifact_id", "id", "head_artifact_id"):
+                aid = str(record.get(key) or "")
+                if aid:
+                    dropped_artifact_ids.add(aid)
+            continue
+        kept.append(record)
+    return kept, changed
+
+
+def filter_snapshot_for_active_branch(
+    snapshot: Mapping[str, Any],
+    *,
+    scopes: Mapping[str, ActiveBranchScope],
+    excluded_ids_by_session: Mapping[str, frozenset[str]] | None = None,
+    excluded_session_ids: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    """Strip rolled-back interactions, tasks, and artifact versions from export snapshots."""
+    raw_responses = snapshot.get("responses")
+    rewound_scopes = {sid: sc for sid, sc in scopes.items() if sc.has_discarded_history}
+    excluded_map: Mapping[str, frozenset[str]] = excluded_ids_by_session or {}
+    if not isinstance(raw_responses, Mapping) or (
+        not rewound_scopes and not any(excluded_map.values()) and not excluded_session_ids
+    ):
+        return dict(snapshot)
+
+    all_discarded_handles = frozenset().union(
+        *(sc.discarded_task_handles for sc in rewound_scopes.values())
+    )
+    all_discarded_invocations = frozenset().union(
+        *(
+            sc.discarded_message_ids | sc.discarded_turn_ids | sc.discarded_call_ids
+            for sc in rewound_scopes.values()
+        )
+    )
+    discarded_calls_by_sid = {
+        sid: sc.discarded_call_ids for sid, sc in rewound_scopes.items() if sc.discarded_call_ids
+    }
+    all_discarded_calls = frozenset().union(*discarded_calls_by_sid.values())
+
+    updated_responses: dict[str, Any] = {}
+    dropped_artifact_ids: set[str] = set()
+    changed = False
+
+    for key, entry in raw_responses.items():
+        if not isinstance(key, str) or not isinstance(entry, Mapping):
+            updated_responses[key] = entry
+            continue
+        payload = entry.get("json")
+        if not isinstance(payload, Mapping):
+            updated_responses[key] = entry
+            continue
+        updated_payload: dict[str, Any] = dict(payload)
+        entry_changed = False
+        url_sid = _snapshot_url_session_id(key)
+
+        # 1. Interactions lists (/v1/sessions/{sid}/interactions)
+        if isinstance(payload.get("interactions"), list):
+            matched_excluded = excluded_map.get(url_sid, frozenset())
+            if matched_excluded:
+                filtered = [
+                    item
+                    for item in payload["interactions"]
+                    if not (
+                        isinstance(item, Mapping) and str(item.get("id") or "") in matched_excluded
+                    )
+                ]
+                if len(filtered) != len(payload["interactions"]):
+                    entry_changed = True
+                    updated_payload["interactions"] = filtered
+                    if isinstance(payload.get("total"), int):
+                        updated_payload["total"] = len(filtered)
+
+        # 2. Task query lists (/v1/tasks/query, /v1/sessions/{sid}/tasks/query) & single-task rows
+        if isinstance(payload.get("tasks"), list) and (
+            all_discarded_handles or all_discarded_invocations or excluded_session_ids
+        ):
+            filtered_tasks = [
+                item
+                for item in payload["tasks"]
+                if not (
+                    isinstance(item, Mapping)
+                    and _snapshot_task_is_discarded(
+                        item,
+                        url_sid=url_sid,
+                        rewound_scopes=rewound_scopes,
+                        all_discarded_handles=all_discarded_handles,
+                        all_discarded_invocations=all_discarded_invocations,
+                        excluded_sessions=excluded_session_ids,
+                    )
+                )
+            ]
+            if len(filtered_tasks) != len(payload["tasks"]):
+                entry_changed = True
+                updated_payload["tasks"] = filtered_tasks
+                if isinstance(payload.get("total"), int):
+                    updated_payload["total"] = len(filtered_tasks)
+        elif (
+            ("/tasks/" in key or "/agent-tasks/" in key)
+            and (all_discarded_handles or all_discarded_invocations or excluded_session_ids)
+            and _snapshot_task_is_discarded(
+                payload,
+                url_sid=url_sid,
+                rewound_scopes=rewound_scopes,
+                all_discarded_handles=all_discarded_handles,
+                all_discarded_invocations=all_discarded_invocations,
+                excluded_sessions=excluded_session_ids,
+            )
+        ):
+            changed = True
+            continue
+
+        # 3. Artifact lists (/artifacts -> artifacts[], used[])
+        if discarded_calls_by_sid or excluded_session_ids:
+            for list_key in ("artifacts", "used"):
+                raw_list = payload.get(list_key)
+                if isinstance(raw_list, list):
+                    kept_list, list_changed = _filter_artifact_list(
+                        raw_list,
+                        discarded_calls_by_sid=discarded_calls_by_sid,
+                        all_discarded_calls=all_discarded_calls,
+                        excluded_sessions=excluded_session_ids,
+                        dropped_artifact_ids=dropped_artifact_ids,
+                    )
+                    if list_changed:
+                        entry_changed = True
+                        updated_payload[list_key] = kept_list
+                        if list_key == "artifacts" and isinstance(payload.get("count"), int):
+                            updated_payload["count"] = len(kept_list)
+            if (
+                "/v1/artifacts/" in key
+                and isinstance(payload.get("producer"), Mapping)
+                and _artifact_version_is_discarded(
+                    payload,
+                    discarded_calls_by_sid=discarded_calls_by_sid,
+                    all_discarded_calls=all_discarded_calls,
+                    excluded_sessions=excluded_session_ids,
+                )
+            ):
+                changed = True
+                for id_key in ("artifact_id", "id"):
+                    aid = str(payload.get(id_key) or "")
+                    if aid:
+                        dropped_artifact_ids.add(aid)
+                continue
+
+        if entry_changed:
+            changed = True
+            updated_responses[key] = {**entry, "json": updated_payload}
+        else:
+            updated_responses[key] = entry
+
+    if dropped_artifact_ids:
+        final_responses: dict[str, Any] = {}
+        for key, entry in updated_responses.items():
+            if isinstance(key, str) and "/v1/artifacts/" in key:
+                rest = key.split("/v1/artifacts/", 1)[1]
+                aid = rest.split("/", 1)[0].split("?", 1)[0]
+                if aid in dropped_artifact_ids:
+                    changed = True
+                    continue
+            final_responses[key] = entry
+        updated_responses = final_responses
+
+    if not changed:
+        return dict(snapshot)
+    return {**snapshot, "responses": updated_responses}
+
+
 def filter_snapshot_interactions(
     snapshot: Mapping[str, Any],
     *,
     excluded_ids_by_session: Mapping[str, frozenset[str]],
 ) -> dict[str, Any]:
     """Strip rolled-back interaction rows from captured ``/interactions`` snapshot responses."""
-    raw_responses = snapshot.get("responses")
-    if not isinstance(raw_responses, Mapping) or not any(excluded_ids_by_session.values()):
-        return dict(snapshot)
-
-    updated_responses: dict[str, Any] = {}
-    changed = False
-    for key, entry in raw_responses.items():
-        if not isinstance(key, str) or not isinstance(entry, Mapping):
-            updated_responses[key] = entry
-            continue
-        matched_excluded: frozenset[str] = frozenset()
-        for sid, excluded in excluded_ids_by_session.items():
-            if excluded and f"/v1/sessions/{sid}/interactions" in key:
-                matched_excluded = excluded
-                break
-        if not matched_excluded:
-            updated_responses[key] = entry
-            continue
-        payload = entry.get("json")
-        if not isinstance(payload, Mapping) or not isinstance(payload.get("interactions"), list):
-            updated_responses[key] = entry
-            continue
-        filtered = [
-            item
-            for item in payload["interactions"]
-            if not (isinstance(item, Mapping) and str(item.get("id") or "") in matched_excluded)
-        ]
-        if len(filtered) != len(payload["interactions"]):
-            changed = True
-            updated_payload = {**payload, "interactions": filtered}
-            if isinstance(payload.get("total"), int):
-                updated_payload["total"] = len(filtered)
-            updated_responses[key] = {**entry, "json": updated_payload}
-        else:
-            updated_responses[key] = entry
-
-    if not changed:
-        return dict(snapshot)
-    return {**snapshot, "responses": updated_responses}
+    return filter_snapshot_for_active_branch(
+        snapshot,
+        scopes={},
+        excluded_ids_by_session=excluded_ids_by_session,
+    )

@@ -149,6 +149,93 @@ def recorded_skills(
     return skills
 
 
+def _offer_result_mapping(output: Any) -> dict[str, Any] | None:
+    if isinstance(output, dict):
+        structured = output.get("structured_content")
+        if isinstance(structured, dict):
+            return structured
+        return output
+    if isinstance(output, str):
+        stripped = output.lstrip()
+        if stripped.startswith("{"):
+            try:
+                parsed = json.loads(stripped)
+            except ValueError:
+                return None
+            if isinstance(parsed, dict):
+                return parsed
+    return None
+
+
+def _missing_offer_history_issues(
+    app: FastAPI,
+    sid: str,
+    tools: list[dict[str, Any]],
+    interactions: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Report pre-fix cold-start sessions whose resolved offer card was never persisted."""
+    from clio_agent.gact import unattended  # noqa: PLC0415
+
+    setup_rows = [row for row in interactions if str(row.get("kind") or "") == "connector_setup"]
+    recorded_invocations = {
+        str((row.get("source") or {}).get("invocation_id") or "")
+        for row in setup_rows
+        if isinstance(row.get("source"), dict)
+    } - {""}
+    recorded_plugins = {
+        str((row.get("payload") or {}).get("plugin_id") or "")
+        for row in setup_rows
+        if isinstance(row.get("payload"), dict)
+    } - {""}
+
+    issues: list[dict[str, Any]] = []
+    is_unattended: bool | None = None
+    for row in tools:
+        if str(row.get("tool") or "") != "offer_plugin":
+            continue
+        result = _offer_result_mapping(row.get("output"))
+        if result is None:
+            continue
+        outcome = str(result.get("outcome") or "")
+        refusal = str(result.get("refusal") or "")
+        error = str(result.get("error") or "")
+        plugin_id = str(result.get("plugin") or "")
+        card_shown = (
+            outcome == "plugin_offer_shown"
+            or refusal == "plugin_offer_declined"
+            or error == "plugin_offer_cancelled"
+        )
+        if (
+            not card_shown
+            and result.get("already") is False
+            and plugin_id
+            and not result.get("trusted_now")
+        ):
+            if is_unattended is None:
+                is_unattended = unattended.is_unattended(app, sid)
+            card_shown = not is_unattended
+        if not card_shown:
+            continue
+        call_id = str(row.get("call_id") or "")
+        if (call_id and call_id in recorded_invocations) or (
+            plugin_id and plugin_id in recorded_plugins
+        ):
+            continue
+        issues.append(
+            {
+                "reason": "connector_setup_history_unavailable",
+                "call_id": call_id,
+                "plugin_id": plugin_id,
+                "detail": (
+                    "An interactive plugin offer card was shown in this session before resolved "
+                    "offer history was durably persisted; the original resolved interaction "
+                    "record is unavailable on cold start."
+                ),
+            }
+        )
+    return issues
+
+
 def _session_transcript(app: FastAPI, sid: str) -> tuple[dict[str, Any], ActiveBranchScope]:
     from clio_agent.gact.routes.interactions import recorded_session_interactions
 
@@ -219,6 +306,7 @@ def _session_transcript(app: FastAPI, sid: str) -> tuple[dict[str, Any], ActiveB
     )
     issues.extend(scope.ambiguous_issues)
     issues.extend(interaction_issues)
+    issues.extend(_missing_offer_history_issues(app, sid, tools, interactions))
     if source == "unavailable" and messages:
         issues.append({"reason": "semantic_trace_unavailable"})
     return (
