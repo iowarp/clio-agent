@@ -2036,24 +2036,37 @@ def test_native_export_snapshot_strips_discarded_tasks_and_artifact_versions(
         )
         try:
             html_text = html_path.read_text(encoding="utf-8")
-            assert REMOVED_MARKER not in html_text
-            assert "art_v2_disc" not in html_text
-            assert "art_only_disc" not in html_text
-            assert "art_v1_keep" in html_text
-            assert "tsk_keep" in html_text
-            assert "tsk_other_sess" in html_text
             pieces = parse_pieces_from_html(html_text)
+            decoded_pieces: dict[str, str] = {
+                pid: raw.decode("utf-8", errors="ignore") for pid, raw in pieces.items()
+            }
+            for pid, text in decoded_pieces.items():
+                assert REMOVED_MARKER not in text, f"marker leaked into HTML piece {pid}"
+                assert "art_v2_disc" not in text, f"discarded version leaked into HTML piece {pid}"
+                assert "art_only_disc" not in text, f"discarded artifact leaked into piece {pid}"
+                assert "tsk_disc" not in text, f"discarded task leaked into HTML piece {pid}"
+            all_decoded = "\n".join(decoded_pieces.values())
+            assert "art_v1_keep" in all_decoded
+            assert "tsk_keep" in all_decoded
+            assert "tsk_other_sess" in all_decoded
+            task_responses: list[dict[str, Any]] = []
             art_responses: list[dict[str, Any]] = []
-            for k, raw_bytes in pieces.items():
+            for k, text in decoded_pieces.items():
                 if not k.startswith("resp-"):
                     continue
-                parsed = json.loads(raw_bytes.decode("utf-8"))
-                if (
-                    isinstance(parsed, dict)
-                    and isinstance(parsed.get("json"), dict)
-                    and "artifacts" in parsed["json"]
-                ):
+                parsed = json.loads(text)
+                if not isinstance(parsed, dict) or not isinstance(parsed.get("json"), dict):
+                    continue
+                if "tasks" in parsed["json"]:
+                    task_responses.append(parsed["json"])
+                if "artifacts" in parsed["json"]:
                     art_responses.append(parsed["json"])
+            assert len(task_responses) == 1
+            assert [t["handle"] for t in task_responses[0]["tasks"]] == [
+                "tsk_keep",
+                "tsk_other_sess",
+            ]
+            assert task_responses[0]["total"] == 2
             assert len(art_responses) == 1
             arts = art_responses[0]["artifacts"]
             assert [a["name"] for a in arts] == ["report.md"]
