@@ -330,6 +330,18 @@ def rules(handles: dict[str, Any]) -> list[dict[str, Any]]:
                 "reply": {"text": f"BRAVO-{case}-SAW {{{{tool_result}}}}"},
             },
         ]
+    if handles.get("D"):
+        found += [
+            _call(
+                _pw("CHARLIE-D", None),
+                "wait_tasks",
+                {"tasks": [handles["D"]], "return_when": "all", "timeout_s": 120},
+            ),
+            {
+                "when": _pw("CHARLIE-D", "wait_tasks"),
+                "reply": {"text": "CHARLIE-D-SAW {{tool_result}}"},
+            },
+        ]
     if handles.get("F"):
         found += [
             _call(
@@ -541,11 +553,37 @@ def _case_d(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         proof.data["child_texts"] = _texts(clio, child)
         proof.data["follow_up_streams"] = _quiet(model, "KID-D", follow)
         sends = _results(parts, "send_agent_message")
-        waits = _results(parts, "wait_tasks")
+        waits = [w for w in _results(parts, "wait_tasks") if w]
         assert sends, "the parent did not message the stopped child"
-        assert len(waits) >= 2 and "ANSWER-D" in waits[-1], waits
-        assert '"stopped"' not in waits[-1], waits[-1]
+        # A person's Stop holds agent mail until the person acts (conversation_stop_hold):
+        # the parent's wait settles the held child as stopped at once instead of timing out.
+        assert len(waits) >= 2 and '"stopped"' in waits[-1], waits
+        assert '"timed_out": false' in waits[-1], waits[-1]
+        assert not proof.data["follow_up_streams"], "a held message started the stopped child"
         assert any("BRAVO-D-SAW" in t for t in proof.data["parent_texts_after_follow_up"])
+
+        resumed = proof.mark("person_resumed_child")
+        proof.data["resume"] = clio.post(f"/v1/sessions/{child}/agent-controls/{handle}/resume")
+        proof.data["task_after_resume"] = wait_for(
+            lambda: next(
+                (t for t in [_task(clio, handle)] if t.get("status") not in {"active", "pending"}),
+                None,
+            ),
+            240,
+            "the resumed D child to finish",
+        )
+        proof.data["child_texts_after_resume"] = _texts(clio, child)
+        proof.data["resume_streams"] = _quiet(model, "KID-D", resumed)
+        _idle(clio, parent, "the D parent after the resumed child finished")
+        _follow_up(clio, parent, "CHARLIE-D: wait for the child again.", "the D resumed wait")
+        parts = _tool_parts(clio, parent)
+        proof.data["parent_tools_after_resume"] = parts
+        proof.data["parent_texts_after_resume"] = _texts(clio, parent)
+        waits = [w for w in _results(parts, "wait_tasks") if w]
+        assert any("ANSWER-D" in t for t in proof.data["child_texts_after_resume"])
+        assert len(waits) >= 3 and "ANSWER-D" in waits[-1], waits
+        assert '"stopped"' not in waits[-1], waits[-1]
+        assert any("CHARLIE-D-SAW" in t for t in proof.data["parent_texts_after_resume"])
     finally:
         proof.save()
 
