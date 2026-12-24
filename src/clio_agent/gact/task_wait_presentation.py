@@ -37,6 +37,8 @@ def _unfinished(result: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
 
 def _unfinished_words(state: Mapping[str, Any]) -> tuple[str, str]:
     """``("running", "running")``: the recorded status as words and as a status chip."""
+    if state.get("waiting") == "awaiting_input":
+        return "waiting for a message", "pending"
     status = str(state.get("status") or "")
     if not status:
         return "unfinished", "unknown"
@@ -71,6 +73,10 @@ def mark_wait_interrupted(presentation: dict[str, Any], source: str = "") -> Non
     reason = {
         "mail_received": "Interrupted by mail; unfinished tasks continue.",
         "stopped": "Interrupted by a stop request; unfinished tasks continue.",
+        "awaiting_input": (
+            "Returned early: the unfinished agents ended their turn waiting for a message, "
+            "and nothing else will wake them."
+        ),
         "session_cancelled": "Interrupted by session cancellation; unfinished tasks may continue.",
     }.get(source, "Interrupted; unfinished tasks may continue.")
     presentation["diagnostic"] = reason
@@ -217,6 +223,11 @@ def wait_presentation(args: Mapping[str, Any], result: Mapping[str, Any]) -> dic
         policy += " New input is available to this agent; unfinished tasks continue."
     elif result.get("interrupted") == "stopped":
         policy += " This wait stopped; unfinished tasks continue."
+    elif result.get("interrupted") == "awaiting_input":
+        policy += (
+            " It returned early: the unfinished agents are waiting for a message"
+            " and nothing else will wake them."
+        )
     elif pending:
         policy += " Unfinished tasks continue."
     blocks: list[dict[str, Any]] = [
@@ -281,6 +292,21 @@ def wait_presentation(args: Mapping[str, Any], result: Mapping[str, Any]) -> dic
                 result_kind="snapshot",
                 status=_UNFINISHED_WORDS["input_required"][1],
             )
+        elif handle in pending and unfinished[handle].get("waiting") == "awaiting_input":
+            report = unfinished[handle].get("last_report")
+            block.update(
+                label=f"{handle}: Waiting for a message",
+                text=(
+                    "This agent ended its turn waiting for a message; it is still open and "
+                    "a message resumes it."
+                    + ("" if report is None else f"\n\nIts last report:\n{_result_text(report)}")
+                ),
+                result_kind="snapshot",
+                status="pending",
+            )
+            failed_calls = report.get("failed_tool_calls") if isinstance(report, Mapping) else None
+            if failed_calls:
+                block["severity"] = "warning"
         elif handle in pending:
             words, chip = _unfinished_words(unfinished[handle])
             activity = str(unfinished[handle].get("activity") or "").replace("_", " ")

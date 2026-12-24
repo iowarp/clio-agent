@@ -25,7 +25,7 @@ from clio_agent.arc.task_types import (
 )
 from clio_agent.gact import context as gact_context
 from clio_agent.gact.assignment_pending import pending_work
-from clio_agent.gact.assignment_response import assignment_outputs
+from clio_agent.gact.assignment_response import assignment_failure, assignment_outputs
 from clio_agent.gact.fleet.child_model import warm_model_catalog
 from clio_agent.gact.fleet.guard import guard_spending
 from clio_agent.gact.native_work import now
@@ -404,7 +404,9 @@ def _finish_segment(
         execution_failed = outcome.error is not None and not presentation_only
         output = self.history.write_content(
             segment.session_id,
-            outcome.error or assignment_outputs(self.history, details, outcome.outputs),
+            assignment_failure(self.history, details, outcome.error, outcome.outputs)
+            if outcome.error
+            else assignment_outputs(self.history, details, outcome.outputs),
         )
         stamp = now()
         settled_terminal = (

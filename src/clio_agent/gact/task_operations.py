@@ -86,6 +86,20 @@ def unfinished_state(task: TaskSnapshot) -> dict[str, Any]:
     return state
 
 
+def _unfinished_row(task: TaskSnapshot, left_open: dict[str, Any]) -> dict[str, Any]:
+    """``unfinished_state``, marked when the child yielded with nothing to wake it.
+
+    Such a child is ``waiting`` ``awaiting_input`` and carries its last report as
+    ``last_report`` when the waiter may read its result.
+    """
+    state = unfinished_state(task)
+    if task.handle in left_open:
+        state["waiting"] = AWAITING_INPUT
+        if left_open[task.handle] is not None:
+            state["last_report"] = left_open[task.handle]
+    return state
+
+
 def _wait_value(
     outcomes: list[dict[str, Any]],
     unfinished: list[dict[str, Any]],
@@ -340,7 +354,10 @@ class TaskOperations:
         instead of waiting on it forever (:mod:`clio_agent.gact.assignment_input`).
         ``settle_stopped`` (an agent's wait) settles only the stopped child: a person's
         Stop on the child alone leaves its assignment open, and nothing else would end
-        the parent's wait. The parent is told, and decides what follows.
+        the parent's wait. The parent is told, and decides what follows. A yielded child
+        stays open; once every member still awaited has yielded with nothing to wake it,
+        the wait returns ``interrupted`` ``awaiting_input`` with those members marked
+        ``waiting`` in ``unfinished`` and their last reports (#1971).
         ``interrupt_on_mail`` returns a truthful snapshot when authorized
         coordination/input needs the caller. It never settles or consumes a task.
         ``report`` (an agent's wait) returns a finished child agent's report without its
@@ -406,6 +423,20 @@ class TaskOperations:
                     )
                     if not pending or uncertain or (return_when == "any" and outcomes):
                         return _wait_value(outcomes, unfinished, timed_out=False, awaiting=awaiting)
+                    left_open = [
+                        row["handle"] for row in unfinished if row.get("waiting") == AWAITING_INPUT
+                    ]
+                    if left_open and len(left_open) == len(pending):
+                        # Every remaining member yielded and nothing in CLIO will wake it:
+                        # the wait would never end (#1971). They stay open; the parent is
+                        # told, with their last reports, and decides what follows.
+                        return _wait_value(
+                            outcomes,
+                            unfinished,
+                            timed_out=False,
+                            interrupted=AWAITING_INPUT,
+                            awaiting=awaiting,
+                        )
                     remaining = None if deadline is None else max(0.0, deadline - loop.time())
                     if remaining == 0:
                         return _wait_value(outcomes, unfinished, timed_out=True, awaiting=awaiting)
@@ -513,6 +544,7 @@ class TaskOperations:
         outcomes: list[dict[str, Any]] = []
         pending: list[str] = []
         awaiting: list[str] = []
+        left_open: dict[str, Any] = {}
         observed: dict[str, TaskSnapshot] = {}
         checks: dict[int, tuple[str, CoordinationRight]] = {}
         is_discarded = self._rollback_discarded()
@@ -538,13 +570,22 @@ class TaskOperations:
                     else ""
                 )
                 if waiting == AWAITING_INPUT and not settle_awaiting_input:
-                    waiting = ""
+                    # An agent's wait keeps a yielded child open (its parent can message
+                    # it) but marks it when nothing in CLIO will wake it (#1971).
+                    waiting, idle = "", True
+                else:
+                    idle = False
                 if own_active:
                     outcomes.append(
                         {"handle": current.handle, "error": "cannot_wait_for_own_active_assignment"}
                     )
                 elif waiting in {AWAITING_INPUT, STOPPED}:
-                    outcomes.append(awaiting_input_outcome(self.app, current, waiting))
+                    row = awaiting_input_outcome(self.app, current, waiting)
+                    if report and reports_work(current):
+                        row["result"] = assignment_report(
+                            row["result"], current.handle, session_id=caller.session_id
+                        )
+                    outcomes.append(row)
                 elif current.terminal_at is None:
                     if waiting == "retiring" and wake is not None:
                         # No history change follows the release: look again once it lands.
@@ -552,6 +593,16 @@ class TaskOperations:
                         self.app.state.conversations.runner.run_when_released(sid, lambda: wake(0))
                     pending.append(handle)
                     observed[handle] = current
+                    if idle:
+                        left_open[handle] = (
+                            awaiting_input_outcome(self.app, current)["result"]
+                            if "read" in access.rights(current)
+                            else None
+                        )
+                        if report and reports_work(current):
+                            left_open[handle] = assignment_report(
+                                left_open[handle], current.handle, session_id=caller.session_id
+                            )
                     if (
                         current.status == "input_required"
                         or current.activity == "waiting_for_input"
@@ -596,7 +647,7 @@ class TaskOperations:
                     row["fork_of"] = member.fork_of
         return (
             outcomes,
-            [unfinished_state(observed[handle]) for handle in pending],
+            [_unfinished_row(observed[handle], left_open) for handle in pending],
             [handle for handle in awaiting if handle in pending],
         )
 
