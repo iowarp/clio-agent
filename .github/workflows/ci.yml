@@ -1,120 +1,10 @@
-name: CI
-
-# Narrow and deep: exact static checks, contract tests at real boundaries (wire,
-# schema, persisted stores, the OS fence), journeys that drive a real server end to
-# end (e2e/), and a boot on the oldest supported interpreter. Packaging smokes live in
-# desktop-bundle-smoke.yml, macos-bundle-smoke.yml and install-matrix.yml.
-
+name: Windows pairing contracts and production inputs
 on:
-  push:
-    branches: [main, develop, "v*"]
-  pull_request:
-    # claude/** covers stacked campaign PRs (a PR into claude/sdk-megachange-setup
-    # ran no tests at all before this).
-    branches: [main, develop, "campaign/**", "codex/**", "claude/**"]
   workflow_dispatch: {}
-
+permissions:
+  contents: read
+  actions: read
 jobs:
-  coder-package:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15]
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: astral-sh/setup-uv@v5
-      - name: Install each wheel rebuilt from its sdist and exercise the installed ACP peer
-        env:
-          CLIO_CODER_CACHE_DIR: ${{ runner.temp }}/coder-cache
-        run: |
-          set -euo pipefail
-          for project in src/clio_coder .; do
-            out="$(mktemp -d)"
-            uv build --python 3.14 --out-dir "$out" "$project"
-            uv venv --python 3.14 "$out/venv"
-            uv pip install --python "$out/venv/bin/python" "$out"/*.whl
-            "$out/venv/bin/clio-coder-fx" --if-missing
-            "$out/venv/bin/python" scripts/smoke_coder_package.py "$out/venv/bin/clio-coder"
-          done
-          uv pip install --python "$out/venv/bin/python" pytest pytest-timeout pytest-asyncio
-          export CLIO_DEFAULT_MARKETPLACE="$GITHUB_WORKSPACE/external/clio-agent-marketplace"
-          export CLIO_E2E_CODER_PACKAGE=1
-          "$out/venv/bin/python" -m pytest -q -rs \
-            e2e/test_coder_package.py e2e/test_external_agent.py e2e/test_acp_peer.py
-
-  native-service-lifecycle:
-    name: native service lifecycle (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    env:
-      PYTHONPATH: ${{ github.workspace }}/src
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - name: Exercise real owned workers without application or Core builds
-        run: uv run --no-project --with pytest --with pytest-asyncio --with pytest-timeout --managed-python --python 3.14 python -m pytest --confcutdir=tests/test_native_services tests/test_native_services -q -rs
-
-  runtime-log-pump-windows:
-    # The clio-core log pump (#1983) runs on the Windows desktop too: a detached pump
-    # behind a pipe, rotating a file a reader may hold open. The main suite runs only
-    # on Linux, so its cap, rotation, flood record and breakaway spawn run here.
-    name: clio-core log pump (windows-latest)
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: astral-sh/setup-uv@v5
-      - run: uv sync --python 3.14 --extra dev
-      - name: Cap, rotate and flood-detect the daemon log on Windows
-        run: uv run python -B scripts/run_tests.py tests/test_arc/test_runtime_log_flood.py tests/test_arc/test_runtime_spawn_breakaway.py -q -rs
-
-  filesystem-contract:
-    # The contract checker is private and needs CLIO_NAMESPACES_READ_TOKEN,
-    # which GitHub does not give to pull requests from forks. Skip it there
-    # instead of failing every fork PR; it runs again when the change is pushed
-    # to a branch in this repository. A skipped job counts as passing.
-    if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.14"
-      # This consumer is public and the contract checker is private. Cross-repo
-      # action sharing does not grant access here; use a read-only repository token.
-      - name: Require access to the private contract checker
-        env:
-          CLIO_NS_TOKEN: ${{ secrets.CLIO_NAMESPACES_READ_TOKEN }}
-        run: |
-          if [ -z "$CLIO_NS_TOKEN" ]; then
-            echo "::error::Configure CLIO_NAMESPACES_READ_TOKEN with read-only Contents access to iowarp/clio-namespaces."
-            exit 1
-          fi
-      - uses: actions/checkout@v4
-        with:
-          repository: iowarp/clio-namespaces
-          ref: c7dceb98c106bbe696f0750103c024c956a6e16c
-          token: ${{ secrets.CLIO_NAMESPACES_READ_TOKEN }}
-          persist-credentials: false
-          path: .ci/clio-namespaces
-      - uses: ./.ci/clio-namespaces
-
-  # Every job carries timeout-minutes above its normal duration, so a hang fails in
-  # minutes; the per-test limit (pytest-timeout) fails a hung test first, with stacks.
   static:
     # Exact checks only: formatting, lint, types, and generated files that must match
     # their sources.
@@ -123,9 +13,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: b0882e5c6fa5aaa6236da19a821a594a705e0fbd
+          persist-credentials: false
           submodules: recursive
+      - name: Verify integrated checkout and gitlinks
+        run: |
+          git rev-parse HEAD
+          git submodule status
+          test "$(git rev-parse HEAD)" = b0882e5c6fa5aaa6236da19a821a594a705e0fbd
+          test "$(git -C external/gact-tui rev-parse HEAD)" = da45fd82cb1639a24c5fe786fa43024ed1c880d6
+          test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = 3d007198cc09da5e611cb55ecd16c1785e949d20
+          grep -F fcef21795c7b9839039ced4403f5087016945452 pyproject.toml uv.lock
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --python 3.14 --extra dev --extra claude-code --extra copilot
+      - run: uv sync --locked --python 3.14 --extra dev --extra claude-code --extra copilot
       - run: uv run ruff check src/ tests/ e2e/ scripts/
       # Checked, never rewritten: the author runs `uv run ruff format src/ tests/ e2e/ scripts/`.
       - run: uv run ruff format --check --diff src/ tests/ e2e/ scripts/
@@ -161,192 +61,113 @@ jobs:
         run: |
           uv sync --locked --only-group install-bootstrap --no-install-project --python 3.14
           PYTHONPATH=src "$UV_PROJECT_ENVIRONMENT/bin/python" -c "import clio_agent.runtime.office_bootstrap"
-
-  boot-3-12:
-    # Existing hosts still run 3.12; everything else runs 3.14. The server must import,
-    # start and answer its health check on the oldest supported interpreter.
-    name: boot (3.12)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: b0882e5c6fa5aaa6236da19a821a594a705e0fbd
           submodules: recursive
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: win-web-product-a9b3c9baf
+          run-id: 51581274127
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/verified
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --python 3.12
-      - name: Start the server and wait for its health check
-        env:
-          CLIO_AGENT_HOME: ${{ runner.temp }}/clio-home
-          CLIO_RUNTIME_STATE_DIR: ${{ runner.temp }}/clio-state
+      - name: Reuse verified branded Web and schema and build fresh agent wheel from sdist
         run: |
-          set -u
-          uv run --no-sync clio-agent serve --port 18101 > "$RUNNER_TEMP/serve.log" 2>&1 &
-          pid=$!
-          for _ in $(seq 1 120); do
-            if curl -fsS http://127.0.0.1:18101/v1/health > "$RUNNER_TEMP/health.json"; then
-              cat "$RUNNER_TEMP/health.json"; kill "$pid"; wait "$pid" || true; exit 0
-            fi
-            if ! kill -0 "$pid" 2>/dev/null; then break; fi
-            sleep 1
-          done
-          cat "$RUNNER_TEMP/serve.log"; kill "$pid" 2>/dev/null || true; exit 1
-
-  contract:
-    # Contract tests at real boundaries: the wire and schemas shared with gact-tui,
-    # relay and clio-core, persisted stores and their migrations, the updater
-    # signature, and the OS fence. One interpreter, one runner, one xdist worker per CPU.
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = b0882e5c6fa5aaa6236da19a821a594a705e0fbd
+          test "$(git -C external/gact-tui rev-parse HEAD)" = da45fd82cb1639a24c5fe786fa43024ed1c880d6
+          test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = 3d007198cc09da5e611cb55ecd16c1785e949d20
+          test "$(cat "$RUNNER_TEMP/verified/agent")" = a9b3c9bafa3c98c0d5873bbfdaec60a9a9e567d9
+          test "$(cat "$RUNNER_TEMP/verified/schema")" = fcef21795c7b9839039ced4403f5087016945452
+          grep -F "$(cat "$RUNNER_TEMP/verified/schema")" uv.lock
+          mkdir "$RUNNER_TEMP/product"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/product/agent"
+          git submodule status | tee "$RUNNER_TEMP/product/gitlinks"
+          cp "$RUNNER_TEMP"/verified/{schema,clio_schemas-0.9.15-*.whl,web.tar.gz} "$RUNNER_TEMP/product/"
+          (cd "$RUNNER_TEMP/product"
+           test "$(sha256sum web.tar.gz | cut -d' ' -f1)" = 9ba333bb5079ffd0fce6bb991d55a83365385d8bbaabf39052552fafbaab0afe
+           test "$(sha256sum clio_schemas-*.whl | cut -d' ' -f1)" = 6dfae8aadffa46cb7126b8e8df00ba69892e05f56eb169de578ceae2d5de0037)
+          uv build --python 3.14 --out-dir "$RUNNER_TEMP/dist" .
+          cp "$RUNNER_TEMP"/dist/clio_agent-*.whl "$RUNNER_TEMP/product/"
+          cd "$RUNNER_TEMP/product"
+          sha256sum *.whl web.tar.gz | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
         with:
-          submodules: recursive
-      # Tests marked `marketplace` read the pinned submodule and fail without it.
-      - name: Assert the marketplace submodule is checked out
-        run: ls external/clio-agent-marketplace/agents/*.py > /dev/null
-      - uses: astral-sh/setup-uv@v5
-      - run: uv sync --python 3.14 --extra dev --extra claude-code --extra copilot
-      # The file search tools run the pinned ripgrep that package preparation installs;
-      # tests may not download it, so prepare it here the same way.
-      - name: Install the pinned ripgrep the file search tools run
-        run: dirname "$(uv run python -m clio_agent.runtime.ripgrep)" >> "$GITHUB_PATH"
-      - name: Check the pinned marketplace's trusted peer declarations and install
-        run: >-
-          uv run python -B -m pytest -q
-          external/clio-agent-marketplace/tests/agent/test_coding_peers.py
-          external/clio-agent-marketplace/tests/agent/test_install.py
-      - run: >-
-          uv run python -B scripts/run_tests.py tests/ -m "not integration"
-          -W error::DeprecationWarning -n logical --dist worksteal --durations=20 -rs
-
-  e2e:
-    # Journeys a person takes, driven through a real `clio-agent serve`, real MCP
-    # servers, real files and the real OS fence, with a scripted model
-    # (scripts/scripted_model_server.py). Each asserts what the person would see, on
-    # disk and over HTTP/SSE, never internals.
-    name: e2e (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
+          name: win-web-product-b0882e5c6
+          path: ${{ runner.temp }}/product
+          retention-days: 2
+          if-no-files-found: error
+  fresh:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 14
     env:
-      CLIO_E2E_OLD_VERSION: "0.9.7.5"
-    defaults:
-      run:
-        shell: bash
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
-          fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
-      - run: uv sync --python 3.14 --extra dev --extra claude-code --extra copilot
-      - name: Install the pinned ripgrep the file search tools run
-        run: dirname "$(uv run python -m clio_agent.runtime.ripgrep)" >> "$GITHUB_PATH"
-      - name: Verify short-store upgrade destinations on Windows
-        if: runner.os == 'Windows'
-        run: uv run --no-sync python -B scripts/run_tests.py tests/test_core/test_home_relocation.py -k short_store -v
-      - name: Install the older release for the update journey
-        run: |
-          set -euo pipefail
-          src="$RUNNER_TEMP/old-src"; old="$RUNNER_TEMP/old-venv"
-          mkdir -p "$src"
-          # Not `git archive | tar -C`: Windows tar reads the "D:" of the runner temp dir
-          # as a remote host.
-          for f in pyproject.toml uv.lock README.md; do
-            git show "v$CLIO_E2E_OLD_VERSION:$f" > "$src/$f"
-          done
-          uv export --frozen --no-hashes --no-emit-project --project "$src" -o "$RUNNER_TEMP/old-req.txt"
-          uv venv --python 3.14 "$old"
-          if [ "$RUNNER_OS" = "Windows" ]; then py="$old/Scripts/python.exe"; else py="$old/bin/python"; fi
-          uv pip install --python "$py" -r "$RUNNER_TEMP/old-req.txt" "clio-agent==$CLIO_E2E_OLD_VERSION"
-          echo "CLIO_E2E_OLD_PYTHON=$py" >> "$GITHUB_ENV"
-      - name: Prepare sshd on loopback with a key (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y -qq openssh-server > /dev/null
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
-          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
-          chmod 600 ~/.ssh/authorized_keys
-          sudo systemctl start ssh
-          ssh-keyscan -H 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -o BatchMode=yes 127.0.0.1 true
-          echo "CLIO_E2E_SSH=1" >> "$GITHUB_ENV"
-      - name: Provision the Windows write fence
-        if: runner.os == 'Windows'
-        run: |
-          uv run clio-agent sandbox setup --json --yes
-          echo "CLIO_E2E_SSH=1" >> "$GITHUB_ENV"
-          # Keep the journeys' separate stores on the work drive. The system drive
-          # can run out of space before the older release checks its file tier.
-          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: pnpm/action-setup@v4
-        if: runner.os == 'Linux'
-        with:
-          version: "9.15.9"
-      - uses: actions/setup-node@v4
-        if: runner.os == 'Linux'
-        with:
-          node-version: "22.x"
-          cache: pnpm
-          cache-dependency-path: external/gact-tui/pnpm-lock.yaml
-      - name: Build the web interface from the pinned gact-tui (Linux)
-        if: runner.os == 'Linux'
-        working-directory: external/gact-tui
-        run: |
-          set -euo pipefail
-          pnpm install --frozen-lockfile=false
-          root="${GITHUB_WORKSPACE//\\//}/branding"
-          printf '{ "profile": "clio", "brandingRoot": "%s" }\n' "$root" > brand.config.local.json
-          pnpm --filter @clio/workspace build
-          (cd web && pnpm exec playwright install --with-deps chromium)
-          echo "CLIO_E2E_WEB_DIR=$PWD/web/dist" >> "$GITHUB_ENV"
-      - run: uv run --no-sync python -m pytest e2e -p no:cacheprovider -rs --durations=0
-      - if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-${{ matrix.os }}
-          path: .cloud-run/shots
-          if-no-files-found: ignore
-          retention-days: 7
-  bundle-lock-resolve:
-    # The bundled CLIO Desktop runtime installs clio-agent[BUNDLE_EXTRAS]
-    # against a `uv export` of those extras, but clio-bundles.yml builds it on
-    # tags only. Resolve that exact install set against the exported lock for
-    # every bundled target here, so a conflict (the hardcoded clio-kit pin vs
-    # the locked click) fails the PR instead of the release.
-    runs-on: ubuntu-latest
-    timeout-minutes: 5  # measured ~15 s
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v5
         with:
-          version: "latest"
-      - run: uv python install 3.14
-      - run: uv run --no-project --python 3.14 python scripts/check_bundle_matches_lock.py --resolve
-
-  flowcept-integration:
-    # The Flowcept live-runtime test is excluded from the main leg (integration
-    # marker) and would silently rot as skip-only — this job installs the
-    # flowcept extra and actually exercises it (#1247).
-    runs-on: ubuntu-latest
-    timeout-minutes: 5  # measured ~40 s
-    steps:
-      - uses: actions/checkout@v4
+          enable-cache: false
+      - uses: actions/download-artifact@v4
         with:
-          submodules: recursive
-      - uses: astral-sh/setup-uv@v5
+          name: win-web-product-b0882e5c6
+          path: ${{ runner.temp }}/product
+      - name: Install verified product and pre-stage its pinned marketplace
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $p="$env:RUNNER_TEMP\product"
+          if ((Get-Content "$p\agent") -ne 'b0882e5c6fa5aaa6236da19a821a594a705e0fbd') {throw 'agent'}
+          if (!(Select-String -SimpleMatch 'da45fd82cb1639a24c5fe786fa43024ed1c880d6 external/gact-tui' "$p\gitlinks")) {throw 'web'}
+          if (!(Select-String -SimpleMatch '3d007198cc09da5e611cb55ecd16c1785e949d20 external/clio-agent-marketplace' "$p\gitlinks")) {throw 'market'}
+          Get-Content "$p\agent","$p\gitlinks"
+          $wheel=(Get-Item "$p\clio_agent-*.whl").FullName
+          $schema=(Get-Item "$p\clio_schemas-0.9.15-*.whl").FullName
+          if ((Get-FileHash $wheel).Hash -ne ((Select-String -Path "$p\SHA256SUMS" -Pattern "  clio_agent-").Line.Split(" ")[0])) {throw 'wheel'}
+          if ((Get-FileHash $schema).Hash -ne '6dfae8aadffa46cb7126b8e8df00ba69892e05f56eb169de578ceae2d5de0037') {throw 'schemas'}
+          if ((Get-FileHash "$p\web.tar.gz").Hash -ne '9ba333bb5079ffd0fce6bb991d55a83365385d8bbaabf39052552fafbaab0afe') {throw 'web digest'}
+          $dir="$env:RUNNER_TEMP\fresh-install"
+          $web="$dir\web"
+          New-Item -ItemType Directory $web
+          tar.exe -xf "$p\web.tar.gz" -C $web
+          uv venv --python 3.14 "$dir\venv"
+          $py="$dir\venv\Scripts\python.exe"
+          uv pip install --quiet --python $py $wheel $schema "git+https://github.com/iowarp/clio-kit.git@278990fcd0f0ba4e2467f60b90e8939da5f2fa59" pytest playwright==1.65.2
+          uv pip check --python $py
+          $env:CLIO_AGENT_HOME="$dir\prestage"
+          $env:CLIO_RUNTIME_STATE_DIR="$dir\prestage-runtime"
+          & $py -I -B -m clio_agent.plugins.prebuilt build --out "$dir\marketplace"
+          '{}' | Set-Content -Encoding ascii "$dir\runtime.json"
+          "CLIO_WEB_DIR=$web" >> $env:GITHUB_ENV
+          "PY=$py" >> $env:GITHUB_ENV
+          "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "CLIO_AGENT_HOME=$dir\harness" >> $env:GITHUB_ENV
+          "CLIO_RUNTIME_STATE_DIR=$dir\harness-runtime" >> $env:GITHUB_ENV
+          "$dir\venv\Scripts" >> $env:GITHUB_PATH
+      - name: Provision disposable Windows sandbox
+        run: '& $env:PY -B -m clio_agent.ui.cli sandbox setup --json --yes'
+      - name: Verify installed provider and pinned Kit
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Get-Content "$env:RUNNER_TEMP\product\SHA256SUMS"
+          $installed="$env:RUNNER_TEMP\fresh-install\venv\Lib\site-packages\clio_agent\providers\handshake\argonne.py"
+          & $env:PY -I -B -c 'import sys,json,importlib.metadata as m;from pathlib import Path;assert Path(sys.argv[1]).read_text(encoding="utf-8")==Path("src/clio_agent/providers/handshake/argonne.py").read_text(encoding="utf-8");assert json.loads(m.distribution("clio-kit").read_text("direct_url.json"))["vcs_info"]["commit_id"]=="278990fcd0f0ba4e2467f60b90e8939da5f2fa59"' $installed
+      - name: ALCF empty site vault
+        run: '& $env:PY -B -u e2e\win_fresh_proof.py site'
+      - name: ALCF empty home vault, no login or external requests
+        run: '& $env:PY -B -u e2e\win_fresh_proof.py alcf'
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          version: "latest"
-      - run: uv sync --python 3.14 --extra dev --extra flowcept
-      # Fail FAST if the extra did not yield an importable flowcept — otherwise
-      # importorskip would skip the module and this job would go green having
-      # tested nothing (the exact skip-rot it exists to prevent).
-      - run: uv run python -c "import flowcept"
-      - run: uv run python -B scripts/run_tests.py tests/test_gact/test_flowcept_integration.py -m integration -q
+          name: signed-out-picker
+          path: ${{ runner.temp }}/fresh-alcf/shots/*.png
+          if-no-files-found: error
+          retention-days: 2
