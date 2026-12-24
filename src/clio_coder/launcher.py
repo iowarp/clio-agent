@@ -610,7 +610,8 @@ class CoderLauncher:
             argv.extend(["-d", probe.distro])
         if agent_cwd:
             argv.extend(["--cd", agent_cwd])
-        argv.append("--")
+        # Pass the supervisor's multiline Python argument without a guest shell.
+        argv.append("-e")
         argv.extend(guest_argv)
 
         return {

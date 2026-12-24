@@ -115,7 +115,8 @@ credential-bearing configurations and duplicate names stop launch.
   `CLIO_FX_BIN` must be an absolute path matching the platform's pinned digest.
 - **Windows (interim CLIO connection)**: the Windows `clio-coder.exe` entry
   point starts the pinned Linux engine inside a confined WSL2 guest with
-  Python 3 and two-way path translation. Neither sign-in nor CLIO's MCP tools
+  `/usr/bin/python3` (also required with bubblewrap) and two-way path
+  translation. Neither sign-in nor CLIO's MCP tools
   require mirrored networking. A provider on Windows localhost still needs
   an address reachable from the guest. There is no pinned native Windows engine.
 
