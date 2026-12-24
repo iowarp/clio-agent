@@ -163,7 +163,7 @@ ARCHIVE_MAX_BYTES = 256 * 1024 * 1024
 #: An archive larger than this is held on disk beside the checkout while it unpacks.
 _SPOOL_BYTES = 32 * 1024 * 1024
 
-_GIT_SUBCOMMAND = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
+_GIT_SUBCOMMAND = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
 _MAX_GIT_ERROR_LINES = 12
 _MAX_GIT_ERROR_CHARS = 1000
 _PRIVATE_KEY_BLOCK = re.compile(
