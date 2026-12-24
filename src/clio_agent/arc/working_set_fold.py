@@ -771,10 +771,22 @@ class FoldingSegmentStore(LaneWriter, ContextSearch, SegmentStore):
             self._forget(session_id)
         return super().drop_scope(session_id, scope)
 
-    def release(self, session_id: str) -> int:
+    def release(
+        self,
+        session_id: str,
+        *,
+        should_abort: Callable[[], bool] | None = None,
+        drop_invocations: bool = True,
+    ) -> int:
         """Drop a session's in-memory scopes, index and views (re-read on next access)."""
+        if should_abort is not None and should_abort():
+            return 0
         self._forget(session_id)
-        return super().release(session_id)
+        return super().release(
+            session_id,
+            should_abort=should_abort,
+            drop_invocations=drop_invocations,
+        )
 
     def clear(self) -> None:
         """Drop all in-memory scope state, indexes and views."""

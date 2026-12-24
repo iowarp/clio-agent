@@ -37,6 +37,7 @@ from clio_agent.gact.task_index_records import (
     workflow_open_row,
 )
 from clio_agent.gact.task_tree_state import TreeState, load_tree
+from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
     from clio_agent.gact.task_history import TaskHistory
@@ -362,8 +363,27 @@ def _evict(history: TaskHistory, tree: TreeState, busy: Callable[[str], bool] | 
             return False
         history.trees.drop(tree.root)
     for member in sorted(tree.members):
-        if busy is None or not busy(member):
-            history.arc.release_session(member)
+        if busy is not None and busy(member):
+            continue
+        abort = (lambda m=member: bool(busy(m))) if busy is not None else None
+        try:
+            released = (
+                history.arc.release_session(member, should_abort=abort)
+                if abort is not None
+                else history.arc.release_session(member)
+            )
+        except TypeError:
+            released = history.arc.release_session(member)
+        if isinstance(released, dict) and (
+            released.get("inflight_pending", 0) or released.get("aborted", 0)
+        ):
+            trace.event(
+                "TASK-HISTORY",
+                "member_arc_release session=%s aborted=%s inflight_pending=%s",
+                member,
+                released.get("aborted", 0),
+                released.get("inflight_pending", 0),
+            )
     return True
 
 

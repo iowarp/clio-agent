@@ -31,7 +31,8 @@ if TYPE_CHECKING:
 def forget_evicted_session(app: "FastAPI", sid: str, *, is_active: Callable[[], bool]) -> None:
     """Drop the session's A2UI projection and release ARC's copy and its model clients."""
 
-    _forget_a2ui_projection(app, sid)
+    if not is_active():
+        _forget_a2ui_projection(app, sid)
     _release_arc_session(app, sid, is_active)
     _release_model_clients(app, sid, is_active)
 
@@ -59,8 +60,8 @@ def _release_arc_session(app: "FastAPI", sid: str, is_active: Callable[[], bool]
     """Release ARC's in-process copy of ``sid``; clio-core keeps the data.
 
     Release can wait on an in-flight invocation write, so it runs off the event loop. A
-    session that turned active in the meantime is kept: the set evicts it again once it
-    is idle. Each outcome is traced.
+    session that turned active (or reactivated before/during drain or scope discard) is
+    kept: the set evicts it again once it is idle. Each outcome is traced (#867).
     """
 
     arc = getattr(app.state, "arc", None)
@@ -71,7 +72,19 @@ def _release_arc_session(app: "FastAPI", sid: str, is_active: Callable[[], bool]
         if is_active():
             trace.event("RESIDENT-LEDGER", "arc_release_skipped_active session=%s", sid)
             return
-        released = arc.release_session(sid)
+        try:
+            released = arc.release_session(sid, should_abort=is_active)
+        except TypeError:
+            # Compatibility with minimal test doubles that accept only ``(sid,)``.
+            released = arc.release_session(sid)
+        if isinstance(released, dict) and released.get("aborted"):
+            trace.event(
+                "RESIDENT-LEDGER",
+                "arc_release_aborted_active session=%s inflight_pending=%s",
+                sid,
+                released.get("inflight_pending", 0),
+            )
+            return
         trace.event(
             "RESIDENT-LEDGER",
             "arc_released session=%s segments=%s inflight_pending=%s",
@@ -79,20 +92,30 @@ def _release_arc_session(app: "FastAPI", sid: str, is_active: Callable[[], bool]
             released.get("segments", 0),
             released.get("inflight_pending", 0),
         )
-        _release_task_tree(app, sid)
+        _release_task_tree(app, sid, is_active=is_active)
 
     schedule_off_loop(release, label="resident_ledger.arc_release")
 
 
-def _release_task_tree(app: "FastAPI", sid: str) -> None:
-    """Drop the idle task tree holding ``sid``; busy members keep it resident."""
+def _release_task_tree(
+    app: "FastAPI", sid: str, *, is_active: Callable[[], bool] | None = None
+) -> None:
+    """Drop the idle task tree holding ``sid``; active/busy members keep it resident."""
 
     history = getattr(app.state, "task_history", None)
     if history is None:
         return
     runner = getattr(app.state, "turn_runner", None)
-    busy = runner.busy if runner is not None else None
-    dropped = history.release_session_tree(sid, busy=busy)
+    from clio_agent.gact.resident_ledgers import _session_is_active  # noqa: PLC0415
+
+    def _member_busy(member: str) -> bool:
+        if member == sid and is_active is not None and is_active():
+            return True
+        if _session_is_active(app, member):
+            return True
+        return runner is not None and runner.busy(member)
+
+    dropped = history.release_session_tree(sid, busy=_member_busy)
     trace.event("RESIDENT-LEDGER", "task_tree_released session=%s dropped=%s", sid, dropped)
 
 

@@ -417,7 +417,7 @@ def _release_session_arc(app: "FastAPI", session_id: str) -> None:
     if release is None:
         return
     try:
-        release(session_id)
+        released = release(session_id)
     except Exception as exc:  # noqa: BLE001 - lifecycle cleanup must never fail a request
         trace.event(
             "SESSION-ARC",
@@ -425,6 +425,25 @@ def _release_session_arc(app: "FastAPI", session_id: str) -> None:
             session_id,
             exc,
         )
+        return
+    if isinstance(released, dict):
+        pending = int(released.get("inflight_pending", 0) or 0)
+        trace.event(
+            "SESSION-ARC",
+            "arc_released session=%s cache=%s index=%s segments=%s inflight_pending=%s",
+            session_id,
+            released.get("cache", 0),
+            released.get("index", 0),
+            released.get("segments", 0),
+            pending,
+        )
+        if pending > 0:
+            logger.warning(
+                "session_delete: release_session left inflight_pending=%d session=%s "
+                "reason=inflight_drain_timeout (#867)",
+                pending,
+                session_id,
+            )
 
 
 # ------------------------------------------------------------------------- #

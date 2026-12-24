@@ -537,6 +537,12 @@ class ResidentLedgerSet(MutableMapping[str, list["Message"]]):
             self._evict(sid, reason)
         return held
 
+    def is_resident(self, sid: str) -> bool:
+        """Whether ``sid`` currently has a resident transcript ledger or ARC scope."""
+
+        with self._lock:
+            return sid in self._resident or sid in self._arc
+
     def _over_caps(self) -> bool:
         count = len(self._resident.keys() | self._arc.keys())
         return (
@@ -784,7 +790,9 @@ def build_resident_ledger_set(app: "FastAPI") -> ResidentLedgerSet:
         # Opening a conversation a restart interrupted closes its transcript first.
         on_rehydrate=lambda sid, rows: settle_restart_interruption(app, sid, rows),
         on_evict=lambda sid: forget_evicted_session(
-            app, sid, is_active=lambda: _session_is_active(app, sid)
+            app,
+            sid,
+            is_active=lambda: _session_is_active(app, sid) or resident.is_resident(sid),
         ),
     )
     sweeper = ResidentSweeper(
