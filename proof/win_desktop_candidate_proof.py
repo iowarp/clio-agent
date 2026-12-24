@@ -3305,7 +3305,11 @@ def run_suite(
                     if not external_python.is_file():
                         if external_runtime_root.exists():
                             shutil.rmtree(external_runtime_root, ignore_errors=True)
-                        shutil.copytree(bundled_runtime_root, external_runtime_root)
+                        shutil.copytree(
+                            bundled_runtime_root,
+                            external_runtime_root,
+                            ignore=shutil.ignore_patterns("*.extracting-*", "documents", "browser"),
+                        )
                     peer_python = external_python
                 else:
                     peer_python = bundled_python
