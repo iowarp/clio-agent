@@ -233,8 +233,11 @@ def _absorb(target: PaperRecord, other: PaperRecord) -> None:
     for version in other.versions:
         if version not in target.versions:
             target.versions.append(version)
-    preferred = ("arxiv.org/abs", "europepmc.org/article/PMC")
-    if any(p in other.readable_url for p in preferred) or not target.readable_url:
+    if target.ids.get("arxiv"):
+        target.readable_url = src.readable_url(target)
+    elif not target.readable_url or other.readable_url.startswith(
+        "https://europepmc.org/article/PMC"
+    ):
         target.readable_url = other.readable_url
     target.rank = min(target.rank, other.rank)
 
@@ -334,17 +337,16 @@ def parse_identifier(value: str) -> dict[str, str]:
     """``{"doi"|"arxiv"|"pmid"|"openalex": id}`` for a DOI, arXiv id/URL, PMID or W-id."""
 
     text = value.strip()
+    if arxiv := src.arxiv_id_of(text):
+        return {"arxiv": arxiv}
     doi = src.norm_doi(text)
     if doi:
-        return {"arxiv": src.arxiv_id_of(doi)} if doi.startswith("10.48550") else {"doi": doi}
+        return {"doi": doi}
     lowered = text.lower()
     if lowered.startswith("pmid:") or text.isdigit():
         return {"pmid": text.split(":", 1)[-1]}
     if re.fullmatch(r"(https://openalex\.org/)?W\d+", text, re.IGNORECASE):
         return {"openalex": text.rsplit("/", 1)[-1].upper()}
-    arxiv = src.arxiv_id_of(text)
-    if arxiv:
-        return {"arxiv": arxiv}
     raise ValueError(
         "id must be a DOI, an arXiv id or URL, a PMID (pmid:123) or an OpenAlex id (W123)"
     )

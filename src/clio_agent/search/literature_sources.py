@@ -27,8 +27,15 @@ OPENCITATIONS = "https://api.opencitations.net/index/v2"
 SEMANTIC_SCHOLAR = "https://api.semanticscholar.org/graph/v1/paper/search"
 
 _TAGS = re.compile(r"<[^>]+>")
-_ARXIV_ID = re.compile(r"(\d{4}\.\d{4,5}|[a-z\-]+(?:\.[A-Z]{2})?/\d{7})(v\d+)?$")
-_ARXIV_DOI = re.compile(r"^10\.48550/arxiv\.(.+)$", re.IGNORECASE)
+_ARXIV_URL = re.compile(
+    r"(?:https?://)?(?:www\.|export\.)?arxiv\.org/(abs|pdf|html)/([^?#]+)(?:[?#].*)?",
+    re.IGNORECASE | re.ASCII,
+)
+_ARXIV_ID = re.compile(r"(\d{2}(?:0[1-9]|1[0-2])\.\d{4,5})(?:v[1-9]\d*)?", re.ASCII)
+_LEGACY_ARXIV_ID = re.compile(
+    r"([a-z]+(?:-[a-z]+)*)(?:\.([a-z]{2}))?/(\d{2}(?:0[1-9]|1[0-2])\d{3})(?:v[1-9]\d*)?",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def plain(text: Any) -> str:
@@ -42,9 +49,17 @@ def norm_doi(value: Any) -> str:
 
     text = str(value or "").strip()
     lowered = text.lower()
-    for prefix in ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "doi:"):
+    for prefix in (
+        "https://doi.org/",
+        "http://doi.org/",
+        "https://dx.doi.org/",
+        "http://dx.doi.org/",
+        "doi:",
+    ):
         if lowered.startswith(prefix):
             text = text[len(prefix) :]
+            if prefix != "doi:":
+                text = text.partition("?")[0].partition("#")[0]
             break
     return text.lower() if text.startswith("10.") else ""
 
@@ -53,15 +68,26 @@ def arxiv_id_of(value: Any) -> str:
     """The arXiv identifier (no version) in an arXiv URL, id or 10.48550 DOI."""
 
     text = str(value or "").strip()
-    doi = _ARXIV_DOI.match(text)
-    if doi:
-        text = doi.group(1)
-    for marker in ("/abs/", "/pdf/", "/html/"):
-        if marker in text:
-            text = text.split(marker, 1)[1]
-    text = text.removesuffix(".pdf")
-    match = _ARXIV_ID.search(text)
-    return match.group(1) if match else ""
+    if url := _ARXIV_URL.fullmatch(text):
+        text = url[2].removesuffix("/")
+        if url[1].lower() == "pdf":
+            text = text.removesuffix(".pdf")
+    elif doi := norm_doi(text):
+        if not doi.startswith("10.48550/arxiv."):
+            return ""
+        text = doi.removeprefix("10.48550/arxiv.")
+    elif text.lower().startswith("arxiv:"):
+        text = text[6:].strip()
+
+    if modern := _ARXIV_ID.fullmatch(text):
+        return modern[1]
+    if legacy := _LEGACY_ARXIV_ID.fullmatch(text):
+        # Legacy archive/YYMMNNN identifiers ran from July 1991 through March 2007.
+        archive, subject, number = legacy.groups()
+        if not "0703" < number[:4] < "9107":
+            category = f".{subject.upper()}" if subject else ""
+            return f"{archive.lower()}{category}/{number}"
+    return ""
 
 
 def doi_url(doi: str) -> str:
@@ -97,7 +123,7 @@ def openalex_record(row: dict[str, Any]) -> PaperRecord:
 
     ids = ids_value if isinstance(ids_value := row.get("ids"), dict) else {}
     doi = norm_doi(row.get("doi") or ids.get("doi"))
-    arxiv = arxiv_id_of(doi) if doi.startswith("10.48550") else ""
+    arxiv = arxiv_id_of(doi)
     pmid = str(ids.get("pmid") or "").rsplit("/", 1)[-1]
     pmcid = str(ids.get("pmcid") or "").rstrip("/").rsplit("/", 1)[-1]
     primary = (
@@ -252,7 +278,7 @@ def crossref_record(row: dict[str, Any]) -> PaperRecord:
     kind = str(row.get("subtype") or row.get("type") or "")
     record = PaperRecord(
         title=_full_title(plain(titles[0] if titles else ""), subtitles),
-        ids=_ids(doi=doi, arxiv=arxiv_id_of(doi) if doi.startswith("10.48550") else ""),
+        ids=_ids(doi=doi, arxiv=arxiv_id_of(doi)),
         authors=authors,
         year=year,
         venue=plain(venues[0] if venues else ""),
@@ -569,7 +595,7 @@ async def semantic_scholar_search(query: str, limit: int, *, key: str) -> list[P
             title=plain(row.get("title")),
             ids=_ids(
                 doi=norm_doi(ext.get("DOI")),
-                arxiv=str(ext.get("ArXiv") or ""),
+                arxiv=arxiv_id_of(ext.get("ArXiv")),
                 pmid=str(ext.get("PubMed") or ""),
             ),
             authors=[str(a.get("name")) for a in row.get("authors") or [] if isinstance(a, dict)],

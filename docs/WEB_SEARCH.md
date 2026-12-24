@@ -84,7 +84,9 @@ Crossref (ChemRxiv's DOI prefix `10.26434`); those requests share Crossref's que
 terms. bioRxiv and medRxiv preprints arrive through Europe PMC.
 
 Works are merged across sources by DOI, arXiv id or PMID, and works found by more
-sources come first; `found_in` names them. `literature_lookup` follows one work's
+sources come first; `found_in` names them. An arXiv id can come from an identifier,
+an arXiv abstract, PDF or HTML link, or a `10.48550/arXiv.` DOI. A similar-looking
+path on another repository does not identify a preprint. `literature_lookup` follows one work's
 references and citing works (OpenAlex, then OpenCitations) and its preprint and
 published versions. OpenAlex without a key has a small daily budget per network;
 Settings can request a free OpenAlex key for the person's email (it works after they
