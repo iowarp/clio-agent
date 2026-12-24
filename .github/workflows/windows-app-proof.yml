@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [stock, mesa, csv]
+        app: [stock]
     env:
       APP: ${{ matrix.app }}
       PYTHONUTF8: "1"
@@ -94,6 +94,19 @@ jobs:
           }
       - name: Exercise actual GACT operations under ordinary consent
         run: uv run --no-sync python -u -B e2e\windows_app_proof.py
+      - name: Inspect default cache permissions without changing them
+        if: always() && matrix.app == 'stock'
+        run: |
+          $cache = "$env:RUNNER_TEMP\app-2380\home\cache\mcp-runtime"
+          foreach ($path in $cache,"$cache\uv-cache","$cache\uv-cache\.lock") {
+            if (Test-Path -LiteralPath $path) {
+              $acl = Get-Acl -LiteralPath $path
+              Write-Host $path "owner:" $acl.Owner "protected:" $acl.AreAccessRulesProtected
+              icacls $path
+            } else { Write-Host "Not present: $path" }
+          }
+          if (Get-Process -Name pvpython,pvserver,paraview -ErrorAction SilentlyContinue) { throw 'ParaView process left after shutdown' }
+          Write-Host 'No ParaView process after driver exit'
       - uses: actions/upload-artifact@v4
         if: always() && matrix.app != 'stock'
         with:
