@@ -527,9 +527,9 @@ class PluginStore:
             records.append(record)
         # Trust in some plugins of a marketplace is none in its agents' Python.
         agents = approve and (not only or AGENTS_DIGEST in only)
-        agent_diag_start = len(diagnostics)
-        agent_specs = self._prepare_agents(market, snapshot, entry, digests, agents, diagnostics)
-        failed_agents = any(d.severity == "error" for d in diagnostics[agent_diag_start:])
+        agent_specs, failed_agents = self._prepare_agents(
+            market, snapshot, entry, digests, agents, diagnostics
+        )
         loaded_valid_ids = {r.id for r in records if r.id not in failed_record_ids}
         failed_plugins = (
             {d.plugin for d in diagnostics if d.severity == "error" and d.plugin} - loaded_valid_ids
@@ -665,7 +665,8 @@ class PluginStore:
         failed_record_ids: set[str] = (
             set(prepared.get("failed_record_ids") or ()) if preserve_failed else set()
         )
-        failed_agents = bool(prepared.get("failed_agents")) if preserve_failed else False
+        agents_failed = bool(prepared.get("failed_agents"))
+        failed_agents = agents_failed if preserve_failed else False
         for key, value in prepared["pending_updates"].items():
             state["pending"][key] = value
         for key in [k for k in state["plugins"] if k.split("/", 1)[0] == market]:
@@ -708,8 +709,9 @@ class PluginStore:
                 seen_diags.add(sig)
                 diagnostics.append(diag)
         federated = prepared["federated"]
+        agents_pending = agents is None or agents_failed
         entry["diagnostics"] = [row.to_dict() for row in diagnostics]
-        entry["agents_pending_trust"] = agents is None
+        entry["agents_pending_trust"] = agents_pending
         # Read by this reader: the next start does not re-read it (B4, nothing rescanned).
         entry["reader"] = READER_VERSION
         entry["federated"] = [
@@ -721,7 +723,7 @@ class PluginStore:
             "trusted": prepared["trusted"],
             "commit": str(entry.get("commit") or ""),
             "plugins": applied_ids,
-            "pending_trust": held + (["agents"] if agents is None else []),
+            "pending_trust": held + (["agents"] if agents_pending else []),
             "agents": agents or [],
             "diagnostics": [row.to_dict() for row in diagnostics],
             "federated_pins": list(federated),
@@ -737,13 +739,14 @@ class PluginStore:
         approve: bool = False,
         prefetch: _Prefetch | None = None,
         only: frozenset[str] = frozenset(),
+        preserve_failed: bool = False,
     ) -> dict[str, Any]:
         """Apply ``snapshot`` as ``market``'s content (``only``: approve just these plugins)."""
 
         prepared = self._prepare_apply(
             market, snapshot, entry, approve=approve, prefetch=prefetch, only=only
         )
-        return self._commit_apply(state, market, entry, prepared)
+        return self._commit_apply(state, market, entry, prepared, preserve_failed=preserve_failed)
 
     @staticmethod
     def _load_trusted(
@@ -765,21 +768,28 @@ class PluginStore:
         digests: dict[str, str],
         approve: bool,
         diagnostics: list[Diagnostic],
-    ) -> list[Any] | None:
+    ) -> tuple[list[Any] | None, bool]:
         """Import the marketplace's ``agents/`` when trusted as it is. ``None`` = held."""
 
         folder = snapshot / "agents"
         digest = tree_digests(folder)[0] if folder.is_dir() else ""
+        prev_digest = digests.get(AGENTS_DIGEST)
         if approve and digest:
             digests[AGENTS_DIGEST] = digest
         if digest and entry["trusted"] and digests.get(AGENTS_DIGEST) != digest:
-            return None  # changed since trust: the trusted agents stay until the trust step
+            return None, False  # changed since trust: the trusted agents stay until the trust step
         if not digest or not entry["trusted"] or entry["format"] == "claude-code":
-            return []
+            return [], False
         diagnostics[:] = [d for d in diagnostics if d.code != "marketplace_untrusted"]
         specs, agent_diags = load_agent_specs(snapshot, market)
         diagnostics.extend(agent_diags)
-        return list(specs)
+        failed = any(d.severity == "error" for d in agent_diags)
+        if failed:
+            if prev_digest is not None:
+                digests[AGENTS_DIGEST] = prev_digest
+            else:
+                digests.pop(AGENTS_DIGEST, None)
+        return list(specs), failed
 
     def trust(
         self,
@@ -819,7 +829,15 @@ class PluginStore:
             before = run_holds.before_trust(state, market, run) if run else None
             entry["trusted"] = True
             entry["trust_reason"] = reason
-            summary = self._apply(state, market, current, entry, approve=True, only=plugins)
+            summary = self._apply(
+                state,
+                market,
+                current,
+                entry,
+                approve=True,
+                only=plugins,
+                preserve_failed=True,
+            )
             entry["trusted_at"] = _now()
             if before is not None:
                 run_holds.after_trust(state, market, plugins, before)
