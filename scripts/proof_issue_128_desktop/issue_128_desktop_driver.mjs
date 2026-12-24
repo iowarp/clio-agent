@@ -933,7 +933,11 @@ async function run() {
       height: window.innerHeight,
     })));
     if (phase === 'quit') return await phaseQuit(page);
-    await page.waitForURL(/\/workspaces\//, { timeout: 180_000 });
+    // A fresh launch lands in a workspace; a phase that follows another in the same
+    // window starts wherever that phase left it.
+    if (!/\/(workspaces|settings)\//.test(new URL(page.url()).pathname + '/')) {
+      await page.waitForURL(/\/workspaces\//, { timeout: 180_000 });
+    }
     const api = await backend(page);
     observe('backend', { url: api.url, status: api.status });
     if (phase === 'pre') await phasePre(page, api);
