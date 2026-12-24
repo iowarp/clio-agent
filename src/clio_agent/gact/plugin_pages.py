@@ -108,6 +108,8 @@ def declared_pages(app: Any) -> list[dict[str, Any]]:
         row: dict[str, Any] = {
             "id": f"{record.id}/{navigation['id']}",
             "plugin": record.id,
+            "marketplace": record.marketplace,
+            "plugin_ref": f"{record.marketplace}/{record.id}",
             "page": str(navigation["id"]),
             "title": localized(navigation.get("titles"), str(navigation["title"])),
             "icon": str(navigation.get("icon") or ""),

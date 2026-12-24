@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
 import ssl
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from filelock import FileLock
+from filelock import Timeout as FileLockTimeout
+
 from clio_agent.plugins.marketplace import CLAUDE_INDEX, NATIVE_INDEX
+from clio_agent.plugins.package_files import source_stamp
 from clio_agent.plugins.sources import (
     _GITHUB_HTTPS,
     _PROTOCOLS,
@@ -51,12 +56,13 @@ _HEX_SHA = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 class UpdateCandidate:
     """Result of checking a branch's remote tip and compatibility lookback."""
 
-    status: str  # "update_available" | "incompatible" | "up_to_date"
+    status: str  # "update_available" | "incompatible" | "up_to_date" | "error"
     candidate_commit: str = ""
     remote_commit: str = ""
     min_clio_version: str = ""
     required_clio_version: str = ""
     reason: str = ""
+    error: str = ""
     lookback_checked: int = 0
 
 
@@ -300,15 +306,49 @@ def _fetch_github_manifest_min_version(url: str, commit: str) -> str | None:
     return ""
 
 
-def _ensure_check_repo(cache: Path, url: str, ref: str, *, depth: int) -> Path:
-    """Maintain a lightweight shallow git repo in ``cache`` for manifest/lookback reads."""
-    repo = cache / f".check-{cache_key(url, ref or 'HEAD')}"
+def _snapshot_exists(entry: Mapping[str, Any]) -> bool:
+    """Return whether ``entry`` names a non-empty snapshot directory that exists on disk."""
+    raw = str(entry.get("snapshot") or "").strip()
+    return bool(raw) and Path(raw).is_dir()
+
+
+@contextlib.contextmanager
+def _locked_check_repo(cache: Path, url: str, ref: str) -> Iterator[Path]:
+    """Serialize access to one ``(url, ref)`` check repository without destructive resets."""
+    key = cache_key(url, ref or "HEAD")
+    cache.mkdir(parents=True, exist_ok=True)
+    lock = FileLock(str(cache / f".check-{key}.lock"), timeout=30)
+    try:
+        with lock:
+            yield cache / f".check-{key}"
+    except FileLockTimeout as exc:
+        raise SourceError(f"{url}: check repository busy (lock timeout)") from exc
+
+
+def _ensure_check_repo(repo: Path, url: str, ref: str, *, depth: int) -> Path:
+    """Maintain a lightweight shallow git repo at ``repo`` for manifest/lookback reads.
+
+    Must be called under :func:`_locked_check_repo`. Never destructively resets an
+    existing directory on transient fetch or lock errors: callers fail closed instead.
+    """
     repo.mkdir(parents=True, exist_ok=True)
-    if not (repo / ".git").exists():
+    git_dir = repo / ".git"
+    if not git_dir.exists():
         _git(["init", "-q"], cwd=repo, timeout=30)
         _git(["remote", "add", "--", "origin", url], cwd=repo, timeout=15)
+    elif not (git_dir / "HEAD").is_file():
+        raise SourceError(f"{url}: check repository {repo} is incomplete or corrupt")
     else:
-        _git(["remote", "set-url", "--", "origin", url], cwd=repo, timeout=15)
+        try:
+            current_url = _git(["remote", "get-url", "origin"], cwd=repo, timeout=15)
+        except SourceError as exc:
+            if "no such remote" in str(exc).lower():
+                _git(["remote", "add", "--", "origin", url], cwd=repo, timeout=15)
+            else:
+                raise
+        else:
+            if current_url != url:
+                _git(["remote", "set-url", "--", "origin", url], cwd=repo, timeout=15)
     git_with_optional_github_auth(
         [*_PROTOCOLS, "fetch", "-q", "--depth", str(depth), "--", "origin", ref or "HEAD"],
         url,
@@ -355,13 +395,28 @@ def resolve_compatible_commit(
         )
 
     tip_min = _fetch_github_manifest_min_version(url, remote_commit)
-    repo: Path | None = None
     if tip_min is None:
         try:
-            repo = _ensure_check_repo(cache, url, ref, depth=1)
-            tip_min = _git_show_min_clio_version(repo, "FETCH_HEAD")
-        except (SourceError, GitMissingError):
-            tip_min = ""
+            with _locked_check_repo(cache, url, ref) as repo:
+                _ensure_check_repo(repo, url, ref, depth=1)
+                tip_min = _git_show_min_clio_version(repo, "FETCH_HEAD")
+        except (SourceError, GitMissingError) as exc:
+            logger.warning(
+                "marketplace manifest compatibility check failed reason=manifest_check_failed "
+                "url=%s ref=%s commit=%s error=%s",
+                url,
+                ref,
+                remote_commit,
+                exc,
+            )
+            return UpdateCandidate(
+                status="error",
+                candidate_commit="",
+                remote_commit=remote_commit,
+                reason="manifest_check_failed",
+                error=str(exc),
+                lookback_checked=0,
+            )
 
     if clio_version_compatible(tip_min, running):
         return UpdateCandidate(
@@ -375,13 +430,29 @@ def resolve_compatible_commit(
     # Tip requires a newer CLIO: look back up to max_lookback first-parent commits.
     checked = 1
     try:
-        repo = _ensure_check_repo(cache, url, ref, depth=max_lookback)
-        rev_out = _git(
-            ["rev-list", "--first-parent", "-n", str(max_lookback), "FETCH_HEAD"],
-            cwd=repo,
-            timeout=15,
-        )
-        commits = [line.strip() for line in rev_out.splitlines() if line.strip()]
+        with _locked_check_repo(cache, url, ref) as repo:
+            _ensure_check_repo(repo, url, ref, depth=max_lookback)
+            rev_out = _git(
+                ["rev-list", "--first-parent", "-n", str(max_lookback), "FETCH_HEAD"],
+                cwd=repo,
+                timeout=15,
+            )
+            commits = [line.strip() for line in rev_out.splitlines() if line.strip()]
+            for sha in commits[1:]:
+                if sha == installed_commit:
+                    break
+                checked += 1
+                min_ver = _git_show_min_clio_version(repo, sha)
+                if clio_version_compatible(min_ver, running):
+                    return UpdateCandidate(
+                        status="update_available",
+                        candidate_commit=sha,
+                        remote_commit=remote_commit,
+                        min_clio_version=min_ver,
+                        required_clio_version=tip_min,
+                        reason="tip_requires_newer_clio",
+                        lookback_checked=checked,
+                    )
     except (SourceError, GitMissingError) as exc:
         logger.info(
             "marketplace compatibility lookback unavailable url=%s ref=%s error=%s",
@@ -389,23 +460,6 @@ def resolve_compatible_commit(
             ref,
             exc,
         )
-        commits = []
-
-    for sha in commits[1:]:
-        if sha == installed_commit:
-            break
-        checked += 1
-        min_ver = _git_show_min_clio_version(repo, sha) if repo is not None else ""
-        if clio_version_compatible(min_ver, running):
-            return UpdateCandidate(
-                status="update_available",
-                candidate_commit=sha,
-                remote_commit=remote_commit,
-                min_clio_version=min_ver,
-                required_clio_version=tip_min,
-                reason="tip_requires_newer_clio",
-                lookback_checked=checked,
-            )
 
     return UpdateCandidate(
         status="incompatible",
@@ -476,6 +530,8 @@ def check_marketplace_update(
     msg = ""
     if candidate.status == "incompatible" and candidate.required_clio_version:
         msg = f"Requires CLIO {candidate.required_clio_version}"
+    elif candidate.status == "error":
+        msg = candidate.error or "Could not verify remote marketplace compatibility"
     return {
         **base,
         "status": candidate.status,
@@ -487,6 +543,7 @@ def check_marketplace_update(
         or installed_min,
         "required_clio_version": candidate.required_clio_version,
         "reason": candidate.reason,
+        "error": candidate.error if candidate.status == "error" else "",
         "message": msg,
     }
 
@@ -699,17 +756,81 @@ def update_marketplace_checked(
     installed_commit = str(entry.get("commit") or "")
     pinned = bool(entry.get("pinned"))
 
-    if pinned or is_local(source):
-        commit = installed_commit if pinned else ""
+    if pinned:
+        pin_msg = (
+            f"Marketplace {market!r} is pinned to {installed_commit[:12]}."
+            if installed_commit
+            else f"Marketplace {market!r} is pinned."
+        )
+        if _snapshot_exists(entry):
+            return _unchanged_summary(
+                store,
+                market,
+                entry,
+                commit=installed_commit,
+                remote_commit=installed_commit,
+                updated=False,
+                up_to_date=True,
+                held_reason="pinned",
+                message=pin_msg,
+            )
         summary = store.install(
             source,
             ref=ref,
-            commit=commit,
+            commit=installed_commit,
             name=market,
             parent=str(entry.get("parent") or ""),
-            pinned=pinned,
+            pinned=True,
         )
-        summary["updated"] = True
+        restored_commit = str(store.marketplaces().get(market, {}).get("commit") or "")
+        restore_msg = (
+            f"Restored missing snapshot for pinned marketplace {market!r} at {restored_commit[:12]}."
+            if restored_commit
+            else f"Restored missing snapshot for pinned marketplace {market!r}."
+        )
+        summary["updated"] = False
+        summary["restored"] = True
+        summary["up_to_date"] = True
+        summary["pinned"] = True
+        summary["held_reason"] = "pinned"
+        summary["message"] = restore_msg
+        summary["commit"] = restored_commit
+        summary["remote_commit"] = restored_commit
+        return summary
+
+    if is_local(source):
+        local_path = Path(source).expanduser()
+        current_stamp = source_stamp(local_path.resolve()) if local_path.exists() else ""
+        recorded_stamp = str(entry.get("source_stamp") or "")
+        snapshot_present = _snapshot_exists(entry)
+        stamp_unchanged = bool(current_stamp and recorded_stamp and current_stamp == recorded_stamp)
+        if stamp_unchanged and snapshot_present:
+            return _unchanged_summary(
+                store,
+                market,
+                entry,
+                commit=installed_commit,
+                remote_commit=installed_commit,
+                updated=False,
+                up_to_date=True,
+            )
+        summary = store.install(
+            source,
+            ref=ref,
+            commit="",
+            name=market,
+            parent=str(entry.get("parent") or ""),
+            pinned=False,
+        )
+        if stamp_unchanged and not snapshot_present:
+            summary["updated"] = False
+            summary["restored"] = True
+            summary["up_to_date"] = True
+            summary["message"] = f"Restored missing snapshot for local marketplace {market!r}."
+        else:
+            summary["updated"] = True
+            summary["up_to_date"] = False
+        summary["pinned"] = False
         summary["commit"] = str(store.marketplaces().get(market, {}).get("commit") or "")
         return summary
 
@@ -719,15 +840,39 @@ def update_marketplace_checked(
         raise StoreError("source_unavailable", err_msg)
 
     if remote_commit == installed_commit:
-        return _unchanged_summary(
-            store,
-            market,
-            entry,
+        if _snapshot_exists(entry):
+            return _unchanged_summary(
+                store,
+                market,
+                entry,
+                commit=installed_commit,
+                remote_commit=remote_commit,
+                updated=False,
+                up_to_date=True,
+            )
+        summary = store.install(
+            source,
+            ref=ref,
             commit=installed_commit,
-            remote_commit=remote_commit,
-            updated=False,
-            up_to_date=True,
+            name=market,
+            parent=str(entry.get("parent") or ""),
+            pinned=False,
         )
+        restored_commit = str(
+            store.marketplaces().get(market, {}).get("commit") or installed_commit
+        )
+        summary["updated"] = False
+        summary["restored"] = True
+        summary["up_to_date"] = True
+        summary["pinned"] = False
+        summary["commit"] = restored_commit
+        summary["remote_commit"] = remote_commit
+        summary["message"] = (
+            f"Restored missing snapshot for marketplace {market!r} at {restored_commit[:12]}."
+            if restored_commit
+            else f"Restored missing snapshot for marketplace {market!r}."
+        )
+        return summary
 
     candidate = resolve_compatible_commit(
         url=normalize_git_url(source),
@@ -737,6 +882,13 @@ def update_marketplace_checked(
         cache=store.root / "sources",
         running_version=running,
     )
+
+    if candidate.status == "error":
+        raise StoreError(
+            "source_unavailable",
+            candidate.error
+            or f"Could not verify compatibility of {remote_commit[:12]} for marketplace {market!r}",
+        )
 
     if candidate.status == "incompatible":
         return _unchanged_summary(
@@ -766,6 +918,8 @@ def update_marketplace_checked(
         pinned=False,
     )
     summary["updated"] = True
+    summary["up_to_date"] = False
+    summary["pinned"] = False
     summary["commit"] = candidate.candidate_commit
     summary["remote_commit"] = remote_commit
     if candidate.required_clio_version:
@@ -801,6 +955,7 @@ def _unchanged_summary(
         "diagnostics": list(entry.get("diagnostics") or []),
         "updated": updated,
         "up_to_date": up_to_date,
+        "pinned": bool(entry.get("pinned")),
         "commit": commit,
         "remote_commit": remote_commit,
     }

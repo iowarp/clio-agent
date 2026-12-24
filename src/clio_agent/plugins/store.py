@@ -43,6 +43,7 @@ from clio.agent import AgentSpec
 from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.platform_paths import (
     _replace_with_backoff,
+    remove_tree,
 )
 from clio_agent.plugins import marketplace_updates, run_holds
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE, builtin_records
@@ -68,15 +69,17 @@ from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRec
 from clio_agent.plugins.sources import (
     FetchedSource,
     SourceError,
+    detach_cached,
     fetch,
     fetch_cache_names,
-    remove_cached,
+    is_local,
 )
 from clio_agent.plugins.store_relocation import relocate_plugin_store
 from clio_agent.plugins.user_agent import UserAgent
 
 logger = logging.getLogger(__name__)
 USER_MARKETPLACE = "user"
+PRIVATE_LOCAL_MARKETPLACE = "private-local"
 #: ``trusted_digests`` key for a marketplace's ``agents/`` folder (not a valid plugin id).
 AGENTS_DIGEST = "@agents"
 STATE_VERSION = 1
@@ -566,6 +569,7 @@ class PluginStore:
             "marketplace": market,
             "format": entry["format"],
             "trusted": prepared["trusted"],
+            "commit": str(entry.get("commit") or ""),
             "plugins": [record.id for record in records if record.id not in held],
             "pending_trust": held + (["agents"] if agents is None else []),
             "agents": agents or [],
@@ -698,12 +702,16 @@ class PluginStore:
                 return []
             results: list[dict[str, Any]] = []
             for market, entry in stale.items():
-                snapshot = Path(str(entry.get("snapshot") or ""))
-                if not snapshot.is_dir():
+                raw_snapshot = str(entry.get("snapshot") or "").strip()
+                snapshot = Path(raw_snapshot) if raw_snapshot else None
+                if snapshot is None or not snapshot.is_dir():
                     entry["diagnostics"] = [
                         *entry.get("diagnostics", []),
                         Diagnostic(
-                            "error", "snapshot_missing", f"{snapshot} is not on disk", market
+                            "error",
+                            "snapshot_missing",
+                            f"{raw_snapshot or '<empty>'} is not on disk",
+                            market,
                         ).to_dict(),
                     ]
                     entry["reader"] = READER_VERSION  # reported once, not on every start
@@ -729,19 +737,37 @@ class PluginStore:
     def update(self, market: str) -> dict[str, Any]:
         return marketplace_updates.update_marketplace_checked(self, market)
 
+    @staticmethod
+    def _is_store_local_source(entry: dict[str, Any], root: Path) -> bool:
+        raw_source = str(entry.get("source") or "").strip()
+        if not raw_source or not is_local(raw_source):
+            return False
+        try:
+            local_root = (root / "local").resolve()
+            resolved_src = Path(raw_source).expanduser().resolve()
+        except OSError:
+            return False
+        return resolved_src.is_relative_to(local_root)
+
     def uninstall(self, market: str) -> list[str]:
         """Remove ``market``, the federated marketplaces it brought, and their fetched checkouts.
 
         Afterwards nothing of the marketplace is left in the state or in the fetch cache
         (``sources/``) that another installed marketplace does not also use, so adding it
-        again is a first install. Snapshots stay for the conversations that pinned them;
-        :mod:`clio_agent.plugins.snapshot_gc` collects them. Returns the marketplaces removed.
+        again is a first install. Local source folders (both user-managed external folders
+        and ``private-local`` originals) are never deleted. Snapshots stay for the
+        conversations that pinned them; :mod:`clio_agent.plugins.snapshot_gc` collects them.
+        Returns the marketplaces removed.
 
         Raises:
-            StoreError: ``marketplace_not_installed``; or ``marketplace_files_not_removed``
-                when a fetched checkout could not be deleted (the marketplace is removed
-                from the state either way, and the message names the folder).
+            StoreError: ``marketplace_not_installed``; ``marketplace_protected`` for the
+                default marketplace or the ``private-local`` collection holding user-authored
+                originals; or ``marketplace_files_not_removed`` when a fetched checkout could
+                not be deleted (the marketplace is removed from the state either way, and the
+                message names the folder).
         """
+        failures: list[str] = []
+        detached_caches: list[Path] = []
         with self.lock:
             state = self.read_state()
             markets: dict[str, dict[str, Any]] = state["marketplaces"]
@@ -753,21 +779,43 @@ class PluginStore:
             for name in removed:
                 removed += [
                     child
-                    for child, entry in markets.items()
-                    if entry.get("parent") == name and child not in removed
+                    for child, row in markets.items()
+                    if row.get("parent") == name and child not in removed
                 ]
+            for name in removed:
+                target_entry = markets[name]
+                if target_entry.get("default"):
+                    raise StoreError(
+                        "marketplace_protected",
+                        f"default marketplace {name!r} cannot be uninstalled",
+                    )
+                if name == PRIVATE_LOCAL_MARKETPLACE or self._is_store_local_source(
+                    target_entry, self.root
+                ):
+                    raise StoreError(
+                        "marketplace_protected",
+                        f"private local collection {name!r} holds user-authored originals "
+                        "and cannot be uninstalled",
+                    )
             dropped = [markets.pop(name) for name in removed]
             for table in ("plugins", "pending", "agents"):
                 for key in [k for k in state[table] if k.split("/", 1)[0] in removed]:
                     del state[table][key]
             self._write_state(state)
-            in_use = {name for entry in markets.values() for name in fetch_cache_names(entry)}
-            failures: list[str] = []
-            for name in sorted({n for entry in dropped for n in fetch_cache_names(entry)} - in_use):
-                try:
-                    remove_cached(self.root / "sources", name)
-                except OSError as exc:
-                    failures.append(str(exc))
+            in_use = {name for row in markets.values() for name in fetch_cache_names(row)}
+            caches_to_delete = sorted(
+                {n for row in dropped for n in fetch_cache_names(row)} - in_use
+            )
+            cache_root = self.root / "sources"
+            for name in caches_to_delete:
+                detached, detach_failures = detach_cached(cache_root, name)
+                detached_caches.extend(detached)
+                failures.extend(detach_failures)
+        for trash in detached_caches:
+            try:
+                remove_tree(trash)
+            except OSError as exc:
+                failures.append(f"{trash}: {exc}")
         if failures:
             raise StoreError(
                 "marketplace_files_not_removed",

@@ -63,7 +63,7 @@ def _error(status: int, code: str, message: str, **details: Any) -> HTTPExceptio
 
 def _translate(exc: Exception) -> HTTPException:
     if isinstance(exc, StoreError):
-        if exc.code in {"user_agent_exists", "user_agent_cycle"}:
+        if exc.code in {"user_agent_exists", "user_agent_cycle", "marketplace_protected"}:
             return _error(409, exc.code, str(exc))
         status = (
             404 if exc.code.endswith("not_installed") or exc.code.endswith("not_found") else 422
@@ -279,10 +279,10 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         from clio_agent.plugins.sources import github_token_context  # noqa: PLC0415
 
         service = plugin_service(app)
-        token = optional_github_vault_token(app)
 
         def check_updates() -> dict[str, Any]:
             service.ready()
+            token = optional_github_vault_token(app)
             with github_token_context(token):
                 return check_all_updates(service.store, name=name)
 
@@ -333,10 +333,10 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         if not source:
             raise _error(422, "invalid_request", "source is required")
         service = plugin_service(app)
-        await _call(service.ready)
-        token = optional_github_vault_token(app)
 
         def _do_install() -> dict[str, Any]:
+            service.ready()
+            token = optional_github_vault_token(app)
             with github_token_context(token):
                 return service.store.install(
                     source,
@@ -371,14 +371,16 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         from clio_agent.gact.github_vault import optional_github_vault_token  # noqa: PLC0415
         from clio_agent.plugins.sources import github_token_context  # noqa: PLC0415
 
-        token = optional_github_vault_token(app)
+        service = plugin_service(app)
 
         def _do_update() -> dict[str, Any]:
+            service.ready()
+            token = optional_github_vault_token(app)
             with github_token_context(token):
-                return plugin_service(app).store.update(name)
+                return service.store.update(name)
 
         summary = await _call(_do_update)
-        if summary.get("updated", True):
+        if summary.get("updated", True) or summary.get("restored"):
             await installed_changed()
         summary.pop("federated_pins", None)
         return summary
@@ -394,9 +396,14 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
         try:
             removed = await _call(plugin_service(app).store.uninstall, name)
-        finally:
-            # The state changed even when a downloaded folder could not be deleted.
-            await installed_changed()
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, Mapping) else {}
+            err = detail.get("error") if isinstance(detail, Mapping) else {}
+            if isinstance(err, Mapping) and err.get("error") == "marketplace_files_not_removed":
+                # The state changed even when a downloaded folder could not be deleted.
+                await installed_changed()
+            raise
+        await installed_changed()
         return {"uninstalled": name, "removed": removed}
 
     @app.post("/v1/plugins/check")
@@ -545,7 +552,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         metadata = sess.metadata if isinstance(sess.metadata, Mapping) else {}
         view = resolution_view(resolution)
         # The tools this session runs with: memory policy withholds some, each with a reason.
-        withheld = session_withheld_tools(app, sid, view["tool_names"])
+        withheld = await _call(session_withheld_tools, app, sid, view["tool_names"])
         view["tool_names"] = [name for name in view["tool_names"] if name not in withheld]
         delegated = session_is_delegated(app, sid)
         text = final_prompt_text(
@@ -571,7 +578,8 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         }
         if exact:
             # What the model was last sent in this session, as the provider saw it.
-            body["exact"] = sent_prompt.exact_view(
+            body["exact"] = await _call(
+                sent_prompt.exact_view,
                 sid,
                 tool_plugins={row["name"]: row.get("plugin", "") for row in resolution.tools},
                 server_plugins={

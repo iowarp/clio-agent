@@ -114,9 +114,10 @@ def create_local(store: PluginStore, body: dict[str, Any]) -> dict[str, Any]:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text, encoding="utf-8")
             contents = read_marketplace(folder, trusted=False, name_hint=PRIVATE_MARKETPLACE)
-            if len(contents.plugins) != 1 or any(
-                row.severity == "error" for row in contents.diagnostics
-            ):
+            errors = [row.message for row in contents.diagnostics if row.severity == "error"]
+            if errors:
+                raise ValueError("; ".join(errors))
+            if len(contents.plugins) != 1:
                 raise ValueError("Upload one complete skill or plugin folder")
             index = root / NATIVE_INDEX
             index.parent.mkdir(parents=True, exist_ok=True)

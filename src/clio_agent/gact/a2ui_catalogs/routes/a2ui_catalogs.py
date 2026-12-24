@@ -13,6 +13,7 @@ old surface works, but not producible here).
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException
@@ -77,7 +78,8 @@ def register_a2ui_catalog_routes(app: FastAPI) -> None:
         """Return every installed catalog: builtins plus every discovered pack."""
 
         registry: "CatalogRegistry" = app.state.a2ui_catalogs
-        return {"catalogs": [_catalog_summary(entry) for entry in registry.installed()]}
+        installed = await asyncio.to_thread(registry.installed)
+        return {"catalogs": [_catalog_summary(entry) for entry in installed]}
 
     @app.get("/v1/sessions/{sid}/a2ui/catalogs")
     async def list_session_catalogs(sid: str) -> dict[str, Any]:
@@ -86,15 +88,21 @@ def register_a2ui_catalog_routes(app: FastAPI) -> None:
         if app.state.sessions.get(sid) is None:
             raise _error(404, "not_found", f"session not found: {sid}")
         registry: "CatalogRegistry" = app.state.a2ui_catalogs
-        resolved = resolve_session_catalogs(app, sid)
-        producible_keys = {(entry.catalog_id, entry.protocol_version) for entry in resolved.entries}
-        rows = [_catalog_row(entry, producible=True) for entry in resolved.entries]
-        rows.extend(
-            _catalog_row(entry, producible=False)
-            for entry in registry.installed()
-            if (entry.catalog_id, entry.protocol_version) not in producible_keys
-        )
-        return {"catalogs": rows}
+
+        def _load() -> list[dict[str, Any]]:
+            resolved = resolve_session_catalogs(app, sid)
+            producible_keys = {
+                (entry.catalog_id, entry.protocol_version) for entry in resolved.entries
+            }
+            rows = [_catalog_row(entry, producible=True) for entry in resolved.entries]
+            rows.extend(
+                _catalog_row(entry, producible=False)
+                for entry in registry.installed()
+                if (entry.catalog_id, entry.protocol_version) not in producible_keys
+            )
+            return rows
+
+        return {"catalogs": await asyncio.to_thread(_load)}
 
 
 __all__ = ["register_a2ui_catalog_routes"]
