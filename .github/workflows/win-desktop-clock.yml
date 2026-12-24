@@ -37,3 +37,22 @@ jobs:
       - name: Native launch and real input
         run: |
           uv run --no-project --python 3.12 --with psutil --with requests --with websockets --with pywinauto python -B -u scripts\win_desktop_clock.py
+      - name: Profile the installed deferred setup in a separate empty home
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $py = "$env:RUNNER_TEMP\clock-app\data\bundled-runtime\gact-runtime\python\python.exe"
+          $probe = "$env:RUNNER_TEMP\empty-setup"
+          New-Item -Type Directory -Path $probe | Out-Null
+          $env:CLIO_AGENT_HOME = "$probe\home"
+          $env:CLIO_RUNTIME_STATE_DIR = "$probe\state"
+          $env:CLIO_ARC_CTE_DIR = "$probe\cte"
+          $env:CLIO_HOME_VAULT_DIR = "$probe\vault"
+          $env:CLIO_ENV_FILE_LOADED = '1'
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          $receipt = & $py -I -B -X importtime -m clio_agent.runtime.document_install --defer-optional --workspace "$probe\workspace" 2> "$probe\imports"
+          if ($LASTEXITCODE -ne 0) {throw "setup failed"}
+          Write-Host "SETUP-TIME $($timer.Elapsed.TotalSeconds)"
+          $receipt | Select-Object -Last 2
+          if (($receipt[-1] | ConvertFrom-Json).store_migrations.reason -ne 'fresh_empty_home') { throw "not a fresh home" }
+          Get-Content "$probe\imports" | Where-Object { $_ -match 'import time:\s+\d+\s+\|\s+(\d+)\s+\|' -and [int]$Matches[1] -gt 20000 } | Select-Object -Last 54

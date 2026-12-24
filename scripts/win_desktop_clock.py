@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from _ctypes import COMError
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -48,7 +49,7 @@ def main_window(pid):
     return next(iter(windows), None)
 
 
-def native_view(hwnd, marks):
+def native_view(hwnd, marks, draft_text):
     window = desktop.window(handle=hwnd).wrapper_object()
     buttons = [e for e in window.descendants(control_type="Button") if e.is_visible()]
     boxes = [e for e in window.descendants(control_type="ComboBox") if e.is_visible()]
@@ -59,11 +60,11 @@ def native_view(hwnd, marks):
         if not box.has_keyboard_focus():
             box.click_input()
         if box.has_keyboard_focus() and "typed" not in marks:
-            send_keys("clockdraft", pause=0.003)
+            send_keys(draft_text, pause=0.003)
             marks["typed"] = True
     draft = any(
-        "clockdraft" in str(e.element_info.element.GetCurrentPropertyValue(30045))
-        or any("clockdraft" in text.window_text() for text in e.descendants(control_type="Text"))
+        draft_text in str(e.element_info.element.GetCurrentPropertyValue(30045))
+        or any(draft_text in text.window_text() for text in e.descendants(control_type="Text"))
         for e in edits
     )
     if not draft and edits and "typed" in marks and "input" not in marks:
@@ -73,7 +74,7 @@ def native_view(hwnd, marks):
             send_keys("^a^c{END}", pause=0.015)
             time.sleep(0.05)
             if clipboard.GetClipboardFormats() and 13 in clipboard.GetClipboardFormats():
-                draft = clipboard.GetData() == "clockdraft"
+                draft = clipboard.GetData() == draft_text
     return {
         "visible": "visible",
         "buttons": len(buttons),
@@ -91,7 +92,12 @@ def native_quit(hwnd, child):
     for attempt in range(60):
         if child.poll() is not None:
             return
-        buttons = desktop.window(handle=hwnd).wrapper_object().descendants(control_type="Button")
+        try:
+            buttons = desktop.window(handle=hwnd).wrapper_object().descendants(control_type="Button")
+        except (KeyError, COMError) as exc:
+            print("UIA close tree changed", exc)
+            time.sleep(0.15)
+            continue
         if attempt in (2, 10):
             print("CLOSE CONTROLS", [b.window_text()[:55] for b in buttons])
         for b in buttons:
@@ -122,6 +128,7 @@ STATE = """(() => {
 
 
 def measure(kind):
+    draft_text = kind + "clockdraft"
     work = base / ("launch-" + kind)
     work.mkdir()
     state = work / "core"
@@ -275,9 +282,10 @@ def measure(kind):
                         mark("cdp-wait", type(exc).__name__)
                 if hwnd and not session:
                     try:
-                        view = native_view(hwnd, marks)
-                    except KeyError as exc:
+                        view = native_view(hwnd, marks, draft_text)
+                    except (COMError, KeyError) as exc:
                         print("UIA tree changed", exc)
+                        time.sleep(0.1)
                         continue
                     if view != last:
                         print("UIA", kind, round(time.perf_counter() - start, 3), view)
@@ -305,7 +313,7 @@ def measure(kind):
                             mark("controls")
                         if view["editable"] and "input" not in marks:
                             mark("hit-test")
-                            session.send("Input.insertText", {"text": "clockdraft"})
+                            session.send("Input.insertText", {"text": draft_text})
                             if session.evaluate(STATE)["draft"]:
                                 session.evaluate("window.clockTyped=true")
                                 mark("input")
@@ -313,7 +321,7 @@ def measure(kind):
                             mark("draft-with-ready-backend")
                         if "input" in marks and view["buttons"] >= 4 and view["draft"]:
                             mark("interactive")
-                if len(model.script.journal):
+                if len(model.script.journal) > journal_start:
                     mark("model-journal")
                 if worker.done():
                     worker.result()
@@ -358,7 +366,9 @@ def measure(kind):
 
 
 try:
+    journal_start = 0
     cold = measure("cold")
+    journal_start = len(model.script.journal)
     repeat = measure("repeat")
     assert cold and repeat, "missing input proof"
 finally:
