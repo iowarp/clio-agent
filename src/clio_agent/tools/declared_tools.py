@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -56,6 +57,17 @@ def _validate_tools(rows: Any) -> list[Any]:
     return validated
 
 
+def _clio_kit_argv(command: str, args: tuple[str, ...]) -> tuple[list[str], dict[str, str] | None]:
+    """Build argv/env for a ``clio-kit`` CLI subcommand (bundled desktop or PATH)."""
+
+    from clio_agent.tools.desktop_mcp_runtime import bundled_module_launcher  # noqa: PLC0415
+
+    bundled = bundled_module_launcher(command, args)
+    if bundled is not None:
+        return [bundled[0], *bundled[1]], {**os.environ, **bundled[2]}
+    return [_resolve_command(command), *args], None
+
+
 def _clio_kit_contract_index(command: str) -> dict[str, str]:
     """Map ``clio-kit`` server name -> latest shipped user contract ID."""
 
@@ -64,12 +76,14 @@ def _clio_kit_contract_index(command: str) -> dict[str, str]:
         if cached is not None:
             return cached
     index: dict[str, str] = {}
+    argv, run_env = _clio_kit_argv(command, ("mcp-contracts",))
     try:
         completed = subprocess.run(
-            [command, "mcp-contracts"],
+            argv,
             capture_output=True,
             text=True,
             timeout=_CLI_TIMEOUT_S,
+            env=run_env,
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
@@ -122,10 +136,11 @@ def _resolve_command(command: str) -> str:
     if found:
         return found
     bin_dir = Path(sys.executable).resolve().parent
-    for suffix in (".exe", ".cmd", ""):
-        candidate = bin_dir / f"{command}{suffix}"
-        if candidate.is_file():
-            return str(candidate)
+    for directory in (bin_dir, bin_dir / "Scripts"):
+        for suffix in (".exe", ".cmd", ""):
+            candidate = directory / f"{command}{suffix}"
+            if candidate.is_file():
+                return str(candidate)
     return command
 
 
@@ -134,27 +149,29 @@ def _clio_kit_declared_tools(spec: Any) -> list[Any]:
 
     if getattr(spec, "transport", "") != "stdio" or not getattr(spec, "command", ""):
         return []
-    command = _resolve_command(str(spec.command))
-    server_name = _clio_kit_server_name(command, tuple(getattr(spec, "args", ()) or ()))
+    raw_command = str(spec.command)
+    server_name = _clio_kit_server_name(raw_command, tuple(getattr(spec, "args", ()) or ()))
     if not server_name:
         return []
-    cache_key = (command, server_name)
+    cache_key = (raw_command, server_name)
     with _CONTRACT_CACHE_LOCK:
         cached = _CONTRACT_TOOLS_CACHE.get(cache_key)
         if cached is not None:
             return list(cached)
-    contract_id = _clio_kit_contract_index(command).get(server_name)
+    contract_id = _clio_kit_contract_index(raw_command).get(server_name)
     if not contract_id:
         with _CONTRACT_CACHE_LOCK:
             _CONTRACT_TOOLS_CACHE[cache_key] = ()
         return []
     tools: list[Any] = []
+    argv, run_env = _clio_kit_argv(raw_command, ("mcp-contract", contract_id))
     try:
         completed = subprocess.run(
-            [command, "mcp-contract", contract_id],
+            argv,
             capture_output=True,
             text=True,
             timeout=_CLI_TIMEOUT_S,
+            env=run_env,
             check=False,
         )
         if completed.returncode == 0 and completed.stdout.strip():

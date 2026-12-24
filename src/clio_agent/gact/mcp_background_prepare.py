@@ -286,11 +286,14 @@ def schedule_for_turn(tool_executor: Any, specs: Mapping[str, Any]) -> set[str]:
     connected = _connected_namespaces(tool_executor)
     preparing: set[str] = set()
     for namespace, spec in specs.items():
-        if not has_definitions(tool_executor, namespace):
-            adopt_cached_listing(tool_executor, namespace, spec)
+        defined = has_definitions(tool_executor, namespace) or adopt_cached_listing(
+            tool_executor, namespace, spec
+        )
         row = mcp_prepare.preparation_state(namespace) or {}
         state = row.get("state")
-        if namespace in connected or state == mcp_prepare.READY:
+        # Global ``READY`` may belong to another closed/warmup fleet; a fleet with no
+        # definitions of its own must still prepare instead of staying permanently empty.
+        if defined and (namespace in connected or state == mcp_prepare.READY):
             continue
         if state == mcp_prepare.FAILED:
             continue

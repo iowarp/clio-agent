@@ -93,6 +93,28 @@ def _cache_path() -> Path:
 def _launcher_fingerprint(command: str) -> str | None:
     """size:mtime of the resolved launcher binary; ``None`` when unresolvable."""
 
+    from clio_agent.tools.desktop_mcp_runtime import (  # noqa: PLC0415
+        bundled_module_launcher,
+        resolve_bundled_runtime_root,
+    )
+
+    bundled = bundled_module_launcher(command, ())
+    if bundled is not None:
+        try:
+            st = os.stat(bundled[0])
+        except OSError:
+            return None
+        parts = [f"bundled:{st.st_size}:{int(st.st_mtime)}"]
+        runtime_root = resolve_bundled_runtime_root()
+        if runtime_root is not None:
+            try:
+                mst = os.stat(runtime_root / "runtime.json")
+            except OSError:
+                pass
+            else:
+                parts.append(f"rt:{mst.st_size}:{int(mst.st_mtime)}")
+        return "|".join(parts)
+
     from clio_agent.runtime.managed_launchers import resolve_launcher  # noqa: PLC0415
 
     resolved = resolve_launcher(command) or (command if Path(command).exists() else None)
@@ -156,12 +178,22 @@ _IDENTITY_TIMEOUT_S = 30.0
 def _ask_clio_kit_identity(command: str, name: str) -> str | None:
     """``project_sha256:lock_sha256`` from the launcher, or ``None`` when it cannot say."""
 
+    from clio_agent.tools.desktop_mcp_runtime import bundled_module_launcher  # noqa: PLC0415
+
+    bundled = bundled_module_launcher(command, ("mcp-server-identity", name))
+    if bundled is not None:
+        argv = [bundled[0], *bundled[1]]
+        run_env: dict[str, str] | None = {**os.environ, **bundled[2]}
+    else:
+        argv = [command, "mcp-server-identity", name]
+        run_env = None
     try:
         done = subprocess.run(  # noqa: S603 - the declared launcher, fixed arguments
-            [command, "mcp-server-identity", name],
+            argv,
             capture_output=True,
             text=True,
             timeout=_IDENTITY_TIMEOUT_S,
+            env=run_env,
             check=False,
         )
         identity = json.loads(done.stdout) if done.returncode == 0 else None
