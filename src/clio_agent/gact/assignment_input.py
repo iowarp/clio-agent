@@ -15,9 +15,8 @@ deep-research critic's model call stalled, the no-progress bound ended its turn,
 the flow waited on it for good). It settles as :data:`STOPPED` with what its turn
 recorded, the error included. A react parent's wait settles a stopped child the same
 way (a person's Stop on the child alone left the parent waiting with nothing to wake
-it). A yielded child stays open there, since the parent can message it; but when every
-child still awaited has yielded with nothing to wake it, the wait returns instead of
-waiting forever (#1971), with each child's last report, and the parent decides. A child
+it). A yielded child stays pending there, since the parent can message it; when the
+wait returns with it unfinished, its row carries its last report (#1971). A child
 whose own cancellation is underway is not settled here: its cancellation ends it,
 and the flow sees it cancelled.
 """
