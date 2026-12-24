@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from clio_agent.gact.app import build_app
 
 from ._writing_agent import WritingAgent, workspace_session
-from .conftest import complete_turn
+from .conftest import complete_turn, settle_turn_slot
 
 # Every session runs its pinned plugin agent (the hermetic ``standard``); route its
 # module to each test's ``build_app(agent=...)`` host fake.
@@ -52,6 +52,115 @@ def test_message_detail_returns_stored_message(tmp_path: Path) -> None:
     body = resp.json()
     assert body["id"] == assistant["id"]
     assert body["role"] == "assistant"
+
+
+def _text_catalog(provider: str, model: str) -> dict[str, Any]:
+    return {
+        "providers": [
+            {
+                "id": provider,
+                "health": "ready",
+                "models": [
+                    {
+                        "model_id": model,
+                        "availability": "available",
+                        "modalities": ["text"],
+                        "evidence": {"source": "live", "evidenced": True},
+                    }
+                ],
+            }
+        ]
+    }
+
+
+def test_retry_only_changes_the_session_model_after_acceptance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Retry uses the pin at admission, not a stale snapshot or an unverified override."""
+    from clio_agent.gact import message_submission
+
+    app = build_app(sessions_path=tmp_path / "s.json", agent=_Agent())
+    with TestClient(app) as client:
+        sid = client.post("/v1/sessions", json={"title": "retry"}).json()["id"]
+        reply = complete_turn(client, sid, "hello")
+        settle_turn_slot(client, sid)
+        root = f"/v1/sessions/{sid}"
+        retry = f"{root}/messages/{reply['id']}/retry"
+        app.state.lm_config = {"provider_id": "lm_studio", "model": "default"}
+        other = {"provider_id": "llama_cpp", "model_id": "other", "variant": ""}
+        initial = client.get(root).json()["model"]
+        recorded = client.post(retry, json={"model": other}).json()
+        assert recorded["status"] == "recorded" and recorded["warning"]
+        assert client.get(root).json()["model"] == initial
+
+        async def discover(*args: Any) -> None:
+            app.state.provider_catalog = _text_catalog("llama_cpp", "other")
+
+        monkeypatch.setattr(message_submission, "refresh_for_selected_model", discover)
+        missing = {**other, "model_id": "not-discovered"}
+        refused = client.post(retry, json={"execute": True, "model": missing})
+        assert refused.status_code == 501
+        assert client.get(root).json()["model"] == initial
+        assert len(client.get(f"{root}/attempts").json()["attempts"]) == 1
+
+        def run_retry(**selection: Any) -> dict[str, Any]:
+            response = client.post(retry, json={"execute": True, **selection})
+            assert response.status_code == 202, response.text
+            attempt = response.json()
+            assert attempt["status"] == "queued"
+            settle_turn_slot(client, sid)
+            msg_id = attempt["metadata"]["queued_user_message_id"]
+            message = client.get(f"{root}/messages/{msg_id}").json()
+            assert message["metadata"]["effective_model"] == attempt["metadata"]["effective_model"]
+            return message["metadata"]
+
+        assert run_retry()["effective_model"]["model_id"] == "default"
+        assert client.get(root).json()["model"] == initial
+        assert run_retry(provider_id="llama_cpp", model_id="other")["effective_model"] == other
+        assert client.get(root).json()["model"] == other
+        assert run_retry()["effective_model"] == other
+
+        async def change_pin(*args: Any) -> None:
+            app.state.sessions.update(sid, model={})
+
+        monkeypatch.setattr(message_submission, "refresh_for_selected_model", change_pin)
+        assert run_retry()["effective_model"]["model_id"] == "default"
+        assert client.get(root).json()["model"] == initial
+
+
+def test_retry_admission_preserves_image_and_quarantine_gates(tmp_path: Path) -> None:
+    """Switching models cannot deliver an image to a text-only model or lift quarantine."""
+    from clio_agent.gact.types import Message, Part
+
+    app = build_app(sessions_path=tmp_path / "s.json", agent=_Agent())
+    with TestClient(app) as client:
+        sid = client.post("/v1/sessions", json={"title": "image"}).json()["id"]
+        root = f"/v1/sessions/{sid}"
+        app.state.messages[sid] = [
+            Message(
+                id="original",
+                session_id=sid,
+                role="user",
+                created_at="2026-01-01T00:00:00Z",
+                updated_at="2026-01-01T00:00:00Z",
+                parts=[
+                    Part(type="text", text="Describe"),
+                    Part(type="image", media_type="image/png"),
+                ],
+            )
+        ]
+        app.state.lm_config = {"provider_id": "lm_studio", "model": "text-only"}
+        app.state.provider_catalog = _text_catalog("lm_studio", "text-only")
+        model = {"provider_id": "lm_studio", "model_id": "text-only"}
+        retry = f"{root}/messages/original/retry"
+        before = client.get(root).json()["model"]
+        blocked = client.post(retry, json={"model": model, "execute": True})
+        assert blocked.status_code == 501 and "unsupported_multimodal_image" in blocked.text
+        app.state.sessions.update(sid, metadata_patch={"spotter_quarantine": {"status": "active"}})
+        quarantined = client.post(retry, json={"model": model, "execute": True})
+        assert quarantined.status_code == 409 and "spotter_quarantined" in quarantined.text
+        assert client.get(root).json()["model"] == before
+        assert client.get(f"{root}/attempts").json()["attempts"] == []
 
 
 def test_session_agent_detail_returns_default_standard_agent(tmp_path: Path) -> None:

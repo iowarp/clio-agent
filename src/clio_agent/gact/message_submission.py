@@ -286,6 +286,8 @@ def _validate_provider_and_payload(
     req: PostMessageRequest,
     *,
     prepared: PreparedReferences | None = None,
+    override_source: str = "per_message",
+    unsupported_details: dict[str, Any] | None = None,
 ) -> tuple[Session, ModelRef, str, list[Part], list[Part]]:
     sess = app.state.sessions.get(sid)
     if sess is None:
@@ -340,7 +342,7 @@ def _validate_provider_and_payload(
         raise _bootstrap_syncing(sid)
 
     selected_model = _selected_model(app, deps, sess, req)
-    _source = "per_message" if req.model is not None else "session"
+    _source = override_source if req.model is not None else "session"
     bare_kind_error = _bare_provider_kind_error(selected_model, session_id=sid, source=_source)
     if bare_kind_error is not None:
         raise HTTPException(status_code=400, detail=bare_kind_error.model_dump(exclude_none=True))
@@ -359,15 +361,15 @@ def _validate_provider_and_payload(
         # silently falls back to the active model (the session ref in particular
         # is preserved, not cleared).
         if live_model_modalities(app, selected_model).evidence not in EVIDENCED_MODALITY_SOURCES:
-            raise HTTPException(
-                status_code=501,
-                detail=deps.unsupported_model_ref_error(
-                    session_id=sid,
-                    source=_source,
-                    model_ref=selected_model,
-                    active_model=deps.active_lm_model_ref(app),
-                ).model_dump(exclude_none=True),
+            envelope = deps.unsupported_model_ref_error(
+                session_id=sid,
+                source=_source,
+                model_ref=selected_model,
+                active_model=deps.active_lm_model_ref(app),
             )
+            if unsupported_details:
+                envelope.error.details.update(unsupported_details)
+            raise HTTPException(status_code=501, detail=envelope.model_dump(exclude_none=True))
 
     text = req.extract_text()
     images = req.image_parts()
@@ -817,6 +819,14 @@ def accept_message(
         ), 202
 
 
+async def prepare_message_runtime(app: FastAPI, sid: str, req: PostMessageRequest) -> None:
+    """Prepare the host and provider evidence before admission of a message or retry."""
+    await ensure_host_agent(app, sid, req)
+    await await_toolset_upgrade(app, sid)
+    await reprobe_for_message(app, sid, req)
+    await refresh_for_selected_model(app, sid, req)
+
+
 async def accept_message_async(
     app: FastAPI,
     deps: "GactDeps",
@@ -837,10 +847,7 @@ async def accept_message_async(
 
     typed_output.request_metadata(req)  # a schema that cannot be used: a typed 422
     summons = await summon.plan_for_request(app, sid, req)
-    await ensure_host_agent(app, sid, req)
-    await await_toolset_upgrade(app, sid)
-    await reprobe_for_message(app, sid, req)
-    await refresh_for_selected_model(app, sid, req)
+    await prepare_message_runtime(app, sid, req)
     prepared = await prepare_references(app, sid, req)
     if summons:
         server_metadata = {**(server_metadata or {}), summon.SUMMONS_KEY: summons.metadata()}
