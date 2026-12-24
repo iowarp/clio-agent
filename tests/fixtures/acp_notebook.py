@@ -40,14 +40,27 @@ def main() -> None:
             if text == "Publish notes":
                 assert option["currentValue"]
                 send(
+                    method="session/update",
+                    params={
+                        "sessionId": session,
+                        "update": {
+                            "sessionUpdate": "tool_call",
+                            "toolCallId": "print",
+                            "name": "publish_notes",
+                            "kind": "execute",
+                            "title": "Publish notes",
+                            "status": "pending",
+                        },
+                    },
+                )
+                send(
                     id="publish",
                     method="session/request_permission",
                     params={
                         "sessionId": session,
                         "toolCall": {
                             "toolCallId": "print",
-                            "kind": "execute",
-                            "title": "Publish notes",
+                            "title": "publication_access",
                         },
                         "options": [
                             {"optionId": "yes", "kind": "allow_once", "name": "Allow"},

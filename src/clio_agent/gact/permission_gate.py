@@ -85,6 +85,7 @@ from clio_agent.gact.permission_delivery import (
     permission_summary,
     publish_permission_event,
     publish_waiting_call,
+    sanitize_title,
 )
 from clio_agent.gact.permission_delivery import (
     record_resolved_permission as _record_resolved_permission,
@@ -465,6 +466,8 @@ def _ask_and_wait(
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "pending",
     }
+    if title := sanitize_title((context or {}).get("permission_title")):
+        row["title"] = title
     if _is_external_mcp_permission_context(context):
         row["kind"] = _EXTERNAL_MCP_PERMISSION_CONTEXT_KIND
         from clio_agent.gact import surface_consent  # noqa: PLC0415

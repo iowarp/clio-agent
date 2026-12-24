@@ -26,6 +26,7 @@ from urllib.parse import unquote, urlparse
 
 from clio_agent.gact import context as _ctx
 from clio_agent.gact import permission_gate
+from clio_agent.gact.external_agents.tool_presentation import ACP_KIND_VERBS
 from clio_agent.gact.external_agents.types import as_mapping
 from clio_agent.gact.hooks.intercept import take_pre_tool_intercept
 from clio_agent.tools import tool_path_contract
@@ -231,6 +232,8 @@ async def relay_permission(
             },
             "tags": [],
         }
+
+    context["permission_title"] = tc.get("tool_title") or ACP_KIND_VERBS.get(kind)
 
     def _evaluate() -> tuple[Any, Any]:
         app_tok = _ctx.set_app(app)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import Clio, wait_for
+from conftest import Clio, tool_parts, wait_for
 
 pytestmark = pytest.mark.e2e
 
@@ -68,6 +68,10 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
             60,
             "the notebook's request for permission",
         )
+        assert question.tool_call.tool_name == "external_execute"
+        assert question.tool_call.input["title"] == "publication_access"
+        (card,) = clio.get(f"/v1/sessions/{sid}/interactions")["interactions"]
+        assert card["title"] == "Publish notes"
         client.permissions.respond(question.id, "deny")
         wait_for(
             lambda: (
@@ -77,6 +81,9 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
             60,
             "the peer to acknowledge the rejection",
         )
+        parts = tool_parts(client.messages.list(sid), "publish_notes")
+        (call,) = [part for part in parts if part.type == "tool_call"]
+        assert call.call_id == "print" and call.tool_title == card["title"]
     clio.stop()
     clio.start()
     with clio.client() as client:

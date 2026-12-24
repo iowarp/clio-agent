@@ -13,7 +13,7 @@ TERMINAL_TOOL_STATUSES = frozenset(
     {"completed", "succeeded", "failed", "error", "cancelled", "denied", "interrupted"}
 )
 
-_KIND_VERBS: dict[str, str] = {
+ACP_KIND_VERBS: dict[str, str] = {
     "read": "Read",
     "edit": "Edit",
     "delete": "Delete",
@@ -81,7 +81,7 @@ def tool_input(call: Mapping[str, Any]) -> dict[str, Any]:
 def present_external_tool_call(tool_call: Mapping[str, Any]) -> dict[str, Any]:
     """Build a compact human presentation row following ``docs/tool-result-presentation.md``."""
     kind = str(tool_call.get("kind") or "other").strip().lower()
-    verb = _KIND_VERBS.get(kind, "Tool")
+    verb = ACP_KIND_VERBS.get(kind, "Tool")
     title = str(tool_call.get("title") or "").strip()
     target = _first_location(tool_call)
     status = str(tool_call.get("status") or "pending").strip().lower()
