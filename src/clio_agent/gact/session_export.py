@@ -285,6 +285,7 @@ def _session_transcript(app: FastAPI, sid: str) -> tuple[dict[str, Any], ActiveB
     raw_events, source = _events(app, sid)
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
         _event_permission_id,
+        filter_session_artifact_metadata,
         filter_session_interactions,
         resolve_active_branch,
     )
@@ -327,9 +328,27 @@ def _session_transcript(app: FastAPI, sid: str) -> tuple[dict[str, Any], ActiveB
     issues.extend(_missing_offer_history_issues(app, sid, tools, interactions))
     if source == "unavailable" and messages:
         issues.append({"reason": "semantic_trace_unavailable"})
+    session_wire = session.to_wire()
+    if scope.has_discarded_history:
+        registry = getattr(app.state, "artifact_registry", None)
+        if registry is None:
+            from clio_agent.gact.artifacts.registry import (  # noqa: PLC0415
+                RegistryFoldOnLoopError,
+                get_registry,
+            )
+
+            try:
+                registry = get_registry(app)
+            except RegistryFoldOnLoopError:
+                registry = None
+        session_wire, _ = filter_session_artifact_metadata(
+            session_wire,
+            scope=scope,
+            registry=registry,
+        )
     return (
         {
-            "session": session.to_wire(),
+            "session": session_wire,
             "workspace": workspace.to_wire() if workspace else None,
             "messages": messages,
             "context_files": [dict(row) for row in app.state.context_files.get(sid, {}).values()],

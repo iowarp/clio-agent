@@ -3043,3 +3043,512 @@ def test_repeated_plugin_offers_do_not_mask_missing_history_for_distinct_invocat
         ]
         assert len(missing_b) == 1
         assert missing_b[0]["plugin_id"] == "demo-plugin"
+
+
+def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rewind scrubs artifact metadata, mail/input events and discarded-only snapshot file rows."""
+    from clio_agent.gact.artifacts.records import (
+        ArtifactKind,
+        Custody,
+        EvidenceClass,
+        IdentityEvidence,
+        Mechanism,
+    )
+    from clio_agent.gact.artifacts.registry import get_registry
+    from clio_agent.gact.artifacts.registry_index import patch_session_index
+
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    kept_file = ws_root / "report.csv"
+    kept_file.write_text("x,y\n1,2\n", encoding="utf-8")
+    shared_file = ws_root / "shared.txt"
+    shared_file.write_text("v1 content\n", encoding="utf-8")
+    backup_file = ws_root / "rewind_discarded_backup.bak"
+    backup_file.write_text(f"discarded backup {REMOVED_MARKER}\n", encoding="utf-8")
+    legit_backup = ws_root / "user_notes_backup.txt"
+    legit_backup.write_text("legitimate user file with backup in name\n", encoding="utf-8")
+
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "RewindMetaWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions", json={"title": "Rewind Metadata & Files", "workspace_id": wid}
+        ).json()["id"]
+
+        # Active ledger keeps t1 and t3; middle turn t2 (u_mid/a_mid) was rewound away.
+        app.state.messages[sid] = [
+            _msg(sid, "u_before", "user", "first", turn_id="t1", created_at="2026-07-01T20:00:00Z"),
+            _msg(
+                sid,
+                "a_before",
+                "assistant",
+                KEPT_BEFORE_MARKER,
+                turn_id="t1",
+                created_at="2026-07-01T20:00:10Z",
+                call_id="call_before",
+                code=KEPT_BEFORE_MARKER,
+            ),
+            _msg(sid, "u_after", "user", "third", turn_id="t3", created_at="2026-07-01T20:02:00Z"),
+            _msg(
+                sid,
+                "a_after",
+                "assistant",
+                KEPT_AFTER_MARKER,
+                turn_id="t3",
+                created_at="2026-07-01T20:02:10Z",
+                call_id="call_after",
+                code=KEPT_AFTER_MARKER,
+            ),
+        ]
+
+        # Mint artifacts: retained v1 report.csv, multi-version shared.txt (v1 kept, v2 dropped),
+        # and discarded-only rewind_discarded_backup.bak.
+        registry = get_registry(app)
+        report_v1 = registry.mint(
+            workspace_id=wid,
+            name="report.csv",
+            event_id="ev_mint_report_v1",
+            kind=ArtifactKind.DATASET,
+            custody=Custody.WORKSPACE_REFERENCED,
+            mechanism=Mechanism.TOOL_SCHEMA,
+            evidence=IdentityEvidence(
+                evidence_class=EvidenceClass.HASHED_AT_USE, sha256="a" * 64, size_bytes=8
+            ),
+            producer={"session_id": sid, "call_id": "call_before", "tool": "create_artifact"},
+            path=str(kept_file),
+            created_at="2026-07-01T20:00:05Z",
+            annotation="kept report",
+            session_id=sid,
+        ).version
+        shared_v1 = registry.mint(
+            workspace_id=wid,
+            name="shared.txt",
+            event_id="ev_mint_shared_v1",
+            kind=ArtifactKind.OTHER,
+            custody=Custody.WORKSPACE_REFERENCED,
+            mechanism=Mechanism.TOOL_SCHEMA,
+            evidence=IdentityEvidence(
+                evidence_class=EvidenceClass.HASHED_AT_USE, sha256="b" * 64, size_bytes=11
+            ),
+            producer={"session_id": sid, "call_id": "call_before", "tool": "create_artifact"},
+            path=str(shared_file),
+            created_at="2026-07-01T20:00:06Z",
+            annotation="shared v1",
+            session_id=sid,
+        ).version
+        shared_v2 = registry.mint(
+            workspace_id=wid,
+            name="shared.txt",
+            event_id="ev_mint_shared_v2",
+            kind=ArtifactKind.OTHER,
+            custody=Custody.WORKSPACE_REFERENCED,
+            mechanism=Mechanism.TOOL_SCHEMA,
+            evidence=IdentityEvidence(
+                evidence_class=EvidenceClass.HASHED_AT_USE, sha256="c" * 64, size_bytes=15
+            ),
+            producer={"session_id": sid, "call_id": "call_mid", "tool": "create_artifact"},
+            path=str(shared_file),
+            created_at="2026-07-01T20:01:05Z",
+            annotation="shared v2 discarded",
+            session_id=sid,
+        ).version
+        backup_v1 = registry.mint(
+            workspace_id=wid,
+            name="rewind_discarded_backup.bak",
+            event_id="ev_mint_backup_v1",
+            kind=ArtifactKind.OTHER,
+            custody=Custody.WORKSPACE_REFERENCED,
+            mechanism=Mechanism.TOOL_SCHEMA,
+            evidence=IdentityEvidence(
+                evidence_class=EvidenceClass.HASHED_AT_USE, sha256="d" * 64, size_bytes=24
+            ),
+            producer={"session_id": sid, "call_id": "call_mid", "tool": "create_artifact"},
+            path=str(backup_file),
+            created_at="2026-07-01T20:01:06Z",
+            annotation="discarded backup",
+            session_id=sid,
+        ).version
+        patch_session_index(app, sid, registry, wid)
+
+        _write_trace(
+            app,
+            sid,
+            [
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t1",
+                    user_mid="u_before",
+                    asst_id="a_before",
+                    call_id="call_before",
+                    code=KEPT_BEFORE_MARKER,
+                    ts_start="2026-07-01T20:00:01Z",
+                    ts_mid="2026-07-01T20:00:05Z",
+                    ts_end="2026-07-01T20:00:10Z",
+                ),
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t2",
+                    user_mid="u_mid",
+                    asst_id="a_mid",
+                    call_id="call_mid",
+                    code=REMOVED_MARKER,
+                    ts_start="2026-07-01T20:01:01Z",
+                    ts_mid="2026-07-01T20:01:05Z",
+                    ts_end="2026-07-01T20:01:10Z",
+                ),
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t3",
+                    user_mid="u_after",
+                    asst_id="a_after",
+                    call_id="call_after",
+                    code=KEPT_AFTER_MARKER,
+                    ts_start="2026-07-01T20:02:01Z",
+                    ts_mid="2026-07-01T20:02:05Z",
+                    ts_end="2026-07-01T20:02:10Z",
+                ),
+                # Mail and input events referencing deleted u_mid (must be dropped) vs retained u_after.
+                {
+                    "event_id": "ev_mail_disc_acc",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "occurred_at": "2026-07-01T20:01:00Z",
+                    "event_type": "session.mail.accepted",
+                    "status": "accepted",
+                    "payload": {
+                        "record": {
+                            "id": "u_mid",
+                            "kind": "user_message",
+                            "state": "pending",
+                            "body": f"discarded mail {REMOVED_MARKER}",
+                        }
+                    },
+                },
+                {
+                    "event_id": "ev_mail_disc_upd",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "occurred_at": "2026-07-01T20:01:01Z",
+                    "event_type": "session.mail.updated",
+                    "status": "admitted",
+                    "payload": {
+                        "record": {
+                            "id": "u_mid",
+                            "kind": "user_message",
+                            "state": "admitted",
+                            "admission": {"turn_id": "t2", "task_handle": "tsk_t2"},
+                        }
+                    },
+                },
+                {
+                    "event_id": "ev_input_disc_commit",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "occurred_at": "2026-07-01T20:01:01Z",
+                    "event_type": "session.input.committed",
+                    "status": "committed",
+                    "payload": {
+                        "record": {
+                            "handle": "tsk_t2",
+                            "turn_id": "t2",
+                            "notification_ids": ["u_mid"],
+                        }
+                    },
+                },
+                {
+                    "event_id": "ev_mail_keep_acc",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "occurred_at": "2026-07-01T20:02:00Z",
+                    "event_type": "session.mail.accepted",
+                    "status": "accepted",
+                    "payload": {
+                        "record": {
+                            "id": "u_after",
+                            "kind": "user_message",
+                            "state": "pending",
+                            "body": f"retained mail {KEPT_AFTER_MARKER}",
+                        }
+                    },
+                },
+                {
+                    "event_id": "ev_mail_keep_upd",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "occurred_at": "2026-07-01T20:02:01Z",
+                    "event_type": "session.mail.updated",
+                    "status": "admitted",
+                    "payload": {
+                        "record": {
+                            "id": "u_after",
+                            "kind": "user_message",
+                            "state": "admitted",
+                            "admission": {"turn_id": "t3", "task_handle": "tsk_t3"},
+                        }
+                    },
+                },
+            ],
+        )
+
+        # 1. Raw transcript & /capture filter session.metadata.artifacts and mail/input events.
+        transcript = build_transcript(app, sid)
+        art_names = transcript["session"]["metadata"]["artifacts"]["names"]
+        assert "rewind_discarded_backup.bak" not in art_names
+        assert art_names["report.csv"]["id"] == report_v1.artifact_id
+        assert art_names["shared.txt"] == {
+            "v": 1,
+            "id": shared_v1.artifact_id,
+            "kind": ArtifactKind.OTHER.value,
+        }
+        assert transcript["session"]["metadata"]["artifacts"]["count"] == 2
+
+        kept_eids = {ev["event_id"] for ev in transcript["semantic_events"]}
+        assert "ev_mail_disc_acc" not in kept_eids
+        assert "ev_mail_disc_upd" not in kept_eids
+        assert "ev_input_disc_commit" not in kept_eids
+        assert "ev_mail_keep_acc" in kept_eids
+        assert "ev_mail_keep_upd" in kept_eids
+        assert "rewind_discarded_backup.bak" not in json.dumps(transcript)
+        assert REMOVED_MARKER not in json.dumps(transcript)
+
+        written = write_records(app, sid, [sid])
+        assert written["written"] is True
+        capture_record = (ws_root / ".clio" / "capture" / "session_record.json").read_text(
+            encoding="utf-8"
+        )
+        assert "rewind_discarded_backup.bak" not in capture_record
+        assert REMOVED_MARKER not in capture_record
+
+        # Durable store and append-only artifact registry stay untouched (audit intact).
+        stored_sess = app.state.sessions.get(sid)
+        assert stored_sess is not None
+        assert "rewind_discarded_backup.bak" in stored_sess.metadata["artifacts"]["names"]
+        assert stored_sess.metadata["artifacts"]["names"]["shared.txt"]["v"] == 2
+        assert registry.get_by_artifact_id(backup_v1.artifact_id) is not None
+
+        # 2. Native HTML export with snapshot filters workspace entries[], /files/read, and metadata.
+        stale_session_wire = stored_sess.to_wire()
+        snapshot = {
+            "schema": "clio.visual-review-snapshot.v1",
+            "session": stale_session_wire,
+            "workspace": {"id": wid, "root_path": str(ws_root)},
+            "responses": {
+                f"/v1/sessions/{sid}": {"status": 200, "json": stale_session_wire},
+                f"/v1/workspaces/{wid}/files?include_hidden=true": {
+                    "status": 200,
+                    "json": {
+                        "workspace_id": wid,
+                        "entries": [
+                            {"path": "report.csv", "type": "file", "internal": False},
+                            {"path": "shared.txt", "type": "file", "internal": False},
+                            {
+                                "path": "rewind_discarded_backup.bak",
+                                "type": "file",
+                                "internal": False,
+                            },
+                            {
+                                "path": "user_notes_backup.txt",
+                                "type": "file",
+                                "internal": False,
+                            },
+                            {
+                                "path": f".clio\\tool-output\\{sid}\\call_mid.out",
+                                "type": "file",
+                                "internal": True,
+                            },
+                        ],
+                    },
+                },
+                f"/v1/workspaces/{wid}/files/read?path=rewind_discarded_backup.bak": {
+                    "status": 200,
+                    "json": {"path": "rewind_discarded_backup.bak", "content": REMOVED_MARKER},
+                },
+                f"/v1/workspaces/{wid}/files/read?path=user_notes_backup.txt": {
+                    "status": 200,
+                    "json": {
+                        "path": "user_notes_backup.txt",
+                        "content": "legitimate user file with backup in name\n",
+                    },
+                },
+            },
+        }
+        resp = client.post(
+            f"/v1/sessions/{sid}/export",
+            json={
+                "mode": "transcript",
+                "visual_review": {"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot},
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        html = resp.text
+        assert "rewind_discarded_backup.bak" not in html
+        assert REMOVED_MARKER not in html
+        assert "call_mid.out" not in html
+        # Legitimate files — including one with "backup" in its name and the multi-version file — stay.
+        assert "user_notes_backup.txt" in html
+        assert "report.csv" in html
+        assert "shared.txt" in html
+        assert shared_v1.artifact_id in html
+        assert shared_v2.artifact_id not in html
+
+
+def test_stale_snapshot_replay_cold_start_filters_supplied_interactions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replaying a saved snapshot with stale /interactions rows scrubs them even on cold start."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "StaleReplayWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions", json={"title": "Stale Snapshot Replay", "workspace_id": wid}
+        ).json()["id"]
+
+        app.state.messages[sid] = [
+            _msg(sid, "u_keep", "user", "keep", turn_id="t1", created_at="2026-07-01T21:00:00Z"),
+            _msg(
+                sid,
+                "a_keep",
+                "assistant",
+                KEPT_BEFORE_MARKER,
+                turn_id="t1",
+                created_at="2026-07-01T21:00:10Z",
+                call_id="call_keep",
+                code=KEPT_BEFORE_MARKER,
+            ),
+        ]
+        _write_trace(
+            app,
+            sid,
+            [
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t1",
+                    user_mid="u_keep",
+                    asst_id="a_keep",
+                    call_id="call_keep",
+                    code=KEPT_BEFORE_MARKER,
+                    ts_start="2026-07-01T21:00:01Z",
+                    ts_mid="2026-07-01T21:00:05Z",
+                    ts_end="2026-07-01T21:00:10Z",
+                ),
+                *_occurred_at_turn_events(
+                    sid,
+                    turn_id="t2",
+                    user_mid="u_drop",
+                    asst_id="a_drop",
+                    call_id="call_drop",
+                    code=REMOVED_MARKER,
+                    ts_start="2026-07-01T21:01:01Z",
+                    ts_mid="2026-07-01T21:01:05Z",
+                    ts_end="2026-07-01T21:01:10Z",
+                ),
+            ],
+        )
+
+        # Cold start: app.state.permissions is completely empty, so live restoration
+        # cannot supply excluded_ids for the stale snapshot's permission rows.
+        app.state.permissions.clear()
+
+        kept_perm_row = {
+            "id": "permission:perm_keep_live",
+            "kind": "permission",
+            "owner_session_id": sid,
+            "status": "approved",
+            "created_at": "2026-07-01T21:00:05Z",
+            "payload": {
+                "permission_id": "perm_keep_live",
+                "tool_call": {
+                    "call_id": "call_keep",
+                    "tool_name": "run_python",
+                    "input": {"code": KEPT_BEFORE_MARKER},
+                },
+            },
+        }
+        stale_perm_with_call = {
+            "id": "permission:perm_drop_call",
+            "kind": "permission",
+            "owner_session_id": sid,
+            "status": "approved",
+            "created_at": "2026-07-01T21:01:05Z",
+            "payload": {
+                "permission_id": "perm_drop_call",
+                "tool_call": {
+                    "call_id": "call_drop",
+                    "tool_name": "run_python",
+                    "input": {"code": REMOVED_MARKER},
+                },
+            },
+        }
+        stale_perm_window_only = {
+            "id": "permission:perm_drop_win",
+            "kind": "permission",
+            "owner_session_id": sid,
+            "status": "approved",
+            "created_at": "2026-07-01T21:01:06Z",
+            "payload": {
+                "permission_id": "perm_drop_win",
+                "tool_call": {
+                    "tool_name": "run_python",
+                    "input": {"code": REMOVED_MARKER},
+                },
+            },
+        }
+        kept_question_row = {
+            "id": "question:q_keep_snap",
+            "kind": "question",
+            "owner_session_id": sid,
+            "task_id": "q_keep_snap",
+            "status": "answered",
+            "created_at": "2026-07-01T21:00:06Z",
+            "payload": {"question_id": "q_keep_snap", "answer": "yes"},
+        }
+        stale_rows = [
+            kept_perm_row,
+            stale_perm_with_call,
+            stale_perm_window_only,
+            kept_question_row,
+        ]
+        snapshot = {
+            "schema": "clio.visual-review-snapshot.v1",
+            "responses": {
+                f"/v1/sessions/{sid}/interactions?include_recent_resolved=true": {
+                    "status": 200,
+                    "json": {"interactions": list(stale_rows), "total": len(stale_rows)},
+                },
+                f"/v1/sessions/{sid}/interactions?include_children=true&include_recent_resolved=true": {
+                    "status": 200,
+                    "json": {"interactions": list(stale_rows), "total": len(stale_rows)},
+                },
+            },
+        }
+
+        resp = client.post(
+            f"/v1/sessions/{sid}/export",
+            json={
+                "mode": "transcript",
+                "visual_review": {"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot},
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        html = resp.text
+        assert REMOVED_MARKER not in html
+        assert "perm_drop_call" not in html
+        assert "perm_drop_win" not in html
+        assert "perm_keep_live" in html
+        assert "q_keep_snap" in html

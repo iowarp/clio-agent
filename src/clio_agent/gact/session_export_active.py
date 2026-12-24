@@ -17,12 +17,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import stat
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from clio_agent.gact.legacy_transcript_bound import legacy_spill_dir
 from clio_agent.gact.session_descendants import AGENT_TASK_ATTRIBUTION, SessionDescendant
@@ -31,14 +33,21 @@ from clio_agent.gact.session_export_tool_outputs import (
     referenced_tool_outputs,
 )
 from clio_agent.platform_paths import win_extended_path
+from clio_agent.tools.servers.shell_spill_store import SPILL_DIRNAME
 
 logger = logging.getLogger(__name__)
 
 ROLLBACK_EVENT_TYPE = "session.rollback"
 _TERMINAL_TURN_EVENTS = frozenset({"turn.completed", "turn.failed", "turn.cancelled"})
 _PERMISSION_EVENTS = frozenset({"permission.requested", "permission.resolved"})
+_MAIL_EVENTS = frozenset(
+    {"session.mail.accepted", "session.mail.updated", "session.mail.withdrawn"}
+)
+_INPUT_EVENTS = frozenset({"session.input.prepared", "session.input.committed"})
 _MAX_ROLLBACK_HISTORY = 100
 _MAX_SPILL_READ_BYTES = 32 * 1024 * 1024
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:/")
+_SPILL_PREFIX = f".clio/{SPILL_DIRNAME}/"
 
 
 @dataclass(frozen=True)
@@ -867,6 +876,26 @@ def resolve_active_branch(
                 discarded_task_handles.add(handle)
                 propagating = True
 
+    # Recover discarded message IDs carried by mail events admitted into discarded turns/tasks.
+    for ev in raw_events:
+        etype = str(ev.get("event_type") or "")
+        if etype not in _MAIL_EVENTS:
+            continue
+        raw_payload = ev.get("payload")
+        m_payload: Mapping[str, Any] = raw_payload if isinstance(raw_payload, Mapping) else {}
+        rec = m_payload.get("record")
+        rec_map: Mapping[str, Any] = rec if isinstance(rec, Mapping) else m_payload
+        rec_id = str(rec_map.get("id") or "")
+        if not rec_id or rec_id in retained_mids:
+            continue
+        handle = str(rec_map.get("handle") or "")
+        admission = rec_map.get("admission")
+        adm_tid = str(admission.get("turn_id") or "") if isinstance(admission, Mapping) else ""
+        if (adm_tid and adm_tid in discarded_turns) or (
+            handle and handle in discarded_task_handles
+        ):
+            discarded_mids.add(rec_id)
+
     discarded_qids -= active_qids
 
     # Gather canonical tool signatures from turned events so unturned permissions can be matched.
@@ -972,6 +1001,45 @@ def resolve_active_branch(
             ):
                 dropped_events.append(ev)
                 continue
+
+        if etype in _MAIL_EVENTS or etype in _INPUT_EVENTS:
+            raw_payload = ev.get("payload")
+            m_payload = raw_payload if isinstance(raw_payload, Mapping) else {}
+            rec = m_payload.get("record")
+            rec_map = rec if isinstance(rec, Mapping) else m_payload
+            if etype in _MAIL_EVENTS:
+                rec_id = str(rec_map.get("id") or "")
+                handle = str(rec_map.get("handle") or "")
+                admission = rec_map.get("admission")
+                adm_tid = (
+                    str(admission.get("turn_id") or "") if isinstance(admission, Mapping) else ""
+                )
+                if (
+                    (rec_id and rec_id in discarded_mids)
+                    or (adm_tid and adm_tid in discarded_turns)
+                    or (handle and handle in discarded_task_handles)
+                ):
+                    dropped_events.append(ev)
+                    continue
+                if (rec_id and rec_id in retained_mids) or (adm_tid and adm_tid in active_turns):
+                    kept_events.append(ev)
+                    continue
+            else:
+                rec_tid = str(rec_map.get("turn_id") or "")
+                raw_notifs = rec_map.get("notification_ids")
+                notifs = (
+                    {str(x) for x in raw_notifs if isinstance(x, str) and x}
+                    if isinstance(raw_notifs, (list, tuple, set, frozenset))
+                    else set()
+                )
+                if (rec_tid and rec_tid in discarded_turns) or (
+                    notifs and notifs <= discarded_mids
+                ):
+                    dropped_events.append(ev)
+                    continue
+                if (rec_tid and rec_tid in active_turns) or (notifs and notifs & retained_mids):
+                    kept_events.append(ev)
+                    continue
 
         if tid:
             if tid in discarded_turns:
@@ -1102,7 +1170,7 @@ def _classify_permission_mapping(
         if in_active_sig and not in_discarded_sig:
             return "active"
 
-    ts = _parse_iso_ts(perm.get("created_at"))
+    ts = _parse_iso_ts(perm.get("created_at")) or _parse_iso_ts(perm.get("resolved_at"))
     in_discarded_win = _in_windows(ts, discarded_windows)
     in_active_win = _in_windows(ts, active_windows)
     if in_discarded_win and not in_active_win:
@@ -1161,6 +1229,12 @@ def _classify_interaction_row(
             )
         ):
             return "discarded"
+        if not (mid or tid or cid):
+            ts = _parse_iso_ts(row.get("created_at") or payload.get("created_at"))
+            if _in_windows(ts, scope.discarded_turn_windows) and not _in_windows(
+                ts, scope.active_turn_windows
+            ):
+                return "discarded"
         return "active"
 
     if kind == "permission":
@@ -1672,6 +1746,222 @@ def _artifact_version_is_discarded(
     return call_id in all_discarded_calls
 
 
+def _snapshot_url_workspace_id(key: str) -> str:
+    marker = "/v1/workspaces/"
+    idx = key.find(marker)
+    if idx < 0:
+        return ""
+    rest = key[idx + len(marker) :]
+    return rest.split("/", 1)[0].split("?", 1)[0]
+
+
+def _normalize_workspace_relpath(raw_path: str, workspace_root: str = "") -> str:
+    """Return a clean workspace-relative POSIX path, or ``''`` if outside/invalid."""
+    text = raw_path.strip()
+    if not text:
+        return ""
+    if text.startswith("\\\\?\\UNC\\"):
+        text = "//" + text[len("\\\\?\\UNC\\") :]
+    elif text.startswith("\\\\?\\"):
+        text = text[len("\\\\?\\") :]
+    norm = text.replace("\\", "/")
+    root_norm = workspace_root.strip()
+    if root_norm.startswith("\\\\?\\UNC\\"):
+        root_norm = "//" + root_norm[len("\\\\?\\UNC\\") :]
+    elif root_norm.startswith("\\\\?\\"):
+        root_norm = root_norm[len("\\\\?\\") :]
+    root_norm = root_norm.replace("\\", "/").rstrip("/")
+
+    is_abs = norm.startswith("/") or bool(_WINDOWS_DRIVE_RE.match(norm))
+    if is_abs:
+        if not root_norm:
+            return ""
+        ci = bool(_WINDOWS_DRIVE_RE.match(root_norm) or _WINDOWS_DRIVE_RE.match(norm))
+        lhs = norm.casefold() if ci else norm
+        rhs = root_norm.casefold() if ci else root_norm
+        if lhs == rhs:
+            return ""
+        if lhs.startswith(rhs + "/"):
+            norm = norm[len(root_norm) + 1 :]
+        else:
+            try:
+                rel = (
+                    Path(raw_path)
+                    .resolve(strict=False)
+                    .relative_to(Path(workspace_root).resolve(strict=False))
+                )
+                norm = rel.as_posix()
+            except ValueError:
+                return ""
+
+    parts: list[str] = []
+    for part in norm.split("/"):
+        if not part or part == ".":
+            continue
+        if part == "..":
+            return ""
+        parts.append(part)
+    return "/".join(parts)
+
+
+def _path_key(relpath: str, *, case_insensitive: bool) -> str:
+    return relpath.casefold() if case_insensitive else relpath
+
+
+def _workspace_case_insensitive(workspace_root: str) -> bool:
+    if workspace_root:
+        cleaned = workspace_root.strip().removeprefix("\\\\?\\").replace("\\", "/")
+        if _WINDOWS_DRIVE_RE.match(cleaned):
+            return True
+        if cleaned.startswith("/"):
+            return False
+    return os.name == "nt"
+
+
+def _relpath_matches_discarded_call(relpath: str, discarded_call_ids: Collection[str]) -> bool:
+    if not discarded_call_ids:
+        return False
+    name = relpath.rsplit("/", 1)[-1]
+    return any(cid and cid in name for cid in discarded_call_ids)
+
+
+def _discarded_artifact_ids_from_scope(scope: ActiveBranchScope) -> frozenset[str]:
+    found: set[str] = set()
+    if not scope.has_discarded_history:
+        return frozenset()
+    for ev in scope.discarded_events:
+        etype = str(ev.get("event_type") or "")
+        subject = ev.get("subject")
+        payload = ev.get("payload")
+        if etype in ("artifact.created", "artifact.versioned"):
+            if isinstance(subject, Mapping) and subject.get("artifact_id"):
+                found.add(str(subject["artifact_id"]))
+            if isinstance(payload, Mapping):
+                for key in ("artifact_id", "id"):
+                    if payload.get(key):
+                        found.add(str(payload[key]))
+        elif etype == "tool.call.completed":
+            tool_name = ""
+            if isinstance(subject, Mapping):
+                tool_name = str(subject.get("tool") or subject.get("tool_name") or "")
+            if not tool_name and isinstance(payload, Mapping):
+                tool_name = str(payload.get("tool") or payload.get("tool_name") or "")
+            if tool_name != "create_artifact" or not isinstance(payload, Mapping):
+                continue
+            raw_result = payload.get("result")
+            if isinstance(raw_result, str) and raw_result.lstrip().startswith("{"):
+                try:
+                    raw_result = json.loads(raw_result)
+                except ValueError:
+                    raw_result = None
+            if isinstance(raw_result, Mapping):
+                if raw_result.get("artifact_id"):
+                    found.add(str(raw_result["artifact_id"]))
+                items = raw_result.get("artifacts")
+                if isinstance(items, list):
+                    for item in items:
+                        if isinstance(item, Mapping) and item.get("artifact_id"):
+                            found.add(str(item["artifact_id"]))
+    return frozenset(found)
+
+
+def filter_session_artifact_metadata(
+    session_wire: Mapping[str, Any],
+    *,
+    scope: ActiveBranchScope | None,
+    registry: Any = None,
+    dropped_artifact_ids: Collection[str] = (),
+    rolled_back_heads: Mapping[str, Mapping[str, Any]] | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """Project active-branch ``session.metadata['artifacts']`` without mutating stored audit."""
+    meta = session_wire.get("metadata")
+    if not isinstance(meta, Mapping):
+        return dict(session_wire), False
+    raw_art = meta.get("artifacts")
+    if not isinstance(raw_art, Mapping):
+        return dict(session_wire), False
+
+    excluded_ids = set(dropped_artifact_ids)
+    if scope is not None and scope.has_discarded_history:
+        excluded_ids.update(_discarded_artifact_ids_from_scope(scope))
+    has_scope_rewinds = scope is not None and scope.has_discarded_history
+    if not has_scope_rewinds and not excluded_ids and not rolled_back_heads:
+        return dict(session_wire), False
+
+    sid = str(session_wire.get("id") or (scope.session_id if scope is not None else ""))
+    wid = str(session_wire.get("workspace_id") or "")
+
+    if (
+        has_scope_rewinds
+        and scope is not None
+        and registry is not None
+        and wid
+        and sid
+        and scope.discarded_call_ids
+    ):
+        from clio_agent.gact.artifacts.registry_index import (  # noqa: PLC0415
+            build_session_index,
+            produced_by,
+        )
+
+        ws_records = registry.list_for_workspace(wid)
+        if any(produced_by(record, {sid}) for record in ws_records):
+            rebuilt = build_session_index(
+                registry,
+                wid,
+                sid,
+                exclude_call_ids=scope.discarded_call_ids,
+            )
+            if excluded_ids and isinstance(rebuilt.get("names"), dict):
+                kept_names = {
+                    name: info
+                    for name, info in rebuilt["names"].items()
+                    if not (isinstance(info, Mapping) and str(info.get("id") or "") in excluded_ids)
+                }
+                if len(kept_names) != len(rebuilt["names"]):
+                    removed = len(rebuilt["names"]) - len(kept_names)
+                    rebuilt = {
+                        **rebuilt,
+                        "names": kept_names,
+                        "count": max(len(kept_names), int(rebuilt.get("count", 0)) - removed),
+                    }
+            if rebuilt != dict(raw_art):
+                next_meta = {**meta, "artifacts": rebuilt}
+                return {**session_wire, "metadata": next_meta}, True
+            return dict(session_wire), False
+
+    raw_names = raw_art.get("names")
+    if not isinstance(raw_names, Mapping):
+        return dict(session_wire), False
+
+    kept_names: dict[str, Any] = {}
+    removed_count = 0
+    changed = False
+    rb_heads = rolled_back_heads or {}
+    for name, info in raw_names.items():
+        if name in rb_heads:
+            replacement = dict(rb_heads[name])
+            if not isinstance(info, Mapping) or dict(info) != replacement:
+                changed = True
+            kept_names[name] = replacement
+            continue
+        if isinstance(info, Mapping) and str(info.get("id") or "") in excluded_ids:
+            removed_count += 1
+            changed = True
+            continue
+        kept_names[name] = info
+
+    if not changed:
+        return dict(session_wire), False
+
+    next_art = dict(raw_art)
+    next_art["names"] = kept_names
+    if isinstance(raw_art.get("count"), int):
+        next_art["count"] = max(len(kept_names), raw_art["count"] - removed_count)
+    next_meta = {**meta, "artifacts": next_art}
+    return {**session_wire, "metadata": next_meta}, True
+
+
 def _filter_artifact_list(
     records: Sequence[Any],
     *,
@@ -1679,13 +1969,36 @@ def _filter_artifact_list(
     all_discarded_calls: frozenset[str],
     excluded_sessions: frozenset[str],
     dropped_artifact_ids: set[str],
+    default_wid: str = "",
+    workspace_roots: Mapping[str, str] | None = None,
+    discarded_paths_by_wid: dict[str, set[str]] | None = None,
+    retained_paths_by_wid: dict[str, set[str]] | None = None,
+    rolled_back_heads_by_wid: dict[str, dict[str, dict[str, Any]]] | None = None,
 ) -> tuple[list[Any], bool]:
     kept: list[Any] = []
     changed = False
+    roots = workspace_roots or {}
+
+    def _record_path(
+        wid: str,
+        raw_path: Any,
+        *,
+        discarded: bool,
+    ) -> None:
+        if not wid or not isinstance(raw_path, str) or not raw_path.strip():
+            return
+        rel = _normalize_workspace_relpath(raw_path, roots.get(wid, ""))
+        if not rel:
+            return
+        target = discarded_paths_by_wid if discarded else retained_paths_by_wid
+        if target is not None:
+            target.setdefault(wid, set()).add(rel)
+
     for record in records:
         if not isinstance(record, Mapping):
             kept.append(record)
             continue
+        rec_wid = str(record.get("workspace_id") or default_wid)
         versions = record.get("versions")
         if isinstance(versions, list):
             kept_versions: list[Any] = []
@@ -1701,7 +2014,18 @@ def _filter_artifact_list(
                     if aid:
                         dropped_in_record.add(aid)
                         dropped_artifact_ids.add(aid)
+                    _record_path(
+                        str(ver.get("workspace_id") or rec_wid),
+                        ver.get("path"),
+                        discarded=True,
+                    )
                 else:
+                    if isinstance(ver, Mapping):
+                        _record_path(
+                            str(ver.get("workspace_id") or rec_wid),
+                            ver.get("path"),
+                            discarded=False,
+                        )
                     kept_versions.append(ver)
             if not dropped_in_record:
                 kept.append(record)
@@ -1727,6 +2051,18 @@ def _filter_artifact_list(
                     updated_record["latest_version"] = head["version"]
                 if "head_artifact_id" in updated_record and head.get("artifact_id"):
                     updated_record["head_artifact_id"] = str(head["artifact_id"])
+                rec_name = str(record.get("name") or "")
+                if (
+                    rolled_back_heads_by_wid is not None
+                    and rec_name
+                    and head.get("artifact_id")
+                    and isinstance(head.get("version"), int)
+                ):
+                    rolled_back_heads_by_wid.setdefault(rec_wid, {})[rec_name] = {
+                        "v": head["version"],
+                        "id": str(head["artifact_id"]),
+                        "kind": str(head.get("kind") or record.get("kind") or ""),
+                    }
             aliases = record.get("aliases")
             if isinstance(aliases, Mapping):
                 updated_record["aliases"] = {
@@ -1754,7 +2090,9 @@ def _filter_artifact_list(
                 aid = str(record.get(key) or "")
                 if aid:
                     dropped_artifact_ids.add(aid)
+            _record_path(rec_wid, record.get("path"), discarded=True)
             continue
+        _record_path(rec_wid, record.get("path"), discarded=False)
         kept.append(record)
     return kept, changed
 
@@ -1797,12 +2135,219 @@ def _strip_private_metadata_from_snapshot_payload(
     return updated, changed
 
 
+def _filter_session_wire_metadata(
+    session_wire: Mapping[str, Any],
+    *,
+    scopes: Mapping[str, ActiveBranchScope],
+    registry: Any,
+    dropped_artifact_ids: Collection[str],
+    rolled_back_heads_by_wid: Mapping[str, Mapping[str, Mapping[str, Any]]],
+) -> tuple[dict[str, Any], bool]:
+    sid = str(session_wire.get("id") or "")
+    wid = str(session_wire.get("workspace_id") or "")
+    scope = scopes.get(sid)
+    rb_heads = rolled_back_heads_by_wid.get(wid) or rolled_back_heads_by_wid.get("")
+    return filter_session_artifact_metadata(
+        session_wire,
+        scope=scope,
+        registry=registry,
+        dropped_artifact_ids=dropped_artifact_ids,
+        rolled_back_heads=rb_heads,
+    )
+
+
+def _filter_session_list_metadata(
+    rows: Sequence[Any],
+    *,
+    scopes: Mapping[str, ActiveBranchScope],
+    registry: Any,
+    dropped_artifact_ids: Collection[str],
+    rolled_back_heads_by_wid: Mapping[str, Mapping[str, Mapping[str, Any]]],
+) -> tuple[list[Any], bool]:
+    cleaned: list[Any] = []
+    changed = False
+    for item in rows:
+        if isinstance(item, Mapping):
+            next_item, item_changed = _filter_session_wire_metadata(
+                item,
+                scopes=scopes,
+                registry=registry,
+                dropped_artifact_ids=dropped_artifact_ids,
+                rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+            )
+            cleaned.append(next_item if item_changed else item)
+            changed = changed or item_changed
+        else:
+            cleaned.append(item)
+    return cleaned, changed
+
+
+def _collect_workspace_roots(
+    snapshot: Mapping[str, Any],
+    raw_responses: Mapping[str, Any],
+    app: Any,
+) -> dict[str, str]:
+    roots: dict[str, str] = {}
+    ws_store = getattr(getattr(app, "state", None), "workspaces", None)
+    if ws_store is not None:
+        list_all = getattr(ws_store, "list_all", None)
+        if callable(list_all):
+            ws_items = list_all()
+            if isinstance(ws_items, Sequence):
+                for ws in ws_items:
+                    wid = str(getattr(ws, "id", "") or "")
+                    root = str(getattr(ws, "root_path", "") or "")
+                    if wid and root:
+                        roots[wid] = root
+    top_ws = snapshot.get("workspace")
+    if isinstance(top_ws, Mapping):
+        wid = str(top_ws.get("id") or "")
+        root = str(top_ws.get("root_path") or "")
+        if wid and root and wid not in roots:
+            roots[wid] = root
+    sess_objs: list[Any] = [snapshot.get("session")]
+    top_sessions = snapshot.get("sessions")
+    if isinstance(top_sessions, list):
+        sess_objs.extend(top_sessions)
+    for sess_obj in sess_objs:
+        if isinstance(sess_obj, Mapping):
+            wid = str(sess_obj.get("workspace_id") or "")
+            if wid and wid not in roots:
+                roots[wid] = ""
+    for key, entry in raw_responses.items():
+        if isinstance(key, str):
+            url_wid = _snapshot_url_workspace_id(key)
+            if url_wid and url_wid not in roots:
+                roots[url_wid] = ""
+        if not isinstance(entry, Mapping):
+            continue
+        payload = entry.get("json")
+        if not isinstance(payload, Mapping):
+            continue
+        ws_list = payload.get("workspaces")
+        if isinstance(ws_list, list):
+            for ws in ws_list:
+                if isinstance(ws, Mapping):
+                    wid = str(ws.get("id") or "")
+                    root = str(ws.get("root_path") or "")
+                    if wid and root and not roots.get(wid):
+                        roots[wid] = root
+        elif payload.get("id") and payload.get("root_path"):
+            wid = str(payload.get("id") or "")
+            root = str(payload.get("root_path") or "")
+            if wid and root and not roots.get(wid):
+                roots[wid] = root
+    return roots
+
+
+def _collect_registry_artifact_paths(
+    *,
+    app: Any,
+    registry: Any,
+    workspace_roots: Mapping[str, str],
+    discarded_calls_by_sid: Mapping[str, frozenset[str]],
+    all_discarded_calls: frozenset[str],
+    excluded_sessions: frozenset[str],
+    discarded_paths_by_wid: dict[str, set[str]],
+    retained_paths_by_wid: dict[str, set[str]],
+    dropped_artifact_ids: set[str],
+) -> None:
+    if registry is None or not workspace_roots:
+        return
+    from clio_agent.gact.artifacts.storage import (  # noqa: PLC0415
+        resolve_owned_artifact_path,
+        resolve_workspace_state_artifact_path,
+    )
+
+    for wid, ws_root in workspace_roots.items():
+        ws_root_path = Path(ws_root) if ws_root else None
+        for record in registry.list_for_workspace(wid):
+            for ver in record.versions:
+                is_disc = _artifact_version_is_discarded(
+                    {"producer": ver.producer},
+                    discarded_calls_by_sid=discarded_calls_by_sid,
+                    all_discarded_calls=all_discarded_calls,
+                    excluded_sessions=excluded_sessions,
+                )
+                if is_disc and ver.artifact_id:
+                    dropped_artifact_ids.add(ver.artifact_id)
+                relpaths: set[str] = set()
+                if ver.path:
+                    rel = _normalize_workspace_relpath(str(ver.path), ws_root)
+                    if rel:
+                        relpaths.add(rel)
+                if ws_root_path is not None:
+                    if app is not None:
+                        owned = resolve_owned_artifact_path(app, ver, workspace_root=ws_root_path)
+                        if owned is not None:
+                            rel = _normalize_workspace_relpath(str(owned), ws_root)
+                            if rel:
+                                relpaths.add(rel)
+                    managed = resolve_workspace_state_artifact_path(
+                        ver, workspace_root=ws_root_path
+                    )
+                    if managed is not None:
+                        rel = _normalize_workspace_relpath(str(managed), ws_root)
+                        if rel:
+                            relpaths.add(rel)
+                target = discarded_paths_by_wid if is_disc else retained_paths_by_wid
+                if relpaths:
+                    target.setdefault(wid, set()).update(relpaths)
+
+
+def _should_drop_workspace_entry(
+    *,
+    norm_path: str,
+    entry_type: str,
+    discarded_only_keys: frozenset[str],
+    case_insensitive: bool,
+    excluded_sessions: frozenset[str],
+    rewound_scopes: Mapping[str, ActiveBranchScope],
+    discarded_spills_by_sid: Mapping[str, frozenset[str]],
+    retained_tool_outputs: Mapping[str, ReferencedToolOutputs] | None,
+) -> bool:
+    if not norm_path:
+        return False
+    if _path_key(norm_path, case_insensitive=case_insensitive) in discarded_only_keys:
+        return True
+    if not norm_path.startswith(_SPILL_PREFIX):
+        return False
+    rest = norm_path[len(_SPILL_PREFIX) :]
+    if not rest:
+        return False
+    parts = rest.split("/", 1)
+    entry_sid = parts[0]
+    rel_in_sid = parts[1] if len(parts) > 1 else ""
+    if entry_sid in excluded_sessions:
+        return True
+    scope = rewound_scopes.get(entry_sid)
+    if scope is None or not rel_in_sid:
+        return False
+    if rel_in_sid in discarded_spills_by_sid.get(entry_sid, frozenset()):
+        return True
+    if _relpath_matches_discarded_call(rel_in_sid, scope.discarded_call_ids):
+        return True
+    if retained_tool_outputs is not None and entry_type == "file":
+        refs = retained_tool_outputs.get(entry_sid)
+        if (
+            refs is not None
+            and not refs.has_unspecified_store_reference
+            and rel_in_sid not in refs.owned_relative_paths
+        ):
+            return True
+    return False
+
+
 def filter_snapshot_for_active_branch(
     snapshot: Mapping[str, Any],
     *,
     scopes: Mapping[str, ActiveBranchScope],
     excluded_ids_by_session: Mapping[str, frozenset[str]] | None = None,
     excluded_session_ids: frozenset[str] = frozenset(),
+    app: Any = None,
+    registry: Any = None,
+    retained_tool_outputs: Mapping[str, ReferencedToolOutputs] | None = None,
+    retained_context_files: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Strip rolled-back items and private server-owned offer metadata from export snapshots."""
     from clio_agent.gact.sessions import strip_private_session_metadata  # noqa: PLC0415
@@ -1827,6 +2372,29 @@ def filter_snapshot_for_active_branch(
     rewound_scopes = {sid: sc for sid, sc in scopes.items() if sc.has_discarded_history}
     excluded_map: Mapping[str, frozenset[str]] = excluded_ids_by_session or {}
     if not isinstance(raw_responses, Mapping):
+        if rewound_scopes:
+            top_session = updated_snapshot.get("session")
+            if isinstance(top_session, Mapping):
+                next_top, top_changed = _filter_session_wire_metadata(
+                    top_session,
+                    scopes=scopes,
+                    registry=registry,
+                    dropped_artifact_ids=(),
+                    rolled_back_heads_by_wid={},
+                )
+                if top_changed:
+                    updated_snapshot["session"] = next_top
+            top_sessions = updated_snapshot.get("sessions")
+            if isinstance(top_sessions, list):
+                next_list, list_changed = _filter_session_list_metadata(
+                    top_sessions,
+                    scopes=scopes,
+                    registry=registry,
+                    dropped_artifact_ids=(),
+                    rolled_back_heads_by_wid={},
+                )
+                if list_changed:
+                    updated_snapshot["sessions"] = next_list
         return updated_snapshot
 
     all_discarded_handles = frozenset().union(
@@ -1843,8 +2411,38 @@ def filter_snapshot_for_active_branch(
     }
     all_discarded_calls = frozenset().union(*discarded_calls_by_sid.values())
 
-    updated_responses: dict[str, Any] = {}
+    workspace_roots = _collect_workspace_roots(updated_snapshot, raw_responses, app)
+    discarded_paths_by_wid: dict[str, set[str]] = {}
+    retained_paths_by_wid: dict[str, set[str]] = {}
+    rolled_back_heads_by_wid: dict[str, dict[str, dict[str, Any]]] = {}
     dropped_artifact_ids: set[str] = set()
+
+    if rewound_scopes or excluded_session_ids:
+        _collect_registry_artifact_paths(
+            app=app,
+            registry=registry,
+            workspace_roots=workspace_roots,
+            discarded_calls_by_sid=discarded_calls_by_sid,
+            all_discarded_calls=all_discarded_calls,
+            excluded_sessions=excluded_session_ids,
+            discarded_paths_by_wid=discarded_paths_by_wid,
+            retained_paths_by_wid=retained_paths_by_wid,
+            dropped_artifact_ids=dropped_artifact_ids,
+        )
+        if retained_context_files:
+            for wid, ctx_rows in retained_context_files.items():
+                ws_root = workspace_roots.get(wid, "")
+                for ctx in ctx_rows:
+                    if not isinstance(ctx, Mapping):
+                        continue
+                    for pkey in ("path", "relative_path", "filepath"):
+                        raw_p = ctx.get(pkey)
+                        if isinstance(raw_p, str) and raw_p.strip():
+                            rel = _normalize_workspace_relpath(raw_p, ws_root)
+                            if rel:
+                                retained_paths_by_wid.setdefault(wid, set()).add(rel)
+
+    updated_responses: dict[str, Any] = {}
 
     for key, entry in raw_responses.items():
         if not isinstance(key, str) or not isinstance(entry, Mapping):
@@ -1858,21 +2456,39 @@ def filter_snapshot_for_active_branch(
         url_sid = _snapshot_url_session_id(key)
 
         # 1. Interactions lists (/v1/sessions/{sid}/interactions)
-        if isinstance(payload.get("interactions"), list):
-            matched_excluded = excluded_map.get(url_sid, frozenset())
-            if matched_excluded:
-                filtered = [
-                    item
-                    for item in payload["interactions"]
-                    if not (
-                        isinstance(item, Mapping) and str(item.get("id") or "") in matched_excluded
-                    )
-                ]
-                if len(filtered) != len(payload["interactions"]):
-                    entry_changed = True
-                    updated_payload["interactions"] = filtered
-                    if isinstance(payload.get("total"), int):
-                        updated_payload["total"] = len(filtered)
+        # Classify supplied snapshot rows directly against each owning session's active scope
+        # so replaying an older saved snapshot cannot retain rolled-back permissions/code.
+        if isinstance(payload.get("interactions"), list) and (
+            excluded_map or rewound_scopes or excluded_session_ids
+        ):
+            url_excluded = excluded_map.get(url_sid, frozenset())
+            filtered: list[Any] = []
+            for item in payload["interactions"]:
+                if not isinstance(item, Mapping):
+                    filtered.append(item)
+                    continue
+                iid = str(item.get("id") or "")
+                owner_sid = str(item.get("owner_session_id") or url_sid or "")
+                attended_sid = str(item.get("attended_session_id") or "")
+                if (owner_sid and owner_sid in excluded_session_ids) or (
+                    attended_sid and attended_sid in excluded_session_ids
+                ):
+                    continue
+                if iid and (iid in url_excluded or iid in excluded_map.get(owner_sid, frozenset())):
+                    continue
+                item_scope = rewound_scopes.get(owner_sid) or rewound_scopes.get(url_sid)
+                if (
+                    item_scope is not None
+                    and _classify_interaction_row(item_scope, item, preserve_live_pending=False)
+                    != "active"
+                ):
+                    continue
+                filtered.append(item)
+            if len(filtered) != len(payload["interactions"]):
+                entry_changed = True
+                updated_payload["interactions"] = filtered
+                if isinstance(payload.get("total"), int):
+                    updated_payload["total"] = len(filtered)
 
         # 2. Task query lists (/v1/tasks/query, /v1/sessions/{sid}/tasks/query) & single-task rows
         if isinstance(payload.get("tasks"), list) and (
@@ -1915,6 +2531,7 @@ def filter_snapshot_for_active_branch(
 
         # 3. Artifact lists (/artifacts -> artifacts[], used[])
         if discarded_calls_by_sid or excluded_session_ids:
+            art_url_wid = _snapshot_url_workspace_id(key)
             for list_key in ("artifacts", "used"):
                 raw_list = payload.get(list_key)
                 if isinstance(raw_list, list):
@@ -1924,6 +2541,11 @@ def filter_snapshot_for_active_branch(
                         all_discarded_calls=all_discarded_calls,
                         excluded_sessions=excluded_session_ids,
                         dropped_artifact_ids=dropped_artifact_ids,
+                        default_wid=art_url_wid,
+                        workspace_roots=workspace_roots,
+                        discarded_paths_by_wid=discarded_paths_by_wid,
+                        retained_paths_by_wid=retained_paths_by_wid,
+                        rolled_back_heads_by_wid=rolled_back_heads_by_wid,
                     )
                     if list_changed:
                         entry_changed = True
@@ -1945,6 +2567,12 @@ def filter_snapshot_for_active_branch(
                     aid = str(payload.get(id_key) or "")
                     if aid:
                         dropped_artifact_ids.add(aid)
+                wid = str(payload.get("workspace_id") or "")
+                raw_p = payload.get("path")
+                if wid and isinstance(raw_p, str) and raw_p.strip():
+                    rel = _normalize_workspace_relpath(raw_p, workspace_roots.get(wid, ""))
+                    if rel:
+                        discarded_paths_by_wid.setdefault(wid, set()).add(rel)
                 continue
 
         if entry_changed:
@@ -1953,16 +2581,164 @@ def filter_snapshot_for_active_branch(
         else:
             updated_responses[key] = entry
 
-    if dropped_artifact_ids:
+    # Compute exact per-workspace discarded-only file paths (discarded minus any retained version
+    # or active context file, so legitimate files are never hidden).
+    discarded_only_keys_by_wid: dict[str, frozenset[str]] = {}
+    for wid, disc_paths in discarded_paths_by_wid.items():
+        ci = _workspace_case_insensitive(workspace_roots.get(wid, ""))
+        retained_keys = {
+            _path_key(p, case_insensitive=ci) for p in retained_paths_by_wid.get(wid, ())
+        }
+        disc_only = {
+            _path_key(p, case_insensitive=ci)
+            for p in disc_paths
+            if _path_key(p, case_insensitive=ci) not in retained_keys
+        }
+        if disc_only:
+            discarded_only_keys_by_wid[wid] = frozenset(disc_only)
+
+    discarded_spills_by_sid = {
+        sid: frozenset(discarded_tool_outputs(sc).owned_relative_paths)
+        for sid, sc in rewound_scopes.items()
+    }
+
+    # Pass 2: drop discarded-only workspace file listing entries / cached file reads,
+    # dropped single-artifact responses, and stale session.metadata.artifacts entries.
+    if dropped_artifact_ids or discarded_only_keys_by_wid or rewound_scopes or excluded_session_ids:
+        top_session = updated_snapshot.get("session")
+        if isinstance(top_session, Mapping):
+            next_top, top_changed = _filter_session_wire_metadata(
+                top_session,
+                scopes=scopes,
+                registry=registry,
+                dropped_artifact_ids=dropped_artifact_ids,
+                rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+            )
+            if top_changed:
+                updated_snapshot["session"] = next_top
+                changed = True
+        top_sessions = updated_snapshot.get("sessions")
+        if isinstance(top_sessions, list):
+            next_list, list_changed = _filter_session_list_metadata(
+                top_sessions,
+                scopes=scopes,
+                registry=registry,
+                dropped_artifact_ids=dropped_artifact_ids,
+                rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+            )
+            if list_changed:
+                updated_snapshot["sessions"] = next_list
+                changed = True
+
         final_responses: dict[str, Any] = {}
         for key, entry in updated_responses.items():
-            if isinstance(key, str) and "/v1/artifacts/" in key:
+            if not isinstance(key, str) or not isinstance(entry, Mapping):
+                final_responses[key] = entry
+                continue
+            if dropped_artifact_ids and "/v1/artifacts/" in key:
                 rest = key.split("/v1/artifacts/", 1)[1]
                 aid = rest.split("/", 1)[0].split("?", 1)[0]
                 if aid in dropped_artifact_ids:
                     changed = True
                     continue
-            final_responses[key] = entry
+
+            url_wid = _snapshot_url_workspace_id(key)
+            if url_wid and "/files/read" in key:
+                parsed_url = urlsplit(key)
+                raw_qpaths = parse_qs(parsed_url.query).get("path") or []
+                if raw_qpaths:
+                    norm_qp = _normalize_workspace_relpath(
+                        raw_qpaths[0], workspace_roots.get(url_wid, "")
+                    )
+                    ci = _workspace_case_insensitive(workspace_roots.get(url_wid, ""))
+                    if _should_drop_workspace_entry(
+                        norm_path=norm_qp,
+                        entry_type="file",
+                        discarded_only_keys=discarded_only_keys_by_wid.get(url_wid, frozenset()),
+                        case_insensitive=ci,
+                        excluded_sessions=excluded_session_ids,
+                        rewound_scopes=rewound_scopes,
+                        discarded_spills_by_sid=discarded_spills_by_sid,
+                        retained_tool_outputs=retained_tool_outputs,
+                    ):
+                        changed = True
+                        continue
+
+            payload = entry.get("json")
+            if not isinstance(payload, Mapping):
+                final_responses[key] = entry
+                continue
+
+            next_payload: dict[str, Any] = dict(payload)
+            payload_changed = False
+
+            # Workspace file listing (/v1/workspaces/{wid}/files?...)
+            if url_wid and isinstance(payload.get("entries"), list):
+                ci = _workspace_case_insensitive(workspace_roots.get(url_wid, ""))
+                disc_only_keys = discarded_only_keys_by_wid.get(url_wid, frozenset())
+                kept_entries: list[Any] = []
+                for fentry in payload["entries"]:
+                    if not isinstance(fentry, Mapping):
+                        kept_entries.append(fentry)
+                        continue
+                    norm_p = _normalize_workspace_relpath(
+                        str(fentry.get("path") or ""), workspace_roots.get(url_wid, "")
+                    )
+                    if _should_drop_workspace_entry(
+                        norm_path=norm_p,
+                        entry_type=str(fentry.get("type") or "file"),
+                        discarded_only_keys=disc_only_keys,
+                        case_insensitive=ci,
+                        excluded_sessions=excluded_session_ids,
+                        rewound_scopes=rewound_scopes,
+                        discarded_spills_by_sid=discarded_spills_by_sid,
+                        retained_tool_outputs=retained_tool_outputs,
+                    ):
+                        continue
+                    kept_entries.append(fentry)
+                if len(kept_entries) != len(payload["entries"]):
+                    next_payload["entries"] = kept_entries
+                    payload_changed = True
+
+            # Session objects carrying metadata.artifacts (/v1/sessions/{sid}, /v1/sessions)
+            next_payload, self_meta_changed = _filter_session_wire_metadata(
+                next_payload,
+                scopes=scopes,
+                registry=registry,
+                dropped_artifact_ids=dropped_artifact_ids,
+                rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+            )
+            payload_changed = payload_changed or self_meta_changed
+            nested_s = next_payload.get("session")
+            if isinstance(nested_s, Mapping):
+                cleaned_s, s_changed = _filter_session_wire_metadata(
+                    nested_s,
+                    scopes=scopes,
+                    registry=registry,
+                    dropped_artifact_ids=dropped_artifact_ids,
+                    rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                )
+                if s_changed:
+                    next_payload["session"] = cleaned_s
+                    payload_changed = True
+            nested_list = next_payload.get("sessions")
+            if isinstance(nested_list, list):
+                cleaned_list, list_changed = _filter_session_list_metadata(
+                    nested_list,
+                    scopes=scopes,
+                    registry=registry,
+                    dropped_artifact_ids=dropped_artifact_ids,
+                    rolled_back_heads_by_wid=rolled_back_heads_by_wid,
+                )
+                if list_changed:
+                    next_payload["sessions"] = cleaned_list
+                    payload_changed = True
+
+            if payload_changed:
+                changed = True
+                final_responses[key] = {**entry, "json": next_payload}
+            else:
+                final_responses[key] = entry
         updated_responses = final_responses
 
     if not changed:

@@ -29,7 +29,10 @@ from clio_agent.gact.session_export_document_media import (
     scrub_transcript_document_renders,
 )
 from clio_agent.gact.session_export_recorded_read import recorded_read_bytes
-from clio_agent.gact.session_export_tool_outputs import referenced_tool_outputs
+from clio_agent.gact.session_export_tool_outputs import (
+    ReferencedToolOutputs,
+    referenced_tool_outputs,
+)
 from clio_agent.gact.session_export_viewer import write_archive_review
 from clio_agent.platform_paths import path_is_within, win_extended_path
 from clio_agent.tools.servers.shell_spill_store import spill_directory
@@ -718,7 +721,7 @@ def include_tool_outputs(
     *,
     render_index: DocumentRenderIndex | None = None,
     active_scopes: Mapping[str, ActiveBranchScope] | None = None,
-) -> None:
+) -> dict[str, ReferencedToolOutputs]:
     """Include complete output files from each owning session's canonical stores.
 
     Recorded paths are evidence, never authority for filesystem reads. Enumerate
@@ -797,6 +800,7 @@ def include_tool_outputs(
             excluded_relative_paths=excluded_legacy,
             discarded_call_ids=scope.discarded_call_ids,
         )
+    return references
 
 
 def build_archive(
@@ -871,7 +875,7 @@ def build_archive_with_summary(
     try:
         compression = zipfile.ZIP_STORED if mode == "transcript" else zipfile.ZIP_DEFLATED
         with zipfile.ZipFile(path, "w", compression=compression, allowZip64=True) as archive:
-            include_tool_outputs(
+            tool_output_refs = include_tool_outputs(
                 archive,
                 app,
                 transcript,
@@ -1118,9 +1122,15 @@ def build_archive_with_summary(
 
                 snapshot = review_payload["snapshot"]
                 excluded_by_sid: dict[str, frozenset[str]] = {}
+                retained_context_by_wid: dict[str, list[dict[str, Any]]] = {}
                 any_discarded = False
                 for row in [transcript, *transcript.get("children", [])]:
                     row_sid = row["session"]["id"]
+                    row_wid = str(row["session"].get("workspace_id") or "")
+                    if row_wid and isinstance(row.get("context_files"), list):
+                        retained_context_by_wid.setdefault(row_wid, []).extend(
+                            ctx for ctx in row["context_files"] if isinstance(ctx, dict)
+                        )
                     row_scope = scopes[row_sid]
                     if not row_scope.has_discarded_history:
                         continue
@@ -1141,6 +1151,10 @@ def build_archive_with_summary(
                         if any_discarded
                         else frozenset()
                     ),
+                    app=app,
+                    registry=registry,
+                    retained_tool_outputs=tool_output_refs,
+                    retained_context_files=retained_context_by_wid,
                 )
                 if render_index is not None:
                     snapshot = scrub_snapshot_document_renders(snapshot, render_index, manifest)
