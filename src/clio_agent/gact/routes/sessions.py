@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -312,24 +311,34 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         # The agents' context follows the ledger: rolled-back turns leave it too.
         await run_off_loop(follow_rollback, app, sid, deleted_messages, replacement_messages)
         deleted_ids = [m.id for m in deleted_messages]
+        from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+            append_rollback_metadata_patch,
+            build_rollback_record,
+            record_rollback_event,
+        )
+
+        rollback_record = build_rollback_record(
+            sid,
+            operation=operation,
+            deleted_messages=deleted_messages,
+            kept_messages=replacement_messages,
+            target_message_id=target_message_id,
+            include_target=include_target,
+        )
+        current_sess = app.state.sessions.get(sid)
+        metadata_patch = append_rollback_metadata_patch(
+            getattr(current_sess, "metadata", None),
+            rollback_record,
+        )
         updated = app.state.sessions.update(
             sid,
             message_count=len(replacement_messages),
             status="idle",
-            metadata_patch={
-                "message_marks": dict.fromkeys(deleted_ids, False),
-                "last_rollback": {
-                    "operation": operation,
-                    "deleted_message_ids": deleted_ids,
-                    "target_message_id": target_message_id,
-                    "include_target": include_target,
-                    "memory_scope": "gact_visible_transcript_only",
-                    "occurred_at": datetime.now(timezone.utc).isoformat(),
-                },
-            },
+            metadata_patch=metadata_patch,
         )
         if updated is None:
             raise session_not_found(sid)
+        await run_off_loop(record_rollback_event, app, sid, rollback_record)
         session_payload = Session(**updated.to_wire()).model_dump(exclude_none=True)
         _publish_rollback_events(
             sid,

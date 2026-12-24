@@ -151,7 +151,29 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             retained = preserve_a2ui(sid, msgs, [removed], "message_delete")
             await run_off_loop(deps.replace_session_messages, app, sid, retained)  # #1334
             if sess is not None:
-                app.state.sessions.update(sid, message_count=len(retained))
+                from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+                    append_rollback_metadata_patch,
+                    build_rollback_record,
+                    record_rollback_event,
+                )
+
+                rollback_record = build_rollback_record(
+                    sid,
+                    operation="message_delete",
+                    deleted_messages=[removed],
+                    kept_messages=retained,
+                    target_message_id=message_id,
+                    include_target=True,
+                )
+                app.state.sessions.update(
+                    sid,
+                    message_count=len(retained),
+                    metadata_patch=append_rollback_metadata_patch(
+                        getattr(sess, "metadata", None),
+                        rollback_record,
+                    ),
+                )
+                await run_off_loop(record_rollback_event, app, sid, rollback_record)
             app.state.bus.publish(
                 Event(
                     type="message.deleted",

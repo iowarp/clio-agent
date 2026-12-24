@@ -10,7 +10,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.arc.loop_guard import on_server_loop
-from clio_agent.gact.context import active_app, active_assignment_handle, active_session_id
+from clio_agent.gact.context import (
+    active_app,
+    active_assignment_handle,
+    active_session_id,
+    active_turn_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -21,12 +26,13 @@ def permission_identity(app: Any, session_id: str) -> dict[str, str]:
 
     sessions = getattr(app.state, "sessions", None)
     session = sessions.get(session_id) if sessions is not None else None
+    same_turn = active_app() is app and active_session_id() == session_id
     identity = {
-        "assignment_id": active_assignment_handle()
-        if active_app() is app and active_session_id() == session_id
-        else "",
+        "assignment_id": active_assignment_handle() if same_turn else "",
         "workspace_id": str(getattr(session, "workspace_id", "") or ""),
     }
+    if same_turn and (tid := active_turn_id()):
+        identity["turn_id"] = tid
     task = active_background_task()
     if task is not None:  # the question is the background script's, shown as its task's
         identity["task_handle"] = task.handle
@@ -51,11 +57,14 @@ def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
     policy = row.get("policy")
     policy = policy if isinstance(policy, Mapping) else {}
     reason = str(row.get("reason") or "")
+    turn_id = str(row.get("turn_id") or "")
+    call_id = str(tool.get("call_id") or row.get("call_id") or "")
     payload = {
         "permission_id": str(row.get("id") or ""),
         "assignment_id": str(row.get("assignment_id") or ""),
         "workspace_id": str(row.get("workspace_id") or ""),
         "tool_name": str(tool.get("tool_name") or ""),
+        **({"call_id": call_id} if call_id else {}),
         "kind": str(row.get("kind") or "tool"),
         "action": str(row.get("action") or ""),
         "decision_status": str(row.get("status") or ""),
@@ -70,6 +79,12 @@ def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
         "policy_scope_id": str(policy.get("scope_id") or ""),
         "resource_restricted": bool(policy.get("path_pattern") or policy.get("host_pattern")),
     }
+    subject: dict[str, Any] = {
+        "permission_id": payload["permission_id"],
+        "action": payload["action"],
+    }
+    if call_id:
+        subject["call_id"] = call_id
 
     def record() -> None:
         try:
@@ -77,10 +92,11 @@ def emit_permission_resolution(app: Any, row: Mapping[str, Any]) -> None:
                 app,
                 str(row.get("session_id") or ""),
                 "permission.resolved",
+                turn_id=turn_id,
                 status="completed",
                 summary=f"Permission {payload['permission_id']} resolved: {payload['action']}.",
                 actor={"role": payload["grantor"]},
-                subject={"permission_id": payload["permission_id"], "action": payload["action"]},
+                subject=subject,
                 payload=payload,
             )
         except Exception:  # noqa: BLE001 - recording cannot alter the decision

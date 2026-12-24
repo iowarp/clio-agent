@@ -510,6 +510,37 @@ def project_pending_interactions(
         degradations.extend(reasons)
         for row in surfaces:
             (pending if row.status == "pending" else resolved).append(row)
+    if resolved:
+        from clio_agent.gact.session_export import _events  # noqa: PLC0415
+        from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+            filter_pending_interaction_models,
+            resolve_active_branch,
+        )
+
+        scopes: dict[str, Any] = {}
+        filtered_resolved: list[PendingInteraction] = []
+        for row in resolved:
+            owner_sid = row.owner_session_id
+            scope = scopes.get(owner_sid)
+            if scope is None:
+                sess = app.state.sessions.get(owner_sid)
+                if sess is None:
+                    filtered_resolved.append(row)
+                    continue
+                msg_rows = app.state.messages.get(owner_sid, [])
+                msgs = [m.model_dump(mode="json", exclude_none=True) for m in msg_rows]
+                raw_events, _ = _events(app, owner_sid)
+                scope = resolve_active_branch(
+                    app,
+                    owner_sid,
+                    session=sess,
+                    messages=msgs,
+                    raw_events=raw_events,
+                )
+                scopes[owner_sid] = scope
+            if filter_pending_interaction_models(scope, [row], preserve_live_pending=True):
+                filtered_resolved.append(row)
+        resolved = filtered_resolved
     if include_recent_resolved:
         resolved.sort(key=lambda row: (row.revision, row.id), reverse=True)
         pending.extend(resolved[:resolved_limit])

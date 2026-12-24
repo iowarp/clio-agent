@@ -175,7 +175,34 @@ def _session_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
             }
         )
     messages = [m.model_dump(mode="json", exclude_none=True) for m in message_rows]
-    events, source = _events(app, sid)
+    raw_events, source = _events(app, sid)
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        _event_permission_id,
+        filter_session_interactions,
+        resolve_active_branch,
+    )
+
+    scope = resolve_active_branch(
+        app,
+        sid,
+        session=session,
+        messages=messages,
+        raw_events=raw_events,
+    )
+    raw_interactions = recorded_session_interactions(app, sid)
+    interactions, interaction_issues, excluded_interaction_ids = filter_session_interactions(
+        scope, raw_interactions
+    )
+    events = list(scope.active_events)
+    if excluded_interaction_ids:
+        events = [
+            ev
+            for ev in events
+            if not (
+                str(ev.get("event_type") or "") in ("permission.requested", "permission.resolved")
+                and _event_permission_id(ev) in excluded_interaction_ids
+            )
+        ]
     tools = _tool_records(messages, events)
     skills = recorded_skills(events, tools)
     issues = message_issues + [
@@ -188,6 +215,8 @@ def _session_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
         for row in skills
         if "content" not in row
     )
+    issues.extend(scope.ambiguous_issues)
+    issues.extend(interaction_issues)
     if source == "unavailable" and messages:
         issues.append({"reason": "semantic_trace_unavailable"})
     return {
@@ -198,7 +227,7 @@ def _session_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
         "semantic_events": events,
         "tool_records": tools,
         "loaded_skills": skills,
-        "interactions": recorded_session_interactions(app, sid),
+        "interactions": interactions,
         "recording": {"source": source, "issues": issues},
     }
 
@@ -209,8 +238,21 @@ def build_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
     The legacy top-level JSON shape remains importable. The archive extension is
     versioned separately; no event or tool payload is capped for UI rendering.
     """
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        filter_active_descendants,
+        scope_for_session_row,
+    )
+
     root = _session_transcript(app, sid)
+    root_scope = scope_for_session_row(app, root)
     walk, truncated = descendant_walk(app, sid)
+    walk = filter_active_descendants(
+        root_scope,
+        root["messages"],
+        root["semantic_events"],
+        root["tool_records"],
+        walk,
+    )
     children: list[dict[str, Any]] = []
     for item in walk:
         if app.state.sessions.get(item.session_id) is None:
