@@ -1,0 +1,180 @@
+"""Isolated, hosted-only mechanism probe; scripted calls are not model-choice evidence."""
+
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import httpx
+import psutil
+from conftest import BUSY, Clio, Model, part_text, tool_turn, walk_parts
+
+app = os.environ["APP"]
+root = Path(os.environ["RUNNER_TEMP"]) / "app-2380"
+model = Model()
+clio = Clio(root, model, workspace=root / "workspace")
+
+
+def request(method, route, body):
+    response = httpx.request(
+        method, clio.url + route, json=body, headers=clio._headers(), timeout=500
+    )
+    if not response.is_success:
+        print(route, response.status_code, response.text[:1200])
+    response.raise_for_status()
+    return response.json()
+
+
+def show(row):
+    print(
+        row["id"],
+        row["enabled"],
+        row["state"],
+        row["tool_count"],
+        row["plugin_ref"],
+        row["outside_sandbox"],
+    )
+
+
+def enable(name):
+    row = request("POST", f"/v1/connectors/{name}/enable", {})
+    show(row)
+    return row
+
+
+def attend(client, sid, tool, args):
+    print("Request", sid, tool, args)
+    prompt = "exercise " + tool.replace("_", " ")
+    model.play(tool_turn(prompt, tool, args, say="Checking.", then="Received."))
+    before = {m.id for m in client.messages.list(sid)}
+    start = len(model.requests())
+    client.messages.post(sid, prompt)
+    submitted = False
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        deadline = time.monotonic() + 520
+        while time.monotonic() < deadline:
+            if tool == "offer_plugin" and not submitted:
+                cards = clio.get(f"/v1/sessions/{sid}/interactions")["interactions"]
+                for card in cards:
+                    if card["status"] == "pending" and card["kind"] == "connector_setup":
+                        submitted = pool.submit(
+                            request,
+                            "POST",
+                            f"/v1/sessions/{sid}/interactions/{card['id']}/respond",
+                            {"action": "submit", "values": {}},
+                        )
+                        break
+            for q in clio.get(f"/v1/permissions?session_id={sid}&status=pending")["permissions"]:
+                consent = q.get("consent") or {}
+                name = q.get("tool_name") or q.get("tool") or q.get("name") or ""
+                print("Question", name, q.get("kind"), consent, q.get("summary"))
+                outside = (
+                    consent.get("scope") == "connector_outside_sandbox"
+                    and consent.get("connector") == app == "kicad"
+                )
+                ordinary = (
+                    not consent
+                    and name.endswith(tool)
+                    and q.get("kind") not in {"network_egress", "folder_access"}
+                )
+                if not (outside or ordinary):
+                    raise RuntimeError("Unrequested permission")
+                clio.post(f"/v1/permissions/{q['id']}", {"action": "allow"})
+            if client.sessions.get(sid).status not in BUSY:
+                if submitted:
+                    submitted.result()
+                break
+            time.sleep(0.7)
+        else:
+            raise TimeoutError(tool)
+    messages = [m for m in client.messages.list(sid) if m.id not in before]
+    for r in model.requests()[start:]:
+        if r["after_tool"]:
+            print("Delivered", r["after_tool"], str(r["tool_result"])[:1800])
+    results = []
+    for p in walk_parts(messages):
+        if p.type == "tool_result":
+            text = part_text(p)
+            print(
+                "Result",
+                p.tool_name,
+                "error",
+                p.is_error,
+                "app",
+                bool(p.app_instance_id),
+                text[:2800],
+            )
+            if p.tool_name.endswith(tool) and not p.is_error:
+                results.append(text)
+    if not results:
+        print(model.journal())
+        raise RuntimeError(f"No successful {tool} result")
+    return "\n".join(results)
+
+
+try:
+    print("Owned scratch", root, "ports", clio.port, clio.core_port)
+    clio.start()
+    assert clio.get("/v1/system/sandbox")["active"]
+    with clio.client() as client:
+        sid = client.sessions.create(title=app, approval_mode="ask").id
+        if app == "kicad":
+            attend(
+                client,
+                sid,
+                "offer_plugin",
+                {"plugin": app, "required": True, "reason": "Inspect the synthetic LED board."},
+            )
+            row = clio.get("/v1/connectors/kicad")
+            show(row)
+            assert row["outside_sandbox"]["decision"] == "allow"
+        else:
+            if app == "avogadro":
+                ase = enable("ase")
+                if os.getenv("AVOGADRO_EXE"):
+                    request(
+                        "PUT",
+                        "/v1/connectors/avogadro/values",
+                        {"values": {"avogadro": os.environ["AVOGADRO_EXE"]}},
+                    )
+            row = enable(app)
+            request("PATCH", f"/v1/sessions/{sid}/agent", {"add": [row["plugin_ref"]]})
+        assert row["state"]["status"] == "ready" and row["tool_count"]
+        if app == "kicad":
+            attend(client, sid, "kicad_set_project", {"project_dir": str(clio.workspace)})
+            status = attend(client, sid, "kicad_session_status", {"start": True})
+            print(
+                "Editors",
+                [
+                    p.info
+                    for p in psutil.process_iter(["name", "pid", "create_time"])
+                    if p.info["name"].lower() == "pcbnew.exe"
+                ],
+            )
+            summary = attend(client, sid, "pcb_get_board_summary", {})
+            attend(client, sid, "pcb_get_selection", {})
+            assert "10.0.8" in status and "clean-led" in status and summary
+        elif app == "paraview":
+            data = clio.workspace / "sample.vtk"
+            data.write_text(
+                "# vtk DataFile Version 3.0\nSynthetic\nASCII\nDATASET POLYDATA\n"
+                "POINTS 3 float\n0 0 0 1 0 0 0 1 0\nPOLYGONS 1 4\n3 0 1 2\n"
+            )
+            attend(client, sid, "open_view", {"path": str(data), "scene": "triangle"})
+            attend(client, sid, "view_status", {"scene": "triangle"})
+        else:
+            status = attend(client, sid, "avogadro_status", {})
+            assert "linux" in status.lower()
+            assert ase["state"]["status"] == "ready" and ase["tool_count"]
+finally:
+    print(
+        "Connector log",
+        "\n".join(
+            line[:600]
+            for line in clio.log_tail(30000).splitlines()
+            if app in line.lower() or "provision_failed" in line.lower()
+        )[-3500:].replace(clio.token, "<private>"),
+    )
+    clio.stop()
+    model.close()
+    print("Server retired", clio.process is None)
