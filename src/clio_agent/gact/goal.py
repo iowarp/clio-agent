@@ -225,6 +225,22 @@ def _judge_route(app: Any, session_id: str = "") -> tuple[Any, Any]:
     return route.lm, route.adapter
 
 
+def _prepare_judge_transcript(
+    app: Any, sid: str, lm: Any, condition: str, previous_progress: str
+) -> str:
+    """Build the judge transcript off the server loop.
+
+    ``_build_transcript`` walks ``open_study_checks -> ScienceLog.effective`` (which can
+    read cold branch segments from ``clio-core``) and ``judge_room``/``_fit`` resolve
+    context budgets and token counts; running either on the event loop stalls HTTP/SSE.
+    """
+
+    room = judge_room(
+        lm, other_inputs="\n".join((_JUDGE_INSTRUCTIONS, condition, previous_progress))
+    )
+    return _build_transcript(app, sid, room=room)
+
+
 async def run_llm_judge(app: Any, sid: str, goal: Mapping[str, Any]) -> "GoalJudgement":
     """Read the recorded evidence and retained progress to judge the objective.
 
@@ -264,10 +280,9 @@ async def run_llm_judge(app: Any, sid: str, goal: Mapping[str, Any]) -> "GoalJud
             with dspy.context(lm=lm, adapter=adapter):
                 from clio_agent.runtime.stream_audit import stream_audit
 
-                room = judge_room(
-                    lm, other_inputs="\n".join((_JUDGE_INSTRUCTIONS, condition, previous_progress))
+                transcript = await run_off_loop(
+                    _prepare_judge_transcript, app, sid, lm, condition, previous_progress
                 )
-                transcript = _build_transcript(app, sid, room=room)
                 stream_audit(
                     "goal.judge.started",
                     goal_id=goal.get("goal_id"),

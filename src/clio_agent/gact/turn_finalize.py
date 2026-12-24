@@ -553,7 +553,9 @@ def publish_finalized_turn(
         lambda: decision.append(dispatch_stop_for_turn(state, assistant_msg, turn_outputs(state))),
         retry=False,
     )
-    if decision and getattr(decision[0], "redrive", False):  # the client follows the queued turn
+    if decision:
+        state.stop_decision = decision[0]
+    if getattr(state.stop_decision, "redrive", False):  # the client follows the queued turn
         completed_payload = {**completed_payload, "stop_hook_redrive": True}
     publication_step(
         steps,

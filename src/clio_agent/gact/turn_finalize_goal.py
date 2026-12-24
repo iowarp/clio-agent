@@ -86,13 +86,18 @@ async def finalize_turn_async(
         state.user_msg.metadata,
         state.turn_id,
     )
-    await dispatch_goal_at_finalize(
-        state.app,
-        session_id=state.sid,
-        turn_id=state.turn_id,
-        trace_id=state.trace_id,
-        caller_model=state.user_msg.metadata.get("effective_model"),
-    )
+    # A Stop hook denial (or typed-output send-back / defer) holds this turn open: its
+    # correction turn is already queued (or awaiting approval), so goal judgement waits
+    # until a turn actually settles without burning max_goal_iters or clearing early.
+    stop_decision = getattr(state, "stop_decision", None)
+    if not (getattr(stop_decision, "redrive", False) or getattr(stop_decision, "deferred", False)):
+        await dispatch_goal_at_finalize(
+            state.app,
+            session_id=state.sid,
+            turn_id=state.turn_id,
+            trace_id=state.trace_id,
+            caller_model=state.user_msg.metadata.get("effective_model"),
+        )
     # After the goal step: a goal's re-drive, queued above, is input the reminder defers to.
     from clio_agent.gact.plan_reminder import dispatch_plan_reminder
 

@@ -247,6 +247,8 @@ class TurnState:
     pred: Any = None
     cancelled_turn: bool = False
     publication_steps: set[str] = field(default_factory=set)
+    #: Finalize-time Stop hook / typed-output decision (``hooks/stop_loop.StopLoopResult``).
+    stop_decision: Any = None
     publication_usage: tuple[int, int, float, bool] | None = None
     #: The session's per-model rollup after this turn (set once, so a retried flush is exact).
     publication_model_usage: dict[str, dict[str, Any]] | None = None
