@@ -1,0 +1,62 @@
+name: Installed Windows marketplace checkpoint
+on:
+  push:
+    branches: [jaimecernuda-win-pinned-proof]
+permissions:
+  contents: read
+jobs:
+  installed:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
+          submodules: recursive
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Install wheel from isolated product checkout against the frozen source lock
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $root = Join-Path $env:RUNNER_TEMP 'pins'
+          New-Item -ItemType Directory $root | Out-Null
+          $env:UV_PROJECT_ENVIRONMENT = Join-Path $root 'venv'
+          $env:CLIO_AGENT_HOME = Join-Path $root 'build-home'
+          $env:CLIO_RUNTIME_STATE_DIR = Join-Path $root 'build-state'
+          "PINS=$root" >> $env:GITHUB_ENV
+          "CLIO_AGENT_HOME=$env:CLIO_AGENT_HOME" >> $env:GITHUB_ENV
+          "CLIO_RUNTIME_STATE_DIR=$env:CLIO_RUNTIME_STATE_DIR" >> $env:GITHUB_ENV
+          git checkout --detach 6518277e5a5217175ab68ce67dbb29bf544d229f
+          git rev-parse HEAD
+          git submodule status
+          if ((git -C external\clio-agent-marketplace rev-parse HEAD) -ne '3d007198cc09da5e611cb55ecd16c1785e949d20') { throw 'marketplace' }
+          if ((git -C external\gact-tui rev-parse HEAD) -ne '8b4fd563ae51b1f2daa05dd0c5fb5446890c2ff3') { throw 'web' }
+          uv sync --locked --no-install-project --python 3.14 --extra dev --quiet
+          uv build --wheel --out-dir "$root\dist" --quiet
+          $wheel = Get-ChildItem "$root\dist\clio_agent-*.whl"
+          Get-FileHash $wheel.FullName | Format-List
+          $python = "$root\venv\Scripts\python.exe"
+          uv pip install --python $python --no-deps $wheel.FullName
+          & $python -B scripts\generate_marketplace_module.py
+          git diff --exit-code -- src/clio/marketplace/default.py
+          & $python -B scripts\generate_marketplace_module.py --check
+          git show "${env:GITHUB_SHA}:scripts/windows_pinned_market.py" | Set-Content "$root\inspect_market.py" -Encoding utf8NoBOM
+      - name: Fresh wheel without a submodule or prebuilt store
+        run: |
+          Set-Location $env:PINS
+          & .\venv\Scripts\python.exe -I -B -u .\inspect_market.py wheel
+      - name: Build the real runtime catalogue, adopt into a second empty home and resolve the flow
+        if: ${{ !cancelled() }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Set-Location $env:PINS
+          & .\venv\Scripts\python.exe -I -B -m clio_agent.plugins.prebuilt build --out .\marketplace
+          Get-FileHash .\marketplace\bundle.zip | Format-List
+          & .\venv\Scripts\python.exe -I -B -u .\inspect_market.py bundled
