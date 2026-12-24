@@ -37,7 +37,11 @@ print("OWNED", mode, base, server.port, server.core_port, model.base_url)
 
 def observe():
     while not stop.wait(0.08):
-        for layer in codex.glob(f"clio-sb-*-{server.process.pid}.config.toml"):
+        writers = {p.pid for p in psutil.Process(server.process.pid).children(recursive=True)}
+        writers.add(server.process.pid)
+        for layer in codex.glob("clio-sb-*-*.config.toml"):
+            if int(layer.name.split(".")[0].split("-")[-1]) not in writers:
+                continue
             if layer.name in layers:
                 continue
             try:
