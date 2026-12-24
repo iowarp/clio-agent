@@ -1,5 +1,6 @@
 """Hosted-only native timing proof, using the original smoke's scripted model and gates."""
 
+import ctypes
 import os
 import re
 import socket
@@ -14,6 +15,9 @@ import requests
 import smoke_desktop_package as smoke
 import smoke_first_chat as chat
 from live_verification import _desktop_cdp as cdp
+from pywinauto import Desktop
+from pywinauto.findwindows import find_windows
+from pywinauto.keyboard import send_keys
 
 base = Path(os.environ["RUNNER_TEMP"])
 app = base / "clock-app"
@@ -21,6 +25,56 @@ exe = app / "clio-desktop.exe"
 boot = Path(os.environ["LOCALAPPDATA"]) / "ai.iowarp.clio.desktop/logs/backend-boot.log"
 original = chat._call
 model = chat.ScriptedModel()
+desktop = Desktop(backend="uia")
+
+
+def main_window(pid):
+    for hwnd in find_windows(process=pid, visible_only=True):
+        rect = ctypes.wintypes.RECT()
+        ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        if rect.right - rect.left >= 450 and rect.bottom - rect.top >= 300:
+            return hwnd
+    return None
+
+
+def native_view(hwnd, marks):
+    window = desktop.window(handle=hwnd).wrapper_object()
+    controls = window.descendants()
+    buttons = [e for e in controls if e.element_info.control_type == "Button" and e.is_visible()]
+    edits = [
+        e
+        for e in controls
+        if e.element_info.control_type == "Edit" and e.is_visible() and e.is_enabled()
+    ]
+    names = [e.window_text()[:42] for e in edits]
+    if len(edits) == 1 and len(buttons) >= 4 and "input" not in marks:
+        edits[0].set_focus()
+        send_keys("clockdraft", pause=0.003)
+    draft = any("clockdraft" in e.get_value() for e in edits if hasattr(e, "get_value"))
+    return {
+        "visible": "visible",
+        "buttons": len(buttons),
+        "boxes": names,
+        "editable": bool(edits),
+        "draft": draft,
+        "page": [b.window_text()[:28] for b in buttons[:6]],
+    }
+
+
+def native_quit(hwnd, child):
+    assert hwnd
+    ctypes.windll.user32.PostMessageW(hwnd, 0x10, 0, 0)
+    for _ in range(60):
+        if child.poll() is not None:
+            return
+        buttons = desktop.window(handle=hwnd).wrapper_object().descendants(control_type="Button")
+        for b in buttons:
+            if b.window_text() in ("Quit CLIO", "Quit") and b.is_visible():
+                b.invoke()
+                return
+        time.sleep(0.15)
+    raise AssertionError("Quit not found")
+
 
 STATE = """(() => {
     const visible = el => el && el.getClientRects().length && el.checkVisibility() &&
@@ -59,7 +113,7 @@ def measure(kind):
         CLIO_ARC_CTE_RAM_CAPACITY="64MB",
         CLIO_ENV_FILE_LOADED="1",
         CLIO_GACT_URL="http://127.0.0.1:9",
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={debug}",
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={debug} --force-renderer-accessibility",
     )
     marks = {}
     running = threading.Event()
@@ -146,24 +200,45 @@ def measure(kind):
     proc = psutil.Process(child.pid)
     mark("launched", (child.pid, proc.create_time()))
     session = None
+    hwnd = None
     last = None
     with ThreadPoolExecutor(max_workers=1) as pool:
         worker = pool.submit(backend)
         try:
             while time.perf_counter() - start < 300:
                 assert child.poll() is None, child.returncode
-                if "visible-window" not in marks and cdp.any_window_visible_for_pid(child.pid):
-                    mark("visible-window")
+                if not hwnd:
+                    hwnd = main_window(child.pid)
+                    if hwnd:
+                        mark("visible-window", hwnd)
                 if not session:
                     try:
                         with socket.create_connection(("127.0.0.1", debug), timeout=0.04):
                             pass
-                        target = cdp.find_page_target(cdp.list_targets(debug, timeout=0.5))
+                        mark("cdp-port")
+                        targets = cdp.list_targets(debug, timeout=0.5)
+                        if targets:
+                            mark("target-types", [t.get("type") for t in targets])
+                        target = cdp.find_page_target(targets) or next(
+                            (t for t in targets if t.get("type") == "webview"), None
+                        )
                         if target:
                             session = cdp.CDPSession(target["webSocketDebuggerUrl"])
                             mark("webview")
-                    except (OSError, requests.RequestException):
-                        pass
+                    except (OSError, requests.RequestException) as exc:
+                        mark("cdp-wait", type(exc).__name__)
+                if hwnd and not session:
+                    view = native_view(hwnd, marks)
+                    if view != last:
+                        print("UIA", kind, round(time.perf_counter() - start, 3), view)
+                        last = view
+                    if view["buttons"] >= 4:
+                        mark("controls")
+                    if view["draft"] and view["buttons"] >= 4:
+                        mark("input")
+                        mark("interactive")
+                        if "ready" in marks:
+                            mark("draft-with-ready-backend")
                 if session:
                     try:
                         view = session.evaluate(STATE)
@@ -212,17 +287,17 @@ def measure(kind):
                 *proc.children(recursive=True),
                 *smoke.run_cores(state, since=wall),
             ]
+            mark("quit")
             if session:
-                mark("quit")
                 session.evaluate("void window.__TAURI_INTERNALS__.invoke('quit_clio'); true")
                 session.close()
-                assert child.wait(timeout=100) == 0
-                mark("exit")
-                alive = smoke.wait_owned(owned, timeout=45)
-                print("SURVIVORS", kind, [(p.pid, p.name()) for p in alive])
-                assert not alive
             else:
-                raise AssertionError("no WebView2 target for native Quit")
+                native_quit(hwnd, child)
+            assert child.wait(timeout=100) == 0
+            mark("exit")
+            alive = smoke.wait_owned(owned, timeout=45)
+            print("SURVIVORS", kind, [(p.pid, p.name()) for p in alive])
+            assert not alive
             for line in boot.read_text(encoding="utf8", errors="replace").splitlines():
                 if "Startup checkpoint" in line or "BOOT step=" in line or "BOOT mark=" in line:
                     print("BOOT", kind, line[:180])

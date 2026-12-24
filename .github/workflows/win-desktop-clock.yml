@@ -36,4 +36,4 @@ jobs:
           if ((Get-FileHash "$app\clio-desktop.exe").Hash -ne '549865fb7b5e4fa0e3d5be57822ab8605dd529e6078043dc04d2727ea5b4f977') {throw 'Wrong app'}
       - name: Native launch and real input
         run: |
-          uv run --no-project --python 3.14 --with psutil --with requests --with websockets python -B -u scripts\win_desktop_clock.py
+          uv run --no-project --python 3.12 --with psutil --with requests --with websockets --with pywinauto python -B -u scripts\win_desktop_clock.py
