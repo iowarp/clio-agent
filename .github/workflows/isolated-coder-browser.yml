@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: qualified
-          ref: 8c5538e40199ebc38314b0fb8e363b11b84a5836
+          ref: cfc8da404047482c339601cba1d734c42d4a492b
           submodules: recursive
           persist-credentials: false
       - uses: astral-sh/setup-uv@v5
@@ -37,7 +37,7 @@ jobs:
         working-directory: qualified
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 8c5538e40199ebc38314b0fb8e363b11b84a5836
+          test "$(git rev-parse HEAD)" = cfc8da404047482c339601cba1d734c42d4a492b
           test "$(git -C external/gact-tui rev-parse HEAD)" = 2c5fcb3dcc94fb80806c62c480d681b18f948e65
           test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = e8c9e20c0090232fde4ccc12589ce7021aaf410b
           export CLIO_CODER_CACHE_DIR="$RUNNER_TEMP/coder-cache"

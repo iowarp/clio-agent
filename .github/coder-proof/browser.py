@@ -168,6 +168,17 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
     )
     stage("Request the edit in the browser")
     page.wait_for_url(re.compile(f"/sessions/{sid}"))
+    page.evaluate("""() => {
+        window.gaps = [];
+        new MutationObserver(() => {
+            for (const toast of document.querySelectorAll('[data-sonner-toast]')) {
+                if (/live updates? could not be shown/i.test(toast.textContent)) {
+                    const reason = toast.querySelector('details')?.textContent || toast.textContent;
+                    if (!window.gaps.includes(reason)) window.gaps.push(reason.slice(0, 500));
+                }
+            }
+        }).observe(document.body, {childList: true, subtree: true, characterData: true});
+    }""")
     composer = page.locator('textarea:visible, [contenteditable="true"]:visible').first
     composer.click()
     page.keyboard.type("Create release.txt with the release note for review.")
@@ -189,9 +200,22 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
             notice.locator("summary").click(timeout=3000)
             REPORT["update_notice"] = notice.locator("details").inner_text()[:500]
             shot("02-update-notice")
-            page.mouse.move(200, 200)
-            notice.wait_for(state="hidden", timeout=30000)
+            stage("Rejected frame before approval")
+            raise AssertionError(REPORT["update_notice"])
+        activity = page.locator('[data-slot="tool-activity"][id^="tool-"]')
+        expect(activity).to_be_visible(timeout=15000)
+        expect(activity.locator('[data-slot="activity-argument"]')).to_contain_text("release.txt")
+        expect(activity.locator('[data-slot="status-indicator"]')).to_have_attribute(
+            "data-tone", "running"
+        )
+        expect(page.get_by_text("Tool details unavailable", exact=True)).to_have_count(0)
+        REPORT.update(tool_id=activity.get_attribute("id"), pending_row=activity.inner_text())
         shot("02-approval")
+        for checkout in (tree, clio.workspace):
+            assert git(checkout, "rev-parse", "HEAD") == base
+            assert not git(checkout, "status", "--porcelain", "--untracked-files=all")
+            assert not (checkout / "release.txt").exists()
+        REPORT["clean_before_approval"] = True
         stage("Approve once and await the worker's reply")
         approve.click()
         page.get_by_text("The release note is ready for review.", exact=False).first.wait_for(
@@ -205,7 +229,19 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
         assert code["files_total"] == 1 and code["files"][0]["path"] == "release.txt"
         assert (tree / "release.txt").read_bytes() == (receipt + "\n").encode()
         assert not client.permissions.list(session_id=sid, status="pending").permissions
+        expect(activity.locator('[data-slot="status-indicator"]')).to_have_attribute(
+            "data-tone", "success", timeout=15000
+        )
+        assert activity.get_attribute("id") == REPORT["tool_id"]
+        expect(page.get_by_text("Tool details unavailable", exact=True)).to_have_count(0)
+        REPORT["completed_row"] = activity.inner_text()
         shot("03-reply")
+        disclosure = activity.locator('[data-slot="activity-disclosure"]')
+        if disclosure.get_attribute("aria-expanded", timeout=5000) == "false":
+            disclosure.click()
+        expect(activity.locator('[data-slot="activity-info"]')).to_be_visible(timeout=5000)
+        REPORT["details"] = activity.inner_text()[:700]
+        shot("03-details")
     REPORT.update(approved_once=True, written=receipt, after=workers(clio, sid))
     stage("Select the same session and review the rendered diff")
     tab.click()
@@ -236,6 +272,8 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
         assert sample["worker"] == {"installed_python": True, "command_index": 2}
         assert sample["fence"] == ["codex"] and not sample["other_acp_processes"], sample
     assert REPORT["before"] == REPORT["pending"] == REPORT["after"]
+    REPORT["rejected_frames"] = page.evaluate("window.gaps")
+    assert REPORT["rejected_frames"] == [], REPORT["rejected_frames"]
     stage("Approved edit and browser review verified")
 
 
