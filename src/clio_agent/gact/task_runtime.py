@@ -85,7 +85,7 @@ async def run_lifespan(
     readiness.set_result(None)
     boot_timing.mark(app, "task_runtime_ready")
     await stopping.wait()
-    return await close(app)
+    return await close(app, defer_external_subprocesses=True)
 
 
 async def start(app: Any) -> None:
@@ -607,7 +607,9 @@ async def start(app: Any) -> None:
         )
 
 
-async def close(app: Any) -> tuple[BaseException, ...]:
+async def close(
+    app: Any, *, defer_external_subprocesses: bool = False
+) -> tuple[BaseException, ...]:
     """Retire effects first; return independent cleanup errors for final lifespan reporting."""
     conversations = getattr(app.state, "conversations", None)
     if conversations is not None:
@@ -677,8 +679,6 @@ async def close(app: Any) -> tuple[BaseException, ...]:
     for resource, method in (
         (getattr(app.state, "external_agents", None), "aclose"),
         (stack, "aclose"),
-        (external, "close"),
-        (recovery, "drain"),
     ):
         if resource is not None:
             try:
@@ -686,6 +686,18 @@ async def close(app: Any) -> tuple[BaseException, ...]:
             except BaseException as error:
                 logger.exception("Task runtime resource close failed method=%s", method)
                 errors.append(error)
+    if external is not None:
+        try:
+            await external.close(defer_subprocess_retirement=defer_external_subprocesses)
+        except BaseException as error:
+            logger.exception("Task runtime resource close failed method=close")
+            errors.append(error)
+    if recovery is not None:
+        try:
+            await recovery.drain()
+        except BaseException as error:
+            logger.exception("Task runtime resource close failed method=drain")
+            errors.append(error)
     history = getattr(app.state, "task_history", None)
     if history is not None:
         history.observation_committed = None

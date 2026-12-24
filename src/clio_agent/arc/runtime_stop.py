@@ -51,11 +51,13 @@ logger = logging.getLogger(__name__)
 
 # The stop waits as long as the daemon keeps working (CPU or I/O advancing); a slice
 # this long with NO progress is a stall (see ``stop_runtime_daemon``). A long stretch --
-# a daemon flushing to a slow disk pauses between writes -- yet half of the desktop
-# supervisor's 30 s graceful-shutdown window, which this stop is one step inside.
+# a daemon flushing to a slow disk pauses between writes -- yet half of ``clio stop``'s
+# 30 s graceful-shutdown window (note: native Desktop escalates at 3 s
+# ``GRACEFUL_SHUTDOWN_STALL`` unless the backend exits first, so normal last-owner stops
+# must not stall on unrelated teardown before invoking ``clio_run stop``).
 # Configurable (``arc.liveness.stop_no_progress_s``), see :func:`stop_no_progress_s`.
 _DEFAULT_STOP_NO_PROGRESS_S = 15.0
-_RUNTIME_STOP_POLL_SECONDS = 0.1
+_RUNTIME_STOP_POLL_SECONDS = 0.025
 # A daemon that received ``clio_run stop`` frees its port within about 2 s; one still
 # serving after this window never got the request, and the helper waits for it forever
 # (clio-core loses the request when another home's daemon started later). See
