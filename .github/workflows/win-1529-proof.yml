@@ -1,6 +1,12 @@
 name: Windows Issue 1529 Rate-Limit Provider Switch Proof
 
 on:
+  push:
+    branches:
+      - jaimecernuda-1529-win-proof
+    paths:
+      - .github/workflows/win-1529-proof.yml
+      - e2e/win_1529_proof.py
   workflow_dispatch:
     inputs:
       candidate_artifact_id:
@@ -30,14 +36,88 @@ permissions:
   contents: read
   actions: read
 
+env:
+  # Fail-closed explicit targets for proof-branch push runs (avoids reliance on main).
+  # Replace all three placeholders with the real numeric artifact ID and exact 40-char
+  # product/Web commit SHAs immediately before pushing jaimecernuda-1529-win-proof.
+  PROOF_CANDIDATE_ARTIFACT_ID: "REPLACE_WITH_CANDIDATE_ARTIFACT_ID"
+  PROOF_EXPECTED_AGENT_SHA: "REPLACE_WITH_EXPECTED_AGENT_PRODUCT_SHA"
+  PROOF_EXPECTED_WEB_SHA: "REPLACE_WITH_EXPECTED_WEB_SHA"
+  PROOF_ARTIFACT_SUFFIX: "candidate-bundle"
+
 jobs:
   proof-1529:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/jaimecernuda-1529-win-proof'
     runs-on: windows-latest
     timeout-minutes: 15
     env:
       PYTHONUTF8: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
+      - name: Validate explicit candidate artifact ID and expected pins (fail-closed)
+        id: resolve
+        env:
+          INPUT_CANDIDATE_ARTIFACT_ID: ${{ inputs.candidate_artifact_id }}
+          INPUT_CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          INPUT_CANDIDATE_ARTIFACT_NAME: ${{ inputs.candidate_artifact_name }}
+          INPUT_EXPECTED_AGENT_SHA: ${{ inputs.expected_agent_sha }}
+          INPUT_EXPECTED_WEB_SHA: ${{ inputs.expected_web_sha }}
+          INPUT_ARTIFACT_SUFFIX: ${{ inputs.artifact_suffix }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $artifactId = "$($env:INPUT_CANDIDATE_ARTIFACT_ID)".Trim()
+            $runId = "$($env:INPUT_CANDIDATE_RUN_ID)".Trim()
+            $artifactName = "$($env:INPUT_CANDIDATE_ARTIFACT_NAME)".Trim()
+            $agentSha = "$($env:INPUT_EXPECTED_AGENT_SHA)".Trim().ToLowerInvariant()
+            $webSha = "$($env:INPUT_EXPECTED_WEB_SHA)".Trim().ToLowerInvariant()
+            $suffix = "$($env:INPUT_ARTIFACT_SUFFIX)".Trim()
+          } else {
+            # Proof-branch push: require explicit numeric artifact ID and exact product/Web SHAs.
+            $artifactId = "$($env:PROOF_CANDIDATE_ARTIFACT_ID)".Trim()
+            $runId = ""
+            $artifactName = "clio-windows-candidate-bundle"
+            $agentSha = "$($env:PROOF_EXPECTED_AGENT_SHA)".Trim().ToLowerInvariant()
+            $webSha = "$($env:PROOF_EXPECTED_WEB_SHA)".Trim().ToLowerInvariant()
+            $suffix = "$($env:PROOF_ARTIFACT_SUFFIX)".Trim()
+          }
+
+          if (-not $artifactName) { $artifactName = "clio-windows-candidate-bundle" }
+          if (-not $suffix) { $suffix = "candidate-bundle" }
+
+          if ($agentSha -notmatch '^[0-9a-f]{40}$') {
+            throw "Fail-closed: EXPECTED_AGENT_SHA must be an explicit 40-char hex product commit SHA (got '$agentSha')."
+          }
+          if ($webSha -notmatch '^[0-9a-f]{40}$') {
+            throw "Fail-closed: EXPECTED_WEB_SHA must be an explicit 40-char hex Web commit SHA (got '$webSha')."
+          }
+
+          if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch') {
+            if ($artifactId -notmatch '^[1-9][0-9]*$') {
+              throw "Fail-closed: PROOF_CANDIDATE_ARTIFACT_ID must be an explicit positive integer artifact ID before pushing proof branch (got '$artifactId')."
+            }
+          } else {
+            if ($artifactId) {
+              if ($artifactId -notmatch '^[1-9][0-9]*$') {
+                throw "Fail-closed: candidate_artifact_id must be a positive integer (got '$artifactId')."
+              }
+            } elseif ($runId) {
+              if ($runId -notmatch '^[1-9][0-9]*$') {
+                throw "Fail-closed: candidate_run_id must be a positive integer (got '$runId')."
+              }
+            } else {
+              throw "Fail-closed: workflow_dispatch requires candidate_artifact_id OR candidate_run_id."
+            }
+          }
+
+          "CANDIDATE_ARTIFACT_ID=$artifactId" >> $env:GITHUB_ENV
+          "CANDIDATE_RUN_ID=$runId" >> $env:GITHUB_ENV
+          "CANDIDATE_ARTIFACT_NAME=$artifactName" >> $env:GITHUB_ENV
+          "EXPECTED_AGENT_SHA=$agentSha" >> $env:GITHUB_ENV
+          "EXPECTED_WEB_SHA=$webSha" >> $env:GITHUB_ENV
+          "artifact_suffix=$suffix" >> $env:GITHUB_OUTPUT
+          Write-Host "Resolved proof launch target (event=$($env:GITHUB_EVENT_NAME)): artifact_id='$artifactId' run_id='$runId' agent=$agentSha web=$webSha"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -47,11 +127,6 @@ jobs:
       - name: Download, verify and unpack single Windows candidate bundle (no rebuild, no source)
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE_ARTIFACT_ID: ${{ inputs.candidate_artifact_id }}
-          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
-          CANDIDATE_ARTIFACT_NAME: ${{ inputs.candidate_artifact_name }}
-          EXPECTED_AGENT_SHA: ${{ inputs.expected_agent_sha }}
-          EXPECTED_WEB_SHA: ${{ inputs.expected_web_sha }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -129,12 +204,12 @@ jobs:
         run: |
           Set-Location $env:CLIO_RUNTIME_ROOT
           & $env:CLIO_RUNTIME_PYTHON -I -B -m clio_agent.ui.cli sandbox setup --json --yes
-      - name: Run hosted Windows #1529 five-scenario proof (shipped candidate runtime + Web)
+      - name: "Run hosted Windows #1529 five-scenario proof (shipped candidate runtime + Web)"
         run: '& $env:HARNESS_PY -I -B -u e2e\win_1529_proof.py'
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.resolve.outcome == 'success'
         with:
-          name: win-1529-${{ inputs.artifact_suffix || 'candidate-bundle' }}-evidence
+          name: win-1529-${{ steps.resolve.outputs.artifact_suffix || 'candidate-bundle' }}-evidence
           path: |
             ${{ runner.temp }}/proof-1529/1529-evidence.json
             ${{ runner.temp }}/proof-1529/bundle-verification.json
