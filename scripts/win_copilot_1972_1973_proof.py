@@ -408,27 +408,24 @@ def parse_framed_transcript(text: str) -> tuple[str | None, list[dict[str, Any]]
     m = _LEGEND_RE.match(text)
     if m:
         boundary = m.group(1)
+        pos = m.end()
     else:
         m2 = re.match(r"^===([A-Z0-9_]+):BEGIN ", text)
         if not m2:
             return None, []
         boundary = m2.group(1)
+        pos = 0
     open_prefix = f"==={boundary}:BEGIN "
     close_line = f"==={boundary}:END==="
     blocks: list[dict[str, Any]] = []
-    pos = 0
     while True:
         start = text.find(open_prefix, pos)
         if start < 0:
             break
-        # Skip the legend line's literal example "==={boundary}:BEGIN ...==="
         line_end = text.find("\n", start)
         if line_end < 0:
             break
         header = text[start:line_end]
-        if header.endswith("...==="):
-            pos = line_end + 1
-            continue
         if not header.endswith("==="):
             raise AssertionError(f"Malformed header line: {header!r}")
         meta_str = header[len(open_prefix) : -3]
@@ -1151,7 +1148,7 @@ async def scenario_4_clio_react_end_to_end(work_dir: Path) -> dict[str, Any]:
         answer: str = dspy.OutputField()
 
     plane = HistoryPlane()
-    fake_app = SimpleNamespace(state=SimpleNamespace(arc=plane, sessions=None))
+    fake_app = SimpleNamespace(state=SimpleNamespace(arc=plane, sessions={}))
     lm = dspy.LM(
         "copilot/gpt-5",
         engine=CopilotEngine("gpt-5", cwd=str(work_dir)),
