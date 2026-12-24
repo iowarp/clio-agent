@@ -1,0 +1,144 @@
+name: Windows Desktop candidate-bundle native proof (no rebuild)
+
+on:
+  push:
+    branches:
+      - 'proof/win-desktop-candidate-*'
+    paths:
+      - '.github/workflows/win-desktop-candidate-proof.yml'
+      - 'proof/win_desktop_candidate_proof.py'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: win-desktop-candidate-proof-${{ github.ref }}
+  cancel-in-progress: false
+
+# Replace placeholders ONLY on the disposable proof branch immediately before push.
+# All three values fail closed below if left as placeholders or malformed.
+env:
+  ARTIFACT_ID: '17804264438'
+  EXPECTED_BUILDER_RUN_ID: '51675641167'
+  EXPECTED_BUILDER_SHA: 'dfab739e16a187d71453ae0bf2434eac9856a848'
+  EXPECTED_ARTIFACT_ZIP_SHA256: 'c414f260b364fab29023b1862d76cabc2d663111392e129009299bdf56314993'
+  EXPECTED_CLIO_AGENT_SHA: 'dbe35d7b1aea626fd65283c043121cfe2b146290'
+  EXPECTED_GACT_TUI_SHA: 'e2b1fe1c153d0ed3d03bf3224bd0311f3302b781'
+  PROOF_MODE: 'enforce'
+
+jobs:
+  win-desktop-candidate-proof:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate disposable proof branch and fail-closed target identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REPOSITORY -ne 'iowarp/clio-agent') {
+            throw "Expected same-repo execution in iowarp/clio-agent (got '$env:GITHUB_REPOSITORY'); no cross-repo token or mirror is used."
+          }
+          if ($env:GITHUB_REF_NAME -notlike 'proof/win-desktop-candidate-*') {
+            throw "Refusing to run outside dedicated disposable proof branch prefix 'proof/win-desktop-candidate-*' (got '$env:GITHUB_REF_NAME')."
+          }
+          if ($env:ARTIFACT_ID -notmatch '^[1-9][0-9]*$') {
+            throw "Fail-closed: ARTIFACT_ID must be a positive integer artifact ID (got '$env:ARTIFACT_ID')."
+          }
+          if ($env:EXPECTED_BUILDER_RUN_ID -notmatch '^[1-9][0-9]*$') {
+            throw "Fail-closed: EXPECTED_BUILDER_RUN_ID must be a positive integer run ID (got '$env:EXPECTED_BUILDER_RUN_ID')."
+          }
+          if ($env:EXPECTED_BUILDER_SHA -cnotmatch '^[0-9a-f]{40}$') {
+            throw "Fail-closed: EXPECTED_BUILDER_SHA must be a lowercase 40-hex commit SHA (got '$env:EXPECTED_BUILDER_SHA')."
+          }
+          if ($env:EXPECTED_ARTIFACT_ZIP_SHA256 -cnotmatch '^[0-9a-f]{64}$') {
+            throw "Fail-closed: EXPECTED_ARTIFACT_ZIP_SHA256 must be a lowercase 64-hex SHA256 (got '$env:EXPECTED_ARTIFACT_ZIP_SHA256')."
+          }
+          if ($env:EXPECTED_CLIO_AGENT_SHA -cnotmatch '^[0-9a-f]{40}$') {
+            throw "Fail-closed: EXPECTED_CLIO_AGENT_SHA must be a lowercase 40-hex product commit SHA (got '$env:EXPECTED_CLIO_AGENT_SHA')."
+          }
+          if ($env:EXPECTED_GACT_TUI_SHA -cnotmatch '^[0-9a-f]{40}$') {
+            throw "Fail-closed: EXPECTED_GACT_TUI_SHA must be a lowercase 40-hex commit SHA (got '$env:EXPECTED_GACT_TUI_SHA')."
+          }
+          if ($env:PROOF_MODE -notin @('enforce', 'observe')) {
+            throw "Fail-closed: PROOF_MODE must be 'enforce' or 'observe' (got '$env:PROOF_MODE')."
+          }
+          Write-Host "Validated target: repo=$env:GITHUB_REPOSITORY branch=$env:GITHUB_REF_NAME artifact_id=$env:ARTIFACT_ID builder_run=$env:EXPECTED_BUILDER_RUN_ID builder_sha=$env:EXPECTED_BUILDER_SHA clio_agent=$env:EXPECTED_CLIO_AGENT_SHA gact_tui=$env:EXPECTED_GACT_TUI_SHA mode=$env:PROOF_MODE"
+
+      - name: Check out disposable proof-only driver (same-repo iowarp/clio-agent)
+        uses: actions/checkout@v4
+        with:
+          path: proof-repo
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Verify and download clio-windows-candidate-bundle artifact (same-repo, no rebuild)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $meta = gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ARTIFACT_ID" | ConvertFrom-Json
+          if ([string]$meta.id -ne $env:ARTIFACT_ID) { throw "Artifact ID mismatch: $($meta.id) vs $env:ARTIFACT_ID" }
+          if ($meta.name -ne 'clio-windows-candidate-bundle') { throw "Artifact name mismatch: $($meta.name)" }
+          if ($meta.expired) { throw "Artifact $env:ARTIFACT_ID is expired." }
+          if ([string]$meta.workflow_run.id -ne $env:EXPECTED_BUILDER_RUN_ID) { throw "Builder run ID mismatch: $($meta.workflow_run.id) vs $env:EXPECTED_BUILDER_RUN_ID" }
+          if ($meta.workflow_run.head_sha -cne $env:EXPECTED_BUILDER_SHA) { throw "Builder SHA mismatch: $($meta.workflow_run.head_sha) vs $env:EXPECTED_BUILDER_SHA" }
+          $expectedDigest = "sha256:$env:EXPECTED_ARTIFACT_ZIP_SHA256"
+          if ($meta.digest -cne $expectedDigest) { throw "Artifact API digest mismatch: $($meta.digest) vs $expectedDigest" }
+
+          $bundleZip = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle.zip'
+          $bundleDir = Join-Path $env:RUNNER_TEMP 'candidate-bundle'
+          if (Test-Path $bundleDir) { Remove-Item -Recurse -Force $bundleDir }
+          New-Item -ItemType Directory -Path $bundleDir -Force | Out-Null
+
+          $headers = & curl.exe -sS -D - -o NUL `
+            -H "Authorization: Bearer $env:GH_TOKEN" `
+            -H "Accept: application/vnd.github+json" `
+            "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ARTIFACT_ID/zip"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to resolve artifact $env:ARTIFACT_ID redirect." }
+          $locationLine = ($headers -split "`r?`n" | Where-Object { $_ -match '^location:\s*(.+)$' } | Select-Object -First 1)
+          if (-not $locationLine) { throw "Missing redirect Location header when downloading artifact $env:ARTIFACT_ID." }
+          $downloadUrl = ($locationLine -replace '^location:\s*', '').Trim()
+          & curl.exe -fsSL --retry 3 --retry-delay 3 "$downloadUrl" -o $bundleZip
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $bundleZip)) {
+            throw "Failed to download artifact $env:ARTIFACT_ID ZIP bytes."
+          }
+          $actualSize = (Get-Item $bundleZip).Length
+          if ($actualSize -ne [int64]$meta.size_in_bytes) {
+            throw "Downloaded ZIP size mismatch: actual=$actualSize expected=$($meta.size_in_bytes)"
+          }
+          $actualSha = (Get-FileHash -Path $bundleZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha -cne $env:EXPECTED_ARTIFACT_ZIP_SHA256) {
+            throw "Downloaded ZIP SHA256 mismatch: actual=$actualSha expected=$env:EXPECTED_ARTIFACT_ZIP_SHA256"
+          }
+          Write-Host "Verified artifact $env:ARTIFACT_ID ZIP: size=$actualSize sha256=$actualSha"
+          Expand-Archive -Path $bundleZip -DestinationPath $bundleDir -Force
+          Remove-Item -Force $bundleZip
+          Get-ChildItem -Path $bundleDir -Recurse | Select-Object FullName, Length | Format-Table -AutoSize
+
+      - name: Run strict native Windows Desktop candidate-bundle proof
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundleDir = Join-Path $env:RUNNER_TEMP 'candidate-bundle'
+          $workDir = Join-Path $env:RUNNER_TEMP 'proof-work'
+          $outDir = Join-Path $env:RUNNER_TEMP 'candidate-proof-out'
+          & uv run --no-project --python 3.14 --with psutil --with websockets `
+            proof-repo/proof/win_desktop_candidate_proof.py `
+            --label candidate `
+            --bundle-dir $bundleDir `
+            --work-dir $workDir `
+            --out-dir $outDir `
+            --expected-agent-sha $env:EXPECTED_CLIO_AGENT_SHA `
+            --expected-desktop-sha $env:EXPECTED_GACT_TUI_SHA `
+            --mode $env:PROOF_MODE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload native candidate proof evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-desktop-candidate-proof-${{ env.ARTIFACT_ID }}
+          path: ${{ runner.temp }}/candidate-proof-out
+          if-no-files-found: warn
