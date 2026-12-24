@@ -13,6 +13,7 @@ from clio_agent.gact.external_agents.model_proxy import ExternalModelProxy
 from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.providers.copilot import vault_wire as copilot_vault_wire
 from clio_agent.providers.http_wire import WireRouteError, wire_route
+from clio_agent.providers.wire_endpoints import normalize_provider_and_model
 
 _PROXIES_LOCK = threading.Lock()
 _ACTIVE_PROXIES: weakref.WeakSet[ExternalModelProxy] = weakref.WeakSet()
@@ -69,16 +70,6 @@ async def _ensure_app_proxy(app: Any) -> ExternalModelProxy:
             _ACTIVE_PROXIES.add(proxy)
     await proxy.start()
     return proxy
-
-
-def normalize_provider_and_model(provider_id: str, model_id: str) -> tuple[str, str]:
-    prov = provider_id.strip()
-    mod = model_id.strip()
-    if "/" in mod and not prov:
-        prov, mod = mod.split("/", 1)
-    elif prov and mod.startswith(f"{prov}/"):
-        mod = mod.removeprefix(f"{prov}/")
-    return prov, mod
 
 
 async def ensure_proxy_lease(

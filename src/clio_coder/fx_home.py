@@ -1,4 +1,4 @@
-"""Per-session ``FX_HOME`` preparation wiring ``vercel-labs/fx`` to CLIO's loopback model proxy."""
+"""Per-session engine configuration. Provider credentials never enter this home or environment."""
 
 from __future__ import annotations
 
@@ -12,9 +12,8 @@ from typing import Any
 from uuid import uuid4
 
 from clio_coder.fx_adapter import profile_settings
+from clio_coder.provider_auth import helper_command
 from clio_coder.types import CoderError
-
-PROXY_TOKEN_ENV = "CLIO_MODEL_PROXY_TOKEN"
 
 
 def session_home(instance_home: Path) -> Path:
@@ -58,23 +57,17 @@ def _safe_session_dir_name(session_id: str) -> str:
 def prepare_fx_home(
     session_id: str,
     *,
-    proxy_url: str,
-    proxy_token: str | None,
+    base_url: str,
+    authenticated: bool = False,
     model_id: str,
     protocol: str = "openai-chat-completions",
-    proxy_token_env: str = PROXY_TOKEN_ENV,
     model_metadata: Mapping[str, Any] | None = None,
     state_root: Path | None = None,
     home_override: Path | None = None,
     env_home_path: str | None = None,
     extra_settings: Mapping[str, Any] | None = None,
 ) -> tuple[Path, dict[str, str]]:
-    """Write ``settings.json`` with ``providers.clio_proxy`` and return ``(home_dir, env)``.
-
-    The bearer token is never written to disk — ``settings.json`` references
-    ``proxy_token_env`` and the short-lived revocable token is passed only in
-    the child environment.
-    """
+    """Pin the selected model without requiring an upstream model listing."""
     if home_override is not None:
         fx_home = home_override
     else:
@@ -86,12 +79,14 @@ def prepare_fx_home(
     for directory in (fx_home, cache_dir, tmp_dir):
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
 
-    token_env = proxy_token_env.strip() or PROXY_TOKEN_ENV
     provider_entry: dict[str, Any] = {
         "protocol": protocol,
-        "base_url": proxy_url,
-        "fetch_models": True,
-        "auth": {"type": "none"} if proxy_token is None else {"type": "bearer", "env": token_env},
+        "base_url": base_url.rstrip("/"),
+        "fetch_models": False,
+        "model_metadata": {model_id: {}},
+        "auth": {"type": "command", "command": helper_command(guest=env_home_path is not None)}
+        if authenticated
+        else {"type": "none"},
     }
     if model_metadata:
         clean_meta = {
@@ -104,7 +99,7 @@ def prepare_fx_home(
             provider_entry["model_metadata"] = {model_id: clean_meta}
 
     settings: dict[str, Any] = {
-        "providers": {"clio_proxy": provider_entry},
+        "providers": {"clio_direct": provider_entry},
         **profile_settings(),
     }
     if extra_settings:
@@ -120,7 +115,7 @@ def prepare_fx_home(
 
     env: dict[str, str] = {
         "FX_HOME": home_str,
-        "FX_PROVIDER": "clio_proxy",
+        "FX_PROVIDER": "clio_direct",
         "FX_MODEL": model_id,
         "FX_PERMISSION_MODE": "ask",
         "XDG_CACHE_HOME": cache_str,
@@ -130,8 +125,10 @@ def prepare_fx_home(
         "NO_PROXY": "127.0.0.1,localhost",
         "no_proxy": "127.0.0.1,localhost",
     }
-    if proxy_token is not None:
-        env[token_env] = proxy_token
+    if authenticated:
+        env["CLIO_CODER_PROVIDER_CONFIG"] = hashlib.sha256(
+            json.dumps(provider_entry, sort_keys=True).encode()
+        ).hexdigest()
     return fx_home, env
 
 

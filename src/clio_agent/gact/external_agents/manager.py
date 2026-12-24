@@ -24,6 +24,7 @@ from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.assignment_response import response_parts
 from clio_agent.gact.conversation_assignments import ConversationOutcome, ConversationSegment
 from clio_agent.gact.events import Event
+from clio_agent.gact.external_agents import coder_provider
 from clio_agent.gact.external_agents.a2a import A2aExternalAgent
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
 from clio_agent.gact.external_agents.availability import (
@@ -132,6 +133,8 @@ class ExternalAgentManager:
         agent = cls(decl)
         if isinstance(agent, AcpExternalAgent):
             agent.on_elicitation = partial(relay_elicitation, self._app)
+            if coder_provider.first_party(decl):
+                agent.on_authorize = partial(self._authorize_coder, agent)
         self._agents[agent_id] = agent
         return agent
 
@@ -437,13 +440,12 @@ class ExternalAgentManager:
             )
         )
 
-    def _resolve_session_model(self, session: Any) -> tuple[str, str]:
-        provider_id = ""
-        model_id = ""
-        session_model = getattr(session, "model", None)
-        if isinstance(session_model, Mapping):
-            provider_id = str(session_model.get("provider_id") or "").strip()
-            model_id = str(session_model.get("model_id") or "").strip()
+    def _resolve_session_model(self, session: Any, *, direct: bool = False) -> tuple[str, str]:
+        from clio_agent.gact.providers.config import _model_ref_dict
+
+        model = _model_ref_dict(getattr(session, "model", None))
+        provider_id = model["provider_id"].strip()
+        model_id = model["model_id"].strip()
         meta = as_mapping(getattr(session, "metadata", None))
         if not provider_id:
             provider_id = str(
@@ -464,6 +466,9 @@ class ExternalAgentManager:
                         provider_id = str(getattr(defaults, "provider_id", "") or "").strip()
                     if not model_id:
                         model_id = str(getattr(defaults, "model_id", "") or "").strip()
+        if direct:
+            # The provider resolver owns the live default, including saved server identity.
+            return provider_id, model_id
         if not model_id or not provider_id:
             agent = getattr(self._app.state, "agent", None)
             if agent is not None:
@@ -479,11 +484,39 @@ class ExternalAgentManager:
             model_id = rest.strip()
         return provider_id, model_id
 
-    async def _prepare_model_proxy(
+    async def _authorize_coder(
+        self, agent: AcpExternalAgent, sid: str, expected: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Resolve only this live thread's selected account, never peer-supplied parameters."""
+        session = self._app.state.sessions.get(sid)
+        if session is None or self.get_declaration(agent.declaration.id) != agent.declaration:
+            raise ExternalAgentError("Coding session retired", reason="coder_session_changed")
+        route, headers = await asyncio.to_thread(
+            coder_provider.resolve,
+            self._app,
+            sid,
+            *self._resolve_session_model(session, direct=True),
+        )
+        if route != expected or not route["authenticated"]:
+            raise ExternalAgentError("Coding provider changed", reason="coder_provider_changed")
+        return {"token": headers.pop("authorization").removeprefix("Bearer "), "headers": headers}
+
+    async def _prepare_model(
         self, session_id: str, session: Any, decl: ExternalAgentDeclaration
     ) -> tuple[str | None, str | None, str, str, dict[str, Any], bool]:
-        """Acquire or reuse a loopback vault-backed model proxy lease."""
-        provider_id, model_id = self._resolve_session_model(session)
+        """Select a direct route for CLIO's engine; leave opt-in peer proxies separate."""
+        direct = coder_provider.first_party(decl)
+        provider_id, model_id = self._resolve_session_model(session, direct=direct)
+        if direct:
+            route, _ = await asyncio.to_thread(
+                coder_provider.resolve, self._app, session_id, provider_id, model_id
+            )
+            return None, None, route["model_id"], route["protocol"], route, False
+        if decl.launcher_module == "clio_coder.launcher":
+            raise ExternalAgentError(
+                "Install the matching first-party coding plugin.",
+                reason="coder_declaration_invalid",
+            )
         if not decl.model_proxy:
             return None, None, model_id, "openai-chat-completions", {}, False
         from clio_agent.gact.external_agents.proxy_session import (  # noqa: PLC0415
@@ -600,7 +633,7 @@ class ExternalAgentManager:
                     model_protocol,
                     model_meta,
                     proxy_rotated,
-                ) = await self._prepare_model_proxy(session_id, session, decl)
+                ) = await self._prepare_model(session_id, session, decl)
                 if decl.workspace_mode == "worktree" and not binding.get("worktree_path"):
                     created_worktree = await run_off_loop(
                         self.provision_worktree,

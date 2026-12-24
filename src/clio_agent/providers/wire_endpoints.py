@@ -26,6 +26,16 @@ _ALIAS_TO_PROTOCOL: dict[str, WireProtocol] = {
 }
 
 
+def normalize_provider_and_model(provider_id: str, model_id: str) -> tuple[str, str]:
+    """Remove only the selected provider's prefix, not an upstream model namespace."""
+    prov, mod = provider_id.strip(), model_id.strip()
+    if "/" in mod and not prov:
+        prov, mod = mod.split("/", 1)
+    elif prov:
+        mod = mod.removeprefix(f"{prov}/")
+    return prov, mod
+
+
 def canonicalize_endpoint(endpoint: str) -> str:
     """Normalize whitespace, leading/trailing slashes, and case on an endpoint path."""
     cleaned = endpoint.strip()

@@ -21,6 +21,8 @@ from clio.marketplace.default import ClioCoder, Standard, coding
 from clio_agent.client import AgentNotAvailable, ClioClient, Message
 from clio_agent.client.errors import error_from_response
 from clio_agent.runtime.report_redaction import redactor_for_this_computer
+from clio_agent.vault import EncryptedFileStore, PasteSignInFlow, Vault
+from clio_coder.fx_packaging import resolve_fx_binary
 
 pytestmark = [
     pytest.mark.e2e,
@@ -72,9 +74,34 @@ class Receipt(Flow):
     assert "receipt-flow" in trusted["plugins"], trusted["diagnostics"]
 
 
+def _sign_in(clio: Clio) -> str:
+    """Use only synthetic keys and an isolated vault, never the runner's keychain."""
+    vault = Vault.open(clio.root / "vault", env=clio.env())
+    assert isinstance(vault.store, EncryptedFileStore)
+    flow = vault.sign_in("lm_studio")
+    assert isinstance(flow, PasteSignInFlow)
+    key = uuid4().hex
+    flow.submit(key)
+    vault.lock()
+    with clio.model.script.lock:
+        clio.model.script.expected_authorization = f"Bearer {key}"
+    return key
+
+
 @pytest.fixture
 def coding_server(own_clio: Callable[..., Clio]) -> Clio:
+    engine, source = resolve_fx_binary()
+    assert engine is not None, source
+    version = subprocess.check_output([engine, "--version"], text=True)
+    assert "0.0.21" in {token.removeprefix("v") for token in version.split()}, version
     clio = own_clio()
+    clio.extra_env.update(
+        CLIO_HOME_VAULT_DIR=str(clio.root / "vault"),
+        CLIO_VAULT_DIR="",
+        CLIO_SECRET_STORE="encrypted_file",
+        CLIO_VAULT_PASSPHRASE=uuid4().hex,
+    )
+    _sign_in(clio)
     root = clio.workspace
     subprocess.run(["git", "init", "-b", "main"], cwd=root, check=True)
     subprocess.run(
@@ -113,7 +140,8 @@ def _edit_rules(request: str, receipt: str) -> list[dict[str, Any]]:
         "name": "shell",
         "arguments": {
             "action": "run",
-            "command": "git add receipt.txt && git -c user.name=CI -c user.email=ci@example.org "
+            "command": "! env | grep -Eq '^(CLIO_MODEL_PROXY_|CLIO_VAULT_|CLIO_AUTH_TOKEN=|OPENAI_API_KEY=)' "
+            "&& git add receipt.txt && git -c user.name=CI -c user.email=ci@example.org "
             "commit -m 'Record receipt'",
         },
     }
@@ -181,6 +209,9 @@ def _report(
     assert receipt in answer.text(), f"{answer}{clio.explain()}"
     peer = answer.metadata["external_agent"]
     assert peer["id"] == "clio-coder" and peer["protocol"] == "acp"
+    usage = peer["usage"]
+    assert usage["provider_id"] == "lm_studio" and usage["model_id"] == MODEL_ID
+    assert usage["inputTokens"] > 0 and usage["outputTokens"] > 0
     code = peer["report"]
     assert receipt in code["reply"] and sid in code["link"]
     assert not code["changes_unavailable"], code
@@ -189,6 +220,14 @@ def _report(
     if attended:
         assert approvals == {"external_edit", "external_execute"}, code
     return answer, code
+
+
+def _direct_requests(clio: Clio, request: str) -> None:
+    rows = [r for r in clio.model.requests() if request in r["user"].lower()]
+    assert rows, clio.model.journal()
+    assert all(r["model"] == MODEL_ID and r["authorized"] for r in rows), clio.model.journal()
+    # A CLIO proxy would reissue the upstream HTTP request with its own client.
+    assert all(r["user_agent"] == "fx/0.0.21" for r in rows), clio.model.journal()
 
 
 def _rewind_failure(clio: Clio, response: httpx.Response) -> str:
@@ -227,6 +266,7 @@ def test_installed_coder(coding_server: Clio) -> None:
         [
             *_edit_rules("direct receipt", direct),
             *_edit_rules("child receipt", delegated),
+            {"when": {"user": "confirm the new sign-in"}, "reply": {"text": "Confirmed."}},
             *tool_turn(
                 "second file",
                 "write_file",
@@ -253,10 +293,17 @@ def test_installed_coder(coding_server: Clio) -> None:
             assert response.status_code == 503
             assert response.json()["error"]["error"] == availability["reason"]
             _blocked(clio, before)
+        with pytest.raises(httpx.HTTPStatusError) as unsupported:
+            clio.post(
+                "/v1/external-agents/clio-coder/sessions",
+                {"workspace_id": "ws_default", "provider_id": "claude_code", "model_id": "test"},
+            )
+        assert unsupported.value.response.json()["error"]["error"] == "provider_has_no_http_wire"
+        assert len(clio.model.requests()) == before
         try:
             created = clio.post(
                 "/v1/external-agents/clio-coder/sessions",
-                {"workspace_id": "ws_default", "provider_id": "lm_studio", "model_id": MODEL_ID},
+                {"workspace_id": "ws_default"},
                 timeout=90,
             )
         except httpx.HTTPStatusError as exc:
@@ -269,6 +316,7 @@ def test_installed_coder(coding_server: Clio) -> None:
         sid = created["session"]["id"]
         client.messages.post(sid, "Write and commit a direct receipt.")
         checkpoint, first = _report(clio, client, sid, direct, attended=True)
+        _direct_requests(clio, "direct receipt")
         _review(clio, sid, first, direct)
 
         parent = client.sessions.create(model=f"lm_studio/{MODEL_ID}", approval_mode="ask").id
@@ -286,6 +334,7 @@ def test_installed_coder(coding_server: Clio) -> None:
         handle = task["task_id"]
         child = task["child_session_id"]
         _, second = _report(clio, client, child, delegated, attended=True)
+        _direct_requests(clio, "child receipt")
         wait_for(
             lambda: clio.get(f"/v1/agent-tasks/{handle}")["status"] in {"completed", "failed"},
             90,
@@ -298,11 +347,23 @@ def test_installed_coder(coding_server: Clio) -> None:
         _review(clio, child, second, delegated)
 
         assert checkpoint.metadata["external_agent"]["checkpoint"]["ready"], checkpoint.metadata
+        fresh = _sign_in(clio)
+        client.messages.post(sid, "Confirm the new sign-in.")
+        wait_for(lambda: _answered(client, sid, None, 2), 90, "new sign-in on the same worker")
+        _direct_requests(clio, "confirm the new sign-in")
+        assert fresh not in clio.log_path().read_text(encoding="utf-8", errors="replace")
+        assert fresh not in str(client.messages.list(sid))
+        homes = list(clio.home.rglob("fx-home/settings.json"))
+        assert homes
+        for path in homes:
+            text = path.read_text(encoding="utf-8")
+            assert fresh not in text
+            assert json.loads(text)["providers"]["clio_direct"]["base_url"] == clio.model.base_url
         clio.stop()
         clio.start()
         client.messages.post(sid, "Add a second file.")
         approvals: set[str] = set()
-        later = wait_for(lambda: _answered(client, sid, approvals, 2), 90, "edit after restart")[0]
+        later = wait_for(lambda: _answered(client, sid, approvals, 3), 90, "edit after restart")[0]
         extra_path = Path(first["worktree_path"]) / "extra.txt"
         assert extra_path.read_text() == extra, later
         wait_for(lambda: client.sessions.get(sid).status == "idle", 30, "the resumed turn")

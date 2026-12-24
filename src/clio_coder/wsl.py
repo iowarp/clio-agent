@@ -4,9 +4,7 @@ Checks are deliberately strict:
 1. ``wsl.exe`` exists and runs -> otherwise ``Needs WSL``.
 2. A WSL2 distro exists (respecting ``CLIO_CODER_WSL_DISTRO``) -> otherwise
    ``Needs a WSL2 distro``.
-3. ``wslinfo --networking-mode`` returns exactly ``mirrored`` (never treats
-   empty or missing output as mirrored) -> otherwise ``Needs mirrored networking``.
-4. The pinned Linux ``fx`` binary exists inside that distro and matches its
+3. The pinned Linux ``fx`` binary exists inside that distro and matches its
    pinned SHA-256 -> otherwise ``Needs pinned fx in <distro>``.
 """
 
@@ -48,7 +46,6 @@ WSL_ROOTFS_VERSION = "26.04.1"
 WSL_UNAVAILABLE = "wsl_unavailable"
 WSL_DISTRO_MISSING = "wsl_distro_missing"
 WSL_PROBE_FAILED = "wsl_probe_failed"
-WSL_NOT_MIRRORED = "wsl_networking_not_mirrored"
 WSL_GIT_UNSUPPORTED = "wsl_git_version_unsupported"
 HOST_GIT_UNSUPPORTED = "host_git_version_unsupported"
 WSL_CONFINEMENT_UNAVAILABLE = "wsl_confinement_unavailable"
@@ -100,7 +97,6 @@ rm -rf /var/lib/apt/lists/*
 git --version | head -n 1
 """
 
-_MIRRORED_FIX = r"Add networkingMode=mirrored under [wsl2] in %UserProfile%\.wslconfig, then run wsl --shutdown."
 _CONFINEMENT_FIX = (
     "Install python3 on a WSL2 kernel >= 5.13 with Landlock enabled, "
     "or install bubblewrap (sudo apt install bubblewrap) in the WSL2 distro."
@@ -267,6 +263,7 @@ printf '%s\\n' "$d/fx"
 
 @dataclass(frozen=True)
 class WslFxProbe:
+    networking: str = ""
     distro: str = ""
     binary: str = ""
     version: str = ""
@@ -473,7 +470,7 @@ def _missing(
 
 
 def probe_wsl_fx(distro: str = "") -> WslFxProbe:
-    """Strictly verify WSL2, mirrored networking, Git >= 2.48, pinned ``fx``, and confinement."""
+    """Verify the guest independently of the host's optional loopback MCP bridge."""
     wsl = wsl_executable()
     if wsl is None:
         return _missing(WSL_UNAVAILABLE, "Needs WSL", "wsl.exe was not found.", "wsl --install")
@@ -556,18 +553,6 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
             key=key,
         )
 
-    # Strict check: empty/missing output from wslinfo is NOT mirrored networking.
-    if net_mode != "mirrored":
-        return _missing(
-            WSL_NOT_MIRRORED,
-            "Needs mirrored networking",
-            f"WSL2 distro {name!r} is using {net_mode or 'unconfirmed'} networking; "
-            "mirrored networking is required to reach CLIO's loopback model proxy.",
-            _MIRRORED_FIX,
-            distro=name,
-            key=key,
-        )
-
     guest_git = fields.get("git_version", "").strip()
     min_label = git_ops.min_relative_worktree_git_label()
     if not git_ops.git_version_meets_minimum(guest_git):
@@ -624,6 +609,7 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
 
     return WslFxProbe(
         distro=name,
+        networking=net_mode,
         binary=binary,
         version=fields.get("version", "").strip(),
         git_version=fields.get("git_version", "").strip(),

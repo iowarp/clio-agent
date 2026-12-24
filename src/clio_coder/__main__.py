@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from clio_coder import git_ops
 from clio_coder.acp import serve
-from clio_coder.fx_home import PROXY_TOKEN_ENV, default_state_root, prepare_fx_home
+from clio_coder.fx_home import default_state_root, prepare_fx_home
 from clio_coder.fx_packaging import resolve_fx_binary
 from clio_coder.profile import profile_cli
 from clio_coder.types import CoderError
@@ -51,10 +51,9 @@ def main() -> int:
         parser.error("--model must not be empty")
     if args.command == "ask" and not args.prompt.strip():
         parser.error("Supply a non-empty prompt")
-    token = os.environ.get(PROXY_TOKEN_ENV) if args.local_url is None else None
-    url = os.environ.get("CLIO_MODEL_PROXY_URL", "") if args.local_url is None else args.local_url
-    if args.local_url is None and (not token or not url):
-        parser.error("A CLIO model proxy grant is required unless --local-url is supplied")
+    url = args.local_url
+    if not url:
+        parser.error("Supply --local-url for standalone use")
     try:
         endpoint = urlsplit(url)
         if (
@@ -77,16 +76,14 @@ def main() -> int:
         root = default_state_root().resolve()
         _, settings = prepare_fx_home(
             session,
-            proxy_url=url,
-            proxy_token=token,
+            base_url=url,
             model_id=args.model,
-            protocol=os.environ.get("CLIO_MODEL_PROXY_PROTOCOL", "openai-chat-completions")
-            if token
-            else "openai-chat-completions",
             state_root=root / "standalone",
         )
         env = os.environ.copy()
-        env.pop(PROXY_TOKEN_ENV, None)
+        for key in tuple(env):
+            if key.startswith(("CLIO_MODEL_PROXY_", "CLIO_CODER_PROVIDER_")):
+                del env[key]
         env.update(settings)
         cwd = Path.cwd()
         if args.command == "acp":

@@ -17,8 +17,8 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from clio_coder import git_ops, object_store, profile
-from clio_coder.fx_home import PROXY_TOKEN_ENV, prepare_fx_home, remove_fx_home, session_home
+from clio_coder import git_ops, object_store, profile, provider_auth
+from clio_coder.fx_home import prepare_fx_home, remove_fx_home, session_home
 from clio_coder.fx_packaging import (
     FX_RELEASE_MANIFEST,
     FX_RELEASE_VERSION,
@@ -104,7 +104,7 @@ class CoderLauncher:
     ) -> dict[str, dict[str, Any]]:
         """Expose native commands only on a bound, isolated Code connection."""
         if (
-            not model_proxy
+            model_proxy
             or not binding.get("repo_root")
             or not binding.get("branch")
             or not binding.get("worktree_path")
@@ -371,7 +371,7 @@ class CoderLauncher:
         instance_home: str,
         proxy_url: str | None = None,
         proxy_token: str | None = None,
-        proxy_token_env: str = PROXY_TOKEN_ENV,
+        proxy_token_env: str = "",
         model_id: str = "",
         protocol: str = "openai-chat-completions",
         model_metadata: Mapping[str, Any] | None = None,
@@ -381,10 +381,10 @@ class CoderLauncher:
     ) -> dict[str, Any]:
         """Prepare ``FX_HOME`` and return a launch-plan dict for CLIO's ACP client."""
         installed_entry_point()
-        if not proxy_url or not proxy_token:
+        if proxy_url or proxy_token or not model_metadata or not model_metadata.get("base_url"):
             raise CoderError(
-                "clio-coder requires CLIO's loopback model proxy (url + token)",
-                reason="model_proxy_missing",
+                "clio-coder needs the selected provider's direct route",
+                reason="coder_route_missing",
             )
         resolved_model = model_id.strip()
         if not resolved_model:
@@ -414,9 +414,6 @@ class CoderLauncher:
             plan = self._prepare_windows_wsl_launch(
                 session_id=session_id,
                 cwd=cwd,
-                proxy_url=proxy_url,
-                proxy_token=proxy_token,
-                proxy_token_env=proxy_token_env,
                 model_id=resolved_model,
                 protocol=protocol,
                 model_metadata=model_metadata,
@@ -430,12 +427,11 @@ class CoderLauncher:
         servers = profile.approved_servers(approved, mcp_servers)
         _fx_home, fx_env = prepare_fx_home(
             session_id,
-            proxy_url=proxy_url,
-            proxy_token=proxy_token,
-            proxy_token_env=proxy_token_env,
+            base_url=model_metadata["base_url"],
+            authenticated=model_metadata["authenticated"],
             model_id=resolved_model,
             protocol=protocol,
-            model_metadata=model_metadata,
+            model_metadata=model_metadata["limits"],
             home_override=home_override,
             extra_settings={"workspaces": approved["workspaces"]}
             if approved.get("workspaces")
@@ -497,12 +493,9 @@ class CoderLauncher:
         *,
         session_id: str,
         cwd: str,
-        proxy_url: str,
-        proxy_token: str,
-        proxy_token_env: str,
         model_id: str,
         protocol: str,
-        model_metadata: Mapping[str, Any] | None,
+        model_metadata: Mapping[str, Any],
         mcp_servers: Sequence[Mapping[str, Any]],
         extra_env: Mapping[str, str] | None,
         distro: str = "",
@@ -527,6 +520,12 @@ class CoderLauncher:
                 distro=probe.distro,
                 wsl_git=probe.git_version,
             )
+        if mcp_servers and probe.networking != "mirrored":
+            raise CoderError(
+                "The Windows loopback MCP bridge needs mirrored WSL networking. "
+                "Provider sign-in and inference do not use that bridge.",
+                reason="wsl_mcp_bridge_unreachable",
+            )
         wsl = wsl_executable()
         assert wsl is not None
 
@@ -536,12 +535,11 @@ class CoderLauncher:
         try:
             _fx_home, raw_env = prepare_fx_home(
                 session_id,
-                proxy_url=proxy_url,
-                proxy_token=proxy_token,
-                proxy_token_env=proxy_token_env,
+                base_url=model_metadata["base_url"],
+                authenticated=model_metadata["authenticated"],
                 model_id=model_id,
                 protocol=protocol,
-                model_metadata=model_metadata,
+                model_metadata=model_metadata["limits"],
                 home_override=unc_home,
                 env_home_path=posix_home,
             )
@@ -555,13 +553,23 @@ class CoderLauncher:
                     mapped_meta = windows_to_wsl_path(str(meta_root), probe.distro)
                     if mapped_meta:
                         write_roots.append(mapped_meta)
+            target = [probe.binary, "acp"]
+            if model_metadata["authenticated"]:
+                target = [
+                    "/usr/bin/python3",
+                    "-I",
+                    "-S",
+                    "-c",
+                    Path(provider_auth.__file__).read_text(encoding="utf-8"),
+                    *target,
+                ]
             guest_argv = build_wsl_confined_argv(
                 probe.fence,
                 probe.fence_bin,
                 fx_home_unc=unc_home,
                 fx_home_posix=posix_home,
                 write_roots=write_roots,
-                target_argv=(probe.binary, "acp"),
+                target_argv=target,
             )
         except Exception as exc:  # noqa: BLE001
             cleanup_error = ""

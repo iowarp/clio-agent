@@ -26,8 +26,8 @@ def setting_request(
         if option.get("id") != category:
             continue
         values = _values(option.get("options") or [])
-        if category == "model" and want not in values and f"clio_proxy/{want}" in values:
-            want = f"clio_proxy/{want}"
+        if category == "model" and want not in values and f"clio_direct/{want}" in values:
+            want = f"clio_direct/{want}"
         if option.get("currentValue") == want:
             return None
         if want not in values:
