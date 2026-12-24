@@ -38,12 +38,12 @@ permissions:
 
 env:
   # Fail-closed explicit targets for proof-branch push runs (avoids reliance on main).
-  # Replace all three placeholders with the real numeric artifact ID and exact 40-char
-  # product/Web commit SHAs immediately before pushing jaimecernuda-1529-win-proof.
-  PROOF_CANDIDATE_ARTIFACT_ID: "REPLACE_WITH_CANDIDATE_ARTIFACT_ID"
-  PROOF_EXPECTED_AGENT_SHA: "REPLACE_WITH_EXPECTED_AGENT_PRODUCT_SHA"
-  PROOF_EXPECTED_WEB_SHA: "REPLACE_WITH_EXPECTED_WEB_SHA"
-  PROOF_ARTIFACT_SUFFIX: "candidate-bundle"
+  # Artifact 17804264438 from run 51675641167 (builder dfab739e16a187d71453ae0bf2434eac9856a848).
+  PROOF_CANDIDATE_ARTIFACT_ID: "17804264438"
+  PROOF_EXPECTED_BUNDLE_ZIP_SHA256: "c414f260b364fab29023b1862d76cabc2d663111392e129009299bdf56314993"
+  PROOF_EXPECTED_AGENT_SHA: "dbe35d7b1aea626fd65283c043121cfe2b146290"
+  PROOF_EXPECTED_WEB_SHA: "e2b1fe1c153d0ed3d03bf3224bd0311f3302b781"
+  PROOF_ARTIFACT_SUFFIX: "dbe35d7b-e2b1fe1c"
 
 jobs:
   proof-1529:
@@ -70,14 +70,16 @@ jobs:
             $artifactId = "$($env:INPUT_CANDIDATE_ARTIFACT_ID)".Trim()
             $runId = "$($env:INPUT_CANDIDATE_RUN_ID)".Trim()
             $artifactName = "$($env:INPUT_CANDIDATE_ARTIFACT_NAME)".Trim()
+            $bundleZipSha = ""
             $agentSha = "$($env:INPUT_EXPECTED_AGENT_SHA)".Trim().ToLowerInvariant()
             $webSha = "$($env:INPUT_EXPECTED_WEB_SHA)".Trim().ToLowerInvariant()
             $suffix = "$($env:INPUT_ARTIFACT_SUFFIX)".Trim()
           } else {
-            # Proof-branch push: require explicit numeric artifact ID and exact product/Web SHAs.
+            # Proof-branch push: require explicit numeric artifact ID, ZIP SHA256, and exact product/Web SHAs.
             $artifactId = "$($env:PROOF_CANDIDATE_ARTIFACT_ID)".Trim()
             $runId = ""
             $artifactName = "clio-windows-candidate-bundle"
+            $bundleZipSha = "$($env:PROOF_EXPECTED_BUNDLE_ZIP_SHA256)".Trim().ToLowerInvariant()
             $agentSha = "$($env:PROOF_EXPECTED_AGENT_SHA)".Trim().ToLowerInvariant()
             $webSha = "$($env:PROOF_EXPECTED_WEB_SHA)".Trim().ToLowerInvariant()
             $suffix = "$($env:PROOF_ARTIFACT_SUFFIX)".Trim()
@@ -97,6 +99,9 @@ jobs:
             if ($artifactId -notmatch '^[1-9][0-9]*$') {
               throw "Fail-closed: PROOF_CANDIDATE_ARTIFACT_ID must be an explicit positive integer artifact ID before pushing proof branch (got '$artifactId')."
             }
+            if ($bundleZipSha -notmatch '^[0-9a-f]{64}$') {
+              throw "Fail-closed: PROOF_EXPECTED_BUNDLE_ZIP_SHA256 must be an explicit 64-char hex SHA-256 (got '$bundleZipSha')."
+            }
           } else {
             if ($artifactId) {
               if ($artifactId -notmatch '^[1-9][0-9]*$') {
@@ -114,10 +119,11 @@ jobs:
           "CANDIDATE_ARTIFACT_ID=$artifactId" >> $env:GITHUB_ENV
           "CANDIDATE_RUN_ID=$runId" >> $env:GITHUB_ENV
           "CANDIDATE_ARTIFACT_NAME=$artifactName" >> $env:GITHUB_ENV
+          "EXPECTED_BUNDLE_ZIP_SHA256=$bundleZipSha" >> $env:GITHUB_ENV
           "EXPECTED_AGENT_SHA=$agentSha" >> $env:GITHUB_ENV
           "EXPECTED_WEB_SHA=$webSha" >> $env:GITHUB_ENV
           "artifact_suffix=$suffix" >> $env:GITHUB_OUTPUT
-          Write-Host "Resolved proof launch target (event=$($env:GITHUB_EVENT_NAME)): artifact_id='$artifactId' run_id='$runId' agent=$agentSha web=$webSha"
+          Write-Host "Resolved proof launch target (event=$($env:GITHUB_EVENT_NAME)): artifact_id='$artifactId' run_id='$runId' zip_sha256='$bundleZipSha' agent=$agentSha web=$webSha"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -157,6 +163,11 @@ jobs:
               -H "Accept: application/vnd.github+json" `
               -o $bundleZip `
               "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)/actions/artifacts/$artifactId/zip"
+            $actualZipSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $bundleZip).Hash.ToLowerInvariant()
+            Write-Host "Downloaded candidate bundle ZIP SHA-256: $actualZipSha"
+            if ($env:EXPECTED_BUNDLE_ZIP_SHA256 -and ($actualZipSha -ne $env:EXPECTED_BUNDLE_ZIP_SHA256)) {
+              throw "Fail-closed: candidate bundle ZIP SHA-256 mismatch: expected $($env:EXPECTED_BUNDLE_ZIP_SHA256), got $actualZipSha"
+            }
             $unzipCode = @'
           import sys, zipfile
           from pathlib import Path
@@ -204,7 +215,7 @@ jobs:
         run: |
           Set-Location $env:CLIO_RUNTIME_ROOT
           & $env:CLIO_RUNTIME_PYTHON -I -B -m clio_agent.ui.cli sandbox setup --json --yes
-      - name: "Run hosted Windows #1529 five-scenario proof (shipped candidate runtime + Web)"
+      - name: "Run hosted Windows #1529 recovery and inline-wording proof (shipped candidate runtime + Web)"
         run: '& $env:HARNESS_PY -I -B -u e2e\win_1529_proof.py'
       - uses: actions/upload-artifact@v4
         if: always() && steps.resolve.outcome == 'success'
