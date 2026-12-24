@@ -788,14 +788,45 @@ def run_api_contract_suite(root: Path) -> dict[str, Any]:
         fake_b.stop()
 
 
+COMPOSER_INPUT_SEL = '[data-slot="clio-composer"] [data-slot="input-group-control"]'
+PICKER_TRIGGER_SEL = '[data-slot="clio-composer"] [data-tour="model-picker"]'
+SUBMIT_BTN_SEL = '[data-slot="clio-composer"] button[type="submit"]'
+
+
+def _composer_text(composer: Any) -> str:
+    return (composer.inner_text() or "").strip()
+
+
+def _composer_set_text(page: Any, composer: Any, text: str) -> None:
+    composer.click()
+    page.keyboard.press("Control+A")
+    page.keyboard.press("Backspace")
+    if text:
+        page.keyboard.insert_text(text)
+
+
+def _composer_is_focused(page: Any) -> bool:
+    return bool(
+        page.evaluate(
+            """(sel) => {
+                const el = document.querySelector(sel);
+                return Boolean(el && (el === document.activeElement || el.contains(document.activeElement)));
+            }""",
+            COMPOSER_INPUT_SEL,
+        )
+    )
+
+
 def _open_draft_page(page: Any, server: ClioServer, workspace_id: str, query: str = "") -> None:
-    target = f"{server.url}/workspaces/{workspace_id}{query}"
+    target = f"{server.url}/workspaces/{workspace_id}/new{query}"
     page.goto(target, wait_until="domcontentloaded", timeout=30_000)
     endpoint = page.locator("#endpoint")
-    composer = page.locator('[data-slot="clio-composer"] textarea').first
+    composer = page.locator(COMPOSER_INPUT_SEL).first
     endpoint.or_(composer).first.wait_for(timeout=45_000)
     if endpoint.is_visible():
         endpoint.fill(server.url)
+        if page.locator("#token").is_visible():
+            page.locator("#token").fill(server.token)
         if page.locator("#service-name").is_visible():
             page.locator("#service-name").fill("CLIO")
         page.get_by_role("button", name="Connect", exact=True).click()
@@ -806,7 +837,7 @@ def _open_draft_page(page: Any, server: ClioServer, workspace_id: str, query: st
 
 
 def _wait_picker_contains(page: Any, expected: str, *, timeout_s: float = 4.0) -> float:
-    picker = page.locator('[data-tour="model-picker"]').first
+    picker = page.locator(PICKER_TRIGGER_SEL).first
     t0 = time.monotonic()
     deadline = t0 + timeout_s
     last_text = ""
@@ -822,7 +853,7 @@ def _wait_picker_contains(page: Any, expected: str, *, timeout_s: float = 4.0) -
 
 
 def _wait_picker_not_contains(page: Any, forbidden: str, *, timeout_s: float = 4.0) -> float:
-    picker = page.locator('[data-tour="model-picker"]').first
+    picker = page.locator(PICKER_TRIGGER_SEL).first
     t0 = time.monotonic()
     deadline = t0 + timeout_s
     last_text = ""
@@ -838,21 +869,26 @@ def _wait_picker_not_contains(page: Any, forbidden: str, *, timeout_s: float = 4
 
 
 def _select_composer_model(page: Any, provider_label: str, target_model_id: str) -> None:
-    picker = page.locator('[data-tour="model-picker"]').first
+    picker = page.locator(PICKER_TRIGGER_SEL).first
     picker.wait_for(state="visible", timeout=15_000)
     picker.click()
-    page.wait_for_timeout(500)
-    provider_row = page.get_by_text(provider_label, exact=False).first
-    if provider_row.count() > 0 and provider_row.is_visible():
-        provider_row.click()
-        page.wait_for_timeout(400)
-    option = page.get_by_text(target_model_id, exact=False).first
+    popover = page.locator('[data-slot="model-picker"]').first
+    popover.wait_for(state="visible", timeout=10_000)
+    page.wait_for_timeout(300)
+    search_input = popover.locator('[data-slot="cascader-input"]').first
+    if search_input.count() > 0 and search_input.is_visible():
+        search_input.fill(target_model_id)
+        page.wait_for_timeout(300)
+    else:
+        provider_row = popover.get_by_text(provider_label, exact=False).first
+        if provider_row.count() > 0 and provider_row.is_visible():
+            provider_row.click()
+            page.wait_for_timeout(400)
+    option = popover.get_by_text(target_model_id, exact=False).first
     option.wait_for(state="visible", timeout=10_000)
     option.click()
-    shield = page.locator('[data-slot="modal-shield"]')
-    if shield.count() > 0:
-        with contextlib.suppress(Exception):
-            shield.first.wait_for(state="hidden", timeout=10_000)
+    with contextlib.suppress(Exception):
+        popover.wait_for(state="hidden", timeout=10_000)
     page.wait_for_timeout(400)
 
 
@@ -946,34 +982,29 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         )
 
                         # --- UI-1a: No-provider mounted draft refusal preserves draft text & focus ---
-                        picker = page.locator('[data-tour="model-picker"]').first
+                        picker = page.locator(PICKER_TRIGGER_SEL).first
                         picker.wait_for(state="visible", timeout=15_000)
                         initial_picker_text = (picker.inner_text() or "").strip()
                         assert "choose a model" in initial_picker_text.lower(), (
                             f"Expected 'Choose a model' with no providers, got {initial_picker_text!r}"
                         )
 
-                        textarea = page.locator('[data-slot="clio-composer"] textarea').first
-                        submit_btn = page.locator(
-                            '[data-slot="clio-composer"] button[type="submit"]'
-                        ).first
+                        composer = page.locator(COMPOSER_INPUT_SEL).first
+                        submit_btn = page.locator(SUBMIT_BTN_SEL).first
                         refusal_draft = "plain text send while no provider is configured"
-                        textarea.click()
-                        textarea.fill(refusal_draft)
+                        _composer_set_text(page, composer, refusal_draft)
                         page.wait_for_timeout(300)
                         assert submit_btn.is_disabled() is False, (
                             "Send button should not be blanket-disabled with no provider"
                         )
                         submit_btn.click()
                         page.wait_for_timeout(1200)
-                        after_refusal_val = textarea.input_value()
+                        after_refusal_val = _composer_text(composer)
                         assert after_refusal_val == refusal_draft, (
                             f"Draft text lost on no-provider refusal: {after_refusal_val!r}"
                         )
-                        focused_is_textarea = page.evaluate(
-                            "() => document.activeElement?.tagName === 'TEXTAREA'"
-                        )
-                        assert focused_is_textarea is True, (
+                        focused_in_composer = _composer_is_focused(page)
+                        assert focused_in_composer is True, (
                             "Focus not preserved on no-provider refusal"
                         )
                         assert (api1.get("/v1/sessions").json().get("sessions") or []) == [], (
@@ -981,32 +1012,29 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         )
 
                         # --- UI-1b: Model-free slash command (/help) runs on mounted draft without provider ---
-                        textarea.fill("/help")
-                        page.wait_for_timeout(200)
+                        _composer_set_text(page, composer, "/help")
+                        page.wait_for_timeout(400)
                         submit_btn.click()
-                        page.wait_for_timeout(1500)
-                        help_visible = (
-                            page.locator(
-                                '[role="dialog"], [data-slot="session-transcript"]'
-                            ).first.is_visible()
-                            if page.locator(
-                                '[role="dialog"], [data-slot="session-transcript"]'
-                            ).count()
-                            > 0
-                            else False
-                        )
+                        page.wait_for_timeout(2000)
+                        help_sessions = api1.get("/v1/sessions").json().get("sessions") or []
+                        help_url = page.url
                         body_text_help = (page.locator("body").inner_text() or "").lower()
                         help_ran = (
-                            help_visible
-                            or "/help" in body_text_help
+                            "/sessions/" in help_url
+                            or len(help_sessions) > 0
                             or "commands" in body_text_help
-                            or textarea.input_value() == ""
+                            or (
+                                composer.count() > 0
+                                and composer.is_visible()
+                                and _composer_text(composer) == ""
+                            )
                         )
                         assert help_ran, (
-                            "Model-free /help did not run on mounted draft without provider"
+                            f"Model-free /help did not run on mounted draft without provider; "
+                            f"url={help_url!r} sessions={len(help_sessions)}"
                         )
                         page.keyboard.press("Escape")
-                        for s in api1.get("/v1/sessions").json().get("sessions") or []:
+                        for s in help_sessions:
                             api1.delete(f"/v1/sessions/{s['id']}")
                         _open_draft_page(page, server1, ws1)
                         results["ui_1_no_provider_and_help"] = {
@@ -1014,17 +1042,17 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                             "initial_picker_text": initial_picker_text,
                             "send_not_blanket_disabled": True,
                             "refusal_preserved_draft_text": True,
-                            "refusal_preserved_focus": focused_is_textarea,
+                            "refusal_preserved_focus": focused_in_composer,
                             "help_command_ran_without_provider": help_ran,
+                            "help_url": help_url,
                         }
 
                         # --- UI-2: Core 51681712160 repro — mounted draft updates live (<2s, no reload, text/focus preserved) ---
-                        picker = page.locator('[data-tour="model-picker"]').first
+                        picker = page.locator(PICKER_TRIGGER_SEL).first
                         assert "choose a model" in (picker.inner_text() or "").lower()
-                        textarea = page.locator('[data-slot="clio-composer"] textarea').first
+                        composer = page.locator(COMPOSER_INPUT_SEL).first
                         preserved_draft = "draft typed before external provider creation"
-                        textarea.click()
-                        textarea.fill(preserved_draft)
+                        _composer_set_text(page, composer, preserved_draft)
                         page.wait_for_timeout(300)
                         page.screenshot(path=str(shots_dir / "01-draft-before-choose-model.png"))
 
@@ -1050,13 +1078,10 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         assert live_update_ms < 2500.0, (
                             f"Draft live update too slow: {live_update_ms}ms"
                         )
-                        assert textarea.input_value() == preserved_draft, (
+                        assert _composer_text(composer) == preserved_draft, (
                             "Draft text lost on live update"
                         )
-                        assert (
-                            page.evaluate("() => document.activeElement?.tagName === 'TEXTAREA'")
-                            is True
-                        ), "Focus lost on live update"
+                        assert _composer_is_focused(page) is True, "Focus lost on live update"
                         assert (
                             page.evaluate("() => performance.getEntriesByType('navigation').length")
                             == nav_entries_before
@@ -1192,11 +1217,8 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
 
                         c_calls_before = len(fake_c.chat_requests)
                         b_calls_before = len(fake_b.chat_requests)
-                        textarea.click()
-                        textarea.fill("explicit pick routing check")
-                        page.locator(
-                            '[data-slot="clio-composer"] button[type="submit"]'
-                        ).first.click()
+                        _composer_set_text(page, composer, "explicit pick routing check")
+                        page.locator(SUBMIT_BTN_SEL).first.click()
                         sid_explicit, _ = _wait_assistant_reply(
                             api1, expected_substring="SCRIPTED_REPLY[fake-b/proof-model-b"
                         )
@@ -1268,14 +1290,13 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
 
                     try:
                         _open_draft_page(page, server2, ws2)
-                        picker2 = page.locator('[data-tour="model-picker"]').first
+                        picker2 = page.locator(PICKER_TRIGGER_SEL).first
                         assert "choose a model" in (picker2.inner_text() or "").lower()
-                        textarea2 = page.locator('[data-slot="clio-composer"] textarea').first
-                        submit2 = page.locator(
-                            '[data-slot="clio-composer"] button[type="submit"]'
-                        ).first
-                        textarea2.click()
-                        textarea2.fill("immediate send right after external defaults")
+                        composer2 = page.locator(COMPOSER_INPUT_SEL).first
+                        submit2 = page.locator(SUBMIT_BTN_SEL).first
+                        _composer_set_text(
+                            page, composer2, "immediate send right after external defaults"
+                        )
 
                         # External POST server + PATCH defaults, then IMMEDIATELY click Send (no wait!).
                         r_add2 = api2.post(
