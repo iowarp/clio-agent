@@ -49,7 +49,7 @@ from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.session_store import _append_session_message
 from clio_agent.gact.transcript import TurnTranscript
-from clio_agent.gact.types import ErrorInfo, Message
+from clio_agent.gact.types import ErrorInfo, Message, ModelRef
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +260,23 @@ class ExternalAgentManager:
 
     def is_external_session(self, session_id: str) -> bool:
         return self.session_binding(session_id) is not None
+
+    def resolves_session_model(self, session_id: str, selected: ModelRef) -> bool:
+        """Whether the installed peer validates this exact pin against its own provider."""
+        from clio_agent.gact.providers.config import _model_ref_dict
+
+        binding = self.session_binding(session_id)
+        if not binding or not selected.provider_id or not selected.model_id or selected.variant:
+            return False
+        session = self._app.state.sessions.get(session_id)
+        if session is None or _model_ref_dict(session.model) != selected.model_dump():
+            return False
+        decl = self.get_declaration(binding["id"])
+        return (
+            decl is not None
+            and binding.get("plugin_id") == decl.plugin_id
+            and coder_provider.first_party(decl)
+        )
 
     def _workspace_cwd(self, session: Any, *, allow_process_cwd: bool = True) -> str:
         workspaces = getattr(self._app.state, "workspaces", None)

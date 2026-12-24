@@ -446,6 +446,27 @@ def test_installed_coder(coding_server: Clio) -> None:
         assert len(clio.model.requests()) == before
 
 
+# The installed worker resolves its own model even when the host catalog lists only MODEL_ID.
+@pytest.mark.timeout(240)
+def test_installed_coder_model_pin(coding_server: Clio) -> None:
+    clio = coding_server
+    model, receipt = "peer-" + uuid4().hex, uuid4().hex
+    clio.model.play([{"when": {"user": "pinned receipt"}, "reply": {"text": receipt}}])
+    with clio.client() as client:
+        created = clio.post(
+            "/v1/external-agents/clio-coder/sessions",
+            {"workspace_id": "ws_default", "provider_id": "lm_studio", "model_id": model},
+            timeout=90,
+        )
+        sid = created["session"]["id"]
+        client.messages.post(sid, "Return a pinned receipt.")
+        answer = wait_for(lambda: _answered(client, sid, None), 90, "the pinned model")[0]
+        assert receipt in answer.text(), answer
+        assert answer.metadata["external_agent"]["usage"]["model_id"] == model
+        rows = [r for r in clio.model.requests() if "pinned receipt" in r["user"].lower()]
+        assert rows and all(r["authorized"] and r["model"] == model for r in rows)
+
+
 # Restart the installed server and resume the same native thread before editing and landing.
 @pytest.mark.timeout(420)
 def test_installed_coder_repo_path(coding_server: Clio) -> None:

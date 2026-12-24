@@ -353,14 +353,13 @@ def _validate_provider_and_payload(
     # A surrogate chat model or a thinking level the model does not offer: typed 422s.
     raise_if_selection_unusable(app, selected_model, req.behavior.reasoning_effort, sid)
     if not _model_ref_matches_active(selected_model, app):
-        # A selection the ACTIVE global LM does not serve is executable only when
-        # the provider catalog holds real discovery EVIDENCE for that exact
-        # provider/model -- this run's probe, or a persisted discovery run for a
-        # provider with no HTTP models surface. Anything weaker is a typed 501
-        # naming which layer asked for it -- a mismatch is explicit and never
-        # silently falls back to the active model (the session ref in particular
-        # is preserved, not cleared).
-        if live_model_modalities(app, selected_model).evidence not in EVIDENCED_MODALITY_SOURCES:
+        # The native LM needs catalog evidence. A peer that owns this exact pin
+        # resolves its provider independently at launch and on every resumed turn.
+        peers = getattr(app.state, "external_agents", None)
+        evidence = live_model_modalities(app, selected_model).evidence
+        if evidence not in EVIDENCED_MODALITY_SOURCES and not (
+            peers is not None and peers.resolves_session_model(sid, selected_model)
+        ):
             envelope = deps.unsupported_model_ref_error(
                 session_id=sid,
                 source=_source,
