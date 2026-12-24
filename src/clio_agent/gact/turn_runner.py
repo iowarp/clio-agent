@@ -86,6 +86,7 @@ class _TurnResources:
     handle: TurnHandle
     stop: threading.Event = field(default_factory=threading.Event)
     task: asyncio.Task[Any] | None = None
+    cancel_scheduled: bool = False
     thread: threading.Thread | None = None
     worker_exit: asyncio.Task[None] | None = None
     before_release: Callable[[bool], Awaitable[None]] | None = None
@@ -572,9 +573,14 @@ class TurnRunner:
         resources.timeout_stop = False  # a real stop owns the token from here on
         resources.timed_out = False
         resources.stop.set()
+        # request_stop() signals immediately; stop() later joins the same reservation.
+        # A second Task.cancel() would interrupt the worker's asynchronous cleanup.
+        if resources.cancel_scheduled:
+            return
         abort_session_streams(resources.handle.sid)
         if self._loop is not None and resources.task is not None and not resources.task.done():
             self._loop.call_soon_threadsafe(resources.task.cancel)
+            resources.cancel_scheduled = True
 
     def request_stop(self, sid: str) -> threading.Event | None:
         """Synchronously close a reserved segment, including asynchronous admission preflight."""

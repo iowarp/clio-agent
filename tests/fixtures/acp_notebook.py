@@ -73,6 +73,16 @@ def main() -> None:
                     )
             elif text == "Wait":
                 Path("waiting").write_text(session, encoding="utf-8")
+                send(
+                    method="session/update",
+                    params={
+                        "sessionId": session,
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": "Watching notes"},
+                        },
+                    },
+                )
             else:
                 send(id=prompt, result={"stopReason": "refusal"})
         elif method == "session/cancel":
