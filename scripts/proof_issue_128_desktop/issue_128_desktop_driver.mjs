@@ -722,6 +722,8 @@ async function phaseAgentDelete(page, api) {
     await openAgentSettings(page, 'el');
     await deleteButton.waitFor({ state: 'attached', timeout: 60_000 });
     localeState = {
+      // `?locale=el` renders Greek and sets <html lang> without changing the stored choice.
+      html_lang: await page.evaluate(() => document.documentElement.lang),
       stored: await page.evaluate(() => window.localStorage.getItem('clio.locale.v1')),
       agents_link: label('el', 'Agents'),
       delete_accessible_name: deleteName,
@@ -734,7 +736,7 @@ async function phaseAgentDelete(page, api) {
   observe('locale', localeState);
   verdict.locale =
     !localeState.error &&
-    localeState.stored === 'el' &&
+    localeState.html_lang === 'el' &&
     localeState.english_name_absent &&
     deleteName !== `Delete ${probeName}`;
   if (!verdict.locale) {
