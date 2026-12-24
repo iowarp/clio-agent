@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from clio_agent.gact.artifacts.cas import CASStore
 from clio_agent.gact.artifacts.export import register_export_gc_roots
 from clio_agent.gact.artifacts.registry import get_registry
 from clio_agent.gact.artifacts.storage import (
@@ -28,7 +29,10 @@ from clio_agent.gact.session_export_document_media import (
     scrub_snapshot_document_renders,
     scrub_transcript_document_renders,
 )
-from clio_agent.gact.session_export_recorded_read import recorded_read_bytes
+from clio_agent.gact.session_export_recorded_read import (
+    recorded_read_bytes,
+    recorded_read_bytes_for_path,
+)
 from clio_agent.gact.session_export_tool_outputs import (
     ReferencedToolOutputs,
     referenced_tool_outputs,
@@ -38,10 +42,11 @@ from clio_agent.platform_paths import path_is_within, win_extended_path
 from clio_agent.tools.servers.shell_spill_store import spill_directory
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from fastapi import FastAPI
 
+    from clio_agent.gact.artifacts.records import ArtifactRecord, ArtifactVersion
     from clio_agent.gact.session_export_active import ActiveBranchScope
 
 ExportMode = Literal["transcript", "effects", "full"]
@@ -256,6 +261,137 @@ def _iter_jsonl_chunks(rows: list[dict[str, Any]]) -> Any:
         yield "\n"
 
 
+def _resolve_workspace_cas_blob(roots: list[Path], sha256: str | None) -> Path | None:
+    """Return an existing CAS blob for ``sha256`` in this workspace's primary root, if any."""
+    if not roots or not sha256:
+        return None
+    blob = CASStore(roots[0]).blob_path(sha256)
+    return blob if Path(win_extended_path(blob)).is_file() else None
+
+
+def _write_recorded_bytes(
+    archive: zipfile.ZipFile,
+    payload: bytes,
+    name: str,
+    *,
+    suffix: str,
+    expected_sha: str,
+    render_index: DocumentRenderIndex | None = None,
+) -> dict[str, Any]:
+    """Write already hash-verified recorded bytes to ``archive``, preserving redaction."""
+    out_bytes = payload
+    redacted = False
+    if render_index is not None and render_index.has_passage_index:
+        out_bytes, redacted = scrub_binary_or_text_bytes(payload, suffix=suffix, index=render_index)
+    archive.writestr(name, out_bytes)
+    out_sha = hashlib.sha256(out_bytes).hexdigest() if redacted else expected_sha
+    entry: dict[str, Any] = {"archive_path": name, "bytes": len(out_bytes), "sha256": out_sha}
+    if redacted:
+        entry["redacted"] = True
+    return entry
+
+
+def _resolve_artifact_candidates(
+    app: FastAPI,
+    record: ArtifactRecord,
+    version: ArtifactVersion,
+) -> tuple[Path | None, bool, list[tuple[str, Path]]]:
+    """Return ``(candidate, candidate_in_roots, immutable_stores)`` for ``version``."""
+    roots = _roots(app, record.workspace_id)
+    primary = roots[0] if roots else None
+    owned = resolve_owned_artifact_path(app, version, workspace_root=primary)
+    candidate = Path(version.path).resolve() if version.path else None
+    candidate_in_roots = candidate is not None and any(
+        path_is_within(candidate, root) for root in roots
+    )
+    managed = resolve_workspace_state_artifact_path(version, workspace_root=primary)
+    cas_blob = (
+        _resolve_workspace_cas_blob(roots, version.sha256)
+        if owned is None and candidate_in_roots and version.sha256
+        else None
+    )
+    stores = [
+        (kind, store_path)
+        for kind, store_path in (
+            ("provider_owned", owned),
+            ("workspace_cas", cas_blob),
+            ("workspace_state", managed),
+        )
+        if store_path is not None
+    ]
+    return candidate, candidate_in_roots, stores
+
+
+def _recorded_read_for_artifact(
+    transcript: dict[str, Any],
+    version: ArtifactVersion,
+    *,
+    candidate_in_roots: bool,
+) -> tuple[bytes, str] | None:
+    retained = recorded_read_bytes(transcript, version)
+    if retained is not None:
+        return retained, str((version.producer or {}).get("call_id") or "")
+    if candidate_in_roots and version.path and version.sha256:
+        return recorded_read_bytes_for_path(transcript, version.path, version.sha256)
+    return None
+
+
+def _archive_verified_version(
+    archive: zipfile.ZipFile,
+    name: str,
+    *,
+    logical_path: Path,
+    expected_sha: str | None,
+    stores: Sequence[tuple[str, Path]],
+    recorded_read: tuple[bytes, str] | None,
+    fallback_source: Path | None,
+    render_index: DocumentRenderIndex | None,
+    mismatch_reason: str,
+) -> tuple[dict[str, Any] | None, str, Path | None, str, dict[str, Any] | None]:
+    """Archive verified bytes preferring immutable stores, then recorded reads, then disk."""
+    last_failure: dict[str, Any] | None = None
+    for source_kind, store_path in stores:
+        if not Path(win_extended_path(store_path)).is_file():
+            continue
+        entry = _write_file(
+            archive,
+            store_path,
+            name,
+            expected_sha=expected_sha,
+            render_index=render_index,
+            logical_path=logical_path,
+            mismatch_reason=mismatch_reason,
+        )
+        if "reason" not in entry:
+            return entry, source_kind, store_path, "", None
+        last_failure = entry
+    if recorded_read is not None and expected_sha:
+        payload, call_id = recorded_read
+        entry = _write_recorded_bytes(
+            archive,
+            payload,
+            name,
+            suffix=logical_path.suffix,
+            expected_sha=expected_sha,
+            render_index=render_index,
+        )
+        return entry, "recorded_tool_read", None, call_id, None
+    if fallback_source is not None and Path(win_extended_path(fallback_source)).is_file():
+        entry = _write_file(
+            archive,
+            fallback_source,
+            name,
+            expected_sha=expected_sha,
+            render_index=render_index,
+            logical_path=logical_path,
+            mismatch_reason=mismatch_reason,
+        )
+        if "reason" not in entry:
+            return entry, "workspace", fallback_source, "", None
+        last_failure = entry
+    return None, "", None, "", last_failure
+
+
 def _write_file(
     archive: zipfile.ZipFile,
     source: Path,
@@ -264,18 +400,30 @@ def _write_file(
     expected_sha: str | None = None,
     render_index: DocumentRenderIndex | None = None,
     try_scrub_utf8: bool = False,
+    logical_path: Path | None = None,
+    mismatch_reason: str = "recorded_bytes_changed",
+    unreadable_reason: str | None = None,
 ) -> dict[str, Any]:
+    """Verify and archive ``source`` without leaving stray bytes on mismatch or read error.
+
+    Returns an archived-file entry dict on success, or an omission dict containing
+    ``"reason"`` when the source cannot be read stably or does not match
+    ``expected_sha``. Only source-side errors and digest mismatches become
+    omissions; spool or archive write failures still raise.
+    """
     ext_source = Path(win_extended_path(source))
+    read_fail_reason = unreadable_reason or (
+        "tool_output_unreadable" if try_scrub_utf8 else "unreadable_file"
+    )
+    scrub_path = logical_path or source
     try:
         before = ext_source.stat()
     except OSError as error:
-        if try_scrub_utf8:
-            return _unreadable(source, error, "tool_output_unreadable")
-        raise
+        return _unreadable(source, error, read_fail_reason)
     scrub_renders = (
         render_index is not None
         and render_index.has_passage_index
-        and (try_scrub_utf8 or can_scrub_archive_text_file(source))
+        and (try_scrub_utf8 or can_scrub_archive_text_file(scrub_path))
     )
     scrub_urls = try_scrub_utf8 and expected_sha is None
     if before.st_size <= 32 * 1024 * 1024 and (scrub_renders or scrub_urls):
@@ -283,19 +431,24 @@ def _write_file(
             raw = ext_source.read_bytes()
             after = ext_source.stat()
         except OSError as error:
-            if try_scrub_utf8:
-                return _unreadable(source, error, "tool_output_unreadable")
-            raise
-        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-            raise ValueError(f"file changed during export: {ext_source}")
+            return _unreadable(source, error, read_fail_reason)
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or (
+            len(raw) != after.st_size
+        ):
+            return {"path": _display_path(source), "reason": "changed_during_export"}
         raw_sha = hashlib.sha256(raw).hexdigest()
         if expected_sha and raw_sha != expected_sha:
-            raise ValueError(f"recorded artifact bytes changed: {ext_source}")
+            return {
+                "path": _display_path(source),
+                "reason": mismatch_reason,
+                "expected_sha256": expected_sha,
+                "actual_sha256": raw_sha,
+            }
         out_bytes = raw
         redacted = False
         if scrub_renders and render_index is not None:
             out_bytes, redacted = scrub_binary_or_text_bytes(
-                out_bytes, suffix=source.suffix, index=render_index
+                out_bytes, suffix=scrub_path.suffix, index=render_index
             )
         if scrub_urls:
             try:
@@ -314,26 +467,47 @@ def _write_file(
             entry["redacted"] = True
         return entry
 
-    if try_scrub_utf8 and expected_sha is None:
-        # Spool large outputs so a source read failure never leaves a partial ZIP entry.
-        result = _snapshot_workspace_file(archive, ext_source, name)
-        if result.get("reason") == "unreadable_file":
-            result["reason"] = "tool_output_unreadable"
-        return result
+    # Spool and verify before opening the ZIP entry so unreadable, changing, or
+    # mismatched bytes never land inside the archive.
     digest = hashlib.sha256()
     size = 0
-    with ext_source.open("rb") as stream, archive.open(name, "w", force_zip64=True) as target:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-            size += len(chunk)
-            target.write(chunk)
-    after = ext_source.stat()
-    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-        raise ValueError(f"file changed during export: {ext_source}")
-    sha = digest.hexdigest()
-    if expected_sha and sha != expected_sha:
-        raise ValueError(f"recorded artifact bytes changed: {ext_source}")
-    return {"archive_path": name, "bytes": size, "sha256": sha}
+    with tempfile.SpooledTemporaryFile(max_size=_SPOOL_MEMORY_BYTES) as spool:
+        try:
+            before = ext_source.stat()
+            stream = ext_source.open("rb")
+        except OSError as error:
+            return _unreadable(source, error, read_fail_reason)
+        with stream:
+            while True:
+                try:
+                    chunk = stream.read(_CHUNK_BYTES)
+                except OSError as error:
+                    return _unreadable(source, error, read_fail_reason)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                size += len(chunk)
+                spool.write(chunk)
+        try:
+            after = ext_source.stat()
+        except OSError as error:
+            return _unreadable(source, error, read_fail_reason)
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or (
+            size != after.st_size
+        ):
+            return {"path": _display_path(source), "reason": "changed_during_export"}
+        raw_sha = digest.hexdigest()
+        if expected_sha and raw_sha != expected_sha:
+            return {
+                "path": _display_path(source),
+                "reason": mismatch_reason,
+                "expected_sha256": expected_sha,
+                "actual_sha256": raw_sha,
+            }
+        spool.seek(0)
+        with archive.open(name, "w", force_zip64=True) as target:
+            shutil.copyfileobj(spool, target, _CHUNK_BYTES)
+    return {"archive_path": name, "bytes": size, "sha256": raw_sha}
 
 
 def _stat_is_link(info: os.stat_result) -> bool:
@@ -376,72 +550,8 @@ def _snapshot_workspace_file(
     *,
     render_index: DocumentRenderIndex | None = None,
 ) -> dict[str, Any]:
-    """Return the archived entry, or the omission for a file that cannot be read stably.
-
-    Bytes are spooled first so an unreadable or changing file never leaves a
-    partial ZIP entry. Only source-side errors become omissions; a failure to
-    write the spool or the archive still fails the export.
-    """
-    if (
-        render_index is not None
-        and render_index.has_passage_index
-        and can_scrub_archive_text_file(source)
-    ):
-        try:
-            before = source.stat()
-            if before.st_size <= 32 * 1024 * 1024:
-                raw = source.read_bytes()
-                after = source.stat()
-                if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or (
-                    len(raw) != after.st_size
-                ):
-                    return {"path": _display_path(source), "reason": "changed_during_export"}
-                out_bytes, redacted = scrub_binary_or_text_bytes(
-                    raw, suffix=source.suffix, index=render_index
-                )
-                archive.writestr(name, out_bytes)
-                entry: dict[str, Any] = {
-                    "archive_path": name,
-                    "bytes": len(out_bytes),
-                    "sha256": hashlib.sha256(out_bytes).hexdigest(),
-                }
-                if redacted:
-                    entry["redacted"] = True
-                return entry
-        except OSError as error:
-            return _unreadable(source, error)
-
-    digest = hashlib.sha256()
-    size = 0
-    with tempfile.SpooledTemporaryFile(max_size=_SPOOL_MEMORY_BYTES) as spool:
-        try:
-            before = source.stat()
-            stream = source.open("rb")
-        except OSError as error:
-            return _unreadable(source, error)
-        with stream:
-            while True:
-                try:
-                    chunk = stream.read(_CHUNK_BYTES)
-                except OSError as error:
-                    return _unreadable(source, error)
-                if not chunk:
-                    break
-                digest.update(chunk)
-                size += len(chunk)
-                spool.write(chunk)
-        try:
-            after = source.stat()
-        except OSError as error:
-            return _unreadable(source, error)
-        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or (
-            size != after.st_size
-        ):
-            return {"path": _display_path(source), "reason": "changed_during_export"}
-        spool.seek(0)
-        with archive.open(name, "w", force_zip64=True) as target:
-            shutil.copyfileobj(spool, target, _CHUNK_BYTES)
-    return {"archive_path": name, "bytes": size, "sha256": digest.hexdigest()}
+    """Return the archived entry, or the omission for a file that cannot be read stably."""
+    return _write_file(archive, source, name, render_index=render_index)
 
 
 def _snapshot_workspace_folder(
@@ -932,78 +1042,76 @@ def build_archive_with_summary(
                         render_index.record_omitted_image(omitted_art, key=f"artifact:{aid}")
                         manifest["omissions"].append(omitted_art.omission_entry(artifact_id=aid))
                         continue
-                roots = _roots(app, record.workspace_id)
-                owned = resolve_owned_artifact_path(
-                    app, version, workspace_root=roots[0] if roots else None
+                candidate, candidate_in_roots, stores = _resolve_artifact_candidates(
+                    app, record, version
                 )
-                candidate = Path(version.path).resolve() if version.path else None
-                if owned is not None and candidate is not None and version.sha256:
-                    retained_sources.setdefault(version.sha256, []).append((candidate, owned))
-                managed = resolve_workspace_state_artifact_path(
-                    version, workspace_root=roots[0] if roots else None
-                )
-                source = (
-                    owned
-                    or managed
-                    or (
-                        candidate
-                        if candidate and any(path_is_within(candidate, root) for root in roots)
-                        else None
-                    )
-                )
-                if source is not None:
-                    source = Path(win_extended_path(source))
                 item = {
                     "name": record.name,
                     "workspace_id": record.workspace_id,
                     **version.model_dump(mode="json"),
                 }
-                retained = recorded_read_bytes(transcript, version) if source is not None else None
-                if retained is not None:
-                    name = f"effects/{_segment(aid)}/{_segment(Path(record.name).name)}"
-                    out_retained = retained
-                    redacted_retained = False
-                    if render_index is not None and render_index.has_passage_index:
-                        out_retained, redacted_retained = scrub_binary_or_text_bytes(
-                            retained, suffix=Path(record.name).suffix, index=render_index
-                        )
-                    archive.writestr(name, out_retained)
-                    ret_sha = (
-                        hashlib.sha256(out_retained).hexdigest()
-                        if redacted_retained
-                        else version.sha256
+                name = f"effects/{_segment(aid)}/{_segment(Path(record.name).name)}"
+                logical_path = Path(version.path) if version.path else Path(record.name)
+                recorded_read = (
+                    _recorded_read_for_artifact(
+                        transcript, version, candidate_in_roots=candidate_in_roots
                     )
-                    file_entry: dict[str, Any] = {
-                        "archive_path": name,
-                        "bytes": len(out_retained),
-                        "sha256": ret_sha,
-                    }
-                    if redacted_retained:
-                        file_entry["redacted"] = True
-                    manifest["files"].append(file_entry)
-                    item.update(
-                        archive_path=name,
-                        byte_source="recorded_tool_read",
-                        source_call_id=version.producer["call_id"],
-                    )
-                elif source is None or not source.is_file():
-                    item["archive_path"] = None
-                    manifest["omissions"].append(
-                        {"artifact_id": aid, "reason": "recorded_bytes_unavailable"}
-                    )
-                else:
-                    name = f"effects/{_segment(aid)}/{_segment(Path(record.name).name)}"
-                    entry = _write_file(
+                    if candidate_in_roots or stores
+                    else None
+                )
+                entry, source_kind, matched_path, read_call_id, last_failure = (
+                    _archive_verified_version(
                         archive,
-                        source,
                         name,
+                        logical_path=logical_path,
                         expected_sha=version.sha256,
+                        stores=stores,
+                        recorded_read=recorded_read,
+                        fallback_source=candidate if candidate_in_roots else None,
                         render_index=render_index,
+                        mismatch_reason="recorded_bytes_changed",
                     )
+                )
+                if entry is not None:
                     manifest["files"].append(entry)
                     item["archive_path"] = name
-                    if version.sha256:
+                    if source_kind == "workspace_cas":
+                        item["byte_source"] = "workspace_cas"
+                    elif source_kind == "recorded_tool_read":
+                        item.update(byte_source="recorded_tool_read", source_call_id=read_call_id)
+                    if (
+                        candidate is not None
+                        and matched_path is not None
+                        and version.sha256
+                        and source_kind in {"provider_owned", "workspace_cas"}
+                    ):
+                        retained_sources.setdefault(version.sha256, []).append(
+                            (candidate, matched_path)
+                        )
+                    if version.sha256 and source_kind != "recorded_tool_read":
                         shas.setdefault(record.workspace_id, set()).add(version.sha256)
+                else:
+                    item["archive_path"] = None
+                    omission_meta: dict[str, Any] = {
+                        "artifact_id": aid,
+                        "name": record.name,
+                        "workspace_id": record.workspace_id,
+                    }
+                    if last_failure is not None:
+                        omission = {**omission_meta, **last_failure}
+                        if candidate is not None:
+                            omission["path"] = _display_path(candidate)
+                        manifest["omissions"].append(omission)
+                    else:
+                        unavailable: dict[str, Any] = {
+                            **omission_meta,
+                            "reason": "recorded_bytes_unavailable",
+                        }
+                        if version.path:
+                            unavailable["path"] = version.path
+                        if version.sha256:
+                            unavailable["expected_sha256"] = version.sha256
+                        manifest["omissions"].append(unavailable)
                 manifest["artifacts"].append(item)
             # Unregistered source files can still be precise consumed inputs:
             # the transform/context ledgers name them explicitly. Capture only
@@ -1019,31 +1127,21 @@ def build_archive_with_summary(
                         if context.get("path"):
                             if not any(p == context["path"] for p, _ in inputs):
                                 inputs.add((context["path"], None))
-            allowed = [
-                root
-                for row in [transcript, *transcript["children"]]
-                for root in _roots(app, row["session"]["workspace_id"])
-            ]
+            workspace_roots_by_id: dict[str, list[Path]] = {}
+            for row in [transcript, *transcript["children"]]:
+                row_wid = str(row["session"].get("workspace_id") or "")
+                if row_wid and row_wid not in workspace_roots_by_id:
+                    workspace_roots_by_id[row_wid] = _roots(app, row_wid)
             for original, sha in sorted(inputs, key=lambda item: (item[0], item[1] or "")):
                 source = Path(original).resolve()
-                if not any(path_is_within(source, root) for root in allowed):
+                matching_roots = [
+                    (wid, rlist)
+                    for wid, rlist in workspace_roots_by_id.items()
+                    if any(path_is_within(source, root) for root in rlist)
+                ]
+                if not matching_roots:
                     manifest["omissions"].append(
                         {"path": original, "reason": "input_outside_workspace"}
-                    )
-                    continue
-                original_name = source.name
-                if sha:
-                    source = next(
-                        (
-                            held
-                            for recorded, held in retained_sources.get(sha, [])
-                            if path_is_within(source, recorded) and path_is_within(recorded, source)
-                        ),
-                        source,
-                    )
-                if not source.is_file():
-                    manifest["omissions"].append(
-                        {"path": original, "reason": "consumed_input_unavailable"}
                     )
                     continue
                 if render_index is not None:
@@ -1052,14 +1150,75 @@ def build_archive_with_summary(
                         render_index.record_omitted_image(omitted_input, key=f"input:{original}")
                         manifest["omissions"].append(omitted_input.omission_entry(path=original))
                         continue
+                original_name = source.name
                 identity = f"{original}\0{sha or 'export_time'}".encode()
                 name = f"effects/inputs/{hashlib.sha256(identity).hexdigest()[:16]}/{_segment(original_name)}"
-                entry = _write_file(
-                    archive, source, name, expected_sha=sha, render_index=render_index
-                )
-                entry["source_path"] = original
-                entry["snapshot"] = "recorded_hash" if sha else "export_time"
-                manifest["files"].append(entry)
+                if sha:
+                    store_candidates: list[tuple[str, Path]] = []
+                    seen_paths: set[str] = set()
+                    for recorded, held in retained_sources.get(sha, []):
+                        if path_is_within(source, recorded) and path_is_within(recorded, source):
+                            key = os.path.normcase(str(held))
+                            if key not in seen_paths:
+                                seen_paths.add(key)
+                                store_candidates.append(("retained", held))
+                    for _, rlist in matching_roots:
+                        cas_path = _resolve_workspace_cas_blob(rlist, sha)
+                        if cas_path is not None:
+                            key = os.path.normcase(str(cas_path))
+                            if key not in seen_paths:
+                                seen_paths.add(key)
+                                store_candidates.append(("workspace_cas", cas_path))
+                    entry, source_kind, _, read_call_id, input_failure = _archive_verified_version(
+                        archive,
+                        name,
+                        logical_path=source,
+                        expected_sha=sha,
+                        stores=store_candidates,
+                        recorded_read=recorded_read_bytes_for_path(transcript, original, sha),
+                        fallback_source=source,
+                        render_index=render_index,
+                        mismatch_reason="consumed_input_changed",
+                    )
+                    if entry is not None:
+                        entry["source_path"] = original
+                        entry["snapshot"] = "recorded_hash"
+                        if source_kind == "workspace_cas":
+                            entry["byte_source"] = "workspace_cas"
+                        elif source_kind == "recorded_tool_read":
+                            entry["byte_source"] = "recorded_tool_read"
+                            entry["source_call_id"] = read_call_id
+                        manifest["files"].append(entry)
+                    elif input_failure is not None:
+                        manifest["omissions"].append({**input_failure, "path": original})
+                    else:
+                        manifest["omissions"].append(
+                            {
+                                "path": original,
+                                "reason": "consumed_input_unavailable",
+                                "expected_sha256": sha,
+                            }
+                        )
+                else:
+                    if not Path(win_extended_path(source)).is_file():
+                        manifest["omissions"].append(
+                            {"path": original, "reason": "consumed_input_unavailable"}
+                        )
+                        continue
+                    entry = _write_file(
+                        archive,
+                        source,
+                        name,
+                        expected_sha=None,
+                        render_index=render_index,
+                        logical_path=source,
+                    )
+                    if "reason" in entry:
+                        manifest["omissions"].append({**entry, "path": original})
+                        continue
+                    entry["source_path"] = original
+                    entry["snapshot"] = "export_time"
+                    manifest["files"].append(entry)
             if mode == "full":
                 wids = {
                     row["session"]["workspace_id"] for row in [transcript, *transcript["children"]]
@@ -1288,17 +1447,41 @@ def preview_session_document_omissions(
         if omitted_art is not None:
             render_index.record_omitted_image(omitted_art, key=f"artifact:{aid}")
             continue
-        if render_index.has_passage_index and version.path:
-            cpath = Path(version.path)
-            if can_scrub_archive_text_file(cpath):
+        if render_index.has_passage_index:
+            logical = Path(version.path) if version.path else Path(record.name)
+            if not can_scrub_archive_text_file(logical):
+                continue
+            candidate, candidate_in_roots, stores = _resolve_artifact_candidates(
+                app, record, version
+            )
+            raw_preview: bytes | None = None
+            for _, store_path in stores:
                 try:
-                    ext_c = Path(win_extended_path(cpath))
+                    ext_s = Path(win_extended_path(store_path))
+                    if ext_s.is_file() and ext_s.stat().st_size <= 32 * 1024 * 1024:
+                        data = ext_s.read_bytes()
+                        if not version.sha256 or hashlib.sha256(data).hexdigest() == version.sha256:
+                            raw_preview = data
+                            break
+                except OSError:
+                    continue
+            if raw_preview is None and (candidate_in_roots or stores):
+                matched = _recorded_read_for_artifact(
+                    transcript, version, candidate_in_roots=candidate_in_roots
+                )
+                if matched is not None:
+                    raw_preview = matched[0]
+            if raw_preview is None and candidate_in_roots and candidate is not None:
+                try:
+                    ext_c = Path(win_extended_path(candidate))
                     if ext_c.is_file() and ext_c.stat().st_size <= 32 * 1024 * 1024:
-                        scrub_binary_or_text_bytes(
-                            ext_c.read_bytes(), suffix=cpath.suffix, index=render_index
-                        )
+                        data = ext_c.read_bytes()
+                        if not version.sha256 or hashlib.sha256(data).hexdigest() == version.sha256:
+                            raw_preview = data
                 except OSError:
                     pass
+            if raw_preview is not None:
+                scrub_binary_or_text_bytes(raw_preview, suffix=logical.suffix, index=render_index)
 
     if mode == "full":
         wids = {row["session"]["workspace_id"] for row in [transcript, *transcript["children"]]}

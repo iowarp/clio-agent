@@ -12,6 +12,44 @@ from clio_agent.platform_paths import path_is_within
 _MAX_RECORDED_TEXT_BYTES = 16 * 1024 * 1024
 
 
+def _matching_read_payload(
+    record: dict[str, Any],
+    *,
+    tool_name: str | None,
+    target_path: Path,
+    expected_sha: str,
+    expected_size: int | None = None,
+) -> bytes | None:
+    if record.get("status") != "completed" or tool_name != "fs_read_file":
+        return None
+    output = record.get("output")
+    value = output.get("structuredContent") if isinstance(output, dict) else None
+    if not isinstance(value, dict):
+        return None
+    content, path = value.get("content"), value.get("path")
+    size_bytes = value.get("size_bytes")
+    if (
+        not isinstance(content, str)
+        or not isinstance(path, str)
+        or not isinstance(size_bytes, int)
+        or size_bytes < 0
+        or size_bytes > _MAX_RECORDED_TEXT_BYTES
+        or (expected_size is not None and size_bytes != expected_size)
+        or len(content) > size_bytes
+        or value.get("truncated") is not False
+        or not path_is_within(Path(path), target_path)
+        or not path_is_within(target_path, Path(path))
+    ):
+        return None
+    try:
+        payload = content.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    if len(payload) == size_bytes and hashlib.sha256(payload).hexdigest() == expected_sha:
+        return payload
+    return None
+
+
 def recorded_read_bytes(transcript: dict[str, Any], version: ArtifactVersion) -> bytes | None:
     """Return only an untruncated UTF-8 read matching this version's exact hash.
 
@@ -31,6 +69,7 @@ def recorded_read_bytes(transcript: dict[str, Any], version: ArtifactVersion) ->
         or version.size_bytes > _MAX_RECORDED_TEXT_BYTES
     ):
         return None
+    target_path = Path(version.path)
     for row in [transcript, *transcript.get("children", [])]:
         if row["session"]["id"] != producer.get("session_id"):
             continue
@@ -41,34 +80,50 @@ def recorded_read_bytes(transcript: dict[str, Any], version: ArtifactVersion) ->
             if part.get("type") == "tool_call"
         }
         for record in row.get("tool_records", []):
-            if (
-                record.get("call_id") != producer.get("call_id")
-                or record.get("status") != "completed"
-                or (record.get("tool") or tool_names.get(record["call_id"])) != "fs_read_file"
-            ):
+            if record.get("call_id") != producer.get("call_id"):
                 continue
-            output = record.get("output")
-            value = output.get("structuredContent") if isinstance(output, dict) else None
-            if not isinstance(value, dict):
-                continue
-            content, path = value.get("content"), value.get("path")
-            if (
-                not isinstance(content, str)
-                or len(content) > version.size_bytes
-                or not isinstance(path, str)
-                or value.get("truncated") is not False
-                or value.get("size_bytes") != version.size_bytes
-                or not path_is_within(Path(path), Path(version.path))
-                or not path_is_within(Path(version.path), Path(path))
-            ):
-                continue
-            try:
-                payload = content.encode("utf-8")
-            except UnicodeEncodeError:
-                continue
-            if (
-                len(payload) == version.size_bytes
-                and hashlib.sha256(payload).hexdigest() == version.sha256
-            ):
+            payload = _matching_read_payload(
+                record,
+                tool_name=record.get("tool") or tool_names.get(record["call_id"]),
+                target_path=target_path,
+                expected_sha=version.sha256,
+                expected_size=version.size_bytes,
+            )
+            if payload is not None:
                 return payload
+    return None
+
+
+def recorded_read_bytes_for_path(
+    transcript: dict[str, Any],
+    path: str | Path,
+    expected_sha: str,
+) -> tuple[bytes, str] | None:
+    """Recover exact recorded UTF-8 bytes for ``path`` matching ``expected_sha``.
+
+    Searches only the active-branch ``transcript`` tool records for a completed,
+    untruncated ``fs_read_file`` of the same resolved path whose UTF-8 bytes
+    match ``expected_sha`` and ``size_bytes`` exactly. Returns ``(bytes, call_id)``
+    or ``None``. Caller still owns workspace containment.
+    """
+    if not expected_sha or not str(path):
+        return None
+    target_path = Path(path)
+    for row in [transcript, *transcript.get("children", [])]:
+        tool_names = {
+            part["call_id"]: part.get("tool_name")
+            for message in row.get("messages", [])
+            for part in message.get("parts", [])
+            if part.get("type") == "tool_call"
+        }
+        for record in row.get("tool_records", []):
+            call_id = str(record.get("call_id") or "")
+            payload = _matching_read_payload(
+                record,
+                tool_name=record.get("tool") or tool_names.get(call_id),
+                target_path=target_path,
+                expected_sha=expected_sha,
+            )
+            if payload is not None:
+                return payload, call_id
     return None
