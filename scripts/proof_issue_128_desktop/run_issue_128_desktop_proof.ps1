@@ -20,7 +20,8 @@
   refusals incl. unreachable SSH, clean reopen, pinned install, trust, provenance,
   Reload while pinned, Follow branch, restart persistence, uninstall, and removal
   persisting over a second restart. Synthetic disposable data only.
-  Does not deploy, modify global machine settings, or touch user SSH profiles.
+  Does not deploy or touch user SSH profiles. On the ephemeral hosted runner only, it
+  sets (and clears) an HKLM WebView2 policy scoped to clio-desktop.exe for CDP.
 #>
 [CmdletBinding()]
 param(
@@ -290,56 +291,70 @@ $installedPackReceipt = Join-Path $installDir 'data\bundled-runtime\pack.sha256'
 $installedRuntimeLog = Join-Path $installDir 'data\runtime-install.log'
 $runtimeManifest = Join-Path $installDir 'data\bundled-runtime\gact-runtime\runtime.json'
 if (-not (Test-Path -LiteralPath $desktopExe -PathType Leaf)) { throw "Missing $desktopExe" }
-if (-not (Test-Path -LiteralPath $runtimeManifest -PathType Leaf)) { throw "Missing $runtimeManifest" }
-if (-not (Test-Path -LiteralPath $installedPackManifest -PathType Leaf)) { throw "Missing $installedPackManifest" }
-if (-not (Test-Path -LiteralPath $installedPackReceipt -PathType Leaf)) { throw "Missing $installedPackReceipt" }
-if ((Test-Path -LiteralPath $installedRuntimeLog -PathType Leaf) -and -not (Test-Path -LiteralPath $runtimeInstallLog -PathType Leaf)) {
-  Copy-Item -LiteralPath $installedRuntimeLog -Destination $runtimeInstallLog -Force
-}
+Write-Host "NSIS install finished; the runtime unpacks on the first Desktop launch from CLIO_INSTALL_DOWNLOADS."
 
-# Verify installed pack manifest and receipt match the bundle manifest exactly.
-$installedPackSha = (Get-FileHash -LiteralPath $installedPackManifest -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($installedPackSha -ne $packInfo.Sha256) {
-  throw "Installed gact-runtime.pack.json SHA-256 ($installedPackSha) differs from bundle pack_manifest ($($packInfo.Sha256))"
-}
-$receiptSha = (Get-Content -LiteralPath $installedPackReceipt -Raw -Encoding utf8).Trim().ToLowerInvariant()
-if ($receiptSha -ne $archiveInfo.Sha256) {
-  throw "Installed runtime pack.sha256 receipt ($receiptSha) differs from verified runtime_archive ($($archiveInfo.Sha256))"
-}
+# The installer only lays down Desktop; its first launch unpacks the staged runtime.
+# Wait for that unpack (bounded), then verify it came from the verified archive only.
+function Assert-InstalledRuntime {
+  param([object]$Desktop, [int]$TimeoutSeconds = 900)
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while (-not ((Test-Path -LiteralPath $runtimeManifest -PathType Leaf) -and (Test-Path -LiteralPath $installedPackReceipt -PathType Leaf))) {
+    if ($Desktop.Proc.HasExited) { throw "Desktop exited ($($Desktop.Proc.ExitCode)) before the runtime was unpacked" }
+    if ((Get-Date) -gt $deadline) { throw "The runtime was not unpacked within ${TimeoutSeconds}s of the first launch" }
+    Start-Sleep -Seconds 2
+  }
+  Start-Sleep -Seconds 2
+  if (-not (Test-Path -LiteralPath $installedPackManifest -PathType Leaf)) { throw "Missing $installedPackManifest" }
+  if ((Test-Path -LiteralPath $installedRuntimeLog -PathType Leaf) -and -not (Test-Path -LiteralPath $runtimeInstallLog -PathType Leaf)) {
+    Copy-Item -LiteralPath $installedRuntimeLog -Destination $runtimeInstallLog -Force
+  }
 
-# Reject any network fallback during runtime unpack (runtime_pack.rs PackOrigin::Url strings).
-$logCandidates = @($installedRuntimeLog, $runtimeInstallLog) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
-if ($logCandidates.Count -eq 0) {
-  throw "Missing runtime-install.log after NSIS install; cannot prove local CLIO_INSTALL_DOWNLOADS origin without network fallback"
-}
-$combinedInstallLog = ($logCandidates | ForEach-Object { Get-Content -LiteralPath $_ -Raw -Encoding utf8 }) -join "`n"
-foreach ($forbidden in @(
-  'trying the release download instead.',
-  'Downloading and unpacking the CLIO runtime...',
-  'download the CLIO runtime from'
-)) {
-  if ($combinedInstallLog.Contains($forbidden)) {
-    throw "Rejected network fallback during runtime install: found '$forbidden' in runtime-install.log"
+  # Verify installed pack manifest and receipt match the bundle manifest exactly.
+  $installedPackSha = (Get-FileHash -LiteralPath $installedPackManifest -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($installedPackSha -ne $packInfo.Sha256) {
+    throw "Installed gact-runtime.pack.json SHA-256 ($installedPackSha) differs from bundle pack_manifest ($($packInfo.Sha256))"
   }
-}
-if (-not $combinedInstallLog.Contains('Unpacking the CLIO runtime while it downloads...')) {
-  throw 'Expected local CLIO_INSTALL_DOWNLOADS unpack marker ("Unpacking the CLIO runtime while it downloads...") in runtime-install.log'
-}
+  $receiptSha = (Get-Content -LiteralPath $installedPackReceipt -Raw -Encoding utf8).Trim().ToLowerInvariant()
+  if ($receiptSha -ne $archiveInfo.Sha256) {
+    throw "Installed runtime pack.sha256 receipt ($receiptSha) differs from verified runtime_archive ($($archiveInfo.Sha256))"
+  }
 
-@{
-  schema = 1
-  verified_pins = @{
-    clio_agent = $manifestAgentSha
-    gact_tui = $manifestGactSha
+  # Reject any network fallback during runtime unpack (runtime_pack.rs PackOrigin::Url strings).
+  $logCandidates = @($installedRuntimeLog, $runtimeInstallLog) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+  if ($logCandidates.Count -eq 0) {
+    throw "Missing runtime-install.log after the first launch; cannot prove local CLIO_INSTALL_DOWNLOADS origin without network fallback"
   }
-  verified_artifacts = @{
-    nsis_installer = @{ file = $nsisInfo.File; sha256 = $nsisInfo.Sha256; size_bytes = $nsisInfo.SizeBytes }
-    runtime_archive = @{ file = $archiveInfo.File; sha256 = $archiveInfo.Sha256; size_bytes = $archiveInfo.SizeBytes }
-    pack_manifest = @{ file = $packInfo.File; sha256 = $packInfo.Sha256; asset = $packAsset }
+  $combinedInstallLog = ($logCandidates | ForEach-Object { Get-Content -LiteralPath $_ -Raw -Encoding utf8 }) -join "`n"
+  foreach ($forbidden in @(
+    'trying the release download instead.',
+    'Downloading and unpacking the CLIO runtime...',
+    'download the CLIO runtime from'
+  )) {
+    if ($combinedInstallLog.Contains($forbidden)) {
+      throw "Rejected network fallback during runtime install: found '$forbidden' in runtime-install.log"
+    }
   }
-  staged_download_asset = $packAsset
-  network_fallback_detected = $false
-} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $EvidenceDir 'manifest-verification.json') -Encoding utf8
+  if (-not $combinedInstallLog.Contains('Unpacking the CLIO runtime while it downloads...')) {
+    throw 'Expected local CLIO_INSTALL_DOWNLOADS unpack marker ("Unpacking the CLIO runtime while it downloads...") in runtime-install.log'
+  }
+
+  @{
+    schema = 1
+    verified_pins = @{
+      clio_agent = $manifestAgentSha
+      gact_tui = $manifestGactSha
+    }
+    verified_artifacts = @{
+      nsis_installer = @{ file = $nsisInfo.File; sha256 = $nsisInfo.Sha256; size_bytes = $nsisInfo.SizeBytes }
+      runtime_archive = @{ file = $archiveInfo.File; sha256 = $archiveInfo.Sha256; size_bytes = $archiveInfo.SizeBytes }
+      pack_manifest = @{ file = $packInfo.File; sha256 = $packInfo.Sha256; asset = $packAsset }
+    }
+    staged_download_asset = $packAsset
+    runtime_unpacked_on_first_launch = $true
+    network_fallback_detected = $false
+  } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $EvidenceDir 'manifest-verification.json') -Encoding utf8
+  Write-Host 'Runtime unpacked from the verified staged archive; no network fallback.'
+}
 
 # ---------------------------------------------------------------------------
 # gact-tui #128: the Git-backed Marketplace journey on the installed Desktop.
@@ -390,16 +405,33 @@ function Invoke-Driver {
   if ($LASTEXITCODE -ne 0) { throw "Desktop #128 driver phase '$Phase' failed with exit code $LASTEXITCODE" }
 }
 
+function Set-HostedWebView2CdpPolicy {
+  param([int]$Port)
+  # WebView2 >= 150 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS for elevated processes,
+  # and hosted runners are elevated. On the ephemeral runner only, scope an HKLM policy
+  # to clio-desktop.exe (same approach as the builder's own upgrade proof).
+  if ($env:GITHUB_ACTIONS -ne 'true') { return }
+  New-Item -Path $script:Wv2PolicyKey -Force | Out-Null
+  New-ItemProperty -Path $script:Wv2PolicyKey -Name 'clio-desktop.exe' -PropertyType String -Force `
+    -Value "--remote-debugging-port=$Port --remote-allow-origins=*" | Out-Null
+}
+function Clear-HostedWebView2CdpPolicy {
+  if ($env:GITHUB_ACTIONS -ne 'true') { return }
+  Remove-ItemProperty -Path $script:Wv2PolicyKey -Name 'clio-desktop.exe' -ErrorAction SilentlyContinue
+}
+$script:Wv2PolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+
 function Start-Desktop {
-  param([int]$Launch)
+  param([int]$Launch, [int]$CdpTimeoutSeconds = 120)
   $cdpPort = Get-FreePortBlock -Count 1
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$cdpPort"
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$cdpPort --remote-allow-origins=*"
+  Set-HostedWebView2CdpPolicy -Port $cdpPort
   $proc = Start-Process -FilePath $desktopExe -WorkingDirectory $WorkRoot -PassThru `
     -RedirectStandardOutput (Join-Path $EvidenceDir "desktop-$Launch.log") `
     -RedirectStandardError (Join-Path $EvidenceDir "desktop-$Launch.err.log")
   [void]$proc.Handle
   $cdpUrl = "http://127.0.0.1:$cdpPort"
-  $deadline = (Get-Date).AddSeconds(90)
+  $deadline = (Get-Date).AddSeconds($CdpTimeoutSeconds)
   while ((Get-Date) -lt $deadline) {
     if ($proc.HasExited) { throw "clio-desktop.exe launch $Launch exited early ($($proc.ExitCode))" }
     try {
@@ -412,7 +444,7 @@ function Start-Desktop {
       Start-Sleep -Milliseconds 250
     }
   }
-  throw "Launch ${Launch}: WebView2 did not expose CDP at $cdpUrl within 90s"
+  throw "Launch ${Launch}: WebView2 did not expose CDP at $cdpUrl within ${CdpTimeoutSeconds}s"
 }
 
 # Quit through the close prompt's Quit button, then wait for Desktop and everything it
@@ -486,7 +518,9 @@ $env:CLIO_ARC_CTE_RAM_CAPACITY = '64MB'
 $env:CLIO_ENV_FILE_LOADED = '1'
 $env:CLIO_GACT_URL = 'http://127.0.0.1:9'
 $env:WEBVIEW2_USER_DATA_FOLDER = $webviewProfile
-
+# The first launch unpacks the runtime from the verified staged archive only.
+$env:CLIO_INSTALL_DOWNLOADS = $downloadsDir
+$env:CLIO_INSTALL_LOG = $runtimeInstallLog
 try {
   # 1. A synthetic Git marketplace on a loopback git daemon (Git for Windows on the runner).
   New-Item -ItemType Directory -Path $gitRoot -Force | Out-Null
@@ -499,7 +533,9 @@ try {
   Write-Host "Synthetic marketplace served at git://127.0.0.1:$gitPort/$repoName"
 
   # 2. First launch: refusals, reopen, install, trust, provenance, pinned reload, follow.
-  $desktop = Start-Desktop -Launch 1
+  $desktop = Start-Desktop -Launch 1 -CdpTimeoutSeconds 900
+  Assert-InstalledRuntime -Desktop $desktop
+  $summary.runtime_unpacked_from_verified_archive = $true
   Invoke-Driver -Phase 'pre' -CdpUrl $desktop.CdpUrl
   $summary.phases.pre = 'passed'
   Stop-DesktopThroughUi -Desktop $desktop
@@ -542,4 +578,5 @@ try {
   if (Test-Path -LiteralPath $stateFile -PathType Leaf) {
     Copy-Item -LiteralPath $stateFile -Destination (Join-Path $EvidenceDir 'journey-state.json') -Force
   }
+  Clear-HostedWebView2CdpPolicy
 }

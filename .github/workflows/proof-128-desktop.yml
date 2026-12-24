@@ -6,7 +6,7 @@
 # touches the default branch. Before the single push, replace the three
 # placeholders under env with the coordinator-supplied values. The first step
 # fails closed while any placeholder remains or a value is malformed.
-name: Proof gact-tui #128 Desktop Git Marketplace (Disposable)
+name: 'Proof gact-tui #128 Desktop Git Marketplace (Disposable)'
 
 on:
   push:
