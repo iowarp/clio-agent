@@ -665,19 +665,36 @@ def _case_r(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
             proof.data["N_child_requests"],
         )
         resumed = proof.mark("person_resumed_n3")
-        proof.data["resume"] = clio.post(
-            f"/v1/sessions/{child_n}/agent-controls/{handles['N3']}/resume"
+        # The person's Stop of the N re-wait cancels N3 with its parent; a cancelled
+        # assignment cannot be resumed, so the receipt names the person's message instead.
+        n3_ended = proof.data["after_restart"]["N3"].get("status") in TERMINAL
+        check(
+            proof,
+            ("resume it" not in proof.data["N_send"]) == n3_ended,
+            "the held receipt names a release the person can use",
+            {"n3_ended": n3_ended, "receipt": proof.data["N_send"]},
         )
-        proof.data["n3_after_resume"] = wait_for(
-            lambda: _ended(clio, handles["N3"]),
+        if n3_ended:
+            with clio.client() as client:
+                client.messages.post(child_n, "Please continue and give your answer.")
+        else:
+            proof.data["resume"] = clio.post(
+                f"/v1/sessions/{child_n}/agent-controls/{handles['N3']}/resume"
+            )
+        proof.data["n3_after_release"] = wait_for(
+            lambda: (
+                any("ANSWER-N3" in t for t in _texts(clio, child_n))
+                and _status(clio, child_n) not in BUSY
+            )
+            or None,
             300,
-            "the resumed N3 to finish",
+            "the released N3 to answer",
         )
         proof.data["N_child_texts_after_resume"] = _texts(clio, child_n)
         check(
             proof,
             any("ANSWER-N3" in t for t in proof.data["N_child_texts_after_resume"]),
-            "the held message ran once the person resumed N3",
+            "the held message ran once the person released N3",
             None,
         )
         proof.data["cpu_after_restart"] = cpu.window(restarted, time.time())
