@@ -242,6 +242,99 @@ def test_a_local_folder_as_a_source(client: ClioClient, tmp_path: Path) -> None:
         sources.add(workspace.id, "local", str(tmp_path / "nowhere"))
 
 
+def test_relay_jobs_keep_identity_and_parent_permissions(client: ClioClient, app: Any) -> None:
+    from clio_agent.arc.task_types import BackendReference, TaskOwner, TaskSnapshot
+    from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META
+
+    tasks = Tasks(client)
+    sid = client.sessions.create(title="Study").id
+    client.messages.post(sid, "hello")
+    turn = _settled(tasks, sid)
+    stamp = turn.updated_at
+    operation = TaskSnapshot(
+        handle="task_relay",
+        owner=TaskOwner(
+            human_id=app.state.human_principal,
+            session_id=sid,
+            assignment_id=turn.handle,
+            parent_handle=turn.handle,
+        ),
+        kind="MCP",
+        label="Run",
+        invocation_id="call_relay",
+        tool="relay_run",
+        backend=BackendReference(owner="external_mcp", server="relay", task_id="op_1"),
+        created_at=stamp,
+        updated_at=stamp,
+        status="running",
+        metadata={
+            RELAY_JOB_META: {
+                "jobs": [
+                    {"job_id": "33735", "phase": "ended", "ended_at": stamp},
+                    {"job_id": "33736", "phase": "running"},
+                    {"job_id": "33735", "phase": "queued"},
+                ]
+            }
+        },
+    )
+    app.state.task_history.record_snapshot(operation, observation_id="relay-started")
+    finished, running, repeated = [
+        task.handle
+        for task in tasks.query(sid, kind="MCP")
+        if task.owner.get("parent_handle") == operation.handle
+    ]
+    assert len({finished, running, repeated}) == 3
+
+    def query(handle: str, **filters: Any) -> dict[str, Any]:
+        return request(
+            client, "GET", f"/v1/sessions/{sid}/tasks/query", params={"handle": handle, **filters}
+        ).json()
+
+    assert query(repeated, status="queued", active_only=True)["tasks"][0]["handle"] == repeated
+    assert query(finished, status="queued")["tasks"] == []
+    assert query(finished, active_only=True)["total"] == 0
+    assert query(finished, updated_since=stamp)["total"] == 0
+    assert query(finished)["tasks"][0]["status"] == "completed"
+    observed = tasks.observe(sid, [finished, running])
+    done, live = observed["tasks"]
+    assert (done["handle"], done["backend"]["job_id"], done["status"]) == (
+        finished,
+        "33735",
+        "completed",
+    )
+    assert (live["handle"], live["backend"]["job_id"], live["status"]) == (
+        running,
+        "33736",
+        "running",
+    )
+    assert "output" not in done and not observed["settled"]
+    assert tasks.observe(sid, finished)["settled"]
+    assert not tasks.observe(sid, [finished, running], cursor=observed["cursor"])["tasks"]
+    subscribed = request(
+        client, "POST", f"/v1/sessions/{sid}/tasks/observe", json={"tasks": running, "notify": True}
+    ).json()
+    assert subscribed["tasks"][0]["handle"] == running
+    assert subscribed["subscription_errors"] == [
+        {
+            "handle": running,
+            "error": "subscription_requires_parent",
+            "parent_handle": operation.handle,
+        }
+    ]
+    missing = operation.handle + ":job:999"
+    assert query(missing)["total"] == 0
+    assert tasks.observe(sid, missing)["tasks"] == [
+        {"handle": missing, "error": "task_unavailable"}
+    ]
+    stranger = app.state.conversations.caller(client.sessions.create(title="Other").id)
+    assert not app.state.task_operations.query(stranger, handle=finished, scope="authorized")[
+        "tasks"
+    ]
+    assert asyncio.run(app.state.task_operations.observe(stranger, finished))["tasks"] == [
+        {"handle": finished, "error": "task_unavailable"}
+    ]
+
+
 def test_tasks(client: ClioClient) -> None:
     tasks = Tasks(client)
     session = client.sessions.create(title="work")

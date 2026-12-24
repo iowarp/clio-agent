@@ -1,13 +1,15 @@
 """Authoritative tool-output reference discovery for session export.
 
-A session's ``tool-output/<session_id>/`` directory is optional: sessions whose
-tool calls stayed inline never create it. Export must therefore distinguish a
-never-needed directory from missing referenced outputs without guessing from
-user/assistant prose or arbitrary filenames.
+A session's ``tool-output/<session_id>/`` directory — and its optional legacy
+compaction directory ``<user_data_dir>/tool-output/<session_id>/legacy-spill/``
+— are optional: sessions whose tool calls stayed inline never create them.
+Export must therefore distinguish a never-needed directory from missing
+referenced outputs without guessing from user/assistant prose or arbitrary
+filenames.
 
 Recorded paths discovered here are evidence only, never authority for
 filesystem reads. :func:`clio_agent.gact.session_export_archive.include_tool_outputs`
-still enumerates only the server-resolved owning session folder.
+still enumerates only the server-resolved owning session directories.
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
 
+from clio_agent.gact.legacy_transcript_bound import LEGACY_SPILL_SUBDIR, LEGACY_TEXT_SPILL_RE
+from clio_agent.gact.structured_wire_bound import BOUNDED_MARKER
 from clio_agent.gact.task_result_spill import TASK_RESULT_SAVED_REASON
 from clio_agent.gact.viewed_media import MANAGED_REFERENCE
 from clio_agent.tools.mcp_result_projection import RESULT_SPILLED_MARKER, RESULT_SPILLED_SOURCE
@@ -28,6 +32,7 @@ from clio_agent.tools.servers.shell_spill_store import SPILL_DIRNAME
 
 _RESULT_SPILLED_PATH_RE = re.compile(r"the full result is in `([^`\r\n]+)`")
 _RESULT_SPILLED_UNSAVED_PHRASE = "the full result could not be saved"
+_LEGACY_SUBDIR_NORM = os.path.normcase(LEGACY_SPILL_SUBDIR)
 
 
 @dataclass
@@ -35,21 +40,23 @@ class ReferencedToolOutputs:
     """Structured tool-output references owned by, or unresolved for, one session."""
 
     owned_relative_paths: dict[str, str] = field(default_factory=dict)
+    legacy_relative_paths: dict[str, str] = field(default_factory=dict)
     unowned_references: list[str] = field(default_factory=list)
     has_unspecified_store_reference: bool = False
-
-    @property
-    def needs_store(self) -> bool:
-        """Whether this session's authoritative records require its tool-output store."""
-        return bool(self.owned_relative_paths or self.has_unspecified_store_reference)
+    missing_tool_lists: list[str] = field(default_factory=list)
 
 
-def _store_reference(raw: str) -> tuple[str, str] | None:
-    """Read only the stable store suffix, including paths recorded before a move."""
+def _store_reference(raw: str) -> tuple[str, str, bool] | None:
+    """Read only the stable store suffix, including paths recorded before a move.
+
+    Returns ``(session_id, relative_posix_path, is_legacy_spill)`` or ``None``
+    when ``raw`` is outside any canonical ``tool-output/<sid>/`` layout.
+    """
+    is_managed = raw.startswith(MANAGED_REFERENCE)
     parts = PurePosixPath(raw.removeprefix(MANAGED_REFERENCE).replace("\\", "/")).parts
     if ".." in parts:
         return None
-    if not raw.startswith(MANAGED_REFERENCE):
+    if not is_managed:
         for i in range(len(parts) - 3, -1, -1):
             if os.path.normcase(parts[i]) == SPILL_DIRNAME:
                 parts = parts[i + 1 :]
@@ -58,7 +65,13 @@ def _store_reference(raw: str) -> tuple[str, str] | None:
             return None
     if len(parts) < 2 or any(":" in part for part in parts):
         return None
-    return parts[0], "/".join(parts[1:])
+    sid = parts[0]
+    tail = parts[1:]
+    if not is_managed and os.path.normcase(tail[0]) == _LEGACY_SUBDIR_NORM:
+        if len(tail) < 2:
+            return None
+        return sid, "/".join(tail[1:]), True
+    return sid, "/".join(tail), False
 
 
 def _parse_json_container(raw: str) -> Any:
@@ -92,6 +105,20 @@ def _extract_result_spilled_ref(
     return None, authoritative_injection
 
 
+def _extract_legacy_text_spill_ref(text: str) -> str | None:
+    """Extract a saved legacy-spill path from ``_bound_text_with_spill``'s trailing marker."""
+    match = LEGACY_TEXT_SPILL_RE.search(text)
+    if match is None:
+        return None
+    candidate = match.group(1).strip()
+    if not candidate:
+        return None
+    parsed = _store_reference(candidate)
+    if parsed is None or not parsed[2]:
+        return None
+    return candidate
+
+
 def _collect_structured_paths(value: Any) -> list[str]:
     """Extract only typed tool-output file paths from structured tool result payloads.
 
@@ -116,6 +143,9 @@ def _collect_structured_paths(value: Any) -> list[str]:
                 if spilled_path is not None:
                     found.append(spilled_path)
                     continue
+                legacy_path = _extract_legacy_text_spill_ref(text)
+                if legacy_path is not None:
+                    found.append(legacy_path)
                 parsed = _parse_json_container(text)
                 if parsed is not None:
                     walk_mapping(parsed)
@@ -180,6 +210,16 @@ def _collect_structured_paths(value: Any) -> list[str]:
         if isinstance(rg_file, str) and rg_file.strip():
             found.append(rg_file.strip())
 
+        # 7. Legacy transcript compaction spill (legacy_transcript_bound.py).
+        if (
+            node.get("truncated") is True
+            or node.get(BOUNDED_MARKER) is True
+            or node.get("name") == "_omitted"
+        ):
+            full_path = node.get("full_output_path")
+            if isinstance(full_path, str) and full_path.strip():
+                found.append(full_path.strip())
+
         # Nested MCP CallToolResult envelopes (e.g. task-wrapped shell_bash results).
         if any(
             k in node for k in ("isError", "resultType", "structuredContent", "structured_content")
@@ -197,6 +237,9 @@ def _collect_structured_paths(value: Any) -> list[str]:
         if spilled_path is not None:
             found.append(spilled_path)
         else:
+            legacy_path = _extract_legacy_text_spill_ref(value)
+            if legacy_path is not None:
+                found.append(legacy_path)
             parsed = _parse_json_container(value)
             if parsed is not None:
                 walk_mapping(parsed)
@@ -212,12 +255,39 @@ def _collect_structured_paths(value: Any) -> list[str]:
     return found
 
 
+def _collect_legacy_part_refs(part: Mapping[str, Any], out: list[str]) -> None:
+    """Collect authoritative legacy-compaction spill paths from a tool part."""
+    for key in ("arguments", "input"):
+        val = part.get(key)
+        if isinstance(val, Mapping) and val.get("truncated") is True:
+            full_path = val.get("full_output_path")
+            if isinstance(full_path, str) and full_path.strip():
+                out.append(full_path.strip())
+        elif isinstance(val, str):
+            legacy_path = _extract_legacy_text_spill_ref(val)
+            if legacy_path is not None:
+                out.append(legacy_path)
+
+    pres = part.get("presentation")
+    if isinstance(pres, Mapping) and isinstance(pres.get("blocks"), list):
+        for block in pres["blocks"]:
+            if not isinstance(block, Mapping):
+                continue
+            for field_name in ("text", "detail"):
+                text = block.get(field_name)
+                if isinstance(text, str):
+                    legacy_path = _extract_legacy_text_spill_ref(text)
+                    if legacy_path is not None:
+                        out.append(legacy_path)
+
+
 def _iter_structured_tool_outputs(
     row: Mapping[str, Any],
+    refs: ReferencedToolOutputs,
 ) -> tuple[Iterable[Any], list[str], bool]:
-    """Yield structured tool output objects, injection-named paths, and unspecified spill flag."""
+    """Yield structured tool output objects, direct spill paths, and unspecified spill flag."""
     payloads: list[Any] = []
-    injection_refs: list[str] = []
+    direct_refs: list[str] = []
     has_unspecified_spilled_injection = False
 
     for record in row.get("tool_records") or ():
@@ -236,6 +306,31 @@ def _iter_structured_tool_outputs(
     for message in row.get("messages") or ():
         if not isinstance(message, Mapping):
             continue
+        msg_meta = message.get("metadata")
+        if isinstance(msg_meta, Mapping):
+            before = len(direct_refs)
+            truncated = msg_meta.get("tools_called_truncated") is True
+            spill_path = msg_meta.get("tools_called_spill_path")
+            if isinstance(spill_path, str) and spill_path.strip():
+                direct_refs.append(spill_path.strip())
+            tools_called = msg_meta.get("tools_called")
+            if isinstance(tools_called, list):
+                for item in tools_called:
+                    if isinstance(item, Mapping) and item.get("name") == "_omitted":
+                        truncated = True
+                        full_path = item.get("full_output_path")
+                        if isinstance(full_path, str) and full_path.strip():
+                            direct_refs.append(full_path.strip())
+            if truncated and len(direct_refs) == before:
+                refs.missing_tool_lists.append(str(message.get("id") or ""))
+            for key, val in msg_meta.items():
+                if key == "tools_called":
+                    continue
+                if isinstance(val, Mapping) and val.get("truncated") is True:
+                    full_path = val.get("full_output_path")
+                    if isinstance(full_path, str) and full_path.strip():
+                        direct_refs.append(full_path.strip())
+
         for part in message.get("parts") or ():
             if not isinstance(part, Mapping):
                 continue
@@ -247,13 +342,20 @@ def _iter_structured_tool_outputs(
                         text, authoritative_injection=True
                     )
                     if spilled_path is not None:
-                        injection_refs.append(spilled_path)
+                        direct_refs.append(spilled_path)
                     elif unspecified:
                         has_unspecified_spilled_injection = True
                 else:
                     has_unspecified_spilled_injection = True
                 continue
-            if part_type != "tool_result":
+            if part_type not in {"tool_call", "tool_result"}:
+                continue
+            _collect_legacy_part_refs(part, direct_refs)
+            if part_type == "tool_call":
+                for key in ("text", "content"):
+                    text = part.get(key)
+                    if isinstance(text, str) and (path := _extract_legacy_text_spill_ref(text)):
+                        direct_refs.append(path)
                 continue
             for key in ("result", "structured_content", "text", "content", "content_blocks"):
                 if key in part:
@@ -262,7 +364,7 @@ def _iter_structured_tool_outputs(
             if isinstance(metadata, Mapping) and "result" in metadata:
                 payloads.append(metadata["result"])
 
-    return payloads, injection_refs, has_unspecified_spilled_injection
+    return payloads, direct_refs, has_unspecified_spilled_injection
 
 
 def referenced_tool_outputs(
@@ -273,7 +375,7 @@ def referenced_tool_outputs(
     owners = {os.path.normcase(sid): refs for sid, refs in by_session.items()}
     for row in rows:
         refs = by_session[row["session"]["id"]]
-        payloads, paths, unspecified = _iter_structured_tool_outputs(row)
+        payloads, paths, unspecified = _iter_structured_tool_outputs(row, refs)
         refs.has_unspecified_store_reference = unspecified
         for payload in payloads:
             paths.extend(_collect_structured_paths(payload))
@@ -282,6 +384,7 @@ def referenced_tool_outputs(
             if target is None or (owner := owners.get(os.path.normcase(target[0]))) is None:
                 refs.unowned_references.append(raw)
                 continue
-            rel = target[1]
-            owner.owned_relative_paths.setdefault(os.path.normcase(rel), rel)
+            _, rel, is_legacy = target
+            bucket = owner.legacy_relative_paths if is_legacy else owner.owned_relative_paths
+            bucket.setdefault(os.path.normcase(rel), rel)
     return by_session

@@ -14,6 +14,7 @@ from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.child_report_fit import report_room
 from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.read_only_outcomes import outcomes_recorded
+from clio_agent.gact.relay_job_runs import ProjectedRelayJob
 from clio_agent.gact.task_access import TaskAccess
 from clio_agent.gact.task_tool_collection import collected as _collected
 from clio_agent.gact.tool_observation import CollectedTaskResult
@@ -82,10 +83,16 @@ def _task_read(value: dict[str, Any]) -> CollectedTaskResult:
     rows = [row for row in value.get("tasks", ()) if row.get("handle") and not row.get("error")]
     reads = value.read_handles if isinstance(value, CollectedTaskResult) else ()
     observations = value.observe_handles if isinstance(value, CollectedTaskResult) else ()
+    # Session mail rechecks real Core identities before the agent sees this page.
+    disclosed = (
+        row["owner"]["parent_handle"] if isinstance(row, ProjectedRelayJob) else row["handle"]
+        for row in rows
+        if "owner" in row
+    )
     return CollectedTaskResult(
         value,
         (),
-        tuple(dict.fromkeys((*reads, *(row["handle"] for row in rows if "owner" in row)))),
+        tuple(dict.fromkeys((*reads, *disclosed))),
         observe_handles=tuple(
             dict.fromkeys((*observations, *(row["handle"] for row in rows if "owner" not in row)))
         ),

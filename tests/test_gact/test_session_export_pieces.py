@@ -16,6 +16,8 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
+from clio_agent.arc.schema import Segment
+from clio_agent.gact.legacy_transcript_bound import bound_legacy_chunk_segments
 from clio_agent.gact.session_export_archive import include_tool_outputs
 from clio_agent.gact.session_export_pieces import (
     ARCHIVE_PIECES_FORMAT,
@@ -34,6 +36,7 @@ def test_archive_distinguishes_inline_sessions_from_missing_child_outputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("CLIO_AGENT_DATA_DIR", str(tmp_path / "data"))
     app = FastAPI()
     app.state.workspaces = {"ws": SimpleNamespace(root_path=str(tmp_path))}
     store = spill_directory(tmp_path, session_id="sess_child")
@@ -257,6 +260,91 @@ def _make_session_row(
     if relationship is not None:
         row["relationship"] = relationship
     return row
+
+
+def test_compacted_tool_lists_recover_offline_and_report_missing_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    app = FastAPI()
+    app.state.workspaces = {"ws_test": SimpleNamespace(root_path=str(tmp_path))}
+    sid = "sess_study"
+    counts = [92, 59, 29, 28]
+    row = _make_session_row(sid, "Study", message_count=4, large_payload="inline")
+    originals = [
+        [{"name": "read", "index": i, "detail": "x" * 2500} for i in range(n)] for n in counts
+    ]
+    segments = []
+    for i, (message, calls) in enumerate(zip(row["messages"], originals, strict=True)):
+        message["metadata"] = {"tools_called": calls}
+        segments.append(
+            Segment(
+                scope="_events/m",
+                kind="observation",
+                session_id=sid,
+                step=i,
+                logical_time=i,
+                order=float(i),
+                content={"message_id": message["id"], "message": message},
+            )
+        )
+    compacted, _, _ = bound_legacy_chunk_segments(segments, session_id=sid)
+    row["messages"] = [segment.content["message"] for segment in compacted]
+    metadata = [message["metadata"] for message in row["messages"]]
+    paths = [Path(item["tools_called_spill_path"]) for item in metadata]
+    transcript = {"version": "1", "mode": "transcript", "children": [], **row}
+
+    def export() -> tuple[dict[str, Any], bytes]:
+        manifest: dict[str, Any] = {
+            "session_id": sid,
+            "files": [],
+            "omissions": [],
+            "delivery": "single_html",
+            "artifacts": [],
+            "skill_files": [],
+            "workspace_folders": [],
+            "mode": "transcript",
+        }
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            include_tool_outputs(archive, app, transcript, manifest)
+            write_archive_review(
+                archive,
+                transcript,
+                manifest,
+                {"javascript": "void 0;", "stylesheet": "", "snapshot": {}},
+            )
+        return manifest, buf.getvalue()
+
+    manifest, data = export()
+    assert not manifest["omissions"]
+    assert len(manifest["tool_output_files"]) == 4
+    for path in paths:
+        path.unlink()
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        offline = reconstruct_export_from_html(archive.read("index.html").decode())
+        for path, calls in zip(paths, originals, strict=True):
+            raw = archive.read(f"tool-output/{sid}/legacy-spill/{path.name}")
+            assert raw == offline["spilled_outputs"][str(path)]
+            assert json.loads(raw) == calls
+
+    # A surviving sentinel can locate the list without the metadata pointer.
+    del metadata[0]["tools_called_spill_path"]
+    omissions = export()[0]["omissions"]
+    assert {item["path"] for item in omissions if item["reason"] == "tool_output_missing"} == {
+        str(path) for path in paths
+    }
+    paths[0].parent.rmdir()
+    metadata[0]["tools_called"] = [{"name": "_omitted"}]
+    metadata[0]["tools_called_truncated"] = True
+    metadata[2]["tools_called_spill_path"] = str(tmp_path / "unmanaged.json")
+    omissions = export()[0]["omissions"]
+    assert {item["reason"] for item in omissions} == {
+        "tools_called_spill_path_missing",
+        "tool_output_outside_session_store",
+        "tool_output_store_unavailable",
+    }
 
 
 def test_blob_collector_is_strict_bijection() -> None:

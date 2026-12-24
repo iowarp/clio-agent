@@ -20,12 +20,17 @@ from clio_agent.gact.assignment_input import (
 )
 from clio_agent.gact.assignment_report import assignment_report, reports_work
 from clio_agent.gact.native_work import now
+from clio_agent.gact.relay_job_runs import split_relay_job_run_handle
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_cursors import decode_cursor as _decode
 from clio_agent.gact.task_cursors import encode_cursor as _cursor
 from clio_agent.gact.task_forks import family_members
 from clio_agent.gact.task_history import TaskHistory
-from clio_agent.gact.task_observations import pattern_text, read_observations
+from clio_agent.gact.task_observations import (
+    pattern_text,
+    read_observations,
+    resolve_observed_target,
+)
 from clio_agent.gact.task_publication import (
     kept_refusals,
     publish_task_notice,
@@ -437,6 +442,21 @@ class TaskOperations:
         conversations = getattr(getattr(self.app, "state", None), "conversations", None)
         return conversations.cancellation_job(handle) if conversations is not None else None
 
+    def _observed_watch_handles(
+        self, caller: TaskCaller, handles: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        """Include authorized parent handles for projected relay ``:job:`` observations."""
+        with self.history.serialized():
+            access = TaskAccess(self.history, caller)
+            watched: list[str] = list(handles)
+            for handle in handles:
+                if split_relay_job_run_handle(handle) is None:
+                    continue
+                parent, _, _, projected = resolve_observed_target(access, handle)
+                if projected and parent is not None:
+                    watched.append(parent.handle)
+            return tuple(dict.fromkeys(watched))
+
     def _canonical_observed(self, caller: TaskCaller, handles: tuple[str, ...]) -> tuple[str, ...]:
         """Authorize aliases before registering for canonical owner observations."""
         with self.history.serialized():
@@ -581,6 +601,7 @@ class TaskOperations:
             )
         with track(pattern is not None and timeout_s != 0, session_id=caller.session_id):
             handles = await self.history.io.run(self._canonical_observed, caller, _handles(tasks))
+            watched = await self.history.io.run(self._observed_watch_handles, caller, handles)
             timeout, previous = _timeout(timeout_s), _decode(cursor)
             search_start = _cursor(previous) if previous else None
             scanned_pages = 0
@@ -594,7 +615,7 @@ class TaskOperations:
             def wake(revision: int) -> None:
                 loop.call_soon_threadsafe(changed.set)
 
-            remove = self.history.listen(wake, handles=handles, recipient_session=caller.session_id)
+            remove = self.history.listen(wake, handles=watched, recipient_session=caller.session_id)
             try:
                 initial: dict[str, Any] | None = await self.history.io.run(
                     self._observations,
@@ -606,7 +627,7 @@ class TaskOperations:
                     expression,
                 )
                 if self.refresh_owner is not None:
-                    for handle in handles:
+                    for handle in watched:
                         try:
                             task = await self.history.io.run(
                                 TaskAccess(self.history, caller).require, handle, "observe"
@@ -702,7 +723,14 @@ class TaskOperations:
         if self.app is not None and isinstance(result, dict):
             from clio_agent.gact.relay_run_views import view_evidence  # noqa: PLC0415
 
-            views_by_handle = {h: ev for h in handles if (ev := view_evidence(self.app, h))}
+            # Frames can change even when the task cursor has not advanced.
+            views_by_handle = {}
+            access = TaskAccess(self.history, caller)
+            for handle in handles:
+                if evidence := view_evidence(self.app, handle):
+                    _, _, readable, _ = resolve_observed_target(access, handle)
+                    if readable:
+                        views_by_handle[handle] = evidence
             if views_by_handle:
                 result["views"] = views_by_handle
         return result
@@ -719,11 +747,19 @@ class TaskOperations:
         access = TaskAccess(self.history, caller)
         with self.history.serialized():
             for handle in handles:
-                try:
-                    current = access.require(handle, "observe")
-                    access.require(handle, "read")
-                except ValueError:
+                current, _, readable, projected = resolve_observed_target(access, handle)
+                if current is None or not readable:
                     errors.append({"handle": handle, "error": "task_unavailable"})
+                    continue
+                if projected:
+                    # A subscription changes mail for a whole task, not one scheduler job.
+                    errors.append(
+                        {
+                            "handle": handle,
+                            "error": "subscription_requires_parent",
+                            "parent_handle": current.handle,
+                        }
+                    )
                     continue
                 previous = next(
                     (
