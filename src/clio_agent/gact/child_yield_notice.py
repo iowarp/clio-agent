@@ -42,12 +42,14 @@ YIELD_MESSAGE = (
 )
 
 
-def tell_owner(app: Any, handle: str, turn_id: str) -> bool:
-    """Publish the yield notice for ``handle``'s released turn; whether one was published.
+def tell_owner(app: Any, handle: str, turn_id: str) -> str:
+    """Publish the yield notice for ``handle``'s released turn.
 
     Runs on the history writer. Published only for an open, non-standing Subagent whose
     yield nothing in CLIO will wake; the episode names the turn, so each yield is told
-    once and a repeat call adds nothing.
+    once and a repeat call adds nothing. Returns ``"published"``, or the child's
+    :func:`~clio_agent.gact.assignment_input.waiting_for_input` state when not
+    (``""`` for a child that is not waiting).
     """
     history = app.state.task_history
     with history.serialized():
@@ -58,14 +60,17 @@ def tell_owner(app: Any, handle: str, turn_id: str) -> bool:
             or task.terminal_at is not None
             or task.cancellation_requested_at is not None
         ):
-            return False
+            return ""
         details = (
             AssignmentDetails.model_validate(history.read_content(task.details))
             if task.details
             else AssignmentDetails()
         )
-    if details.standing or waiting_for_input(app, task) != AWAITING_INPUT:
-        return False
+    if details.standing:
+        return ""
+    waiting = waiting_for_input(app, task)
+    if waiting != AWAITING_INPUT:
+        return waiting
     with history.serialized():
         content = history.write_content(
             task.owner.session_id,
@@ -79,7 +84,7 @@ def tell_owner(app: Any, handle: str, turn_id: str) -> bool:
         publish_task_notice(
             history, task, episode=f"{WAITING_EPISODE}yield:{turn_id}", attention_content=content
         )
-    return True
+    return "published"
 
 
 def report_yield(conversations: Conversations, sid: str, handle: str, turn_id: str) -> None:
@@ -87,8 +92,19 @@ def report_yield(conversations: Conversations, sid: str, handle: str, turn_id: s
     loop = asyncio.get_running_loop()
 
     async def report() -> None:
-        if await conversations.history.io.run(tell_owner, conversations.app, handle, turn_id):
+        # The runner's pump reserves the released slot again at once to look for pending
+        # input; that check is not work, so wait for it before reading the child. A check
+        # that admits a turn keeps the slot, and that turn reports its own end.
+        await conversations.runner.settle_admission(sid)
+        told = await conversations.history.io.run(tell_owner, conversations.app, handle, turn_id)
+        if told == "published":
             logger.info("Subagent yield reported handle=%s turn=%s", handle, turn_id)
+        elif told == "retiring":
+            logger.warning(
+                "Subagent yield not reported reason=child_slot_still_reserved handle=%s turn=%s",
+                handle,
+                turn_id,
+            )
 
     def start() -> None:
         conversations.retain_control(f"yield-notice:{handle}:{turn_id}", loop.create_task(report()))
