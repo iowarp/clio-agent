@@ -9,7 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from clio_agent.arc.task_types import MailItem, QuestionDefinition, TaskOwner
-from clio_agent.gact import context
+from clio_agent.gact import context, conversation_stop_hold
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.child_report_fit import report_room
 from clio_agent.gact.off_loop import join_off_loop
@@ -241,7 +241,7 @@ def build_task_tools() -> list[Any]:
 
         invocation = TASK_CALL.get().invocation_id
 
-        def send() -> MailItem:
+        def send() -> tuple[MailItem, bool]:
             resolved = app.state.task_history.resolve_handle(target)
             task = app.state.task_history.task_snapshot(resolved) if resolved is not None else None
             recipient = task.owner.session_id if task is not None else target
@@ -255,12 +255,34 @@ def build_task_tools() -> list[Any]:
                 raise ValueError("Message recipient is unavailable") from None
             if app.state.sessions.get(recipient) is None:
                 raise ValueError("Message recipient is unavailable")
-            return app.state.conversations.mail.peer(
+            mail = app.state.conversations.mail.peer(
                 caller, target, message, invocation_id=invocation, reply_to=reply_to
             )
+            # Read-only for agent mail: only the person's own message clears their Stop.
+            held = conversation_stop_hold.holds(
+                app.state.sessions, app.state.task_history, mail.recipient_session, mail
+            )
+            return mail, held
 
-        mail = await app.state.task_history.io.run(send)
-        result = {"message_id": mail.id, "session_id": mail.recipient_session, "accepted": True}
+        mail, held = await app.state.task_history.io.run(send)
+        result: dict[str, Any] = {
+            "message_id": mail.id,
+            "session_id": mail.recipient_session,
+            "accepted": True,
+        }
+        if held:
+            # Kept, not delivered: the person stopped that conversation, and agent mail
+            # waits until they resume it or write in it (conversation_stop_hold).
+            result.update(
+                delivery="held",
+                reason="stopped_by_person",
+                message=(
+                    "The person stopped that agent. Your message is kept and is delivered "
+                    "when they resume it or write in its conversation."
+                ),
+            )
+            return result
+        result["delivery"] = mail.delivery
         manager = getattr(app.state, "external_agents", None)
         if manager is not None:
             receipt = await manager.steer_peer_mail(mail, message)
@@ -370,7 +392,7 @@ def build_task_tools() -> list[Any]:
             send_agent_message,
             "send_agent_message",
             {"target": {"type": "string"}, "message": {"type": "string"}, "reply_to": _STRING},
-            "Message an exact authorized task/session. Busy recipients receive it next iteration; eligible idle recipients wake. A terminal agent handle addresses its stable session and may start a linked continuation; messaging alone needs no restart_agent call. Use reply_to only for an actual peer message from that recipient. Omit it for a new message or a response to task results or human controls. Messaging conveys no control rights.",
+            "Message an exact authorized task/session. Busy recipients receive it next iteration; eligible idle recipients wake. A terminal agent handle addresses its stable session and may start a linked continuation; messaging alone needs no restart_agent call. Use reply_to only for an actual peer message from that recipient. Omit it for a new message or a response to task results or human controls. Messaging conveys no control rights. A receipt with delivery 'held' means the person stopped the recipient: the message is kept and delivered when they resume it or write in its conversation.",
             bookkeeping=True,
         ),
     ]
