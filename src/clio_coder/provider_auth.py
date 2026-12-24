@@ -1,4 +1,4 @@
-"""Run next to fx, including inside the guest. Only sign-in travels over ACP.
+"""Run next to fx, including inside the guest. Carry sign-in and scoped MCP over ACP.
 
 The pinned engine's command auth reads a JSON object from a private helper's
 stdout. The engine, not this process, makes every upstream HTTP request.
@@ -29,6 +29,22 @@ with socket.socket(socket.AF_UNIX) as s:
     sys.stdout.buffer.write(data)
 """
 _PREFIX = "clio-auth-"
+_MCP_PREFIX = "clio-mcp-"
+_MCP = """import os, select, socket, sys
+os.chdir(sys.argv[1])
+with socket.socket(socket.AF_UNIX) as s:
+    s.connect(sys.argv[2])
+    while True:
+        for source in select.select([0, s], [], [])[0]:
+            block = os.read(0, 65536) if source == 0 else s.recv(65536)
+            if not block:
+                sys.exit(0)
+            if source == 0:
+                s.sendall(block)
+            else:
+                sys.stdout.buffer.write(block)
+                sys.stdout.buffer.flush()
+"""
 
 
 def helper_command(*, guest: bool) -> list[str]:
@@ -75,25 +91,43 @@ def _connection(expected: str) -> list[str]:
 
 def _serve(engine: subprocess.Popen[bytes], listener: socket.socket, expected: str) -> None:
     assert engine.stdin and engine.stdout
-    pending: dict[str, socket.socket] = {}
+    pending: dict[str, tuple[socket.socket, set[tuple[str, int]]]] = {}
+    calls: set[tuple[str, int]] = set()
+    mcp_command = [sys.executable, "-I", "-S", "-c", _MCP, os.getcwd(), listener.getsockname()]
+    mcp_pending: dict[str, tuple[socket.socket, str | int]] = {}
+    servers: set[socket.socket] = set()
     with selectors.DefaultSelector() as selector:
         selector.register(engine.stdout, selectors.EVENT_READ, bytearray())
         selector.register(sys.stdin.buffer, selectors.EVENT_READ, bytearray())
         selector.register(listener, selectors.EVENT_READ)
         try:
             while True:
-                for key, _ in selector.select():
+                ready = selector.select()
+                # fx writes model.start before launching its helper. Drain earlier frames
+                # first when the pipe and the socket become readable together.
+                reading_engine = any(key.fileobj is engine.stdout for key, _ in ready)
+                for key, _ in ready:
                     if key.fileobj is listener:
+                        if reading_engine:
+                            continue
                         peer, _ = listener.accept()
                         try:
-                            if not _is_helper(peer, engine.pid, _connection(expected)):
+                            if _is_helper(peer, engine.pid, mcp_command):
+                                servers.add(peer)
+                                selector.register(peer, selectors.EVENT_READ, bytearray())
+                                continue
+                            if (
+                                not expected
+                                or not calls
+                                or not _is_helper(peer, engine.pid, _connection(expected))
+                            ):
                                 peer.close()
                                 continue
                         except OSError:
                             peer.close()
                             continue
                         identity = _PREFIX + uuid4().hex
-                        pending[identity] = peer
+                        pending[identity] = (peer, calls.copy())
                         print(
                             json.dumps(
                                 {
@@ -108,6 +142,11 @@ def _serve(engine: subprocess.Popen[bytes], listener: socket.socket, expected: s
                         continue
                     chunk = os.read(key.fd, 65536)
                     if not chunk:
+                        if isinstance(key.fileobj, socket.socket):
+                            selector.unregister(key.fileobj)
+                            servers.remove(key.fileobj)
+                            key.fileobj.close()
+                            continue
                         return
                     buf = key.data
                     buf.extend(chunk)
@@ -119,16 +158,61 @@ def _serve(engine: subprocess.Popen[bytes], listener: socket.socket, expected: s
                         del buf[:end]
                         frame = json.loads(line)
                         identity = str(frame.get("id", ""))
-                        if key.fileobj is engine.stdout:
-                            if frame.get("method") == "_clio/authorize" or identity.startswith(
-                                _PREFIX
-                            ):
+                        if isinstance(key.fileobj, socket.socket):
+                            if "id" not in frame:
+                                # The host's stateless server has no initialization state to advance.
+                                continue
+                            identity = _MCP_PREFIX + uuid4().hex
+                            mcp_pending[identity] = (key.fileobj, frame["id"])
+                            print(
+                                json.dumps(
+                                    {
+                                        "jsonrpc": "2.0",
+                                        "id": identity,
+                                        "method": "mcp/message",
+                                        "params": {
+                                            "serverId": "clio-bridge",
+                                            "requestId": frame["id"],
+                                            "method": frame["method"],
+                                            "params": frame.get("params"),
+                                        },
+                                    }
+                                ),
+                                flush=True,
+                            )
+                        elif key.fileobj is engine.stdout:
+                            if frame.get("method") in {
+                                "_clio/authorize",
+                                "mcp/message",
+                            } or identity.startswith((_PREFIX, _MCP_PREFIX)):
                                 raise RuntimeError("Unexpected private provider request")
+                            if frame.get("method") == "libfx/hook":
+                                hook = frame["params"]
+                                if hook["type"] in ("model.start", "model.end"):
+                                    call = (hook["executionId"], hook["data"]["modelCallId"])
+                                    if hook["type"] == "model.start":
+                                        calls.add(call)
+                                    else:
+                                        calls.discard(call)
                             sys.stdout.buffer.write(line)
                             sys.stdout.buffer.flush()
+                        elif identity.startswith(_MCP_PREFIX):
+                            peer, request_id = mcp_pending.pop(identity)
+                            if peer not in servers:
+                                continue
+                            outcome = (
+                                frame["result"] if "result" in frame else {"error": frame["error"]}
+                            )
+                            reply = {"jsonrpc": "2.0", "id": request_id, **outcome}
+                            try:
+                                peer.sendall(json.dumps(reply).encode() + b"\n")
+                            except (BrokenPipeError, ConnectionResetError):
+                                # fx may close the server on cancellation or rewind.
+                                continue
                         elif identity.startswith(_PREFIX):
-                            with pending.pop(identity) as peer:
-                                if "result" in frame:
+                            peer, active = pending.pop(identity)
+                            with peer:
+                                if "result" in frame and not calls.isdisjoint(active):
                                     # fx refreshes 60s early. This grant serves one request only.
                                     result = frame["result"]
                                     result["expires_at"] = int(time.time()) + 30
@@ -138,10 +222,27 @@ def _serve(engine: subprocess.Popen[bytes], listener: socket.socket, expected: s
                                         # Cancellation retires a helper while the vault is refreshing.
                                         continue
                         else:
+                            if frame.get("method") in {
+                                "session/new",
+                                "session/load",
+                                "session/resume",
+                            }:
+                                for server in frame["params"].get("mcpServers", []):
+                                    if server.get("type") != "acp":
+                                        continue
+                                    if server.get("serverId") != "clio-bridge":
+                                        raise RuntimeError("Unexpected ACP MCP server")
+                                    del server["type"], server["serverId"]
+                                    server.update(
+                                        command=mcp_command[0], args=mcp_command[1:], env=[]
+                                    )
+                                line = json.dumps(frame).encode() + b"\n"
                             engine.stdin.write(line)
                             engine.stdin.flush()
         finally:
-            for peer in pending.values():
+            for peer, _ in pending.values():
+                peer.close()
+            for peer in servers:
                 peer.close()
 
 
@@ -154,8 +255,9 @@ def main() -> int:
         os.execv(sys.argv[1], sys.argv[1:])
     workspace = os.getcwd()
     os.chdir(os.environ["FX_HOME"])
-    expected = os.environ.pop("CLIO_CODER_PROVIDER_CONFIG")
-    _connection(expected)
+    expected = os.environ.pop("CLIO_CODER_PROVIDER_CONFIG", "")
+    if expected:
+        _connection(expected)
     address = f".auth-{uuid4().hex}"
     with socket.socket(socket.AF_UNIX) as listener:
         listener.bind(address)

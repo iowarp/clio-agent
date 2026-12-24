@@ -18,7 +18,7 @@ from conftest import MODEL_ID, Clio, tool_turn, wait_for
 from clio import CodeReport, CodeTask, LMStudio
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import ClioCoder, Standard, coding
-from clio_agent.client import AgentNotAvailable, ClioClient, Message
+from clio_agent.client import ClioClient, Message
 from clio_agent.client.errors import error_from_response
 from clio_agent.runtime.report_redaction import redactor_for_this_computer
 from clio_agent.vault import EncryptedFileStore, PasteSignInFlow, Vault
@@ -124,15 +124,6 @@ def coding_server(own_clio: Callable[..., Clio]) -> Clio:
     return clio
 
 
-def _blocked(clio: Clio, before: int) -> None:
-    """A confined worker cannot reach its services. It must not have been started."""
-    availability = clio.get("/v1/external-agents/clio-coder/availability")["availability"]
-    assert not availability["available"] and availability["reason"] == "peer_services_isolated"
-    assert not (clio.workspace / ".git" / "worktrees").exists()
-    assert len(clio.model.requests()) == before
-    pytest.skip(f"BLOCKED: {availability['reason']}: {availability['message']}")
-
-
 def _edit_rules(request: str, receipt: str) -> list[dict[str, Any]]:
     """Have the engine create and commit the same path on two different branches."""
     write = {"name": "write_file", "arguments": {"path": "receipt.txt", "content": receipt + "\n"}}
@@ -145,10 +136,15 @@ def _edit_rules(request: str, receipt: str) -> list[dict[str, Any]]:
             "commit -m 'Record receipt'",
         },
     }
+    context = {
+        "name": "toolbox",
+        "arguments": {"run": "mcp_clio-bridge_clio_workspace_context", "arguments": {}},
+    }
     return [
         {"when": {"user": request, "step": 0}, "reply": {"calls": [write]}},
         {"when": {"user": request, "after_tool": "write_file"}, "reply": {"calls": [commit]}},
-        {"when": {"user": request, "after_tool": "shell"}, "reply": {"text": receipt}},
+        {"when": {"user": request, "after_tool": "shell"}, "reply": {"calls": [context]}},
+        {"when": {"user": request, "after_tool": "toolbox"}, "reply": {"text": receipt}},
     ]
 
 
@@ -175,7 +171,7 @@ def _answered(
     if approvals is not None:
         for question in client.permissions.list(session_id=sid, status="pending").permissions:
             tool = question.tool_call.tool_name
-            assert tool in {"external_edit", "external_execute"}, question
+            assert tool in {"external_edit", "external_execute", "external_other"}, question
             client.permissions.respond(question.id, "allow")
             approvals.add(tool)
     replies = [m for m in client.messages.list(sid) if m.role == "assistant" and m.stop_reason]
@@ -217,8 +213,11 @@ def _report(
     assert not code["changes_unavailable"], code
     assert Path(code["repo_root"]).samefile(clio.workspace)
     assert not Path(code["worktree_path"]).samefile(clio.workspace)
-    if attended:
-        assert approvals == {"external_edit", "external_execute"}, code
+    if approvals is not None:
+        assert {"external_edit", "external_execute"} <= approvals, code
+        assert any(
+            r["after_tool"] == "toolbox" and sid in r["tool_result"] for r in clio.model.requests()
+        ), clio.model.journal()
     return answer, code
 
 
@@ -286,13 +285,7 @@ def test_installed_coder(coding_server: Clio) -> None:
     with clio.client() as client:
         before = len(clio.model.requests())
         availability = clio.get("/v1/external-agents/clio-coder/availability")["availability"]
-        if availability["reason"] == "peer_services_isolated":
-            with pytest.raises(httpx.HTTPStatusError) as refused:
-                clio.post("/v1/external-agents/clio-coder/sessions", {"workspace_id": "ws_default"})
-            response = refused.value.response
-            assert response.status_code == 503
-            assert response.json()["error"]["error"] == availability["reason"]
-            _blocked(clio, before)
+        assert availability["available"], availability
         with pytest.raises(httpx.HTTPStatusError) as unsupported:
             clio.post(
                 "/v1/external-agents/clio-coder/sessions",
@@ -394,6 +387,12 @@ def test_installed_coder(coding_server: Clio) -> None:
         assert (
             conflict["base_after"] == first["head_commit"] and source.read_text() == direct + "\n"
         )
+        clio.post("/v1/auth/vault/lock")
+        before = len(clio.model.requests())
+        with pytest.raises(httpx.HTTPStatusError) as locked:
+            clio.post("/v1/external-agents/clio-coder/sessions", {"workspace_id": "ws_default"})
+        assert locked.value.response.json()["error"]["error"] == "vault_locked"
+        assert len(clio.model.requests()) == before
 
 
 # These journeys start fresh servers so an early REST failure cannot hide SDK failures.
@@ -403,7 +402,6 @@ def test_sdk_peer_session(coding_server: Clio) -> None:
     sdk = uuid4().hex
     clio.model.play([{"when": {"user": "sdk receipt"}, "reply": {"text": sdk}}])
     target = Remote(clio.url, token=clio.token)
-    before = len(clio.model.requests())
     try:
         with ClioCoder(on=target, model=LMStudio(MODEL_ID), workspace=clio.workspace) as coder:
             brief = CodeTask(
@@ -421,10 +419,6 @@ def test_sdk_peer_session(coding_server: Clio) -> None:
             messages = client.messages.list(run.session_id)
             user = next(m for m in messages if m.role == "user")
             assert user.text() == brief.task and user.metadata["peer_task"]["task"] == brief.task
-    except AgentNotAvailable as exc:
-        if exc.reason == "peer_services_isolated":
-            _blocked(clio, before)
-        raise
     finally:
         shared_client(target).close()
 
@@ -447,14 +441,9 @@ def test_sdk_peer_flow(coding_server: Clio, tmp_path: Path) -> None:
         ]
     )
     target = Remote(clio.url, token=clio.token)
-    before = len(clio.model.requests())
     try:
         with Maintainer(on=target, model=LMStudio(MODEL_ID), workspace=clio.workspace) as agent:
             run = agent.run("Collect receipts.", timeout=180)
-        if run.error and run.error.details.get("reason_code") == "peer_services_isolated":
-            assert run.error.code == "call_refused"
-            assert not clio.get(f"/v1/sessions/{run.session_id}/agent-tasks")["tasks"]
-            _blocked(clio, before)
         assert run.completed and flow in run.text, f"{run.error}{clio.explain()}"
         tasks = clio.get(f"/v1/sessions/{run.session_id}/agent-tasks")["tasks"]
         assert len(tasks) == 2 and all(t["task_id"] in run.text for t in tasks)

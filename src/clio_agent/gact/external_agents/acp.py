@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from clio_agent.gact.external_agents import coder_provider
 from clio_agent.gact.external_agents.jsonrpc import JsonRpcClient
 from clio_agent.gact.external_agents.settings import (
     parse_settings_list,
@@ -66,7 +67,9 @@ def _current_platform_name() -> str:
 
 def service_refusal(declaration: ExternalAgentDeclaration) -> ExternalAgentAvailability | None:
     """Check declared host services against the active fence before provisioning a peer."""
-    if not (declaration.model_proxy or declaration.mcp_bridge):
+    if not (declaration.model_proxy or declaration.mcp_bridge) or coder_provider.first_party(
+        declaration
+    ):
         return None
     from clio_agent.runtime import sandbox
 
@@ -328,6 +331,7 @@ class AcpExternalAgent(ExternalAgent):
         self.on_authorize: Callable[[str, Mapping[str, Any]], Awaitable[dict[str, Any]]] | None = (
             None
         )
+        self.on_mcp: Callable[[str, Mapping[str, Any]], Awaitable[dict[str, Any]]] | None = None
         self.on_elicitation: (
             Callable[[str, Mapping[str, Any], asyncio.Event], Awaitable[dict[str, Any]]] | None
         ) = None
@@ -712,6 +716,15 @@ class AcpExternalAgent(ExternalAgent):
                 stopped.set()
 
         async def _on_request(key: int | str, method: str, params: dict[str, Any]) -> Any:
+            if method == "mcp/message" and self.on_mcp and direct:
+                if params.get("method") not in {"initialize", "tools/list", "ping"}:
+                    rec = self._require_session(session_id)
+                    turn = rec.active_turn
+                    if rec.client is not client or not turn or turn.cancelled:
+                        raise ExternalAgentError(
+                            "No active coding turn", reason="coder_turn_inactive"
+                        )
+                return await self.on_mcp(session_id, params)
             if method == "_clio/authorize" and self.on_authorize and direct:
                 rec = self._require_session(session_id)
                 turn = rec.active_turn
@@ -787,7 +800,13 @@ class AcpExternalAgent(ExternalAgent):
             for server in plan.mcp_servers:
                 server_type = str(server.get("type") or "stdio").strip().lower()
                 server_name = str(server.get("name") or "")
-                if server_type == "http":
+                if server_type == "acp" and self.on_mcp and direct:
+                    if mcp_caps.get("acp") is not True:
+                        raise ExternalAgentError(
+                            "The installed coding engine does not support MCP over ACP.",
+                            reason="acp_mcp_carrier_unsupported",
+                        )
+                elif server_type == "http":
                     if not http_mcp_supported:
                         raise ExternalAgentError(
                             f"ACP agent {self.declaration.id!r} does not advertise HTTP MCP support "

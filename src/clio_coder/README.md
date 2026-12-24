@@ -35,8 +35,9 @@ engine settings, command line or environment. There is no model proxy fallback.
 
 The engine supports anonymous and Bearer-authenticated Chat Completions,
 Responses and Messages routes, including Copilot's model-specific protocol
-and integration headers. It supplies its own User-Agent and Accept headers.
-Routes requiring a body rewrite (Codex and Vertex), API-key-only headers
+and integration headers, and Vertex's model prefix. It supplies its own
+User-Agent and Accept headers. Routes requiring other body rewrites (Codex),
+API-key-only headers
 (Azure OpenAI and direct Anthropic), or a non-HTTP SDK (Claude Code) cannot
 use this engine. CLIO reports the incompatibility instead of changing providers.
 
@@ -54,10 +55,10 @@ console script. Missing scripts and unexpected ACP identities stop startup.
 Only `clio-coder` starts the engine, negotiates asking mode, appends thread
 instructions, and translates non-content hook events and steering receipts.
 
-The connected worker must be able to reach CLIO's scoped MCP bridge.
-A sandbox with its own isolated loopback or a kernel rule blocking
-CLIO's listening ports reports `peer_services_isolated` before creating a
-worktree. Installing the native engine alone does not enable that connection.
+The installed worker carries CLIO's scoped MCP tools over the same ACP pipe.
+The engine sees a private stdio server, not a host address or bearer token.
+CLIO binds tool calls to the originating session, its worktree and its normal
+permission gate. The worker still needs network access to the chosen provider;
 CLIO does not relax the sandbox or switch to a different provider.
 
 The connected agent writes Git objects in the linked worktree's private store.
@@ -110,10 +111,9 @@ credential-bearing configurations and duplicate names stop launch.
   `CLIO_FX_BIN` must be an absolute path matching the platform's pinned digest.
 - **Windows (interim CLIO connection)**: the Windows `clio-coder.exe` entry
   point starts the pinned Linux engine inside a confined WSL2 guest with
-  Python 3 and two-way path translation. Provider sign-in uses stdio, not
-  mirrored networking. The plugin's Windows loopback MCP bridge still needs
-  `networkingMode=mirrored`; without it the connection reports
-  `wsl_mcp_bridge_unreachable`. There is no pinned native Windows engine.
+  Python 3 and two-way path translation. Neither sign-in nor CLIO's MCP tools
+  require mirrored networking. A provider on Windows localhost still needs
+  an address reachable from the guest. There is no pinned native Windows engine.
 
 ## Provisioning Pinned `fx`
 

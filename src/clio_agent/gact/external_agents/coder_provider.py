@@ -103,9 +103,8 @@ def resolve(
         base += "/v1"
     headers = {name.lower(): value for name, value in route.headers.items()}
     authorization = headers.pop("authorization", "")
-    if route.adapt_body is not None or (
-        (headers or authorization) and not authorization.startswith("Bearer ")
-    ):
+    wire_model = route.direct_model_id(model)
+    if not wire_model or ((headers or authorization) and not authorization.startswith("Bearer ")):
         raise ExternalAgentError(
             f"The installed coding engine cannot reproduce {provider}'s request body or authentication.",
             reason="coder_provider_unsupported",
@@ -116,6 +115,7 @@ def resolve(
     return {
         "provider_id": provider,
         "model_id": model,
+        "wire_model": wire_model,
         "base_url": base,
         "protocol": route.protocol,
         "authenticated": bool(authorization),

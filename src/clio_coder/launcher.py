@@ -520,11 +520,10 @@ class CoderLauncher:
                 distro=probe.distro,
                 wsl_git=probe.git_version,
             )
-        if mcp_servers and probe.networking != "mirrored":
+        if any(server.get("type") != "acp" for server in mcp_servers):
             raise CoderError(
-                "The Windows loopback MCP bridge needs mirrored WSL networking. "
-                "Provider sign-in and inference do not use that bridge.",
-                reason="wsl_mcp_bridge_unreachable",
+                "The installed coding plugin requires MCP over ACP.",
+                reason="acp_mcp_carrier_unsupported",
             )
         wsl = wsl_executable()
         assert wsl is not None
@@ -553,16 +552,15 @@ class CoderLauncher:
                     mapped_meta = windows_to_wsl_path(str(meta_root), probe.distro)
                     if mapped_meta:
                         write_roots.append(mapped_meta)
-            target = [probe.binary, "acp"]
-            if model_metadata["authenticated"]:
-                target = [
-                    "/usr/bin/python3",
-                    "-I",
-                    "-S",
-                    "-c",
-                    Path(provider_auth.__file__).read_text(encoding="utf-8"),
-                    *target,
-                ]
+            target = [
+                "/usr/bin/python3",
+                "-I",
+                "-S",
+                "-c",
+                Path(provider_auth.__file__).read_text(encoding="utf-8"),
+                probe.binary,
+                "acp",
+            ]
             guest_argv = build_wsl_confined_argv(
                 probe.fence,
                 probe.fence_bin,

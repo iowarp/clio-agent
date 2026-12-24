@@ -278,6 +278,9 @@ class CodingSession:
             return frame
         if method == "initialize":
             result["agentInfo"] = {"name": "clio-coder", "version": __version__}
+            if self.workspace:
+                # The installed supervisor adapts ACP MCP to a private fx stdio server.
+                result["agentCapabilities"].setdefault("mcpCapabilities", {})["acp"] = True
             caps = result.get("agentCapabilities", {}).get("_meta", {}).get("fx", {})
             self.steering = caps.get("steering") is True
             meta = result.setdefault("_meta", {})
@@ -326,7 +329,7 @@ def serve(
     # Retain the full verified engine command, including the guest write fence, for forks.
     command = tuple(argv[:-1]) if argv[-1] == "acp" else ()
     session = CodingSession(sid, workspace, command, model)
-    if workspace and os.name == "posix" and "CLIO_CODER_PROVIDER_CONFIG" in os.environ:
+    if workspace and os.name == "posix":
         argv = [sys.executable, "-I", provider_auth.__file__, *argv]
     frames: queue.Queue[tuple[bool, bytes]] = queue.Queue(maxsize=128)
     with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as engine:

@@ -32,7 +32,7 @@ from clio_agent.gact.external_agents.availability import (
     declaration_from_plugin,
 )
 from clio_agent.gact.external_agents.elicitation import relay_elicitation
-from clio_agent.gact.external_agents.mcp_bridge import ExternalMcpBridge
+from clio_agent.gact.external_agents.mcp_bridge import SERVER_NAME, ExternalMcpBridge
 from clio_agent.gact.external_agents.permission_relay import relay_permission
 from clio_agent.gact.external_agents.rewind import archive_continuation, recover_transcript
 from clio_agent.gact.external_agents.transcript import finish_parts, peer_transcript, record_update
@@ -135,6 +135,8 @@ class ExternalAgentManager:
             agent.on_elicitation = partial(relay_elicitation, self._app)
             if coder_provider.first_party(decl):
                 agent.on_authorize = partial(self._authorize_coder, agent)
+                if decl.mcp_bridge:
+                    agent.on_mcp = partial(self._coder_mcp, agent)
         self._agents[agent_id] = agent
         return agent
 
@@ -511,7 +513,7 @@ class ExternalAgentManager:
             route, _ = await asyncio.to_thread(
                 coder_provider.resolve, self._app, session_id, provider_id, model_id
             )
-            return None, None, route["model_id"], route["protocol"], route, False
+            return None, None, route["wire_model"], route["protocol"], route, False
         if decl.launcher_module == "clio_coder.launcher":
             raise ExternalAgentError(
                 "Install the matching first-party coding plugin.",
@@ -540,12 +542,25 @@ class ExternalAgentManager:
             rotated,
         )
 
+    async def _coder_mcp(
+        self, agent: AcpExternalAgent, sid: str, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Bind the bridge to the originating session, never a peer-supplied session ID."""
+        if (
+            self._app.state.sessions.get(sid) is None
+            or self.get_declaration(agent.declaration.id) != agent.declaration
+        ):
+            raise ExternalAgentError("Coding session retired", reason="coder_session_changed")
+        return await ExternalMcpBridge(self._app).acp_message(sid, params)
+
     async def _prepare_mcp_bridge(
         self, session_id: str, decl: ExternalAgentDeclaration
     ) -> tuple[list[dict[str, Any]], bool]:
-        """Attach or reuse CLIO's scoped loopback HTTP MCP bridge for ``session_id``."""
+        """Use the coding peer's ACP pipe or attach the session's scoped HTTP MCP bridge."""
         if not decl.mcp_bridge:
             return [], False
+        if coder_provider.first_party(decl):
+            return [{"type": "acp", "name": SERVER_NAME, "serverId": SERVER_NAME}], False
         if self._mcp_bridge is None:
             self._mcp_bridge = ExternalMcpBridge(self._app)
         existing_tok = self._mcp_tokens.get(session_id)
