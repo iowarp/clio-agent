@@ -18,7 +18,7 @@ from clio_agent.client import MessageCompleted, MessagePartDelta, SessionStatusC
 pytestmark = pytest.mark.e2e
 
 
-def _install_notebook(clio: Clio, root: Path) -> str:
+def _install_notebook(clio: Clio, root: Path, *, mcp_bridge: bool = False) -> str:
     namespace = root / "ai.iowarp.clio"
     (namespace / "peers").mkdir(parents=True)
     (namespace / "plugin.py").write_text(
@@ -29,6 +29,7 @@ def _install_notebook(clio: Clio, root: Path) -> str:
         "from clio import AcpExternalAgent\n"
         "class Notebook(AcpExternalAgent):\n"
         "    id = 'notebook'\n"
+        f"    mcp_bridge = {mcp_bridge!r}\n"
         f"    command = {sys.executable!r}\n"
         f"    args = ('-I', '-B', {str(script)!r})\n",
         encoding="utf-8",
@@ -49,6 +50,33 @@ def _install_notebook(clio: Clio, root: Path) -> str:
     trusted = clio.post(f"/v1/plugins/marketplaces/{market}/trust")
     assert "notebook" in trusted["plugins"], trusted["diagnostics"]
     return market
+
+
+# A separate worker must initialize and use the bridge through its managed HTTP transport.
+@pytest.mark.timeout(420)
+def test_notebook_workspace_context(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
+    clio = own_clio()
+    clio.start()
+    _install_notebook(clio, tmp_path / "notebook", mcp_bridge=True)
+    route = "/v1/external-agents/notebook"
+    availability = clio.get(route + "/availability")["availability"]
+    if not availability["available"]:
+        assert availability["reason"] == "peer_services_isolated", availability
+        with pytest.raises(httpx.HTTPStatusError) as refused:
+            clio.post(route + "/sessions", {"workspace_id": "ws_default"})
+        assert "peer_services_isolated" in refused.value.response.text
+        pytest.skip("The active fence isolates the peer from the loopback HTTP bridge")
+    sid = clio.post(route + "/sessions", {"workspace_id": "ws_default"})["session"]["id"]
+    with clio.client() as client:
+        client.messages.post(sid, "Read workspace")
+        (answer,) = wait_for(
+            lambda: [
+                m for m in client.messages.list(sid) if m.role == "assistant" and m.stop_reason
+            ],
+            90,
+            "the notebook's workspace context",
+        )
+        assert answer.text().strip() == f"ws_default: {sid}", answer.error_info
 
 
 # The second server must actually reload the first server's remote session.

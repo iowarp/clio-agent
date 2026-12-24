@@ -41,8 +41,16 @@ class LoopbackService:
         sock.listen(64)
         sock.setblocking(False)
         self._socket, self.port = sock, int(sock.getsockname()[1])
+        # The managed HTTP forwarder rewrites only the first request target before
+        # pumping bytes. Reconnect per request so every target reaches us in origin form.
         server = EmbeddedServer(
-            uvicorn.Config(app, log_level="error", access_log=False, lifespan=lifespan)
+            uvicorn.Config(
+                app,
+                log_level="error",
+                access_log=False,
+                lifespan=lifespan,
+                headers=[("connection", "close")],
+            )
         )
         self._server = server
         self._serve_task = asyncio.create_task(
