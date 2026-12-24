@@ -1090,9 +1090,10 @@ plugin server on its first try.
 confinement layer (`runtime/sandbox_diagnosis.py`): a per-platform denial signature
 in stderr (PowerShell "Access to the path … is denied", `UnauthorizedAccessException`,
 `WinError 5`, `0x80070005`, errno 13/30/1, "Read-only file system", "Operation not
-permitted"; numeric codes match localized text), the denied paths from the denial
-lines or the command, and the territory check against the write roots that seam gave
-its fence. The shell and `run_code` attach it to their result as a typed `boundary`
+permitted"; numeric codes match localized text), any paths named in those denial
+lines, and the territory check against the write roots that seam gave its fence.
+Command text alone never identifies a denied path or a folder to request.
+The shell and `run_code` attach the diagnosis to their result as a typed `boundary`
 field (`kind`, `confidence`, `mechanism`, `paths`, `request_roots`, `message`,
 `signature`) only when there is one, and the model reads its `message`: the folder
 (nearest existing parent) and the retry with `access_paths` + `access_reason`.
