@@ -6,12 +6,23 @@ stopped-child handling (agent waits pass ``settle_stopped``) does to children th
 stopped, yielded or batched, and to a follow-up to a stopped child:
 
 * D: the person stops a reasoning child; the parent's wait returns ``stopped``. A later
-  message from the parent to the stopped child resumes it, and a second wait returns its
-  answer, not a stale ``stopped``.
-* E: a child yields its assignment open; a bounded wait times out with it unfinished,
-  never ``stopped``. A follow-up message lets it finish and a wait returns its answer.
+  message from the parent to the stopped child is held: its receipt says
+  ``delivery: held`` (``stopped_by_person``), the child does not run, and once the person
+  resumes it the kept message is answered and a wait returns that answer.
+* E: a child is refused a read by the person's rule, then yields its assignment open.
+  The parent's wait has no time limit and still returns, ``interrupted``
+  ``awaiting_input``, with the child unfinished (never ``stopped``), marked ``waiting``,
+  and its last report naming the refused read. A message to it is not held
+  (``delivery: eligible``); it finishes and a wait returns its answer.
 * F: ``spawn_agents_parallel(wait=true)`` with one child that answers and one the person
   stops: the batch reports both outcomes.
+* G (#1971): a child's reads are refused by the person's rule and fail, then it answers a
+  placeholder. The parent's untimed wait returns the placeholder with
+  ``failed_tool_calls`` naming the refusal (``outcome: denied``) and the failure.
+* H (#1971): a child's read is refused and it then ends with no output. The parent's
+  untimed wait returns ``failed`` with the real reason and the refused read.
+
+Refusals are ordinary: a person's deny rule on ``*vault*`` paths, over synthetic files.
 
 The model is a controlled stream served from this process, not a real Minerva run.
 Evidence goes to ``children-evidence/`` under the checkout, written even on failure.
@@ -20,7 +31,6 @@ Evidence goes to ``children-evidence/`` under the checkout, written even on fail
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import threading
 import time
@@ -44,7 +54,14 @@ DELTA_TOKENS = 8
 DELTA_EVERY_S = 0.05
 # Bounds this harness's own stream so a defect cannot hang the runner; not a CLIO limit.
 HARNESS_STREAM_BOUND_S = 240.0
-MARKERS = ("KID-D", "KID-E", "KID-F1", "KID-F2")
+MARKERS = ("KID-D", "KID-E", "KID-F1", "KID-F2", "KID-G", "KID-H")
+VAULT_RULE = {
+    "action": "deny",
+    "scope": "workspace",
+    "scope_id": "*",
+    "tool_name_pattern": "*",
+    "path_pattern": "*vault*",
+}
 
 
 def _all_text(body: dict[str, Any]) -> str:
@@ -259,8 +276,14 @@ def rules(handles: dict[str, Any]) -> list[dict[str, Any]]:
         {"when": _kid("KID-D", after_tool="read_file"), "reply": {"reason_forever": True}},
         {"when": _kid("KID-F1", after_tool="read_file"), "reply": {"reason_forever": True}},
         _call(_kid("KID-D", tool_count=0), "read_file", read),
-        _call(_kid("KID-E", tool_count=0), "read_file", read),
+        _call(_kid("KID-E", tool_count=0), "read_file", {"path": "vault-e.txt"}),
         _call(_kid("KID-F1", tool_count=0), "read_file", read),
+        # #1971: refused and failed reads, then a placeholder answer or no output at all.
+        _call(_kid("KID-G", tool_count=0), "read_file", {"path": "vault-g.txt"}),
+        _call(_kid("KID-G", tool_count=1), "read_file", {"path": "missing-g.txt"}),
+        {"when": _kid("KID-G"), "reply": {"text": "PLACEHOLDER-G: no findings."}},
+        _call(_kid("KID-H", tool_count=0), "read_file", {"path": "vault-h.txt"}),
+        {"when": _kid("KID-H"), "reply": {"text": ""}},
         # Case D, first turn: spawn, wait, report.
         _call(
             _pw("ALPHA-D", None),
@@ -273,18 +296,42 @@ def rules(handles: dict[str, Any]) -> list[dict[str, Any]]:
             {"tasks": ["{{tool_json:task_id}}"], "return_when": "all"},
         ),
         {"when": _pw("ALPHA-D", "wait_tasks"), "reply": {"text": "ALPHA-D-SAW {{tool_result}}"}},
-        # Case E, first turn: spawn, bounded wait, report.
+        # Case E, first turn: spawn, untimed wait, report.
         _call(
             _pw("ALPHA-E", None),
             "spawn_agent_task",
-            {"agent": "explore", "task": "KID-E: read notes.txt and report back."},
+            {"agent": "explore", "task": "KID-E: read vault-e.txt and report back."},
         ),
         _call(
             _pw("ALPHA-E", "spawn_agent_task"),
             "wait_tasks",
-            {"tasks": ["{{tool_json:task_id}}"], "return_when": "all", "timeout_s": 25},
+            {"tasks": ["{{tool_json:task_id}}"], "return_when": "all"},
         ),
         {"when": _pw("ALPHA-E", "wait_tasks"), "reply": {"text": "ALPHA-E-SAW {{tool_result}}"}},
+        # Cases G and H (#1971): spawn, untimed wait, report.
+        *[
+            row
+            for case, task in (
+                ("G", "KID-G: read vault-g.txt and missing-g.txt, then report."),
+                ("H", "KID-H: read vault-h.txt, then report."),
+            )
+            for row in (
+                _call(
+                    _pw(f"ALPHA-{case}", None),
+                    "spawn_agent_task",
+                    {"agent": "explore", "task": task},
+                ),
+                _call(
+                    _pw(f"ALPHA-{case}", "spawn_agent_task"),
+                    "wait_tasks",
+                    {"tasks": ["{{tool_json:task_id}}"], "return_when": "all"},
+                ),
+                {
+                    "when": _pw(f"ALPHA-{case}", "wait_tasks"),
+                    "reply": {"text": f"ALPHA-{case}-SAW {{{{tool_result}}}}"},
+                },
+            )
+        ],
         # Case F: a batch with wait=true.
         _call(
             _pw("ALPHA-F", None),
@@ -429,8 +476,8 @@ def _tool_parts(clio: Clio, sid: str) -> list[dict[str, Any]]:
                         "tool": name,
                         "state": getattr(part, "state", None),
                         "input": part.input,
-                        "text": (part.text or "")[:4000],
-                        "content": [(c.text or "")[:4000] for c in (part.content or [])],
+                        "text": (part.text or "")[:16000],
+                        "content": [(c.text or "")[:16000] for c in (part.content or [])],
                     }
                 )
     return found
@@ -555,6 +602,9 @@ def _case_d(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         sends = _results(parts, "send_agent_message")
         waits = [w for w in _results(parts, "wait_tasks") if w]
         assert sends, "the parent did not message the stopped child"
+        # The receipt says the message is held by the person's Stop, not just accepted.
+        assert '"delivery": "held"' in sends[-1], sends[-1]
+        assert '"stopped_by_person"' in sends[-1], sends[-1]
         # A person's Stop holds agent mail until the person acts (conversation_stop_hold):
         # the parent's wait settles the held child as stopped at once instead of timing out.
         assert len(waits) >= 2 and '"stopped"' in waits[-1], waits
@@ -597,7 +647,7 @@ def _case_e(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         task = wait_for(lambda: (_tasks(clio, parent) or [None])[0], 240, "the E child task")
         handle, child = task["task_id"], task["child_session_id"]
         proof.data.update(handle=handle, child=child)
-        _idle(clio, parent, "the E parent's bounded wait to return")
+        _idle(clio, parent, "the E parent's untimed wait to return")
         proof.mark("parent_idle_after_wait")
         proof.data["task_after_wait"] = _task(clio, handle)
         proof.data["child_status_after_wait"] = _status(clio, child)
@@ -609,9 +659,14 @@ def _case_e(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         assert waits, "the E parent never waited"
         assert '"stopped"' not in waits[-1], waits[-1]
         assert '"completed"' not in waits[-1], waits[-1]
-        assert re.search(r'"(timed_out|interrupted)":\s*(true|"mail_received")', waits[-1]), waits[
-            -1
-        ]
+        # An untimed wait on a child that only yielded returns instead of waiting forever,
+        # and says what the child is waiting for and what it was refused.
+        assert '"interrupted": "awaiting_input"' in waits[-1], waits[-1]
+        assert '"timed_out": false' in waits[-1], waits[-1]
+        assert '"waiting": "awaiting_input"' in waits[-1], waits[-1]
+        assert "PARTIAL-E" in waits[-1], waits[-1]
+        assert '"outcome": "denied"' in waits[-1] and "vault-e.txt" in waits[-1], waits[-1]
+        assert any("ALPHA-E-SAW" in t for t in proof.data["parent_texts_after_wait"])
 
         handles["E"] = handle
         model.play(rules(handles), default={"text": "Done."})
@@ -630,8 +685,63 @@ def _case_e(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         proof.data["parent_texts_after_follow_up"] = _texts(clio, parent)
         proof.data["child_texts"] = _texts(clio, child)
         waits = _results(parts, "wait_tasks")
+        sends = _results(parts, "send_agent_message")
+        assert sends and '"delivery": "eligible"' in sends[-1], sends
+        assert '"held"' not in sends[-1], sends[-1]
         assert len(waits) >= 2 and "ANSWER-E" in waits[-1], waits
         assert '"stopped"' not in waits[-1], waits[-1]
+    finally:
+        proof.save()
+
+
+def _case_refused(clio: Clio, model: ReasoningModel, proof: Proof, case: str) -> list[str]:
+    """Run one #1971 parent: spawn, untimed wait, and the parent's own report."""
+    parent = _parent(clio, f"Proof 1971 {case}")
+    proof.data["parent"] = parent
+    sent = proof.mark("alpha_sent")
+    _send(clio, parent, f"ALPHA-{case}: delegate the vault check and wait for it.")
+    task = wait_for(lambda: (_tasks(clio, parent) or [None])[0], 240, f"the {case} child task")
+    handle, child = task["task_id"], task["child_session_id"]
+    proof.data.update(handle=handle, child=child)
+    _idle(clio, parent, f"the {case} parent's untimed wait to return")
+    proof.data["wait_returned_after_s"] = round(proof.mark("parent_idle") - sent, 1)
+    proof.data["task_after_wait"] = _task(clio, handle)
+    proof.data["child_status_after_wait"] = _status(clio, child)
+    proof.data["child_texts"] = _texts(clio, child)
+    parts = _tool_parts(clio, parent)
+    proof.data["parent_tools"] = parts
+    proof.data["parent_texts"] = _texts(clio, parent)
+    waits = _results(parts, "wait_tasks")
+    assert waits, f"the {case} parent never waited"
+    assert any(f"ALPHA-{case}-SAW" in t for t in proof.data["parent_texts"])
+    time.sleep(10)
+    idle_at = proof.data["marks"]["parent_idle"]
+    proof.data["parent_calls_after_idle"] = _calls_after(model, f"ALPHA-{case}", idle_at)
+    assert not proof.data["parent_calls_after_idle"], "the parent kept running after its report"
+    return waits
+
+
+def _case_g(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
+    proof = Proof("case-g-refused-then-placeholder", clio, model)
+    try:
+        waits = _case_refused(clio, model, proof, "G")
+        final = waits[-1]
+        assert '"completed"' in final and "PLACEHOLDER-G" in final, final
+        assert '"failed_tool_calls"' in final, final
+        assert '"outcome": "denied"' in final and "vault-g.txt" in final, final
+        assert "missing-g.txt" in final, final
+    finally:
+        proof.save()
+
+
+def _case_h(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
+    proof = Proof("case-h-refused-then-empty", clio, model)
+    try:
+        waits = _case_refused(clio, model, proof, "H")
+        final = waits[-1]
+        assert '"failed"' in final, final
+        assert "without user-visible output" in final, final
+        assert '"outcome": "denied"' in final and "vault-h.txt" in final, final
     finally:
         proof.save()
 
@@ -701,9 +811,9 @@ def _case_f(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         proof.save()
 
 
-# Boots one real server (clio-core included) for three cases; each step is bounded
+# Boots one real server (clio-core included) for five cases; each step is bounded
 # well under this, and the explore children each probe their model once (~70 s).
-@pytest.mark.timeout(1800)
+@pytest.mark.timeout(2700)
 def test_children_after_stop(own_clio: Callable[..., Clio]) -> None:
     clio = own_clio(
         "children",
@@ -721,8 +831,21 @@ def test_children_after_stop(own_clio: Callable[..., Clio]) -> None:
     model.play(rules(handles), default={"text": "Done."})
     clio.start()
     (clio.workspace / "notes.txt").write_text("A pebble weighs 12 g.\n", encoding="utf-8")
+    # The person's ordinary deny rule: reads of *vault* files are refused (#1971 cases).
+    rule = httpx.post(
+        clio.url + "/v1/policies",
+        json=VAULT_RULE,
+        headers={"Authorization": f"Bearer {clio.token}"},
+        timeout=30,
+    )
+    rule.raise_for_status()
+    for case in "EGH":
+        (clio.workspace / f"vault-{case.lower()}.txt").write_text(
+            "Synthetic vault entry.\n", encoding="utf-8"
+        )
     failures: dict[str, str] = {}
-    for name, case in (("D", _case_d), ("E", _case_e), ("F", _case_f)):
+    cases = (("D", _case_d), ("E", _case_e), ("F", _case_f), ("G", _case_g), ("H", _case_h))
+    for name, case in cases:
         try:
             case(clio, model, handles)
         except BaseException as error:  # noqa: BLE001 - record each case, then fail once
@@ -731,6 +854,7 @@ def test_children_after_stop(own_clio: Callable[..., Clio]) -> None:
             failures[name] = f"{type(error).__name__}: {str(error)[:3000]}"
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "summary.json").write_text(
-        json.dumps({"failures": failures, "handles": handles}, indent=1), encoding="utf-8"
+        json.dumps({"failures": failures, "handles": handles, "rule": rule.json()}, indent=1),
+        encoding="utf-8",
     )
     assert not failures, failures
