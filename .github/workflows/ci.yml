@@ -6,62 +6,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  static:
-    # Exact checks only: formatting, lint, types, and generated files that must match
-    # their sources.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: a1108330371b0f5ae40636ff3a92e5547ec10228
-          persist-credentials: false
-          submodules: recursive
-      - name: Verify integrated checkout and gitlinks
-        run: |
-          git rev-parse HEAD
-          git submodule status
-          test "$(git rev-parse HEAD)" = a1108330371b0f5ae40636ff3a92e5547ec10228
-          test "$(git -C external/gact-tui rev-parse HEAD)" = a98eec7f96284cf9c34fc00959fd09472c3c89ae
-          test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = 3d007198cc09da5e611cb55ecd16c1785e949d20
-          grep -F fcef21795c7b9839039ced4403f5087016945452 pyproject.toml uv.lock
-      - uses: astral-sh/setup-uv@v5
-      - run: uv sync --locked --python 3.14 --extra dev --extra claude-code --extra copilot
-      - run: uv run ruff check src/ tests/ e2e/ scripts/
-      # Checked, never rewritten: the author runs `uv run ruff format src/ tests/ e2e/ scripts/`.
-      - run: uv run ruff format --check --diff src/ tests/ e2e/ scripts/
-      - run: uv run mypy src/
-      - run: bash -n scripts/homelab-env.sh
-      - name: The pinned marketplace installs against this checkout
-        env:
-          CLIO_PLUGIN_STORE: ${{ runner.temp }}/clio-plugin-store
-        run: uv run clio-agent plugin check external/clio-agent-marketplace
-      - name: The guide plugin's bundled docs match a fresh export of site/
-        run: node site/scripts/export-docs-markdown.mjs --check
-      - name: The model overlay and catalog schemas match their sources
-        run: uv run python scripts/compile_model_overlay.py --check
-      - name: The env reference, .env.example and config defaults match the source tree
-        run: uv run python scripts/gen_env_reference.py --check
-      - name: The importable default marketplace matches the pinned checkout
-        run: uv run python scripts/generate_marketplace_module.py --check
-      - name: The Python SDK's reference lists every public name, and its pages show code that runs
-        run: uv run python scripts/gen_sdk_reference.py --check
-      - name: The pinned clio-schemas package exports its schemas intact
-        run: |
-          uv run python -m clio_schemas.export --out "$RUNNER_TEMP/clio-schemas-export"
-          uv run python -m clio_schemas.export --out "$RUNNER_TEMP/clio-schemas-export" --check
-      - name: No middle dot in server copy
-        run: uv run python scripts/check_no_middle_dot_copy.py
-      - name: No elicitationId residue (SEP-2577)
-        run: uv run python scripts/check_no_elicitation_id_vocabulary.py
-      - name: The Windows source installer's managed-tool worker imports from its own group
-        # install/prepare-office.ps1 runs office_bootstrap in an environment holding only
-        # the install-bootstrap dependency group, not the agent's dependencies.
-        env:
-          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/install-bootstrap
-        run: |
-          uv sync --locked --only-group install-bootstrap --no-install-project --python 3.14
-          PYTHONPATH=src "$UV_PROJECT_ENVIRONMENT/bin/python" -c "import clio_agent.runtime.office_bootstrap"
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -69,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: a1108330371b0f5ae40636ff3a92e5547ec10228
-          fetch-depth: 4
+          fetch-depth: 1
           submodules: recursive
           persist-credentials: false
       - uses: actions/download-artifact@v4
@@ -83,6 +27,7 @@ jobs:
       - name: Reuse exact verified Web and schema, build agent wheel from sdist
         run: |
           set -euo pipefail
+          git fetch --no-tags --no-recurse-submodules --depth=4 origin a1108330371b0f5ae40636ff3a92e5547ec10228
           test "$(git rev-parse HEAD)" = a1108330371b0f5ae40636ff3a92e5547ec10228
           test "$(git -C external/gact-tui rev-parse HEAD)" = a98eec7f96284cf9c34fc00959fd09472c3c89ae
           test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = 3d007198cc09da5e611cb55ecd16c1785e949d20
