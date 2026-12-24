@@ -470,3 +470,35 @@ async def test_epoch_reset_reason_reaches_the_stream_audit(
     assert audited[0]["reason"] == "cursor_epoch_reset"
     assert audited[0]["requested_cursor"] == impossible
     assert audited[0]["new_timeline_head"] == events[-1].id
+
+
+async def test_managed_shutdown_closes_live_sse_streams_immediately(
+    tmp_path: Any,
+) -> None:
+    """Managed shutdown ends open SSE feeds so uvicorn does not stall before lifespan teardown."""
+
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from clio_agent.gact import desktop_lifecycle  # noqa: PLC0415
+
+    app, sid = await asyncio.to_thread(_make_app_with_session, tmp_path)
+    fake_server = SimpleNamespace(should_exit=False)
+    app.state.uvicorn_server = fake_server
+
+    try:
+        async with _SSEConnection(app, sid, last_event_id="0") as conn:
+            await _read_preamble(conn)
+            await _wait_subscribed(app, sid)
+            outcome = desktop_lifecycle.request_managed_shutdown(app, "desktop")
+            assert outcome.exit_path == "should_exit"
+            assert conn._task is not None
+            await asyncio.wait_for(conn._task, timeout=1.0)
+            assert app.state.bus.subscriber_count(sid) == 0
+
+        # A late reconnect racing shutdown completes immediately instead of holding the server open.
+        async with _SSEConnection(app, sid, last_event_id="0") as late_conn:
+            await _read_preamble(late_conn)
+            assert late_conn._task is not None
+            await asyncio.wait_for(late_conn._task, timeout=1.0)
+    finally:
+        desktop_lifecycle.reset_for_boot()

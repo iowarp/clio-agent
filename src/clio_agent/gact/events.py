@@ -176,8 +176,11 @@ class EventBus:
         # Unset: the configured bound (``gact.ledger_retention.subscriber_queue.max``).
         self._capacity = subscriber_queue_capacity() if queue_capacity is None else queue_capacity
         self._history_cap = history_per_session
-        # session_id -> list of subscriber queues
-        self._subs: dict[str, list[asyncio.Queue[Event]]] = defaultdict(list)
+        # session_id -> list of subscriber queues (``None`` signals server shutdown)
+        self._subs: dict[str, list[asyncio.Queue[Event | None]]] = defaultdict(list)
+        # Set by :meth:`close` during managed shutdown so active SSE feeds end
+        # immediately and late reconnects do not stall uvicorn before lifespan teardown.
+        self._closed = False
         # session_id -> time.monotonic() when the last SSE subscriber detached
         # (cleared while a subscriber is attached; absent if never subscribed).
         self._last_subscriber_left: dict[str, float] = {}
@@ -479,7 +482,9 @@ class EventBus:
                 "than the bus owner; delivery to it is not thread-safe",
                 session_id,
             )
-        q: asyncio.Queue[Event] = asyncio.Queue(maxsize=self._capacity)
+        if self._closed:
+            return
+        q: asyncio.Queue[Event | None] = asyncio.Queue(maxsize=self._capacity)
         self._subs[session_id].append(q)
         self._last_subscriber_left.pop(session_id, None)
         try:
@@ -497,8 +502,10 @@ class EventBus:
                     yield ev.replay_copy()
                     if ev.id > replayed_max:
                         replayed_max = ev.id
-            while True:
+            while not self._closed:
                 event = await q.get()
+                if event is None:
+                    break
                 if id(q) in self._gapped:
                     self._gapped.discard(id(q))
                     yield queue_gap_event(session_id)
@@ -514,6 +521,48 @@ class EventBus:
             if not self._subs[session_id]:
                 del self._subs[session_id]
                 self._last_subscriber_left[session_id] = time.monotonic()
+
+    def close(self) -> int:
+        """Close all live SSE subscribers so graceful HTTP shutdown does not stall.
+
+        Idempotent and thread-safe: sets ``_closed`` so late reconnects exit
+        immediately, then wakes every attached subscriber queue on the owning
+        event loop with ``None``. Returns the number of live subscriber queues
+        signalled.
+        """
+        self._closed = True
+
+        def _signal_all() -> int:
+            signalled = 0
+            for queues in list(self._subs.values()):
+                for q in list(queues):
+                    signalled += 1
+                    try:
+                        q.put_nowait(None)
+                    except asyncio.QueueFull:
+                        try:
+                            q.get_nowait()
+                        except asyncio.QueueEmpty:
+                            pass
+                        try:
+                            q.put_nowait(None)
+                        except asyncio.QueueFull:
+                            pass
+            return signalled
+
+        try:
+            running: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        owner = self._loop
+        if owner is None or running is owner:
+            return _signal_all()
+        count = sum(len(queues) for queues in self._subs.values())
+        try:
+            owner.call_soon_threadsafe(_signal_all)
+        except RuntimeError:
+            pass
+        return count
 
     def subscriber_count(self, session_id: str) -> int:
         """How many SSE clients are currently attached to ``session_id``.
