@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from clio_agent.gact.agents.native_presenters import native_presentation
+from clio_agent.gact.external_agents.tool_presentation import present_external_tool_call
 from clio_agent.gact.parts import Part
 from clio_agent.gact.routes.messages import register_messages_routes
 from clio_agent.gact.tool_progress import ToolProgressRegistry
@@ -64,6 +65,21 @@ def test_every_native_registration_declares_presentation() -> None:
                     for decorator in node.decorator_list
                 ):
                     assert f"{namespace}_{node.name}" in MCP_PRESENTATION_ADAPTERS
+
+
+def test_external_tool_keeps_required_fields_for_live_and_recorded_presentations() -> None:
+    call = {"kind": "edit", "title": "Create file", "rawInput": {"path": "release.txt"}}
+    for update in (call, {**call, "status": "completed", "rawOutput": "File created"}):
+        recorded = present_external_tool_call(update)
+        live = project_presentation(recorded, "session", "call", running="status" not in update)
+        assert live is not None and live["summary"] == ""
+        blocks = {block["id"]: block["text"] for block in live["blocks"]}
+        assert blocks[live["subject"]] == "release.txt"
+        if "rawOutput" in update:
+            assert blocks["output"] == update["rawOutput"]
+
+    untargeted = present_external_tool_call({"title": "Starting"})
+    assert untargeted["summary"] == "Starting" and untargeted["blocks"] == []
 
 
 def test_historical_header_projection_preserves_original_blocks() -> None:

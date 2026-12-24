@@ -104,7 +104,7 @@ def present_external_tool_call(tool_call: Mapping[str, Any]) -> dict[str, Any]:
         summary="" if target else title,
         status=status,
         blocks=blocks,
-    ).model_dump(exclude_none=True, exclude_defaults=True)
+    ).model_dump(exclude_none=True, exclude_unset=True)
 
 
 def tool_parts(call: Mapping[str, Any], agent_id: str) -> tuple[Part, Part | None]:
