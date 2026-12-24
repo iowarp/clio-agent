@@ -60,6 +60,14 @@ class WireRoute:
     billing: str = "metered"
     model_metadata: Mapping[str, Any] = field(default_factory=dict)
 
+    def direct_model_id(self, model_id: str) -> str | None:
+        """Return the wire model when a client can adapt only the model field."""
+        if self.adapt_body is None:
+            return model_id
+        if self.adapt_body is _vertex_body:
+            return _vertex_body({"model": model_id})["model"]
+        return None
+
 
 def _codex_body(payload: dict[str, Any]) -> dict[str, Any]:
     shaped = {k: v for k, v in payload.items() if k not in _CODEX_TOKEN_CAPS}

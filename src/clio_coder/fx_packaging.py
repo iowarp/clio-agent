@@ -24,7 +24,7 @@ from clio_coder.types import CoderError
 
 logger = logging.getLogger(__name__)
 
-FX_RELEASE_VERSION = "0.0.18"
+FX_RELEASE_VERSION = "0.0.21"
 _FX_RELEASE_BASE = f"https://github.com/vercel-labs/fx/releases/download/v{FX_RELEASE_VERSION}"
 _MAX_BINARY_BYTES = 64 * 1024 * 1024
 _DOWNLOAD_TIMEOUT_S = 120.0
@@ -46,26 +46,26 @@ _ASSETS = (
     (
         "linux-x86_64",
         "linux-x86_64",
-        "e4912040c1fb2a1cda4162fd8f40fc66aa80a1a0a306af6332b5426bdcac99b6",
-        "811aa593753b46934a367f7e8a801f6b8d0aceef5f79bd7402d9d29fcd06625f",
+        "60aed37d851e524c262187e4b7a3403ed6a85581f0dbf735a1f71b01467a22b1",
+        "eb30e1246d8dd1b3a14441ae27c9c5584b9ff33d54a5ecfea904532090c35e9f",
     ),
     (
         "linux-arm64",
         "linux-aarch64",
-        "432a343b7d0fb15dce454ab1e100401df1ee4f01fb1e689a64557e6b9a57ece5",
-        "10dae5982eb4b2626de7cb7c3165e96004836ada3d8e2296e533bbf1eb709cae",
+        "4577b9ee7bdd052a4ff77301b7205ddf39fad1ad7060a1535e9a9b18ef015bfa",
+        "58617842358381fc1aa2af323c61bb6b9cf5a4c4607618eab0e6a959a4f209b7",
     ),
     (
         "darwin-arm64",
         "macos-aarch64",
-        "f37eea7eaf248f7a75765fc3f71be77bcfbc43eaef5cbe76d721dadb97479cfe",
-        "3afd5cd40c2a7846223b9b45b7f7831b6e50afc5c51816d4ce9229765eebdde0",
+        "a1f799cb78d43198de20aa1eca492fdbcc9a291dbfa24b2a183a2f80fa81d3eb",
+        "1e1110a90e22f8314dd547f3178cb7bcd554682ed69fdc6ea89e45c8c2547760",
     ),
     (
         "darwin-x86_64",
         "macos-x86_64",
-        "becc6f68d42ff20606cd783b72630287ab92bc6eef2d700ed39de17d52b7dd3e",
-        "809646bc6736d86ec52542967d435560933bca0d2f95a19134d0cb5b1c154a69",
+        "5b839e25648152e8d434f834e93652a48e1c6ab0dd8be6ee838b6212f7097997",
+        "d41db76c441e4f73282f521c5c98f2219d66df98a45abe00e31ce789128b6537",
     ),
 )
 

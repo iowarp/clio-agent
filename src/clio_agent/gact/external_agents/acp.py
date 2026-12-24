@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from clio_agent.gact.external_agents import coder_provider
 from clio_agent.gact.external_agents.jsonrpc import JsonRpcClient
 from clio_agent.gact.external_agents.settings import (
     parse_settings_list,
@@ -66,7 +67,9 @@ def _current_platform_name() -> str:
 
 def service_refusal(declaration: ExternalAgentDeclaration) -> ExternalAgentAvailability | None:
     """Check declared host services against the active fence before provisioning a peer."""
-    if not (declaration.model_proxy or declaration.mcp_bridge):
+    if not (declaration.model_proxy or declaration.mcp_bridge) or coder_provider.first_party(
+        declaration
+    ):
         return None
     from clio_agent.runtime import sandbox
 
@@ -301,6 +304,7 @@ class _AcpSession:
     agent_capabilities: dict[str, Any]
     settings: ExternalAgentSettingsState
     steering: bool = False
+    direct_route: Mapping[str, Any] | None = None
     route: str = "local"
     launch_metadata: dict[str, Any] = field(default_factory=dict)
     on_settings: SettingsCallback | None = None
@@ -324,6 +328,10 @@ class AcpExternalAgent(ExternalAgent):
         self._sessions: dict[str, _AcpSession] = {}
         self._launcher: ExternalAgentLauncher | None = None
         self._launcher_loaded = False
+        self.on_authorize: Callable[[str, Mapping[str, Any]], Awaitable[dict[str, Any]]] | None = (
+            None
+        )
+        self.on_mcp: Callable[[str, Mapping[str, Any]], Awaitable[dict[str, Any]]] | None = None
         self.on_elicitation: (
             Callable[[str, Mapping[str, Any], asyncio.Event], Awaitable[dict[str, Any]]] | None
         ) = None
@@ -664,7 +672,8 @@ class AcpExternalAgent(ExternalAgent):
         on_settings: SettingsCallback | None = None,
     ) -> ExternalAgentSettingsState:
         existing = self._sessions.get(session_id)
-        if existing is not None and existing.client.alive:
+        direct = model_metadata if self.on_authorize else None
+        if existing is not None and existing.client.alive and existing.direct_route == direct:
             if on_settings is not None:
                 existing.on_settings = on_settings
             return existing.settings
@@ -707,6 +716,28 @@ class AcpExternalAgent(ExternalAgent):
                 stopped.set()
 
         async def _on_request(key: int | str, method: str, params: dict[str, Any]) -> Any:
+            if method == "mcp/message" and self.on_mcp and direct:
+                if params.get("method") not in {"initialize", "tools/list", "ping"}:
+                    rec = self._require_session(session_id)
+                    turn = rec.active_turn
+                    if rec.client is not client or not turn or turn.cancelled:
+                        raise ExternalAgentError(
+                            "No active coding turn", reason="coder_turn_inactive"
+                        )
+                return await self.on_mcp(session_id, params)
+            if method == "_clio/authorize" and self.on_authorize and direct:
+                rec = self._require_session(session_id)
+                turn = rec.active_turn
+                if rec.client is not client or not turn or turn.cancelled:
+                    raise ExternalAgentError("No active coding turn", reason="coder_turn_inactive")
+                grant = await self.on_authorize(session_id, direct)
+                if (
+                    self._sessions.get(session_id) is not rec
+                    or rec.active_turn is not turn
+                    or turn.cancelled
+                ):
+                    raise ExternalAgentError("Coding turn ended", reason="coder_turn_inactive")
+                return grant
             if method == "session/request_permission":
                 return await self._handle_permission_request(session_id, params)
             if method == "elicitation/create" and self.on_elicitation:
@@ -744,6 +775,7 @@ class AcpExternalAgent(ExternalAgent):
                 env=plan.env,
                 inherit_env=plan.metadata.get("inherit_env") is not False,
                 write_roots=write_roots,
+                egress_root=metadata.get("egress_root") if direct and metadata else None,
                 confine=not plan.confined_by_launcher,
                 confinement_mechanism=plan.confinement_mechanism,
                 on_notification=_on_notification,
@@ -769,7 +801,13 @@ class AcpExternalAgent(ExternalAgent):
             for server in plan.mcp_servers:
                 server_type = str(server.get("type") or "stdio").strip().lower()
                 server_name = str(server.get("name") or "")
-                if server_type == "http":
+                if server_type == "acp" and self.on_mcp and direct:
+                    if mcp_caps.get("acp") is not True:
+                        raise ExternalAgentError(
+                            "The installed coding engine does not support MCP over ACP.",
+                            reason="acp_mcp_carrier_unsupported",
+                        )
+                elif server_type == "http":
                     if not http_mcp_supported:
                         raise ExternalAgentError(
                             f"ACP agent {self.declaration.id!r} does not advertise HTTP MCP support "
@@ -920,6 +958,7 @@ class AcpExternalAgent(ExternalAgent):
             instance_home=instance_home,
             agent_capabilities=agent_caps,
             steering=steering.get("supported") is True,
+            direct_route=direct,
             settings=settings_state,
             route=plan.route,
             launch_metadata={
@@ -1078,7 +1117,9 @@ class AcpExternalAgent(ExternalAgent):
                 existing["_unmapped_guest_path_error"] = unmapped_error
             turn.record_tool(existing)
         elif kind == "usage_update":
-            turn.usage = dict(update)
+            # In Code this notification is context occupancy, not provider consumption.
+            if not rec.direct_route:
+                turn.usage = dict(update)
             if turn.on_event is not None:
                 turn.on_event({"type": "usage", "turn_id": turn.turn_id, "usage": dict(update)})
         elif kind in ("plan", "current_mode_update", "available_commands_update"):
@@ -1251,6 +1292,16 @@ class AcpExternalAgent(ExternalAgent):
                     async with rec.steer_lock:
                         if turn.steer_result is not None and result.get("stopReason") == "end_turn":
                             result, turn.steer_result = turn.steer_result, None
+                        if rec.direct_route and (usage := as_mapping(result.get("usage"))):
+                            turn.usage = {
+                                **(turn.usage or {}),
+                                "billing": rec.direct_route["billing"],
+                                "model_id": rec.direct_route["model_id"],
+                                "provider_id": rec.direct_route["provider_id"],
+                            }
+                            for name, value in usage.items():
+                                if type(value) is int and value >= 0:
+                                    turn.usage[name] = turn.usage.get(name, 0) + value
                         if (
                             turn.cancelled
                             or result.get("stopReason") != "end_turn"

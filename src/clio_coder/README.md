@@ -1,8 +1,8 @@
 # clio-coder
 
 Standalone Coding Agent package for CLIO, running `vercel-labs/fx` over ACP
-with CLIO's vault-backed loopback model proxy, Git worktree isolation, diff
-review, and branch landing.
+with direct provider requests, Git worktree isolation, diff review, and
+branch landing.
 
 ## Run without the CLIO application
 
@@ -22,11 +22,24 @@ client supplies the working directory, permissions and MCP servers and must
 provide its own isolation. Reuse the state key and the peer's session ID for
 `session/load`. Standalone state lives under `CLIO_CODER_STATE_DIR` when set.
 
-Omit `--local-url` only when a host supplies `CLIO_MODEL_PROXY_URL` and a
-short-lived `CLIO_MODEL_PROXY_TOKEN` in the environment (and
-`CLIO_MODEL_PROXY_PROTOCOL` for non-chat endpoints). Do not pass provider
-credentials. CLIO's plugin always uses the vault-backed connection and its
-own confined launcher; it does not select a standalone local server.
+Standalone use requires `--local-url` and does not borrow CLIO's sign-in.
+The installed Code plugin instead uses the session's provider and model,
+or CLIO's configured selection when none is specified.
+
+For both Code and delegated tasks the pinned engine sends inference directly
+to the selected endpoint. CLIO resolves the current sign-in for each auth
+request over the private ACP pipe. The engine's command helper receives a
+short-lived result through a local socket after the supervisor verifies its
+parent, executable and arguments. No provider key goes in the worktree,
+engine settings, command line or environment. There is no model proxy fallback.
+
+The engine supports anonymous and Bearer-authenticated Chat Completions,
+Responses and Messages routes, including Copilot's model-specific protocol
+and integration headers, and Vertex's model prefix. It supplies its own
+User-Agent and Accept headers. Routes requiring other body rewrites (Codex),
+API-key-only headers
+(Azure OpenAI and direct Anthropic), or a non-HTTP SDK (Claude Code) cannot
+use this engine. CLIO reports the incompatibility instead of changing providers.
 
 There is no engine selector. Other ACP peers belong to their own plugins,
 not to the Code tab or `clio-coder`.
@@ -42,11 +55,15 @@ console script. Missing scripts and unexpected ACP identities stop startup.
 Only `clio-coder` starts the engine, negotiates asking mode, appends thread
 instructions, and translates non-content hook events and steering receipts.
 
-The connected worker must be able to reach CLIO's scoped model proxy and MCP
-bridge. A sandbox with its own isolated loopback or a kernel rule blocking
-CLIO's listening ports reports `peer_services_isolated` before creating a
-worktree. Installing the native engine alone does not enable that connection.
+The installed worker carries CLIO's scoped MCP tools over the same ACP pipe.
+The engine sees a private stdio server, not a host address or bearer token.
+CLIO binds tool calls to the originating session, its worktree and its normal
+permission gate. The worker still needs network access to the chosen provider;
 CLIO does not relax the sandbox or switch to a different provider.
+On Linux with an isolated network namespace, a provider on host loopback
+needs its exact `host:port` in `sandbox.forward_tcp` and the workspace's
+normal network approval. This forwards TCP, not model requests: the engine
+still speaks the provider protocol and authenticates directly.
 
 The connected agent writes Git objects in the linked worktree's private store.
 The launcher promotes verified objects for review without moving the base
@@ -98,13 +115,15 @@ credential-bearing configurations and duplicate names stop launch.
   `CLIO_FX_BIN` must be an absolute path matching the platform's pinned digest.
 - **Windows (interim CLIO connection)**: the Windows `clio-coder.exe` entry
   point starts the pinned Linux engine inside a confined WSL2 guest with
-  `networkingMode=mirrored` and two-way path translation. There is no pinned
-  native Windows engine in this release.
+  `/usr/bin/python3` (also required with bubblewrap) and two-way path
+  translation. Neither sign-in nor CLIO's MCP tools
+  require mirrored networking. A provider on Windows localhost still needs
+  an address reachable from the guest. There is no pinned native Windows engine.
 
 ## Provisioning Pinned `fx`
 
 ```bash
-python -m clio_coder.fx_packaging                        # Linux / macOS
+clio-coder-fx --if-missing                               # Linux / macOS, fx 0.0.21
 python -m clio_coder.fx_packaging --wsl                  # Install pinned fx into an existing WSL2 distro
 python -m clio_coder.fx_packaging --wsl-import D:\clio-wsl-distro  # Import pinned Ubuntu 26.04.1 LTS WSL2 distro (bootstraps Git >= 2.48 via apt + pinned fx)
 ```

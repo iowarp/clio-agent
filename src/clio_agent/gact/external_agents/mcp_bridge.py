@@ -1,7 +1,7 @@
-"""Scoped loopback HTTP MCP bridge exposing authorized CLIO tools to external agents.
+"""Scoped MCP bridge exposing authorized CLIO tools to external agents.
 
-Binds strictly to ``127.0.0.1:0`` (reachable both natively and over WSL2
-mirrored loopback), issues a separate per-session revocable Bearer token
+The coding engine uses ACP with in-process dispatch. The HTTP transport for
+other peers binds to ``127.0.0.1:0``, issues a per-session revocable Bearer token
 (never reusing the model-proxy token), and enforces the calling session's
 resolved tool set and CLIO permission gate on every tool call.
 """
@@ -287,6 +287,42 @@ class ExternalMcpBridge(LoopbackService):
             if hmac.compare_digest(known, token):
                 return self._app.state.sessions.get(sid)
         return None
+
+    async def acp_message(self, session_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Dispatch one MCP-over-ACP request through the same FastMCP server, without a port."""
+        import httpx  # noqa: PLC0415
+
+        if params.get("serverId") != SERVER_NAME or "requestId" not in params:
+            raise ExternalAgentError("Unbound MCP request", reason="mcp_binding_invalid")
+        request = {
+            "jsonrpc": "2.0",
+            "id": params["requestId"],
+            "method": params["method"],
+            "params": params.get("params") or {},
+        }
+        app = self._ensure_mcp().http_app(path="/mcp", stateless_http=True, json_response=True)
+        token = secrets.token_urlsafe(32)
+        self._tokens[token] = session_id
+        try:
+            async with (
+                app.lifespan(app),
+                httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client,
+            ):
+                response = await client.post(
+                    "http://127.0.0.1/mcp",
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Accept": "application/json, text/event-stream",
+                    },
+                    json=request,
+                )
+                response.raise_for_status()
+                body = response.json()
+                if body.get("id") != request["id"] or ("error" in body) == ("result" in body):
+                    raise ExternalAgentError("Invalid MCP reply", reason="mcp_reply_invalid")
+                return {"error": body["error"]} if "error" in body else {"result": body["result"]}
+        finally:
+            self._tokens.pop(token, None)
 
     def _session_path_mappers(self, session: Any) -> tuple[Any, Any]:
         """Return ``(to_agent, from_agent)`` path mappers for ``session``."""

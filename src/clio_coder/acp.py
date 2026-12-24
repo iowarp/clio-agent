@@ -10,7 +10,7 @@ import sys
 import threading
 from typing import Any, BinaryIO
 
-from clio_coder import __version__, engines, fx_adapter
+from clio_coder import __version__, engines, fx_adapter, provider_auth
 from clio_coder.checkpoints import CHECKPOINT_ERRORS, Checkpoints
 from clio_coder.progress import Progress
 from clio_coder.types import CoderError
@@ -94,10 +94,10 @@ class CodingSession:
             self.setting = None
         options = frame["result"].get("configOptions") or []
         if not any(
-            opt.get("id") == "provider" and opt.get("currentValue") == "clio_proxy"
+            opt.get("id") == "provider" and opt.get("currentValue") == "clio_direct"
             for opt in options
         ):
-            raise CoderError("Engine did not select clio_proxy", reason="provider_unconfirmed")
+            raise CoderError("Engine did not select clio_direct", reason="provider_unconfirmed")
         for category, value in (("mode", "ask"), ("model", self.model)):
             if not value:
                 continue
@@ -278,6 +278,9 @@ class CodingSession:
             return frame
         if method == "initialize":
             result["agentInfo"] = {"name": "clio-coder", "version": __version__}
+            if self.workspace:
+                # The installed supervisor adapts ACP MCP to a private fx stdio server.
+                result["agentCapabilities"].setdefault("mcpCapabilities", {})["acp"] = True
             caps = result.get("agentCapabilities", {}).get("_meta", {}).get("fx", {})
             self.steering = caps.get("steering") is True
             meta = result.setdefault("_meta", {})
@@ -326,6 +329,8 @@ def serve(
     # Retain the full verified engine command, including the guest write fence, for forks.
     command = tuple(argv[:-1]) if argv[-1] == "acp" else ()
     session = CodingSession(sid, workspace, command, model)
+    if workspace and os.name == "posix":
+        argv = [sys.executable, "-I", provider_auth.__file__, *argv]
     frames: queue.Queue[tuple[bool, bytes]] = queue.Queue(maxsize=128)
     with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as engine:
         assert engine.stdin and engine.stdout

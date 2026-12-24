@@ -24,6 +24,7 @@ from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.assignment_response import response_parts
 from clio_agent.gact.conversation_assignments import ConversationOutcome, ConversationSegment
 from clio_agent.gact.events import Event
+from clio_agent.gact.external_agents import coder_provider
 from clio_agent.gact.external_agents.a2a import A2aExternalAgent
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
 from clio_agent.gact.external_agents.availability import (
@@ -31,7 +32,7 @@ from clio_agent.gact.external_agents.availability import (
     declaration_from_plugin,
 )
 from clio_agent.gact.external_agents.elicitation import relay_elicitation
-from clio_agent.gact.external_agents.mcp_bridge import ExternalMcpBridge
+from clio_agent.gact.external_agents.mcp_bridge import SERVER_NAME, ExternalMcpBridge
 from clio_agent.gact.external_agents.permission_relay import relay_permission
 from clio_agent.gact.external_agents.rewind import archive_continuation, recover_transcript
 from clio_agent.gact.external_agents.transcript import finish_parts, peer_transcript, record_update
@@ -132,6 +133,10 @@ class ExternalAgentManager:
         agent = cls(decl)
         if isinstance(agent, AcpExternalAgent):
             agent.on_elicitation = partial(relay_elicitation, self._app)
+            if coder_provider.first_party(decl):
+                agent.on_authorize = partial(self._authorize_coder, agent)
+                if decl.mcp_bridge:
+                    agent.on_mcp = partial(self._coder_mcp, agent)
         self._agents[agent_id] = agent
         return agent
 
@@ -437,13 +442,12 @@ class ExternalAgentManager:
             )
         )
 
-    def _resolve_session_model(self, session: Any) -> tuple[str, str]:
-        provider_id = ""
-        model_id = ""
-        session_model = getattr(session, "model", None)
-        if isinstance(session_model, Mapping):
-            provider_id = str(session_model.get("provider_id") or "").strip()
-            model_id = str(session_model.get("model_id") or "").strip()
+    def _resolve_session_model(self, session: Any, *, direct: bool = False) -> tuple[str, str]:
+        from clio_agent.gact.providers.config import _model_ref_dict
+
+        model = _model_ref_dict(getattr(session, "model", None))
+        provider_id = model["provider_id"].strip()
+        model_id = model["model_id"].strip()
         meta = as_mapping(getattr(session, "metadata", None))
         if not provider_id:
             provider_id = str(
@@ -464,6 +468,9 @@ class ExternalAgentManager:
                         provider_id = str(getattr(defaults, "provider_id", "") or "").strip()
                     if not model_id:
                         model_id = str(getattr(defaults, "model_id", "") or "").strip()
+        if direct:
+            # The provider resolver owns the live default, including saved server identity.
+            return provider_id, model_id
         if not model_id or not provider_id:
             agent = getattr(self._app.state, "agent", None)
             if agent is not None:
@@ -479,11 +486,39 @@ class ExternalAgentManager:
             model_id = rest.strip()
         return provider_id, model_id
 
-    async def _prepare_model_proxy(
+    async def _authorize_coder(
+        self, agent: AcpExternalAgent, sid: str, expected: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Resolve only this live thread's selected account, never peer-supplied parameters."""
+        session = self._app.state.sessions.get(sid)
+        if session is None or self.get_declaration(agent.declaration.id) != agent.declaration:
+            raise ExternalAgentError("Coding session retired", reason="coder_session_changed")
+        route, headers = await asyncio.to_thread(
+            coder_provider.resolve,
+            self._app,
+            sid,
+            *self._resolve_session_model(session, direct=True),
+        )
+        if route != expected or not route["authenticated"]:
+            raise ExternalAgentError("Coding provider changed", reason="coder_provider_changed")
+        return {"token": headers.pop("authorization").removeprefix("Bearer "), "headers": headers}
+
+    async def _prepare_model(
         self, session_id: str, session: Any, decl: ExternalAgentDeclaration
     ) -> tuple[str | None, str | None, str, str, dict[str, Any], bool]:
-        """Acquire or reuse a loopback vault-backed model proxy lease."""
-        provider_id, model_id = self._resolve_session_model(session)
+        """Select a direct route for CLIO's engine; leave opt-in peer proxies separate."""
+        direct = coder_provider.first_party(decl)
+        provider_id, model_id = self._resolve_session_model(session, direct=direct)
+        if direct:
+            route, _ = await asyncio.to_thread(
+                coder_provider.resolve, self._app, session_id, provider_id, model_id
+            )
+            return None, None, route["wire_model"], route["protocol"], route, False
+        if decl.launcher_module == "clio_coder.launcher":
+            raise ExternalAgentError(
+                "Install the matching first-party coding plugin.",
+                reason="coder_declaration_invalid",
+            )
         if not decl.model_proxy:
             return None, None, model_id, "openai-chat-completions", {}, False
         from clio_agent.gact.external_agents.proxy_session import (  # noqa: PLC0415
@@ -507,12 +542,25 @@ class ExternalAgentManager:
             rotated,
         )
 
+    async def _coder_mcp(
+        self, agent: AcpExternalAgent, sid: str, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Bind the bridge to the originating session, never a peer-supplied session ID."""
+        if (
+            self._app.state.sessions.get(sid) is None
+            or self.get_declaration(agent.declaration.id) != agent.declaration
+        ):
+            raise ExternalAgentError("Coding session retired", reason="coder_session_changed")
+        return await ExternalMcpBridge(self._app).acp_message(sid, params)
+
     async def _prepare_mcp_bridge(
         self, session_id: str, decl: ExternalAgentDeclaration
     ) -> tuple[list[dict[str, Any]], bool]:
-        """Attach or reuse CLIO's scoped loopback HTTP MCP bridge for ``session_id``."""
+        """Use the coding peer's ACP pipe or attach the session's scoped HTTP MCP bridge."""
         if not decl.mcp_bridge:
             return [], False
+        if coder_provider.first_party(decl):
+            return [{"type": "acp", "name": SERVER_NAME, "serverId": SERVER_NAME}], False
         if self._mcp_bridge is None:
             self._mcp_bridge = ExternalMcpBridge(self._app)
         existing_tok = self._mcp_tokens.get(session_id)
@@ -600,7 +648,7 @@ class ExternalAgentManager:
                     model_protocol,
                     model_meta,
                     proxy_rotated,
-                ) = await self._prepare_model_proxy(session_id, session, decl)
+                ) = await self._prepare_model(session_id, session, decl)
                 if decl.workspace_mode == "worktree" and not binding.get("worktree_path"):
                     created_worktree = await run_off_loop(
                         self.provision_worktree,
@@ -627,6 +675,16 @@ class ExternalAgentManager:
                 def _on_settings(new_state: ExternalAgentSettingsState) -> None:
                     self._publish_settings(session_id, new_state)
 
+                launch_metadata = binding
+                if coder_provider.first_party(decl):
+                    # A repo_path-only session has no registered workspace. Its binding
+                    # retains the original repository even after cwd moves to the worktree.
+                    launch_metadata = {
+                        **binding,
+                        "egress_root": self._workspace_cwd(session, allow_process_cwd=False)
+                        if session.workspace_id
+                        else binding["repo_root"],
+                    }
                 state = await agent.start_session(
                     session_id,
                     cwd=cwd,
@@ -638,7 +696,7 @@ class ExternalAgentManager:
                     model_metadata=model_meta,
                     mcp_servers=mcp_servers,
                     resume_remote_id=resume_id,
-                    metadata=binding,
+                    metadata=launch_metadata,
                     on_settings=_on_settings,
                 )
             except (Exception, asyncio.CancelledError) as exc:

@@ -207,6 +207,7 @@ class Script:
     def __init__(self, data: dict[str, Any]) -> None:
         self.lock = threading.Lock()
         self.journal: list[dict[str, Any]] = []
+        self.expected_authorization: str | None = None
         self.data = data
 
     def choose(self, convo: Conversation) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
@@ -230,6 +231,8 @@ class Script:
 
     def record(self, entry: dict[str, Any]) -> None:
         with self.lock:
+            if self.expected_authorization is not None:
+                entry["authorized"] = entry.pop("authorization") == self.expected_authorization
             self.journal.append(entry)
 
 
@@ -485,6 +488,7 @@ class Handler(BaseHTTPRequestHandler):
                 "rule": label,
                 "model": str(body.get("model") or ""),
                 "authorization": self.headers.get("Authorization") or "",
+                "user_agent": self.headers.get("User-Agent") or "",
                 "step": convo.step,
                 "user": convo.user[:500],
                 "after_tool": convo.after_tool,

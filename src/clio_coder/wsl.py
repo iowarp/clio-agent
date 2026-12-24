@@ -4,10 +4,9 @@ Checks are deliberately strict:
 1. ``wsl.exe`` exists and runs -> otherwise ``Needs WSL``.
 2. A WSL2 distro exists (respecting ``CLIO_CODER_WSL_DISTRO``) -> otherwise
    ``Needs a WSL2 distro``.
-3. ``wslinfo --networking-mode`` returns exactly ``mirrored`` (never treats
-   empty or missing output as mirrored) -> otherwise ``Needs mirrored networking``.
-4. The pinned Linux ``fx`` binary exists inside that distro and matches its
+3. The pinned Linux ``fx`` binary exists inside that distro and matches its
    pinned SHA-256 -> otherwise ``Needs pinned fx in <distro>``.
+4. The guest Python supervisor runs with either Landlock or bubblewrap.
 """
 
 from __future__ import annotations
@@ -48,8 +47,8 @@ WSL_ROOTFS_VERSION = "26.04.1"
 WSL_UNAVAILABLE = "wsl_unavailable"
 WSL_DISTRO_MISSING = "wsl_distro_missing"
 WSL_PROBE_FAILED = "wsl_probe_failed"
-WSL_NOT_MIRRORED = "wsl_networking_not_mirrored"
 WSL_GIT_UNSUPPORTED = "wsl_git_version_unsupported"
+WSL_PYTHON_MISSING = "wsl_python_missing"
 HOST_GIT_UNSUPPORTED = "host_git_version_unsupported"
 WSL_CONFINEMENT_UNAVAILABLE = "wsl_confinement_unavailable"
 FX_MISSING = "fx_missing_in_wsl"
@@ -100,7 +99,6 @@ rm -rf /var/lib/apt/lists/*
 git --version | head -n 1
 """
 
-_MIRRORED_FIX = r"Add networkingMode=mirrored under [wsl2] in %UserProfile%\.wslconfig, then run wsl --shutdown."
 _CONFINEMENT_FIX = (
     "Install python3 on a WSL2 kernel >= 5.13 with Landlock enabled, "
     "or install bubblewrap (sudo apt install bubblewrap) in the WSL2 distro."
@@ -136,7 +134,6 @@ _LANDLOCK_PROBE_B64 = base64.b64encode(_LANDLOCK_PROBE_PY.encode("utf-8")).decod
 _LANDLOCK_PROBE_RUNNER = "import base64,sys;exec(base64.b64decode(sys.argv[1]))"
 _PROBE = f"""
 printf 'distro=%s\\n' "$WSL_DISTRO_NAME"
-printf 'net=%s\\n' "$(wslinfo --networking-mode 2>/dev/null)"
 printf 'git_version=%s\\n' "$(git --version 2>/dev/null | head -n 1)"
 {_KEY}
 printf 'key=%s\\n' "$k"
@@ -146,9 +143,11 @@ if [ -f "$c" ] && [ -x "$c" ]; then
   printf 'sha=%s\\n' "$(sha256sum "$c" | cut -d' ' -f1)"
   printf 'version=%s\\n' "$("$c" --version 2>&1 | head -n 1)"
 fi
-py=$(command -v python3 2>/dev/null || true)
+py=/usr/bin/python3
 bw=$(command -v bwrap 2>/dev/null || true)
-if [ -n "$py" ] && "$py" -c '{_LANDLOCK_PROBE_RUNNER}' "$1" 2>/dev/null; then
+if ! "$py" -I -S -c 'import selectors, socket; socket.SO_PEERCRED' 2>/dev/null; then
+  printf 'fence=missing_python\\n'
+elif "$py" -I -S -c '{_LANDLOCK_PROBE_RUNNER}' "$1" 2>/dev/null; then
   printf 'fence=landlock\\n'
   printf 'fence_bin=%s\\n' "$py"
 elif [ -n "$bw" ] && "$bw" --ro-bind / / --dev /dev --proc /proc -- true 2>/dev/null; then
@@ -473,7 +472,7 @@ def _missing(
 
 
 def probe_wsl_fx(distro: str = "") -> WslFxProbe:
-    """Strictly verify WSL2, mirrored networking, Git >= 2.48, pinned ``fx``, and confinement."""
+    """Verify the guest engine, its supervisor and the write fence."""
     wsl = wsl_executable()
     if wsl is None:
         return _missing(WSL_UNAVAILABLE, "Needs WSL", "wsl.exe was not found.", "wsl --install")
@@ -536,7 +535,6 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
 
     name = fields["distro"].strip()
     key = fields.get("key", "").strip()
-    net_mode = fields.get("net", "").strip().lower()
     binary = fields.get("fx", "").strip()
 
     versions = _wsl_distro_versions(wsl)
@@ -552,18 +550,6 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
             "Needs a WSL2 distro",
             detail,
             f"wsl --set-version {name} 2",
-            distro=name,
-            key=key,
-        )
-
-    # Strict check: empty/missing output from wslinfo is NOT mirrored networking.
-    if net_mode != "mirrored":
-        return _missing(
-            WSL_NOT_MIRRORED,
-            "Needs mirrored networking",
-            f"WSL2 distro {name!r} is using {net_mode or 'unconfirmed'} networking; "
-            "mirrored networking is required to reach CLIO's loopback model proxy.",
-            _MIRRORED_FIX,
             distro=name,
             key=key,
         )
@@ -609,6 +595,15 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
 
     fence = fields.get("fence", "").strip().lower()
     fence_bin = fields.get("fence_bin", "").strip()
+    if fence == "missing_python":
+        return _missing(
+            WSL_PYTHON_MISSING,
+            f"Needs Python 3 in {name}",
+            "The coding supervisor requires /usr/bin/python3 even with bubblewrap.",
+            "Install the python3 package in the WSL2 distro.",
+            distro=name,
+            key=key,
+        )
     if fence not in ("landlock", "bwrap"):
         return _missing(
             WSL_CONFINEMENT_UNAVAILABLE,
