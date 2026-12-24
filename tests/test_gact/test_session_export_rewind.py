@@ -3700,6 +3700,7 @@ def test_fresh_and_stale_workspace_listing_drop_discarded_artifact_without_snaps
             producer={"session_id": sid, "call_id": "call_keep_art", "tool": "create_artifact"},
             path=str(kept_art_file),
             created_at="2026-07-01T22:00:05Z",
+            annotation="kept report",
             session_id=sid,
         )
         registry.mint(
@@ -3717,6 +3718,7 @@ def test_fresh_and_stale_workspace_listing_drop_discarded_artifact_without_snaps
             producer={"session_id": sid, "call_id": "call_drop_art", "tool": "create_artifact"},
             path=str(discarded_backup_file),
             created_at="2026-07-01T22:01:05Z",
+            annotation="discarded backup",
             session_id=sid,
         )
 
@@ -3883,6 +3885,7 @@ def test_unreferenced_pre_edit_spill_excluded_with_safe_omission_diagnostic_dist
                 call_id="call_keep_spill",
                 tool_name="run_shell",
                 code=KEPT_BEFORE_MARKER,
+                spill_path=str(kept_spill),
             ),
         ]
         _write_trace(
@@ -3910,7 +3913,10 @@ def test_unreferenced_pre_edit_spill_excluded_with_safe_omission_diagnostic_dist
                     "payload": {
                         "call_id": "call_keep_spill",
                         "tool": "run_shell",
-                        "result": {"status": "spilled", "path": str(kept_spill)},
+                        "result": {
+                            "stdout": KEPT_BEFORE_MARKER,
+                            "stdout_spill": {"status": "spilled", "path": str(kept_spill)},
+                        },
                     },
                 },
                 # Audit-only reference in arc.op segments_written must NOT confer export ownership.
