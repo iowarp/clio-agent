@@ -8,6 +8,10 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [baseline, candidate]
     env:
       PYTHONUTF8: "1"
       PYTHONDONTWRITEBYTECODE: "1"
@@ -16,6 +20,10 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
+          fetch-depth: 6
+      - name: Select the baseline product only
+        if: matrix.mode == 'baseline'
+        run: git restore --source=bb191eb2fa8a65949c4100b567e2e90eca78fd30 -- src\clio_agent\runtime\sandbox_codex.py docs\PERMISSIONS.md
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: false
@@ -32,4 +40,4 @@ jobs:
           $env:TMPDIR = "$base\tmp"
           $env:CLIO_AGENT_HOME = "$base\tmp\app\home"
           $env:CLIO_RUNTIME_STATE_DIR = "$base\tmp\app\runtime"
-          uv run --no-sync python -B -u e2e\win_root_overlap.py baseline
+          uv run --no-sync python -B -u e2e\win_root_overlap.py ${{ matrix.mode }}
