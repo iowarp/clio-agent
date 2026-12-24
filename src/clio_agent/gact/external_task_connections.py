@@ -133,6 +133,10 @@ async def connection(
     if opening is None:
 
         async def open_client() -> ExternalConnection:
+            if self._closing:
+                raise shared_direct_connections.ConnectionClosing(
+                    "External task observation is closing"
+                )
             host = ExternalConnection(
                 original.model_copy(update={"task_id": ""})
                 if original is not None
@@ -238,12 +242,21 @@ async def connection(
             )
             try:
                 # The connection outlives the turn whose call opened it (enter_connection).
-                host.client = await enter_connection(client)
+                if pool is not None:
+                    self._handshakes.add(key)
+                try:
+                    host.client = await enter_connection(client)
+                finally:
+                    self._handshakes.discard(key)
                 host.tools = None
                 host.stack.push_async_exit(client)
-            except BaseException:
+            except BaseException as exc:
                 await host.stack.aclose()
                 await client.close()
+                if self._closing and isinstance(exc, asyncio.CancelledError):
+                    raise shared_direct_connections.ConnectionClosing(
+                        "External task observation is closing"
+                    ) from None
                 raise
             self.connections[key] = host
             await _retire_superseded(self, host)
@@ -907,6 +920,11 @@ async def _quiesce_holders(self: ExternalTasks) -> None:
 async def close_connections(self: ExternalTasks) -> None:
     """Finish acceptance, then close observation without cancelling external server jobs."""
     self._closing = True
+    # A pooled handshake cannot have submitted anything yet. Once it returns, the
+    # opener can be retiring an older host with accepted work: never cancel that.
+    for key in self._handshakes:
+        logger.info("external_mcp_open_cancelled server=%s reason=server_shutdown", key[0])
+        self._opening[key].cancel()
     # Quiesce watches ONLY on executors holding connections owned by this ExternalTasks
     # before unsharing/retiring them so shutdown never disturbs unrelated executors on
     # the same event loop.

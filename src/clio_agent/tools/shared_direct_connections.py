@@ -24,6 +24,10 @@ from typing import Any, Protocol
 ShutdownHook = Callable[[], Awaitable[None]]
 
 
+class ConnectionClosing(ValueError):
+    """The owning application stopped before a direct connection was ready."""
+
+
 class Holder(Protocol):
     """``hold(server, auth_scope, owner, configured, /, *, on_shutdown=None)`` returns the
     connected client and the coroutine function that releases the hold.

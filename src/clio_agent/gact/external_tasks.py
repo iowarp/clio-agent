@@ -156,6 +156,7 @@ class ExternalTasks:
         self.app, self.history, self.recovery = app, app.state.task_history, app.state.task_recovery
         self.connections: dict[tuple[str, str, str], ExternalConnection] = {}
         self._opening: dict[tuple[str, str, str], asyncio.Task[ExternalConnection]] = {}
+        self._handshakes: set[tuple[str, str, str]] = set()
         self._pool_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
         self._pool_opening: dict[tuple[str, str, str], tuple[asyncio.Task[Any], Any]] = {}
         self._retiring: set[asyncio.Task[None]] = set()
