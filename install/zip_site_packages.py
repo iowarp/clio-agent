@@ -52,6 +52,7 @@ KEEP_MIXED = {
     "certifi",
     "clio_agent",
     "clio_schemas",
+    "litellm",  # Moving its leaves loses implicit namespace parents such as litellm.types.
     "pip",
     "pkg_resources",
     "pytz",
@@ -61,6 +62,12 @@ KEEP_MIXED = {
     "wheel",
     "_distutils_hack",
 }
+
+if sys.platform == "win32":
+    # Both zip indexes are resident before the first request. Leave the local
+    # transport on disk so idle and native-provider sessions don't pay for it.
+    KEEP.add("openai")
+    KEEP_MIXED.update({"openai", "numpy", "tiktoken"})
 
 _MIXED_FINDER_SOURCE = '''"""MetaPathFinder for pure-Python modules packed out of mixed native packages."""
 

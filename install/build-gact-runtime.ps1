@@ -451,7 +451,7 @@ if ($compiled -eq 0) {
 Write-Host "[build-gact-runtime] prepared $compiled bytecode files"
 
 # Move heavy non-chat-path site-packages into optional/site-extras.tar BEFORE
-# zip_site_packages.py so mixed packages (e.g. numpy, pandas, dspy) stay whole
+# zip_site_packages.py so deferred packages (e.g. pandas) stay whole
 # inside site-extras.tar rather than being split across clio-mixed.zip and
 # site-extras/. bundled_archives.py extracts site-extras in the background (and
 # on demand via _clio_site_extras if imported early).

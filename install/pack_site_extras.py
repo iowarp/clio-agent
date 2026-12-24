@@ -1,9 +1,9 @@
 """Split heavy non-chat-path site-packages into ``<runtime>/optional/site-extras.tar``.
 
 Runs during ``install/build-gact-runtime.ps1`` and ``install/build-gact-runtime.sh``
-right after ``trim_runtime.py``. Keeps the foreground runtime copy minimal
+before ``zip_site_packages.py``. Keeps the foreground runtime copy minimal
 (interpreter + stdlib zip + chat-path packages), while moving heavy scientific,
-document, browser, and non-Copilot SDK packages into a single uncompressed
+document, browser, and optional SDK packages into a single uncompressed
 ``<runtime>/optional/site-extras.tar`` bundle.
 
 At runtime, ``bundled_archives.py`` extracts ``optional/site-extras.tar`` in the
@@ -31,8 +31,7 @@ from pathlib import Path
 OPTIONAL_DIR = "optional"
 BUNDLE_NAME = "site-extras"
 
-# Top-level packages / files in site-packages that are NOT needed for
-# `document_install --defer-optional`, `clio-agent serve`, or a first Copilot chat.
+# Candidates for deferral after setup, server boot and first chat.
 EXTRA_PACKAGES: frozenset[str] = frozenset(
     {
         # Scientific / data / visualization / document stacks
@@ -124,6 +123,14 @@ EXTRA_PACKAGES: frozenset[str] = frozenset(
         "pip",
     }
 )
+
+# Saving an OpenAI-compatible server resolves its accepted parameters through
+# LiteLLM. The first turn also preloads NumPy. Keep these with the Windows
+# runtime instead of blocking the first bind on all of site-extras.
+if sys.platform == "win32":
+    EXTRA_PACKAGES = EXTRA_PACKAGES.difference(
+        {"litellm", "openai", "tiktoken", "tiktoken_ext", "numpy", "numpy.libs"}
+    )
 
 # Normalized dist-info distribution prefixes matching packages in EXTRA_PACKAGES
 # whose PyPI distribution name differs from the import name.
