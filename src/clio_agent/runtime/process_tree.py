@@ -319,11 +319,9 @@ def teardown_pooled_sdk_transports() -> dict[str, str]:
     The claude_code streaming client pool (S2: ONE client per GACT session,
     B1 — the standalone blocking-path pool this teardown used to ALSO close
     was deleted in the same change; the blocking `completion()` path now
-    rides this same pool) and the Codex streaming client each hold persistent
-    CLI connections + a loop thread. They register ``atexit`` best-effort
-    closers, but this promotes teardown to an explicit, typed-logged step on
-    the gact lifespan shutdown so the CLI process(es) are reaped promptly
-    (not only at interpreter exit) and the outcome reaches the trace.
+    rides this same pool) holds persistent CLI connections and loop threads.
+    Close it explicitly rather than waiting for interpreter exit. The direct
+    Codex engine currently retains a compatibility shutdown hook only.
     Idempotent — a later ``atexit`` run is a safe no-op. Never raises: a
     per-pool failure is logged with a structured reason and recorded in the
     returned map.
@@ -356,7 +354,6 @@ def teardown_pooled_sdk_transports() -> dict[str, str]:
         if "clio_agent.providers.codex.direct_engine" in sys.modules:
             from clio_agent.providers.codex.direct_engine import close_all  # noqa: PLC0415
 
-            # The direct engine owns one WebSocket per conversation on its own loop.
             results["codex_ws_sessions"] = f"closed:{close_all()}"
         else:
             results["codex_ws_sessions"] = "not_loaded"
