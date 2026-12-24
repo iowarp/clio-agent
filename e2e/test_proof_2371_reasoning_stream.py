@@ -449,7 +449,12 @@ def test_a_explicit_output_limit(own_clio: Callable[..., Clio]) -> None:
 
 
 def _stop_case(
-    clio: Clio, model: ReasoningModel, name: str, stop: Callable[[str, str], None]
+    clio: Clio,
+    model: ReasoningModel,
+    name: str,
+    stop: Callable[[str, str], None],
+    *,
+    settle: bool = True,
 ) -> None:
     proof = Proof(name, clio, model)
     try:
@@ -467,14 +472,41 @@ def _stop_case(
         stop(parent, child)
         seen: list[tuple[float, str]] = []
         proof.data["task_statuses"] = seen
-        try:
-            settled = wait_for(lambda: _settled(clio, handle, seen), 60, "the child task to settle")
-        finally:
+        if not settle:
+            # A Stop on the child alone: record what the waiting parent is told over time.
+            timeline: list[dict[str, Any]] = []
+            proof.data["after_stop_timeline"] = timeline
+            deadline = time.time() + 90
+            while time.time() < deadline:
+                row = clio.get(f"/v1/agent-tasks/{handle}")
+                timeline.append(
+                    {
+                        "t": round(time.time() - stopped, 2),
+                        "parent": _status(clio, parent),
+                        "child": _status(clio, child),
+                        "task_status": row.get("status"),
+                        "live_state": row.get("live_state"),
+                        "error_reason": row.get("error_reason"),
+                    }
+                )
+                if timeline[-1]["parent"] not in BUSY:
+                    proof.mark("parent_idle")
+                    break
+                time.sleep(2)
             proof.data["task_last"] = clio.get(f"/v1/agent-tasks/{handle}")
-        proof.mark("child_settled")
-        proof.data["task_settled"] = settled
-        wait_for(lambda: _status(clio, parent) not in BUSY, 60, "the parent turn to end")
-        proof.mark("parent_idle")
+            proof.data["parent_tools_after_stop"] = _parent_wait_parts(clio, parent)
+            proof.data["parent_texts_after_stop"] = _assistant_texts(clio, parent)
+        else:
+            try:
+                settled = wait_for(
+                    lambda: _settled(clio, handle, seen), 60, "the child task to settle"
+                )
+            finally:
+                proof.data["task_last"] = clio.get(f"/v1/agent-tasks/{handle}")
+            proof.mark("child_settled")
+            proof.data["task_settled"] = settled
+            wait_for(lambda: _status(clio, parent) not in BUSY, 60, "the parent turn to end")
+            proof.mark("parent_idle")
         wait_for(lambda: _status(clio, child) not in BUSY, 60, "the child turn to end")
         proof.mark("child_idle")
         ended = wait_for(
@@ -507,6 +539,10 @@ def _stop_case(
         assert proof.data["stream_closed_after_stop_s"] < 15, proof.data
         assert not later, later
         assert not late, late[:10]
+        assert proof.data["parent_status"] not in BUSY, (
+            "the parent still waits after its child was stopped",
+            proof.data.get("after_stop_timeline", [])[-3:],
+        )
     finally:
         proof.save()
 
@@ -530,4 +566,4 @@ def test_b_c_user_stop(own_clio: Callable[..., Clio]) -> None:
             client.sessions.cancel(child, children="stop")
 
         _stop_case(clio, model, "case-b-stop-parent", stop_parent)
-        _stop_case(clio, model, "case-c-stop-child", stop_child)
+        _stop_case(clio, model, "case-c-stop-child", stop_child, settle=False)
