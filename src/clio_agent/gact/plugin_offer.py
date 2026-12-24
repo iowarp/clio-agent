@@ -889,6 +889,7 @@ def build_offer_plugin_tool() -> Any:
         name=TOOL_NAME,
         domain="tasks",
         title="Offer plugin",
+        bookkeeping=True,
         desc=(
             "Offer to add one of the plugins or connectors the person has that this "
             "conversation does not, when the person's request needs or would be better "
