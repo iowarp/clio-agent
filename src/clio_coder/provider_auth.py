@@ -61,10 +61,15 @@ def _is_helper(peer: socket.socket, engine: int, command: list[str]) -> bool:
         pid = peer.getsockopt(0, 2)
         try:
             process = psutil.Process(pid)
+            # Framework Python re-execs Python.app, replacing argv[0] and the
+            # venv launcher. Compare the actual interpreter with this supervisor.
+            interpreter = Path(psutil.Process().exe())
+            argv = process.cmdline()
             return (
                 process.ppid() == engine
-                and process.cmdline() == command
-                and Path(process.exe()).samefile(command[0])
+                and argv[1:] == command[1:]
+                and interpreter.samefile(process.exe())
+                and (interpreter.samefile(argv[0]) or Path(command[0]).samefile(argv[0]))
             )
         except psutil.Error:
             return False
@@ -93,6 +98,7 @@ def _serve(engine: subprocess.Popen[bytes], listener: socket.socket, expected: s
     assert engine.stdin and engine.stdout
     pending: dict[str, tuple[socket.socket, set[tuple[str, int]]]] = {}
     calls: set[tuple[str, int]] = set()
+    auth_failure = "helper_not_connected"
     mcp_command = [sys.executable, "-I", "-S", "-c", _MCP, os.getcwd(), listener.getsockname()]
     mcp_pending: dict[str, tuple[socket.socket, str | int]] = {}
     servers: set[socket.socket] = set()
@@ -116,17 +122,22 @@ def _serve(engine: subprocess.Popen[bytes], listener: socket.socket, expected: s
                                 servers.add(peer)
                                 selector.register(peer, selectors.EVENT_READ, bytearray())
                                 continue
-                            if (
-                                not expected
-                                or not calls
-                                or not _is_helper(peer, engine.pid, _connection(expected))
+                            if not expected or not _is_helper(
+                                peer, engine.pid, _connection(expected)
                             ):
+                                auth_failure = "helper_identity_refused"
+                                peer.close()
+                                continue
+                            if not calls:
+                                auth_failure = "model_call_inactive"
                                 peer.close()
                                 continue
                         except OSError:
+                            auth_failure = "helper_inspection_failed"
                             peer.close()
                             continue
                         identity = _PREFIX + uuid4().hex
+                        auth_failure = "sign_in_pending"
                         pending[identity] = (peer, calls.copy())
                         print(
                             json.dumps(
@@ -188,12 +199,22 @@ def _serve(engine: subprocess.Popen[bytes], listener: socket.socket, expected: s
                                 raise RuntimeError("Unexpected private provider request")
                             if frame.get("method") == "libfx/hook":
                                 hook = frame["params"]
+                                if hook["type"] == "turn.start":
+                                    auth_failure = "helper_not_connected"
                                 if hook["type"] in ("model.start", "model.end"):
                                     call = (hook["executionId"], hook["data"]["modelCallId"])
                                     if hook["type"] == "model.start":
                                         calls.add(call)
                                     else:
                                         calls.discard(call)
+                            error = frame.get("error")
+                            if error and error.get("message") == "ConfiguredCommandAuthFailed":
+                                error["message"] = f"Coding provider sign-in failed: {auth_failure}"
+                                error["data"] = {
+                                    "reason": auth_failure,
+                                    "cause": "ConfiguredCommandAuthFailed",
+                                }
+                                line = json.dumps(frame).encode() + b"\n"
                             sys.stdout.buffer.write(line)
                             sys.stdout.buffer.flush()
                         elif identity.startswith(_MCP_PREFIX):
@@ -212,14 +233,20 @@ def _serve(engine: subprocess.Popen[bytes], listener: socket.socket, expected: s
                         elif identity.startswith(_PREFIX):
                             peer, active = pending.pop(identity)
                             with peer:
-                                if "result" in frame and not calls.isdisjoint(active):
+                                if "result" not in frame:
+                                    auth_failure = "sign_in_refused"
+                                elif calls.isdisjoint(active):
+                                    auth_failure = "model_call_ended"
+                                else:
                                     # fx refreshes 60s early. This grant serves one request only.
                                     result = frame["result"]
                                     result["expires_at"] = int(time.time()) + 30
                                     try:
                                         peer.sendall(json.dumps(result).encode())
+                                        auth_failure = "grant_sent_to_helper"
                                     except (BrokenPipeError, ConnectionResetError):
                                         # Cancellation retires a helper while the vault is refreshing.
+                                        auth_failure = "helper_disconnected"
                                         continue
                         else:
                             if frame.get("method") in {
