@@ -1,0 +1,82 @@
+name: Proof ? Native Windows Desktop Immediate First Click (Artifact 17804264438)
+
+on:
+  push:
+    branches:
+      - proof/win-desktop-immediate-click-17804264438
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  immediate-first-click-proof:
+    name: Native Windows immediate first-enabled click (artifact 17804264438)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CANDIDATE_RUN_ID: "51675641167"
+      CANDIDATE_ARTIFACT_ID: "17804264438"
+      CANDIDATE_ZIP_SHA256: "c414f260b364fab29023b1862d76cabc2d663111392e129009299bdf56314993"
+      EXPECTED_AGENT_SHA: "dbe35d7b1aea626fd65283c043121cfe2b146290"
+      EXPECTED_DESKTOP_SHA: "e2b1fe1c153d0ed3d03bf3224bd0311f3302b781"
+    steps:
+      - name: Checkout proof branch
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install proof driver deps (psutil + websockets)
+        shell: pwsh
+        run: |
+          python -m pip install --quiet psutil websockets
+
+      - name: Download & verify exact candidate bundle artifact 17804264438
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP "proof-immediate-click"
+          $bundleDir = Join-Path $work "bundle"
+          $zipPath = Join-Path $work "candidate-bundle.zip"
+          New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+          $apiUrl = "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$($env:CANDIDATE_ARTIFACT_ID)/zip"
+          & curl.exe -sSL --fail -H "Authorization: Bearer $($env:GH_TOKEN)" -H "Accept: application/vnd.github+json" -o $zipPath $apiUrl
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download artifact $($env:CANDIDATE_ARTIFACT_ID)" }
+          $actualSha = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha -ne $env:CANDIDATE_ZIP_SHA256.ToLowerInvariant()) {
+            throw "Artifact ZIP SHA256 mismatch: expected=$($env:CANDIDATE_ZIP_SHA256) actual=$actualSha"
+          }
+          Expand-Archive -Path $zipPath -DestinationPath $bundleDir -Force
+          Write-Host "Verified artifact $($env:CANDIDATE_ARTIFACT_ID) ZIP SHA256=$actualSha"
+
+      - name: Run immediate first-enabled-click native Desktop proof (no rebuild)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP "proof-immediate-click"
+          $bundleDir = Join-Path $work "bundle"
+          $runWork = Join-Path $work "run"
+          $outDir = Join-Path $work "out"
+          New-Item -ItemType Directory -Force -Path $runWork, $outDir | Out-Null
+          python proof/win_desktop_candidate_proof.py `
+            --label "immediate-click-17804264438" `
+            --bundle-dir $bundleDir `
+            --work-dir $runWork `
+            --out-dir $outDir `
+            --expected-desktop-sha $env:EXPECTED_DESKTOP_SHA `
+            --expected-agent-sha $env:EXPECTED_AGENT_SHA `
+            --scenario immediate_first_click `
+            --mode enforce
+
+      - name: Upload immediate-first-click evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-desktop-immediate-click-17804264438
+          path: ${{ runner.temp }}/proof-immediate-click/out
+          if-no-files-found: warn
