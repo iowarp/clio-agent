@@ -150,3 +150,49 @@ def test_telemetry_config_reads_bearer_and_verified_oidc_sub_from_vault(
     assert "spoofed-config-user" not in seat_id
     assert jwt_val not in seat_id
     reset_vault()
+
+
+def test_console_otlp_middleware_records_stats_and_avoids_base_http_wrapper(
+    tmp_path: Path,
+) -> None:
+    import traceback  # noqa: PLC0415
+
+    from clio_dashboard.console_api import register_console_api  # noqa: PLC0415
+
+    app = FastAPI()
+    stats = register_console_api(
+        app,
+        storage_dir=str(tmp_path),
+        ingest_token="console-secret",
+    )
+
+    @app.post("/v1/otel/v1/traces")
+    async def _otlp_traces() -> dict[str, int]:
+        return {"accepted_spans": 7, "stripped_forbidden_attributes": 2}
+
+    @app.get("/v1/probe-traceback")
+    async def _probe_traceback_route() -> dict[str, str]:
+        raise RuntimeError("sentinel-route-failure")
+
+    client = TestClient(app, raise_server_exceptions=True)
+
+    assert client.post("/v1/otel/v1/traces", json={}).status_code == 401
+    assert stats.rejected_auth_requests == 1
+
+    ok = client.post(
+        "/v1/otel/v1/traces",
+        json={},
+        headers={"Authorization": "Bearer console-secret", "X-CLIO-Collector": "edge-1"},
+    )
+    assert ok.status_code == 200
+    assert stats.total_batches == 1
+    assert stats.total_spans == 7
+    assert stats.stripped_forbidden_attributes == 2
+
+    try:
+        client.get("/v1/probe-traceback")
+        raise AssertionError("expected RuntimeError")
+    except RuntimeError:
+        tb_text = traceback.format_exc().replace("\\", "/")
+        assert "_probe_traceback_route" in tb_text
+        assert "starlette/middleware/base.py" not in tb_text

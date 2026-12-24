@@ -307,13 +307,20 @@ async def fetch_rows(client: Any, api_base: str) -> tuple[list[dict[str, Any]], 
     :func:`parse_v0_row` for ``"v0"``. Both endpoints live at the NATIVE root
     (no ``/v1`` API-base suffix). An empty ``rows``/``schema=""`` means
     neither endpoint answered.
+
+    Transport connect/timeout failures propagate immediately instead of
+    repeating the same dead-host wait against ``/api/v0/models``.
     """
+    import httpx  # noqa: PLC0415
+
     from clio_agent.providers.api_base import native_root  # noqa: PLC0415
 
     root = native_root(api_base)
     for path, schema in ((f"{root}/api/v1/models", "v1"), (f"{root}/api/v0/models", "v0")):
         try:
             response = await client.get(path)
+        except (httpx.ConnectError, httpx.TimeoutException, OSError):
+            raise
         except Exception:  # noqa: BLE001 - try the next schema / report no rows
             continue
         if response.status_code >= 400:

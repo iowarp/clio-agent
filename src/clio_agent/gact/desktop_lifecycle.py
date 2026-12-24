@@ -126,6 +126,7 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
         response body.
     """
     from clio_agent.arc import storage  # noqa: PLC0415
+    from clio_agent.providers.handshake import request_handshake_shutdown  # noqa: PLC0415
     from clio_agent.providers.lmstudio_discovery import (  # noqa: PLC0415
         request_discovery_shutdown,
     )
@@ -136,6 +137,7 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     # (it happens later, in release_runtime_after_drain).
     storage.prepare_runtime_shutdown()
     request_discovery_shutdown()
+    cancelled_handshakes = request_handshake_shutdown()
     # Let cold MCP launches unwind alongside the request and turn drain. The
     # task owner still joins them before releasing Core.
     external = getattr(app.state, "external_tasks", None)
@@ -163,10 +165,11 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     server = getattr(app.state, "uvicorn_server", None)
     exit_path: Literal["should_exit", "sigint"] = "should_exit" if server is not None else "sigint"
     logger.info(
-        "managed.shutdown_requested owner=%s exit_path=%s closed_sse_streams=%d",
+        "managed.shutdown_requested owner=%s exit_path=%s closed_sse_streams=%d cancelled_handshakes=%d",
         owner,
         exit_path,
         closed_streams,
+        cancelled_handshakes,
     )
     loop = asyncio.get_running_loop()
     if server is not None:
@@ -390,10 +393,12 @@ def reset_for_boot() -> None:
     the shared clio-core runtime again after the first Quit latched it.
     """
     from clio_agent.arc.storage import reset_runtime_shutdown  # noqa: PLC0415
+    from clio_agent.providers.handshake import reset_handshake_shutdown  # noqa: PLC0415
     from clio_agent.providers.lmstudio_discovery import reset_discovery_shutdown  # noqa: PLC0415
 
     reset_runtime_shutdown()
     reset_discovery_shutdown()
+    reset_handshake_shutdown()
 
 
 def wake_for_shutdown() -> None:
@@ -404,6 +409,8 @@ def wake_for_shutdown() -> None:
     exit. Waking provider discovery before cancelling the task ensures a missing
     LM Studio instance cannot add its entire retry window to Desktop Quit.
     """
+    from clio_agent.providers.handshake import request_handshake_shutdown  # noqa: PLC0415
     from clio_agent.providers.lmstudio_discovery import request_discovery_shutdown  # noqa: PLC0415
 
     request_discovery_shutdown()
+    request_handshake_shutdown()
