@@ -44,6 +44,7 @@ def workers(clio: Clio, sid: str) -> dict:
     assert engine and source.startswith("packaged:")
     commands = {}
     engines = []
+    helpers = []
     for proc in psutil.Process(clio.process.pid).children(recursive=True):
         try:
             argv = proc.cmdline()
@@ -60,6 +61,13 @@ def workers(clio: Clio, sid: str) -> dict:
         if index and Path(argv[index - 1]).name == "clio-coder":
             assert Path(argv[index - 1]).samefile(ENTRY)
             assert argv[index:] == ["acp", "--session", sid]
+            if index > 2 and exe.name.lower().startswith("python"):
+                prefix = [
+                    Path(a).name if re.fullmatch(r"[-./\w]+", a) else "[argument]"
+                    for a in argv[: index - 1]
+                ]
+                print("Python child prefix", prefix, flush=True)
+                helpers.append({"pid": proc.pid, "parent": parent, "prefix": prefix})
             commands[proc.pid] = (parent, exe, index)
         else:
             assert exe.samefile(engine) and argv[index:] == ["acp"], exe.name
@@ -68,7 +76,11 @@ def workers(clio: Clio, sid: str) -> dict:
     assert len(engines) == 1, engines
     engine_pid, worker_pid = engines[0]
     parent, interpreter, index = commands.pop(worker_pid)
-    worker = {"installed_python": interpreter.samefile(sys.executable), "command_index": index}
+    # On macOS sys.executable is a framework launcher, not the running Mach-O image.
+    worker = {
+        "installed_python": interpreter.samefile(psutil.Process().exe()),
+        "command_index": index,
+    }
     fence = []
     while parent in commands:
         parent, binary, index = commands.pop(parent)
@@ -77,6 +89,7 @@ def workers(clio: Clio, sid: str) -> dict:
     return {
         "fence": fence,
         "worker": worker,
+        "helpers": helpers,
         "worker_pid": worker_pid,
         "engine_pid": engine_pid,
         "engine_parent": worker_pid,
@@ -167,6 +180,13 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
         assert "release.txt" in str(permission.tool_call)
         assert not (tree / "release.txt").exists() and not (clio.workspace / "release.txt").exists()
         REPORT.update(permission="external_edit", pending=workers(clio, sid))
+        notice = page.locator("[data-sonner-toast]").filter(has_text="could not be shown").first
+        if notice.is_visible():
+            notice.locator("summary").click(timeout=3000)
+            REPORT["update_notice"] = notice.locator("details").inner_text()[:500]
+            shot("02-update-notice")
+            page.mouse.move(200, 200)
+            notice.wait_for(state="hidden", timeout=30000)
         shot("02-approval")
         stage("Approve once and await the worker's reply")
         approve.click()
@@ -186,19 +206,19 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
     stage("Select the same session and review the rendered diff")
     tab.click()
     recent = page.locator("li").filter(has=page.get_by_role("button", name="Open", exact=True))
-    recent.get_by_role("button", name=re.compile(re.escape(peer["branch"]))).click()
+    recent.get_by_role("button", name=peer["branch"]).click()
     show = page.get_by_role("button", name=re.compile("Show the workbench", re.I))
     if show.is_visible():
         show.click()
     panel = page.locator('[data-slot="external-agent-diff-panel"]')
     expect(panel.locator("pre")).to_contain_text("+" + receipt, timeout=60000)
     expect(panel.locator("li")).to_contain_text("release.txt")
+    shot("04-review")
     assert panel.locator("pre").inner_text().strip() == code["diff"].strip()
     assert git(clio.workspace, "rev-parse", "HEAD") == base
     assert not (clio.workspace / "release.txt").exists()
     assert not git(clio.workspace, "status", "--porcelain", "--untracked-files=all")
     assert launches == ["external-agents/clio-coder/sessions"]
-    shot("04-review")
     REPORT.update(
         launches=launches,
         source_clean=True,
@@ -279,8 +299,14 @@ def main() -> None:
                 finally:
                     browser.close()
         finally:
-            clio.close()
-            model.close()
+            office = clio.home / "cache" / "document-office"
+            try:
+                wait_for(
+                    lambda: not list(office.glob("office-extract-*")), 150, "Office image detach"
+                )
+            finally:
+                clio.close()
+                model.close()
 
 
 if __name__ == "__main__":
