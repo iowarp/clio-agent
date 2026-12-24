@@ -600,11 +600,31 @@ $previousFileCapacity = $env:CLIO_ARC_CTE_FILE_CAPACITY
 # request on a build volume buys nothing this gate is trying to prove: any
 # shortfall surfaces as a LOUD degrade to LocalFS indistinguishable from the
 # prune casualty the gate exists to catch.
-$smokeUser = (Join-Path ([System.IO.Path]::GetDirectoryName($Out)) 'gact-runtime-arc-smoke')
+function New-ExclusiveSmokeDir {
+  param(
+    [Parameter(Mandatory)][string] $Parent,
+    [Parameter(Mandatory)][string] $Prefix
+  )
+  for ($alloc = 1; $alloc -le 16; $alloc++) {
+    $candidate = Join-Path $Parent ("$Prefix-$PID-" + [System.Guid]::NewGuid().ToString('N'))
+    try {
+      New-Item -ItemType Directory -Path $candidate -ErrorAction Stop | Out-Null
+      return $candidate
+    } catch [System.IO.IOException] {
+      if ($alloc -eq 16 -or -not (Test-Path -LiteralPath $candidate)) { throw }
+    }
+  }
+  throw "build-gact-runtime: failed to allocate unique smoke directory ($Prefix) under $Parent"
+}
+$smokeParent = [System.IO.Path]::GetDirectoryName($Out)
+$smokeUser = $null
+$previousAgentHome = $env:CLIO_AGENT_HOME
 $previousRuntimeStateDir = $env:CLIO_RUNTIME_STATE_DIR
 $previousCorePort = $env:CLIO_CORE_PORT
-Remove-Item -LiteralPath $smokeUser -Recurse -Force -ErrorAction SilentlyContinue
+$arcSmokeError = $null
 try {
+  $smokeUser = New-ExclusiveSmokeDir -Parent $smokeParent -Prefix 'gact-runtime-arc-smoke'
+  $env:CLIO_AGENT_HOME = $smokeUser
   $env:CLIO_USER_DIR = $smokeUser
   $env:CLIO_ARC_CTE_FILE_CAPACITY = '64MB'
   # Hermetic by explicit selection, not by degrade: the spawn lock, pidfile,
@@ -618,8 +638,7 @@ try {
   # clio-core binds five adjacent endpoints. Probe the complete block below
   # OS ephemeral ranges so outgoing connections cannot take a neighbor.
   $env:CLIO_CORE_PORT = [string](Invoke-Native -Exe $relocPy -Args @('-I', '-B', (Join-Path $checkout 'install/arc_smoke.py'), '--reserve-core-port'))
-  New-Item -ItemType Directory -Path $smokeUser -Force | Out-Null
-  New-Item -ItemType Directory -Path $env:CLIO_RUNTIME_STATE_DIR -Force | Out-Null
+  New-Item -ItemType Directory -Path $env:CLIO_RUNTIME_STATE_DIR -ErrorAction Stop | Out-Null
   # Diagnostic only: never fail the build because free space could not be read.
   $smokeFree = 'unknown'
   try {
@@ -630,8 +649,29 @@ try {
   # from a wrapper-free re-run, and the daemon log. That output IS the gate's
   # diagnostic value, and piping it away once already cost a release cycle.
   Invoke-Native -Exe $relocPy -Args @('-I', '-B', (Join-Path $checkout 'install/arc_smoke.py'))
+} catch {
+  $arcSmokeError = $_
 } finally {
-  Remove-Item -LiteralPath $smokeUser -Recurse -Force -ErrorAction SilentlyContinue
+  $arcCleanupErrors = @()
+  if ($smokeUser -and (Test-Path -LiteralPath $smokeUser)) {
+    $removed = $false
+    for ($attempt = 1; $attempt -le 10; $attempt++) {
+      try {
+        Remove-Item -LiteralPath $smokeUser -Recurse -Force -ErrorAction Stop
+        $removed = $true
+        break
+      } catch {
+        if ($attempt -eq 10) {
+          $arcCleanupErrors += "failed to remove ${smokeUser}: $($_.Exception.Message)"
+        } else {
+          Start-Sleep -Milliseconds 500
+        }
+      }
+    }
+    if ($removed -and (Test-Path -LiteralPath $smokeUser)) {
+      $arcCleanupErrors += "directory still present after removal: $smokeUser"
+    }
+  }
   if ($null -eq $previousRuntimeStateDir) {
     Remove-Item Env:CLIO_RUNTIME_STATE_DIR -ErrorAction SilentlyContinue
   } else { $env:CLIO_RUNTIME_STATE_DIR = $previousRuntimeStateDir }
@@ -639,9 +679,21 @@ try {
   else { $env:CLIO_CORE_PORT = $previousCorePort }
   if ($null -eq $previousUserDir) { Remove-Item Env:CLIO_USER_DIR -ErrorAction SilentlyContinue }
   else { $env:CLIO_USER_DIR = $previousUserDir }
+  if ($null -eq $previousAgentHome) { Remove-Item Env:CLIO_AGENT_HOME -ErrorAction SilentlyContinue }
+  else { $env:CLIO_AGENT_HOME = $previousAgentHome }
   if ($null -eq $previousFileCapacity) {
     Remove-Item Env:CLIO_ARC_CTE_FILE_CAPACITY -ErrorAction SilentlyContinue
   } else { $env:CLIO_ARC_CTE_FILE_CAPACITY = $previousFileCapacity }
+  if ($null -ne $arcSmokeError) {
+    foreach ($err in $arcCleanupErrors) {
+      Write-Warning "[build-gact-runtime] cleanup warning after ARC smoke failure: $err"
+    }
+  } elseif ($arcCleanupErrors.Count -gt 0) {
+    throw ("build-gact-runtime: relocated ARC smoke cleanup left locked artifacts: " + ($arcCleanupErrors -join '; '))
+  }
+}
+if ($null -ne $arcSmokeError) {
+  throw $arcSmokeError
 }
 # --help only proves imports; BOOT the relocated copy and poll the API --
 # the only automated proof a prune casualty or loader problem would fail.
@@ -650,26 +702,13 @@ try {
 # cleanly on both normal and failed/early boots.
 $bootBudget = 300
 if ($env:CLIO_RUNTIME_BOOT_GATE_SECONDS) { $bootBudget = [int]$env:CLIO_RUNTIME_BOOT_GATE_SECONDS }
-$bootSmokeParent = [System.IO.Path]::GetDirectoryName($Out)
 $ownedBootDirs = [System.Collections.Generic.List[string]]::new()
 $ownedBootDirs.Add($reloc)
 $bootSmoke = $null
 $bootError = $null
 try {
-  for ($alloc = 1; $alloc -le 16; $alloc++) {
-    $candidate = Join-Path $bootSmokeParent ("gact-runtime-boot-smoke-$PID-" + [System.Guid]::NewGuid().ToString('N'))
-    try {
-      New-Item -ItemType Directory -Path $candidate -ErrorAction Stop | Out-Null
-      $bootSmoke = $candidate
-      $ownedBootDirs.Insert(0, $bootSmoke)
-      break
-    } catch [System.IO.IOException] {
-      if ($alloc -eq 16 -or -not (Test-Path -LiteralPath $candidate)) { throw }
-    }
-  }
-  if (-not $bootSmoke) {
-    throw "build-gact-runtime: failed to allocate unique boot smoke directory under $bootSmokeParent"
-  }
+  $bootSmoke = New-ExclusiveSmokeDir -Parent $smokeParent -Prefix 'gact-runtime-boot-smoke'
+  $ownedBootDirs.Insert(0, $bootSmoke)
   Invoke-Native -Exe $relocPy -Args @(
     '-I', '-B', (Join-Path $checkout 'install/relocated_boot_smoke.py'),
     '--runtime', $reloc,
