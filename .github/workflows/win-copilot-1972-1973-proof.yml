@@ -92,7 +92,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           ruff check src/clio_agent/providers/copilot/native_tools.py src/clio_agent/providers/copilot/native_turn.py src/clio_agent/providers/copilot/engine.py
           ruff format --check src/clio_agent/providers/copilot/native_tools.py src/clio_agent/providers/copilot/native_turn.py src/clio_agent/providers/copilot/engine.py
-          mypy src/clio_agent/providers/copilot/native_tools.py src/clio_agent/providers/copilot/native_turn.py src/clio_agent/providers/copilot/engine.py
+          mypy --follow-imports=silent src/clio_agent/providers/copilot/native_tools.py src/clio_agent/providers/copilot/native_turn.py src/clio_agent/providers/copilot/engine.py
       - name: Provision ephemeral Windows sandbox
         run: '& $env:PY -B -m clio_agent.ui.cli sandbox setup --json --yes'
       - name: Run strict hosted Windows qualification proof

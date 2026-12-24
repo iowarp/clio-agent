@@ -43,12 +43,12 @@ from fastmcp import Client
 from clio_agent.arc.history_plane import HistoryPlane
 from clio_agent.gact import context as gact_context
 from clio_agent.gact.agents.clio_react import ClioReAct
-from clio_agent.lm.engines.conversations import stateful_scope
 from clio_agent.providers.copilot import auth as copilot_auth
 from clio_agent.providers.copilot import runtime as copilot_runtime
 from clio_agent.providers.copilot import sessions as copilot_sessions
 from clio_agent.providers.copilot.engine import AsyncCopilotEngine, CopilotEngine
 from clio_agent.providers.copilot.native_tools import render_transcript
+from clio_agent.providers.stateful_common import stateful_scope
 from clio_agent.tools.servers.fs_server import fs_server
 from clio_agent.tools.servers.shell_server import shell_server
 
@@ -538,7 +538,7 @@ async def scenario_1_exact_args_and_real_tools(work_dir: Path) -> dict[str, Any]
     sdk.install()
     try:
         engine = AsyncCopilotEngine("gpt-5", cwd=str(work_dir))
-        token = gact_context.set_active_session_id("win-proof-s1")
+        token = gact_context.set_session_id("win-proof-s1")
         try:
             with stateful_scope():
                 m0 = Message.user("Write exact payload and run redirected command.")
@@ -653,7 +653,7 @@ async def scenario_1_exact_args_and_real_tools(work_dir: Path) -> dict[str, Any]
                     for t in sess.kwargs["tools"]
                 )
         finally:
-            gact_context.reset_active_session_id(token)
+            gact_context.reset(token)
 
         # Also check sync CopilotEngine.complete() with exact payload
         sdk.script.append(
@@ -736,7 +736,7 @@ async def scenario_2_live_prose_vs_real_results(work_dir: Path) -> dict[str, Any
     sdk.install()
     try:
         engine = AsyncCopilotEngine("gpt-5", cwd=str(work_dir))
-        token = gact_context.set_active_session_id("win-proof-s2")
+        token = gact_context.set_session_id("win-proof-s2")
         try:
             with stateful_scope():
                 # 1A: prose fabrication only
@@ -806,7 +806,7 @@ async def scenario_2_live_prose_vs_real_results(work_dir: Path) -> dict[str, Any
                 assert len(sess.answers) == 1 and sess.answers[0][0] == "req-c_real"
                 assert "REAL_DISK_SECRET_VALUE" in sess.answers[0][1].text_result_for_llm
         finally:
-            gact_context.reset_active_session_id(token)
+            gact_context.reset(token)
 
         return {
             "pass": True,
@@ -938,7 +938,7 @@ async def scenario_3_replay_reset_and_forgery_resistance(work_dir: Path) -> dict
     sdk.install()
     try:
         engine = AsyncCopilotEngine("gpt-5", cwd=str(work_dir))
-        token = gact_context.set_active_session_id("win-proof-s3")
+        token = gact_context.set_session_id("win-proof-s3")
         try:
             with stateful_scope():
                 # Trigger 1: tool_calls_unanswered
@@ -1068,7 +1068,7 @@ async def scenario_3_replay_reset_and_forgery_resistance(work_dir: Path) -> dict
                     "custom:bash",
                 ]
         finally:
-            gact_context.reset_active_session_id(token)
+            gact_context.reset(token)
     finally:
         sdk.uninstall()
 
@@ -1142,7 +1142,7 @@ async def scenario_4_clio_react_end_to_end(work_dir: Path) -> dict[str, Any]:
         answer: str = dspy.OutputField()
 
     plane = HistoryPlane()
-    fake_app = SimpleNamespace(state=SimpleNamespace(arc_memory=plane, sessions=None))
+    fake_app = SimpleNamespace(state=SimpleNamespace(arc=plane, sessions=None))
     lm = dspy.LM(
         "copilot/gpt-5",
         engine=CopilotEngine("gpt-5", cwd=str(work_dir)),
@@ -1151,10 +1151,10 @@ async def scenario_4_clio_react_end_to_end(work_dir: Path) -> dict[str, Any]:
     agent = ClioReAct(_QA, tools=dspy_tools, max_iters=6)
 
     def _run_turns() -> tuple[Any, Any, list[Any]]:
-        t_app = gact_context.set_active_app(fake_app)
-        t_sess = gact_context.set_active_session_id("win-proof-s4")
-        t_rsess = gact_context.set_active_react_session("win-proof-s4")
-        t_scope = gact_context.set_active_react_scope("main")
+        t_app = gact_context.set_app(fake_app)
+        t_sess = gact_context.set_session_id("win-proof-s4")
+        t_rsess = gact_context.set_react_session("win-proof-s4")
+        t_scope = gact_context.set_react_scope("main")
         try:
             with dspy.context(lm=lm):
                 p1 = agent(question="Write and read react_exact.txt")
@@ -1164,10 +1164,10 @@ async def scenario_4_clio_react_end_to_end(work_dir: Path) -> dict[str, Any]:
             segs = list(plane.context_view("win-proof-s4", "main").segments)
             return p1, p2, segs
         finally:
-            gact_context.reset_active_react_scope(t_scope)
-            gact_context.reset_active_react_session(t_rsess)
-            gact_context.reset_active_session_id(t_sess)
-            gact_context.reset_active_app(t_app)
+            gact_context.reset(t_scope)
+            gact_context.reset(t_rsess)
+            gact_context.reset(t_sess)
+            gact_context.reset(t_app)
 
     try:
         p1, p2, segs = await loop.run_in_executor(None, _run_turns)
