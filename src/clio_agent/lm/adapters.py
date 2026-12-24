@@ -13,6 +13,8 @@ spawn-strategy variants -- goes through the adapter
   repaired or re-sampled. Only protocol framing is normalized: spacing variants of the
   end marker, and a missing header on a signature's one text field (logged with
   ``reason=adapter_unmarked_text_field``);
+* native structured output on Claude Code: typed predictors require the SDK's
+  structured result, never plain text, even when the text looks like valid JSON;
 * guided output (``lm.guided_output`` / ``CLIO_LM_GUIDED_OUTPUT``, default off): a
   ``JSONAdapter`` that sends a field-name-pinned ``json_schema`` so the server
   constrains generation; it fails typed, never degrading silently.

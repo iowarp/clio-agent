@@ -780,22 +780,18 @@ class _Turn:
 
     def _finish_structured_output(self, call_id: str) -> list[Any]:
         """Emit the SDK's structured output payload verbatim for the DSPy adapter."""
-        if self.has_structured_output:
-            payload = json.dumps(self.structured_output, ensure_ascii=False)
-        else:
-            payload = self.reply or self.fallback
+        if not self.has_structured_output:
+            # Even schema-shaped text may be an echo of the prompt, not an SDK result.
             logger.warning(
                 "claude_code structured output absent on ResultMessage "
-                "reason=structured_output_missing model=%s call_id=%s fallback_chars=%d",
+                "reason=structured_output_missing model=%s call_id=%s",
                 self.model,
                 call_id,
-                len(payload),
             )
-            if not payload.strip():
-                raise ClaudeCodeStructuredOutputError(
-                    f"{self.label} returned no structured_output and empty content "
-                    f"(model={self.model})"
-                )
+            raise ClaudeCodeStructuredOutputError(
+                f"{self.label} returned no structured_output (model={self.model})"
+            )
+        payload = json.dumps(self.structured_output, ensure_ascii=False)
         finish = "length" if self.stop_reason == "max_tokens" else "stop"
         return [
             StreamDeltaEvent(delta=TextDelta(text=payload, part_index=1)),
