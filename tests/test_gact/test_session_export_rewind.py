@@ -2055,12 +2055,12 @@ def test_native_export_snapshot_strips_discarded_tasks_and_artifact_versions(
                 if not k.startswith("resp-"):
                     continue
                 parsed = json.loads(text)
-                if not isinstance(parsed, dict) or not isinstance(parsed.get("json"), dict):
+                if not isinstance(parsed, dict):
                     continue
-                if "tasks" in parsed["json"]:
-                    task_responses.append(parsed["json"])
-                if "artifacts" in parsed["json"]:
-                    art_responses.append(parsed["json"])
+                if "tasks" in parsed:
+                    task_responses.append(parsed)
+                if "artifacts" in parsed:
+                    art_responses.append(parsed)
             assert len(task_responses) == 1
             assert [t["handle"] for t in task_responses[0]["tasks"]] == [
                 "tsk_keep",
