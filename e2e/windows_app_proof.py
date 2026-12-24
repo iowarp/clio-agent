@@ -3,7 +3,9 @@
 import ctypes
 import hashlib
 import json
+import math
 import os
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
@@ -149,6 +151,8 @@ def diagnostics(client, sid):
 def attend(client, sid, tool, args):
     print("Request", sid, tool, args)
     prompt = "exercise " + tool.replace("_", " ")
+    if tool == "open_view":
+        prompt = "Open the synthetic torus in ParaView."
     model.play(tool_turn(prompt, tool, args, say="Checking.", then="Received."))
     before = {m.id for m in client.messages.list(sid)}
     start = len(model.requests())
@@ -211,6 +215,14 @@ def attend(client, sid, tool, args):
             print("Delivered", r["after_tool"], str(r["tool_result"])[:1800])
     results = []
     for p in walk_parts(messages):
+        if p.type == "mcp_app":
+            print(
+                "App reference",
+                p.source_server,
+                p.tool_name,
+                p.resource_uri,
+                bool(p.app_instance_id),
+            )
         if p.type == "tool_result":
             text = part_text(p)
             print(
@@ -228,6 +240,143 @@ def attend(client, sid, tool, args):
         print(model.journal())
         raise RuntimeError(f"No successful {tool} result")
     return "\n".join(results)
+
+
+def surface(data):
+    n, m = 96, 36
+    points, cells, values = [], [], []
+    for i in range(n):
+        u = 2 * math.pi * i / n
+        for j in range(m):
+            v = 2 * math.pi * j / m
+            r = 2 + 0.72 * math.cos(v)
+            x, y = r * math.cos(u), r * math.sin(u)
+            z = 0.72 * math.sin(v) + 0.34 * math.sin(3 * u)
+            points.append(f"{x:g} {0.8 * y - 0.6 * z:g} {0.6 * y + 0.8 * z:g}")
+            values.append(f"{z:g}")
+            a, b, k = i * m, ((i + 1) % n) * m, (j + 1) % m
+            cells.append(f"4 {a + j} {b + j} {b + k} {a + k}")
+    data.write_text(
+        "\n".join(
+            [
+                "# vtk DataFile Version 3.0",
+                "Synthetic torus",
+                "ASCII",
+                "DATASET POLYDATA",
+                f"POINTS {n * m} float",
+                *points,
+                f"POLYGONS {n * m} {5 * n * m}",
+                *cells,
+                f"POINT_DATA {n * m}",
+                "SCALARS elevation float 1",
+                "LOOKUP_TABLE default",
+                *values,
+                "",
+            ]
+        )
+    )
+
+
+def browser_proof(client, sid):
+    from playwright.sync_api import sync_playwright
+
+    shots = root / "screenshots"
+    shots.mkdir(exist_ok=True)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+        page = browser.new_page(viewport={"width": 1600, "height": 960}, locale="en-US")
+        events = []
+
+        def log(msg):
+            if msg.text.startswith("ParaView signal:"):
+                print(msg.text[:240])
+                events.append(msg.text)
+            elif msg.type == "error":
+                print("Console", msg.text[:180].split("?")[0].replace(clio.token, "<private>"))
+
+        page.on("console", log)
+        page.on(
+            "pageerror",
+            lambda error: print("Page error", str(error)[:200].replace(clio.token, "<private>")),
+        )
+        page.add_init_script("""
+          window.addEventListener("message", ({data}) => {
+            if (data?.type === "clio.paraview.drawn" || data?.type === "clio.paraview.ready")
+              console.log("ParaView signal: " + data.type);
+            if (data?.method === "ui/update-model-context") {
+              const s = data.params?.structuredContent;
+              if (s?.scene) console.log("ParaView signal: " + JSON.stringify([s.scene, s.link_state, s.drawn, s.view_mode]));
+            }
+          });
+        """)
+        try:
+            ws = client.sessions.get(sid).workspace_id or "ws_default"
+            print("Open session", ws, sid)
+            route = f"{clio.url}/workspaces/{ws}/sessions/{sid}"
+            page.goto(route, wait_until="domcontentloaded", timeout=90000)
+            sidebar = page.locator('[data-slot="sidebar"][data-side="left"]').first
+            endpoint = page.locator("#endpoint")
+            endpoint.or_(sidebar).first.wait_for(state="visible", timeout=60000)
+            if endpoint.is_visible():
+                endpoint.fill(clio.url)
+                if page.locator("#service-name").is_visible():
+                    page.locator("#service-name").fill("CLIO")
+                page.get_by_role("button", name="Connect", exact=True).click()
+                endpoint.wait_for(state="hidden")
+                page.goto(route, wait_until="domcontentloaded")
+            sidebar.wait_for(state="visible")
+            if sidebar.get_attribute("data-state") == "expanded":
+                page.keyboard.press("Control+b")
+            page.mouse.move(780, 30)
+            page.locator(
+                '[data-slot="sidebar"][data-side="left"][data-state="collapsed"]'
+            ).first.wait_for()
+            tab = page.locator("[data-mcp-app-tab]:visible").first
+            action = page.get_by_role("button", name=re.compile(r"^(Open in tab|Show tab)$")).first
+            for tick in range(90):
+                if tab.is_visible():
+                    break
+                if action.is_visible():
+                    action.click()
+                    break
+                if tick in (10, 25):
+                    tools = page.get_by_role("button", name=re.compile("Used tools")).first
+                    if tools.is_visible() and tools.get_attribute("aria-expanded") != "true":
+                        tools.click()
+                page.wait_for_timeout(500)
+            tab.wait_for(timeout=15000)
+            tab.locator("iframe[data-mcp-app-iframe]").first.wait_for(timeout=30000)
+            page.wait_for_timeout(1200)
+            print("Panel", tab.bounding_box(), "pocket", sidebar.get_attribute("data-state"))
+            if tab.bounding_box()["width"] < 740:
+                page.get_by_role("button", name=re.compile("Maximize canvas")).first.click()
+            page.mouse.move(540, 15)
+            for _ in range(120):
+                if any('["torus","live",true' in event for event in events):
+                    break
+                page.wait_for_timeout(1000)
+            page.wait_for_timeout(2500)
+            print("Final panel", tab.bounding_box(), "pocket", sidebar.get_attribute("data-state"))
+            print("Drawing surfaces", [f.locator("canvas:visible").count() for f in page.frames])
+            assert sidebar.get_attribute("data-state") == "collapsed"
+            assert tab.bounding_box()["width"] >= 740
+            assert any('["torus","live",true' in event for event in events)
+            page.screenshot(path=shots / "ParaView-Windows.png")
+            state = attend(client, sid, "scene_state", {"scene": "torus"})
+            assert "torus.vtk" in state and "6.2" in state
+        finally:
+            print("Web", page.locator("body").inner_text()[-1200:].replace(clio.token, "<private>"))
+            for frame in page.frames[1:]:
+                if not frame.is_detached():
+                    print(
+                        "Frame",
+                        frame.locator("body")
+                        .inner_text(timeout=4000)[:460]
+                        .replace(clio.token, "<private>"),
+                    )
+            if not (shots / "ParaView-Windows.png").exists():
+                page.screenshot(path=shots / "diagnostic.png")
+            browser.close()
 
 
 try:
@@ -296,28 +445,11 @@ try:
                 errors="replace"
             )
         elif app == "paraview":
-            data = clio.workspace / "sample.vtk"
-            data.write_text(
-                "# vtk DataFile Version 3.0\nSynthetic\nASCII\nDATASET POLYDATA\n"
-                "POINTS 3 float\n0 0 0 1 0 0 0 1 0\nPOLYGONS 1 4\n3 0 1 2\n"
-            )
-            from PIL import Image
-
-            opened = attend(client, sid, "open_view", {"path": str(data), "scene": "triangle"})
-            state = attend(client, sid, "scene_state", {"scene": "triangle"})
-            assert "triangle" in opened and "sample.vtk" in state and "6.2" in state
-            png = clio.workspace / "triangle.png"
-            attend(client, sid, "export_artifact", {"path": str(png), "width": 640, "height": 480})
-            with Image.open(png) as image:
-                assert image.format == "PNG" and image.size == (640, 480)
-                pixels = image.convert("RGB")
-                print("Rendered PNG", png.stat().st_size, image.size, pixels.getextrema())
-                print(
-                    "Triangle and background",
-                    pixels.getpixel((230, 320)),
-                    pixels.getpixel((15, 15)),
-                )
-                assert pixels.getpixel((230, 320)) != pixels.getpixel((15, 15))
+            data = clio.workspace / "torus.vtk"
+            surface(data)
+            opened = attend(client, sid, "open_view", {"path": str(data), "scene": "torus"})
+            assert "torus" in opened
+            browser_proof(client, sid)
         else:
             status = attend(client, sid, "avogadro_status", {})
             assert "linux" in status.lower()
