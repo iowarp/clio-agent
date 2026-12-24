@@ -158,9 +158,9 @@ def session_mcp_inventory(
         degradations.append({"reason": "mcp_connection_unavailable", "detail": connection_error})
     # The fleet that serves this conversation, which may be one of its own rather than
     # the workspace's plain fleet; a workspace without a root folder reads the default.
-    snapshot = workspace_mcp_snapshot(
-        getattr(app.state, "agent", None), _serving_fleet(cwd, server_set)
-    )
+    from clio_agent.gact import tool_host  # noqa: PLC0415
+
+    snapshot = workspace_mcp_snapshot(tool_host.fleet_host(app), _serving_fleet(cwd, server_set))
     degraded = snapshot.degraded
     if degraded is not None:
         degradations.append(degraded)
