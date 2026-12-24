@@ -645,35 +645,56 @@ try {
 }
 # --help only proves imports; BOOT the relocated copy and poll the API --
 # the only automated proof a prune casualty or loader problem would fail.
-$port = Get-Random -Minimum 24000 -Maximum 44000
-Write-Host "[build-gact-runtime] sanity (relocated boot): /v1/capabilities on :$port"
-$srv = Start-Process -FilePath $relocPy -PassThru -WindowStyle Hidden `
-  -ArgumentList @('-I', '-B', '-m', 'clio_agent.gact', '--no-agent', '--host', '127.0.0.1', '--port', "$port")
-# The gate proves the image boots, not how fast: a loaded builder can take minutes
-# to start a cold interpreter. Stop early if the server exits; otherwise allow
-# CLIO_RUNTIME_BOOT_GATE_SECONDS (default 300).
+# Run in an isolated home/state/port and stop via CLIO's managed shutdown
+# route so owned clio-core daemons, helpers, locks, and listeners retire
+# cleanly on both normal and failed/early boots.
 $bootBudget = 300
 if ($env:CLIO_RUNTIME_BOOT_GATE_SECONDS) { $bootBudget = [int]$env:CLIO_RUNTIME_BOOT_GATE_SECONDS }
-$bootWatch = [System.Diagnostics.Stopwatch]::StartNew()
-$bootOk = $false
-while ($bootWatch.Elapsed.TotalSeconds -lt $bootBudget -and -not $srv.HasExited) {
-  try {
-    $resp = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri "http://127.0.0.1:$port/v1/capabilities"
-    if ($resp.StatusCode -eq 200) { $bootOk = $true; break }
-  } catch {}
-  Start-Sleep -Seconds 1
-}
-$bootWatch.Stop()
-$bootExited = $srv.HasExited
-Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath $reloc -Recurse -Force -ErrorAction SilentlyContinue
-if (-not $bootOk) {
-  if ($bootExited) {
-    throw "build-gact-runtime: relocated runtime exited before serving /v1/capabilities"
+$bootSmoke = (Join-Path ([System.IO.Path]::GetDirectoryName($Out)) 'gact-runtime-boot-smoke')
+Remove-Item -LiteralPath $bootSmoke -Recurse -Force -ErrorAction SilentlyContinue
+$bootError = $null
+try {
+  Invoke-Native -Exe $relocPy -Args @(
+    '-I', '-B', (Join-Path $checkout 'install/relocated_boot_smoke.py'),
+    '--runtime', $reloc,
+    '--state-dir', $bootSmoke,
+    '--budget', "$bootBudget"
+  )
+} catch {
+  $bootError = $_
+} finally {
+  $cleanupErrors = @()
+  foreach ($dir in @($bootSmoke, $reloc)) {
+    if (-not (Test-Path -LiteralPath $dir)) { continue }
+    $removed = $false
+    for ($attempt = 1; $attempt -le 10; $attempt++) {
+      try {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop
+        $removed = $true
+        break
+      } catch {
+        if ($attempt -eq 10) {
+          $cleanupErrors += "failed to remove ${dir}: $($_.Exception.Message)"
+        } else {
+          Start-Sleep -Milliseconds 500
+        }
+      }
+    }
+    if ($removed -and (Test-Path -LiteralPath $dir)) {
+      $cleanupErrors += "directory still present after removal: $dir"
+    }
   }
-  throw "build-gact-runtime: relocated runtime failed to serve /v1/capabilities within $bootBudget seconds"
+  if ($null -ne $bootError) {
+    foreach ($err in $cleanupErrors) {
+      Write-Warning "[build-gact-runtime] cleanup warning after boot failure: $err"
+    }
+  } elseif ($cleanupErrors.Count -gt 0) {
+    throw ("build-gact-runtime: relocated boot cleanup left locked artifacts: " + ($cleanupErrors -join '; '))
+  }
 }
-Write-Host ("[build-gact-runtime] relocated cold boot ready in {0:N2}s" -f $bootWatch.Elapsed.TotalSeconds)
+if ($null -ne $bootError) {
+  throw $bootError
+}
 
 if ($cleanupCheckout) {
   $cleanupRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
