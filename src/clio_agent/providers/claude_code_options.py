@@ -18,6 +18,7 @@ from typing import Any
 
 __all__ = [
     "build_sdk_options",
+    "output_format_key",
     "require_claude_agent_sdk",
     "system_prompt_file",
     "thinking_key",
@@ -99,6 +100,13 @@ def thinking_key(thinking: dict[str, Any] | None) -> str | None:
     return json.dumps(thinking, sort_keys=True)
 
 
+def output_format_key(output_format: dict[str, Any] | None) -> str | None:
+    """Stable, hashable identity for an SDK output_format config (pool/session key)."""
+    if not output_format:
+        return None
+    return json.dumps(output_format, sort_keys=True)
+
+
 def build_sdk_options(
     *,
     model: str | None,
@@ -106,6 +114,7 @@ def build_sdk_options(
     stream: bool,
     thinking: dict[str, Any] | None,
     system_prompt: str | None = None,
+    output_format: dict[str, Any] | None = None,
     stderr: Any | None = None,
 ) -> Any:
     """Build ``ClaudeAgentOptions`` for the bare-model transport (both SDK paths).
@@ -197,6 +206,8 @@ def build_sdk_options(
         kwargs["include_partial_messages"] = True
     if system_prompt:
         kwargs["system_prompt"] = {"type": "file", "path": str(system_prompt_file(system_prompt))}
+    if output_format is not None:
+        kwargs["output_format"] = output_format
     if stderr is not None:
         kwargs["stderr"] = stderr
     if thinking is not None:

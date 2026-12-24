@@ -304,6 +304,79 @@ def _strict_guided_json_adapter_cls() -> Any:
     return _STRICT_GUIDED_ADAPTER_CLS
 
 
+_STRICT_STRUCTURED_ADAPTER_CLS: Any = None
+
+
+def _strict_structured_json_adapter_cls() -> Any:
+    """Build (once) a strict JSON adapter for provider-native structured output.
+
+    Sends the same field-name-pinned ``json_schema`` as
+    :func:`_strict_guided_json_adapter_cls`, but parses completions with strict
+    ``json.loads`` only: no ``json_repair`` and no regex scraping of JSON out of
+    prose or echoed prompts. Any non-JSON, malformed JSON, non-object JSON,
+    missing field, or type mismatch surfaces as DSPy's typed
+    ``AdapterParseError``.
+    """
+    global _STRICT_STRUCTURED_ADAPTER_CLS  # noqa: PLW0603
+    if _STRICT_STRUCTURED_ADAPTER_CLS is not None:
+        return _STRICT_STRUCTURED_ADAPTER_CLS
+    import json  # noqa: PLC0415
+
+    dspy = _dspy()
+    base = _strict_guided_json_adapter_cls()
+
+    class StrictStructuredJSONAdapter(base):  # type: ignore[valid-type,misc]
+        def parse(self, signature: Any, completion: str) -> dict[str, Any]:
+            try:
+                loaded = json.loads(completion)
+            except (TypeError, ValueError) as exc:
+                raise dspy.utils.exceptions.AdapterParseError(
+                    adapter_name=type(self).__name__,
+                    signature=signature,
+                    lm_response=completion,
+                    message="LM response is not a valid JSON object.",
+                ) from exc
+            if not isinstance(loaded, dict):
+                raise dspy.utils.exceptions.AdapterParseError(
+                    adapter_name=type(self).__name__,
+                    signature=signature,
+                    lm_response=completion,
+                    message="LM response cannot be serialized to a JSON object.",
+                )
+            return super().parse(signature, json.dumps(loaded, ensure_ascii=False))
+
+    _STRICT_STRUCTURED_ADAPTER_CLS = StrictStructuredJSONAdapter
+    return _STRICT_STRUCTURED_ADAPTER_CLS
+
+
+def _uses_provider_structured_output(config: LMProviderConfig) -> bool:
+    """Whether typed predictors on this provider use native ``json_schema`` output.
+
+    Driven by the provider dialect's structured-output capability (never per-model
+    special cases) and overridden when the capability store explicitly records
+    ``structured_output=False`` for a deployment.
+    """
+    from clio_agent.providers.capabilities.accessor import (  # noqa: PLC0415
+        get_effective_capabilities,
+    )
+    from clio_agent.providers.capabilities.endpoint import (  # noqa: PLC0415
+        STRUCTURED_OUTPUT_MODES_BY_DIALECT,
+        dialect_for_provider,
+    )
+
+    provider_id = str(getattr(config, "provider_id", "") or getattr(config, "provider", ""))
+    provider_kind = str(getattr(config, "provider", "") or provider_id)
+    api_base = str(getattr(config, "api_base", "") or "")
+    dialect = dialect_for_provider(provider_id, provider_kind, api_base)
+    if dialect != "claude_code":
+        return False
+    if "json_schema" not in STRUCTURED_OUTPUT_MODES_BY_DIALECT.get(dialect, frozenset()):
+        return False
+    model_id = str(getattr(config, "model", "") or "")
+    effective = get_effective_capabilities(provider_id, api_base, model_id)
+    return effective.structured_output.value is not False
+
+
 _CHAT_ADAPTER_CLS: Any = None
 _COMPLETED_MARKER_VARIANT = re.compile(r"(?m)^([ \t]*)\[\[ ## completed(?: ##)? ?\]\]([ \t]*)$")
 _FIELD_HEADER = re.compile(r"\[\[ ## \w+ ## \]\]")
@@ -373,11 +446,12 @@ def _chat_adapter_cls() -> Any:
 
 def create_chat_adapter(config: LMProviderConfig) -> Any:
     """The adapter for this provider's ``dspy.Predict``-style modules (module doc)."""
-    adapter = (
-        _strict_guided_json_adapter_cls()()
-        if _guided_output_enabled()
-        else _chat_adapter_cls()(use_json_adapter_fallback=False)
-    )
+    if _guided_output_enabled():
+        adapter = _strict_guided_json_adapter_cls()()
+    elif _uses_provider_structured_output(config):
+        adapter = _strict_structured_json_adapter_cls()()
+    else:
+        adapter = _chat_adapter_cls()(use_json_adapter_fallback=False)
     provider_id = str(getattr(config, "provider_id", "") or getattr(config, "provider", ""))
     if provider_id not in {"codex", "claude_code"}:
         # The discovered window drives the pre-flight overflow check (#1326).

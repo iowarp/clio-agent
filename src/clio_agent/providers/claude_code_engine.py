@@ -98,6 +98,7 @@ from clio_agent.providers.claude_code_output_progress import PROTOCOL_WORD as _P
 from clio_agent.providers.claude_code_output_progress import FormattingProgress
 from clio_agent.providers.claude_code_plan_limit import plan_limit_from_rate_limit_event
 from clio_agent.providers.claude_code_result_errors import (
+    ClaudeCodeStructuredOutputError,
     raise_classified_result_error,
     result_error_detail,
 )
@@ -129,11 +130,33 @@ _PROTOCOL_LINES = re.compile(r"(?:[ \t]*(?:_[a-z][a-z0-9_]*)?[ \t]*\r?\n)+")
 _SYSTEM_MESSAGE_KEYS = frozenset({"type", "subtype", "session_id", "uuid"})
 
 
+def _sdk_output_format(request: Request) -> dict[str, Any] | None:
+    """Translate ``request.config.response_format`` into SDK ``output_format``.
+
+    Only applied to non-tool requests (typed predictors); ordinary agent turns
+    that carry CLIO tools keep the text-block tool protocol untouched.
+    """
+    if request.tools:
+        return None
+    rf = request.config.response_format
+    if not isinstance(rf, dict) or rf.get("type") != "json_schema":
+        return None
+    schema = rf.get("schema")
+    if not isinstance(schema, dict):
+        nested = rf.get("json_schema")
+        schema = nested.get("schema") if isinstance(nested, dict) else None
+    if not isinstance(schema, dict):
+        return None
+    return {"type": "json_schema", "schema": schema}
+
+
 class AsyncClaudeCodeEngine:
     """Async Claude Code engine (see the module docstring)."""
 
     supports_function_calling = True
     supports_reasoning = True
+    supports_response_schema = True
+    supported_params = frozenset({"response_format"})
     tool_protocol = "text_block"
 
     def __init__(
@@ -169,15 +192,25 @@ class AsyncClaudeCodeEngine:
         system = render_system(request.system, request.tools)
         cwd = self.cwd or session_cwd(_active_gact_session_id())
         identity = (self.model, cwd, thinking_key(self.thinking) or "")
-        kept = conversation_key(*identity) is not None
-        async for event in self._query(request, system, cwd, identity, kept):
+        output_format = _sdk_output_format(request)
+        kept = output_format is None and conversation_key(*identity) is not None
+        async for event in self._query(
+            request, system, cwd, identity, kept, output_format=output_format
+        ):
             yield event
 
     async def aclose(self) -> None:
         """Nothing to release: the pooled clients belong to their GACT sessions."""
 
     async def _query(
-        self, request: Request, system: str, cwd: str, identity: tuple[str, ...], kept: bool
+        self,
+        request: Request,
+        system: str,
+        cwd: str,
+        identity: tuple[str, ...],
+        kept: bool,
+        *,
+        output_format: dict[str, Any] | None = None,
     ) -> AsyncGenerator[Any, None]:
         # The one SDK import seam: installs once when absent (joining any background
         # worker install via tool_install_lock), else a typed ClaudeCodeCLIUnavailableError.
@@ -228,7 +261,12 @@ class AsyncClaudeCodeEngine:
 
         def new_turn(sid: str) -> _Turn:
             return _Turn(
-                self.model, call_index, sid, available_tools=available_tools, schemas=schemas
+                self.model,
+                call_index,
+                sid,
+                available_tools=available_tools,
+                schemas=schemas,
+                structured_output=output_format is not None,
             )
 
         turn = new_turn(session_id)
@@ -250,6 +288,7 @@ class AsyncClaudeCodeEngine:
                             cwd=cwd,
                             thinking=self.thinking,
                             system_prompt=system,
+                            output_format=output_format,
                             fresh=send.handle is None,
                             on_silence=stall.on_silence,
                         )
@@ -337,7 +376,7 @@ class AsyncClaudeCodeEngine:
                 model=self.model,
                 transport="sdk",
                 usage=turn.usage,
-                output_chars=len(turn.reply),
+                output_chars=turn.output_chars(),
             )
         closing = turn.finish(send.call_id)  # records this call's cost share
         stall.answered()
@@ -403,12 +442,16 @@ class _Turn:
         *,
         available_tools: frozenset[str] = frozenset(),
         schemas: dict[str, Any] | None = None,
+        structured_output: bool = False,
     ) -> None:
         self.model = model
         self.call_index = call_index
         self.session_id = session_id
         self.available_tools = available_tools
         self.schemas = schemas or {}
+        self.structured_output_requested = structured_output
+        self.has_structured_output = False
+        self.structured_output: Any = None
         self.events = 0
         self.redacted_tokens = 0
         self.reply = ""
@@ -454,7 +497,12 @@ class _Turn:
                 )
             text = stream_event_text(message.event)
             if text:
-                self._on_text(text, out)
+                if self.structured_output_requested:
+                    # Structured output arrives on ResultMessage; hold streamed prose
+                    # so _assemble never concatenates preamble/echoes onto the JSON.
+                    self.reply += text
+                else:
+                    self._on_text(text, out)
             return out
         if kind == "AssistantMessage":
             self.assistant_error = getattr(message, "error", None) or self.assistant_error
@@ -474,6 +522,12 @@ class _Turn:
                     f"claude agent sdk returned an error for model={self.model}: "
                     f"{result_error_detail(message)}"
                 )
+            if (
+                self.structured_output_requested
+                and getattr(message, "structured_output", None) is not None
+            ):
+                self.structured_output = message.structured_output
+                self.has_structured_output = True
         elif kind == "RateLimitEvent":
             record_rate_limit_usage(message)
             plan_limit = plan_limit_from_rate_limit_event(message, model=self.model)
@@ -593,7 +647,14 @@ class _Turn:
             cache_write_tokens=cache_write,
         )
 
+    def output_chars(self) -> int:
+        if self.has_structured_output:
+            return len(json.dumps(self.structured_output, ensure_ascii=False))
+        return len(self.reply)
+
     def finish(self, call_id: str) -> list[Any]:
+        if self.structured_output_requested:
+            return self._finish_structured_output(call_id)
         reply = self.reply or self.fallback
         # Some SDK routes return only an assembled AssistantMessage/ResultMessage.
         if not self.reply and self._progress.cutoff(reply) is not None:
@@ -716,6 +777,34 @@ class _Turn:
             )
         )
         return out
+
+    def _finish_structured_output(self, call_id: str) -> list[Any]:
+        """Emit the SDK's structured output payload verbatim for the DSPy adapter."""
+        if self.has_structured_output:
+            payload = json.dumps(self.structured_output, ensure_ascii=False)
+        else:
+            payload = self.reply or self.fallback
+            logger.warning(
+                "claude_code structured output absent on ResultMessage "
+                "reason=structured_output_missing model=%s call_id=%s fallback_chars=%d",
+                self.model,
+                call_id,
+                len(payload),
+            )
+            if not payload.strip():
+                raise ClaudeCodeStructuredOutputError(
+                    f"{self.label} returned no structured_output and empty content "
+                    f"(model={self.model})"
+                )
+        finish = "length" if self.stop_reason == "max_tokens" else "stop"
+        return [
+            StreamDeltaEvent(delta=TextDelta(text=payload, part_index=1)),
+            StreamEndEvent(
+                finish_reason=finish,
+                usage=self._end_usage(),
+                provider_data=_cost_data(self.usage, self.session_id),
+            ),
+        ]
 
 
 def _assemble(request: Request, events: list[Any]) -> Response:

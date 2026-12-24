@@ -173,6 +173,7 @@ STRUCTURED_OUTPUT_MODES_BY_DIALECT: dict[str, frozenset[str]] = {
     "openrouter": frozenset({"json_schema"}),
     "openai": frozenset({"json_schema", "json_object_schema"}),
     "anthropic": frozenset(),
+    "claude_code": frozenset({"json_schema"}),
     "inception": frozenset({"json_schema"}),
 }
 

@@ -78,7 +78,11 @@ from clio_agent.providers.claude_code_clear import clear_conversation, side_key
 from clio_agent.providers.claude_code_expiry import connect_while_working, relay_with_idle_bound
 from clio_agent.providers.claude_code_idle_reaper import IdleSessionReaper
 from clio_agent.providers.claude_code_multimodal import sdk_prompt
-from clio_agent.providers.claude_code_options import build_sdk_options, thinking_key
+from clio_agent.providers.claude_code_options import (
+    build_sdk_options,
+    output_format_key,
+    thinking_key,
+)
 from clio_agent.providers.claude_code_stderr_ring import StderrRing
 from clio_agent.providers.claude_code_stream_bounds import (
     await_connect_slot,
@@ -210,6 +214,8 @@ class _StreamClientEntry:
         self._thinking: dict[str, Any] | None = None
         self._thinking_key: str | None = None
         self._system_prompt: str | None = None
+        self._output_format: dict[str, Any] | None = None
+        self._output_format_key: str | None = None
         self._holds_history = False  # the connected CLI holds a conversation (/clear first)
         #: The kept conversation this client holds (``claude_code_conversation``), and a
         #: typed reason the next kept call must start over with.
@@ -278,6 +284,8 @@ class _StreamClientEntry:
         thinking: dict[str, Any] | None,
         thinking_key_: str | None,
         system_prompt: str | None,
+        output_format: dict[str, Any] | None = None,
+        output_format_key_: str | None = None,
     ) -> None:
         """Connect a FRESH client (no prior one held). Caller holds ``_connect_lock``."""
         from claude_agent_sdk import ClaudeSDKClient  # noqa: PLC0415
@@ -301,6 +309,7 @@ class _StreamClientEntry:
                 stream=True,
                 thinking=thinking,
                 system_prompt=system_prompt,
+                output_format=output_format,
                 stderr=self.stderr_ring.append,
             )
             client = ClaudeSDKClient(options=options)
@@ -315,6 +324,7 @@ class _StreamClientEntry:
         self._model, self._cwd = model, cwd
         self._thinking, self._thinking_key = thinking, thinking_key_
         self._system_prompt = system_prompt
+        self._output_format, self._output_format_key = output_format, output_format_key_
 
     async def _reconnect_locked(
         self,
@@ -327,6 +337,8 @@ class _StreamClientEntry:
         thinking: dict[str, Any] | None,
         thinking_key_: str | None,
         system_prompt: str | None,
+        output_format: dict[str, Any] | None = None,
+        output_format_key_: str | None = None,
     ) -> None:
         """Drop the current client and connect a new one with the new config (B13/B4)."""
         changed = [
@@ -334,6 +346,7 @@ class _StreamClientEntry:
             for name, is_changed in (
                 ("thinking", thinking_key_ != self._thinking_key),
                 ("system_prompt", system_prompt != self._system_prompt),
+                ("output_format", output_format_key_ != self._output_format_key),
             )
             if is_changed
         ]
@@ -347,6 +360,8 @@ class _StreamClientEntry:
             thinking=thinking,
             thinking_key_=thinking_key_,
             system_prompt=system_prompt,
+            output_format=output_format,
+            output_format_key_=output_format_key_,
         )
         log_config_change_reconnect(model, changed)
 
@@ -360,6 +375,7 @@ class _StreamClientEntry:
         cwd: str | None = None,
         thinking: dict[str, Any] | None = None,
         system_prompt: str | None = None,
+        output_format: dict[str, Any] | None = None,
     ) -> Any:
         """Return a connected, correctly-configured client (connect/reconcile once).
 
@@ -374,6 +390,7 @@ class _StreamClientEntry:
 
             raise RuntimeError(dead_entry_error_message())
         thinking_key_ = thinking_key(thinking)
+        output_format_key_ = output_format_key(output_format)
         system_prompt = system_prompt or None
         # Fast path: already connected and configured identically — every call
         # after the first on a settled session/model pays nothing here. ``cwd``
@@ -384,6 +401,7 @@ class _StreamClientEntry:
             self._client is not None
             and self._thinking_key == thinking_key_
             and self._system_prompt == system_prompt
+            and self._output_format_key == output_format_key_
             and self._model == model
         ):
             return self._client
@@ -404,8 +422,14 @@ class _StreamClientEntry:
                     thinking=thinking,
                     thinking_key_=thinking_key_,
                     system_prompt=system_prompt,
+                    output_format=output_format,
+                    output_format_key_=output_format_key_,
                 )
-            elif self._thinking_key != thinking_key_ or self._system_prompt != system_prompt:
+            elif (
+                self._thinking_key != thinking_key_
+                or self._system_prompt != system_prompt
+                or self._output_format_key != output_format_key_
+            ):
                 await self._reconnect_locked(
                     on_construct,
                     gact_session_id=gact_session_id,
@@ -415,6 +439,8 @@ class _StreamClientEntry:
                     thinking=thinking,
                     thinking_key_=thinking_key_,
                     system_prompt=system_prompt,
+                    output_format=output_format,
+                    output_format_key_=output_format_key_,
                 )
             elif model and self._model != model:
                 from clio_agent.providers.claude_code_clear import set_claude_model  # noqa: PLC0415
@@ -482,6 +508,7 @@ class _StreamClientEntry:
         cwd: str | None = None,
         thinking: dict[str, Any] | None = None,
         system_prompt: str | None = None,
+        output_format: dict[str, Any] | None = None,
         fresh: bool = False,
         on_silence: Any = None,
     ) -> AsyncGenerator[Any, None]:
@@ -523,6 +550,7 @@ class _StreamClientEntry:
                     cwd=cwd,
                     thinking=thinking,
                     system_prompt=system_prompt,
+                    output_format=output_format,
                 )
                 async with self._query_lock:
                     if fresh and self._holds_history:
