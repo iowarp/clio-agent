@@ -1818,11 +1818,33 @@ def _workspace_case_insensitive(workspace_root: str) -> bool:
     return os.name == "nt"
 
 
-def _relpath_matches_discarded_call(relpath: str, discarded_call_ids: Collection[str]) -> bool:
-    if not discarded_call_ids:
+def spill_filename_matches_discarded_call(
+    relpath: str,
+    discarded_call_ids: Collection[str],
+    *,
+    case_insensitive: bool = False,
+) -> bool:
+    """Return True only when ``relpath`` is an exact canonical shell spill for a discarded call.
+
+    Canonical shell spills live directly under ``tool-output/<session_id>/`` as
+    ``<call_id>.stdout.txt`` or ``<call_id>.stderr.txt`` (``shell_server.py``).
+    Never match arbitrary filename substrings (e.g. discarded ``call_1`` must not
+    match retained ``call_10.stdout.txt``).
+    """
+    if not discarded_call_ids or not relpath or "/" in relpath or "\\" in relpath:
         return False
-    name = relpath.rsplit("/", 1)[-1]
-    return any(cid and cid in name for cid in discarded_call_ids)
+    probe = relpath.casefold() if case_insensitive else relpath
+    for cid in discarded_call_ids:
+        if not cid:
+            continue
+        stdout_name = f"{cid}.stdout.txt"
+        stderr_name = f"{cid}.stderr.txt"
+        if case_insensitive:
+            if probe == stdout_name.casefold() or probe == stderr_name.casefold():
+                return True
+        elif probe == stdout_name or probe == stderr_name:
+            return True
+    return False
 
 
 def _discarded_artifact_ids_from_scope(scope: ActiveBranchScope) -> frozenset[str]:
@@ -2323,18 +2345,27 @@ def _should_drop_workspace_entry(
     scope = rewound_scopes.get(entry_sid)
     if scope is None or not rel_in_sid:
         return False
-    if rel_in_sid in discarded_spills_by_sid.get(entry_sid, frozenset()):
+    rel_key = _path_key(rel_in_sid, case_insensitive=case_insensitive)
+    refs = retained_tool_outputs.get(entry_sid) if retained_tool_outputs is not None else None
+    if refs is not None:
+        retained_keys = {
+            _path_key(p.replace("\\", "/"), case_insensitive=case_insensitive)
+            for p in refs.owned_relative_paths
+        }
+        if rel_key in retained_keys:
+            return False
+    discarded_keys = {
+        _path_key(p.replace("\\", "/"), case_insensitive=case_insensitive)
+        for p in discarded_spills_by_sid.get(entry_sid, frozenset())
+    }
+    if rel_key in discarded_keys:
         return True
-    if _relpath_matches_discarded_call(rel_in_sid, scope.discarded_call_ids):
+    if spill_filename_matches_discarded_call(
+        rel_in_sid, scope.discarded_call_ids, case_insensitive=case_insensitive
+    ):
         return True
-    if retained_tool_outputs is not None and entry_type == "file":
-        refs = retained_tool_outputs.get(entry_sid)
-        if (
-            refs is not None
-            and not refs.has_unspecified_store_reference
-            and rel_in_sid not in refs.owned_relative_paths
-        ):
-            return True
+    if refs is not None and entry_type == "file" and not refs.has_unspecified_store_reference:
+        return True
     return False
 
 

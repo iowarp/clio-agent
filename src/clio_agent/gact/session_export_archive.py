@@ -608,6 +608,9 @@ def _include_store_folder(
 
     accounted_relpaths: set[str] = set()
     omitted_dir_prefixes: set[str] = set()
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        spill_filename_matches_discarded_call,
+    )
 
     for raw_source in entries:
         name = raw_source.relative_to(Path(win_extended_path(folder))).as_posix()
@@ -663,7 +666,9 @@ def _include_store_folder(
         if norm_name not in owned_relative_paths:
             if norm_name in excluded_relative_paths:
                 continue
-            if discarded_call_ids and any(cid in name for cid in discarded_call_ids):
+            if discarded_call_ids and spill_filename_matches_discarded_call(
+                name, discarded_call_ids, case_insensitive=(os.name == "nt")
+            ):
                 continue
             if only_referenced:
                 continue
@@ -1190,6 +1195,7 @@ def preview_session_document_omissions(
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
         discarded_tool_outputs,
         resolve_export_scopes,
+        spill_filename_matches_discarded_call,
     )
 
     scopes = resolve_export_scopes(app, transcript, active_scopes=active_scopes)
@@ -1220,8 +1226,10 @@ def preview_session_document_omissions(
                 if norm_name not in refs.owned_relative_paths:
                     if norm_name in excluded_owned:
                         continue
-                    if scope.discarded_call_ids and any(
-                        cid in source.name for cid in scope.discarded_call_ids
+                    if scope.discarded_call_ids and spill_filename_matches_discarded_call(
+                        source.name,
+                        scope.discarded_call_ids,
+                        case_insensitive=(os.name == "nt"),
                     ):
                         continue
                     if only_referenced:

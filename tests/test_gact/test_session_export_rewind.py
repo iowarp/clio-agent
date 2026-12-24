@@ -3058,6 +3058,7 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
     )
     from clio_agent.gact.artifacts.registry import get_registry
     from clio_agent.gact.artifacts.registry_index import patch_session_index
+    from clio_agent.tools.servers.shell_spill_store import spill_directory
 
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
@@ -3083,7 +3084,17 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
             "/v1/sessions", json={"title": "Rewind Metadata & Files", "workspace_id": wid}
         ).json()["id"]
 
-        # Active ledger keeps t1 and t3; middle turn t2 (u_mid/a_mid) was rewound away.
+        # Spill files on disk: discarded call_1 vs retained call_10 (prefix collision!).
+        spill_dir = spill_directory(ws_root, session_id=sid)
+        spill_dir.mkdir(parents=True, exist_ok=True)
+        disc_spill = spill_dir / "call_1.stdout.txt"
+        disc_spill.write_text(f"discarded stdout {REMOVED_MARKER}\n", encoding="utf-8")
+        kept_spill = spill_dir / "call_10.stdout.txt"
+        kept_spill.write_text(f"retained stdout {KEPT_AFTER_MARKER}\n", encoding="utf-8")
+        kept_prefix_ref = spill_dir / "call_1_kept_ref.txt"
+        kept_prefix_ref.write_text(f"explicitly retained {KEPT_AFTER_MARKER}\n", encoding="utf-8")
+
+        # Active ledger keeps t1 and t3 (call_10); middle turn t2 (u_mid/a_mid, call_1) was rewound away.
         app.state.messages[sid] = [
             _msg(sid, "u_before", "user", "first", turn_id="t1", created_at="2026-07-01T20:00:00Z"),
             _msg(
@@ -3104,7 +3115,7 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
                 KEPT_AFTER_MARKER,
                 turn_id="t3",
                 created_at="2026-07-01T20:02:10Z",
-                call_id="call_after",
+                call_id="call_10",
                 code=KEPT_AFTER_MARKER,
             ),
         ]
@@ -3154,7 +3165,7 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
             evidence=IdentityEvidence(
                 evidence_class=EvidenceClass.HASHED_AT_USE, sha256="c" * 64, size_bytes=15
             ),
-            producer={"session_id": sid, "call_id": "call_mid", "tool": "create_artifact"},
+            producer={"session_id": sid, "call_id": "call_1", "tool": "create_artifact"},
             path=str(shared_file),
             created_at="2026-07-01T20:01:05Z",
             annotation="shared v2 discarded",
@@ -3170,7 +3181,7 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
             evidence=IdentityEvidence(
                 evidence_class=EvidenceClass.HASHED_AT_USE, sha256="d" * 64, size_bytes=24
             ),
-            producer={"session_id": sid, "call_id": "call_mid", "tool": "create_artifact"},
+            producer={"session_id": sid, "call_id": "call_1", "tool": "create_artifact"},
             path=str(backup_file),
             created_at="2026-07-01T20:01:06Z",
             annotation="discarded backup",
@@ -3198,7 +3209,7 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
                     turn_id="t2",
                     user_mid="u_mid",
                     asst_id="a_mid",
-                    call_id="call_mid",
+                    call_id="call_1",
                     code=REMOVED_MARKER,
                     ts_start="2026-07-01T20:01:01Z",
                     ts_mid="2026-07-01T20:01:05Z",
@@ -3209,12 +3220,30 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
                     turn_id="t3",
                     user_mid="u_after",
                     asst_id="a_after",
-                    call_id="call_after",
+                    call_id="call_10",
                     code=KEPT_AFTER_MARKER,
                     ts_start="2026-07-01T20:02:01Z",
                     ts_mid="2026-07-01T20:02:05Z",
                     ts_end="2026-07-01T20:02:10Z",
                 ),
+                {
+                    "event_id": "ev_t3_spill_refs",
+                    "session_id": sid,
+                    "turn_id": "t3",
+                    "occurred_at": "2026-07-01T20:02:06Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_10", "tool": "run_shell"},
+                    "payload": {
+                        "call_id": "call_10",
+                        "tool": "run_shell",
+                        "result": {
+                            "stdout": KEPT_AFTER_MARKER,
+                            "stdout_spill": {"status": "spilled", "path": str(kept_spill)},
+                            "stderr_spill": {"status": "spilled", "path": str(kept_prefix_ref)},
+                        },
+                    },
+                },
                 # Mail and input events referencing deleted u_mid (must be dropped) vs retained u_after.
                 {
                     "event_id": "ev_mail_disc_acc",
@@ -3358,7 +3387,17 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
                                 "internal": False,
                             },
                             {
-                                "path": f".clio\\tool-output\\{sid}\\call_mid.out",
+                                "path": f".clio\\tool-output\\{sid}\\call_1.stdout.txt",
+                                "type": "file",
+                                "internal": True,
+                            },
+                            {
+                                "path": f".clio\\tool-output\\{sid}\\call_10.stdout.txt",
+                                "type": "file",
+                                "internal": True,
+                            },
+                            {
+                                "path": f".clio\\tool-output\\{sid}\\call_1_kept_ref.txt",
                                 "type": "file",
                                 "internal": True,
                             },
@@ -3397,13 +3436,49 @@ def test_rewind_filters_artifact_metadata_mail_events_and_snapshot_workspace_ent
         for pid, text in decoded_pieces.items():
             assert "rewind_discarded_backup.bak" not in text, f"backup leaked into piece {pid}"
             assert REMOVED_MARKER not in text, f"marker leaked into piece {pid}"
-            assert "call_mid.out" not in text, f"discarded spill leaked into piece {pid}"
+            assert "call_1.stdout.txt" not in text, f"discarded spill leaked into piece {pid}"
             assert shared_v2.artifact_id not in text, f"discarded v2 leaked into piece {pid}"
-        # Legitimate files — including one with "backup" in its name and the multi-version file — stay.
+        # Legitimate files, plus prefix-colliding retained spills (call_10.stdout.txt and
+        # explicitly referenced call_1_kept_ref.txt), stay in workspace entries[].
         assert "user_notes_backup.txt" in all_decoded
         assert "report.csv" in all_decoded
         assert "shared.txt" in all_decoded
         assert shared_v1.artifact_id in all_decoded
+        archive_index = json.loads(decoded_pieces["archive-index"])
+        files_resp_entry = archive_index["snapshot"]["responses"][
+            f"/v1/workspaces/{wid}/files?include_hidden=true"
+        ]
+        files_json = (
+            files_resp_entry["json"]
+            if "json" in files_resp_entry
+            else json.loads(decoded_pieces[files_resp_entry["piece_json"]])
+        )
+        listed_paths = [e["path"] for e in files_json["entries"]]
+        assert f".clio\\tool-output\\{sid}\\call_1.stdout.txt" not in listed_paths
+        assert f".clio\\tool-output\\{sid}\\call_10.stdout.txt" in listed_paths
+        assert f".clio\\tool-output\\{sid}\\call_1_kept_ref.txt" in listed_paths
+
+        # 3. ZIP archive export also preserves call_10.stdout.txt and call_1_kept_ref.txt
+        # while excluding discarded call_1.stdout.txt.
+        zip_path, _ = build_archive_with_summary(app, transcript, "effects")
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                names = set(zf.namelist())
+                assert f"tool-output/{sid}/call_1.stdout.txt" not in names
+                assert f"tool-output/{sid}/call_10.stdout.txt" in names
+                assert f"tool-output/{sid}/call_1_kept_ref.txt" in names
+        finally:
+            zip_path.unlink(missing_ok=True)
+
+        # 4. Exact spill identity check: discarded call_1 matches call_1.stdout/stderr.txt only,
+        # never call_10.stdout.txt or arbitrary substring filenames even without explicit refs.
+        from clio_agent.gact.session_export_active import spill_filename_matches_discarded_call
+
+        assert spill_filename_matches_discarded_call("call_1.stdout.txt", {"call_1"}) is True
+        assert spill_filename_matches_discarded_call("call_1.stderr.txt", {"call_1"}) is True
+        assert spill_filename_matches_discarded_call("call_10.stdout.txt", {"call_1"}) is False
+        assert spill_filename_matches_discarded_call("call_1_kept_ref.txt", {"call_1"}) is False
+        assert spill_filename_matches_discarded_call("sub/call_1.stdout.txt", {"call_1"}) is False
 
 
 def test_stale_snapshot_replay_cold_start_filters_supplied_interactions(
