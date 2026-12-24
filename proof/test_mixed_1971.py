@@ -58,6 +58,8 @@ pytestmark = pytest.mark.e2e
 MODEL = "controlled-reasoner"
 OBSERVE_S = 90.0
 N_KID_DELAY_S = 20.0
+# N3 yields after its siblings have been reported, so its notice is a wake of its own.
+N3_YIELD_DELAY_S = N_KID_DELAY_S + 15.0
 """The N children start work only after their parent's spawn turn has ended."""
 CPU_EVERY_S = 2.0
 FAILURE = "synthetic proof rejection of this request"
@@ -233,7 +235,7 @@ def rules(handles: dict[str, str]) -> list[dict[str, Any]]:
         {"when": _kid("KID-N1"), "reply": {"http_error": 400}},
         _slow(_call(_kid("KID-N2", tool_count=0), "read_file", {"path": "vault-kid-n2.txt"})),
         {"when": _kid("KID-N2"), "reply": {"text": ""}},
-        *_yields("KID-N3", N_KID_DELAY_S),
+        *_yields("KID-N3", N3_YIELD_DELAY_S),
         # M: spawn three, one untimed wait on all of them (the agent default), report.
         *_spawn(
             "ALPHA-M",
@@ -574,12 +576,22 @@ def _case_n(clio: Clio, model: ReasoningModel, cpu: Cpu, handles: dict[str, str]
             check(proof, True, "the person's Stop ends the explicit re-wait")
         waits = _results(_tool_parts(clio, parent), "wait_tasks")
         proof.data["rewait_result"] = waits[-1] if waits else ""
-        check(
-            proof,
-            '"waiting": "awaiting_input"' in (waits[-1] if waits else ""),
-            "the re-wait marks N3 waiting",
-            proof.data["rewait_result"],
-        )
+        if hung:
+            # The person's Stop on the parent also stops its open children.
+            check(
+                proof,
+                n3["task_id"] in (waits[-1] if waits else "")
+                and '"unfinished": []' in (waits[-1] if waits else ""),
+                "the stopped re-wait accounts for N3",
+                proof.data["rewait_result"],
+            )
+        else:
+            check(
+                proof,
+                '"waiting": "awaiting_input"' in (waits[-1] if waits else ""),
+                "the re-wait marks N3 waiting",
+                proof.data["rewait_result"],
+            )
     finally:
         proof.save()
 

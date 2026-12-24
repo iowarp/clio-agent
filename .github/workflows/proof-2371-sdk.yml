@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        product: [25b6efd45358d75c0e09c901da2f27ef12f92302, 3064c0c2c8f835194ee34a563f962f65c58bd8d9]
+        product: [25b6efd45358d75c0e09c901da2f27ef12f92302, 25b2c487adc23a56c0c52a728d0cac9dcb866ff0]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        product: [25b6efd45358d75c0e09c901da2f27ef12f92302, 3064c0c2c8f835194ee34a563f962f65c58bd8d9]
+        product: [25b6efd45358d75c0e09c901da2f27ef12f92302, 25b2c487adc23a56c0c52a728d0cac9dcb866ff0]
         surface: [mixed]
     env:
       PRODUCT: ${{ matrix.product }}
