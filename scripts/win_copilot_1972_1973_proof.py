@@ -491,7 +491,7 @@ def _fs_tools() -> tuple[FunctionTool, FunctionTool, FunctionTool]:
 
 
 async def _drive(engine: AsyncCopilotEngine, request: Request) -> Response:
-    return await engine.acomplete(request)
+    return await engine.complete(request)
 
 
 # --------------------------------------------------------------------------- #
