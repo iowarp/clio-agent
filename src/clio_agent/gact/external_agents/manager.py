@@ -1325,9 +1325,9 @@ class ExternalAgentManager:
         self._app.state.bus.publish(
             Event(type="message.completed", session_id=sid, payload=completed_payload)
         )
-        # A waiting peer deliberately leaves the assignment open. Stop can bypass
-        # normal segment completion, so cancellation also keeps its own projection.
-        immediate_status = {"waiting": "idle", "cancelled": "cancelled"}.get(outcome.status)
+        # Stop can bypass segment completion. All other replies, including a
+        # request for input, must record their assignment before publishing idle.
+        immediate_status = "cancelled" if outcome.status == "cancelled" else None
         updated = self._app.state.sessions.update(
             sid,
             status=immediate_status,
@@ -1350,6 +1350,7 @@ class ExternalAgentManager:
                 outputs=outputs,
                 disposition="yield",
                 waiting_for_input=True,
+                status_after_recording="idle",
             )
         if outcome.status == "failed":
             return ConversationOutcome(

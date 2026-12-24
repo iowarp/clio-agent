@@ -51,6 +51,23 @@ MARKETPLACE_ROW = "default_marketplace"
 BUSY = {"running", "stopping"}
 
 
+def assert_peer_idle_order(client: ClioClient, sid: str, handle: str) -> None:
+    """Replay the wire order, even when a fast assignment write hides early idle from GET."""
+    from clio_agent.client import MessageCompleted, SessionStatusChanged, TaskUpdated
+
+    with client.sessions.events(sid) as events:
+        completed = changed = 0
+        for event in events:
+            if isinstance(event, MessageCompleted):
+                completed = event.id
+            elif isinstance(event, TaskUpdated) and event.handle == handle:
+                changed = event.id
+            elif isinstance(event, SessionStatusChanged) and event.status == "idle":
+                assert 0 < completed < changed < event.id, (completed, changed, event.id)
+                return
+    pytest.fail("Peer event stream ended before idle")
+
+
 def tool_turn(
     user: str, tool: str, arguments: dict[str, Any], *, say: str, then: str
 ) -> list[dict[str, Any]]:

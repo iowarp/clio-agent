@@ -9,11 +9,11 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import Clio, tool_parts, wait_for
+from conftest import Clio, assert_peer_idle_order, tool_parts, wait_for
 
 from clio import AcpExternalAgent, Attended, Deny
 from clio.deploy import Remote, shared_client
-from clio_agent.client import MessageCompleted, MessagePartDelta, SessionStatusChanged, TaskUpdated
+from clio_agent.client import MessagePartDelta
 
 pytestmark = pytest.mark.e2e
 
@@ -143,18 +143,7 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
         ]
         assert all(call.tool_title == by_id[call.call_id]["title"] for call in calls)
         assert not client.tasks.query(sid, kind="Session", active=True)
-        # Replay the wire order: a fast task commit can hide an early idle event
-        # from a subsequent GET, but not from a client following the same turn.
-        with client.sessions.events(sid) as events:
-            completed = changed = 0
-            for event in events:
-                if isinstance(event, MessageCompleted):
-                    completed = event.id
-                elif isinstance(event, TaskUpdated) and event.handle == assignment:
-                    changed = event.id
-                elif isinstance(event, SessionStatusChanged) and event.status == "idle":
-                    assert 0 < completed < changed < event.id
-                    break
+        assert_peer_idle_order(client, sid, assignment)
     clio.stop()
     clio.start()
     with clio.client() as client:

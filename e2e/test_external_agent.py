@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from conftest import MODEL_ID, Clio, tool_turn, wait_for
+from conftest import MODEL_ID, Clio, assert_peer_idle_order, tool_turn, wait_for
 
 from clio import A2aExternalAgent, Agent, LMStudio, Status
 from clio.deploy import Remote, shared_client
@@ -283,6 +283,7 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
             assert len(weather.tasks) == 1
             assert "rain forecast" in weather.messages[-1]["parts"][0]["text"]
             assert "taskId" not in weather.messages[-1]
+            assert_peer_idle_order(client, child, task["task_id"])
             return parent, child, task["task_id"]
 
     parent, child, handle = delegate()
@@ -296,7 +297,9 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
         binding = client.sessions.get(child).metadata["external_agent"]
         assert binding["a2a_context_id"] == context_id
         assert binding["a2a_active_task_id"] == task_id
-        (waiting,) = client.tasks.query(parent, kind="Subagent", active=True)
+        active = client.tasks.query(parent, kind="Subagent", active=True)
+        assert len(active) == 1, clio.get(f"/v1/agent-tasks/{handle}")
+        (waiting,) = active
         assert waiting.handle == handle and waiting.activity == "waiting_for_input"
         assert client.tasks.result(parent, handle)["pending"]
         client.messages.post(child, "Oslo")
