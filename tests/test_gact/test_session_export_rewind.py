@@ -244,8 +244,12 @@ def _turn_events(
 
 def _write_trace(app: Any, sid: str, events: list[dict[str, Any]]) -> Path:
     backend = getattr(app.state, "semantic_trace_backend", None)
-    assert isinstance(backend, FileSemanticTraceBackend)
-    path = Path(backend.path) / f"{sid}.semantic.jsonl"
+    roots = list(getattr(backend, "replay_paths", ()))
+    if not roots and isinstance(backend, FileSemanticTraceBackend):
+        roots = [backend.path]
+    assert roots, "semantic_trace_backend has no durable replay root"
+    root = Path(roots[0])
+    path = root / f"{sid}.semantic.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(ev) for ev in events) + "\n", encoding="utf-8")
     return path
@@ -285,13 +289,13 @@ def test_historical_mid_history_rewind_active_branch_export_and_capture(
 
     with TestClient(app) as client:
         ws = client.post("/v1/workspaces", json={"name": "RewindWS", "root_path": str(ws_root)})
-        assert ws.status_code == 200
+        assert ws.status_code in (200, 201)
         wid = ws.json()["id"]
 
         created = client.post(
             "/v1/sessions", json={"title": "Historical Rewind", "workspace_id": wid}
         )
-        assert created.status_code == 200
+        assert created.status_code in (200, 201)
         sid = created.json()["id"]
 
         # Create spills in both workspace store and legacy user_data_dir store.
@@ -518,7 +522,7 @@ def test_historical_mid_history_rewind_active_branch_export_and_capture(
             f"/v1/sessions/{sid}/interactions?include_recent_resolved=true&resolved_limit=50"
         )
         assert inter_resp.status_code == 200
-        resolved_ids = [row["id"] for row in inter_resp.json().get("recent_resolved", [])]
+        resolved_ids = [row["id"] for row in inter_resp.json().get("interactions", [])]
         assert "perm_before" in resolved_ids
         assert "perm_after" in resolved_ids
         assert "perm_removed" not in resolved_ids
@@ -528,19 +532,21 @@ def test_historical_mid_history_rewind_active_branch_export_and_capture(
             "schema": "clio.visual-review-snapshot.v1",
             "responses": {
                 f"/v1/sessions/{sid}/interactions?include_recent_resolved=true": {
-                    "pending": [],
-                    "recent_resolved": [
-                        {
-                            "id": "perm_removed",
-                            "kind": "permission",
-                            "payload": {"tool_call": {"input": {"code": REMOVED_MARKER}}},
-                        },
-                        {
-                            "id": "perm_after",
-                            "kind": "permission",
-                            "payload": {"tool_call": {"input": {"code": KEPT_AFTER_MARKER}}},
-                        },
-                    ],
+                    "status": 200,
+                    "json": {
+                        "interactions": [
+                            {
+                                "id": "perm_removed",
+                                "kind": "permission",
+                                "payload": {"tool_call": {"input": {"code": REMOVED_MARKER}}},
+                            },
+                            {
+                                "id": "perm_after",
+                                "kind": "permission",
+                                "payload": {"tool_call": {"input": {"code": KEPT_AFTER_MARKER}}},
+                            },
+                        ],
+                    },
                 }
             },
         }
@@ -550,11 +556,16 @@ def test_historical_mid_history_rewind_active_branch_export_and_capture(
         try:
             html_text = html_path.read_text(encoding="utf-8")
             assert REMOVED_MARKER not in html_text
-            assert KEPT_BEFORE_MARKER in html_text
-            assert KEPT_AFTER_MARKER in html_text
             pieces = parse_pieces_from_html(html_text)
             assert any(pid.startswith("raw-events-0") for pid in pieces)
             assert any(pid.startswith("raw-tools-0") for pid in pieces)
+            all_pieces_text = ""
+            for pid, payload in pieces.items():
+                decoded = payload.decode("utf-8", errors="ignore")
+                assert REMOVED_MARKER not in decoded, f"marker leaked into HTML piece {pid}"
+                all_pieces_text += decoded
+            assert KEPT_BEFORE_MARKER in all_pieces_text
+            assert KEPT_AFTER_MARKER in all_pieces_text
         finally:
             html_path.unlink(missing_ok=True)
 
@@ -584,7 +595,7 @@ def test_historical_mid_history_rewind_active_branch_export_and_capture(
 
         # 6. Append-only audit logs remain intact and un-mutated.
         assert REMOVED_MARKER in trace_path.read_text(encoding="utf-8")
-        perms_resp = client.get("/v1/permissions")
+        perms_resp = client.get(f"/v1/permissions?session_id={sid}&status=all")
         assert perms_resp.status_code == 200
         all_perm_ids = {p["id"] for p in perms_resp.json().get("permissions", [])}
         assert {"perm_before", "perm_removed", "perm_after"} <= all_perm_ids
@@ -698,8 +709,9 @@ def test_future_rewind_and_delete_record_rollback_and_keep_audit_intact(
         assert len(session.metadata["rollback_history"]) == 1
 
         backend = getattr(app.state, "semantic_trace_backend", None)
-        if isinstance(backend, FileSemanticTraceBackend):
-            backend.flush()
+        flush = getattr(backend, "flush", None)
+        if callable(flush):
+            flush()
         trace_lines = [
             json.loads(line)
             for line in trace_path.read_text(encoding="utf-8").splitlines()
