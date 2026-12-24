@@ -9,15 +9,21 @@ is the one context store: release never erases it, whatever the trace backend.
 
 from __future__ import annotations
 
+import gc
+import os
 import threading
 import time
+import weakref
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
+from uuid import uuid4
 
 from clio_agent.arc.fold_sessions import FoldSession, live_session
 from clio_agent.arc.memory import EVENTS_SCOPE, ARCMemory
 from clio_agent.arc.schema import Invocation
 from clio_agent.arc.segment_cache import INVOCATION_INDEX_SCOPE
+from clio_agent.arc.storage import ClioCoreStore
 from clio_agent.arc.working_set_fold import FoldingSegmentStore
 from clio_agent.gact.semantic_events import SemanticEvent
 
@@ -88,6 +94,34 @@ def test_flush_and_release_keeps_every_session_event_log(tmp_path: Path) -> None
     arc.flush_and_release()
 
     assert _log(ARCMemory(data_dir=str(tmp_path / "arc")), "s1") == ["the needle is 42"]
+
+
+def test_idle_workers_release_temporary_namespace_while_peer_stays_live(arc: ARCMemory) -> None:
+    arc.record_semantic_event(_event("s1"))
+
+    def use_namespace() -> weakref.ReferenceType[ClioCoreStore]:
+        # The test store factory deliberately retains its stores until fixture teardown.
+        store = ClioCoreStore(
+            config_path=os.environ["CLIO_ARC_STORE_CONFIG"],
+            namespace=f"temporary-{uuid4().hex}",
+            kinds=("invocations",),
+        )
+        store.put("invocations", "record", b"temporary")
+        store.clear()
+        assert store.get("invocations", "record") is None
+        return weakref.ref(store)
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        ref = worker.submit(use_namespace).result()
+    # Future publication can wake the caller just before the worker drops its locals.
+    deadline = time.monotonic() + 2
+    while ref() is not None and time.monotonic() < deadline:
+        gc.collect()
+        if ref() is not None:
+            time.sleep(0.01)
+    assert ref() is None
+    arc.release_session("s1")
+    assert _log(arc, "s1") == ["the needle is 42"]
 
 
 def test_guarded_eviction_aborts_during_live_session_and_normal_close_retires(

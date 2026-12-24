@@ -239,11 +239,14 @@ def _stall_watch_worker() -> None:
         with _pool_lock:
             _pool_idle -= 1
         if not fut.set_running_or_notify_cancel():  # pragma: no cover - never cancelled
+            del fn, fut
             continue
         try:
             fut.set_result(fn())
         except BaseException as exc:  # noqa: BLE001 - forwards: to the caller's future
             fut.set_exception(exc)
+        # The next queue read can block for the process lifetime; release this RPC's store.
+        del fn, fut
 
 
 def _submit_stall_watch(make_call: Callable[[], Any], fut: Future) -> None:
