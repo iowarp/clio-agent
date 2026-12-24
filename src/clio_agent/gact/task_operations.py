@@ -20,6 +20,7 @@ from clio_agent.gact.assignment_input import (
 )
 from clio_agent.gact.assignment_report import assignment_report, reports_work
 from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.relay_job_runs import split_relay_job_run_handle
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_cursors import decode_cursor as _decode
@@ -357,7 +358,9 @@ class TaskOperations:
             try:
                 while True:
                     changed.clear()
-                    outcomes, unfinished, awaiting = await self.history.io.run(
+                    # Reading a finished member's report must not occupy the FIFO writer.
+                    # _outcomes serializes its final disclosure checks separately.
+                    outcomes, unfinished, awaiting = await run_off_loop(
                         self._outcomes, caller, handles, settle_awaiting_input, wake, report
                     )
                     pending = [row["handle"] for row in unfinished]
@@ -396,7 +399,7 @@ class TaskOperations:
                     try:
                         await asyncio.wait_for(changed.wait(), remaining)
                     except TimeoutError:
-                        outcomes, unfinished, awaiting = await self.history.io.run(
+                        outcomes, unfinished, awaiting = await run_off_loop(
                             self._outcomes, caller, handles, settle_awaiting_input, None, report
                         )
                         return _wait_value(outcomes, unfinished, timed_out=True, awaiting=awaiting)

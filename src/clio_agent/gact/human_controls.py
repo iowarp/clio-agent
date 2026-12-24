@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from clio_agent.arc.task_types import MailItem, TaskSnapshot
 from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_publication import task_owner_recipient
 
@@ -109,7 +110,8 @@ async def intervene(
     """Apply an authenticated human action and queue its attributed parent notice."""
     history = app.state.task_history
     caller = TaskCaller("", app.state.human_principal, human_action=True)
-    current = TaskAccess(history, caller).require(handle, "control")
+    # Even an exact handle checks the alias index in Core. Keep Stop off the writer queue.
+    current = await run_off_loop(TaskAccess(history, caller).require, handle, "control")
     if action == "stop" and not stop_reservation_captured:
         stop_reservation = app.state.turn_runner.request_stop(current.owner.session_id)
     identity, stamp = "intervention_" + uuid4().hex, now()

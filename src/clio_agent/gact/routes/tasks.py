@@ -285,9 +285,10 @@ def register_task_routes(app: FastAPI) -> None:
         select: Annotated[list[str] | None, Query()] = None,
     ) -> dict[str, Any]:
         try:
-            return await app.state.task_history.io.run(
+            # Like query, a historical page must not queue behind another task's report.
+            return await run_off_loop(
                 app.state.task_operations.result,
-                await app.state.task_history.io.run(caller, sid),
+                await run_off_loop(caller, sid),
                 handle,
                 cursor,
                 select,
