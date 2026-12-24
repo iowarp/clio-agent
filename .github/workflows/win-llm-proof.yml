@@ -58,5 +58,9 @@ jobs:
           "$dir\venv\Scripts" >> $env:GITHUB_PATH
       - name: Provision disposable Windows sandbox
         run: '& $env:PY -B -m clio_agent.ui.cli sandbox setup --json --yes'
+      - name: Unknown-level effort on the wire
+        run: '& $env:PY -B -u e2e\win_llm_proof.py unknown'
+      - name: Known vLLM controls
+        run: '& $env:PY -B -u e2e\win_llm_proof.py known'
       - name: Real watchdog, cancellation and late worker
         run: '& $env:PY -B -u e2e\win_llm_proof.py watchdog'

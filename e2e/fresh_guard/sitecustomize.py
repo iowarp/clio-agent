@@ -67,7 +67,6 @@ def install_delay(root):
             return f"{worker.name} token={token.is_set()} alive={worker.is_alive()} cancelled={cancelled()}"
 
         (root / "before").write_text(evidence())
-        frame.f_locals["loop"].call_soon_threadsafe(hold, "transport")
         hold("session")
         (root / "after").write_text(evidence())
 

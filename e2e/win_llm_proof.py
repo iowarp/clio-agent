@@ -223,7 +223,7 @@ def timeout(tag):
     state = wait_for(lambda: streams.get(label), 45, "live stream")
     if delayed:
         wait_for(
-            lambda: (root / "transport-held").exists() and (root / "session-held").exists(),
+            lambda: (root / "session-held").exists(),
             5,
             "real worker parked",
         )
@@ -251,14 +251,14 @@ def timeout(tag):
     assert error["details"]["no_progress_timeout_s"] == 7
     assert state["sent"] == 5 and len(calls) == n + 1
     if delayed:
-        assert error["details"]["worker_detached"] and not state["closed"]
+        assert error["details"]["worker_detached"]
         wait_for(
             lambda: "reason=session_worker_detached" in server.log_tail(60000),
             8,
             "worker detachment",
         )
-        (root / "more").touch()
-        wait_for(lambda: state["resumed"] >= 3, 3, "late provider bytes")
+        wait_for(lambda: state["closed"], 5, "HTTP disconnect before resuming caller")
+        print("STREAM CLOSED WITH CALLER STILL PARKED", state["closed"])
         (root / "session-resume").touch()
         wait_for(
             lambda: (root / "after").exists() and "cancelled=" in (root / "after").read_text(),
@@ -267,7 +267,6 @@ def timeout(tag):
         )
         print("RESUME", (root / "after").read_text())
         assert "token=True alive=True cancelled=True" in (root / "after").read_text()
-        (root / "transport-resume").touch()
         wait_for(lambda: (root / "exited").exists(), 10, "same worker exited")
         assert not (root / "expired").exists()
     wait_for(lambda: state["closed"], 8, "HTTP disconnect")
@@ -279,7 +278,7 @@ def timeout(tag):
         "CLOSED",
         tag,
         state["closed"],
-        "late writes",
+        "provider late sends",
         state["resumed"],
         "unchanged failure, calls",
         len(calls) - n,
@@ -350,8 +349,7 @@ try:
             normal(tag, effort, want)
     print("RESULT", mode, "turn calls", len(calls), "probe calls", len(probes))
 finally:
-    for owner in ("session", "transport"):
-        (root / (owner + "-resume")).touch()
+    (root / "session-resume").touch()
     try:
         if server.process and server.process.poll() is None:
             if route:
