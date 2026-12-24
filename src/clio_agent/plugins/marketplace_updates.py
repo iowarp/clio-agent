@@ -56,7 +56,7 @@ _HEX_SHA = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 class UpdateCandidate:
     """Result of checking a branch's remote tip and compatibility lookback."""
 
-    status: str  # "update_available" | "incompatible" | "up_to_date" | "error"
+    status: str  # "update_available" | "incompatible" | "below_floor" | "up_to_date" | "error"
     candidate_commit: str = ""
     remote_commit: str = ""
     min_clio_version: str = ""
@@ -133,6 +133,27 @@ def read_manifest_min_clio_version(root: Path) -> str:
     return ""
 
 
+def _git_commit_exists(repo: Path, commit: str) -> bool:
+    """Return whether ``commit`` resolves to a commit object in ``repo``."""
+
+    if not commit or not (repo / ".git").exists():
+        return False
+    from clio_agent.runtime.git_executable import GitUnavailableError, run_git  # noqa: PLC0415
+
+    try:
+        proc = run_git(
+            ["cat-file", "-e", f"{commit}^{{commit}}"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (GitUnavailableError, OSError):
+        return False
+    return proc.returncode == 0
+
+
 def _git_is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool | None:
     """Return True/False if git knows ancestry in ``repo``, else None."""
 
@@ -153,9 +174,170 @@ def _git_is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool | None:
         return None
     if proc.returncode == 0:
         return True
+    # A shallow boundary can hide ancestry, so only trust negative answers on complete history.
+    if (repo / ".git" / "shallow").is_file():
+        return None
     if proc.returncode == 1:
         return False
+    # Exit 128 when descendant exists in a complete graph means ancestor is absent from its history.
+    if proc.returncode == 128 and _git_commit_exists(repo, descendant):
+        return False
     return None
+
+
+def _effective_floor_commit(entry: Mapping[str, Any]) -> str:
+    """Return the enforced floor commit for ``entry``, or empty when the user overrode ``ref``."""
+
+    if bool(entry.get("custom_ref")):
+        return ""
+    return str(entry.get("floor_commit") or "").strip()
+
+
+def _github_compare_is_ancestor(
+    url: str,
+    ancestor: str,
+    descendant: str,
+    *,
+    timeout: int = 15,
+) -> bool | None:
+    """Fast-path ancestry check via GitHub's compare API; returns None to fall back to git."""
+
+    gh = _github_owner_repo(url)
+    if gh is None:
+        return None
+    owner, repo = gh
+    compare_url = f"https://api.github.com/repos/{owner}/{repo}/compare/{ancestor}...{descendant}"
+    try:
+        data = _https_get_json(compare_url, timeout=timeout)
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    status = str(data.get("status") or "").strip().lower()
+    if status in ("ahead", "identical"):
+        return True
+    if status in ("behind", "diverged"):
+        return False
+    return None
+
+
+def _ensure_ancestry_repo(
+    repo: Path,
+    url: str,
+    ref: str,
+    *,
+    descendant: str,
+    timeout: int = 90,
+) -> Path:
+    """Ensure ``repo`` holds complete commit ancestry for ``descendant`` under ``_locked_check_repo``."""
+
+    repo.mkdir(parents=True, exist_ok=True)
+    git_dir = repo / ".git"
+    if not git_dir.exists():
+        _git(["init", "-q"], cwd=repo, timeout=30)
+        _git(["remote", "add", "--", "origin", url], cwd=repo, timeout=15)
+    elif not (git_dir / "HEAD").is_file():
+        raise SourceError(f"{url}: check repository {repo} is incomplete or corrupt")
+    else:
+        try:
+            current_url = _git(["remote", "get-url", "origin"], cwd=repo, timeout=15)
+        except SourceError as exc:
+            if "no such remote" in str(exc).lower():
+                _git(["remote", "add", "--", "origin", url], cwd=repo, timeout=15)
+            else:
+                raise
+        else:
+            if current_url != url:
+                _git(["remote", "set-url", "--", "origin", url], cwd=repo, timeout=15)
+
+    shallow = (git_dir / "shallow").is_file()
+    if not shallow and _git_commit_exists(repo, descendant):
+        return repo
+
+    def _fetch_target(target: str) -> None:
+        unshallow = ["--unshallow"] if (git_dir / "shallow").is_file() else []
+        use_filter = url.startswith(("https://", "http://", "ssh://", "git://", "git@"))
+        if use_filter:
+            try:
+                git_with_optional_github_auth(
+                    [
+                        *_PROTOCOLS,
+                        "fetch",
+                        "-q",
+                        "--no-tags",
+                        "--filter=blob:none",
+                        *unshallow,
+                        "--",
+                        "origin",
+                        target,
+                    ],
+                    url,
+                    cwd=repo,
+                    timeout=timeout,
+                )
+                return
+            except SourceError:
+                pass
+        git_with_optional_github_auth(
+            [*_PROTOCOLS, "fetch", "-q", "--no-tags", *unshallow, "--", "origin", target],
+            url,
+            cwd=repo,
+            timeout=timeout,
+        )
+
+    _fetch_target(ref or "HEAD")
+    if descendant and not _git_commit_exists(repo, descendant):
+        _fetch_target(descendant)
+    return repo
+
+
+def _is_commit_ancestor(
+    url: str,
+    ref: str,
+    *,
+    ancestor: str,
+    descendant: str,
+    cache: Path,
+    timeout: int = 90,
+) -> bool | None:
+    """Return whether ``ancestor`` is an ancestor of ``descendant``, or None when unverifiable."""
+
+    if not ancestor or ancestor == descendant:
+        return True
+    if not descendant:
+        return None
+    norm = normalize_git_url(url)
+    gh_result = _github_compare_is_ancestor(norm, ancestor, descendant)
+    if gh_result is not None:
+        return gh_result
+    try:
+        with _locked_check_repo(cache, norm, ref) as repo:
+            _ensure_ancestry_repo(repo, norm, ref, descendant=descendant, timeout=timeout)
+            return _git_is_ancestor(repo, ancestor, descendant)
+    except (SourceError, GitMissingError, OSError) as exc:
+        logger.warning(
+            "marketplace floor ancestry check failed reason=floor_ancestry_check_failed "
+            "url=%s ref=%s ancestor=%s descendant=%s error=%s",
+            norm,
+            ref,
+            ancestor,
+            descendant,
+            exc,
+        )
+        return None
+
+
+def _copy_verified_floor_commits(raw: Any) -> dict[str, list[str]]:
+    """Normalize a persisted ``{floor_commit: [verified_descendant_commits]}`` map."""
+
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, list[str]] = {}
+    for floor_sha, commits in raw.items():
+        if not isinstance(floor_sha, str) or not floor_sha or not isinstance(commits, list):
+            continue
+        cleaned = list(dict.fromkeys(str(c) for c in commits if isinstance(c, str) and c))
+        if cleaned:
+            out[floor_sha] = cleaned
+    return out
 
 
 def should_install_default_floor(
@@ -181,16 +363,19 @@ def should_install_default_floor(
     if not installed_commit:
         return True, "missing_commit"
 
-    seen = {str(c) for c in (installed.get("seen_commits") or []) if c}
-    floor = str(installed.get("floor_commit") or "")
-    if pin_commit in seen or floor == pin_commit:
-        return False, "past_floor_recorded"
-    if floor and installed_commit == floor:
-        return True, "older_than_new_floor"
+    installed_ref = str(installed.get("ref") or "").strip()
+    if bool(installed.get("custom_ref")) or (installed_ref and installed_ref != default_branch):
+        return False, "custom_ref"
+    if bool(installed.get("pinned")) and installed_ref:
+        return False, "pinned"
+
+    verified = _copy_verified_floor_commits(installed.get("verified_floor_commits"))
+    if installed_commit in verified.get(pin_commit, ()):
+        return False, "verified_past_floor"
 
     candidate_repos = [cache / name for name in fetch_cache_names(dict(installed))]
     candidate_repos.append(
-        cache / f".check-{cache_key(norm_source, str(installed.get('ref') or default_branch))}"
+        cache / f".check-{cache_key(norm_source, installed_ref or default_branch)}"
     )
     for repo in candidate_repos:
         if not repo.is_dir():
@@ -199,6 +384,50 @@ def should_install_default_floor(
             return False, "ahead_of_new_floor"
         if _git_is_ancestor(repo, installed_commit, pin_commit) is True:
             return True, "older_than_new_floor"
+
+    seen = {str(c) for c in (installed.get("seen_commits") or []) if c}
+    floor = str(installed.get("floor_commit") or "")
+    if pin_commit in seen or floor == pin_commit:
+        ancestry = _is_commit_ancestor(
+            norm_source,
+            installed_ref or default_branch,
+            ancestor=pin_commit,
+            descendant=installed_commit,
+            cache=cache,
+            timeout=15,
+        )
+        if ancestry is False:
+            return True, "below_recorded_floor"
+        if ancestry is True:
+            return False, "ahead_of_new_floor"
+        return False, "past_floor_recorded"
+    if floor and installed_commit == floor:
+        return True, "older_than_new_floor"
+
+    if (
+        _is_commit_ancestor(
+            norm_source,
+            installed_ref or default_branch,
+            ancestor=pin_commit,
+            descendant=installed_commit,
+            cache=cache,
+            timeout=15,
+        )
+        is True
+    ):
+        return False, "ahead_of_new_floor"
+    if (
+        _is_commit_ancestor(
+            norm_source,
+            installed_ref or default_branch,
+            ancestor=installed_commit,
+            descendant=pin_commit,
+            cache=cache,
+            timeout=15,
+        )
+        is True
+    ):
+        return True, "older_than_new_floor"
 
     return False, "ancestry_unknown_keep_installed"
 
@@ -421,11 +650,14 @@ def resolve_compatible_commit(
     cache: Path,
     running_version: str | None = None,
     max_lookback: int = MAX_COMPAT_LOOKBACK,
+    floor_commit: str = "",
 ) -> UpdateCandidate:
     """Determine whether ``remote_commit`` (or a recent ancestor) is compatible with CLIO.
 
     Walks back at most ``max_lookback`` first-parent commits when the branch tip
-    declares a ``min_clio_version`` newer than ``running_version``.
+    declares a ``min_clio_version`` newer than ``running_version``. When
+    ``floor_commit`` is given, candidates that do not descend from ``floor_commit``
+    are refused (fail-closed if ancestry cannot be verified).
     """
 
     running = running_version if running_version is not None else current_clio_version()
@@ -435,6 +667,35 @@ def resolve_compatible_commit(
             candidate_commit=installed_commit,
             remote_commit=remote_commit,
         )
+
+    if floor_commit:
+        ancestry = _is_commit_ancestor(
+            url,
+            ref,
+            ancestor=floor_commit,
+            descendant=remote_commit,
+            cache=cache,
+        )
+        if ancestry is False:
+            return UpdateCandidate(
+                status="below_floor",
+                candidate_commit="",
+                remote_commit=remote_commit,
+                reason="below_shipped_floor",
+                lookback_checked=0,
+            )
+        if ancestry is None:
+            return UpdateCandidate(
+                status="error",
+                candidate_commit="",
+                remote_commit=remote_commit,
+                reason="floor_check_failed",
+                error=(
+                    f"Could not verify whether {remote_commit[:12]} includes "
+                    f"shipped floor {floor_commit[:12]}"
+                ),
+                lookback_checked=0,
+            )
 
     tip_min = _fetch_github_manifest_min_version(url, remote_commit)
     if tip_min is None:
@@ -483,6 +744,13 @@ def resolve_compatible_commit(
             for sha in commits[1:]:
                 if sha == installed_commit:
                     break
+                if floor_commit and sha != floor_commit:
+                    anc = _git_is_ancestor(repo, floor_commit, sha)
+                    if anc is None:
+                        _ensure_ancestry_repo(repo, url, ref, descendant=sha)
+                        anc = _git_is_ancestor(repo, floor_commit, sha)
+                    if anc is not True:
+                        break
                 checked += 1
                 min_ver = _git_show_min_clio_version(repo, sha)
                 if clio_version_compatible(min_ver, running):
@@ -495,6 +763,8 @@ def resolve_compatible_commit(
                         reason="tip_requires_newer_clio",
                         lookback_checked=checked,
                     )
+                if floor_commit and sha == floor_commit:
+                    break
     except (SourceError, GitMissingError) as exc:
         logger.info(
             "marketplace compatibility lookback unavailable url=%s ref=%s error=%s",
@@ -514,6 +784,18 @@ def resolve_compatible_commit(
     )
 
 
+def _below_floor_message(
+    ref: str,
+    remote_commit: str,
+    floor_commit: str,
+    installed_commit: str,
+) -> str:
+    return (
+        f"Remote {ref or 'HEAD'} ({remote_commit[:12]}) does not include "
+        f"shipped floor {floor_commit[:12]}; keeping {installed_commit[:12]}."
+    )
+
+
 def check_marketplace_update(
     name: str,
     entry: Mapping[str, Any],
@@ -526,6 +808,7 @@ def check_marketplace_update(
     source = str(entry.get("url") or entry.get("source") or "")
     ref = str(entry.get("ref") or "")
     installed_commit = str(entry.get("commit") or "")
+    floor_commit = _effective_floor_commit(entry)
     pinned = bool(entry.get("pinned"))
     installed_min = str(entry.get("min_clio_version") or "")
 
@@ -568,7 +851,20 @@ def check_marketplace_update(
         remote_commit=remote_commit,
         cache=cache,
         running_version=running_version,
+        floor_commit=floor_commit,
     )
+    if candidate.status == "below_floor":
+        return {
+            **base,
+            "status": "up_to_date",
+            "update_available": False,
+            "remote_commit": candidate.remote_commit,
+            "candidate_commit": "",
+            "reason": candidate.reason,
+            "message": _below_floor_message(
+                ref, candidate.remote_commit, floor_commit, installed_commit
+            ),
+        }
     msg = ""
     if candidate.status == "incompatible" and candidate.required_clio_version:
         msg = f"Requires CLIO {candidate.required_clio_version}"
@@ -694,6 +990,10 @@ def build_marketplace_entry(
         "commit_reason": fetched.commit_reason,
         "pinned": bool(commit) if pinned is None else pinned,
         "floor_commit": floor_commit or previous.get("floor_commit", ""),
+        "verified_floor_commits": _copy_verified_floor_commits(
+            previous.get("verified_floor_commits")
+        ),
+        "custom_ref": False if default else bool(previous.get("custom_ref")),
         "seen_commits": seen,
         "min_clio_version": probe.min_clio_version,
         "snapshot": str(snapshot),
@@ -713,12 +1013,37 @@ def build_marketplace_entry(
     }
 
 
+def record_floor_verified(
+    store: "PluginStore",
+    market: str,
+    *,
+    floor_commit: str,
+    commit: str,
+) -> None:
+    """Persist that ``commit`` was verified to descend from ``floor_commit``."""
+
+    if not floor_commit or not commit:
+        return
+    with store.lock:
+        state = store.read_state()
+        entry = state["marketplaces"].get(market)
+        if entry is None:
+            return
+        verified = _copy_verified_floor_commits(entry.get("verified_floor_commits"))
+        existing = verified.get(floor_commit, [])
+        if commit not in existing:
+            verified[floor_commit] = [*existing, commit]
+            entry["verified_floor_commits"] = verified
+            store._write_state(state)
+
+
 def record_floor_seen(
     store: "PluginStore",
     market: str,
     floor_commit: str,
     *,
     default_branch: str = "",
+    verified_commit: str = "",
 ) -> None:
     """Record ``floor_commit`` in ``seen_commits`` and backfill default branch tracking."""
 
@@ -736,6 +1061,13 @@ def record_floor_seen(
         if floor_commit and entry.get("floor_commit") != floor_commit:
             entry["floor_commit"] = floor_commit
             changed = True
+        if floor_commit and verified_commit:
+            verified = _copy_verified_floor_commits(entry.get("verified_floor_commits"))
+            existing = verified.get(floor_commit, [])
+            if verified_commit not in existing:
+                verified[floor_commit] = [*existing, verified_commit]
+                entry["verified_floor_commits"] = verified
+                changed = True
         # Migrate legacy default installs that were marked pinned=True with no ref.
         if default_branch and entry.get("default") and not entry.get("ref") and entry.get("pinned"):
             entry["ref"] = default_branch
@@ -771,6 +1103,13 @@ def configure_marketplace(
                     _check_revision(source or market, clean_ref, "")
                 except SourceError as exc:
                     raise StoreError("invalid_ref", str(exc)) from exc
+            if clean_ref != str(entry.get("ref") or ""):
+                from clio_agent.plugins.service import DEFAULT_MARKETPLACE_BRANCH  # noqa: PLC0415
+
+                if entry.get("default") and clean_ref == DEFAULT_MARKETPLACE_BRANCH:
+                    entry["custom_ref"] = False
+                else:
+                    entry["custom_ref"] = bool(clean_ref)
             entry["ref"] = clean_ref
             if pinned is None:
                 entry["pinned"] = False
@@ -917,6 +1256,7 @@ def update_marketplace_checked(
         )
         return summary
 
+    floor_commit = _effective_floor_commit(entry)
     candidate = resolve_compatible_commit(
         url=normalize_git_url(source),
         ref=ref,
@@ -924,6 +1264,7 @@ def update_marketplace_checked(
         remote_commit=remote_commit,
         cache=store.root / "sources",
         running_version=running,
+        floor_commit=floor_commit,
     )
 
     if candidate.status == "error":
@@ -932,6 +1273,44 @@ def update_marketplace_checked(
             candidate.error
             or f"Could not verify compatibility of {remote_commit[:12]} for marketplace {market!r}",
         )
+
+    if candidate.status == "below_floor":
+        below_msg = _below_floor_message(ref, remote_commit, floor_commit, installed_commit)
+        if _snapshot_exists(entry):
+            return _unchanged_summary(
+                store,
+                market,
+                entry,
+                commit=installed_commit,
+                remote_commit=remote_commit,
+                updated=False,
+                up_to_date=True,
+                held_reason="below_shipped_floor",
+                message=below_msg,
+            )
+        summary = store.install(
+            source,
+            ref=ref,
+            commit=installed_commit,
+            name=market,
+            parent=str(entry.get("parent") or ""),
+            pinned=False,
+        )
+        restored_commit = str(
+            store.marketplaces().get(market, {}).get("commit") or installed_commit
+        )
+        summary["updated"] = False
+        summary["restored"] = True
+        summary["up_to_date"] = True
+        summary["pinned"] = False
+        summary["held_reason"] = "below_shipped_floor"
+        summary["commit"] = restored_commit
+        summary["remote_commit"] = remote_commit
+        summary["message"] = (
+            f"Restored missing snapshot for marketplace {market!r} at {restored_commit[:12]}; "
+            + below_msg
+        )
+        return summary
 
     if candidate.status == "incompatible":
         return _unchanged_summary(
@@ -960,6 +1339,13 @@ def update_marketplace_checked(
         parent=str(entry.get("parent") or ""),
         pinned=False,
     )
+    if floor_commit and candidate.candidate_commit:
+        record_floor_verified(
+            store,
+            market,
+            floor_commit=floor_commit,
+            commit=candidate.candidate_commit,
+        )
     summary["updated"] = True
     summary["up_to_date"] = False
     summary["pinned"] = False

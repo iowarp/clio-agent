@@ -410,6 +410,7 @@ class PluginService:
                     DEFAULT_MARKETPLACE,
                     DEFAULT_MARKETPLACE_COMMIT,
                     default_branch=DEFAULT_MARKETPLACE_BRANCH,
+                    verified_commit=str((installed or {}).get("commit") or ""),
                 )
             elif installed and not installed.get("ref") and installed.get("pinned"):
                 record_floor_seen(
