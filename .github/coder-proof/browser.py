@@ -61,13 +61,16 @@ def workers(clio: Clio, sid: str) -> dict:
         if index and Path(argv[index - 1]).name == "clio-coder":
             assert Path(argv[index - 1]).samefile(ENTRY)
             assert argv[index:] == ["acp", "--session", sid]
-            if index > 2 and exe.name.lower().startswith("python"):
-                prefix = [
-                    Path(a).name if re.fullmatch(r"[-./\w]+", a) else "[argument]"
-                    for a in argv[: index - 1]
-                ]
-                print("Python child prefix", prefix, flush=True)
-                helpers.append({"pid": proc.pid, "parent": parent, "prefix": prefix})
+            if index == 6 and argv[1] == "-I" and argv[3:5] == ["socks5", "--"]:
+                # The in-fence SOCKS server forks before exec, retaining the target argv.
+                assert Path(argv[2]).samefile(
+                    Path(clio_agent.__file__).parent / "runtime/net_udp_client.py"
+                )
+                assert exe.samefile(psutil.Process().exe())
+                helpers.append(
+                    {"pid": proc.pid, "parent": parent, "helper": "net_udp_client.py socks5"}
+                )
+                continue
             commands[proc.pid] = (parent, exe, index)
         else:
             assert exe.samefile(engine) and argv[index:] == ["acp"], exe.name
@@ -76,6 +79,7 @@ def workers(clio: Clio, sid: str) -> dict:
     assert len(engines) == 1, engines
     engine_pid, worker_pid = engines[0]
     parent, interpreter, index = commands.pop(worker_pid)
+    assert len(helpers) == 1 and helpers[0]["parent"] == worker_pid
     # On macOS sys.executable is a framework launcher, not the running Mach-O image.
     worker = {
         "installed_python": interpreter.samefile(psutil.Process().exe()),
@@ -230,7 +234,7 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
     stage("Check the full launch chain and identity across the three snapshots")
     for sample in (REPORT["before"], REPORT["pending"], REPORT["after"]):
         assert sample["worker"] == {"installed_python": True, "command_index": 2}
-        assert sample["fence"] and not sample["other_acp_processes"], sample
+        assert sample["fence"] == ["codex"] and not sample["other_acp_processes"], sample
     assert REPORT["before"] == REPORT["pending"] == REPORT["after"]
     stage("Approved edit and browser review verified")
 
