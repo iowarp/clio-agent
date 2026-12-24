@@ -404,7 +404,7 @@ disable_error_code = ["import-untyped"]
 exclude = ['src/clio_agent/plugins/builtin/[^/]+/ai\.iowarp\.clio/']
 
 [tool.uv.sources]
-clio-kit = { git = "https://github.com/iowarp/clio-kit.git", rev = "278990fcd0f0ba4e2467f60b90e8939da5f2fa59" }
+clio-kit = { git = "https://github.com/iowarp/clio-kit.git", rev = "1a582d6c53e17dd27650d54e0bc19b83ad910ed8" }
 clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "fcef21795c7b9839039ced4403f5087016945452" }
 
 
