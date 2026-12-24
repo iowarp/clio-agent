@@ -5,6 +5,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -16,9 +17,9 @@ import smoke_desktop_package as smoke
 import smoke_first_chat as chat
 from live_verification import _desktop_cdp as cdp
 from pywinauto import Desktop
-from pywinauto.findwindows import find_windows
 from pywinauto.keyboard import send_keys
 
+sys.stdout.reconfigure(encoding="utf-8")
 base = Path(os.environ["RUNNER_TEMP"])
 app = base / "clock-app"
 exe = app / "clio-desktop.exe"
@@ -29,28 +30,50 @@ desktop = Desktop(backend="uia")
 
 
 def main_window(pid):
-    for hwnd in find_windows(process=pid, visible_only=True):
+    windows = []
+
+    @ctypes.WINFUNCTYPE(ctypes.wintypes.BOOL, ctypes.wintypes.HWND, ctypes.wintypes.LPARAM)
+    def inspect(hwnd, _):
+        owner = ctypes.wintypes.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value != pid or not ctypes.windll.user32.IsWindowVisible(hwnd):
+            return True
         rect = ctypes.wintypes.RECT()
         ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect))
         if rect.right - rect.left >= 450 and rect.bottom - rect.top >= 300:
-            return hwnd
-    return None
+            windows.append(hwnd)
+        return True
+
+    ctypes.windll.user32.EnumWindows(inspect, 0)
+    return next(iter(windows), None)
 
 
 def native_view(hwnd, marks):
     window = desktop.window(handle=hwnd).wrapper_object()
-    controls = window.descendants()
-    buttons = [e for e in controls if e.element_info.control_type == "Button" and e.is_visible()]
-    edits = [
-        e
-        for e in controls
-        if e.element_info.control_type == "Edit" and e.is_visible() and e.is_enabled()
-    ]
-    names = [e.window_text()[:42] for e in edits]
-    if len(edits) == 1 and len(buttons) >= 4 and "input" not in marks:
-        edits[0].set_focus()
-        send_keys("clockdraft", pause=0.003)
-    draft = any("clockdraft" in e.get_value() for e in edits if hasattr(e, "get_value"))
+    buttons = [e for e in window.descendants(control_type="Button") if e.is_visible()]
+    boxes = [e for e in window.descendants(control_type="ComboBox") if e.is_visible()]
+    names = [(e.window_text()[:65], e.is_enabled()) for e in boxes]
+    edits = [e for e in boxes if e.is_enabled()]
+    if len(edits) == 1 and any(b.window_text() == "Send" for b in buttons) and "input" not in marks:
+        box = edits[0]
+        if not box.has_keyboard_focus():
+            box.click_input()
+        if box.has_keyboard_focus() and "typed" not in marks:
+            send_keys("clockdraft", pause=0.003)
+            marks["typed"] = True
+    draft = any(
+        "clockdraft" in str(e.element_info.element.GetCurrentPropertyValue(30045))
+        or any("clockdraft" in text.window_text() for text in e.descendants(control_type="Text"))
+        for e in edits
+    )
+    if not draft and edits and "typed" in marks and "input" not in marks:
+        from pywinauto import clipboard
+
+        if edits[0].has_keyboard_focus():
+            send_keys("^a^c{END}", pause=0.015)
+            time.sleep(0.05)
+            if clipboard.GetClipboardFormats() and 13 in clipboard.GetClipboardFormats():
+                draft = clipboard.GetData() == "clockdraft"
     return {
         "visible": "visible",
         "buttons": len(buttons),
@@ -58,11 +81,7 @@ def native_view(hwnd, marks):
         "editable": bool(edits),
         "draft": draft,
         "page": [b.window_text()[:30] for b in buttons[:42]],
-        "fields": [
-            (e.element_info.control_type, e.window_text()[:40])
-            for e in controls
-            if e.element_info.control_type in ("Edit", "Document")
-        ][:8],
+        "focus": [e.has_keyboard_focus() for e in edits],
     }
 
 
@@ -255,7 +274,11 @@ def measure(kind):
                     except (OSError, requests.RequestException) as exc:
                         mark("cdp-wait", type(exc).__name__)
                 if hwnd and not session:
-                    view = native_view(hwnd, marks)
+                    try:
+                        view = native_view(hwnd, marks)
+                    except KeyError as exc:
+                        print("UIA tree changed", exc)
+                        continue
                     if view != last:
                         print("UIA", kind, round(time.perf_counter() - start, 3), view)
                         last = view
@@ -323,7 +346,12 @@ def measure(kind):
             print("SURVIVORS", kind, [(p.pid, p.name()) for p in alive])
             assert not alive
             for line in boot.read_text(encoding="utf8", errors="replace").splitlines():
-                if "Startup checkpoint" in line or "BOOT step=" in line or "BOOT mark=" in line:
+                if (
+                    "Startup checkpoint" in line
+                    or "BOOT step=" in line
+                    or "BOOT mark=" in line
+                    or "Extracted bundled" in line
+                ):
                     print("BOOT", kind, line[:180])
     print("RESULT", kind, marks)
     return "interactive" in marks and "draft-with-ready-backend" in marks
