@@ -142,47 +142,82 @@ def _proc_create_time(pid: int) -> float | None:
 
 
 def _pid_matches_and_alive(pid: int, recorded_create_time: float | None) -> bool:
-    """True when ``pid`` is alive and matches ``recorded_create_time`` (if recorded)."""
+    """True only when ``recorded_create_time`` is known and ``pid`` matches it."""
+    if recorded_create_time is None:
+        return False
     import psutil
 
     try:
         proc = psutil.Process(pid)
         if not proc.is_running() or proc.status() == psutil.STATUS_ZOMBIE:
             return False
-        if recorded_create_time is not None:
-            return abs(float(proc.create_time()) - recorded_create_time) <= _CREATE_TIME_TOLERANCE_S
-        return True
+        return abs(float(proc.create_time()) - recorded_create_time) <= _CREATE_TIME_TOLERANCE_S
     except psutil.Error:
         return False
 
 
-def _terminate_verified_tree(pid: int, recorded_create_time: float | None) -> None:
-    """Terminate only the exact spawned server (verified by create_time) and its descendants."""
+def _stop_owned_popen_handle(proc: subprocess.Popen[bytes], *, reason: str) -> list[str]:
+    """Terminate only the still-owned Popen OS handle without any numeric-PID lookup."""
+    if proc.poll() is not None:
+        return []
+    forced = False
+    with contextlib.suppress(OSError):
+        proc.terminate()
+    try:
+        proc.wait(timeout=5.0)
+    except subprocess.TimeoutExpired:
+        forced = True
+        with contextlib.suppress(OSError):
+            proc.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=5.0)
+    return [f"fallback_root_handle_only(pid={proc.pid},forced_kill={forced},reason={reason})"]
+
+
+def _terminate_verified_tree(
+    proc: subprocess.Popen[bytes],
+    recorded_create_time: float | None,
+) -> list[str]:
+    """Terminate the spawned server and verified descendants; fail closed without create_time."""
+    if proc.poll() is not None:
+        return []
+    if recorded_create_time is None:
+        return _stop_owned_popen_handle(proc, reason="missing_create_time")
+
     import psutil
 
-    if not _pid_matches_and_alive(pid, recorded_create_time):
-        return
     try:
-        root = psutil.Process(pid)
-        if (
-            recorded_create_time is not None
-            and abs(float(root.create_time()) - recorded_create_time) > _CREATE_TIME_TOLERANCE_S
-        ):
-            return
-        children = root.children(recursive=True)
+        root = psutil.Process(proc.pid)
+        if abs(float(root.create_time()) - recorded_create_time) > _CREATE_TIME_TOLERANCE_S:
+            return _stop_owned_popen_handle(proc, reason="create_time_mismatch")
+        verified_children = []
+        for child in root.children(recursive=True):
+            try:
+                if float(child.create_time()) >= recorded_create_time - _CREATE_TIME_TOLERANCE_S:
+                    verified_children.append(child)
+            except psutil.Error:
+                continue
     except psutil.Error:
-        return
+        return _stop_owned_popen_handle(proc, reason="psutil_lookup_failed")
 
-    victims = [*children, root]
+    victims = [*verified_children, root]
     for victim in victims:
         with contextlib.suppress(psutil.Error):
             victim.terminate()
     _, alive = psutil.wait_procs(victims, timeout=5.0)
+    forced_pids: list[int] = []
     for victim in alive:
+        forced_pids.append(victim.pid)
         with contextlib.suppress(psutil.Error):
             victim.kill()
     if alive:
         psutil.wait_procs(alive, timeout=5.0)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=5.0)
+    return [
+        f"fallback_tree_terminated(pid={proc.pid},"
+        f"children={len(verified_children)},forced_kill_pids={forced_pids})"
+    ]
 
 
 def _request_managed_shutdown(port: int, token: str) -> tuple[int | None, str | None]:
@@ -283,6 +318,7 @@ def _verify_owned_resources_retired(
     runtime_state_dir: Path,
     http_port: int,
     core_port: int,
+    proc: subprocess.Popen[bytes],
     server_pid: int,
     server_create_time: float | None,
 ) -> list[str]:
@@ -294,7 +330,7 @@ def _verify_owned_resources_retired(
     errors: list[str] = []
     while True:
         errors = []
-        if _pid_matches_and_alive(server_pid, server_create_time):
+        if proc.poll() is None or _pid_matches_and_alive(server_pid, server_create_time):
             errors.append(f"boot server pid={server_pid} still alive")
         owned_core = runtime_ownership.owned_daemon_pid()
         if owned_core is not None:
@@ -445,10 +481,7 @@ def run_boot_smoke(
                     )
 
             if proc.poll() is None:
-                _terminate_verified_tree(server_pid, server_create_time)
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    proc.wait(timeout=5.0)
-                cleanup_notes.append(f"fallback_tree_terminated(pid={server_pid})")
+                cleanup_notes.extend(_terminate_verified_tree(proc, server_create_time))
 
             try:
                 cleanup_notes.extend(
@@ -462,12 +495,18 @@ def run_boot_smoke(
             except Exception as exc:  # noqa: BLE001 - report cleanup failure without masking primary
                 cleanup_errors.append(f"owned runtime cleanup failed: {type(exc).__name__}: {exc}")
 
+            if boot_ok and cleanup_notes:
+                cleanup_errors.append(
+                    "normal managed shutdown required fallback cleanup: " + ", ".join(cleanup_notes)
+                )
+
             leftover_errors = _verify_owned_resources_retired(
                 runtime_dir=runtime_dir,
                 state_dir=state_dir,
                 runtime_state_dir=runtime_state_dir,
                 http_port=http_port,
                 core_port=core_port,
+                proc=proc,
                 server_pid=server_pid,
                 server_create_time=server_create_time,
             )
@@ -487,6 +526,12 @@ def run_boot_smoke(
             )
         print(primary_error, file=sys.stderr)
         return 1
+
+    if cleanup_notes:
+        print(
+            "[build-gact-runtime] cleanup fallback notes: " + ", ".join(cleanup_notes),
+            file=sys.stderr,
+        )
 
     if cleanup_errors:
         _dump_log_tail(log_path)
