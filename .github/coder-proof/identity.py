@@ -60,7 +60,19 @@ def drive(page: Page, clio: Clio) -> None:
         for key in ("print", "copy"):
             tool = page.locator(f"#tool-{key}")
             expect(tool).to_be_visible()
-            expect(tool.locator('[data-slot="tool-action-text"]')).to_have_text("Publish notes")
+            action = tool.locator('[data-slot="tool-action-text"]')
+            if key == "print" and not waiting:
+                expect(action).to_have_text("Denied")
+                expect(action).to_have_accessible_name("Show result for denied Publish notes")
+                expect(tool.locator('[data-slot="activity-argument"]')).to_have_text(
+                    "Publish notes"
+                )
+            else:
+                expect(action).to_have_text("Publish notes")
+            tone = "running" if key in waiting else "stopped" if key == "print" else "success"
+            expect(tool.locator('[data-slot="status-indicator"]')).to_have_attribute(
+                "data-tone", tone
+            )
             expect(tool.locator('[data-slot="activity-waiting"]')).to_have_count(
                 int(key in waiting)
             )
