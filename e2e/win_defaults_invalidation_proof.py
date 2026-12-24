@@ -618,7 +618,9 @@ def run_api_contract_suite(root: Path) -> dict[str, Any]:
             entry_a = next((p for p in cat_providers if p.get("id") == server_a_id), None)
             assert entry_a is not None, f"Missing {server_a_id} in catalog"
             assert entry_a.get("checking") is not True, entry_a
-            assert "proof-model-a" in [m.get("id") for m in (entry_a.get("models") or [])], entry_a
+            assert "proof-model-a" in [
+                m.get("model_id") or m.get("id") for m in (entry_a.get("models") or [])
+            ], entry_a
             reader.collect_for(0.4)
 
             # 2. PATCH /v1/session-defaults selecting new provider/model (still zero sessions).
@@ -705,6 +707,7 @@ def run_api_contract_suite(root: Path) -> dict[str, Any]:
             bind_resp = client.put(
                 "/v1/providers/lm",
                 json={
+                    "provider": "openai",
                     "provider_id": server_a_id,
                     "model": "proof-model-a",
                     "api_base": fake_a.base_url,
@@ -1128,6 +1131,7 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                             api1.put(
                                 "/v1/providers/lm",
                                 json={
+                                    "provider": "openai",
                                     "provider_id": srv_a,
                                     "model": "proof-model-a",
                                     "api_base": fake_a.base_url,
