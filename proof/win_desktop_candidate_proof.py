@@ -818,10 +818,25 @@ _UI_PROBE_JS = r"""
   const sendBtn = document.querySelector('button[aria-label="Send"]');
   const active = document.activeElement;
   const log = document.querySelector('[role="log"][aria-label="Conversation"]');
+  const picker = document.querySelector('[data-tour="model-picker"]');
+  const providerSlot = document.querySelector('[data-slot="model-choice-provider"]');
+  const modelSlot = document.querySelector('[data-slot="model-choice-model"]');
+  const authSlot = document.querySelector('[data-slot="model-choice-auth-state"]');
   const rect = composer ? composer.getBoundingClientRect() : null;
   const sendRect = sendBtn ? sendBtn.getBoundingClientRect() : null;
+  const errNodes = Array.from(
+    document.querySelectorAll('[role="alert"], [data-sonner-toast], [data-slot="alert"], .text-destructive')
+  );
+  const visibleErrors = [];
+  for (const node of errNodes) {
+    const txt = (node.innerText || node.textContent || '').replace(/\s+/g, ' ').trim();
+    if (txt && !visibleErrors.includes(txt)) {
+      visibleErrors.push(txt.slice(0, 400));
+    }
+  }
   return {
     pathname: window.location.pathname,
+    href: window.location.href,
     hasFocus: document.hasFocus(),
     composerPresent: Boolean(composer),
     composerVisible: Boolean(rect && rect.width > 0 && rect.height > 0),
@@ -831,13 +846,21 @@ _UI_PROBE_JS = r"""
     activeTag: active ? active.tagName : null,
     activeRole: active ? active.getAttribute('role') : null,
     activeAriaLabel: active ? active.getAttribute('aria-label') : null,
+    modelPickerPresent: Boolean(picker),
+    modelPickerText: picker ? (picker.innerText || picker.textContent || '').replace(/\s+/g, ' ').trim() : null,
+    modelPickerAriaDescription: picker ? (picker.getAttribute('aria-description') || null) : null,
+    modelChoiceProvider: providerSlot ? (providerSlot.textContent || '').trim() : null,
+    modelChoiceModel: modelSlot ? (modelSlot.textContent || '').trim() : null,
+    modelChoiceAuthState: authSlot ? (authSlot.textContent || '').replace(/\s+/g, ' ').trim() : null,
     sendPresent: Boolean(sendBtn),
     sendDisabled: sendBtn ? Boolean(sendBtn.disabled) : null,
+    sendAriaLabel: sendBtn ? (sendBtn.getAttribute('aria-label') || null) : null,
     sendRect: sendRect ? { x: sendRect.left + sendRect.width / 2, y: sendRect.top + sendRect.height / 2 } : null,
     composerRect: rect ? { x: rect.left + Math.min(24, rect.width / 2), y: rect.top + rect.height / 2 } : null,
     logPresent: Boolean(log),
     logText: log ? (log.innerText || log.textContent || '') : '',
-    bodyTextSample: (document.body?.innerText || '').slice(0, 600),
+    visibleErrors,
+    bodyTextSample: (document.body?.innerText || '').slice(0, 1200),
     pageErrors: Array.isArray(window.__CLIO_PROOF_ERRORS__) ? window.__CLIO_PROOF_ERRORS__ : [],
   };
 })()
@@ -854,6 +877,15 @@ _INSTALL_ERROR_HOOK_JS = r"""
     window.addEventListener('unhandledrejection', (e) => {
       window.__CLIO_PROOF_ERRORS__.push(String(e.reason || 'unhandledrejection'));
     });
+    const origConsoleError = console.error;
+    console.error = (...args) => {
+      try {
+        window.__CLIO_PROOF_ERRORS__.push(
+          'console.error: ' + args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ').slice(0, 400)
+        );
+      } catch (_) {}
+      return origConsoleError.apply(console, args);
+    };
   }
   return true;
 })()
@@ -1673,7 +1705,14 @@ def _launch_desktop_with_startup_probe(
 
     local_app_data = Path(os.environ.get("LOCALAPPDATA") or str(desktop_home))
     boot_log = local_app_data / "ai.iowarp.clio.desktop" / "logs" / "backend-boot.log"
-    boot_log_offset = boot_log.stat().st_size if boot_log.is_file() else 0
+    # Desktop truncates backend-boot.log via reset_boot_log on every launch; remove any prior case's
+    # log before spawn so byte-offset slicing never truncates this case's log if it grows larger than
+    # the previous case.
+    try:
+        boot_log.unlink(missing_ok=True)
+    except OSError:
+        pass
+    boot_log_offset = 0
     stderr_log = case_dir / "desktop-stderr.log"
 
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLIO_", "GACT_"))}
@@ -2105,6 +2144,160 @@ def _run_benign_workspace_read_for_mcp(
     }
 
 
+def _extract_ui_model_selection(probe: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "picker_present": bool(probe.get("modelPickerPresent")),
+        "picker_text": probe.get("modelPickerText"),
+        "picker_aria_description": probe.get("modelPickerAriaDescription"),
+        "provider_slot": probe.get("modelChoiceProvider"),
+        "model_slot": probe.get("modelChoiceModel"),
+        "auth_state": probe.get("modelChoiceAuthState"),
+    }
+
+
+def _probe_shows_controlled_model(probe: dict[str, Any], body_text: str, model_id: str) -> bool:
+    if probe.get("modelChoiceAuthState"):
+        return False
+    haystacks = [
+        str(probe.get("modelPickerAriaDescription") or ""),
+        str(probe.get("modelPickerText") or ""),
+        str(probe.get("modelChoiceModel") or ""),
+        body_text,
+    ]
+    return any(model_id in h for h in haystacks)
+
+
+def _snapshot_backend_provider_state(backend_url: str, backend_token: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, ep in (
+        ("session_defaults", "/v1/session-defaults"),
+        ("provider_servers", "/v1/providers/servers"),
+    ):
+        try:
+            out[key] = _call_json(f"{backend_url}{ep}", backend_token, timeout=5.0)
+        except Exception as exc:
+            out[key] = {"error": str(exc)}
+    try:
+        providers_resp = _call_json(f"{backend_url}/v1/providers", backend_token, timeout=5.0)
+        if isinstance(providers_resp, dict):
+            raw_list = providers_resp.get("providers") or providers_resp.get("presets") or []
+            matched = []
+            for p in raw_list:
+                if not isinstance(p, dict):
+                    continue
+                pid = str(p.get("id") or p.get("provider_id") or "")
+                if pid == PRESET_ID or p.get("available") or p.get("models"):
+                    matched.append(
+                        {
+                            "id": pid,
+                            "name": p.get("name"),
+                            "available": p.get("available"),
+                            "availability": p.get("availability"),
+                            "availability_detail": p.get("availability_detail"),
+                            "api_base": p.get("api_base"),
+                            "model_ids": [
+                                str(m.get("id") or m) if isinstance(m, dict) else str(m)
+                                for m in (p.get("models") or [])[:15]
+                            ],
+                        }
+                    )
+            out["providers_summary"] = {
+                "active_model": providers_resp.get("active_model"),
+                "default_model": providers_resp.get("default_model"),
+                "total_providers": len(raw_list),
+                "notable_providers": matched,
+            }
+        else:
+            out["providers_summary"] = {"raw_type": type(providers_resp).__name__}
+    except Exception as exc:
+        out["providers_summary"] = {"error": str(exc)}
+    return out
+
+
+def _snapshot_backend_sessions_and_messages(
+    backend_url: str,
+    backend_token: str,
+    extra_session_ids: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    sessions_map: dict[str, dict[str, Any]] = {}
+    try:
+        resp = _call_json(f"{backend_url}/v1/sessions", backend_token, timeout=5.0)
+        items = resp.get("sessions", []) if isinstance(resp, dict) else (resp if isinstance(resp, list) else [])
+        for item in items:
+            if isinstance(item, dict):
+                sid = str(item.get("id") or item.get("session_id") or "")
+                if sid:
+                    sessions_map[sid] = item
+    except Exception as exc:
+        return [{"error": f"GET /v1/sessions failed: {exc}"}]
+
+    for sid in extra_session_ids or []:
+        if sid and sid not in sessions_map:
+            try:
+                item = _call_json(f"{backend_url}/v1/sessions/{sid}", backend_token, timeout=5.0)
+                if isinstance(item, dict):
+                    sessions_map[sid] = item
+            except Exception as exc:
+                sessions_map[sid] = {"id": sid, "fetch_error": str(exc)}
+
+    records: list[dict[str, Any]] = []
+    for sid, meta in sorted(sessions_map.items()):
+        rec: dict[str, Any] = {
+            "id": sid,
+            "workspace_id": meta.get("workspace_id"),
+            "status": meta.get("status"),
+            "title": meta.get("title"),
+            "provider_id": meta.get("provider_id")
+            or ((meta.get("model") or {}).get("provider_id") if isinstance(meta.get("model"), dict) else None),
+            "model_id": meta.get("model_id")
+            or ((meta.get("model") or {}).get("model_id") if isinstance(meta.get("model"), dict) else None),
+            "created_at": meta.get("created_at"),
+            "metadata_model": (meta.get("metadata") or {}).get("model")
+            if isinstance(meta.get("metadata"), dict)
+            else None,
+            "messages": [],
+            "user_message_count": 0,
+            "assistant_message_count": 0,
+        }
+        try:
+            msgs_resp = _call_json(f"{backend_url}/v1/sessions/{sid}/messages", backend_token, timeout=5.0)
+            msgs = (
+                msgs_resp.get("messages", [])
+                if isinstance(msgs_resp, dict)
+                else (msgs_resp if isinstance(msgs_resp, list) else [])
+            )
+            summarized: list[dict[str, Any]] = []
+            for m in msgs:
+                if not isinstance(m, dict):
+                    continue
+                role = m.get("role")
+                if role == "user":
+                    rec["user_message_count"] += 1
+                elif role == "assistant":
+                    rec["assistant_message_count"] += 1
+                text = "\n".join(_extract_part_texts(m.get("parts") or []))
+                summarized.append(
+                    {
+                        "id": m.get("id"),
+                        "role": role,
+                        "status": m.get("status"),
+                        "stop_reason": m.get("stop_reason"),
+                        "error_info": m.get("error_info"),
+                        "provider_id": m.get("provider_id")
+                        or ((m.get("model") or {}).get("provider_id") if isinstance(m.get("model"), dict) else None),
+                        "model_id": m.get("model_id")
+                        or ((m.get("model") or {}).get("model_id") if isinstance(m.get("model"), dict) else None),
+                        "text_excerpt": text[:400],
+                    }
+                )
+            rec["messages"] = summarized
+            rec["message_count"] = len(summarized)
+        except Exception as exc:
+            rec["messages_error"] = str(exc)
+        records.append(rec)
+    return records
+
+
 def _verify_handoff_send_once_and_reply(
     *,
     ws_url: str,
@@ -2123,16 +2316,21 @@ def _verify_handoff_send_once_and_reply(
     """Verify startup draft survives handoff into live composer without retyping, sends once, gets one reply.
 
     Never refocuses the composer, never retypes, and never retries Send.
-    Distinguishes window, editable, first text, send, readiness, and reply times, and records the
-    ~2s first-text usability target as a separate finding if missed.
+    Distinguishes window, editable, first text, Send enabled, provider readiness, navigation, send,
+    and reply times; captures selected provider/model, navigation, visible errors, and stored
+    sessions/messages independently even on failure.
     """
     deadline = time.monotonic() + timeout
     cold_input = startup.get("cold_input") or {}
     live_composer_ready_s: float | None = None
-    readiness_s: float | None = None
+    send_button_enabled_s: float | None = None
+    provider_ready_s: float | None = None
+    navigation_s: float | None = None
     send_dispatched_s: float | None = None
     first_reply_visible_s: float | None = None
     send_to_reply_s: float | None = None
+    first_visible_error_after_send_s: float | None = None
+    first_visible_error_after_send: list[str] = []
 
     live_composer_text_after_handoff = ""
     draft_survived_handoff = False
@@ -2153,6 +2351,12 @@ def _verify_handoff_send_once_and_reply(
     page_errors: list[str] = []
     fg_after_handoff = _foreground_window_info()
     fg_is_desktop_after_handoff = False
+
+    handoff_ui_model: dict[str, Any] = {}
+    pre_send_ui_state: dict[str, Any] = {}
+    post_send_ui_state: dict[str, Any] = {}
+    backend_provider_state_pre_send: dict[str, Any] = {}
+    backend_provider_state_post_send: dict[str, Any] = {}
 
     with CdpSession(ws_url) as cdp:
         cdp.eval_value(_INSTALL_ERROR_HOOK_JS, timeout=5.0)
@@ -2177,6 +2381,7 @@ def _verify_handoff_send_once_and_reply(
                 timeout=5.0,
             )
             handoff_probe = cdp.eval_value(_UI_PROBE_JS, timeout=5.0) or {}
+            handoff_ui_model = _extract_ui_model_selection(handoff_probe)
             fg_after_handoff = _foreground_window_info()
             desktop_tree = _pid_and_descendants(desktop_pid)
             fg_is_desktop_after_handoff = bool(
@@ -2192,19 +2397,18 @@ def _verify_handoff_send_once_and_reply(
             composer_focused_after_handoff = bool(handoff_probe.get("composerFocused"))
             page_errors = list(handoff_probe.get("pageErrors") or [])
 
-            # Wait for controlled model + enabled Send button (readiness_s), without retyping or refocusing.
+            # Distinguish enabled Send button from controlled provider/model readiness without retyping or refocusing.
             ready_probe: dict[str, Any] = handoff_probe
             readiness_deadline = min(deadline, time.monotonic() + 25.0)
             while time.monotonic() < readiness_deadline:
                 p = cdp.eval_value(_UI_PROBE_JS, timeout=5.0) or {}
                 body_text = str(cdp.eval_value("document.body?.innerText || ''", timeout=5.0) or "")
                 ready_probe = p
-                if (
-                    model.model_id in body_text
-                    and bool(p.get("sendPresent"))
-                    and p.get("sendDisabled") is False
-                ):
-                    readiness_s = round(time.perf_counter() - t0, 3)
+                is_send_enabled = bool(p.get("sendPresent")) and p.get("sendDisabled") is False
+                if is_send_enabled and send_button_enabled_s is None:
+                    send_button_enabled_s = round(time.perf_counter() - t0, 3)
+                if _probe_shows_controlled_model(p, body_text, model.model_id) and is_send_enabled:
+                    provider_ready_s = round(time.perf_counter() - t0, 3)
                     break
                 time.sleep(0.1)
 
@@ -2220,8 +2424,23 @@ def _verify_handoff_send_once_and_reply(
                 bool(ready_probe.get("sendPresent")) and ready_probe.get("sendDisabled") is False
             )
             page_errors = list(ready_probe.get("pageErrors") or [])
+            pre_send_pathname = str(ready_probe.get("pathname") or "")
+            backend_provider_state_pre_send = _snapshot_backend_provider_state(
+                backend_url, backend_token
+            )
+            pre_send_ui_state = {
+                "pathname": pre_send_pathname,
+                "href": ready_probe.get("href"),
+                "ui_model_selection": _extract_ui_model_selection(ready_probe),
+                "send_present": bool(ready_probe.get("sendPresent")),
+                "send_disabled": ready_probe.get("sendDisabled"),
+                "send_aria_label": ready_probe.get("sendAriaLabel"),
+                "visible_errors": list(ready_probe.get("visibleErrors") or []),
+                "page_errors": list(page_errors),
+                "body_text_sample": ready_probe.get("bodyTextSample"),
+            }
 
-            # Click Send ONCE (zero retries, zero retyping) only when the exact surviving draft is ready.
+            # Click Send ONCE (zero retries, zero retyping, zero refocus).
             if (
                 draft_survived_handoff
                 and draft_intact_before_send
@@ -2254,54 +2473,107 @@ def _verify_handoff_send_once_and_reply(
                 )
                 send_clicked = True
 
-                while time.monotonic() < deadline:
+                post_send_deadline = min(deadline, time.monotonic() + 45.0)
+                last_probe: dict[str, Any] = ready_probe
+                while time.monotonic() < post_send_deadline:
                     p = cdp.eval_value(_UI_PROBE_JS, timeout=5.0) or {}
+                    last_probe = p
+                    cur_path = str(p.get("pathname") or "")
+                    if navigated_pathname is None and (
+                        "/sessions/" in cur_path or (cur_path and cur_path != pre_send_pathname)
+                    ):
+                        navigation_s = round(time.perf_counter() - t0, 3)
+                        navigated_pathname = cur_path
+                        m = re.search(r"/sessions/([^/?#]+)", cur_path)
+                        navigated_sid = m.group(1) if m else None
+                    elif "/sessions/" in cur_path and navigated_sid is None:
+                        navigated_pathname = cur_path
+                        m = re.search(r"/sessions/([^/?#]+)", cur_path)
+                        navigated_sid = m.group(1) if m else None
+
+                    vis_errs = list(p.get("visibleErrors") or [])
+                    if vis_errs and first_visible_error_after_send_s is None:
+                        first_visible_error_after_send_s = round(time.perf_counter() - t0, 3)
+                        first_visible_error_after_send = vis_errs
+
                     if (
-                        "/sessions/" in str(p.get("pathname") or "")
+                        "/sessions/" in cur_path
                         and expected_reply_token in str(p.get("logText") or "")
                     ):
                         first_reply_visible_s = round(time.perf_counter() - t0, 3)
                         send_to_reply_s = round(time.perf_counter() - send_t0, 3)
-                        navigated_pathname = str(p.get("pathname") or "")
+                        navigated_pathname = cur_path
+                        m = re.search(r"/sessions/([^/?#]+)", cur_path)
+                        navigated_sid = m.group(1) if m else navigated_sid
                         reply_rendered_in_log = True
                         break
                     time.sleep(0.1)
 
-                if reply_rendered_in_log:
-                    # Brief settle to verify no duplicate send or second reply occurs.
-                    time.sleep(0.5)
-                    settled_probe = cdp.eval_value(_UI_PROBE_JS, timeout=5.0) or {}
-                    rendered_reply_count = str(settled_probe.get("logText") or "").count(
-                        expected_reply_token
-                    )
-                    page_errors = list(settled_probe.get("pageErrors") or [])
-                    m = re.search(r"/sessions/([^/?#]+)", str(navigated_pathname or ""))
-                    navigated_sid = m.group(1) if m else None
+                # Brief settle to capture final post-send UI state, rendered count, and any late errors/toasts.
+                time.sleep(0.5)
+                settled_probe = cdp.eval_value(_UI_PROBE_JS, timeout=5.0) or last_probe
+                cur_settled_path = str(settled_probe.get("pathname") or "")
+                if navigated_pathname is None and "/sessions/" in cur_settled_path:
+                    navigated_pathname = cur_settled_path
+                    m = re.search(r"/sessions/([^/?#]+)", cur_settled_path)
+                    navigated_sid = m.group(1) if m else navigated_sid
+                rendered_reply_count = str(settled_probe.get("logText") or "").count(
+                    expected_reply_token
+                )
+                page_errors = list(settled_probe.get("pageErrors") or [])
+                post_send_ui_state = {
+                    "pathname": cur_settled_path,
+                    "href": settled_probe.get("href"),
+                    "ui_model_selection": _extract_ui_model_selection(settled_probe),
+                    "composer_text": (
+                        str(settled_probe.get("composerText") or "")
+                        .replace("\u200b", "")
+                        .replace("\ufeff", "")
+                        .strip()
+                    ),
+                    "send_present": bool(settled_probe.get("sendPresent")),
+                    "send_disabled": settled_probe.get("sendDisabled"),
+                    "log_present": bool(settled_probe.get("logPresent")),
+                    "log_text_excerpt": str(settled_probe.get("logText") or "")[:1200],
+                    "visible_errors": list(settled_probe.get("visibleErrors") or []),
+                    "first_visible_error_after_send_s": first_visible_error_after_send_s,
+                    "first_visible_error_after_send": first_visible_error_after_send,
+                    "page_errors": list(page_errors),
+                    "body_text_sample": settled_probe.get("bodyTextSample"),
+                }
+
+    backend_provider_state_post_send = _snapshot_backend_provider_state(backend_url, backend_token)
+    backend_sessions_after_send = _snapshot_backend_sessions_and_messages(
+        backend_url,
+        backend_token,
+        extra_session_ids=[navigated_sid] if navigated_sid else [],
+    )
+    stored_session_ids_after_send = [
+        str(s["id"]) for s in backend_sessions_after_send if isinstance(s, dict) and s.get("id")
+    ]
 
     typed_send_journal = model.snapshot_journal()
     typed_send_model_calls = sum(
         1 for entry in typed_send_journal if prompt_nonce in str(entry.get("latest_user") or "")
     )
+
+    # Evaluate stored messages independently even when navigation or expected reply failed.
+    target_session_record: dict[str, Any] | None = None
     if navigated_sid:
-        try:
-            msgs_resp = _call_json(
-                f"{backend_url}/v1/sessions/{navigated_sid}/messages", backend_token
-            )
-            msgs = (
-                msgs_resp.get("messages", [])
-                if isinstance(msgs_resp, dict)
-                else (msgs_resp if isinstance(msgs_resp, list) else [])
-            )
-            user_msgs = [m for m in msgs if isinstance(m, dict) and m.get("role") == "user"]
-            asst_msgs = [m for m in msgs if isinstance(m, dict) and m.get("role") == "assistant"]
-            user_message_count = len(user_msgs)
-            assistant_message_count = len(asst_msgs)
-            assistant_message_has_token = any(
-                expected_reply_token in "\n".join(_extract_part_texts(m.get("parts") or []))
-                for m in asst_msgs
-            )
-        except Exception:
-            pass
+        target_session_record = next(
+            (s for s in backend_sessions_after_send if s.get("id") == navigated_sid), None
+        )
+    elif len(stored_session_ids_after_send) == 1:
+        target_session_record = backend_sessions_after_send[0]
+
+    if target_session_record is not None:
+        user_message_count = int(target_session_record.get("user_message_count") or 0)
+        assistant_message_count = int(target_session_record.get("assistant_message_count") or 0)
+        assistant_message_has_token = any(
+            m.get("role") == "assistant"
+            and expected_reply_token in str(m.get("text_excerpt") or "")
+            for m in (target_session_record.get("messages") or [])
+        )
 
     sent_once_with_one_reply = (
         send_clicked
@@ -2311,6 +2583,12 @@ def _verify_handoff_send_once_and_reply(
         and assistant_message_count == 1
         and assistant_message_has_token
         and rendered_reply_count == 1
+    )
+
+    readiness_s = provider_ready_s
+    send_enabled_before_provider_ready = bool(
+        send_button_enabled_s is not None
+        and (provider_ready_s is None or send_button_enabled_s < provider_ready_s)
     )
 
     first_text_s = cold_input.get("first_text_displayed_s")
@@ -2325,8 +2603,12 @@ def _verify_handoff_send_once_and_reply(
         "backend_healthy_arc_s": startup.get("backend_healthy_arc_s"),
         "provider_configured_s": provider_configured_s,
         "live_composer_ready_s": live_composer_ready_s,
+        "send_button_enabled_s": send_button_enabled_s,
+        "provider_ready_s": provider_ready_s,
         "readiness_s": readiness_s,
         "send_dispatched_s": send_dispatched_s,
+        "navigation_s": navigation_s,
+        "first_visible_error_after_send_s": first_visible_error_after_send_s,
         "first_reply_visible_s": first_reply_visible_s,
         "send_to_reply_s": send_to_reply_s,
     }
@@ -2339,8 +2621,9 @@ def _verify_handoff_send_once_and_reply(
             f"Cold first-input usability target (~{USABILITY_FIRST_TEXT_TARGET_SECONDS}s) missed: "
             f"first_text_displayed_s={first_text_s}s "
             f"(window={timings['window_visible_s']}s, editable={timings['composer_editable_s']}s, "
-            f"focused={timings['composer_focused_s']}s, readiness={timings['readiness_s']}s, "
-            f"send={timings['send_dispatched_s']}s, reply={timings['first_reply_visible_s']}s)"
+            f"focused={timings['composer_focused_s']}s, send_enabled={timings['send_button_enabled_s']}s, "
+            f"provider_ready={timings['provider_ready_s']}s, send={timings['send_dispatched_s']}s, "
+            f"reply={timings['first_reply_visible_s']}s)"
         )
     )
 
@@ -2357,15 +2640,19 @@ def _verify_handoff_send_once_and_reply(
         "live_composer_text_after_handoff": live_composer_text_after_handoff,
         "draft_survived_handoff": draft_survived_handoff,
         "composer_focused_after_handoff": composer_focused_after_handoff,
+        "handoff_ui_model_selection": handoff_ui_model,
         "foreground_window_after_handoff": fg_after_handoff,
         "foreground_is_desktop_after_handoff": fg_is_desktop_after_handoff,
         "live_composer_text_before_send": live_composer_text_before_send,
         "draft_intact_before_send": draft_intact_before_send,
         "pre_send_model_calls": pre_send_model_calls,
         "send_button_enabled": send_button_enabled,
+        "provider_ready_at_send": provider_ready_s is not None,
+        "send_enabled_before_provider_ready": send_enabled_before_provider_ready,
         "send_clicked": send_clicked,
         "navigated_pathname": navigated_pathname,
         "navigated_session_id": navigated_sid,
+        "stored_session_ids_after_send": stored_session_ids_after_send,
         "reply_rendered_in_log": reply_rendered_in_log,
         "rendered_reply_count": rendered_reply_count,
         "typed_send_model_calls": typed_send_model_calls,
@@ -2373,16 +2660,46 @@ def _verify_handoff_send_once_and_reply(
         "assistant_message_count": assistant_message_count,
         "assistant_message_has_token": assistant_message_has_token,
         "sent_once_with_one_reply": sent_once_with_one_reply,
+        "pre_send_ui_state": pre_send_ui_state,
+        "post_send_ui_state": post_send_ui_state,
+        "backend_provider_state_pre_send": backend_provider_state_pre_send,
+        "backend_provider_state_post_send": backend_provider_state_post_send,
+        "backend_sessions_after_send": backend_sessions_after_send,
         "page_errors": page_errors,
         "model_journal": typed_send_journal,
     }
 
 
 def _trigger_quit_clio_via_cdp(
-    ws_url: str, page_url: str, popen: subprocess.Popen[bytes], timeout: float = 20.0
+    ws_url: str,
+    page_url: str,
+    popen: subprocess.Popen[bytes],
+    timeout: float = 20.0,
+    tracked_procs: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], int | None, float]:
     eval_reply: Any = None
     eval_error: str | None = None
+    tracked: dict[int, dict[str, Any]] = {}
+    for item in tracked_procs or []:
+        pid = int(item["pid"])
+        tracked[pid] = {
+            "pid": pid,
+            "ppid": item.get("ppid"),
+            "name": item.get("name"),
+            "role": item.get("role"),
+            "create_time": item.get("create_time"),
+            "gone_ms": None,
+        }
+    if popen.pid not in tracked:
+        tracked[popen.pid] = {
+            "pid": popen.pid,
+            "ppid": None,
+            "name": "clio-desktop.exe",
+            "role": "desktop",
+            "create_time": None,
+            "gone_ms": None,
+        }
+
     with ws_connect(ws_url, open_timeout=5, close_timeout=2) as ws:
         t0 = time.perf_counter()
         ws.send(
@@ -2402,17 +2719,53 @@ def _trigger_quit_clio_via_cdp(
             eval_reply = json.loads(ws.recv(timeout=2.0))
         except Exception as exc:
             eval_error = str(exc)
-    try:
-        exit_code: int | None = popen.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        exit_code = None
+
+    exit_code: int | None = None
+    deadline = t0 + timeout
+    while time.perf_counter() < deadline:
+        now_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        for pid, rec in tracked.items():
+            if rec["gone_ms"] is not None:
+                continue
+            try:
+                p = psutil.Process(pid)
+                alive = p.is_running()
+                if alive and rec["create_time"] is not None:
+                    if abs(p.create_time() - float(rec["create_time"])) > 2.0:
+                        alive = False
+            except psutil.Error:
+                alive = False
+            if not alive:
+                rec["gone_ms"] = now_ms
+        rc = popen.poll()
+        if rc is not None:
+            exit_code = rc
+            if tracked[popen.pid]["gone_ms"] is None:
+                tracked[popen.pid]["gone_ms"] = now_ms
+            break
+        time.sleep(0.05)
+
     quit_seconds = round(time.perf_counter() - t0, 3)
+    exit_timeline = sorted(
+        [
+            {
+                "pid": r["pid"],
+                "ppid": r["ppid"],
+                "name": r["name"],
+                "role": r["role"],
+                "gone_ms": r["gone_ms"],
+            }
+            for r in tracked.values()
+        ],
+        key=lambda r: (r["gone_ms"] is None, r["gone_ms"] if r["gone_ms"] is not None else 999999, r["role"] or "", r["pid"]),
+    )
     return (
         {
             "trigger": "tauri_ipc:quit_clio",
             "cdp_page_url": page_url,
             "cdp_eval_reply": eval_reply,
             "cdp_eval_error": eval_error,
+            "exit_timeline_ms": exit_timeline,
         },
         exit_code,
         quit_seconds,
@@ -2973,7 +3326,7 @@ def run_suite(
                 rt_bytes_before_quit = rt_log_path.stat().st_size if rt_log_path.is_file() else 0
 
                 quit_trigger, exit_code, quit_seconds = _trigger_quit_clio_via_cdp(
-                    ws_url, page_url, popen_peer
+                    ws_url, page_url, popen_peer, tracked_procs=before
                 )
                 time.sleep(1.0)
 
@@ -3165,7 +3518,7 @@ def run_suite(
                 before2 = before2_initial
 
             quit_trigger2, exit_code2, quit_seconds2 = _trigger_quit_clio_via_cdp(
-                launch2["ws_url"], launch2["page_url"], popen2
+                launch2["ws_url"], launch2["page_url"], popen2, tracked_procs=before2
             )
             time.sleep(1.25)
 
@@ -3251,13 +3604,18 @@ def run_suite(
                     launch3["backend_token"],
                 )
                 reply_persisted = expected_reply_token in json.dumps(msgs_resp)
+            reopen_sessions_snapshot = _snapshot_backend_sessions_and_messages(
+                launch3["backend_url"],
+                launch3["backend_token"],
+                extra_session_ids=[created_session_id] if created_session_id else [],
+            )
             time.sleep(1.5)
 
             before3 = _snapshot_related_processes(
                 dproc3, install_dir, case3_dir, c2_state, launch3["since"]
             )
             quit_trigger3, exit_code3, quit_seconds3 = _trigger_quit_clio_via_cdp(
-                launch3["ws_url"], launch3["page_url"], popen3
+                launch3["ws_url"], launch3["page_url"], popen3, tracked_procs=before3
             )
             time.sleep(1.25)
 
@@ -3285,6 +3643,7 @@ def run_suite(
                 "under_3s_hard_gate": (exit_code3 == 0 and quit_seconds3 < HARD_QUIT_BUDGET_SECONDS),
                 "expected_session_id": created_session_id,
                 "recovered_session_ids": session_ids,
+                "reopen_sessions_snapshot": reopen_sessions_snapshot,
                 "session_recovered": session_recovered,
                 "reply_persisted_on_reopen": reply_persisted,
                 "before_quit_roles": sorted({p["role"] for p in before3}),
@@ -3385,7 +3744,7 @@ def run_suite(
 
             # Immediately trigger real native Quit while cold preparation is active.
             quit_trigger5, exit_code5, quit_seconds5 = _trigger_quit_clio_via_cdp(
-                launch5["ws_url"], launch5["page_url"], popen5
+                launch5["ws_url"], launch5["page_url"], popen5, tracked_procs=before5
             )
             time.sleep(1.25)
 
