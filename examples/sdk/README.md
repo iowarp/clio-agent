@@ -35,6 +35,8 @@ Run each from the root of a checkout, as [below](#run-them). The commands here l
 | [`graph.py`](graph.py) | a graph: routes a request to a bug, feature or question branch, reviews in parallel, revises until approved | `python examples/sdk/graph.py` | git | $0.13 for a question, $0.23 for a bug |
 
 - **The model.** `coding_peer.py` uses the server's model unless given `--model`.
+  Choose a provider that CLIO Coder supports directly and sign in through CLIO if required.
+  The coding engine uses that sign-in, not CLIO's model proxy.
   `remote_ssh.py` uses Claude Sonnet with a key. The others that run an agent
   use the Claude Code CLI signed in on this machine: `barebone.py` runs Haiku, the rest Sonnet.
 - **The costs** are what the script printed in one of our runs, on the Claude Code CLI with

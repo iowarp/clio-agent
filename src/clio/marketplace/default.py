@@ -1,7 +1,7 @@
 """CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
-``86d0ff372117a695d1d5cdd1b5b2b56612bb93ac``
+``0b39a03b84838bbeaa1465715a9f96066efc1fd1``
 of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO's
 built-in plugins. CI fails when it is stale.
 
@@ -1759,7 +1759,6 @@ class ClioCoder(AcpExternalAgent):
     args = ("acp",)
     launcher = {"module": "clio_coder.launcher", "attr": "CoderLauncher"}
     profile = "clio-coder"
-    model_proxy = True
     mcp_bridge = True
     workspace_mode = "worktree"
     surfaces = ("code",)

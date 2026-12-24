@@ -54,6 +54,11 @@ A class may also set how it runs, such as `model`, `max_turns` or `conversation`
 `stream` and session methods, without asking another agent to plan the work. Use a trusted
 Git repository: script runs are unattended by default. The peer works in a separate checkout.
 
+Choose a model supported by CLIO Coder and sign in to its provider in CLIO if required.
+The installed coding engine uses the sign-in saved in CLIO's vault and calls the provider
+directly, without a model proxy. Other peers manage their own sign-in unless configured
+to use CLIO's model proxy.
+
 ```py
 from clio import CodeReport, CodeTask
 from clio.marketplace.default import ClioCoder

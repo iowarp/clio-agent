@@ -11,7 +11,7 @@ import pytest
 from clio import Anthropic, McpServer, Secret, data
 from clio.data import attach
 from clio.marketplace import Marketplace
-from clio.marketplace.default import Standard
+from clio.marketplace.default import ClioCoder, Standard
 from clio.script_plugin import secrets_with_session
 from clio.settings import SettingValue
 from clio.setup_check import (
@@ -24,6 +24,8 @@ from clio.setup_check import (
     require,
 )
 from clio_agent.client import ClioClient
+from clio_agent.client.connection import MissingModel
+from clio_agent.client.model_check import ModelUse
 from clio_agent.gact.app import build_app
 from tests._plugin_fixtures import custom_marketplace
 from tests.test_client.conftest import StubAgent, _fresh_arc
@@ -40,7 +42,7 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("CLIO_CONNECTOR_FIXTURE_DIR", str(CONNECTORS.parent))
     for name in ("ANTHROPIC_API_KEY", "KEEPER_TOKEN", "S3_ID", "S3_KEY"):
         monkeypatch.delenv(name, raising=False)
-    custom_marketplace(tmp_path, monkeypatch)
+    custom_marketplace(tmp_path, monkeypatch, plugins={"coding": {}})
     return build_app(
         sessions_path=tmp_path / "sessions.json", agent=StubAgent(), arc=_fresh_arc(tmp_path)
     )
@@ -62,6 +64,22 @@ def sent(client: ClioClient, cls: type[Standard]) -> type[Standard]:
     with secrets_with_session():
         client._agent_ref(cls)
     return cls
+
+
+def test_only_the_builtin_coding_launcher_requires_a_server_model(
+    app: Any, client: ClioClient
+) -> None:
+    class OtherLauncher(ClioCoder):
+        launcher = {"module": "other.launcher", "attr": "CoderLauncher"}
+
+    app.state.agent = None
+    assert require(client, OtherLauncher, {}) == ModelUse("", "", "server")
+    with pytest.raises(MissingModel):
+        require(client, ClioCoder, {})
+
+    chosen = {"provider_id": "ollama", "model_id": "qwen3"}
+    client._request("PATCH", "/v1/session-defaults", json=chosen)
+    assert require(client, ClioCoder, {}) == ModelUse("ollama", "qwen3", "server")
 
 
 def test_everything_missing_is_listed_at_once(

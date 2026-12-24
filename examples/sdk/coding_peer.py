@@ -2,8 +2,9 @@
 
     python coding_peer.py ~/src/app "Fix the failing duration parser" --check "pytest -q"
 
-This runs unattended. Use a repository you trust. The report lists what actually ran;
-an acceptance request alone does not mean that a check passed.
+Choose a supported model in CLIO and sign in there if required. CLIO Coder calls the
+provider directly using that sign-in. This runs unattended. Use a repository you trust.
+The report lists what actually ran. An acceptance request alone does not mean a check passed.
 """
 
 from __future__ import annotations
