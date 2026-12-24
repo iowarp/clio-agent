@@ -334,13 +334,19 @@ def _msg_summary(msg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _open_web_session(page: Page, clio: Clio, workspace_id: str, sid: str) -> None:
-    page.goto(f"{clio.url}/?token={clio.token}", wait_until="domcontentloaded", timeout=30_000)
-    page.goto(
-        f"{clio.url}/workspaces/{workspace_id}/sessions/{sid}",
-        wait_until="domcontentloaded",
-        timeout=30_000,
-    )
-    page.wait_for_selector('[data-slot="session-transcript"]', timeout=25_000)
+    target = f"{clio.url}/workspaces/{workspace_id}/sessions/{sid}"
+    page.goto(target, wait_until="domcontentloaded", timeout=30_000)
+    endpoint = page.locator("#endpoint")
+    transcript = page.locator('[data-slot="session-transcript"]')
+    endpoint.or_(transcript).first.wait_for(timeout=45_000)
+    if endpoint.is_visible():
+        endpoint.fill(clio.url)
+        if page.locator("#service-name").is_visible():
+            page.locator("#service-name").fill("CLIO")
+        page.get_by_role("button", name="Connect", exact=True).click()
+        endpoint.wait_for(state="hidden", timeout=20_000)
+        page.goto(target, wait_until="domcontentloaded", timeout=30_000)
+        transcript.wait_for(timeout=30_000)
     page.wait_for_timeout(1200)
 
 
@@ -447,8 +453,26 @@ def main() -> int:
         evidence["workspace_id"] = workspace_id
 
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
-            context = browser.new_context(viewport={"width": 1366, "height": 900})
+            browser = pw.chromium.launch(
+                channel="chrome",
+                chromium_sandbox=True,
+                args=[
+                    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"
+                ],
+            )
+            context = browser.new_context(
+                viewport={"width": 1366, "height": 900},
+                locale="en-US",
+                service_workers="block",
+            )
+            context.route(
+                "**/*",
+                lambda route: (
+                    route.continue_()
+                    if urlsplit(route.request.url).hostname in {"127.0.0.1", "localhost"}
+                    else route.abort()
+                ),
+            )
             page = context.new_page()
             console_errors: list[str] = []
             page.on(
