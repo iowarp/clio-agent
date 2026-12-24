@@ -474,6 +474,16 @@ def _whole_output(clio: Clio, sid: str, call_id: str) -> str:
             output = json.loads(output)
         except ValueError:
             return output
+    if isinstance(output, list) and all(isinstance(b, dict) and "text" in b for b in output):
+        # Stored as content blocks: the tool's result is each block's text.
+        texts = []
+        for block in output:
+            text = str(block.get("text") or "")
+            try:
+                texts.append(json.dumps(json.loads(text), default=str))
+            except ValueError:
+                texts.append(text)
+        return "\n".join(texts)
     return json.dumps(output, default=str)
 
 
@@ -692,7 +702,7 @@ def _case_e(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         assert '"interrupted"' not in waits[-1], waits[-1]
         assert '"waiting": "awaiting_input"' in waits[-1], waits[-1]
         assert "PARTIAL-E" in waits[-1], waits[-1]
-        assert '"outcome": "denied"' in waits[-1] and "vault-e.txt" in waits[-1], waits[-1]
+        assert '"outcome": "denied"' in waits[-1] and "denied by permission gate" in waits[-1]
         assert proof.data["task_after_wait"].get("status") not in {"completed", "failed"}
         assert any("ALPHA-E-SAW" in t for t in proof.data["parent_texts_after_wait"])
 
@@ -759,7 +769,7 @@ def _case_g(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         assert proof.data["task_after_wait"].get("status") == "completed", proof.data
         assert "PLACEHOLDER-G" in final, final
         assert '"failed_tool_calls"' in final, final
-        assert '"outcome": "denied"' in final and "vault-g.txt" in final, final
+        assert '"outcome": "denied"' in final and "denied by permission gate" in final, final
         assert "missing-g.txt" in final, final
     finally:
         proof.save()
@@ -775,7 +785,8 @@ def _case_h(clio: Clio, model: ReasoningModel, handles: dict[str, Any]) -> None:
         assert proof.data["task_after_wait"].get("status") == "completed", proof.data
         assert not any(t.strip() for t in proof.data["child_texts"]), proof.data["child_texts"]
         assert '"failed_tool_calls"' in final, final
-        assert '"outcome": "denied"' in final and "vault-h.txt" in final, final
+        assert '"outcome": "denied"' in final and "denied by permission gate" in final, final
+        assert '"answer": ""' in final, final
     finally:
         proof.save()
 
