@@ -52,6 +52,7 @@ KEEP_MIXED = {
     "certifi",
     "clio_agent",
     "clio_schemas",
+    "litellm",  # Moving its leaves loses implicit namespace parents such as litellm.types.
     "pip",
     "pkg_resources",
     "pytz",
