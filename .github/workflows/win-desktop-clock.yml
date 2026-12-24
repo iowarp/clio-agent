@@ -1,0 +1,39 @@
+name: Windows installed Desktop clocks
+on:
+  push:
+    branches: [jaimecernuda-win-policy-clock-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51598656296
+          artifact-ids: 17775247190,17773872628
+          path: ${{ runner.temp }}/packages
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Install matching unsigned Desktop without prelaunch
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archives = @(Get-ChildItem "$env:RUNNER_TEMP\packages" -Recurse -Filter 'gact-runtime-smoke-windows-x64.tar.zst')
+          $installers = @(Get-ChildItem "$env:RUNNER_TEMP\packages" -Recurse -Filter '*.exe')
+          if ($archives.Count -ne 1 -or $installers.Count -ne 1) { throw "Expected runtime and NSIS" }
+          $env:CLIO_INSTALL_DOWNLOADS = $archives[0].DirectoryName
+          "CLIO_INSTALL_DOWNLOADS=$env:CLIO_INSTALL_DOWNLOADS" >> $env:GITHUB_ENV
+          $app = "$env:RUNNER_TEMP\clock-app"
+          $installer = Start-Process -FilePath $installers[0].FullName -ArgumentList @('/S', "/D=$app") -PassThru
+          if (!$installer.WaitForExit(120000) -or $installer.ExitCode) {throw 'NSIS failed'}
+          if ((Get-FileHash "$app\clio-desktop.exe").Hash -ne '549865fb7b5e4fa0e3d5be57822ab8605dd529e6078043dc04d2727ea5b4f977') {throw 'Wrong app'}
+      - name: Native launch and real input
+        run: |
+          uv run --no-project --python 3.12 --with psutil --with requests --with websockets --with pywinauto python -B -u scripts\win_desktop_clock.py
