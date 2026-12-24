@@ -440,7 +440,7 @@ ARGUMENTS: dict[str, dict[str, str]] = {
     "ToolPolicy": {},
     "RunResult": {
         "session_id": "The conversation, which can be opened in CLIO or continued.",
-        "error": "Why the run did not complete (`ErrorInfo`), else `None`.",
+        "error": "Why the run failed or was cancelled (`ErrorInfo`), else `None`.",
         "approved": "What was approved with nobody there: each question and its answer.",
         "refused": "What needed a person, or the script's functions refused: `what`, `why`, "
         "`reason` and `session_id`.",

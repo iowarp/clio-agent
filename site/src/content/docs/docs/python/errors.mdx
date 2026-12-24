@@ -116,7 +116,9 @@ Codes for settings, in an `InvalidRequestError` or a `ConflictError` where the t
 
 ## In the result
 
-`result.status` is `Status.completed`, `Status.failed` or `Status.cancelled`. When `result.completed` is false, `result.error` has a `code`, a `message` and `details`, which is always a dict. With the code `cancelled` the status is `cancelled`; with every other code it is `failed`, `output_missing` and `output_invalid` included. The common codes:
+A peer can finish a turn without finishing its task. For `Status.input_required` or `Status.auth_required`, `result.completed` is false but `result.error` is `None`. Read `result.text` and continue the same session with the requested input or after signing in. A parent that explains the question can complete its own turn while the child task is still waiting.
+
+For `Status.failed` or `Status.cancelled`, `result.error` has a `code`, a `message` and `details`, which is always a dict. With the code `cancelled` the status is `cancelled`; with every other code it is `failed`, `output_missing` and `output_invalid` included. The common codes:
 
 | Code | What it means | What to do |
 |---|---|---|

@@ -1266,6 +1266,7 @@ class ExternalAgentManager:
             return ConversationOutcome(
                 outputs=outputs,
                 disposition="yield",
+                waiting_for_input=True,
             )
         if outcome.status == "failed":
             return ConversationOutcome(

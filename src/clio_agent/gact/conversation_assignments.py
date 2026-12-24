@@ -63,6 +63,7 @@ class ConversationOutcome:
     context: ContextBoundary | None = None
     error: dict[str, Any] | None = None
     input_hold: str | None = None
+    waiting_for_input: bool = False
 
 
 def note_startup_interruption(self: Conversations, sid: str) -> None:
@@ -435,7 +436,7 @@ def _finish_segment(
             ).model_dump(mode="json"),
         )
         updates: dict[str, Any] = {
-            "activity": "yielded",
+            "activity": "waiting_for_input" if outcome.waiting_for_input else "yielded",
             "updated_at": stamp,
             "details": detail_ref,
         }

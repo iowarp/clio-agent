@@ -16,6 +16,8 @@ class Status(StrEnum):
     """How a run ended."""
 
     completed = "completed"
+    input_required = "input_required"
+    auth_required = "auth_required"
     failed = "failed"
     cancelled = "cancelled"
 

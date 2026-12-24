@@ -55,7 +55,7 @@ A result says what happened:
 
 | Read | To get |
 |---|---|
-| `result.status` | `completed`, `failed` or `cancelled`. A run that fails returns a result; `result.raise_for_status()` turns it into an exception |
+| `result.status` | `completed`, `failed`, `cancelled`, or `input_required` / `auth_required` for a waiting peer. `result.raise_for_status()` raises unless completed |
 | `result.text` | The agent's answer |
 | `result.changes` | The files it changed, each with its diff and `revert()` |
 | `result.artifacts` | The files it produced, each with `read_bytes()` and `save(folder)` |

@@ -239,6 +239,8 @@ class RunEngine:
         handle = str(hint.payload.get("handle") or "")
         if str(hint.payload.get("kind") or "") not in AGENT_KINDS or not handle:
             return
+        if hint.payload.get("owner_session_id") == self.session_id:
+            return  # Don't block the stream fetching the run's own assignment.
         view = self.client._request("GET", f"/v1/agent-tasks/{handle}").json()
         if view.get("child_session_id") == self.session_id:
             return  # the run's own assignment, not a child
@@ -299,6 +301,7 @@ class RunEngine:
         session = self.client.sessions.get(self.session_id)
         trusted, approved, refused = self._announce(session.metadata)
         error: ErrorInfo | None = None
+        status = Status.completed
         text = said = trace_id = ""
         submitted: dict[str, Any] | None = None
         if completed is not None:
@@ -308,6 +311,8 @@ class RunEngine:
             if peer := message.metadata.get("external_agent"):
                 if isinstance(peer, dict) and "report" in peer:
                     submitted = {"value": peer["report"], "corrections": 0}
+                if message.stop_reason in (Status.input_required, Status.auth_required):
+                    status = Status(message.stop_reason)
             trace_id = str(message.metadata.get("otel_trace_id") or "")
             error = message.error_info or completed.error_info
         elif not flight.stopping:
@@ -329,7 +334,6 @@ class RunEngine:
             )
         elif flight.stopping and (completed is None or error is not None):
             error = _stop_error(flight, error, confirmed=completed is not None)
-        status = Status.completed
         if error is not None:
             status = Status.cancelled if error.code in _CANCELLED else Status.failed
         return RunResult(

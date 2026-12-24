@@ -134,9 +134,9 @@ The list is part of the session's record, so it is the same after the server res
 | Read | To get |
 |---|---|
 | `result.completed` | `True` when the run completed |
-| `result.status` | `Status.completed`, `Status.failed` or `Status.cancelled` |
+| `result.status` | `Status.completed`, `Status.failed`, `Status.cancelled`, or, for a paused peer, `Status.input_required` or `Status.auth_required` |
 | `result.text` | The agent's final answer. `transcript_text` also has what it said on the way there |
-| `result.error` | `None` when it completed, else why it did not: `code`, `message` and `details`, which is always a dict, sometimes an empty one. [Errors](/docs/python/errors/#in-the-result) lists the codes |
+| `result.error` | `None` when completed or waiting. For failure or cancellation, `code`, `message` and `details`, which is always a dict. [Errors](/docs/python/errors/#in-the-result) lists the codes |
 | `result.raise_for_status()` | A `RunFailed` exception unless the run completed; else the result itself |
 | `result.settings` | Every setting of the run, with its value and who gave it |
 | `result.trusted`, `.approved`, `.refused` | The plugins trusted for the run, what was allowed without a person, and what was refused |
@@ -159,7 +159,7 @@ A run can use several models, some without a known cost. `cost_usd` is then the 
 
 ## Tasks
 
-`result.tasks` lists the subagents and background work the run started. Each has a `kind`, `label`, `status` and `result()`.
+`result.tasks` lists the subagents and background work the run started. Each has a `kind`, `label`, `status`, `activity` and `result()`. A parent can finish its reply while a peer is still `active` with `activity == "waiting_for_input"`. Continue the child's `session_id` with the answer; the original `handle` identifies the task through completion.
 
 ## What happened, step by step
 

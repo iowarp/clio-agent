@@ -750,7 +750,7 @@ What a run returns (and what a stream ends with).
 | `status` | How it ended. |
 | `text` | The agent's final answer: what it wrote after its last step, without what it said on the way there (`transcript_text` has that too). |
 | `session_id` | The conversation, which can be opened in CLIO or continued. |
-| `error` | Why the run did not complete (`ErrorInfo`), else `None`. |
+| `error` | Why the run failed or was cancelled (`ErrorInfo`), else `None`. |
 | `trusted` | The plugins trusted for the run. |
 | `approved` | What was approved with nobody there: each question and its answer. |
 | `refused` | What needed a person, or the script's functions refused: `what`, `why`, `reason` and `session_id`. |
@@ -774,7 +774,7 @@ What a run returns (and what a stream ends with).
 
 How a run ended.
 
-One of `Status.completed`, `Status.failed`, `Status.cancelled`, or its name as text.
+One of `Status.completed`, `Status.input_required`, `Status.auth_required`, `Status.failed`, `Status.cancelled`, or its name as text.
 
 ### `ErrorInfo`
 
@@ -830,6 +830,7 @@ A subagent, or background work such as a shell command, a run started.
 |---|---|
 | `kind` | `Subagent`, `Session`, `Shell`, `MCP`, `Code`, `Download`, ... |
 | `session_id` | The session it runs in: a subagent's own, or the one that started the work. |
+| `activity` | What an active task is doing, e.g. `waiting_for_input` when a peer needs a reply. |
 
 Also: `label`, `status`, `handle`, `created_at`.
 

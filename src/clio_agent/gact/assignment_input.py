@@ -28,7 +28,11 @@ STOPPED: Final = "stopped"
 
 Waiting = Literal["awaiting_input", "stopped", "retiring", ""]
 
-_SETTLED: dict[str, Waiting] = {"yielded": AWAITING_INPUT, "stopped": STOPPED}
+_SETTLED: dict[str, Waiting] = {
+    "yielded": AWAITING_INPUT,
+    "waiting_for_input": AWAITING_INPUT,
+    "stopped": STOPPED,
+}
 _REASONS: dict[str, str] = {
     AWAITING_INPUT: "the child ended its turn waiting for input that nothing will send",
     STOPPED: "the child's turn stopped and nothing will resume it",

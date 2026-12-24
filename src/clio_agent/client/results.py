@@ -218,6 +218,8 @@ class RunTask:
     session_id: str
     handle: str
     created_at: str = ""
+    #: What an active task is doing, e.g. ``waiting_for_input`` when a peer needs a reply.
+    activity: str = ""
     _root: str = field(default="", repr=False, compare=False)
     _client: ClioClient | None = field(default=None, repr=False, compare=False)
 
@@ -383,6 +385,7 @@ class RunRecords:
                     session_id=owner,
                     handle=str(row.get("handle") or ""),
                     created_at=str(row.get("created_at") or ""),
+                    activity=str(row.get("activity") or ""),
                     _root=self.session_id,
                     _client=self.client,
                 )
@@ -487,6 +490,8 @@ class OutputUnavailable(ClioSDKError):
         self.error = result.error
         if self.error is not None:
             why = f"it ended {result.status} ({self.error.code}): {self.error.message}"
+        elif result.status in (Status.input_required, Status.auth_required):
+            why = f"the peer is waiting ({result.status}); continue the same session"
         else:
             why = "no output_schema was given. Give one: run(..., output_schema=Report)"
         super().__init__(f"The run has no typed output: {why}")
@@ -551,7 +556,7 @@ class RunResult:
 
     @property
     def completed(self) -> bool:
-        """Whether the run completed: it neither failed nor was cancelled."""
+        """Whether the run completed rather than failing, being cancelled or awaiting input."""
 
         return self.status == Status.completed
 

@@ -14,7 +14,7 @@ import httpx
 import pytest
 from conftest import MODEL_ID, Clio, tool_turn, wait_for
 
-from clio import A2aExternalAgent, Agent, LMStudio
+from clio import A2aExternalAgent, Agent, LMStudio, Status
 from clio.deploy import Remote, shared_client
 
 pytestmark = pytest.mark.e2e
@@ -296,6 +296,9 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
         binding = client.sessions.get(child).metadata["external_agent"]
         assert binding["a2a_context_id"] == context_id
         assert binding["a2a_active_task_id"] == task_id
+        (waiting,) = client.tasks.query(parent, kind="Subagent", active=True)
+        assert waiting.handle == handle and waiting.activity == "waiting_for_input"
+        assert client.tasks.result(parent, handle)["pending"]
         client.messages.post(child, "Oslo")
         endpoint = f"/v1/agent-tasks/{handle}"
         terminal = {"completed", "failed", "cancelled"}
@@ -369,5 +372,15 @@ def test_weather_sdk(weather_server: Clio, weather: Weather) -> None:
             (child_task,) = clio.get(f"/v1/sessions/{result.session_id}/agent-tasks")["tasks"]
             assert child_task["task_id"] in result.text
             assert len(weather.messages) == 2 and len(clio.model.requests()) == before
+        with Forecast(on=target, workspace=clio.workspace, banner=False).session() as chat:
+            question = chat.stream("Get a forecast", timeout=60).finish()
+            assert question.status == Status.input_required and not question.completed
+            assert question.error is None and "Which city?" in question.text
+            task_id, context_id = next(iter(weather.tasks.items()))
+            answer = chat.run("Oslo", timeout=60)
+            assert answer.completed and weather.forecast in answer.text
+            assert weather.messages[-1]["taskId"] == task_id
+            assert weather.messages[-1]["contextId"] == context_id
+            assert not weather.tasks and len(clio.model.requests()) == before
     finally:
         shared_client(target).close()
