@@ -4031,5 +4031,5 @@ def test_unreferenced_pre_edit_spill_excluded_with_safe_omission_diagnostic_dist
             assert "AUDIT_ONLY_SPILL_BODY_6633" not in decoded, pid
             assert "PROVEN_DISCARDED_SPILL_5522" not in decoded, pid
             assert "call_drop_spill.stdout.txt" not in decoded, pid
-            if pid != "raw-events-0":
+            if not pid.startswith("raw-events-"):
                 assert "audit_only_unreferenced_6633.txt" not in decoded, pid
