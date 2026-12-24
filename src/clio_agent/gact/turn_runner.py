@@ -552,6 +552,10 @@ class TurnRunner:
     def end_timeout_stop(self, sid: str) -> bool:
         """Withdraw the timeout's token after its worker retired, unless a real stop came.
 
+        The token stays set while the worker thread is still alive, so a worker that
+        outlived the teardown bound still unwinds at its next check instead of starting
+        new model calls for a turn that already timed out. ``worker_detached`` alone
+        cannot say that: the watchdog's bound expires before :meth:`_retire` marks it.
         The provider connection of a timed-out call is released like a failed one.
         Returns True when the segment now settles as a timeout, not a stop.
         """
@@ -562,7 +566,9 @@ class TurnRunner:
             resources.timeout_stop = False
             resources.timed_out = True
             resources.failed = True
-            if not resources.worker_detached:
+            thread = resources.thread
+            worker_alive = thread is not None and thread.is_alive()
+            if not resources.worker_detached and not worker_alive:
                 resources.stop.clear()
             return True
 
