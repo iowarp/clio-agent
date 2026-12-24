@@ -371,10 +371,15 @@ def run_boot_smoke(
     """Run the isolated relocated boot gate and verify complete teardown."""
     runtime_dir = runtime_dir.resolve()
     state_dir = state_dir.resolve()
+    if state_dir.exists() and any(state_dir.iterdir()):
+        raise RuntimeError(
+            f"build-gact-runtime: --state-dir must be fresh and empty, refusing populated {state_dir}"
+        )
+    state_dir.mkdir(parents=True, exist_ok=True)
     boot_home = state_dir / "home"
     runtime_state_dir = state_dir / "runtime-state"
-    boot_home.mkdir(parents=True, exist_ok=True)
-    runtime_state_dir.mkdir(parents=True, exist_ok=True)
+    boot_home.mkdir(exist_ok=False)
+    runtime_state_dir.mkdir(exist_ok=False)
 
     reloc_py = _relocated_python(runtime_dir)
     core_port = _free_core_port_block()

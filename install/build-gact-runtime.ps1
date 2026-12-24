@@ -650,10 +650,26 @@ try {
 # cleanly on both normal and failed/early boots.
 $bootBudget = 300
 if ($env:CLIO_RUNTIME_BOOT_GATE_SECONDS) { $bootBudget = [int]$env:CLIO_RUNTIME_BOOT_GATE_SECONDS }
-$bootSmoke = (Join-Path ([System.IO.Path]::GetDirectoryName($Out)) 'gact-runtime-boot-smoke')
-Remove-Item -LiteralPath $bootSmoke -Recurse -Force -ErrorAction SilentlyContinue
+$bootSmokeParent = [System.IO.Path]::GetDirectoryName($Out)
+$ownedBootDirs = [System.Collections.Generic.List[string]]::new()
+$ownedBootDirs.Add($reloc)
+$bootSmoke = $null
 $bootError = $null
 try {
+  for ($alloc = 1; $alloc -le 16; $alloc++) {
+    $candidate = Join-Path $bootSmokeParent ("gact-runtime-boot-smoke-$PID-" + [System.Guid]::NewGuid().ToString('N'))
+    try {
+      New-Item -ItemType Directory -Path $candidate -ErrorAction Stop | Out-Null
+      $bootSmoke = $candidate
+      $ownedBootDirs.Insert(0, $bootSmoke)
+      break
+    } catch [System.IO.IOException] {
+      if ($alloc -eq 16 -or -not (Test-Path -LiteralPath $candidate)) { throw }
+    }
+  }
+  if (-not $bootSmoke) {
+    throw "build-gact-runtime: failed to allocate unique boot smoke directory under $bootSmokeParent"
+  }
   Invoke-Native -Exe $relocPy -Args @(
     '-I', '-B', (Join-Path $checkout 'install/relocated_boot_smoke.py'),
     '--runtime', $reloc,
@@ -664,8 +680,8 @@ try {
   $bootError = $_
 } finally {
   $cleanupErrors = @()
-  foreach ($dir in @($bootSmoke, $reloc)) {
-    if (-not (Test-Path -LiteralPath $dir)) { continue }
+  foreach ($dir in $ownedBootDirs) {
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { continue }
     $removed = $false
     for ($attempt = 1; $attempt -le 10; $attempt++) {
       try {
