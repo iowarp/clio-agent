@@ -60,13 +60,18 @@ def _msg(
                 "status": "completed",
             }
         )
+        tr_text = (
+            json.dumps({"status": "spilled", "path": spill_path, "output": code})
+            if spill_path
+            else f"output:{code}"
+        )
         parts.append(
             {
                 "id": f"{mid}_tr",
                 "type": "tool_result",
                 "call_id": call_id,
                 "tool_name": tool_name,
-                "content": [{"type": "text", "text": f"output:{code} spill:{spill_path}"}],
+                "content": [{"type": "text", "text": tr_text}],
                 "presentation": {
                     "action": "Run",
                     "summary": code,
@@ -198,7 +203,11 @@ def _turn_events(
                 "payload": {
                     "call_id": call_id,
                     "tool": tool_name,
-                    "result": f"result:{code} spill:{spill_path}",
+                    "result": (
+                        json.dumps({"status": "spilled", "path": spill_path, "output": code})
+                        if spill_path
+                        else f"result:{code}"
+                    ),
                     "presentation": {
                         "action": "Run",
                         "summary": code,
@@ -583,6 +592,7 @@ def test_historical_mid_history_rewind_active_branch_export_and_capture(
                 assert not any("call_removed" in n for n in names)
                 assert any("call_before.txt" in n for n in names)
                 assert any("call_after.txt" in n for n in names)
+                assert any("call_before.json" in n for n in names)
                 for member in names:
                     data = zf.read(member).decode("utf-8", errors="ignore")
                     assert REMOVED_MARKER not in data, f"marker leaked into ZIP member {member}"
