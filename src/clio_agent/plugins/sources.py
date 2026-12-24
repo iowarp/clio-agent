@@ -39,7 +39,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -163,26 +163,152 @@ ARCHIVE_MAX_BYTES = 256 * 1024 * 1024
 #: An archive larger than this is held on disk beside the checkout while it unpacks.
 _SPOOL_BYTES = 32 * 1024 * 1024
 
+_GIT_SUBCOMMAND = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
+_MAX_GIT_ERROR_LINES = 12
+_MAX_GIT_ERROR_CHARS = 1000
+_PRIVATE_KEY_BLOCK = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)",
+    re.S,
+)
+_GIT_EXTRAHEADER = re.compile(r"(?i)(\bhttp\.(?:[^\s=]+\.)?extraheader\s*=\s*)([^\r\n\"']+)")
+_CREDENTIAL_HEADER = re.compile(
+    r"(?i)\b((?:proxy-)?authorization|cookie|set-cookie|x-api-key|x-auth-token|private-token)"
+    r"(\s*:\s*)([^\r\n\"']+)"
+)
+_AUTH_SCHEME = re.compile(r"(?i)\b(bearer|basic)\s+(?!\[redacted\])([A-Za-z0-9._~+/=-]{6,})")
+_X_ACCESS_TOKEN = re.compile(r"(?i)\b(x-access-token:)([^\s\"'<>@]+)")
+_HTTP_URL_USERINFO = re.compile(r"(?i)\b(https?://)([^/\s\"'<>]+)@")
+_OTHER_URL_USERPASS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)([^/\s:\"'<>]*:[^/\s\"'<>]+)@")
+_URL_SECRET_PARAM = re.compile(
+    r"(?i)([?&#;](?:access_token|refresh_token|id_token|auth_token|private_token|token|"
+    r"api_key|apikey|key|secret|client_secret|password|passwd|passphrase|sig|signature|"
+    r"code|credential|credentials|auth|authorization|pat|x-amz-credential|x-amz-signature|"
+    r"x-amz-security-token)=)([^&#\s\"'<>]+)"
+)
+_KNOWN_TOKEN_SHAPES = re.compile(
+    r"(?<![A-Za-z0-9])(?:"
+    r"gh[pousr]_[A-Za-z0-9]{20,}"
+    r"|github_pat_[A-Za-z0-9_]{20,}"
+    r"|glpat-[A-Za-z0-9_-]{20,}"
+    r"|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}"
+    r"|(?:AKIA|ASIA)[0-9A-Z]{16}"
+    r"|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"
+    r")"
+)
+_REDACTED = "[redacted]"
+
+
+def _git_operation_label(args: Sequence[str]) -> str:
+    """Return the git verb from ``args``, skipping leading ``-c`` pairs and options."""
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            break
+        if arg == "-c":
+            i += 2
+            continue
+        if arg.startswith("-"):
+            i += 1
+            continue
+        return arg if _GIT_SUBCOMMAND.fullmatch(arg) else ""
+    return ""
+
+
+def _active_git_secrets(env_extra: Mapping[str, str] | None = None) -> list[str]:
+    """Collect active credential values that must never appear in git error messages."""
+    secrets: list[str] = []
+    token = current_github_token()
+    if token:
+        secrets.append(token)
+        secrets.append(base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii"))
+    if env_extra:
+        for key, value in env_extra.items():
+            if not value:
+                continue
+            upper = key.upper()
+            if upper.startswith("GIT_CONFIG_VALUE_") or any(
+                marker in upper
+                for marker in ("TOKEN", "SECRET", "PASSWORD", "AUTH", "CREDENTIAL", "KEY")
+            ):
+                secrets.append(value)
+                for part in value.split():
+                    if len(part) >= 8 and part.lower() not in {"authorization:", "basic", "bearer"}:
+                        secrets.append(part)
+    return sorted({s for s in secrets if s}, key=len, reverse=True)
+
+
+def _redact_git_text(text: str, *, secrets: Iterable[str] = ()) -> str:
+    """Remove credentials, auth headers, and URL secrets from git/source error text."""
+    if not text:
+        return ""
+    cleaned = text
+    for secret in secrets:
+        if secret:
+            cleaned = cleaned.replace(secret, _REDACTED)
+    cleaned = _PRIVATE_KEY_BLOCK.sub(_REDACTED, cleaned)
+    cleaned = _GIT_EXTRAHEADER.sub(rf"\1{_REDACTED}", cleaned)
+    cleaned = _CREDENTIAL_HEADER.sub(rf"\1\2{_REDACTED}", cleaned)
+    cleaned = _AUTH_SCHEME.sub(rf"\1 {_REDACTED}", cleaned)
+    cleaned = _X_ACCESS_TOKEN.sub(rf"\1{_REDACTED}", cleaned)
+    cleaned = _HTTP_URL_USERINFO.sub(rf"\1{_REDACTED}@", cleaned)
+    cleaned = _OTHER_URL_USERPASS.sub(rf"\1{_REDACTED}@", cleaned)
+    cleaned = _URL_SECRET_PARAM.sub(rf"\1{_REDACTED}", cleaned)
+    cleaned = _KNOWN_TOKEN_SHAPES.sub(_REDACTED, cleaned)
+    return cleaned
+
+
+def _format_git_error(stderr: str, stdout: str, *, secrets: Iterable[str] = ()) -> str:
+    """Return bounded, redacted Git/SSH output in its original order and words."""
+    raw = (stderr or "").strip() or (stdout or "").strip()
+    if not raw:
+        return ""
+    redacted = _redact_git_text(raw.replace("\r\n", "\n"), secrets=secrets)
+    lines: list[str] = []
+    truncated = False
+    for raw_line in redacted.split("\n"):
+        if "\r" in raw_line:
+            line = next((seg.strip() for seg in reversed(raw_line.split("\r")) if seg.strip()), "")
+        else:
+            line = raw_line.strip()
+        if not line:
+            continue
+        if len(lines) >= _MAX_GIT_ERROR_LINES:
+            truncated = True
+            break
+        lines.append(line)
+    if not lines:
+        return ""
+    detail = "\n".join(lines)
+    if len(detail) > _MAX_GIT_ERROR_CHARS:
+        return f"{detail[: _MAX_GIT_ERROR_CHARS - 3].rstrip()}..."
+    if truncated:
+        return f"{detail}\n..."
+    return detail
+
 
 def _check_revision(source: str, ref: str, commit: str) -> None:
+    safe_source = _redact_git_text(source)
     if commit and not _COMMIT.fullmatch(commit):
-        raise SourceError(f"{source}: commit {commit!r} is not a hexadecimal commit id")
+        raise SourceError(f"{safe_source}: commit {commit!r} is not a hexadecimal commit id")
     if ref.startswith("-"):
-        raise SourceError(f"{source}: ref {ref!r} is not a branch or tag name")
+        raise SourceError(f"{safe_source}: ref {ref!r} is not a branch or tag name")
     if ref:
         try:
             _git(["check-ref-format", "--allow-onelevel", ref], timeout=10)
         except GitMissingError:
             if not _REF.fullmatch(ref):
-                raise SourceError(f"{source}: ref {ref!r} is not a branch or tag name") from None
+                raise SourceError(
+                    f"{safe_source}: ref {ref!r} is not a branch or tag name"
+                ) from None
         except SourceError as exc:
-            raise SourceError(f"{source}: ref {ref!r} is not a branch or tag name") from exc
+            raise SourceError(f"{safe_source}: ref {ref!r} is not a branch or tag name") from exc
 
 
 def _check_declared(url: str) -> None:
     if url.startswith("-") or not _DECLARED_URL.fullmatch(url):
         raise SourceError(
-            f"{url!r}: a marketplace may only point at an https, ssh or git URL, "
+            f"{_redact_git_text(url)!r}: a marketplace may only point at an https, ssh or git URL, "
             "never a folder on this machine"
         )
 
@@ -210,7 +336,8 @@ def _git(
     *,
     env_extra: dict[str, str] | None = None,
 ) -> str:
-    verb = " ".join(a for a in args if not a.startswith(("-", "protocol.")))[:40]
+    operation = _git_operation_label(args)
+    prefix = f"git {operation}" if operation else "git"
     if os.name == "nt":
         # A marketplace's deepest files can pass MAX_PATH below a long store root.
         args = ["-c", "core.longpaths=true", *args]
@@ -222,18 +349,35 @@ def _git(
             args,
             cwd=cwd,
             env=child_env,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             check=False,
         )
     except GitUnavailableError as exc:
-        raise GitMissingError(f"git {verb} failed: {exc}") from exc
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise SourceError(f"git {verb} failed: {exc}") from exc
+        secrets = _active_git_secrets(env_extra)
+        raise GitMissingError(
+            f"{prefix} failed: {_redact_git_text(str(exc), secrets=secrets)}"
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise SourceError(f"{prefix} timed out after {timeout}s") from exc
+    except OSError as exc:
+        secrets = _active_git_secrets(env_extra)
+        raise SourceError(
+            f"{prefix} failed: {_redact_git_text(str(exc), secrets=secrets)}"
+        ) from exc
     if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout).strip().splitlines()[-1:] or [""]
-        raise SourceError(f"git {verb} failed: {detail[0]}")
+        secrets = _active_git_secrets(env_extra)
+        detail = _format_git_error(completed.stderr, completed.stdout, secrets=secrets)
+        message = (
+            f"{prefix} failed: {detail}"
+            if detail
+            else f"{prefix} failed (exit code {completed.returncode})"
+        )
+        raise SourceError(message)
     return completed.stdout.strip()
 
 
@@ -341,18 +485,19 @@ def fetch(
                 _git(["checkout", "-q", "--detach", "FETCH_HEAD", "--"], cwd=staging, timeout=120)
                 head = _git(["rev-parse", "HEAD"], cwd=staging, timeout=30)
         unpacked = not (staging / ".git").exists()
+        safe_url = _redact_git_text(url)
         if commit and not head.startswith(commit[:12]):
-            raise SourceError(f"{url}: fetched {head} but the pin is {commit}")
+            raise SourceError(f"{safe_url}: fetched {head} but the pin is {commit}")
         try:
             # The marker goes first: a checkout half removed is never taken as fetched.
             _archive_marker(cache, key).unlink(missing_ok=True)
             remove_tree(target)
         except OSError as exc:
-            raise SourceError(f"{url}: cannot replace the previous checkout: {exc}") from exc
+            raise SourceError(f"{safe_url}: cannot replace the previous checkout: {exc}") from exc
         try:
             rename_extended(staging, target)
         except OSError as exc:
-            raise SourceError(f"{url}: cannot move the checkout into {target}: {exc}") from exc
+            raise SourceError(f"{safe_url}: cannot move the checkout into {target}: {exc}") from exc
         if unpacked:
             try:
                 _archive_marker(cache, key).write_text(head, encoding="utf-8")
@@ -466,13 +611,17 @@ def _fetch_archive(archive: str, staging: Path, *, url: str, reason: str) -> str
                 _unpack(bundle, staging)
                 head = str(bundle.pax_headers.get("comment", "")).strip()
     except (SourceError, OSError, tarfile.TarError, ValueError) as exc:
-        raise SourceError(f"{url}: GitHub's archive failed: {exc}") from exc
+        secrets = _active_git_secrets()
+        raise SourceError(
+            f"{_redact_git_text(url, secrets=secrets)}: GitHub's archive failed: "
+            f"{_redact_git_text(str(exc), secrets=secrets)}"
+        ) from exc
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head):
-        raise SourceError(f"{url}: GitHub's archive names no commit")
+        raise SourceError(f"{_redact_git_text(url)}: GitHub's archive names no commit")
     logger.info(
         "plugin source fetched without git reason=%s url=%s commit=%s bytes=%d seconds=%.1f",
         reason,
-        url,
+        _redact_git_text(url),
         head,
         capped.read_bytes,
         time.monotonic() - started,
