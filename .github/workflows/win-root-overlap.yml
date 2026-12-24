@@ -1,0 +1,35 @@
+name: Windows connector grant lifecycle
+on:
+  push:
+    branches: [jaimecernuda-win-root-overlap-proof]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Provision the disposable hosted Windows fence
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv sync --python 3.14 --extra dev
+          uv run --no-sync clio-agent sandbox setup --json --yes
+      - name: Real concurrent enabled connectors
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $base = "$env:RUNNER_TEMP\wr"
+          New-Item -Type Directory "$base\tmp"
+          $env:TMPDIR = "$base\tmp"
+          $env:CLIO_AGENT_HOME = "$base\tmp\app\home"
+          $env:CLIO_RUNTIME_STATE_DIR = "$base\tmp\app\runtime"
+          uv run --no-sync python -B -u e2e\win_root_overlap.py baseline
