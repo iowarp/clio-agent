@@ -41,6 +41,7 @@ import importlib.util
 import logging
 import re
 import shutil
+import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -355,8 +356,8 @@ def codex_prefix(
     ]
 
 
-def _windows_dacl_protected(path: Path) -> bool:
-    """Whether ``path``'s Windows DACL blocks inheritance from its parent (``False`` elsewhere)."""
+def _windows_dacl_protected(path: Path) -> bool | None:
+    """Whether the Windows DACL blocks inheritance, or None if it cannot be inspected."""
     if sys.platform != "win32":
         return False
     import ctypes  # noqa: PLC0415
@@ -382,14 +383,43 @@ def _windows_dacl_protected(path: Path) -> bool:
     needed = wintypes.DWORD()
     get_security(str(path), 4, None, 0, ctypes.byref(needed))
     if not needed.value:
-        return False
+        return None
     descriptor = ctypes.create_string_buffer(needed.value)
     if not get_security(str(path), 4, descriptor, needed.value, ctypes.byref(needed)):
-        return False
+        return None
     control, revision = wintypes.WORD(), wintypes.DWORD()
     if not get_control(descriptor, ctypes.byref(control), ctypes.byref(revision)):
-        return False
+        return None
     return bool(control.value & 0x1000)  # SE_DACL_PROTECTED
+
+
+def _inherited_windows_write(path: Path, filesystem: dict[str, str]) -> bool:
+    """Whether this root already inherits the nearest explicit Windows grant.
+
+    Elevated sandbox setup assigns a capability per write root. Stamping both
+    an ancestor and a descendant can race propagation of the ancestor's ACL.
+    Never cross a more specific rule, a reparse point or a protected DACL.
+    """
+    if not path.is_absolute() or ".." in path.parts:
+        return False
+    parent = next((p for p in path.parents if str(p) in filesystem), None)
+    if parent is None or filesystem[str(parent)] != "write":
+        return False
+    while True:
+        try:
+            info = path.lstat()
+        except OSError:
+            return False
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            return False
+        if path == parent:
+            return True
+        if _windows_dacl_protected(path) is not False:
+            return False
+        path = path.parent
 
 
 #: CLIO-owned tool cache subdirectories under ``paths.user_cache_dir()`` whose older Windows
@@ -529,6 +559,15 @@ def compose_codex_spawn(
         if windows_sandbox == "elevated":
             mxc = False
     profile = synthesize_codex_profile(roots, platform=platform, mxc=mxc, read_spec=read_spec)
+    if sys.platform == "win32" and platform.startswith("win") and not mxc:
+        # Only compact the final ACL requests. The caller's ordered roots still
+        # select the cwd, cache owner and workspace for this spawn.
+        filesystem = profile["filesystem"]
+        profile["filesystem"] = {
+            path: mode
+            for path, mode in filesystem.items()
+            if mode != "write" or not _inherited_windows_write(Path(path), filesystem)
+        }
     layer = write_codex_layer(
         "clio",
         profile,
