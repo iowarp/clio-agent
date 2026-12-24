@@ -456,9 +456,13 @@ class PluginService:
         from clio_agent.plugins.loader import tree_digests  # noqa: PLC0415
         from clio_agent.plugins.package_files import source_stamp  # noqa: PLC0415
 
-        snapshot = Path(installed.get("snapshot") or "")
-        if not snapshot.is_dir():
-            logger.info("default marketplace reinstall reason=snapshot_missing path=%s", snapshot)
+        raw_snapshot = str(installed.get("snapshot") or "").strip()
+        snapshot = Path(raw_snapshot) if raw_snapshot else None
+        if snapshot is None or not snapshot.is_dir():
+            logger.info(
+                "default marketplace reinstall reason=snapshot_missing path=%s",
+                raw_snapshot or "<empty>",
+            )
             return False
         stamp = source_stamp(source)
         if installed.get("source_stamp") == stamp:

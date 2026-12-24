@@ -622,6 +622,57 @@ def _sweep_staging(cache: Path, key: str, *, older_than: float) -> None:
             logger.warning("stale plugin source staging kept path=%s error=%s", folder, exc)
 
 
+def detach_cached(cache: Path, name: str) -> tuple[list[Path], list[str]]:
+    """Atomically detach disposable cache ``cache/name`` for deletion outside ``store.lock``.
+
+    Must be called while ``store.lock`` is held. Unlinks the archive marker first and
+    renames ``cache/name`` (plus any stale staging folders) to uniquely named sibling
+    tombstones so a concurrent reinstall cannot be deleted after the lock is released.
+    If a rename fails with ``OSError`` (e.g. an open handle on Windows), falls back to
+    synchronized removal while the lock is still held.
+
+    Returns ``(detached_tombstones, failure_messages)`` so a failure on one target
+    never drops cleanup or reporting responsibility for earlier or later targets.
+    """
+    if not name or name != Path(name).name or name.startswith("."):
+        return [], []
+    detached: list[Path] = []
+    failures: list[str] = []
+    marker = _archive_marker(cache, name)
+    try:
+        marker.unlink(missing_ok=True)
+    except OSError as exc:
+        failures.append(f"{marker}: {exc}")
+    targets: list[Path] = []
+    target = cache / name
+    if target.exists():
+        targets.append(target)
+    if cache.is_dir():
+        now = time.time()
+        for folder in sorted(cache.glob(f".{name}.partial*")):
+            if folder.name != f".{name}.partial":
+                try:
+                    if now - folder.stat().st_mtime < STAGING_GRACE_SECONDS:
+                        continue
+                except OSError:
+                    continue
+            targets.append(folder)
+    for item in targets:
+        trash = cache / f".{name}.trash-{uuid.uuid4().hex[:12]}"
+        try:
+            rename_extended(item, trash)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            try:
+                remove_tree(item)
+            except OSError as exc:
+                failures.append(f"{item}: {exc}")
+        else:
+            detached.append(trash)
+    return detached, failures
+
+
 def remove_cached(cache: Path, name: str) -> None:
     """Delete the fetched checkout ``cache/name`` and every staging folder of it.
 
