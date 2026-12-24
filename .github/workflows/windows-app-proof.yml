@@ -1,0 +1,77 @@
+name: Isolated Windows domain operations
+on:
+  push:
+    branches: [jaimecernuda-windows-domains-final-2380]
+permissions:
+  contents: read
+jobs:
+  domains:
+    runs-on: windows-latest
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [ase, cad]
+    env:
+      APP: ${{ matrix.app }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Verify pins and set up the isolated agent
+        run: |
+          git config --show-origin --get core.autocrlf
+          if ((git config --get core.autocrlf) -ne 'true') { throw 'Checkout changed' }
+          git submodule status
+          if ((git -C external\gact-tui rev-parse HEAD) -ne '8b4fd563ae51b1f2daa05dd0c5fb5446890c2ff3') { throw 'Web pin' }
+          if ((git -C external\clio-agent-marketplace rev-parse HEAD) -ne 'e8c9e20c0090232fde4ccc12589ce7021aaf410b') { throw 'Marketplace pin' }
+          uv sync --locked --python 3.14 --extra dev
+          if ($LASTEXITCODE) { throw 'sync failed' }
+          uv pip install --no-deps --reinstall-package clio-kit 'git+https://github.com/iowarp/clio-kit@821d33f715e911e3aa343cd08ba82b8d480fffdf'
+          if ($LASTEXITCODE) { throw 'kit pin failed' }
+          uv run --no-sync clio-agent sandbox setup --json --yes
+          if ($LASTEXITCODE) { throw 'sandbox setup failed' }
+          "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      - name: Prepare application-local programs
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'app-2380'
+          New-Item -Type Directory $dir
+          function Download($url,$sha,$target) {
+            curl.exe -fsSL --retry 2 --output $target $url
+            if ($LASTEXITCODE -or (Get-FileHash $target).Hash -ne $sha) { throw "Missing or incorrect installer: $target" }
+            Write-Host "Verified $sha"
+          }
+          if ($env:APP -eq 'ase') {
+            Download 'https://github.com/OpenChemistry/avogadroapp/releases/download/2.1.0/Avogadro2-2.1.0-win64.exe' 'B75884AB13412B7C936D99546BA1A5FCB2037DD432895F41CB6CFA0FA5B4D564' "$dir\install.exe"
+            7z x "$dir\install.exe" "-o$dir\av" -y | Select-Object -Last 4
+            $exe = Get-ChildItem "$dir\av" -Recurse -Filter 'avogadro*.exe' | Select-Object -First 1
+            if (!$exe) { throw 'Missing Avogadro' }
+            Download 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z' 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08' "$dir\mesa.7z"
+            7z x "$dir\mesa.7z" "-o$dir\mesa" -y | Select-Object -Last 4
+            Get-ChildItem "$dir\mesa\x64" -Filter '*.dll' | Where-Object {
+              $_.Name -match '^(opengl32|libgallium_wgl|libglapi|libLLVM.*|LLVM.*|dxil|dxcompiler)\.dll$'
+            } | Copy-Item -Destination $exe.DirectoryName
+            "AVOGADRO_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+          }
+          if ($env:APP -eq 'cad') {
+            Download 'https://github.com/prusa3d/PrusaSlicer/releases/download/version_2.9.8/PrusaSlicer-2.9.8.zip' '225b91c988d06b0d6a41baf3bbe213dd6c0b6d4d3513f2f693d564207d080246' "$dir\ps.zip"
+            7z x "$dir\ps.zip" "-o$dir\ps" -y | Select-Object -Last 4
+            $exe = Get-ChildItem "$dir\ps" -Recurse -Filter 'prusa-slicer.exe' | Select-Object -First 1
+            if (!$exe) { throw 'Missing PrusaSlicer' }
+            $exe.FullName
+            $exe.DirectoryName >> $env:GITHUB_PATH
+          }
+      - name: Exercise real operations through GACT
+        run: uv run --no-sync python -u -B e2e\windows_app_proof.py
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.app == 'ase'
+        with:
+          name: Avogadro
+          path: ${{ runner.temp }}/app-2380/Avogadro*.png
+          retention-days: 1
+          if-no-files-found: warn
