@@ -241,7 +241,7 @@ def build_task_tools() -> list[Any]:
 
         invocation = TASK_CALL.get().invocation_id
 
-        def send() -> tuple[MailItem, bool]:
+        def send() -> tuple[MailItem, bool, bool]:
             resolved = app.state.task_history.resolve_handle(target)
             task = app.state.task_history.task_snapshot(resolved) if resolved is not None else None
             recipient = task.owner.session_id if task is not None else target
@@ -262,9 +262,13 @@ def build_task_tools() -> list[Any]:
             held = conversation_stop_hold.holds(
                 app.state.sessions, app.state.task_history, mail.recipient_session, mail
             )
-            return mail, held
+            # A cancelled assignment cannot be resumed (``Conversations.resume``): only the
+            # person's message in that conversation carries what waited.
+            latest = app.state.task_history.latest_assignment(mail.recipient_session)
+            ended = held and latest is not None and latest.terminal_at is not None
+            return mail, held, ended
 
-        mail, held = await app.state.task_history.io.run(send)
+        mail, held, ended = await app.state.task_history.io.run(send)
         result: dict[str, Any] = {
             "message_id": mail.id,
             "session_id": mail.recipient_session,
@@ -277,8 +281,11 @@ def build_task_tools() -> list[Any]:
                 delivery="held",
                 reason="stopped_by_person",
                 message=(
-                    "The person stopped that agent. Your message is kept and is delivered "
-                    "when they resume it or write in its conversation."
+                    "The person stopped that agent and its work ended. Your message is kept "
+                    "and is delivered when they write in its conversation."
+                    if ended
+                    else "The person stopped that agent. Your message is kept and is "
+                    "delivered when they resume it or write in its conversation."
                 ),
             )
             return result
