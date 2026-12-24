@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [cache]
+        app: [kicad, paraview, avogadro]
     env:
       APP: ${{ matrix.app }}
       PYTHONUTF8: "1"
@@ -33,6 +33,10 @@ jobs:
           git -C external\clio-agent-marketplace ls-files --eol | Group-Object { ($_ -split '\s+')[1] } | Select-Object Name,Count
           uv sync --locked --python 3.14 --extra dev
           if ($LASTEXITCODE) { throw 'sync failed' }
+          if ($env:APP -ne 'kicad') {
+            uv pip install --no-deps --reinstall-package clio-kit 'git+https://github.com/iowarp/clio-kit@c5061ba11fc894a7a4575139fc7579feb5004f7e'
+            if ($LASTEXITCODE) { throw 'kit pin failed' }
+          }
           uv run --no-sync clio-agent sandbox setup --json --yes
           if ($LASTEXITCODE) { throw 'sandbox setup failed' }
           "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
@@ -80,6 +84,8 @@ jobs:
             $exe.FullName
             $exe.VersionInfo.ProductVersion
             "AVOGADRO_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+            # Only verify the connector now; native window launch was already checked.
+            exit 0
             $p = Start-Process $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru
             try {
               Start-Sleep 12

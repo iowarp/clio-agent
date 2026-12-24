@@ -93,17 +93,13 @@ def attend(client, sid, tool, args):
                         break
             for q in clio.get(f"/v1/permissions?session_id={sid}&status=pending")["permissions"]:
                 consent = q.get("consent") or {}
-                name = q.get("tool_name") or q.get("tool") or q.get("name") or ""
+                name = q["tool_call"]["tool_name"]
                 print("Question", name, q.get("kind"), consent, q.get("summary"))
                 outside = (
                     consent.get("scope") == "connector_outside_sandbox"
                     and consent.get("connector") == app == "kicad"
                 )
-                ordinary = (
-                    not consent
-                    and name.endswith(tool)
-                    and q.get("kind") not in {"network_egress", "folder_access"}
-                )
+                ordinary = not consent and name.endswith(tool) and q.get("kind") == "external_mcp"
                 if not (outside or ordinary):
                     raise RuntimeError("Unrequested permission")
                 clio.post(f"/v1/permissions/{q['id']}", {"action": "allow"})
@@ -196,6 +192,10 @@ try:
             summary = attend(client, sid, "pcb_get_board_summary", {})
             attend(client, sid, "pcb_get_selection", {})
             assert "10.0.8" in status and "clean-led" in status and summary
+            assert "launcher_cache_lock_runaway" not in clio.log_path().read_text(errors="replace")
+            assert "connector_join_listing_failed" not in clio.log_path().read_text(
+                errors="replace"
+            )
         elif app == "paraview":
             data = clio.workspace / "sample.vtk"
             data.write_text(

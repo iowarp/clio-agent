@@ -65,16 +65,23 @@ class RootedStdioTransport(StdioTransport):
         self._clio_prepared_replacement = fresh
         self._clio_prepare_before_spawn = None
 
-    async def connect(self, **kwargs: Any) -> Any:
-        """Spawn (or reuse) the server, in its working directory made again if it went."""
+    async def prepare_for_spawn(self) -> None:
+        """Finish a deferred build before the caller locks the launcher cache for startup."""
 
         spawning = self._connect_task is None or self._connect_task.done()
         if spawning and self._clio_prepare_before_spawn is not None:
             import asyncio  # noqa: PLC0415
 
-            fresh = await asyncio.to_thread(self._clio_prepare_before_spawn)
-            if fresh is not None:
+            prepare = self._clio_prepare_before_spawn
+            fresh = await asyncio.to_thread(prepare)
+            if fresh is not None and self._clio_prepare_before_spawn is prepare:
                 self._apply_prepared_transport(fresh)
+
+    async def connect(self, **kwargs: Any) -> Any:
+        """Spawn (or reuse) the server, in its working directory made again if it went."""
+
+        await self.prepare_for_spawn()
+        spawning = self._connect_task is None or self._connect_task.done()
         if self.cwd and spawning:
             from clio_agent.tools.mount_failures import recreate_root  # noqa: PLC0415
 

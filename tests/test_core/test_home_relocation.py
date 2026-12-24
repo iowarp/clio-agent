@@ -321,8 +321,8 @@ def test_a_moved_home_is_relocated_from_its_records(
     ]
     service = roots["data"] / "services" / "vm" / "searxng"
     assert json.loads((service / "owner.json").read_text())["root"] == str(service)
-    infrastructure = (roots["state"] / "server" / "infrastructure.json").read_text()
-    assert str(service) in infrastructure and str(old) not in infrastructure
+    infrastructure = json.loads((roots["state"] / "server" / "infrastructure.json").read_text())
+    assert infrastructure["services"]["vm/searxng"]["storage.service_directory"] == str(service)
     assert not (service / "environment" / ".venv").exists()  # rebuilt by a reinstall
     reasons = [entry["reason"] for entry in path_relocation.recorded()]
     assert reasons == [

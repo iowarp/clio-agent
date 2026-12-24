@@ -21,10 +21,7 @@ from clio_agent.tools import (
     shared_direct_connections,
     task_scope,
 )
-from clio_agent.tools.launcher_cache_lock import (
-    aacquire_launcher_cache_lock,
-    uses_shared_launcher_cache,
-)
+from clio_agent.tools.launcher_cache_lock import launcher_for_connect
 from clio_agent.tools.mcp_client_lifecycle import (
     CLIENT_CLOSE_S,
     SERVER_CLOSE_S,
@@ -682,10 +679,12 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
             if direct_client is not None and hold is None:
                 # No host holder on this loop (CLI, tests): this executor owns the connection.
                 logger.info("mcp_direct_namespace_unshared namespace=%s", namespace)
-            if spec is not None and uses_shared_launcher_cache(spec):
-                async with aacquire_launcher_cache_lock(namespace, spec=spec):
-                    client, ctx = await self._enter_namespace(namespace, proxy, ctx, spec, hold)
-            else:
+            transport = (
+                getattr(direct_client, "transport", None)
+                if direct_client is not None
+                else namespace_instances.backend_transport(proxy)
+            )
+            async with launcher_for_connect(namespace, spec, transport):
                 client, ctx = await self._enter_namespace(namespace, proxy, ctx, spec, hold)
         except Exception:
             spawn_diet.spawn_failed(namespace)
