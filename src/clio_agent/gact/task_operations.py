@@ -331,12 +331,16 @@ class TaskOperations:
         settle_awaiting_input: bool = False,
         interrupt_on_mail: bool = False,
         report: bool = False,
+        settle_stopped: bool = False,
     ) -> dict[str, Any]:
         """Await mixed owner observations; timeout/cancellation never cancels a member.
 
         ``settle_awaiting_input`` (a flow's wait) settles a child that yielded, or whose
         turn stopped, with nothing left to wake it as ``awaiting_input`` or ``stopped``
         instead of waiting on it forever (:mod:`clio_agent.gact.assignment_input`).
+        ``settle_stopped`` (an agent's wait) settles only the stopped child: a person's
+        Stop on the child alone leaves its assignment open, and nothing else would end
+        the parent's wait. The parent is told, and decides what follows.
         ``interrupt_on_mail`` returns a truthful snapshot when authorized
         coordination/input needs the caller. It never settles or consumes a task.
         ``report`` (an agent's wait) returns a finished child agent's report without its
@@ -374,7 +378,13 @@ class TaskOperations:
                     # Reading a finished member's report must not occupy the FIFO writer.
                     # _outcomes serializes its final disclosure checks separately.
                     outcomes, unfinished, awaiting = await run_off_loop(
-                        self._outcomes, caller, handles, settle_awaiting_input, wake, report
+                        self._outcomes,
+                        caller,
+                        handles,
+                        settle_awaiting_input,
+                        wake,
+                        report,
+                        settle_stopped,
                     )
                     pending = [row["handle"] for row in unfinished]
                     for handle in pending:
@@ -413,7 +423,13 @@ class TaskOperations:
                         await asyncio.wait_for(changed.wait(), remaining)
                     except TimeoutError:
                         outcomes, unfinished, awaiting = await run_off_loop(
-                            self._outcomes, caller, handles, settle_awaiting_input, None, report
+                            self._outcomes,
+                            caller,
+                            handles,
+                            settle_awaiting_input,
+                            None,
+                            report,
+                            settle_stopped,
                         )
                         return _wait_value(outcomes, unfinished, timed_out=True, awaiting=awaiting)
             finally:
@@ -492,6 +508,7 @@ class TaskOperations:
         settle_awaiting_input: bool = False,
         wake: Callable[[int], None] | None = None,
         report: bool = False,
+        settle_stopped: bool = False,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
         outcomes: list[dict[str, Any]] = []
         pending: list[str] = []
@@ -515,9 +532,13 @@ class TaskOperations:
                 )
                 waiting = (
                     waiting_for_input(self.app, current)
-                    if settle_awaiting_input and current.terminal_at is None and not own_active
+                    if (settle_awaiting_input or settle_stopped)
+                    and current.terminal_at is None
+                    and not own_active
                     else ""
                 )
+                if waiting == AWAITING_INPUT and not settle_awaiting_input:
+                    waiting = ""
                 if own_active:
                     outcomes.append(
                         {"handle": current.handle, "error": "cannot_wait_for_own_active_assignment"}
