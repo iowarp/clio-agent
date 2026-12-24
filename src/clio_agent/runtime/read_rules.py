@@ -395,6 +395,7 @@ def runtime_read_roots() -> tuple[Path, ...]:
             paths.mcp_build_cache_dir(),
             paths.shared_uv_cache_dir(),
             paths.plugin_store_dir(),
+            paths.kit_data_dir(),
             paths.service_data_root() / "services",
             default_sources,
             *([] if resolved_sources == default_sources else [resolved_sources]),
