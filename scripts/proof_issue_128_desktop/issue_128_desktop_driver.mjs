@@ -615,11 +615,17 @@ async function installPageHelpers(page) {
     const lineHeight = parseFloat(getComputedStyle(alert).lineHeight) || rect.height || 1;
     const buttons = [...group.querySelectorAll('button')].map((button) => {
       const r = button.getBoundingClientRect();
+      // Disabled buttons take `pointer-events: none`, which hit testing skips; enable them
+      // for the measurement only so a real overlay is still detected.
+      const inline = button.style.pointerEvents;
+      button.style.pointerEvents = 'auto';
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      button.style.pointerEvents = inline;
       return {
         text: button.textContent,
         inside_viewport: inside(r, viewport),
         clipped: button.scrollWidth > button.clientWidth + 1,
-        covered: !button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+        covered: !button.contains(top),
       };
     });
     return {
@@ -761,7 +767,8 @@ async function phaseAgentDelete(page, api) {
     set_size: setSize,
     after: narrow,
     configured_min_width: NATIVE_MIN_WIDTH,
-    phone_width_reachable_natively: false,
+    // set_size is not bound by minWidth; a person dragging the edge stops at the minimum.
+    phone_width_reached_natively: narrow.inner_width <= 400,
   });
   if (!verdict.native_narrow) verdict.reasons.push(`the native window stayed ${narrow.inner_width}px wide`);
 
