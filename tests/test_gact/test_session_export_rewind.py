@@ -1503,7 +1503,7 @@ def test_pending_interactions_skips_full_history_and_export_reads_each_trace_onc
                 },
             },
         )
-        assert dl_resp.status_code == 200
+        assert dl_resp.status_code == 200, dl_resp.text
         assert sorted(event_reads) == sorted([sid, child_sid])
         fetched = client.get(dl_resp.json()["download_path"])
         assert fetched.status_code == 200
@@ -2067,7 +2067,7 @@ def test_native_export_snapshot_strips_discarded_tasks_and_artifact_versions(
                 "tsk_other_sess",
             ]
             assert task_resp["total"] == 2
-            art_resp = _resp_json(f"/v1/workspaces/{wid}/artifacts")
+            art_resp = _resp_json(f"/v1/sessions/{sid}/artifacts")
             arts = art_resp["artifacts"]
             assert [a["name"] for a in arts] == ["report.md"]
             assert arts[0]["latest_version"] == 1
