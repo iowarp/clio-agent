@@ -1,0 +1,40 @@
+name: Proof 2371 reasoning stream (temp)
+
+# Scratch proof for #2371/#2372 on hosted Windows. Not for merge.
+on:
+  push:
+    branches: [jaimecernuda-2371-hosted-proof]
+
+jobs:
+  proof:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --python 3.14 --extra dev --extra claude-code --extra copilot
+      - name: Install the pinned ripgrep the file search tools run
+        run: dirname "$(uv run python -m clio_agent.runtime.ripgrep)" >> "$GITHUB_PATH"
+      - name: Provision the Windows write fence
+        run: |
+          uv run clio-agent sandbox setup --json --yes
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Record the candidate under test
+        run: git log -3 --format='%H %s' | tee proof-heads.txt
+      - name: Controlled reasoning stream through the real parent/child task path
+        run: uv run --no-sync python -m pytest e2e/test_proof_2371_reasoning_stream.py -p no:cacheprovider -rs -s -v --durations=0
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-2371
+          path: |
+            .cloud-run/proof-2371
+            proof-heads.txt
+          if-no-files-found: warn
+          retention-days: 14
