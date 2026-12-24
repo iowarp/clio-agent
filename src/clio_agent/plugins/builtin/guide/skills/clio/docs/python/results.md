@@ -164,6 +164,8 @@ A run can use several models, some without a known cost. `cost_usd` is then the 
 
 `result.tasks` lists the subagents and background work the run started. Each has a `kind`, `label`, `status`, `activity` and `result()`. A parent can finish its reply while a peer is still `active` with `activity == "waiting_for_input"`. Continue the child's `session_id` with the answer; the original `handle` identifies the task through completion.
 
+An approval is different from a reply. While a tool is waiting for permission, `client.tasks.query()` shows `activity == "waiting_permission"` on the owning conversation task. Open **Activity → Needs you → Review** to approve or decline in that conversation. If several calls need approval, the task stays there until the last request is resolved.
+
 ## What happened, step by step
 
 | Read | To get |
