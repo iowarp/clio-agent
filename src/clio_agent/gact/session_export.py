@@ -207,12 +207,19 @@ def _missing_offer_history_issues(
         plugin_id = str(result.get("plugin") or result.get("connector") or "").strip()
         card_shown = (
             outcome == "plugin_offer_shown"
-            or refusal == "plugin_offer_declined"
-            or error == "plugin_offer_cancelled"
+            or refusal in {"plugin_offer_declined", "connector_offer_declined"}
+            or (refusal == "connector_values_declined" and "reason" in result)
+            or error in {"plugin_offer_cancelled", "connector_offer_cancelled"}
         )
+        added_now = (
+            result.get("already_here") is False
+            or result.get("already_on") is False
+            or result.get("already") is False
+        )
+        needs_set = isinstance(result.get("needs_set"), list) and bool(result.get("needs_set"))
         if (
             not card_shown
-            and result.get("already") is False
+            and (added_now or needs_set)
             and plugin_id
             and not result.get("trusted_now")
         ):

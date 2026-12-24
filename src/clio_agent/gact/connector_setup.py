@@ -289,6 +289,7 @@ def _sanitized_resolved_record(row: Mapping[str, Any]) -> dict[str, Any] | None:
         "invocation_id": str(row.get("invocation_id") or ""),
         "asks_sign_in": bool(row.get("asks_sign_in")),
         "connector_enabled": bool(row.get("connector_enabled")),
+        **({"detached": True} if row.get("detached") else {}),
         "created_at": str(row.get("created_at") or _now()),
         "updated_at": str(row.get("updated_at") or row.get("created_at") or _now()),
     }
