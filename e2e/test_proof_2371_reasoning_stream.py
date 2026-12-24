@@ -543,6 +543,9 @@ def _stop_case(
             "the parent still waits after its child was stopped",
             proof.data.get("after_stop_timeline", [])[-3:],
         )
+        if not settle:
+            told = json.dumps(proof.data["parent_tools"], default=str)
+            assert "stopped" in told.lower(), told[:4000]
     finally:
         proof.save()
 
