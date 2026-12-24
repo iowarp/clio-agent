@@ -306,6 +306,7 @@ async def follow_up(
                     "active_turn_started_at": stamp,
                     "disposition": "yield",
                     "last_output": None,
+                    "yield_turn_id": None,
                     "input_evidence": merged_pins,
                     "evidence_assignment": (
                         task.handle if merged_pins else details.evidence_assignment

@@ -505,6 +505,8 @@ class AssignmentDetails(TaskRecord):
     context_epoch: str = ""
     context_epoch_after: str | None = None
     last_output: CoreReference | None = None
+    #: A subagent can yield repeatedly within one assignment turn, even with identical output.
+    yield_turn_id: str | None = None
     disposition: Literal["yield", "complete"] = "yield"
     #: Declared at spawn: a standing assignment (SPOTTER's watcher) keeps its handle
     #: across check segments; only cancellation or a failed check ends it.

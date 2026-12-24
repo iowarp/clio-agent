@@ -154,6 +154,7 @@ def clear_model_context(self: Conversations, sid: str, question: str, boundary: 
                     "context_epoch_after": boundary,
                     "context": None,
                     "last_output": None,
+                    "yield_turn_id": None,
                 }
             ).model_dump(mode="json"),
         )
@@ -452,6 +453,9 @@ def _finish_segment(
                     "context": outcome.context or details.context,
                     "disposition": disposition,
                     "last_output": output,
+                    "yield_turn_id": segment.turn_id
+                    if current.kind == "Subagent" and disposition == "yield"
+                    else None,
                     "turns": updated_turns,
                 }
             ).model_dump(mode="json"),
@@ -556,6 +560,7 @@ async def complete_deferred(
                     update={
                         "disposition": "complete",
                         "last_output": completion.result,
+                        "yield_turn_id": None,
                         "context": completion.context or details.context,
                     }
                 ).model_dump(mode="json"),

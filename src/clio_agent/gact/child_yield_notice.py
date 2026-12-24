@@ -45,9 +45,18 @@ YIELD_MESSAGE = (
 )
 
 
-def _current_yield(app: Any, task: TaskSnapshot) -> bool:
+def _episode_prefix(task: TaskSnapshot) -> str:
+    # The content-addressed details include the segment ID, even for identical answers.
+    assert task.details is not None
+    return f"{YIELD_EPISODE}{task.turn}:{task.details.content_id}:"
+
+
+def _current_yield(app: Any, task: TaskSnapshot | None, episode: str) -> bool:
     if (
-        task.kind != "Subagent"
+        task is None
+        or task.kind != "Subagent"
+        or task.details is None
+        or not episode.startswith(_episode_prefix(task))
         or task.activity not in {"yielded", "waiting_for_input"}
         or task.terminal_at is not None
         or app.state.conversations.cancelling(task)
@@ -60,11 +69,11 @@ def _current_yield(app: Any, task: TaskSnapshot) -> bool:
 
 def is_stale(app: Any, item: MailItem) -> bool:
     """A queued yield must not wake the parent for a newer or stopped child turn."""
-    if item.kind != "attention" or not (item.episode or "").startswith(YIELD_EPISODE):
+    episode = item.episode or ""
+    if item.kind != "attention" or not episode.startswith(YIELD_EPISODE):
         return False
     task = app.state.task_history.task_snapshot(item.handle) if item.handle else None
-    # Task publication stamps an attention notice with the source snapshot's updated_at.
-    return task is None or item.created_at != task.updated_at or not _current_yield(app, task)
+    return not _current_yield(app, task, episode)
 
 
 def tell_owner(app: Any, task: TaskSnapshot, turn_id: str) -> str:
@@ -77,15 +86,14 @@ def tell_owner(app: Any, task: TaskSnapshot, turn_id: str) -> str:
     (``""`` for a child that is not waiting).
     """
     history = app.state.task_history
+    if task.details is None:
+        return ""
+    episode = _episode_prefix(task) + turn_id
     with history.serialized():
-        if history.task_snapshot(task.handle) != task:
+        if not _current_yield(app, history.task_snapshot(task.handle), episode):
             return ""
-        details = (
-            AssignmentDetails.model_validate(history.read_content(task.details))
-            if task.details
-            else AssignmentDetails()
-        )
-        if details.standing:
+        details = AssignmentDetails.model_validate(history.read_content(task.details))
+        if details.standing or details.yield_turn_id != turn_id:
             return ""
         waiting = waiting_for_input(app, task)
         if waiting != AWAITING_INPUT:
@@ -100,11 +108,9 @@ def tell_owner(app: Any, task: TaskSnapshot, turn_id: str) -> str:
             },
         )
         # A Stop can take effect before its cancellation snapshot reaches Core.
-        if history.task_snapshot(task.handle) != task or not _current_yield(app, task):
+        if not _current_yield(app, history.task_snapshot(task.handle), episode):
             return ""
-        publish_task_notice(
-            history, task, episode=f"{YIELD_EPISODE}{turn_id}", attention_content=content
-        )
+        publish_task_notice(history, task, episode=episode, attention_content=content)
     return "published"
 
 
