@@ -196,6 +196,14 @@ class TaskOperations:
             TaskAccess(self.history, caller).require(value["handle"], "read")
         return value
 
+    def _rollback_discarded(self) -> Callable[[TaskSnapshot], bool] | None:
+        """Return a scoped rollback discard predicate for live task reads/observations."""
+        if self.app is None:
+            return None
+        from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
+
+        return TaskRollbackFilter(self.app, self.history).is_discarded
+
     def _read_result(
         self,
         caller: TaskCaller,
@@ -206,6 +214,11 @@ class TaskOperations:
     ) -> dict[str, Any]:
         """Capture a retained reference and read its bounded page without serializing writers."""
         canonical = self.history.resolve_handle(handle) or handle
+        is_discarded = self._rollback_discarded()
+        if is_discarded is not None:
+            snap = self.history.task_snapshot(canonical)
+            if snap is not None and is_discarded(snap):
+                raise TaskAccessDenied("Task is unavailable")
         position = read_cursor(cursor, caller, canonical) if cursor is not None else {}
         current = None
         if position.get("mode") != "shared_evidence":
@@ -485,12 +498,15 @@ class TaskOperations:
         awaiting: list[str] = []
         observed: dict[str, TaskSnapshot] = {}
         checks: dict[int, tuple[str, CoordinationRight]] = {}
+        is_discarded = self._rollback_discarded()
         # Waiting on a handle waits on its forks too (task_forks): read again on every
         # pass, since a fork may be created while the wait is open.
         for handle in family_members(self.history, handles):
             access = TaskAccess(self.history, caller)
             try:
                 current = access.require(handle, "observe")
+                if is_discarded is not None and is_discarded(current):
+                    raise TaskAccessDenied("Task is unavailable")
                 own_active = (
                     not caller.human_action
                     and current.kind in {"Session", "Subagent"}
@@ -720,8 +736,16 @@ class TaskOperations:
         include_state: bool = False,
         pattern: re.Pattern[str] | None = None,
     ) -> dict[str, Any]:
+        is_discarded = self._rollback_discarded()
         result = read_observations(
-            self.history, caller, handles, previous, row_limit, include_state, pattern
+            self.history,
+            caller,
+            handles,
+            previous,
+            row_limit,
+            include_state,
+            pattern,
+            is_discarded=is_discarded,
         )
         if self.app is not None and isinstance(result, dict):
             from clio_agent.gact.relay_run_views import view_evidence  # noqa: PLC0415
@@ -731,8 +755,12 @@ class TaskOperations:
             access = TaskAccess(self.history, caller)
             for handle in handles:
                 if evidence := view_evidence(self.app, handle):
-                    _, _, readable, _ = resolve_observed_target(access, handle)
-                    if readable:
+                    current, _, readable, _ = resolve_observed_target(access, handle)
+                    if (
+                        readable
+                        and current is not None
+                        and (is_discarded is None or not is_discarded(current))
+                    ):
                         views_by_handle[handle] = evidence
             if views_by_handle:
                 result["views"] = views_by_handle
@@ -747,9 +775,23 @@ class TaskOperations:
     ) -> list[dict[str, str]]:
         errors: list[dict[str, str]] = []
         every = progress_every_s if enabled else None
+        is_discarded = self._rollback_discarded()
         access = TaskAccess(self.history, caller)
+        candidates: list[tuple[str, TaskSnapshot | None, bool, bool]] = []
         with self.history.serialized():
             for handle in handles:
+                current, _, readable, projected = resolve_observed_target(access, handle)
+                candidates.append((handle, current, readable, projected))
+        discarded_handles = {
+            handle
+            for handle, current, _, _ in candidates
+            if current is not None and is_discarded is not None and is_discarded(current)
+        }
+        with self.history.serialized():
+            for handle in handles:
+                if handle in discarded_handles:
+                    errors.append({"handle": handle, "error": "task_unavailable"})
+                    continue
                 current, _, readable, projected = resolve_observed_target(access, handle)
                 if current is None or not readable:
                     errors.append({"handle": handle, "error": "task_unavailable"})

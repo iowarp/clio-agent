@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
 from clio_agent.arc.task_types import TaskSnapshot
@@ -54,6 +55,8 @@ def read_observations(
     row_limit: int | None = None,
     include_state: bool = False,
     pattern: re.Pattern[str] | None = None,
+    *,
+    is_discarded: Callable[[TaskSnapshot], bool] | None = None,
 ) -> dict[str, Any]:
     """Advance only returned rows/bytes; preserve omitted positions in the opaque cursor."""
     if row_limit is not None and (type(row_limit) is not int or row_limit < 1):
@@ -92,6 +95,8 @@ def read_observations(
         with history.serialized():
             access = TaskAccess(history, caller)
             current, view, readable, is_projected_job = resolve_observed_target(access, handle)
+        if current is not None and is_discarded is not None and is_discarded(current):
+            current, view, readable, is_projected_job = None, {}, False, False
         if current is None:
             if positions.get(handle) != "unavailable":
                 if row_limit is None or len(rows) < row_limit:
@@ -147,7 +152,8 @@ def read_observations(
         positions[handle] = position
         next_start = (index + 1) % len(handles)
         rows.append(view)
-    # Recheck the entire batch: reading a later member may overlap a grant change.
+    # Recheck the entire batch: reading a later member may overlap a grant change or rewind.
+    rechecked: list[tuple[dict[str, Any], TaskSnapshot | None, dict[str, Any], bool]] = []
     with history.serialized():
         access = TaskAccess(history, caller)
         for row in rows:
@@ -155,19 +161,20 @@ def read_observations(
             if row.get("error"):
                 continue
             latest, latest_view, latest_readable, _ = resolve_observed_target(access, handle)
-            if latest is None:
-                row.clear()
-                row.update(handle=handle, error="task_unavailable")
-                positions[handle] = "unavailable"
-                outputs.pop(handle, None)
-                any_settled = True
-            elif not latest_readable:
-                row.clear()
-                row.update(latest_view)
-                positions[handle] = hashlib.sha256(
-                    json.dumps(row, sort_keys=True).encode()
-                ).hexdigest()
-                outputs.pop(handle, None)
+            rechecked.append((row, latest, latest_view, latest_readable))
+    for row, latest, latest_view, latest_readable in rechecked:
+        handle = row["handle"]
+        if latest is None or (is_discarded is not None and is_discarded(latest)):
+            row.clear()
+            row.update(handle=handle, error="task_unavailable")
+            positions[handle] = "unavailable"
+            outputs.pop(handle, None)
+            any_settled = True
+        elif not latest_readable:
+            row.clear()
+            row.update(latest_view)
+            positions[handle] = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
+            outputs.pop(handle, None)
     return {
         "tasks": rows,
         "settled": settled,

@@ -379,6 +379,9 @@ def read_task_context(
         key not in handles or not isinstance(value, dict) for key, value in positions.items()
     ):
         raise ValueError("Task context cursor positions are invalid")
+    from clio_agent.gact.session_export_active import TaskRollbackFilter  # noqa: PLC0415
+
+    rollback_filter = TaskRollbackFilter(app, app.state.task_history)
     # A page is one result in the reading model's context (at least a character, so a
     # cursor always advances); the transcript preview bound is not the model's.
     bound = max(1, result_room().chars)
@@ -387,6 +390,9 @@ def read_task_context(
     for handle in handles:
         try:
             task = TaskAccess(app.state.task_history, caller).require(handle, "read")
+            if rollback_filter.is_discarded(task):
+                pages.append({"handle": handle, "error": "task_unavailable"})
+                continue
             messages = task_messages(app, caller, task, history)
             rows = (
                 [message.to_wire() for message in messages]
