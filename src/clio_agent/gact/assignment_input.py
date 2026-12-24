@@ -13,8 +13,11 @@ A child whose turn stopped (Stop, or a recoverable error such as a provider time
 also keeps its assignment open for a retry, and held a flow the same way (live: a
 deep-research critic's model call stalled, the no-progress bound ended its turn, and
 the flow waited on it for good). It settles as :data:`STOPPED` with what its turn
-recorded, the error included. A child whose own cancellation is underway is not
-settled here: its cancellation ends it, and the flow sees it cancelled.
+recorded, the error included. A react parent's wait settles a stopped child the same
+way (a person's Stop on the child alone left the parent waiting with nothing to wake
+it); a yielded child stays pending there, since the parent can message it. A child
+whose own cancellation is underway is not settled here: its cancellation ends it,
+and the flow sees it cancelled.
 """
 
 from __future__ import annotations
