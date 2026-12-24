@@ -239,6 +239,15 @@ def _direct_requests(clio: Clio, request: str) -> None:
     assert all(r["user_agent"] == "fx/0.0.21" for r in rows), clio.model.journal()
 
 
+def _coding_task(clio: Clio, client: ClioClient, parent: str) -> list[dict[str, Any]]:
+    """Attend the parent's spawn without granting any of the child's edits."""
+    for question in client.permissions.list(session_id=parent, status="pending").permissions:
+        assert question.tool_call.tool_name == "spawn_agent_task", question
+        assert question.tool_call.input.get("agent") == "coder", question
+        client.permissions.respond(question.id, "allow")
+    return clio.get(f"/v1/sessions/{parent}/agent-tasks")["tasks"]
+
+
 def _rewind_failure(clio: Clio, response: httpx.Response) -> str:
     """Keep the refusal and peer reason, never the raw body, stderr or recovery token."""
     elapsed = response.elapsed.total_seconds()
@@ -331,9 +340,14 @@ def test_installed_coder(coding_server: Clio) -> None:
         )
         assert response.is_success, response.text
         client.messages.post(parent, "Delegate this to the coding agent.")
-        (task,) = wait_for(
-            lambda: clio.get(f"/v1/sessions/{parent}/agent-tasks")["tasks"], 90, "a coding task"
-        )
+        try:
+            (task,) = wait_for(lambda: _coding_task(clio, client, parent), 90, "a coding task")
+        except pytest.fail.Exception:
+            print("Parent:", client.sessions.get(parent).status)
+            print("Messages:", client.messages.list(parent))
+            print("Pending:", client.permissions.list(session_id=parent, status="pending"))
+            print(clio.explain())
+            raise
         handle = task["task_id"]
         child = task["child_session_id"]
         _, second = _report(clio, client, child, delegated, attended=True)
