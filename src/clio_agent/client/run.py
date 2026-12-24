@@ -190,12 +190,14 @@ class RunEngine:
                         # this session: the run ends when a turn completes unblocked.
                         redriven = bool(event.payload.get("stop_hook_redrive"))
                         if redriven:
+                            flight.redriven_messages.append(event.message_id)
                             continue
                         waiting = self.turns_due(flight, done) if self.turns_due else set()
                         waiting = waiting or self._end_turn(flight, done)
                         if not waiting:
                             yield _End(event)
                             return
+                        flight.redriven_messages.clear()
                         targets |= waiting
                 if flight.overdue:
                     return  # the server did not settle the stopped turn in time
@@ -304,6 +306,7 @@ class RunEngine:
         status = Status.completed
         text = said = trace_id = ""
         submitted: dict[str, Any] | None = None
+        message = None
         if completed is not None:
             message = self.client.messages.get(self.session_id, completed.message_id)
             text, said = final_answer(message), message.text()
@@ -336,6 +339,17 @@ class RunEngine:
             error = _stop_error(flight, error, confirmed=completed is not None)
         if error is not None:
             status = Status.cancelled if error.code in _CANCELLED else Status.failed
+        elif message is not None and message.stop_reason == "end_turn" and not text:
+            # A Stop hook can elicit the same answer twice. Only the first copy is
+            # kept. Follow explicit drops in this chain, never a previous request.
+            for message_id in reversed(flight.redriven_messages):
+                if message.metadata.get("restated_answer_dropped") is not True:
+                    break
+                message = self.client.messages.get(self.session_id, message_id)
+                if message.error_info is not None or message.stop_reason != "end_turn":
+                    break
+                if text := final_answer(message):
+                    break
         return RunResult(
             status=status,
             text=text,
