@@ -2476,6 +2476,20 @@ def test_rewound_and_retained_add_cold_restart_hides_private_metadata_across_vie
                     "payload": {},
                 },
                 {
+                    "event_id": "ev_t1_call_start",
+                    "session_id": sid,
+                    "turn_id": "t1",
+                    "occurred_at": "2026-07-01T18:00:02Z",
+                    "event_type": "tool.call.started",
+                    "status": "running",
+                    "subject": {"call_id": "call_add_ret", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_add_ret",
+                        "tool": "offer_plugin",
+                        "args": {"plugin": "demo-plugin"},
+                    },
+                },
+                {
                     "event_id": "ev_t1_call",
                     "session_id": sid,
                     "turn_id": "t1",
@@ -2512,6 +2526,20 @@ def test_rewound_and_retained_add_cold_restart_hides_private_metadata_across_vie
                     "status": "running",
                     "subject": {"message_id": "u_rew"},
                     "payload": {},
+                },
+                {
+                    "event_id": "ev_t2_call_start",
+                    "session_id": sid,
+                    "turn_id": "t2",
+                    "occurred_at": "2026-07-01T18:01:02Z",
+                    "event_type": "tool.call.started",
+                    "status": "running",
+                    "subject": {"call_id": "call_add_rew", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_add_rew",
+                        "tool": "offer_plugin",
+                        "args": {"plugin": "demo-plugin"},
+                    },
                 },
                 {
                     "event_id": "ev_t2_call",
@@ -2805,6 +2833,20 @@ def test_repeated_plugin_offers_do_not_mask_missing_history_for_distinct_invocat
             sid_a,
             [
                 {
+                    "event_id": "ev_a1_start",
+                    "session_id": sid_a,
+                    "turn_id": "ta1",
+                    "occurred_at": "2026-07-01T19:00:01Z",
+                    "event_type": "tool.call.started",
+                    "status": "running",
+                    "subject": {"call_id": "call_offer_old", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_offer_old",
+                        "tool": "offer_plugin",
+                        "args": {"plugin": "demo-plugin"},
+                    },
+                },
+                {
                     "event_id": "ev_a1",
                     "session_id": sid_a,
                     "turn_id": "ta1",
@@ -2820,6 +2862,20 @@ def test_repeated_plugin_offers_do_not_mask_missing_history_for_distinct_invocat
                             "plugin": "demo-plugin",
                             "offered": True,
                         },
+                    },
+                },
+                {
+                    "event_id": "ev_a2_start",
+                    "session_id": sid_a,
+                    "turn_id": "ta2",
+                    "occurred_at": "2026-07-01T19:02:01Z",
+                    "event_type": "tool.call.started",
+                    "status": "running",
+                    "subject": {"call_id": "call_offer_new", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_offer_new",
+                        "tool": "offer_plugin",
+                        "args": {"plugin": "demo-plugin"},
                     },
                 },
                 {
@@ -2913,6 +2969,20 @@ def test_repeated_plugin_offers_do_not_mask_missing_history_for_distinct_invocat
             sid_b,
             [
                 {
+                    "event_id": "ev_b1_start",
+                    "session_id": sid_b,
+                    "turn_id": "tb1",
+                    "occurred_at": "2026-07-01T19:10:01Z",
+                    "event_type": "tool.call.started",
+                    "status": "running",
+                    "subject": {"call_id": "call_leg_1", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_leg_1",
+                        "tool": "offer_plugin",
+                        "args": {"plugin": "demo-plugin"},
+                    },
+                },
+                {
                     "event_id": "ev_b1",
                     "session_id": sid_b,
                     "turn_id": "tb1",
@@ -2928,6 +2998,20 @@ def test_repeated_plugin_offers_do_not_mask_missing_history_for_distinct_invocat
                             "plugin": "demo-plugin",
                             "offered": True,
                         },
+                    },
+                },
+                {
+                    "event_id": "ev_b2_start",
+                    "session_id": sid_b,
+                    "turn_id": "tb2",
+                    "occurred_at": "2026-07-01T19:12:01Z",
+                    "event_type": "tool.call.started",
+                    "status": "running",
+                    "subject": {"call_id": "call_leg_2", "tool": "offer_plugin"},
+                    "payload": {
+                        "call_id": "call_leg_2",
+                        "tool": "offer_plugin",
+                        "args": {"plugin": "demo-plugin"},
                     },
                 },
                 {

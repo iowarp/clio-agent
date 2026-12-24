@@ -99,7 +99,7 @@ def _tool_records(
                 continue
             if row["source"] == "semantic_trace":
                 row["source"] = "mixed_history"
-            row["tool"] = part.get("name", row.get("tool", ""))
+            row["tool"] = part.get("name") or part.get("tool_name") or row.get("tool", "")
             row[key] = part.get("input") if key == "input" else part.get("result", part.get("text"))
     return list(calls.values())
 
