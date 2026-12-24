@@ -444,7 +444,9 @@ ARGUMENTS: dict[str, dict[str, str]] = {
         "approved": "What was approved with nobody there: each question and its answer.",
         "refused": "What needed a person, or the script's functions refused: `what`, `why`, "
         "`reason` and `session_id`.",
-        "message_id": "The message that holds the answer; `chat.rewind(to=...)` takes it.",
+        "message_id": "The completed message's ID, for `chat.rewind(to=...)`. If a Stop hook "
+        "elicits a duplicate answer, `text` returns the original and this ID stays with the "
+        "final message.",
         "usage": "Tokens and cost (`Usage`).",
     },
     "ErrorInfo": {
