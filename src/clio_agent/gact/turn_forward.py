@@ -313,6 +313,7 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
 
         with timer.phase("agent.build"):
             module = await _run_turn_setup_off_loop(state, build_module)
+        state.turn_provider_config = getattr(module, "_provider_config", None)
         built = list(getattr(module, "tools", None) or ())
         unlisted = unlisted_tool_names(dynamic_agent.metadata, (t.name for t in built))
         if unlisted:

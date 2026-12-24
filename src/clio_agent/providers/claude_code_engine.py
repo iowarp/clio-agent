@@ -623,7 +623,14 @@ class _Turn:
         return release
 
     def _note_usage(self, message: Any) -> None:
-        if usage := _bridge.sdk_result_usage(message):
+        from clio_agent.providers.capabilities.dialects.claude_code import (  # noqa: PLC0415
+            resolve_configured_model_id,
+        )
+
+        resolved_model = resolve_configured_model_id(self.model)
+        if usage := _bridge.sdk_result_usage(
+            message, model=self.model, resolved_model=resolved_model
+        ):
             self.usage = usage
         if getattr(message, "stop_reason", None):
             self.stop_reason = str(message.stop_reason)
@@ -772,8 +779,8 @@ class _Turn:
             StreamEndEvent(
                 finish_reason=finish or ("tool_call" if split.calls else "stop"),
                 usage=self._end_usage(),
-                # The SDK's own subscription-priced cost (absent when it reported none).
-                provider_data=_cost_data(self.usage, self.session_id),
+                # The SDK's own subscription-priced cost and per-prompt context reading.
+                provider_data=_end_provider_data(self.usage, self.session_id),
             )
         )
         return out
@@ -798,7 +805,7 @@ class _Turn:
             StreamEndEvent(
                 finish_reason=finish,
                 usage=self._end_usage(),
-                provider_data=_cost_data(self.usage, self.session_id),
+                provider_data=_end_provider_data(self.usage, self.session_id),
             ),
         ]
 
@@ -863,6 +870,31 @@ def _cost_data(usage: dict[str, Any], session_id: str) -> dict[str, Any] | None:
         previous = _SESSION_COST.get(session_id, 0.0)
         _SESSION_COST[session_id] = float(cost)
     return {"cost_usd": max(0.0, float(cost) - previous)}
+
+
+def _end_provider_data(usage: dict[str, Any], session_id: str) -> dict[str, Any] | None:
+    """Combine per-call cost and unambiguous per-prompt context reading for ``StreamEndEvent``."""
+    data = dict(_cost_data(usage, session_id) or {})
+    context_window = usage.get("context_window")
+    context_tokens = usage.get("context_tokens")
+    if (
+        isinstance(context_window, int)
+        and not isinstance(context_window, bool)
+        and context_window > 0
+        and isinstance(context_tokens, int)
+        and not isinstance(context_tokens, bool)
+        and context_tokens > 0
+    ):
+        from clio_agent.lm.provider_measure import (  # noqa: PLC0415
+            CONTEXT_LIMIT_KEY,
+            CONTEXT_TOKENS_KEY,
+        )
+
+        data[CONTEXT_TOKENS_KEY] = context_tokens
+        data[CONTEXT_LIMIT_KEY] = context_window
+    elif usage.get("aggregate_billing_only") is True:
+        data["aggregate_billing_only"] = True
+    return data or None
 
 
 def _forget_costs(session_ids: list[str]) -> None:

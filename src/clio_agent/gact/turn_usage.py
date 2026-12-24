@@ -140,14 +140,31 @@ def roll_up_usage(state: "TurnState", pred: Any) -> None:
         )
 
 
+def _config_matches_usage_model(cfg: Any, usage_model: str) -> bool:
+    """Return whether ``cfg`` owns the LM call that reported ``usage_model``."""
+
+    model = str(getattr(cfg, "model", "") or "").strip()
+    if not model or not usage_model:
+        return False
+    if usage_model == model or usage_model.endswith("/" + model):
+        return True
+    if str(getattr(cfg, "provider", "") or "") == "claude_code":
+        from clio_agent.gact.runtime.context_tokens import (  # noqa: PLC0415
+            _normalize_claude_code_model,
+        )
+
+        return _normalize_claude_code_model(usage_model) == _normalize_claude_code_model(model)
+    return False
+
+
 def context_usage_metadata_patch(
     state: "TurnState", session: Any, assistant_msg: Any
 ) -> dict[str, Any] | None:
     """Return the ``{"context_usage_by_scope": ...}`` metadata patch for finalize.
 
     Moved out of ``turn_finalize.py`` (#1333 ratchet payment). Records this turn's
-    prompt usage under the scope that actually ran it (the session's pinned agent,
-    falling back to the turn's invocation/active agent, then "main"), keyed onto
+    prompt usage under the scope that actually ran it (the turn's invocation/active
+    agent, falling back to the session's pinned agent, then "main"), keyed onto
     the session metadata's running per-scope map so a multi-agent session's usage
     stays attributable per scope rather than overwritten by whichever agent ran
     last. ``None`` when the turn recorded no usage (nothing to patch).
@@ -165,19 +182,24 @@ def context_usage_metadata_patch(
     session_agent_id = (
         str(session_agent.get("id") or "") if isinstance(session_agent, Mapping) else ""
     )
-    usage_scope = session_agent_id or state.invocation_agent_id or state.active_agent_id or "main"
+    usage_scope = state.invocation_agent_id or state.active_agent_id or session_agent_id or "main"
     from clio_agent.gact.runtime.context_tokens import _resolve_expert_context_window
 
-    cfg = getattr(
+    turn_cfg = getattr(state, "turn_provider_config", None)
+    global_cfg = getattr(
         getattr(getattr(state.app, "state", None), "agent", None), "_provider_config", None
     )
-    model = str(getattr(cfg, "model", "") or "")
+    cfg = turn_cfg if turn_cfg is not None else global_cfg
     usage_model = str(state.last_prompt_usage.get("model") or "")
     window = (
         _resolve_expert_context_window(cfg)
-        if model and (usage_model == model or usage_model.endswith("/" + model))
+        if cfg is not None and _config_matches_usage_model(cfg, usage_model)
         else 0
     )
+    if not window and usage_model:
+        from clio_agent.lm.provider_measure import enforced_window  # noqa: PLC0415
+
+        window = enforced_window(0, usage_model)
     usage_by_scope[usage_scope] = {
         **state.last_prompt_usage,
         "turn_id": state.turn_id,
