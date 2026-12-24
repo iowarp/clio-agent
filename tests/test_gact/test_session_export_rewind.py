@@ -3995,7 +3995,17 @@ def test_unreferenced_pre_edit_spill_excluded_with_safe_omission_diagnostic_dist
 
         # Native HTML export also keeps the unreferenced spill excluded and reports the same
         # safe, filename-free omission diagnostic in archive-index.
-        html_resp = client.get(f"/v1/sessions/{sid}/export?mode=transcript")
+        html_resp = client.post(
+            f"/v1/sessions/{sid}/export",
+            json={
+                "mode": "transcript",
+                "visual_review": {
+                    "javascript": "/*v*/",
+                    "stylesheet": "",
+                    "snapshot": {"schema": "clio.visual-review-snapshot.v1", "responses": {}},
+                },
+            },
+        )
         assert html_resp.status_code == 200, html_resp.text
         html_pieces = parse_pieces_from_html(html_resp.text)
         archive_index = json.loads(html_pieces["archive-index"].decode("utf-8"))
