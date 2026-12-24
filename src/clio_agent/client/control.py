@@ -67,6 +67,8 @@ class Flight:
         self.message_id = ""
         #: Steering messages sent into the run.
         self.steers: list[str] = []
+        #: Assistant messages in this run's current Stop-hook continuation chain.
+        self.redriven_messages: list[str] = []
         #: Held while a steering message is posted and while the run's end is decided.
         self.steering = threading.Lock()
         #: Set once the message was accepted, or will not be.

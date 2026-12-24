@@ -152,6 +152,39 @@ def test_the_agent_calls_the_script_and_the_script_checks_the_agent(
         assert len(seen) == 1 and finished == 2
 
 
+def test_a_stop_hook_restatement_keeps_the_runs_answer_once(clio: Clio, target: Remote) -> None:
+    stops = 0
+
+    @hook("stop")
+    def confirm(_event: HookEvent) -> dict[str, Any] | None:
+        nonlocal stops
+        stops += 1
+        return hook.deny("Check that answer again.") if stops == 2 else None
+
+    class Reviewer(Standard):
+        """Checks the answer once more before finishing."""
+
+        hooks = [confirm]
+
+    answer = "Current result:\n\n- one\n- two"
+    clio.model.play(
+        [
+            {"when": {"user": "earlier"}, "reply": {"text": "Earlier result."}},
+            {"when": {"user": "current"}, "reply": {"text": answer}},
+        ]
+    )
+    with Reviewer(on=target, workspace=clio.workspace, model=LMStudio(MODEL_ID)) as agent:
+        with agent.session() as chat:
+            assert chat.run("Earlier question.").text == "Earlier result."
+            result = chat.run("Current question.")
+    assert result.status == "completed" and stops == 3, clio.explain()
+    messages = shared_client(target).messages.list(result.session_id)
+    replies = [m for m in messages if m.role == "assistant"]
+    assert replies[0].id == result.message_id and replies[0].metadata["restated_answer_dropped"]
+    assert sum(m.text().count(answer) for m in replies) == 1
+    assert result.text == answer
+
+
 def test_an_async_run_gives_its_loop_to_its_tools(clio: Clio, target: Remote) -> None:
     @tool(read_only=True)
     async def which_loop() -> bool:

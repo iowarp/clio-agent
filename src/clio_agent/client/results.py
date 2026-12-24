@@ -524,7 +524,8 @@ class RunResult:
     #: ``reason`` (``unattended_no_person``), the asking ``session_id`` and ``refused_at``.
     refused: list[dict[str, Any]] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
-    #: The message holding the answer; ``session.rewind(to=...)`` takes it.
+    #: The completed message; ``session.rewind(to=...)`` takes it. If a Stop hook
+    #: elicited a duplicate, ``text`` reads the original answer without repeating it here.
     message_id: str = ""
     #: Everything the agent wrote in the final message: what it said before and between
     #: its tool calls, then the answer.
