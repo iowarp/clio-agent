@@ -116,7 +116,11 @@ credential-bearing configurations and duplicate names stop launch.
 - **Windows (interim CLIO connection)**: the Windows `clio-coder.exe` entry
   point starts the pinned Linux engine inside a confined WSL2 guest with
   `/usr/bin/python3` (also required with bubblewrap) and two-way path
-  translation. Neither sign-in nor CLIO's MCP tools
+  translation. CLIO also requires protected execution for the Windows process
+  that starts the guest. If the guest is ready but host protection is not set
+  up, select **Set up protected execution** in Infrastructure > CLIO hosts >
+  Protected execution. Restart CLIO if prompted, then check Code availability
+  again. Neither sign-in nor CLIO's MCP tools
   require mirrored networking. A provider on Windows localhost still needs
   an address reachable from the guest. There is no pinned native Windows engine.
 

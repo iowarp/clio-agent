@@ -94,6 +94,36 @@ def service_refusal(declaration: ExternalAgentDeclaration) -> ExternalAgentAvail
     )
 
 
+def check_launcher_availability(
+    declaration: ExternalAgentDeclaration, launcher: ExternalAgentLauncher
+) -> ExternalAgentAvailability:
+    """Check both the guest engine and the Windows process that starts it."""
+    result = coerce_availability(launcher.check_availability())
+    if (
+        not result.available
+        or result.route != "wsl2"
+        or not coder_provider.first_party(declaration)
+    ):
+        return result
+
+    from clio_agent.runtime.sandbox_doctor import probe_sandbox
+    from clio_agent.runtime.status import IntegrationState
+
+    # The Linux fence protects fx, not clio-coder.exe. Use the live host verdict,
+    # including any restart required for tool servers started before setup.
+    host = probe_sandbox()
+    if host.state is IntegrationState.READY:
+        return result
+    return ExternalAgentAvailability(
+        available=False,
+        reason=host.details["reason"],
+        message="The WSL2 guest is ready, but Windows protected execution is not ready.",
+        fix=host.next_action,
+        route="unavailable",
+        details={**result.details, "guest_available": True, "host_protection_ready": False},
+    )
+
+
 def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLauncher | None:
     """Dynamically load a trusted plugin's declared launcher without core imports."""
     if not declaration.launcher_module:
@@ -374,7 +404,9 @@ class AcpExternalAgent(ExternalAgent):
                 )
             if launcher is not None:
                 try:
-                    return coerce_availability(await asyncio.to_thread(launcher.check_availability))
+                    return await asyncio.to_thread(
+                        check_launcher_availability, self.declaration, launcher
+                    )
                 except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "acp_availability_probe_failed agent=%s error=%s",
