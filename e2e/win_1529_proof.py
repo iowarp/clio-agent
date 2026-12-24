@@ -389,11 +389,12 @@ def _collect_ui_alerts(page: Page) -> dict[str, Any]:
         """() => {
           const alerts = Array.from(document.querySelectorAll('[role="alert"]')).map(el => ({
             slot: el.getAttribute('data-slot') || '',
+            inTranscript: Boolean(el.closest('[data-slot="session-transcript"]')),
             text: (el.innerText || '').trim(),
           }));
-          const replyErrors = Array.from(document.querySelectorAll('[data-slot="reply-error-line"]')).map(el =>
-            (el.innerText || '').trim()
-          );
+          const replyErrors = alerts
+            .filter(a => a.inTranscript)
+            .map(a => a.text);
           const composerModel = (document.querySelector('[data-tour="model-picker"]')?.innerText || '').trim();
           const bodyText = (document.body.innerText || '');
           return { alerts, replyErrors, composerModel, hasTraceback: bodyText.includes('Traceback') || bodyText.includes('ExceptionGroup') };
@@ -592,7 +593,7 @@ def main() -> int:
                 and not ui_t2_reload["hasTraceback"]
                 and not any(
                     PROVIDER_A_QUOTA_TEXT in a["text"]
-                    and a["slot"] != "reply-error-line"
+                    and not a["inTranscript"]
                     for a in ui_t2["alerts"]
                 )
             )
