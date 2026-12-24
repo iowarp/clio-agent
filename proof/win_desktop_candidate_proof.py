@@ -52,6 +52,7 @@ from websockets.sync.client import connect as ws_connect
 HARD_QUIT_BUDGET_SECONDS = 3.0
 USABILITY_FIRST_TEXT_TARGET_SECONDS = 2.0
 MODEL_ID = "clio-scripted"
+PROVIDER_ID = "lm_studio"
 PRESET_ID = "lm_studio"
 MCP_PROBE_PROMPT_TAG = "MCP_WORKSPACE_READ_PROBE"
 MCP_PROBE_FILENAME = "mcp_liveness_probe.txt"
