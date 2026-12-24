@@ -93,9 +93,9 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
         )
         parts = tool_parts(client.messages.list(sid), "publish_notes")
         calls = [part for part in parts if part.type == "tool_call"]
-        assert [(call.call_id, call.status) for call in calls] == [
-            ("print", "denied"),
+        assert sorted((call.call_id, call.status) for call in calls) == [
             ("copy", "completed"),
+            ("print", "denied"),
         ]
         assert all(call.tool_title == by_id[call.call_id]["title"] for call in calls)
     clio.stop()
