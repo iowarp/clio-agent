@@ -435,13 +435,18 @@ def _thinking_fact(entry: OverlayEntry, *, observed_at: str, detail: str) -> Fac
     budget_by_level = thinking_quirks.get("budgetByLevel")
     levels: tuple[str, ...] = ()
     budget_range: tuple[int, int] | None = None
+    budgets: dict[str, int] = {}
     if isinstance(effort_by_level, dict) and effort_by_level:
         levels = tuple(str(k) for k in effort_by_level)
     elif isinstance(budget_by_level, dict) and budget_by_level:
         levels = tuple(str(k) for k in budget_by_level)
-        values = [v for v in budget_by_level.values() if isinstance(v, int)]
-        if values:
-            budget_range = (min(values), max(values))
+        budgets = {
+            str(k): v
+            for k, v in budget_by_level.items()
+            if isinstance(v, int) and not isinstance(v, bool) and v >= 0
+        }
+        if budgets:
+            budget_range = (min(budgets.values()), max(budgets.values()))
     template_kwarg = _first_template_kwarg(
         thinking_quirks.get("chatTemplateKwargs"),
         entry.quirks.get("llamaCpp", {}).get("chatTemplateKwargs")
@@ -455,6 +460,7 @@ def _thinking_fact(entry: OverlayEntry, *, observed_at: str, detail: str) -> Fac
         if isinstance(effort_by_level, dict)
         else {},
         budget_range=budget_range,
+        budget_by_level=budgets,
         template_kwarg=template_kwarg,
     )
     return Fact(value=spec, source="overlay", observed_at=observed_at, detail=detail)
