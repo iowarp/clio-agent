@@ -327,7 +327,7 @@ class ControlledSDK:
             async def ping(self, _message: str = "") -> SimpleNamespace:
                 return SimpleNamespace(message="pong")
 
-            async def _get_quota(self, _req: Any = None) -> SimpleNamespace:
+            async def _get_quota(self, *_args: Any, **_kwargs: Any) -> SimpleNamespace:
                 return SimpleNamespace(quota_snapshots={})
 
             async def create_session(self, **kwargs: Any) -> Session:
@@ -504,14 +504,11 @@ async def scenario_1_exact_args_and_real_tools(work_dir: Path) -> dict[str, Any]
     shell_out_file = work_dir / "redirect_out.txt"
     write_tool, read_tool, bash_tool = _fs_tools()
 
-    # Real Windows shell command with heredoc (<<'PY'), redirect (>), quotes, multiline,
-    # and literal HTML entities (&lt;lit&gt; &amp;).
-    py_exe = sys.executable.replace("\\", "/")
+    # Real Windows PowerShell command (CLIO's default Windows shell backend) with
+    # multiline here-string, redirect (>), quotes, < >, and literal HTML entities (&lt;lit&gt; &amp;).
+    expected_redir = "single='ok' double=\"ok\" < > &lt;lit&gt; &amp; 0.01 m2"
     shell_cmd = (
-        f'"{py_exe}" - <<\'PY\' > "{shell_out_file.as_posix()}"\n'
-        "print('single=\\'ok\\' double=\"ok\" < > &lt;lit&gt; &amp; 0.01 m2')\n"
-        "PY\n"
-        f'cat "{shell_out_file.as_posix()}"\n'
+        f"@'\n{expected_redir}\n'@ > '{shell_out_file}'\nGet-Content -Path '{shell_out_file}'\n"
     )
 
     sdk = ControlledSDK(
@@ -600,9 +597,12 @@ async def scenario_1_exact_args_and_real_tools(work_dir: Path) -> dict[str, Any]
                     "&lt;tag attr=&quot;v&quot;&gt;a &amp; b &lt;/tag&gt; &#39;ok&#39;" in read_out
                 )
                 assert "0.01 m²" in read_out
-                assert shell_out_file.exists(), "redirect target file was not created by bash!"
-                redir_text = shell_out_file.read_text(encoding="utf-8")
-                expected_redir = "single='ok' double=\"ok\" < > &lt;lit&gt; &amp; 0.01 m2"
+                assert shell_out_file.exists(), (
+                    f"redirect target file was not created by shell! bash_out={bash_out!r} err={bash_err}"
+                )
+                raw_bytes = shell_out_file.read_bytes()
+                enc = "utf-16" if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+                redir_text = raw_bytes.decode(enc)
                 assert expected_redir in redir_text, redir_text
                 assert expected_redir in bash_out, bash_out
 
