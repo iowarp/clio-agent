@@ -42,7 +42,7 @@ def workers(clio: Clio, sid: str) -> dict:
     """Check the running process tree without saving environment or raw commands."""
     engine, source = resolve_fx_binary()
     assert engine and source.startswith("packaged:")
-    agents = []
+    commands = {}
     engines = []
     for proc in psutil.Process(clio.process.pid).children(recursive=True):
         try:
@@ -52,22 +52,36 @@ def workers(clio: Clio, sid: str) -> dict:
         except psutil.NoSuchProcess:
             continue
         if "acp" not in argv:
+            if exe.name == "fx":
+                assert exe.samefile(engine) and argv[1:3] == ["session", "fork"]
             continue
         index = argv.index("acp")
+        print("ACP process", proc.pid, parent, exe.name, "command index", index, flush=True)
         if index and Path(argv[index - 1]).name == "clio-coder":
             assert Path(argv[index - 1]).samefile(ENTRY)
             assert argv[index:] == ["acp", "--session", sid]
-            agents.append(proc.pid)
+            commands[proc.pid] = (parent, exe, index)
         else:
             assert exe.samefile(engine) and argv[index:] == ["acp"], exe.name
             engines.append((proc.pid, parent))
-    assert len(agents) == len(engines) == 1 and engines[0][1] == agents[0], (agents, engines)
+    # Sandbox wrappers also carry the exact worker command after their own arguments.
+    assert len(engines) == 1, engines
+    engine_pid, worker_pid = engines[0]
+    parent, interpreter, index = commands.pop(worker_pid)
+    worker = {"installed_python": interpreter.samefile(sys.executable), "command_index": index}
+    fence = []
+    while parent in commands:
+        parent, binary, index = commands.pop(parent)
+        assert index > 2 and not binary.samefile(engine)
+        fence.append(binary.name)
     return {
-        "worker_pid": agents[0],
-        "engine_pid": engines[0][0],
-        "engine_parent": agents[0],
+        "fence": fence,
+        "worker": worker,
+        "worker_pid": worker_pid,
+        "engine_pid": engine_pid,
+        "engine_parent": worker_pid,
         "engine": source,
-        "other_acp_processes": 0,
+        "other_acp_processes": [(pid, p, exe.name, i) for pid, (p, exe, i) in commands.items()],
     }
 
 
@@ -184,7 +198,6 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
     assert not (clio.workspace / "release.txt").exists()
     assert not git(clio.workspace, "status", "--porcelain", "--untracked-files=all")
     assert launches == ["external-agents/clio-coder/sessions"]
-    assert REPORT["before"] == REPORT["pending"] == REPORT["after"]
     shot("04-review")
     REPORT.update(
         launches=launches,
@@ -194,6 +207,11 @@ def drive(page: Page, clio: Clio, receipt: str, base: str) -> None:
         report_matches_rendered_patch=True,
         patch=code["diff"],
     )
+    stage("Check the full launch chain and identity across the three snapshots")
+    for sample in (REPORT["before"], REPORT["pending"], REPORT["after"]):
+        assert sample["worker"] == {"installed_python": True, "command_index": 2}
+        assert sample["fence"] and not sample["other_acp_processes"], sample
+    assert REPORT["before"] == REPORT["pending"] == REPORT["after"]
     stage("Approved edit and browser review verified")
 
 
