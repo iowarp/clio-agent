@@ -475,6 +475,12 @@ UAC. Packaged installation and explicit **Set up protected execution** can reque
 administrator approval for first-time legacy account creation. Missing or failed
 verification stays degraded; protection is never inferred from account presence.
 
+For the elevated Windows backend, CLIO requests a writable folder only once
+when nested folders already inherit that grant. This avoids concurrent setup
+rewriting the same cache subtree. Read and deny rules, separate folders, and
+folders behind junctions or protected permissions keep their own entries.
+This does not change the workspace's saved grants or which account owns files.
+
 MXC refuses to launch packaged (MSIX) apps, so CLIO cannot qualify it while it
 runs on Microsoft Store Python, including a virtual environment built on it. Setup
 then reports `codex_mxc_packaged_python` at once instead of a launch failure. CLIO
