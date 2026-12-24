@@ -329,18 +329,23 @@ def teardown_pooled_sdk_transports() -> dict[str, str]:
     returned map.
 
     Returns:
-        A ``{pool_name: outcome}`` map where each outcome is ``"closed"`` or
-        ``"error:<repr>"``.
+        A ``{pool_name: outcome}`` map reporting closure, an unused provider
+        (``"not_loaded"``), or ``"error:<repr>"``.
     """
     results: dict[str, str] = {}
 
     try:
-        from clio_agent.providers.claude_code_sessions import (  # noqa: PLC0415
-            _STREAM_CLIENT_POOL,
-        )
+        # Don't import an unused provider just to construct and close an empty
+        # pool at Quit. A normal import still waits for an in-flight module.
+        if "clio_agent.providers.claude_code_sessions" in sys.modules:
+            from clio_agent.providers.claude_code_sessions import (  # noqa: PLC0415
+                _STREAM_CLIENT_POOL,
+            )
 
-        _STREAM_CLIENT_POOL.close_blocking()
-        results["stream_client_pool"] = "closed"
+            _STREAM_CLIENT_POOL.close_blocking()
+            results["stream_client_pool"] = "closed"
+        else:
+            results["stream_client_pool"] = "not_loaded"
     except Exception as exc:  # noqa: BLE001 - teardown must not raise; reason logged + recorded
         logger.warning(
             "sdk transport teardown failed reason=sdk_stream_pool_close_failed error=%r", exc
@@ -348,11 +353,13 @@ def teardown_pooled_sdk_transports() -> dict[str, str]:
         results["stream_client_pool"] = f"error:{exc!r}"
 
     try:
-        from clio_agent.providers.codex.direct_engine import close_all  # noqa: PLC0415
+        if "clio_agent.providers.codex.direct_engine" in sys.modules:
+            from clio_agent.providers.codex.direct_engine import close_all  # noqa: PLC0415
 
-        # The direct Codex engine keeps one WebSocket per conversation on its own
-        # owner loop; closing them is a bounded hand-off to that loop.
-        results["codex_ws_sessions"] = f"closed:{close_all()}"
+            # The direct engine owns one WebSocket per conversation on its own loop.
+            results["codex_ws_sessions"] = f"closed:{close_all()}"
+        else:
+            results["codex_ws_sessions"] = "not_loaded"
     except Exception as exc:  # noqa: BLE001 - teardown must not raise; reason logged + recorded
         logger.warning("sdk transport teardown failed reason=codex_ws_close_failed error=%r", exc)
         results["codex_ws_sessions"] = f"error:{exc!r}"
@@ -378,6 +385,8 @@ def reap_sdk_cli_children(*, reason: str, grace_s: float = 3.0) -> str:
     Returns:
         ``"none"``, or ``"terminated:N,killed:M"`` for the processes ended here.
     """
+    if "claude_agent_sdk._internal.transport.subprocess_cli" not in sys.modules:
+        return "none"
     try:
         import psutil  # noqa: PLC0415
         from claude_agent_sdk._internal.transport import subprocess_cli  # noqa: PLC0415

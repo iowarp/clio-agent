@@ -575,11 +575,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             managed_packages_task,
             bundled_archives_task,
         )
-        await asyncio.to_thread(own_downloads.end_all)
-
-        # Settle turns and task owners while their durable stores are still alive.
+        # Downloads are independent of task custody. Stop both after their
+        # producers, and join both before flushing writers and releasing Core.
         runtime_stop.set()
-        task_cleanup_errors = await asyncio.shield(runtime_task)
+        try:
+            await asyncio.to_thread(own_downloads.end_all)
+        finally:
+            task_cleanup_errors = await asyncio.shield(runtime_task)
         from clio_agent.gact import highway_writer  # noqa: PLC0415
 
         await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core still up

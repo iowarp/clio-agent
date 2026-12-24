@@ -156,7 +156,7 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     if callable(close_infra):
         closed_streams += int(close_infra() or 0)
 
-    # Resolve the server ONCE, here, and hand that same object to the delayed
+    # Resolve the server ONCE, here, and hand that same object to the scheduled
     # callback -- rather than letting it re-read ``app.state.uvicorn_server``
     # later -- so the ``exit_path`` reported back over HTTP always matches
     # what the callback actually does.
@@ -169,7 +169,12 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
         closed_streams,
     )
     loop = asyncio.get_running_loop()
-    loop.call_later(_SHUTDOWN_SIGNAL_DELAY_SECONDS, _request_server_exit, server)
+    if server is not None:
+        # Uvicorn drains the request before entering lifespan shutdown. Let its
+        # next tick see the signal rather than waiting through another tick.
+        loop.call_soon(_request_server_exit, server)
+    else:
+        loop.call_later(_SHUTDOWN_SIGNAL_DELAY_SECONDS, _request_server_exit, server)
     return ShutdownRequestOutcome(exit_path=exit_path)
 
 
