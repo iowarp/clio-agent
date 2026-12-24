@@ -385,7 +385,9 @@ def read_task_context(
     # A page is one result in the reading model's context (at least a character, so a
     # cursor always advances); the transcript preview bound is not the model's.
     bound = max(1, result_room().chars)
-    pages, readable, more = [], [], False
+    pages: list[dict[str, object]] = []
+    readable: list[str] = []
+    more = False
     remaining: int | None = bound
     for handle in handles:
         try:
