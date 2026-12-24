@@ -682,6 +682,7 @@ def _make_tool_observer(app: "FastAPI"):
                         "call_id": call_id,
                         "args": bounded_tool_call_input(name, args),
                         "ok": ok,
+                        **({"outcome": outcome} if outcome else {}),
                         **call_timing_fields,
                         "cached": False,
                         "telemetry_source": "live_observer",
@@ -825,8 +826,10 @@ def _sanitize_tools_called_metadata(rows: list[dict[str, Any]]) -> list[dict[str
                 continue
             if field_name not in existing or existing[field_name] in (None, "", [], {}):
                 existing[field_name] = value
-            elif field_name in {"duration_ms", "cached", "ok", "error"}:
+            elif field_name in {"duration_ms", "cached", "ok", "error", "outcome"}:
                 existing[field_name] = value
+        if row.get("ok") is True:
+            existing.pop("outcome", None)  # the latest equivalent call succeeded
     if rows and (dropped_internal or merged_duplicates or len(cleaned) != len(rows)):
         trace.HF_ON and trace.hot(
             "STREAM-SSE",
