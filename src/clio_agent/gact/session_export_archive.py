@@ -29,13 +29,20 @@ from clio_agent.gact.session_export_document_media import (
     scrub_transcript_document_renders,
 )
 from clio_agent.gact.session_export_recorded_read import recorded_read_bytes
-from clio_agent.gact.session_export_tool_outputs import referenced_tool_outputs
+from clio_agent.gact.session_export_tool_outputs import (
+    ReferencedToolOutputs,
+    referenced_tool_outputs,
+)
 from clio_agent.gact.session_export_viewer import write_archive_review
 from clio_agent.platform_paths import path_is_within, win_extended_path
 from clio_agent.tools.servers.shell_spill_store import spill_directory
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from fastapi import FastAPI
+
+    from clio_agent.gact.session_export_active import ActiveBranchScope
 
 ExportMode = Literal["transcript", "effects", "full"]
 _EXCLUDED_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__", ".clio"})
@@ -55,6 +62,7 @@ def build_session_export_with_summary(
     *,
     omit_document_content: bool = False,
     omit_document_renders: bool = False,
+    active_scopes: Mapping[str, ActiveBranchScope] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Deliver one HTML for Transcript, or a ZIP for Effects/Full, plus omission counts."""
     omit = bool(omit_document_content or omit_document_renders)
@@ -64,6 +72,7 @@ def build_session_export_with_summary(
         mode,
         visual_review,
         omit_document_content=omit,
+        active_scopes=active_scopes,
     )
     if mode != "transcript":
         return path, summary
@@ -94,6 +103,7 @@ def build_session_export(
     *,
     omit_document_content: bool = False,
     omit_document_renders: bool = False,
+    active_scopes: Mapping[str, ActiveBranchScope] | None = None,
 ) -> Path:
     """Deliver one HTML for Transcript, or a file bundle for Effects and Full."""
     path, _ = build_session_export_with_summary(
@@ -103,6 +113,7 @@ def build_session_export(
         visual_review,
         omit_document_content=omit_document_content,
         omit_document_renders=omit_document_renders,
+        active_scopes=active_scopes,
     )
     return path
 
@@ -133,25 +144,60 @@ def _artifact_ids(value: Any) -> set[str]:
     return set()
 
 
-def _effects(app: FastAPI, transcript: dict[str, Any]) -> tuple[set[str], list[dict[str, Any]]]:
+def _effects(
+    app: FastAPI,
+    transcript: dict[str, Any],
+    *,
+    active_scopes: Mapping[str, ActiveBranchScope] | None = None,
+) -> tuple[set[str], list[dict[str, Any]]]:
+    from clio_agent.gact.session_export_active import resolve_export_scopes  # noqa: PLC0415
+
+    scopes = resolve_export_scopes(app, transcript, active_scopes=active_scopes)
     registry = get_registry(app)
     ids = _artifact_ids(transcript)
     transforms: dict[str, dict[str, Any]] = {}
     for row in [transcript, *transcript["children"]]:
         sid = row["session"]["id"]
-        ids.update(registry.used_artifact_ids_for_session(sid))
+        scope = scopes[sid]
+        if not scope.has_discarded_history:
+            ids.update(registry.used_artifact_ids_for_session(sid))
+            for transform in registry.transforms_for_session(sid):
+                transforms[transform.call_id] = transform.to_payload()
+                ids.update(
+                    edge.artifact_id
+                    for edge in [*transform.used, *transform.generated]
+                    if edge.artifact_id
+                )
+            # Minted versions without a transform still have a producer session.
+            for record in registry.list_for_workspace(row["session"]["workspace_id"]):
+                ids.update(
+                    v.artifact_id for v in record.versions if v.producer.get("session_id") == sid
+                )
+            continue
+
+        retained_cids = scope.retained_call_ids | {
+            str(tr.get("call_id") or "")
+            for tr in row.get("tool_records", [])
+            if isinstance(tr, dict) and tr.get("call_id")
+        }
         for transform in registry.transforms_for_session(sid):
+            cid = str(transform.call_id or "")
+            if cid in scope.discarded_call_ids or (cid and cid not in retained_cids):
+                continue
             transforms[transform.call_id] = transform.to_payload()
             ids.update(
                 edge.artifact_id
                 for edge in [*transform.used, *transform.generated]
                 if edge.artifact_id
             )
-        # Minted versions without a transform still have a producer session.
         for record in registry.list_for_workspace(row["session"]["workspace_id"]):
-            ids.update(
-                v.artifact_id for v in record.versions if v.producer.get("session_id") == sid
-            )
+            for v in record.versions:
+                if v.producer.get("session_id") != sid:
+                    continue
+                pcid = str(v.producer.get("call_id") or "")
+                if pcid in scope.discarded_call_ids or (pcid and pcid not in retained_cids):
+                    continue
+                ids.add(v.artifact_id)
     # Close only the producing inputs, not unrelated versions or sibling outputs.
     visited: set[str] = set()
     pending = list(ids)
@@ -533,6 +579,9 @@ def _include_store_folder(
     skip_subdir: Path | None,
     manifest: dict[str, Any],
     render_index: DocumentRenderIndex | None,
+    only_referenced: bool = False,
+    excluded_relative_paths: frozenset[str] = frozenset(),
+    discarded_call_ids: frozenset[str] = frozenset(),
 ) -> None:
     """Archive regular non-link files from one server-resolved session tool-output store."""
     folder_state, probe_omission = _probe_tool_output_folder(folder, sid)
@@ -563,6 +612,10 @@ def _include_store_folder(
 
     accounted_relpaths: set[str] = set()
     omitted_dir_prefixes: set[str] = set()
+    unreferenced_on_rewound_branch_count = 0
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        spill_filename_matches_discarded_call,
+    )
 
     for raw_source in entries:
         name = raw_source.relative_to(Path(win_extended_path(folder))).as_posix()
@@ -615,6 +668,16 @@ def _include_store_folder(
                 }
             )
             continue
+        if norm_name not in owned_relative_paths:
+            if norm_name in excluded_relative_paths:
+                continue
+            if discarded_call_ids and spill_filename_matches_discarded_call(
+                name, discarded_call_ids, case_insensitive=(os.name == "nt")
+            ):
+                continue
+            if only_referenced:
+                unreferenced_on_rewound_branch_count += 1
+                continue
         if render_index is not None:
             omitted_info = render_index.omitted_for_spill_file(sid, source)
             if omitted_info is not None:
@@ -659,6 +722,18 @@ def _include_store_folder(
                 "reason": "tool_output_missing",
             }
         )
+    if unreferenced_on_rewound_branch_count:
+        store_kind = (
+            "legacy-spill" if archive_prefix.endswith(f"/{LEGACY_SPILL_SUBDIR}") else "tool-output"
+        )
+        manifest["omissions"].append(
+            {
+                "session_id": sid,
+                "store": store_kind,
+                "reason": "tool_output_unreferenced_on_rewound_branch",
+                "count": unreferenced_on_rewound_branch_count,
+            }
+        )
 
 
 def include_tool_outputs(
@@ -668,7 +743,8 @@ def include_tool_outputs(
     manifest: dict[str, Any],
     *,
     render_index: DocumentRenderIndex | None = None,
-) -> None:
+    active_scopes: Mapping[str, ActiveBranchScope] | None = None,
+) -> dict[str, ReferencedToolOutputs]:
     """Include complete output files from each owning session's canonical stores.
 
     Recorded paths are evidence, never authority for filesystem reads. Enumerate
@@ -677,12 +753,26 @@ def include_tool_outputs(
     only when the session's authoritative records reference outputs that should
     live in that store.
     """
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        discarded_tool_outputs,
+        resolve_export_scopes,
+    )
+
+    scopes = resolve_export_scopes(app, transcript, active_scopes=active_scopes)
     manifest["tool_output_files"] = []
     rows = [transcript, *transcript.get("children", [])]
     references = referenced_tool_outputs(rows)
     for row in rows:
         sid = row["session"]["id"]
         refs = references[sid]
+        scope = scopes[sid]
+        discarded_refs = discarded_tool_outputs(scope) if scope.has_discarded_history else None
+        excluded_owned = (
+            frozenset(discarded_refs.owned_relative_paths) if discarded_refs else frozenset()
+        )
+        excluded_legacy = (
+            frozenset(discarded_refs.legacy_relative_paths) if discarded_refs else frozenset()
+        )
         manifest["omissions"].extend(
             {"session_id": sid, "path": raw, "reason": "tool_output_outside_session_store"}
             for raw in refs.unowned_references
@@ -712,6 +802,10 @@ def include_tool_outputs(
                 skip_subdir=legacy_folder,
                 manifest=manifest,
                 render_index=render_index,
+                only_referenced=scope.has_discarded_history
+                and not refs.has_unspecified_store_reference,
+                excluded_relative_paths=excluded_owned,
+                discarded_call_ids=scope.discarded_call_ids,
             )
 
         # The old compactor shortened identifiers to 64 characters. Never read
@@ -733,7 +827,11 @@ def include_tool_outputs(
             skip_subdir=None,
             manifest=manifest,
             render_index=render_index,
+            only_referenced=scope.has_discarded_history,
+            excluded_relative_paths=excluded_legacy,
+            discarded_call_ids=scope.discarded_call_ids,
         )
+    return references
 
 
 def build_archive(
@@ -744,6 +842,7 @@ def build_archive(
     *,
     omit_document_content: bool = False,
     omit_document_renders: bool = False,
+    active_scopes: Mapping[str, ActiveBranchScope] | None = None,
 ) -> Path:
     """Write an archive to a temporary file using bounded-memory file copies."""
     path, _ = build_archive_with_summary(
@@ -752,6 +851,7 @@ def build_archive(
         mode,
         visual_review,
         omit_document_content=bool(omit_document_content or omit_document_renders),
+        active_scopes=active_scopes,
     )
     return path
 
@@ -763,10 +863,16 @@ def build_archive_with_summary(
     visual_review: dict[str, Any] | None = None,
     *,
     omit_document_content: bool = False,
+    active_scopes: Mapping[str, ActiveBranchScope] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Write an archive to a temporary file and return ``(path, document_omissions)``."""
+    from clio_agent.gact.session_export_active import resolve_export_scopes  # noqa: PLC0415
+
+    scopes = resolve_export_scopes(app, transcript, active_scopes=active_scopes)
     registry = get_registry(app)
-    ids, transforms = _effects(app, transcript) if mode != "transcript" else (set(), [])
+    ids, transforms = (
+        _effects(app, transcript, active_scopes=scopes) if mode != "transcript" else (set(), [])
+    )
     render_index: DocumentRenderIndex | None = None
     extra_omissions: list[dict[str, Any]] = []
     if omit_document_content:
@@ -800,7 +906,14 @@ def build_archive_with_summary(
     try:
         compression = zipfile.ZIP_STORED if mode == "transcript" else zipfile.ZIP_DEFLATED
         with zipfile.ZipFile(path, "w", compression=compression, allowZip64=True) as archive:
-            include_tool_outputs(archive, app, transcript, manifest, render_index=render_index)
+            tool_output_refs = include_tool_outputs(
+                archive,
+                app,
+                transcript,
+                manifest,
+                render_index=render_index,
+                active_scopes=scopes,
+            )
             for aid in sorted(ids):
                 found = registry.get_by_artifact_id(aid)
                 if found is None:
@@ -1029,7 +1142,51 @@ def build_archive_with_summary(
             if isinstance(review_payload, dict) and isinstance(
                 review_payload.get("snapshot"), dict
             ):
+                from clio_agent.gact.routes.interactions import (  # noqa: PLC0415
+                    recorded_session_interactions,
+                )
+                from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+                    excluded_descendant_ids,
+                    filter_session_interactions,
+                    filter_snapshot_for_active_branch,
+                )
+
                 snapshot = review_payload["snapshot"]
+                excluded_by_sid: dict[str, frozenset[str]] = {}
+                retained_context_by_wid: dict[str, list[dict[str, Any]]] = {}
+                any_discarded = False
+                for row in [transcript, *transcript.get("children", [])]:
+                    row_sid = row["session"]["id"]
+                    row_wid = str(row["session"].get("workspace_id") or "")
+                    if row_wid and isinstance(row.get("context_files"), list):
+                        retained_context_by_wid.setdefault(row_wid, []).extend(
+                            ctx for ctx in row["context_files"] if isinstance(ctx, dict)
+                        )
+                    row_scope = scopes[row_sid]
+                    if not row_scope.has_discarded_history:
+                        continue
+                    any_discarded = True
+                    _, _, excluded_ids = filter_session_interactions(
+                        row_scope, recorded_session_interactions(app, row_sid)
+                    )
+                    if excluded_ids or row_scope.discarded_permission_ids:
+                        excluded_by_sid[row_sid] = frozenset(
+                            excluded_ids | row_scope.discarded_permission_ids
+                        )
+                snapshot = filter_snapshot_for_active_branch(
+                    snapshot,
+                    scopes=scopes,
+                    excluded_ids_by_session=excluded_by_sid,
+                    excluded_session_ids=(
+                        excluded_descendant_ids(app, transcript["session"]["id"], scopes)
+                        if any_discarded
+                        else frozenset()
+                    ),
+                    app=app,
+                    registry=registry,
+                    retained_tool_outputs=tool_output_refs,
+                    retained_context_files=retained_context_by_wid,
+                )
                 if render_index is not None:
                     snapshot = scrub_snapshot_document_renders(snapshot, render_index, manifest)
                 review_payload = {**review_payload, "snapshot": redact_export_urls(snapshot)}
@@ -1054,12 +1211,23 @@ def preview_session_document_omissions(
     app: FastAPI,
     transcript: dict[str, Any],
     mode: ExportMode = "transcript",
+    *,
+    active_scopes: Mapping[str, ActiveBranchScope] | None = None,
 ) -> dict[str, Any]:
     """Compute per-document counts of omitted passages and images for the Export dialog."""
     render_index = DocumentRenderIndex(app, transcript)
     scrub_transcript_document_renders(transcript, render_index)
 
-    for row in [transcript, *transcript.get("children", [])]:
+    from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+        discarded_tool_outputs,
+        resolve_export_scopes,
+        spill_filename_matches_discarded_call,
+    )
+
+    scopes = resolve_export_scopes(app, transcript, active_scopes=active_scopes)
+    rows = [transcript, *transcript.get("children", [])]
+    references = referenced_tool_outputs(rows)
+    for row in rows:
         sid = row["session"]["id"]
         workspace = app.state.workspaces.get(row["session"]["workspace_id"])
         if workspace is None:
@@ -1069,10 +1237,29 @@ def preview_session_document_omissions(
             continue
         if any(_is_link(parent) for parent in (folder, folder.parent, folder.parent.parent)):
             continue
+        refs = references[sid]
+        scope = scopes[sid]
+        discarded_refs = discarded_tool_outputs(scope) if scope.has_discarded_history else None
+        excluded_owned = (
+            frozenset(discarded_refs.owned_relative_paths) if discarded_refs else frozenset()
+        )
+        only_referenced = scope.has_discarded_history and not refs.has_unspecified_store_reference
         for source in sorted(folder.iterdir()):
             try:
                 if _is_link(source) or not stat.S_ISREG(source.stat().st_mode):
                     continue
+                norm_name = os.path.normcase(source.name)
+                if norm_name not in refs.owned_relative_paths:
+                    if norm_name in excluded_owned:
+                        continue
+                    if scope.discarded_call_ids and spill_filename_matches_discarded_call(
+                        source.name,
+                        scope.discarded_call_ids,
+                        case_insensitive=(os.name == "nt"),
+                    ):
+                        continue
+                    if only_referenced:
+                        continue
                 omitted_info = render_index.omitted_for_spill_file(sid, source)
                 if omitted_info is not None:
                     render_index.record_omitted_image(
@@ -1087,7 +1274,7 @@ def preview_session_document_omissions(
                 continue
 
     registry = get_registry(app)
-    ids = _effects(app, transcript)[0] if mode != "transcript" else set()
+    ids = _effects(app, transcript, active_scopes=scopes)[0] if mode != "transcript" else set()
     for aid in sorted(ids):
         found = registry.get_by_artifact_id(aid)
         if found is None:

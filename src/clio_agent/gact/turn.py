@@ -199,6 +199,7 @@ async def _apply_turn_prediction(
         row = {
             "id": pid,
             "session_id": state.sid,
+            "turn_id": state.turn_id,
             "tool_call": src.get("tool_call") or {},
             "summary": src.get("summary", ""),
             "created_at": datetime.now(timezone.utc).isoformat(),

@@ -492,8 +492,15 @@ def project_pending_interactions(
 
     for owner in owners:
         offer_detached.restore_pending_safely(app, owner)
-    for row in connector_setup.projected(app, owners):
+    live_setup_rows = connector_setup.projected(app, owners)
+    for row in live_setup_rows:
         (pending if row.status == "pending" else resolved).append(row)
+    if include_recent_resolved:
+        resolved.extend(
+            connector_setup.projected_resolved_history(
+                app, owners, exclude_ids={row.id for row in live_setup_rows}
+            )
+        )
     ordered_owners = _owners_newest_first(app, owners)
     limit = interactions_projection_limit()
     if limit > 0 and len(ordered_owners) > limit:
@@ -510,6 +517,39 @@ def project_pending_interactions(
         degradations.extend(reasons)
         for row in surfaces:
             (pending if row.status == "pending" else resolved).append(row)
+    if include_recent_resolved and resolved:
+        from clio_agent.gact.session_export import _events  # noqa: PLC0415
+        from clio_agent.gact.session_export_active import (  # noqa: PLC0415
+            filter_pending_interaction_models,
+            resolve_active_branch,
+        )
+
+        scopes: dict[str, Any] = {}
+        filtered_resolved: list[PendingInteraction] = []
+        for row in resolved:
+            if row.kind not in ("permission", "question", "connector_setup"):
+                filtered_resolved.append(row)
+                continue
+            owner_sid = row.owner_session_id
+            scope = scopes.get(owner_sid)
+            if scope is None:
+                sess = app.state.sessions.get(owner_sid)
+                if sess is None:
+                    filtered_resolved.append(row)
+                    continue
+                msg_rows = app.state.messages.get(owner_sid, [])
+                raw_events, _ = _events(app, owner_sid)
+                scope = resolve_active_branch(
+                    app,
+                    owner_sid,
+                    session=sess,
+                    messages=msg_rows,
+                    raw_events=raw_events,
+                )
+                scopes[owner_sid] = scope
+            if filter_pending_interaction_models(scope, [row], preserve_live_pending=True):
+                filtered_resolved.append(row)
+        resolved = filtered_resolved
     if include_recent_resolved:
         resolved.sort(key=lambda row: (row.revision, row.id), reverse=True)
         pending.extend(resolved[:resolved_limit])
@@ -560,7 +600,13 @@ def recorded_session_interactions(app: FastAPI, session_id: str) -> list[dict[st
     from clio_agent.gact import offer_detached  # noqa: PLC0415
 
     offer_detached.restore_pending_safely(app, session_id)
-    rows.extend(connector_setup.projected(app, {session_id}))
+    live_setup_rows = connector_setup.projected(app, {session_id})
+    rows.extend(live_setup_rows)
+    rows.extend(
+        connector_setup.projected_resolved_history(
+            app, {session_id}, exclude_ids={row.id for row in live_setup_rows}
+        )
+    )
     surfaces, _ = _a2ui_interactions(app, session_id)
     rows.extend(surfaces)
     rows.sort(key=lambda row: (row.created_at, row.id))

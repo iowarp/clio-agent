@@ -252,8 +252,11 @@ def record_resolved_permission(
     reason: str,
 ) -> str:
     """Record and deliver an already resolved tool permission decision."""
+    from clio_agent.tools.tool_observation import peek_call_identity  # noqa: PLC0415
+
     pid = f"perm_{uuid.uuid4().hex[:12]}"
     now_iso = datetime.now(timezone.utc).isoformat()
+    call_id = peek_call_identity()
     row = {
         "id": pid,
         "session_id": session_id,
@@ -261,6 +264,7 @@ def record_resolved_permission(
         "tool_call": {
             "tool_name": tool_name,
             "input": dict(args),
+            **({"call_id": call_id} if call_id else {}),
         },
         "summary": summary,
         "created_at": now_iso,

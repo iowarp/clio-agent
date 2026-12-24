@@ -100,7 +100,15 @@ def write_records(app: Any, session_id: str, sessions: list[str]) -> dict[str, A
     rows = []
     for sid in targets:
         record = build_transcript(app, sid)
-        record["ratings"], unread = session_ratings(app, sid)
+        ratings, unread = session_ratings(app, sid)
+        retained_mids = {
+            str(m.get("id") or "") for m in record.get("messages") or [] if isinstance(m, dict)
+        }
+        record["ratings"] = [
+            row
+            for row in ratings
+            if not row.get("message_id") or row["message_id"] in retained_mids
+        ]
         if unread:
             record.setdefault("recording", {}).setdefault("issues", []).append({"reason": unread})
         path = folder / f"{sid}.json"
