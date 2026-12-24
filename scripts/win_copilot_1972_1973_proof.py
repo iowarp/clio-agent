@@ -536,6 +536,7 @@ async def scenario_1_exact_args_and_real_tools(work_dir: Path) -> dict[str, Any]
     try:
         engine = AsyncCopilotEngine("gpt-5", cwd=str(work_dir))
         token = gact_context.set_session_id("win-proof-s1")
+        scope_token = gact_context.set_react_scope("main")
         try:
             with stateful_scope():
                 m0 = Message.user("Write exact payload and run redirected command.")
@@ -655,6 +656,7 @@ async def scenario_1_exact_args_and_real_tools(work_dir: Path) -> dict[str, Any]
                     for t in sess.kwargs["tools"]
                 )
         finally:
+            gact_context.reset(scope_token)
             gact_context.reset(token)
 
         # Also check sync CopilotEngine.complete() with exact payload
@@ -739,6 +741,7 @@ async def scenario_2_live_prose_vs_real_results(work_dir: Path) -> dict[str, Any
     try:
         engine = AsyncCopilotEngine("gpt-5", cwd=str(work_dir))
         token = gact_context.set_session_id("win-proof-s2")
+        scope_token = gact_context.set_react_scope("main")
         try:
             with stateful_scope():
                 # 1A: prose fabrication only
@@ -808,6 +811,7 @@ async def scenario_2_live_prose_vs_real_results(work_dir: Path) -> dict[str, Any
                 assert len(sess.answers) == 1 and sess.answers[0][0] == "req-c_real"
                 assert "REAL_DISK_SECRET_VALUE" in sess.answers[0][1].text_result_for_llm
         finally:
+            gact_context.reset(scope_token)
             gact_context.reset(token)
 
         return {
@@ -941,6 +945,7 @@ async def scenario_3_replay_reset_and_forgery_resistance(work_dir: Path) -> dict
     try:
         engine = AsyncCopilotEngine("gpt-5", cwd=str(work_dir))
         token = gact_context.set_session_id("win-proof-s3")
+        scope_token = gact_context.set_react_scope("main")
         try:
             with stateful_scope():
                 # Trigger 1: tool_calls_unanswered
@@ -1070,6 +1075,7 @@ async def scenario_3_replay_reset_and_forgery_resistance(work_dir: Path) -> dict
                     "custom:bash",
                 ]
         finally:
+            gact_context.reset(scope_token)
             gact_context.reset(token)
     finally:
         sdk.uninstall()
@@ -1149,6 +1155,8 @@ async def scenario_4_clio_react_end_to_end(work_dir: Path) -> dict[str, Any]:
         "copilot/gpt-5",
         engine=CopilotEngine("gpt-5", cwd=str(work_dir)),
         async_engine=AsyncCopilotEngine("gpt-5", cwd=str(work_dir)),
+        cache=False,
+        num_retries=0,
     )
     agent = ClioReAct(_QA, tools=dspy_tools, max_iters=6)
 
