@@ -18,7 +18,7 @@ import json
 import logging
 import os
 import stat
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -378,9 +378,13 @@ def _collect_rollback_records(
     return bool(records), deleted_mids, deleted_tids, deleted_asst_tids, deleted_cids
 
 
-def _live_turn_ids(
-    app: Any, sid: str, session: Any, messages: Sequence[Mapping[str, Any]]
-) -> set[str]:
+def _msg_field(msg: Any, key: str) -> Any:
+    if isinstance(msg, Mapping):
+        return msg.get(key)
+    return getattr(msg, key, None)
+
+
+def _live_turn_ids(app: Any, sid: str, session: Any, messages: Sequence[Any]) -> set[str]:
     """Identify any turn currently executing on ``sid`` before its assistant message persists."""
     status = str(
         session.get("status") if isinstance(session, Mapping) else getattr(session, "status", "")
@@ -390,8 +394,8 @@ def _live_turn_ids(
     live: set[str] = set()
     # A running session's newest user message without an assistant reply owns the in-flight turn.
     for msg in reversed(messages):
-        role = str(msg.get("role") or "")
-        tid = str(msg.get("turn_id") or msg.get("id") or "")
+        role = str(_msg_field(msg, "role") or "")
+        tid = str(_msg_field(msg, "turn_id") or _msg_field(msg, "id") or "")
         if role == "assistant":
             break
         if role == "user" and tid:
@@ -421,7 +425,7 @@ def resolve_active_branch(
     sid: str,
     *,
     session: Any,
-    messages: Sequence[Mapping[str, Any]],
+    messages: Sequence[Any],
     raw_events: Sequence[dict[str, Any]],
 ) -> ActiveBranchScope:
     """Classify turns, calls, events, and time windows into active vs discarded history.
@@ -431,24 +435,25 @@ def resolve_active_branch(
     mid-history rewinds where valid retained turns appear both before and after
     the removed turns).
     """
-    retained_mids = {str(m.get("id") or "") for m in messages if m.get("id")}
+    retained_mids = {str(mid) for m in messages if (mid := _msg_field(m, "id"))}
     retained_call_ids = extract_message_call_ids(sid, messages)
     retained_user_turns = {
-        str(m.get("turn_id") or m.get("id") or "")
+        str(_msg_field(m, "turn_id") or _msg_field(m, "id") or "")
         for m in messages
-        if str(m.get("role") or "") == "user" and (m.get("turn_id") or m.get("id"))
+        if str(_msg_field(m, "role") or "") == "user"
+        and (_msg_field(m, "turn_id") or _msg_field(m, "id"))
     }
     retained_asst_turns = {
-        str(m.get("turn_id") or "")
+        str(_msg_field(m, "turn_id") or "")
         for m in messages
-        if str(m.get("role") or "") == "assistant" and m.get("turn_id")
+        if str(_msg_field(m, "role") or "") == "assistant" and _msg_field(m, "turn_id")
     }
     retained_turns = (
-        {str(m.get("turn_id") or "") for m in messages if m.get("turn_id")}
+        {str(_msg_field(m, "turn_id") or "") for m in messages if _msg_field(m, "turn_id")}
         | retained_user_turns
         | retained_asst_turns
     )
-    has_legacy_unturned = any(not m.get("turn_id") for m in messages)
+    has_legacy_unturned = any(not _msg_field(m, "turn_id") for m in messages)
 
     (
         has_rollback_meta,
@@ -747,44 +752,37 @@ def resolve_active_branch(
 def _classify_permission_mapping(
     perm: Mapping[str, Any],
     *,
-    active_turns: Iterable[str],
-    discarded_turns: Iterable[str],
-    active_call_ids: Iterable[str],
-    discarded_call_ids: Iterable[str],
-    active_sigs: Iterable[tuple[str, str]],
-    discarded_sigs: Iterable[tuple[str, str]],
+    active_turns: Collection[str],
+    discarded_turns: Collection[str],
+    active_call_ids: Collection[str],
+    discarded_call_ids: Collection[str],
+    active_sigs: Collection[tuple[str, str]],
+    discarded_sigs: Collection[tuple[str, str]],
     active_windows: Sequence[tuple[float, float]],
     discarded_windows: Sequence[tuple[float, float]],
 ) -> str:
     """Return ``'active'``, ``'discarded'``, or ``'ambiguous'`` for one permission dict."""
-    active_turn_set = set(active_turns)
-    discarded_turn_set = set(discarded_turns)
-    active_call_set = set(active_call_ids)
-    discarded_call_set = set(discarded_call_ids)
-    active_sig_set = set(active_sigs)
-    discarded_sig_set = set(discarded_sigs)
-
     turn_id = str(perm.get("turn_id") or "")
     if turn_id:
-        if turn_id in discarded_turn_set:
+        if turn_id in discarded_turns:
             return "discarded"
-        if turn_id in active_turn_set:
+        if turn_id in active_turns:
             return "active"
 
     tool_call = perm.get("tool_call")
     tool_call = tool_call if isinstance(tool_call, Mapping) else {}
     call_id = str(tool_call.get("call_id") or perm.get("call_id") or "")
     if call_id:
-        if call_id in discarded_call_set:
+        if call_id in discarded_call_ids:
             return "discarded"
-        if call_id in active_call_set:
+        if call_id in active_call_ids:
             return "active"
 
     tool_name = str(tool_call.get("tool_name") or "")
     if tool_name and "input" in tool_call:
         sig = (tool_name, _canonical_input_key(tool_call.get("input")))
-        in_discarded_sig = sig in discarded_sig_set
-        in_active_sig = sig in active_sig_set
+        in_discarded_sig = sig in discarded_sigs
+        in_active_sig = sig in active_sigs
         if in_discarded_sig and not in_active_sig:
             return "discarded"
         if in_active_sig and not in_discarded_sig:
@@ -937,56 +935,201 @@ def filter_pending_interaction_models(
     return kept
 
 
-def _references_needle(value: Any, needles: frozenset[str]) -> bool:
-    if not needles:
-        return False
-    if isinstance(value, str):
-        return any(needle in value for needle in needles)
+_STRUCTURED_CHILD_ID_KEYS = frozenset(
+    {"session_id", "child_session_id", "task_id", "handle", "assignment_id"}
+)
+_STRUCTURED_CHILD_ID_LIST_KEYS = frozenset({"tasks", "task_ids", "handles"})
+
+
+def _collect_structured_child_ids(
+    value: Any,
+    out: set[str],
+    *,
+    parse_result_json: bool = False,
+) -> None:
+    """Collect exact structured task/session identifiers without scanning prose."""
     if isinstance(value, Mapping):
-        return any(_references_needle(item, needles) for item in value.values())
-    if isinstance(value, (list, tuple)):
-        return any(_references_needle(item, needles) for item in value)
-    return False
+        for key, item in value.items():
+            if key in _STRUCTURED_CHILD_ID_KEYS and isinstance(item, str) and item:
+                out.add(item)
+            elif key in _STRUCTURED_CHILD_ID_LIST_KEYS and isinstance(item, (list, tuple)):
+                for entry in item:
+                    if isinstance(entry, str) and entry:
+                        out.add(entry)
+                    elif isinstance(entry, (Mapping, list, tuple)):
+                        _collect_structured_child_ids(entry, out)
+            elif isinstance(item, (Mapping, list, tuple)):
+                _collect_structured_child_ids(item, out, parse_result_json=parse_result_json)
+            elif parse_result_json and key == "result" and isinstance(item, str):
+                stripped = item.lstrip()
+                if stripped.startswith(("{", "[")):
+                    try:
+                        parsed = json.loads(stripped)
+                    except ValueError:
+                        parsed = None
+                    if isinstance(parsed, (Mapping, list)):
+                        _collect_structured_child_ids(parsed, out)
+    elif isinstance(value, (list, tuple)):
+        for entry in value:
+            if isinstance(entry, (Mapping, list, tuple)):
+                _collect_structured_child_ids(entry, out, parse_result_json=parse_result_json)
 
 
-def filter_active_descendants(
-    root_scope: ActiveBranchScope,
-    active_messages: Sequence[Mapping[str, Any]],
-    active_events: Sequence[Mapping[str, Any]],
-    active_tools: Sequence[Mapping[str, Any]],
-    walk: Sequence[SessionDescendant],
-) -> list[SessionDescendant]:
-    """Exclude delegated children spawned solely by discarded parent turns.
+def _events_structured_child_ids(events: Sequence[Mapping[str, Any]]) -> set[str]:
+    found: set[str] = set()
+    for ev in events:
+        subject = ev.get("subject")
+        if isinstance(subject, Mapping):
+            _collect_structured_child_ids(subject, found)
+        payload = ev.get("payload")
+        if isinstance(payload, Mapping):
+            _collect_structured_child_ids(payload, found, parse_result_json=True)
+    return found
 
-    Preserves all valid retained delegated children and all independent user forks.
-    """
-    if not root_scope.has_discarded_history or not walk:
-        return list(walk)
 
-    excluded_sessions: set[str] = set()
-    kept: list[SessionDescendant] = []
+def _message_tool_structured_child_ids(messages: Sequence[Any]) -> set[str]:
+    found: set[str] = set()
+    for msg in messages:
+        parts = _msg_field(msg, "parts") or ()
+        for part in parts:
+            ptype = _msg_field(part, "type")
+            if ptype == "tool_call":
+                _collect_structured_child_ids(_msg_field(part, "input"), found)
+            elif ptype == "tool_result":
+                result = _msg_field(part, "result")
+                if isinstance(result, (Mapping, list, tuple)):
+                    _collect_structured_child_ids(result, found)
+                elif isinstance(result, str):
+                    stripped = result.lstrip()
+                    if stripped.startswith(("{", "[")):
+                        try:
+                            parsed = json.loads(stripped)
+                        except ValueError:
+                            parsed = None
+                        if isinstance(parsed, (Mapping, list)):
+                            _collect_structured_child_ids(parsed, found)
+    return found
 
-    for item in walk:
-        if item.parent_session_id in excluded_sessions:
-            excluded_sessions.add(item.session_id)
-            continue
-        if (
-            item.attribution == AGENT_TASK_ATTRIBUTION
-            and item.parent_session_id == root_scope.session_id
-        ):
-            needles = frozenset(v for v in (item.session_id, item.task_id) if v)
-            in_discarded = _references_needle(root_scope.discarded_events, needles)
-            if in_discarded:
-                in_active = (
-                    _references_needle(active_messages, needles)
-                    or _references_needle(active_tools, needles)
-                    or _references_needle(active_events, needles)
+
+def _authoritative_child_links(
+    app: Any,
+    item: SessionDescendant,
+) -> tuple[set[str], set[str], set[str]]:
+    """Return ``(task_handles, parent_turn_ids, invocation_ids)`` for a delegated child."""
+    from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
+    from clio_agent.errors import ClioError  # noqa: PLC0415
+    from clio_agent.gact.conversation_origin import saved_delegation_origin  # noqa: PLC0415
+
+    task_handles: set[str] = {item.task_id} if item.task_id else set()
+    parent_turn_ids: set[str] = set()
+    invocation_ids: set[str] = set()
+
+    history = getattr(getattr(app, "state", None), "task_history", None)
+    if history is not None:
+        candidate_handles = set(task_handles)
+        session_handles = getattr(history, "session_handles", None)
+        if callable(session_handles):
+            try:
+                found_handles = session_handles(item.session_id)
+            except (ClioError, OSError, ValueError):
+                found_handles = ()
+            if isinstance(found_handles, (set, frozenset, list, tuple)):
+                candidate_handles.update(h for h in found_handles if isinstance(h, str) and h)
+        for handle in candidate_handles:
+            task = history.task_snapshot(handle)
+            if task is None or task.kind != "Subagent" or task.owner.session_id != item.session_id:
+                continue
+            if handle != item.task_id:
+                parent_snap = (
+                    history.task_snapshot(task.owner.parent_handle)
+                    if task.owner.parent_handle
+                    else None
                 )
-                if not in_active:
-                    excluded_sessions.add(item.session_id)
+                if parent_snap is None or parent_snap.owner.session_id != item.parent_session_id:
                     continue
-        kept.append(item)
-    return kept
+            task_handles.add(task.handle)
+            if task.invocation_id:
+                invocation_ids.add(task.invocation_id)
+            if task.details is not None:
+                try:
+                    raw_details = history.read_content(task.details)
+                    details = AssignmentDetails.model_validate(raw_details)
+                except (ClioError, KeyError, OSError, ValueError):
+                    details = None
+                if details is not None and details.parent_turn_id:
+                    parent_turn_ids.add(details.parent_turn_id)
+
+    sessions = getattr(getattr(app, "state", None), "sessions", None)
+    child_session = sessions.get(item.session_id) if sessions is not None else None
+    child_meta = getattr(child_session, "metadata", None)
+    if isinstance(child_meta, Mapping):
+        origin = saved_delegation_origin(
+            child_meta,
+            session_id=item.session_id,
+            parent_session_id=item.parent_session_id,
+        )
+        if origin and origin.get("turn_id"):
+            parent_turn_ids.add(origin["turn_id"])
+
+    messages_store = getattr(getattr(app, "state", None), "messages", None)
+    if messages_store is not None:
+        try:
+            child_messages = messages_store.get(item.session_id, ())
+        except ClioError:
+            child_messages = ()
+        for msg in child_messages:
+            meta = _msg_field(msg, "metadata")
+            if isinstance(meta, Mapping):
+                ptid = meta.get("parent_turn_id")
+                if isinstance(ptid, str) and ptid:
+                    parent_turn_ids.add(ptid)
+
+    return task_handles, parent_turn_ids, invocation_ids
+
+
+def is_descendant_active_for_parent(
+    app: Any,
+    item: SessionDescendant,
+    parent_scope: ActiveBranchScope,
+    parent_row: Mapping[str, Any] | None = None,
+) -> bool:
+    """Return whether a direct child belongs to its immediate parent's active branch.
+
+    Evaluates authoritative Core task relationships (``AssignmentDetails.parent_turn_id``,
+    ``TaskSnapshot.invocation_id``, saved delegation origin, and child injection metadata)
+    first, falling back to exact structured ID matches on parent tool/task records only.
+    Never matches arbitrary substrings or prose mentions, and always preserves user forks.
+    """
+    if (
+        not parent_scope.has_discarded_history
+        or item.attribution != AGENT_TASK_ATTRIBUTION
+        or item.parent_session_id != parent_scope.session_id
+    ):
+        return True
+
+    task_handles, parent_turn_ids, invocation_ids = _authoritative_child_links(app, item)
+    active_invocations = parent_scope.retained_turn_ids | parent_scope.retained_call_ids
+    discarded_invocations = parent_scope.discarded_turn_ids | parent_scope.discarded_call_ids
+
+    if (parent_turn_ids & parent_scope.retained_turn_ids) or (invocation_ids & active_invocations):
+        return True
+    if (parent_turn_ids & parent_scope.discarded_turn_ids) or (
+        invocation_ids & discarded_invocations
+    ):
+        return False
+
+    exact_ids = frozenset(v for v in (item.session_id, *task_handles) if v)
+    if not exact_ids:
+        return True
+    if not (exact_ids & _events_structured_child_ids(parent_scope.discarded_events)):
+        return True
+
+    active_structured = _events_structured_child_ids(parent_scope.active_events)
+    if parent_row is not None:
+        raw_messages = parent_row.get("messages")
+        if isinstance(raw_messages, Sequence) and not isinstance(raw_messages, (str, bytes)):
+            active_structured |= _message_tool_structured_child_ids(raw_messages)
+    return bool(exact_ids & active_structured)
 
 
 def scope_for_session_row(app: Any, row: Mapping[str, Any]) -> ActiveBranchScope:
@@ -1007,6 +1150,26 @@ def scope_for_session_row(app: Any, row: Mapping[str, Any]) -> ActiveBranchScope
         messages=messages,
         raw_events=raw_events,
     )
+
+
+def resolve_export_scopes(
+    app: Any,
+    transcript: Mapping[str, Any],
+    *,
+    active_scopes: Mapping[str, ActiveBranchScope] | None = None,
+) -> dict[str, ActiveBranchScope]:
+    """Return one consistent ``ActiveBranchScope`` per session row in ``transcript``."""
+    scopes: dict[str, ActiveBranchScope] = dict(active_scopes or {})
+    children = transcript.get("children")
+    rows: list[Mapping[str, Any]] = [transcript]
+    if isinstance(children, list):
+        rows.extend(row for row in children if isinstance(row, Mapping))
+    for row in rows:
+        raw_session = row.get("session")
+        sid = str(raw_session.get("id") or "") if isinstance(raw_session, Mapping) else ""
+        if sid and sid not in scopes:
+            scopes[sid] = scope_for_session_row(app, row)
+    return scopes
 
 
 def discarded_tool_outputs(scope: ActiveBranchScope) -> ReferencedToolOutputs:

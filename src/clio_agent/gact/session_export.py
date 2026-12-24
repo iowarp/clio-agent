@@ -18,6 +18,8 @@ from clio_agent.gact.transcript_file import file_transcript_enabled
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
+    from clio_agent.gact.session_export_active import ActiveBranchScope
+
 
 def _events(app: FastAPI, sid: str) -> tuple[list[dict[str, Any]], str]:
     backend = getattr(app.state, "semantic_trace_backend", None)
@@ -147,7 +149,7 @@ def recorded_skills(
     return skills
 
 
-def _session_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
+def _session_transcript(app: FastAPI, sid: str) -> tuple[dict[str, Any], ActiveBranchScope]:
     from clio_agent.gact.routes.interactions import recorded_session_interactions
 
     session = app.state.sessions.get(sid)
@@ -219,48 +221,55 @@ def _session_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
     issues.extend(interaction_issues)
     if source == "unavailable" and messages:
         issues.append({"reason": "semantic_trace_unavailable"})
-    return {
-        "session": session.to_wire(),
-        "workspace": workspace.to_wire() if workspace else None,
-        "messages": messages,
-        "context_files": [dict(row) for row in app.state.context_files.get(sid, {}).values()],
-        "semantic_events": events,
-        "tool_records": tools,
-        "loaded_skills": skills,
-        "interactions": interactions,
-        "recording": {"source": source, "issues": issues},
-    }
+    return (
+        {
+            "session": session.to_wire(),
+            "workspace": workspace.to_wire() if workspace else None,
+            "messages": messages,
+            "context_files": [dict(row) for row in app.state.context_files.get(sid, {}).values()],
+            "semantic_events": events,
+            "tool_records": tools,
+            "loaded_skills": skills,
+            "interactions": interactions,
+            "recording": {"source": source, "issues": issues},
+        },
+        scope,
+    )
 
 
-def build_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
-    """Export recorded messages, full events, tools and loaded skills, including children.
-
-    The legacy top-level JSON shape remains importable. The archive extension is
-    versioned separately; no event or tool payload is capped for UI rendering.
-    """
+def build_transcript_with_scopes(
+    app: FastAPI, sid: str
+) -> tuple[dict[str, Any], dict[str, ActiveBranchScope]]:
+    """Export recorded messages, full events, tools and skills plus each session's active scope."""
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
-        filter_active_descendants,
-        scope_for_session_row,
+        is_descendant_active_for_parent,
     )
 
-    root = _session_transcript(app, sid)
-    root_scope = scope_for_session_row(app, root)
+    root, root_scope = _session_transcript(app, sid)
+    scopes: dict[str, ActiveBranchScope] = {sid: root_scope}
+    retained_rows: dict[str, dict[str, Any]] = {sid: root}
+    excluded_sessions: set[str] = set()
     walk, truncated = descendant_walk(app, sid)
-    walk = filter_active_descendants(
-        root_scope,
-        root["messages"],
-        root["semantic_events"],
-        root["tool_records"],
-        walk,
-    )
     children: list[dict[str, Any]] = []
     for item in walk:
+        if item.parent_session_id in excluded_sessions:
+            excluded_sessions.add(item.session_id)
+            continue
+        parent_scope = scopes.get(item.parent_session_id)
+        if parent_scope is not None and not is_descendant_active_for_parent(
+            app, item, parent_scope, retained_rows.get(item.parent_session_id)
+        ):
+            excluded_sessions.add(item.session_id)
+            continue
         if app.state.sessions.get(item.session_id) is None:
             root["recording"]["issues"].append(
                 {"reason": "child_session_unavailable", "session_id": item.session_id}
             )
             continue
-        children.append({**_session_transcript(app, item.session_id), "relationship": asdict(item)})
+        child, child_scope = _session_transcript(app, item.session_id)
+        scopes[item.session_id] = child_scope
+        retained_rows[item.session_id] = child
+        children.append({**child, "relationship": asdict(item)})
     if truncated:
         root["recording"]["issues"].append({"reason": "descendant_depth_limit"})
     from clio_agent.gact.routes.science_log import science_log_view  # noqa: PLC0415
@@ -276,4 +285,14 @@ def build_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
     }
     if science_log.get("in_study"):
         payload["science_log"] = science_log
-    return payload
+    return payload, scopes
+
+
+def build_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
+    """Export recorded messages, full events, tools and loaded skills, including children.
+
+    The legacy top-level JSON shape remains importable. The archive extension is
+    versioned separately; no event or tool payload is capped for UI rendering.
+    """
+    transcript, _ = build_transcript_with_scopes(app, sid)
+    return transcript

@@ -13,6 +13,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from clio_agent.arc.response_feedback import ResponseFeedback
+from clio_agent.arc.task_types import (
+    AssignmentDetails,
+    BackendReference,
+    TaskKind,
+    TaskOwner,
+    TaskSnapshot,
+)
+from clio_agent.gact import session_export as session_export_mod
 from clio_agent.gact.app import build_app
 from clio_agent.gact.artifacts.registry import get_registry
 from clio_agent.gact.builder.records import write_records
@@ -890,3 +898,615 @@ def test_ambiguous_historical_permission_fails_closed_and_surfaces_issue(
         reasons = {issue["reason"] for issue in rw_transcript["recording"]["issues"]}
         assert "ambiguous_rolled_back_interaction" in reasons
         assert "ambiguous_rolled_back_event" in reasons
+
+
+def _record_task_snapshot(
+    app: Any,
+    *,
+    handle: str,
+    sid: str,
+    kind: TaskKind,
+    parent_handle: str | None = None,
+    parent_turn_id: str | None = None,
+    invocation_id: str = "",
+) -> TaskSnapshot:
+    history = app.state.task_history
+    details = (
+        history.write_content(
+            sid,
+            AssignmentDetails(parent_turn_id=parent_turn_id).model_dump(mode="json"),
+        )
+        if parent_turn_id is not None
+        else None
+    )
+    snap = TaskSnapshot(
+        handle=handle,
+        kind=kind,
+        owner=TaskOwner(
+            human_id=app.state.human_principal,
+            session_id=sid,
+            assignment_id=handle,
+            parent_handle=parent_handle,
+        ),
+        label=handle,
+        invocation_id=invocation_id,
+        tool="spawn_agent_task" if parent_handle else "",
+        created_at="2026-07-01T13:00:00Z",
+        updated_at="2026-07-01T13:00:00Z",
+        backend=BackendReference(owner="conversation", server="clio", session=sid, task_id=handle),
+        raw_status="completed",
+        status="completed",
+        activity="stopped",
+        details=details,
+    )
+    history.record_snapshot(snap, observation_id=uuid4().hex)
+    return snap
+
+
+def test_retained_child_rewind_excludes_discarded_grandchild_and_prefix_mentions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A retained child that rewinds away a grandchild excludes it across export and /capture.
+
+    Covers: non-rewound root, authoritative Core parent_turn_id exclusion + cascade to
+    great-grandchildren, legacy fallback using exact structured IDs (never matching an
+    ID-prefix sibling like task_gc_20 or later prose/code mentions), and valid siblings.
+    """
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "MultiLevelWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        root_sid = client.post(
+            "/v1/sessions", json={"title": "Clean Root", "workspace_id": wid}
+        ).json()["id"]
+        child_sid = client.post(
+            "/v1/sessions", json={"title": "Retained Child", "workspace_id": wid}
+        ).json()["id"]
+        gc_discarded = client.post(
+            "/v1/sessions", json={"title": "Discarded Grandchild", "workspace_id": wid}
+        ).json()["id"]
+        ggc_discarded = client.post(
+            "/v1/sessions", json={"title": "Discarded GreatGrandchild", "workspace_id": wid}
+        ).json()["id"]
+        gc_legacy = client.post(
+            "/v1/sessions", json={"title": "Legacy Discarded Grandchild", "workspace_id": wid}
+        ).json()["id"]
+        gc_sibling = client.post(
+            "/v1/sessions", json={"title": "Valid Sibling Grandchild", "workspace_id": wid}
+        ).json()["id"]
+
+        # Authoritative Core task hierarchy:
+        # root -> child -> {gc_discarded (-> ggc_discarded), gc_legacy, gc_sibling}
+        _record_task_snapshot(app, handle="task_root", sid=root_sid, kind="Session")
+        _record_task_snapshot(
+            app,
+            handle="task_child",
+            sid=child_sid,
+            kind="Subagent",
+            parent_handle="task_root",
+            parent_turn_id="root_u1",
+        )
+        _record_task_snapshot(
+            app,
+            handle="task_gc_1",
+            sid=gc_discarded,
+            kind="Subagent",
+            parent_handle="task_child",
+            parent_turn_id="child_u2",
+        )
+        _record_task_snapshot(
+            app,
+            handle="task_ggc_1",
+            sid=ggc_discarded,
+            kind="Subagent",
+            parent_handle="task_gc_1",
+            parent_turn_id="gc1_u1",
+        )
+        # Legacy grandchild without AssignmentDetails.parent_turn_id (prefix of task_gc_20).
+        _record_task_snapshot(
+            app,
+            handle="task_gc_2",
+            sid=gc_legacy,
+            kind="Subagent",
+            parent_handle="task_child",
+            parent_turn_id=None,
+        )
+        # Valid sibling whose handle has task_gc_2 as a strict prefix.
+        _record_task_snapshot(
+            app,
+            handle="task_gc_20",
+            sid=gc_sibling,
+            kind="Subagent",
+            parent_handle="task_child",
+            parent_turn_id="child_u3",
+        )
+
+        # Root never rewound.
+        app.state.messages[root_sid] = [
+            _msg(
+                root_sid,
+                "root_u1",
+                "user",
+                "delegate",
+                turn_id="root_u1",
+                created_at="2026-07-01T13:00:00Z",
+            ),
+            _msg(
+                root_sid,
+                "root_a1",
+                "assistant",
+                f"delegated {KEPT_BEFORE_MARKER}",
+                turn_id="root_u1",
+                created_at="2026-07-01T13:00:05Z",
+                call_id="call_root_1",
+                code=KEPT_BEFORE_MARKER,
+            ),
+        ]
+        _write_trace(
+            app,
+            root_sid,
+            _turn_events(
+                root_sid,
+                turn_id="root_u1",
+                asst_id="root_a1",
+                call_id="call_root_1",
+                tool_name="spawn_agent_task",
+                code=KEPT_BEFORE_MARKER,
+                ts_start="2026-07-01T13:00:01Z",
+                ts_mid="2026-07-01T13:00:03Z",
+                ts_end="2026-07-01T13:00:05Z",
+            ),
+        )
+
+        # Child retained turns child_u1 and child_u3, rewound away child_u2.
+        # Retained child_u3 mentions discarded IDs in prose AND code args, and spawns task_gc_20.
+        app.state.messages[child_sid] = [
+            _msg(
+                child_sid,
+                "child_u1",
+                "user",
+                "start child",
+                turn_id="child_u1",
+                created_at="2026-07-01T13:01:00Z",
+            ),
+            _msg(
+                child_sid,
+                "child_a1",
+                "assistant",
+                KEPT_BEFORE_MARKER,
+                turn_id="child_u1",
+                created_at="2026-07-01T13:01:05Z",
+                call_id="call_child_1",
+                code=KEPT_BEFORE_MARKER,
+            ),
+            _msg(
+                child_sid,
+                "child_u3",
+                "user",
+                "retry cleanly",
+                turn_id="child_u3",
+                created_at="2026-07-01T13:03:00Z",
+            ),
+            _msg(
+                child_sid,
+                "child_a3",
+                "assistant",
+                (
+                    f"Replaced earlier attempts {gc_discarded} ({gc_legacy}, task_gc_1, task_gc_2) "
+                    f"with valid sibling {gc_sibling} (task_gc_20) {KEPT_AFTER_MARKER}"
+                ),
+                turn_id="child_u3",
+                created_at="2026-07-01T13:03:05Z",
+                call_id="call_child_3",
+                code=f"note = '{gc_discarded} {gc_legacy} task_gc_1 task_gc_2'",
+            ),
+        ]
+        _write_trace(
+            app,
+            child_sid,
+            [
+                *_turn_events(
+                    child_sid,
+                    turn_id="child_u1",
+                    asst_id="child_a1",
+                    call_id="call_child_1",
+                    tool_name="run_python",
+                    code=KEPT_BEFORE_MARKER,
+                    ts_start="2026-07-01T13:01:01Z",
+                    ts_mid="2026-07-01T13:01:03Z",
+                    ts_end="2026-07-01T13:01:05Z",
+                ),
+                # Discarded turn child_u2 spawned both gc_discarded and gc_legacy.
+                {
+                    "event_id": "ev_child_u2_start",
+                    "session_id": child_sid,
+                    "turn_id": "child_u2",
+                    "ts": "2026-07-01T13:02:01Z",
+                    "event_type": "turn.started",
+                    "status": "running",
+                    "payload": {"user_message_id": "child_u2"},
+                },
+                {
+                    "event_id": "ev_child_u2_spawn_legacy",
+                    "session_id": child_sid,
+                    "turn_id": "child_u2",
+                    "ts": "2026-07-01T13:02:03Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_child_2_legacy", "tool": "spawn_agent_task"},
+                    "payload": {
+                        "call_id": "call_child_2_legacy",
+                        "tool": "spawn_agent_task",
+                        "result": json.dumps(
+                            {
+                                "handle": "task_gc_2",
+                                "task_id": "task_gc_2",
+                                "session_id": gc_legacy,
+                                "accepted": True,
+                            }
+                        ),
+                    },
+                },
+                {
+                    "event_id": "ev_child_u2_end",
+                    "session_id": child_sid,
+                    "turn_id": "child_u2",
+                    "ts": "2026-07-01T13:02:05Z",
+                    "event_type": "turn.completed",
+                    "status": "completed",
+                    "payload": {"assistant_message_id": "child_a2"},
+                },
+                *_turn_events(
+                    child_sid,
+                    turn_id="child_u3",
+                    asst_id="child_a3",
+                    call_id="call_child_3",
+                    tool_name="run_python",
+                    code=f"note = '{gc_discarded} {gc_legacy} task_gc_1 task_gc_2'",
+                    ts_start="2026-07-01T13:03:01Z",
+                    ts_mid="2026-07-01T13:03:03Z",
+                    ts_end="2026-07-01T13:03:05Z",
+                ),
+                {
+                    "event_id": "ev_child_u3_spawn_sibling",
+                    "session_id": child_sid,
+                    "turn_id": "child_u3",
+                    "ts": "2026-07-01T13:03:04Z",
+                    "event_type": "tool.call.completed",
+                    "status": "completed",
+                    "subject": {"call_id": "call_child_3_sib", "tool": "spawn_agent_task"},
+                    "payload": {
+                        "call_id": "call_child_3_sib",
+                        "tool": "spawn_agent_task",
+                        "result": json.dumps(
+                            {
+                                "handle": "task_gc_20",
+                                "task_id": "task_gc_20",
+                                "session_id": gc_sibling,
+                                "accepted": True,
+                            }
+                        ),
+                    },
+                },
+            ],
+        )
+
+        # Populate discarded grandchildren & great-grandchild with REMOVED_MARKER,
+        # and valid sibling grandchild with KEPT_AFTER_MARKER.
+        for bad_sid, prefix in (
+            (gc_discarded, "gc1"),
+            (ggc_discarded, "ggc1"),
+            (gc_legacy, "gc2"),
+        ):
+            app.state.messages[bad_sid] = [
+                _msg(
+                    bad_sid,
+                    f"{prefix}_u1",
+                    "user",
+                    "work",
+                    turn_id=f"{prefix}_u1",
+                    created_at="2026-07-01T13:02:10Z",
+                ),
+                _msg(
+                    bad_sid,
+                    f"{prefix}_a1",
+                    "assistant",
+                    REMOVED_MARKER,
+                    turn_id=f"{prefix}_u1",
+                    created_at="2026-07-01T13:02:15Z",
+                    call_id=f"call_{prefix}",
+                    code=REMOVED_MARKER,
+                ),
+            ]
+            _write_trace(
+                app,
+                bad_sid,
+                _turn_events(
+                    bad_sid,
+                    turn_id=f"{prefix}_u1",
+                    asst_id=f"{prefix}_a1",
+                    call_id=f"call_{prefix}",
+                    tool_name="run_python",
+                    code=REMOVED_MARKER,
+                    ts_start="2026-07-01T13:02:11Z",
+                    ts_mid="2026-07-01T13:02:13Z",
+                    ts_end="2026-07-01T13:02:15Z",
+                ),
+            )
+
+        app.state.messages[gc_sibling] = [
+            _msg(
+                gc_sibling,
+                "gcs_u1",
+                "user",
+                "valid work",
+                turn_id="gcs_u1",
+                created_at="2026-07-01T13:03:10Z",
+            ),
+            _msg(
+                gc_sibling,
+                "gcs_a1",
+                "assistant",
+                KEPT_AFTER_MARKER,
+                turn_id="gcs_u1",
+                created_at="2026-07-01T13:03:15Z",
+                call_id="call_gcs",
+                code=KEPT_AFTER_MARKER,
+            ),
+        ]
+        _write_trace(
+            app,
+            gc_sibling,
+            _turn_events(
+                gc_sibling,
+                turn_id="gcs_u1",
+                asst_id="gcs_a1",
+                call_id="call_gcs",
+                tool_name="run_python",
+                code=KEPT_AFTER_MARKER,
+                ts_start="2026-07-01T13:03:11Z",
+                ts_mid="2026-07-01T13:03:13Z",
+                ts_end="2026-07-01T13:03:15Z",
+            ),
+        )
+
+        # 1. Export JSON/HTML/ZIP exclude all discarded grandchildren and keep valid sibling.
+        transcript = build_transcript(app, root_sid)
+        exported_child_ids = [row["session"]["id"] for row in transcript["children"]]
+        assert exported_child_ids == [child_sid, gc_sibling]
+        assert REMOVED_MARKER not in json.dumps(transcript)
+        assert KEPT_AFTER_MARKER in json.dumps(transcript)
+
+        html_path, _ = build_session_export_with_summary(app, transcript, "transcript")
+        try:
+            html_text = html_path.read_text(encoding="utf-8")
+            assert REMOVED_MARKER not in html_text
+            assert KEPT_AFTER_MARKER in html_text
+        finally:
+            html_path.unlink(missing_ok=True)
+
+        # 2. /capture write_records matches the exact active descendant tree.
+        written = write_records(app, root_sid, [root_sid])
+        assert written["written"] is True
+        rec_path = Path(written["records"][0]["path"])
+        rec_text = rec_path.read_text(encoding="utf-8")
+        assert REMOVED_MARKER not in rec_text
+        rec_data = json.loads(rec_text)
+        assert [row["session"]["id"] for row in rec_data["children"]] == [child_sid, gc_sibling]
+
+
+def test_pending_interactions_skips_full_history_and_export_reads_each_trace_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Normal pending /interactions avoids trace/message work; each export reads traces once."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+
+    ws_root = tmp_path / "workspace"
+    ws_root.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "PerfWS", "root_path": str(ws_root)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions", json={"title": "Parent Perf", "workspace_id": wid}
+        ).json()["id"]
+        child_sid = client.post(
+            "/v1/sessions", json={"title": "Child Perf", "workspace_id": wid}
+        ).json()["id"]
+
+        _record_task_snapshot(app, handle="task_p", sid=sid, kind="Session")
+        _record_task_snapshot(
+            app,
+            handle="task_c",
+            sid=child_sid,
+            kind="Subagent",
+            parent_handle="task_p",
+            parent_turn_id="p_u1",
+        )
+
+        app.state.messages[sid] = [
+            _msg(sid, "p_u1", "user", "keep", turn_id="p_u1", created_at="2026-07-01T14:00:00Z"),
+            _msg(
+                sid,
+                "p_a1",
+                "assistant",
+                KEPT_BEFORE_MARKER,
+                turn_id="p_u1",
+                created_at="2026-07-01T14:00:05Z",
+                call_id="p_call1",
+                code=KEPT_BEFORE_MARKER,
+            ),
+        ]
+        _write_trace(
+            app,
+            sid,
+            [
+                *_turn_events(
+                    sid,
+                    turn_id="p_u1",
+                    asst_id="p_a1",
+                    call_id="p_call1",
+                    tool_name="run_python",
+                    code=KEPT_BEFORE_MARKER,
+                    ts_start="2026-07-01T14:00:01Z",
+                    ts_mid="2026-07-01T14:00:03Z",
+                    ts_end="2026-07-01T14:00:05Z",
+                    permission_id="p_perm_keep",
+                ),
+                *_turn_events(
+                    sid,
+                    turn_id="p_u2",
+                    asst_id="p_a2",
+                    call_id="p_call2",
+                    tool_name="run_python",
+                    code=REMOVED_MARKER,
+                    ts_start="2026-07-01T14:01:01Z",
+                    ts_mid="2026-07-01T14:01:03Z",
+                    ts_end="2026-07-01T14:01:05Z",
+                    permission_id="p_perm_drop",
+                ),
+            ],
+        )
+        app.state.permissions["p_perm_keep"] = {
+            "id": "p_perm_keep",
+            "session_id": sid,
+            "workspace_id": wid,
+            "kind": "tool_call",
+            "status": "approved",
+            "turn_id": "p_u1",
+            "created_at": "2026-07-01T14:00:03Z",
+            "resolved_at": "2026-07-01T14:00:03Z",
+            "tool_call": {
+                "call_id": "p_call1",
+                "tool_name": "run_python",
+                "input": {"code": KEPT_BEFORE_MARKER},
+            },
+        }
+        app.state.permissions["p_perm_drop"] = {
+            "id": "p_perm_drop",
+            "session_id": sid,
+            "workspace_id": wid,
+            "kind": "tool_call",
+            "status": "approved",
+            "turn_id": "p_u2",
+            "created_at": "2026-07-01T14:01:03Z",
+            "resolved_at": "2026-07-01T14:01:03Z",
+            "tool_call": {
+                "call_id": "p_call2",
+                "tool_name": "run_python",
+                "input": {"code": REMOVED_MARKER},
+            },
+        }
+
+        app.state.messages[child_sid] = [
+            _msg(
+                child_sid,
+                "c_u1",
+                "user",
+                "child",
+                turn_id="c_u1",
+                created_at="2026-07-01T14:00:10Z",
+            ),
+            _msg(
+                child_sid,
+                "c_a1",
+                "assistant",
+                KEPT_AFTER_MARKER,
+                turn_id="c_u1",
+                created_at="2026-07-01T14:00:15Z",
+                call_id="c_call1",
+                code=KEPT_AFTER_MARKER,
+            ),
+        ]
+        _write_trace(
+            app,
+            child_sid,
+            _turn_events(
+                child_sid,
+                turn_id="c_u1",
+                asst_id="c_a1",
+                call_id="c_call1",
+                tool_name="run_python",
+                code=KEPT_AFTER_MARKER,
+                ts_start="2026-07-01T14:00:11Z",
+                ts_mid="2026-07-01T14:00:13Z",
+                ts_end="2026-07-01T14:00:15Z",
+            ),
+        )
+
+        event_reads: list[str] = []
+        real_events = session_export_mod._events
+
+        def _counting_events(target_app: Any, target_sid: str) -> tuple[list[dict[str, Any]], str]:
+            event_reads.append(target_sid)
+            return real_events(target_app, target_sid)
+
+        monkeypatch.setattr(session_export_mod, "_events", _counting_events)
+
+        # 1. Default pending /interactions (include_recent_resolved=false) does zero trace reads.
+        pending_resp = client.get(f"/v1/sessions/{sid}/interactions")
+        assert pending_resp.status_code == 200
+        assert event_reads == []
+
+        # 2. Explicit include_recent_resolved=true filters resolved rows cleanly.
+        resolved_resp = client.get(
+            f"/v1/sessions/{sid}/interactions?include_recent_resolved=true&resolved_limit=20"
+        )
+        assert resolved_resp.status_code == 200
+        ids = [row["id"] for row in resolved_resp.json().get("interactions", [])]
+        assert "permission:p_perm_keep" in ids
+        assert "permission:p_perm_drop" not in ids
+        assert event_reads == [sid]
+
+        # 3. Full export-download (effects + snapshot) reads each session's trace exactly once.
+        event_reads.clear()
+        dl_resp = client.post(
+            f"/v1/sessions/{sid}/export-download",
+            json={
+                "mode": "effects",
+                "visual_review": {
+                    "javascript": "/*v*/",
+                    "stylesheet": "",
+                    "snapshot": {
+                        "schema": "clio.visual-review-snapshot.v1",
+                        "responses": {
+                            f"/v1/sessions/{sid}/interactions?include_recent_resolved=true": {
+                                "status": 200,
+                                "json": {
+                                    "interactions": [
+                                        {
+                                            "id": "permission:p_perm_drop",
+                                            "kind": "permission",
+                                            "payload": {
+                                                "tool_call": {"input": {"code": REMOVED_MARKER}}
+                                            },
+                                        }
+                                    ]
+                                },
+                            }
+                        },
+                    },
+                },
+            },
+        )
+        assert dl_resp.status_code == 200
+        assert sorted(event_reads) == sorted([sid, child_sid])
+        fetched = client.get(dl_resp.json()["download_path"])
+        assert fetched.status_code == 200
+        assert REMOVED_MARKER.encode("utf-8") not in fetched.content
+
+        # 4. Document-omissions preview also reads each session's trace exactly once.
+        event_reads.clear()
+        omissions_resp = client.get(f"/v1/sessions/{sid}/export-document-omissions?mode=effects")
+        assert omissions_resp.status_code == 200
+        assert sorted(event_reads) == sorted([sid, child_sid])
