@@ -1,0 +1,105 @@
+name: Windows ParaView and layer CSV replay
+on:
+  push:
+    branches: [jaimecernuda-windows-pv-csv-2380]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  apps:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [stock, mesa, csv]
+    env:
+      APP: ${{ matrix.app }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Verify source and install paired Kit
+        run: |
+          if ((git config --get core.autocrlf) -ne 'true') { throw 'Checkout changed' }
+          git submodule status
+          if ((git -C external\gact-tui rev-parse HEAD) -ne '8b4fd563ae51b1f2daa05dd0c5fb5446890c2ff3') { throw 'Web pin' }
+          if ((git -C external\clio-agent-marketplace rev-parse HEAD) -ne 'e8c9e20c0090232fde4ccc12589ce7021aaf410b') { throw 'Marketplace pin' }
+          uv sync --locked --python 3.14 --extra dev
+          if ($LASTEXITCODE) { throw 'sync failed' }
+          uv pip install --no-deps --reinstall-package clio-kit 'git+https://github.com/iowarp/clio-kit@52d34c624fa1c725ab360dd5326f010a6d095e02'
+          if ($LASTEXITCODE) { throw 'kit pin failed' }
+          uv run --no-sync clio-agent sandbox setup --json --yes
+          if ($LASTEXITCODE) { throw 'sandbox setup failed' }
+          "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      - uses: actions/download-artifact@v4
+        if: matrix.app == 'mesa'
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51549090528
+          name: win-web-product-8a9a688ed
+          path: ${{ runner.temp }}/product
+      - name: Reuse the verified production Web assets only
+        if: matrix.app == 'mesa'
+        run: |
+          $web = "$env:RUNNER_TEMP\product\web.tar.gz"
+          if ((Get-FileHash $web).Hash -ne '5a903f01d9c7264827b79bccbef1549d4795267dc2cf46ca7a0223b46dc815e4') { throw 'Web digest mismatch' }
+          $dest = "$env:GITHUB_WORKSPACE\external\gact-tui\web\dist"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          tar.exe -xf $web -C $dest
+          if ($LASTEXITCODE -or !(Test-Path "$dest\index.html")) { throw 'Web archive' }
+          "CLIO_WEB_DIR=$dest" >> $env:GITHUB_ENV
+          & "$env:GITHUB_WORKSPACE\.venv\Scripts\python.exe" -m playwright install chromium
+      - name: Prepare native application inside disposable runner scratch
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'app-2380'
+          New-Item -Type Directory $dir
+          function Download($url,$sha,$target) {
+            curl.exe -fsSL --retry 2 --output $target $url
+            if ($LASTEXITCODE -or (Get-FileHash $target).Hash -ne $sha) { throw "Missing or incorrect installer: $target" }
+            Write-Host "Verified $sha"
+          }
+          if ($env:APP -eq 'csv') {
+            Download 'https://github.com/prusa3d/PrusaSlicer/releases/download/version_2.9.8/PrusaSlicer-2.9.8.zip' '225b91c988d06b0d6a41baf3bbe213dd6c0b6d4d3513f2f693d564207d080246' "$dir\ps.zip"
+            7z x "$dir\ps.zip" "-o$dir\ps" -y | Select-Object -Last 4
+            $exe = Get-ChildItem "$dir\ps" -Recurse -Filter 'prusa-slicer.exe' | Select-Object -First 1
+            if (!$exe) { throw 'Missing PrusaSlicer' }
+            $exe.DirectoryName >> $env:GITHUB_PATH
+            exit 0
+          }
+          Download 'https://www.paraview.org/paraview-downloads/download.php?submit=Download&version=v6.2&type=binary&os=Windows&downloadFile=ParaView-6.2.0-Windows-Python3.12-msvc2017-AMD64.msi' '386F308913D217A558EB8069A811C0037E2D9174385F573ECAA43CD814E29F40' "$dir\install.msi"
+          $p = Start-Process msiexec.exe -ArgumentList '/a',"$dir\install.msi",'/qn',"TARGETDIR=$dir\pv" -Wait -PassThru
+          if ($p.ExitCode) { throw 'ParaView extraction failed' }
+          $pv = Get-ChildItem "$dir\pv" -Recurse -Filter pvpython.exe | Select-Object -First 1
+          & $pv.FullName --version
+          if ($LASTEXITCODE) { throw 'pvpython failed' }
+          $pv.DirectoryName >> $env:GITHUB_PATH
+          if ($env:APP -eq 'stock') {
+            if (Test-Path "$($pv.DirectoryName)\opengl32.dll") { throw 'Unexpected local renderer' }
+            exit 0
+          }
+          Download 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z' 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08' "$dir\mesa.7z"
+          7z x "$dir\mesa.7z" "-o$dir\mesa" -y | Select-Object -Last 5
+          if ($LASTEXITCODE) { throw 'software renderer extraction failed' }
+          Get-ChildItem "$dir\mesa\x64" -Filter '*.dll' | Where-Object {
+            $_.Name -match '^(opengl32|libgallium_wgl|libglapi|libLLVM.*|LLVM.*|dxil|dxcompiler)\.dll$'
+          } | ForEach-Object {
+            Write-Host "Application-local renderer: $($_.Name)"
+            Copy-Item -LiteralPath $_.FullName -Destination $pv.DirectoryName
+          }
+      - name: Exercise actual GACT operations under ordinary consent
+        run: uv run --no-sync python -u -B e2e\windows_app_proof.py
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.app != 'stock'
+        with:
+          name: windows-${{ matrix.app }}
+          path: |
+            ${{ runner.temp }}/app-2380/screenshots/*.png
+            ${{ runner.temp }}/app-2380/workspace/layers.csv
+          retention-days: 1
+          if-no-files-found: warn
