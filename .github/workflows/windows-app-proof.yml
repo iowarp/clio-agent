@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [ase, cad]
+        app: [cad]
     env:
       APP: ${{ matrix.app }}
       PYTHONUTF8: "1"

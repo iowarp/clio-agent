@@ -253,7 +253,9 @@ assert mesh.is_watertight and abs(mesh.volume-1472)<0.01
     print("CAD files", tray.stat().st_size, (ws / "tray.step").stat().st_size)
     enable("slicer")
     call("list_printers", vendor="Prusa Research")
-    result = call("slice", model=str(tray), printer="Prusa MK4", material="PLA", quality="0.2 mm")
+    result = call(
+        "slicer_slice", model=str(tray), printer="Prusa MK4", material="PLA", quality="0.2 mm"
+    )
     assert "layer" in result.lower()
 
 
