@@ -461,10 +461,10 @@ def _finish_segment(
             if execution_failed and outcome.error is not None:
                 # A failed task's progress message is its reason; without this the last
                 # live label (e.g. "Working") reaches the owner's wait as the cause.
-                details = outcome.error.get("details")
+                error_details = outcome.error.get("details")
                 reason = str(
                     outcome.error.get("message")
-                    or (details.get("reason") if isinstance(details, dict) else "")
+                    or (error_details.get("reason") if isinstance(error_details, dict) else "")
                     or outcome.error.get("error")
                     or ""
                 )
