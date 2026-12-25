@@ -78,22 +78,36 @@ class ExternalAgentManager:
         self._mcp_tokens: dict[str, str] = {}
         self._lock = asyncio.Lock()
 
-    def discover_declarations(self) -> dict[str, ExternalAgentDeclaration]:
-        """Scan installed plugins for ``external_agent`` declarations."""
+    def _declaration_snapshot(
+        self,
+    ) -> tuple[tuple[int, int, int], dict[str, ExternalAgentDeclaration]]:
+        """Read trusted declarations after any in-flight Marketplace installation."""
         service = plugin_service(self._app)
         try:
             service.ready()
+            revision = service.store.revision()
             records = service.store.records()
-        except Exception as exc:  # noqa: BLE001
+        except (OSError, RuntimeError, ValueError) as exc:
             logger.warning("external_agent_discovery_unavailable reason=%s", exc)
-            return {}
+            raise ExternalAgentError(
+                "Could not read installed external agents", reason="plugin_store_unavailable"
+            ) from exc
         found: dict[str, ExternalAgentDeclaration] = {}
         for rec in records:
+            if not rec.external_agent:
+                continue
             trusted = service.store.trusted(rec)
             decl = declaration_from_plugin(rec, trusted=trusted)
             if decl is not None:
                 found[decl.id] = decl
-        return found
+        return revision, found
+
+    def discover_declarations(self) -> dict[str, ExternalAgentDeclaration]:
+        """Scan installed plugins for ``external_agent`` declarations."""
+        try:
+            return self._declaration_snapshot()[1]
+        except ExternalAgentError:
+            return {}
 
     def get_declaration(self, agent_id: str) -> ExternalAgentDeclaration | None:
         found = self.discover_declarations()
@@ -120,6 +134,11 @@ class ExternalAgentManager:
                 reason="external_agent_not_found",
                 agent_id=agent_id,
             )
+        return self._agent_for_declaration(decl)
+
+    def _agent_for_declaration(self, decl: ExternalAgentDeclaration) -> ExternalAgent:
+        """Bind a resolved declaration on the owning loop without rescanning plugins."""
+        agent_id = decl.id
         existing = self._agents.get(agent_id)
         if existing is not None and existing.declaration == decl:
             return existing
@@ -141,10 +160,27 @@ class ExternalAgentManager:
         return agent
 
     async def list_agents(self) -> list[dict[str, Any]]:
-        decls = self.discover_declarations()
+        """Retry a listing once if an install or trust change races discovery or a probe."""
+        for _ in range(2):
+            revision, decls = await run_off_loop(self._declaration_snapshot)
+            rows = await self._list_snapshot(revision, decls)
+            if rows is not None:
+                return rows
+        raise ExternalAgentError(
+            "Installed plugins changed while listing external agents", reason="plugin_store_changed"
+        )
+
+    async def _list_snapshot(
+        self, revision: tuple[int, int, int], decls: dict[str, ExternalAgentDeclaration]
+    ) -> list[dict[str, Any]] | None:
+        store = plugin_service(self._app).store
         rows: list[dict[str, Any]] = []
-        for agent_id, decl in sorted(decls.items()):
-            agent = self.get_agent(agent_id)
+        for agent_id in sorted(decls):
+            decl = decls[agent_id]
+            # No await between checking the store generation and touching live peers.
+            if store.revision() != revision:
+                return None
+            agent = self._agent_for_declaration(decl)
             avail = await agent.check_availability()
             card: dict[str, Any] | None = None
             if decl.protocol == "a2a" and avail.available:
@@ -178,7 +214,7 @@ class ExternalAgentManager:
                     **({"agent_card": card} if card else {}),
                 }
             )
-        return rows
+        return rows if store.revision() == revision else None
 
     async def retire_changed_plugins(self) -> None:
         """Stop removed/replaced peers without deleting resumable sessions or user files."""

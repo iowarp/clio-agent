@@ -70,7 +70,10 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.get("/v1/external-agents")
     async def list_external_agents() -> dict[str, Any]:
-        rows = await _manager(app).list_agents()
+        try:
+            rows = await _manager(app).list_agents()
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
         return {"agents": rows, "external_agents": rows}
 
     @app.get("/v1/external-agents/{agent_id}/availability")
