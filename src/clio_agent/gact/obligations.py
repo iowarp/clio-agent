@@ -97,6 +97,11 @@ class Obligations:
             self._wanted.add(session_id)
             self._wake.set()
 
+    def wake_for_first_chat(self) -> None:
+        """Start recovery without also starting optional background installs."""
+        if not self.done and not self._loop.is_closed():
+            self._loop.call_soon_threadsafe(self._wake.set)
+
     async def wait_for_slot(self) -> None:
         """A held conversation may need recovery before it can give the first reply."""
         from clio_agent.gact import first_chat_gate

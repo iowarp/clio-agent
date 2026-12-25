@@ -10,7 +10,7 @@ This gate gives the first chat uncontested priority on real servers
 (``app.state.server_boot``): optional background jobs wait until either
 1. the first assistant reply starts streaming (or the first turn settles),
 2. the server stays idle with no active user turn for ``idle_delay_s``, or
-3. the first message of a new conversation waits for the marketplace toolset.
+3. the first message needs a marketplace sync that is itself waiting on this gate.
 
 In-process test apps (``server_boot`` unset) pass through immediately.
 """
@@ -66,12 +66,17 @@ def note_message_submitted(app: Any) -> None:
 
 
 def note_first_chat_needs_toolset(app: Any) -> None:
-    """Start the deferred marketplace sync now: the person's first message waits for it.
+    """Wake recovery and, only if deferred, marketplace sync for the first message.
 
-    A brand-new conversation is held until the default marketplace has upgraded it from
-    the bootstrap agent, so keeping that sync behind the first reply would stall both.
+    Local sync already runs independently. Recovery still needs to finish before
+    post-boot task results can wake a conversation, even before its first reply.
     """
     if app is None or not getattr(app.state, "server_boot", False):
+        return
+    if getattr(app.state, "plugin_sync_local_prebuilt", False):
+        obligations = getattr(app.state, "obligations", None)
+        if obligations is not None:
+            obligations.wake_for_first_chat()
         return
     _release(app, "first_chat_needs_toolset")
 
