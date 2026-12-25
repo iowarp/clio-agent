@@ -316,6 +316,23 @@ _LITELLM_PRELOAD_LOCK = threading.Lock()
 _LITELLM_PRELOADED = False
 
 
+def get_preloaded_litellm() -> Any | None:
+    """Return ``litellm`` only after initialization finishes (never a partial module)."""
+    mod = sys.modules.get("litellm")
+    if mod is None:
+        return None
+    if _LITELLM_PRELOADED:
+        return mod
+    if _LITELLM_PRELOAD_LOCK.locked():
+        return None
+    spec = getattr(mod, "__spec__", None)
+    if getattr(spec, "_initializing", False):
+        return None
+    if not callable(getattr(mod, "get_supported_openai_params", None)):
+        return None
+    return mod
+
+
 def ensure_litellm_preloaded() -> None:
     """Import ``litellm`` once behind a lock, only when a LiteLLM provider needs it.
 
@@ -329,9 +346,28 @@ def ensure_litellm_preloaded() -> None:
     with _LITELLM_PRELOAD_LOCK:
         if _LITELLM_PRELOADED:
             return
+        from clio_agent import conf  # noqa: PLC0415
+
+        defer_tiktoken = conf.resolve(
+            "lm.defer_tiktoken", env="CLIO_LM_DEFER_TIKTOKEN", default=True, cast=conf.as_bool
+        )
+        if defer_tiktoken:
+            from clio_agent.lm.lazy_tiktoken import install_lazy_cl100k  # noqa: PLC0415
+
+            install_lazy_cl100k()
+        else:
+            from clio_agent.lm.tiktoken_vendored import (  # noqa: PLC0415
+                repair_vendored_rank_files,
+            )
+
+            repair_vendored_rank_files()
         ensure_openai_preloaded()
         import litellm  # noqa: F401, PLC0415
 
+        if defer_tiktoken:
+            from clio_agent.lm.lazy_tiktoken import disable_litellm_cost_recount  # noqa: PLC0415
+
+            disable_litellm_cost_recount()
         _LITELLM_PRELOADED = True
 
 

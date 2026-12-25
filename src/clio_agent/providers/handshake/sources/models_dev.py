@@ -89,6 +89,11 @@ def _catalog(*, ttl_s: float) -> FetchedCatalog[dict[str, Any]]:
     )
 
 
+def refresh_models_dev_cache(*, ttl_s: float = DEFAULT_TTL_S) -> None:
+    """Populate or refresh the models.dev disk cache off request paths."""
+    _catalog(ttl_s=ttl_s).refresh_disk_cache()
+
+
 def _load_models_dev(
     path: str | os.PathLike[str] | None = None,
     *,

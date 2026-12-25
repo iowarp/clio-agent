@@ -82,19 +82,22 @@ async def check_address(
     custom entry such as ``vllm@<name>``) is sent instead of the preset's.
     """
     from clio_agent.gact.provider_catalog import probe_api_key  # noqa: PLC0415
+    from clio_agent.providers.catalog import get_provider  # noqa: PLC0415
     from clio_agent.providers.handshake import HandshakeContext, run_handshake  # noqa: PLC0415
     from clio_agent.providers.model_discovery import resolve_cloud_api_key  # noqa: PLC0415
 
+    effective_provider_id = server_id or preset.id
     own_key = resolve_cloud_api_key(server_id) if server_id and server_id != preset.id else ""
     report = await run_handshake(
         HandshakeContext(
-            provider_id=preset.id,
+            provider_id=effective_provider_id,
             provider_kind=preset.provider,
             api_base=address,
             api_key=own_key or probe_api_key(preset),
             auth_mode="passive",
             allow_external_sources=True,
         ),
+        provider=get_provider(effective_provider_id) or get_provider(preset.id),
         force=True,
     )
     connectivity = report.connectivity.value

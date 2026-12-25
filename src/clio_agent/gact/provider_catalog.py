@@ -340,8 +340,16 @@ def model_catalog_row(
         ),
         # ONLY the request settings this model accepts, each with its evidence
         # (clio_schemas.AcceptedParameter) -- the same set the request builder sends.
+        # Keep cold catalog reads off the ~8-13s first-time ``import litellm`` path;
+        # once litellm finishes warming in the background, subsequent reads include it.
         "accepted_parameters": accepted_parameters_for(
-            preset.id, preset.provider, report.provider_id, report.api_base, profile.id, effective
+            preset.id,
+            preset.provider,
+            report.provider_id,
+            report.api_base,
+            profile.id,
+            effective,
+            allow_litellm_import=False,
         ),
         "native_tool_calling": bool(effective.tools.value),
         # How the model streams: "append" (deltas) or "snapshot" (a diffusion

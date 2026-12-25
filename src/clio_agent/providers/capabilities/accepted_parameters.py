@@ -253,6 +253,7 @@ def accepted_param_set(
     dialect: str,
     litellm_prefix: str,
     effective: EffectiveCapabilities,
+    allow_litellm_import: bool = True,
 ) -> tuple[frozenset[str], list[tuple[str, Fact[frozenset[str]]]]]:
     """The accepted-parameter set for one deployment, and the facts behind it.
 
@@ -281,7 +282,10 @@ def accepted_param_set(
         ]
         return effective.accepted_params.value, facts
     base = capability_endpoint.resolve_accepted_params(
-        dialect, model_id, custom_llm_provider=litellm_prefix
+        dialect,
+        model_id,
+        custom_llm_provider=litellm_prefix,
+        allow_litellm_import=allow_litellm_import,
     )
     if base.known and base.value:
         return base.value, [("endpoint", base)]
@@ -405,6 +409,7 @@ def accepted_parameters(
     dialect: str,
     litellm_prefix: str,
     effective: EffectiveCapabilities,
+    allow_litellm_import: bool = True,
 ) -> list[dict[str, Any]]:
     """The :class:`clio_schemas.AcceptedParameter` rows for one catalog model.
 
@@ -419,6 +424,7 @@ def accepted_parameters(
         dialect=dialect,
         litellm_prefix=litellm_prefix,
         effective=effective,
+        allow_litellm_import=allow_litellm_import,
     )
     load_settings = LOAD_SETTINGS_BY_DIALECT.get(dialect, {})
     rows: list[dict[str, Any]] = []
@@ -471,6 +477,8 @@ def accepted_parameters_for(
     api_base: str,
     model_id: str,
     effective: EffectiveCapabilities,
+    *,
+    allow_litellm_import: bool = True,
 ) -> list[dict[str, Any]]:
     """:func:`accepted_parameters` for a catalog preset, resolving its dialect.
 
@@ -489,6 +497,7 @@ def accepted_parameters_for(
         dialect=capability_endpoint.dialect_for_provider(provider_kind, litellm_prefix, preset_id),
         litellm_prefix=litellm_prefix,
         effective=effective,
+        allow_litellm_import=allow_litellm_import,
     )
 
 
