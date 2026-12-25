@@ -11,15 +11,14 @@ import asyncio
 import logging
 import os
 import platform as std_platform
-import shutil
 import sys
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from clio_agent import conf
 from clio_agent.gact.external_agents.acp import (
+    check_command_availability,
     check_launcher_availability,
     load_launcher,
     service_refusal,
@@ -204,24 +203,7 @@ def check_plugin_availability_sync(
                         route="unavailable",
                         details={"error_type": type(exc).__name__},
                     )
-        if not decl.command:
-            return ExternalAgentAvailability(
-                available=False,
-                reason="command_missing",
-                message="External agent command is not configured",
-                route="unavailable",
-            )
-        resolved = decl.command if Path(decl.command).is_file() else shutil.which(decl.command)
-        if not resolved:
-            return ExternalAgentAvailability(
-                available=False,
-                reason="command_not_found",
-                message=f"Needs {decl.command} installed on PATH",
-                route="unavailable",
-            )
-        return ExternalAgentAvailability(
-            available=True, route="local", details={"binary": resolved}
-        )
+        return check_command_availability(decl.command)
     if decl.binding_error:
         return ExternalAgentAvailability(
             available=False,

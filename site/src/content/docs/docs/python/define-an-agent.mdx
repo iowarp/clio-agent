@@ -109,7 +109,11 @@ class Weather(A2aExternalAgent):
 
 The class can run directly. Set `plugins` explicitly if the plugin id differs from the
 peer id. For a local ACP peer, declare `command` and `args` or a trusted `launcher` with
-`module` and `attr`. For A2A, only the server operator supplies the card and optional
+`module` and `attr`. A command needs both a visible executable and active OS write
+protection on the host. If CLIO is still checking protection, retry after startup.
+Otherwise the availability response gives the reason and how to fix it.
+
+For A2A, only the server operator supplies the card and optional
 authentication in the **user** configuration. Keep the token in the named environment variable:
 
 ```yaml

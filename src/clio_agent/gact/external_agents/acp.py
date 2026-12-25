@@ -21,7 +21,7 @@ from uuid import uuid4
 
 from clio_agent.gact.code_task_context import peer_approval_scope
 from clio_agent.gact.external_agents import coder_provider
-from clio_agent.gact.external_agents.jsonrpc import JsonRpcClient
+from clio_agent.gact.external_agents.jsonrpc import JsonRpcClient, has_write_fence
 from clio_agent.gact.external_agents.settings import (
     parse_settings_list,
     replace_settings_state,
@@ -93,6 +93,52 @@ def service_refusal(declaration: ExternalAgentDeclaration) -> ExternalAgentAvail
         fix="Use a supported host where the confined worker can reach these services.",
         route="unavailable",
         details={"mechanism": state.mechanism, "services": services},
+    )
+
+
+def check_command_availability(command: str) -> ExternalAgentAvailability:
+    """Check a plain ACP command against the live host fence, not a cached plugin verdict."""
+    cmd = command.strip()
+    if not cmd:
+        return ExternalAgentAvailability(
+            available=False,
+            reason="command_missing",
+            message="ACP agent command is not configured",
+            route="unavailable",
+        )
+    resolved = cmd if Path(cmd).is_file() else shutil.which(cmd)
+    if not resolved:
+        return ExternalAgentAvailability(
+            available=False,
+            reason="command_not_found",
+            message=f"Needs {cmd} installed on PATH",
+            route="unavailable",
+        )
+
+    from clio_agent.gact.sandbox_setup import REASON_SETUP_IN_PROGRESS, setup_in_progress
+    from clio_agent.runtime import sandbox
+    from clio_agent.runtime.sandbox_doctor import probe_sandbox
+
+    # Startup publishes the new fence before releasing the setup lock.
+    checking = setup_in_progress()
+    state = sandbox.current_state()
+    if state is not None and has_write_fence(state):
+        return ExternalAgentAvailability(
+            available=True, route="local", details={"binary": resolved}
+        )
+    if state is None or checking:
+        return ExternalAgentAvailability(
+            available=False,
+            reason=REASON_SETUP_IN_PROGRESS if checking else sandbox.REASON_NOT_INSTALLED,
+            message="Protected execution hasn't been verified yet. Retry when the check finishes.",
+            route="unavailable",
+        )
+    return ExternalAgentAvailability(
+        available=False,
+        reason=state.reason or "sandbox_inactive",
+        message="This local agent requires OS write protection. Check protected execution on this host.",
+        fix=probe_sandbox(state=state).next_action,
+        route="unavailable",
     )
 
 
@@ -416,25 +462,7 @@ class AcpExternalAgent(ExternalAgent):
                         route="unavailable",
                         details={"error_type": type(exc).__name__},
                     )
-        cmd = self.declaration.command.strip()
-        if not cmd:
-            return ExternalAgentAvailability(
-                available=False,
-                reason="command_missing",
-                message="ACP agent command is not configured",
-                route="unavailable",
-            )
-        resolved = cmd if Path(cmd).is_file() else shutil.which(cmd)
-        if not resolved:
-            return ExternalAgentAvailability(
-                available=False,
-                reason="command_not_found",
-                message=f"Needs {cmd} installed on PATH",
-                route="unavailable",
-            )
-        return ExternalAgentAvailability(
-            available=True, route="local", details={"binary": resolved}
-        )
+        return await asyncio.to_thread(check_command_availability, self.declaration.command)
 
     def map_path_to_agent(self, raw_path: str, *, route: str = "local", distro: str = "") -> str:
         if route == "local" or not raw_path:

@@ -29,6 +29,11 @@ _STDIO_LIMIT = 16 * 1024 * 1024
 _SHUTDOWN_GRACE_S = 2.5
 
 
+def has_write_fence(state: sandbox.SandboxResult) -> bool:
+    """Use the same prerequisite for command discovery and the final spawn plan."""
+    return bool(state.active and state.mechanism != sandbox.MECHANISM_NONE)
+
+
 class JsonRpcClient:
     """Bidirectional NDJSON JSON-RPC 2.0 client owning one child process."""
 
@@ -121,7 +126,7 @@ class JsonRpcClient:
                 r.reason,
                 r.details.get("net_enforcement"),
             )
-            is_confined = bool(r.active and r.mechanism != sandbox.MECHANISM_NONE)
+            is_confined = has_write_fence(r)
             if not is_confined:
                 plan.release()
                 raise ExternalAgentError(
