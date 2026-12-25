@@ -852,7 +852,9 @@ def _wait_picker_contains(page: Any, expected: str, *, timeout_s: float = 4.0) -
     )
 
 
-def _wait_picker_not_contains(page: Any, forbidden: str, *, timeout_s: float = 4.0) -> float:
+def _wait_picker_unavailable_or_cleared(
+    page: Any, model_id: str, *, timeout_s: float = 4.0
+) -> tuple[float, str]:
     picker = page.locator(PICKER_TRIGGER_SEL).first
     t0 = time.monotonic()
     deadline = t0 + timeout_s
@@ -860,11 +862,40 @@ def _wait_picker_not_contains(page: Any, forbidden: str, *, timeout_s: float = 4
     while time.monotonic() < deadline:
         with contextlib.suppress(Exception):
             last_text = (picker.inner_text() or "").strip()
-            if forbidden.lower() not in last_text.lower():
-                return round((time.monotonic() - t0) * 1000.0, 1)
+            low = last_text.lower()
+            if "unavailable" in low or "choose a model" in low or model_id.lower() not in low:
+                return round((time.monotonic() - t0) * 1000.0, 1), last_text
         time.sleep(0.05)
     raise AssertionError(
-        f"Model picker still contained {forbidden!r} after {timeout_s}s; last_text={last_text!r}"
+        f"Model picker still showed ready {model_id!r} after {timeout_s}s; last_text={last_text!r}"
+    )
+
+
+def _wait_draft_settled(
+    page: Any,
+    resp_log: list[tuple[float, str, int]],
+    *,
+    since: float,
+    timeout_s: float = 25.0,
+) -> None:
+    required = {
+        "/v1/events",
+        "/v1/session-defaults",
+        "/v1/provider-catalog",
+        "/v1/providers/lm",
+        "/v1/commands",
+    }
+    deadline = time.monotonic() + timeout_s
+    seen: set[str] = set()
+    while time.monotonic() < deadline:
+        seen = {p for ts, p, st in resp_log if ts >= since and st == 200}
+        if required.issubset(seen):
+            page.wait_for_timeout(350)
+            return
+        time.sleep(0.1)
+    missing = sorted(required - seen)
+    raise AssertionError(
+        f"Mounted draft initial queries did not settle within {timeout_s}s; missing={missing}"
     )
 
 
@@ -957,6 +988,7 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                     )
                     page = context.new_page()
                     req_log: list[tuple[float, str, str]] = []
+                    resp_log: list[tuple[float, str, int]] = []
                     page_errors: list[str] = []
                     page.on(
                         "request",
@@ -966,20 +998,20 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                             else None
                         ),
                     )
+                    page.on(
+                        "response",
+                        lambda r: (
+                            resp_log.append((time.monotonic(), urlsplit(r.url).path, r.status))
+                            if urlsplit(r.url).path.startswith("/v1/")
+                            else None
+                        ),
+                    )
                     page.on("pageerror", lambda err: page_errors.append(str(err)))
 
                     try:
+                        t_mount = time.monotonic()
                         _open_draft_page(page, server1, ws1)
-
-                        # Confirm GET /v1/events opened before any session exists.
-                        deadline_sse = time.monotonic() + 10.0
-                        while time.monotonic() < deadline_sse:
-                            if any(p == "/v1/events" for _, _, p in req_log):
-                                break
-                            time.sleep(0.1)
-                        assert any(p == "/v1/events" for _, _, p in req_log), (
-                            f"Web UI did not open GET /v1/events on mounted draft: {req_log}"
-                        )
+                        _wait_draft_settled(page, resp_log, since=t_mount)
 
                         # --- UI-1a: No-provider mounted draft refusal preserves draft text & focus ---
                         picker = page.locator(PICKER_TRIGGER_SEL).first
@@ -998,12 +1030,21 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                             "Send button should not be blanket-disabled with no provider"
                         )
                         submit_btn.click()
-                        page.wait_for_timeout(1200)
+                        focus_deadline = time.monotonic() + 3.0
+                        focused_in_composer = False
+                        while time.monotonic() < focus_deadline:
+                            if _composer_is_focused(page):
+                                focused_in_composer = True
+                                break
+                            time.sleep(0.1)
                         after_refusal_val = _composer_text(composer)
                         assert after_refusal_val == refusal_draft, (
                             f"Draft text lost on no-provider refusal: {after_refusal_val!r}"
                         )
-                        focused_in_composer = _composer_is_focused(page)
+                        body_after_refusal = (page.locator("body").inner_text() or "").lower()
+                        assert "sends when connected" not in body_after_refusal, (
+                            "Send was held ('Sends when connected') instead of refused on settled draft"
+                        )
                         assert focused_in_composer is True, (
                             "Focus not preserved on no-provider refusal"
                         )
@@ -1036,7 +1077,9 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         page.keyboard.press("Escape")
                         for s in help_sessions:
                             api1.delete(f"/v1/sessions/{s['id']}")
+                        t_reopen = time.monotonic()
                         _open_draft_page(page, server1, ws1)
+                        _wait_draft_settled(page, resp_log, since=t_reopen)
                         results["ui_1_no_provider_and_help"] = {
                             "passed": True,
                             "initial_picker_text": initial_picker_text,
@@ -1175,7 +1218,7 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         )
                         _wait_picker_contains(page, "proof-model-b", timeout_s=3.5)
                         assert api1.delete(f"/v1/providers/servers/{srv_b}").status_code == 200
-                        del_update_ms = _wait_picker_not_contains(
+                        del_update_ms, del_picker_text = _wait_picker_unavailable_or_cleared(
                             page, "proof-model-b", timeout_s=4.0
                         )
                         results["ui_3_external_mutations_update_draft"] = {
@@ -1183,6 +1226,7 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                             "patch_defaults_a_to_b_ms": a_to_b_ms,
                             "put_lm_to_a_ms": put_lm_ms,
                             "delete_server_b_ms": del_update_ms,
+                            "picker_after_delete_server_b": del_picker_text,
                         }
 
                         # --- UI-4: Explicit user model pick survives external PATCH /v1/session-defaults & sends with explicit model ---
@@ -1285,11 +1329,22 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         service_workers="block",
                     )
                     page = context.new_page()
+                    resp_log_2: list[tuple[float, str, int]] = []
                     page_errors_2: list[str] = []
+                    page.on(
+                        "response",
+                        lambda r: (
+                            resp_log_2.append((time.monotonic(), urlsplit(r.url).path, r.status))
+                            if urlsplit(r.url).path.startswith("/v1/")
+                            else None
+                        ),
+                    )
                     page.on("pageerror", lambda err: page_errors_2.append(str(err)))
 
                     try:
+                        t_mount2 = time.monotonic()
                         _open_draft_page(page, server2, ws2)
+                        _wait_draft_settled(page, resp_log_2, since=t_mount2)
                         picker2 = page.locator(PICKER_TRIGGER_SEL).first
                         assert "choose a model" in (picker2.inner_text() or "").lower()
                         composer2 = page.locator(COMPOSER_INPUT_SEL).first
