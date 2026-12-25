@@ -31,13 +31,13 @@ def _probe(executable: str, distro: str) -> subprocess.CompletedProcess[bytes]:
             raise sandbox.SandboxCompositionError(plan.result.reason)
         env = {
             key: os.environ[key]
-            for key in ("PATH", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
+            for key in ("PATH", "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
             if key in os.environ
         }
         return subprocess.run(
             [plan.command, *plan.args],
             cwd=root,
-            env={**env, "PYTHONSAFEPATH": "1", "PYTHONDONTWRITEBYTECODE": "1", **plan.env_overlay},
+            env=plan.launch_env({**env, "PYTHONSAFEPATH": "1", "PYTHONDONTWRITEBYTECODE": "1"}),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=30,

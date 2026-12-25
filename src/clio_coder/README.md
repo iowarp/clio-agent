@@ -121,10 +121,11 @@ credential-bearing configurations and duplicate names stop launch.
   up, select **Set up protected execution** in Infrastructure > CLIO hosts >
   Protected execution. Restart CLIO if prompted, then check Code availability
   again. CLIO runs `clio-coder check-wsl --distro NAME` inside the Windows
-  sandbox as well. A check from your own terminal is not sufficient: WSL
-  distributions are registered per Windows account. The elevated sandbox
-  uses a separate account and may report `Wsl/E_ACCESSDENIED` even when the
-  guest works in your terminal. Repeating setup does not share a distribution.
+  sandbox as well. A check from your own terminal is not sufficient. Both
+  native MXC and the elevated sandbox can report `Wsl/E_ACCESSDENIED` even
+  when the guest works in your terminal. This means the protected launch was
+  denied, not necessarily that the distribution is missing or belongs to a
+  different account. Reinstalling the guest is not a remedy for that refusal.
   Neither sign-in nor CLIO's MCP tools
   require mirrored networking. A provider on Windows localhost still needs
   an address reachable from the guest. There is no pinned native Windows engine.
