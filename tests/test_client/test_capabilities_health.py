@@ -26,7 +26,6 @@ def test_capabilities_typed_and_probeable(client: ClioClient) -> None:
     assert caps.supports("session_branching") is True
 
     # Capability truth: advertised False == absent == unsupported.
-    assert caps.supports("voice") is False
     assert caps.supports("session_summary") is False
     assert caps.supports("this_flag_does_not_exist") is False
 

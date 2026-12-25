@@ -152,18 +152,6 @@ def _stream_fallback_reason_capabilities() -> dict[str, dict[str, Any]]:
 
 
 _CAPABILITY_GAP_DEFINITIONS: dict[str, dict[str, Any]] = {
-    "voice": {
-        "status": "unsupported",
-        "advertised": False,
-        "category": "future_capability",
-        "description": (
-            "Voice input/output is reserved for future CLIO work and is not "
-            "wired to audio capture, transcription, or playback today."
-        ),
-        "client_behavior": "render_disabled",
-        "recovery_actions": ["use_text_input", "hide_or_disable_voice_controls"],
-        "related_endpoints": ["/v1/sessions/{sid}/voice/transcribe"],
-    },
     "lsp": {
         "status": "unsupported",
         "advertised": False,
