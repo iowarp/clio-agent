@@ -269,12 +269,18 @@ def wait_process(
     ends the wait early ends the process tree too, so nothing is left orphaned.
     """
     scoped_cancelled, scoped_heartbeat = _WATCH.get()
+    base_cancelled = cancelled or scoped_cancelled
+    effective_cancelled = (
+        (lambda: base_cancelled() or _cancelled_by_termination())
+        if base_cancelled is not None
+        else _cancelled_by_termination
+    )
     try:
         return _wait(
             process,
             name=name,
             timeout=timeout,
-            cancelled=cancelled or scoped_cancelled,
+            cancelled=effective_cancelled,
             heartbeat=heartbeat or scoped_heartbeat,
         )
     except BaseException:
@@ -543,16 +549,11 @@ def run(
     with _ACTIVE_CHILDREN_LOCK:
         _ACTIVE_CHILDREN.add(process)
     try:
-        effective_cancelled = (
-            (lambda: cancelled() or _cancelled_by_termination())
-            if cancelled is not None
-            else _cancelled_by_termination
-        )
         stdout, stderr = wait_process(
             process,
             name=Path(command[0]).name,
             timeout=timeout,
-            cancelled=effective_cancelled,
+            cancelled=cancelled,
             heartbeat=heartbeat,
         )
     finally:
