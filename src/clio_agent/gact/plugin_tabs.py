@@ -123,6 +123,14 @@ def _prepare_server(
 
 
 @dataclass
+class _Refresh:
+    """Coalesce updates within one open lifetime, never across a close."""
+
+    running: bool = False
+    again: bool = False
+
+
+@dataclass
 class TabState:
     """One open tab in one session."""
 
@@ -143,6 +151,7 @@ class TabState:
     actions: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: The person's language when the tab was opened, so a pushed re-read keeps it.
     locale: str | None = None
+    refresh: _Refresh = field(default_factory=_Refresh)
 
     @property
     def tab_id(self) -> str:
@@ -227,7 +236,6 @@ class PluginTabs:
         self._open: dict[TabKey, TabState] = {}
         self._failures: dict[TabKey, tuple[str, str]] = {}
         self._handles: dict[str, TabKey] = {}
-        self._refreshing: dict[TabKey, bool] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._remove_listener: Any = None
@@ -375,7 +383,7 @@ class PluginTabs:
 
     async def _read(
         self, state: TabState, *, on_server_ready: Callable[[], None] | None = None
-    ) -> tuple[Surfaces, str, str]:
+    ) -> tuple[Surfaces, PayloadOutcome | None]:
         from clio_agent.gact import view_call_cancel  # noqa: PLC0415
         from clio_agent.gact.mcp_apps import _run_bound  # noqa: PLC0415
         from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
@@ -424,11 +432,15 @@ class PluginTabs:
             raise PluginTabError(502, RESOURCE_FAILED, str(exc)) from exc
         except Exception as exc:  # noqa: BLE001 - forwards: a failed read is the tab's typed state
             raise PluginTabError(502, RESOURCE_FAILED, f"{type(exc).__name__}: {exc}") from exc
-        surfaces, refusal = await run_off_loop(self._fold_contents, state, _contents(result))
-        if refusal is not None:
-            publish_refusal(self._app, state.session_id, state.scope, tool="", outcome=refusal)
-            return {}, refusal.reason, refusal.detail
-        return surfaces, "", ""
+        return await run_off_loop(self._fold_contents, state, _contents(result))
+
+    def _publish_read_refusal(
+        self, state: TabState, refusal: PayloadOutcome | None
+    ) -> tuple[str, str]:
+        if refusal is None:
+            return "", ""
+        publish_refusal(self._app, state.session_id, state.scope, tool="", outcome=refusal)
+        return refusal.reason, refusal.detail
 
     async def _subscribe(self, state: TabState, *, subscribed: bool) -> bool:
         from mcp.shared.exceptions import MCPError  # noqa: PLC0415
@@ -489,7 +501,7 @@ class PluginTabs:
         with self._lock:
             state = self._open.get(key) or TabState(session_id, plugin, tab, declared, scope)
         try:
-            surfaces, reason, detail = await self._read(state, on_server_ready=on_server_ready)
+            surfaces, refusal = await self._read(state, on_server_ready=on_server_ready)
         except PluginTabError as exc:
             caller = asyncio.current_task()
             if caller is not None and caller.cancelling():
@@ -508,11 +520,14 @@ class PluginTabs:
                 "surfaces": [],
                 "revision": state.revision,
             }
+        reason, detail = self._publish_read_refusal(state, refusal)
         with self._lock:
             # A live remount that answers after close still wins. If another open
             # already answered, use its current revisions and single subscription.
             current = self._open.get(key)
             if current is None:
+                # A remount can reuse the closed state, but not its pending refreshes.
+                state.refresh = _Refresh()
                 self._open[key] = state
                 state.subscribed = False
             else:
@@ -577,43 +592,45 @@ class PluginTabs:
                 reopened.subscribed = await self._subscribe(reopened, subscribed=True)
         return {"closed": True}
 
-    async def refresh(self, key: TabKey) -> None:
+    async def refresh(self, key: TabKey, *, expected: _Refresh | None = None) -> None:
         """Re-read one open tab and replace its surfaces; coalesces overlapping updates."""
 
         with self._lock:
-            if key not in self._open:
+            state = self._open.get(key)
+            if state is None or (expected is not None and state.refresh is not expected):
                 return
-            if self._refreshing.get(key) is not None:
-                self._refreshing[key] = True
+            refresh = state.refresh
+            if refresh.running:
+                refresh.again = True
                 return
-            self._refreshing[key] = False
+            refresh.running = True
+        result: tuple[Surfaces, PayloadOutcome | None] | PluginTabError
         try:
             while True:
-                with self._lock:
-                    state = self._open.get(key)
-                if state is None:
-                    return
                 try:
-                    surfaces, reason, detail = await self._read(state)
+                    result = await self._read(state)
                 except PluginTabError as exc:
-                    self._unavailable(key, exc.reason, str(exc))
-                else:
-                    with self._lock:
-                        if self._open.get(key) is state:
-                            self._failures.pop(key, None)
-                            before = state.surfaces
-                            surfaces = carry_revisions(before, surfaces)
-                            state.surfaces, state.reason, state.detail = surfaces, reason, detail
-                            self._publish_changes(state, before, surfaces, refreshed=True)
+                    result = exc
                 with self._lock:
-                    again = self._refreshing.get(key)
-                    if not again:
-                        self._refreshing.pop(key, None)
+                    if self._open.get(key) is not state or state.refresh is not refresh:
                         return
-                    self._refreshing[key] = False
+                    if isinstance(result, PluginTabError):
+                        self._unavailable(key, result.reason, str(result))
+                    else:
+                        surfaces, refusal = result
+                        reason, detail = self._publish_read_refusal(state, refusal)
+                        self._failures.pop(key, None)
+                        before = state.surfaces
+                        surfaces = carry_revisions(before, surfaces)
+                        state.surfaces, state.reason, state.detail = surfaces, reason, detail
+                        self._publish_changes(state, before, surfaces, refreshed=True)
+                    if not refresh.again:
+                        refresh.running = False
+                        return
+                    refresh.again = False
         except BaseException:
             with self._lock:
-                self._refreshing.pop(key, None)
+                refresh.running = refresh.again = False
             raise
 
     def _on_updated(self, namespace: str, uri: str) -> None:
@@ -623,15 +640,19 @@ class PluginTabs:
         if loop is None or loop.is_closed():
             return
         with self._lock:
-            keys = [key for key, state in self._open.items() if state.watch_key == (namespace, uri)]
-        if keys:
-            loop.call_soon_threadsafe(self._start_refreshes, keys)
+            updates = [
+                (key, state.refresh)
+                for key, state in self._open.items()
+                if state.watch_key == (namespace, uri)
+            ]
+        if updates:
+            loop.call_soon_threadsafe(self._start_refreshes, updates)
             # What the server reaches may have changed with what it shows.
             refresh_soon(self._app, namespace, loop)
 
-    def _start_refreshes(self, keys: builtins.list[TabKey]) -> None:
-        for key in keys:
-            task = asyncio.ensure_future(self.refresh(key))
+    def _start_refreshes(self, updates: builtins.list[tuple[TabKey, _Refresh]]) -> None:
+        for key, refresh in updates:
+            task = asyncio.ensure_future(self.refresh(key, expected=refresh))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
 
@@ -702,18 +723,21 @@ class PluginTabs:
 
         with self._lock:
             state = self._open.get(key)
-        if state is None:
-            return
+            if state is None:
+                return
+            refresh = state.refresh
         # The server mounted now may come from an updated plugin (a new title, say).
         scope = await run_off_loop(server_scope, self._app, state.session_id, state.scope.namespace)
         with self._lock:
-            if scope is not None and self._open.get(key) is state:
+            if self._open.get(key) is not state or state.refresh is not refresh:
+                return
+            if scope is not None:
                 state.scope = scope
         held = await self._subscribe(state, subscribed=True)
         with self._lock:
-            if self._open.get(key) is state:
+            if self._open.get(key) is state and state.refresh is refresh:
                 state.subscribed = held
-        await self.refresh(key)
+        await self.refresh(key, expected=refresh)
 
     def _ensure_listener(self) -> None:
         from clio_agent.tools.mcp_resource_updates import add_listener  # noqa: PLC0415

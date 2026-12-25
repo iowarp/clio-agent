@@ -413,7 +413,8 @@ POST /v1/sessions/{sid}/plugin-tabs/{plugin}/{tab}/actions
   session on its copy until it does. A session that is not open moves when it is next
   opened.
 - `close` drops the tab's surfaces and, when no session still has the tab open, ends the
-  listen stream.
+  listen stream. Updates queued or in flight for that opening cannot replace surfaces,
+  mark the tab unavailable or publish a refusal after close, even if the tab reopens.
 - Tab surfaces are not part of the transcript and are not seen by the model. They live
   in memory for the open tab; after a server restart the next `actions` or `open` reads
   the tab again. Every tab surface carries the tab
