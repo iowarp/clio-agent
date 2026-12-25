@@ -59,6 +59,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import psutil
+import yaml
 
 V3_HEADERS = {"X-GACT-Version": "0.3"}
 READY_TIMEOUT_S = float(os.environ.get("CLIO_E2E_READY_TIMEOUT", "180"))
@@ -103,9 +104,16 @@ def _free_core_port_block() -> int:
 class FakeOpenAIServer:
     """Loopback synthetic OpenAI-compatible server supporting /v1/models and streaming/non-streaming chat."""
 
-    def __init__(self, name: str, model_id: str) -> None:
+    def __init__(
+        self,
+        name: str,
+        model_id: str,
+        *,
+        extra_models: list[str] | None = None,
+    ) -> None:
         self.name = name
         self.model_id = model_id
+        self.model_ids = [model_id, *(extra_models or [])]
         self.port = _free_port()
         self.model_requests = 0
         self.chat_requests: list[dict[str, Any]] = []
@@ -137,7 +145,7 @@ class FakeOpenAIServer:
                             "object": "list",
                             "data": [
                                 {
-                                    "id": owner.model_id,
+                                    "id": mid,
                                     "object": "model",
                                     "owned_by": owner.name,
                                     "max_context_length": 131072,
@@ -145,6 +153,7 @@ class FakeOpenAIServer:
                                     "state": "loaded",
                                     "type": "llm",
                                 }
+                                for mid in owner.model_ids
                             ],
                         },
                     )
@@ -192,10 +201,11 @@ class FakeOpenAIServer:
                     call_num = len(owner.chat_requests)
 
                 latest_user = user_texts[-1].strip() if user_texts else "(empty)"
-                reply_text = (
-                    f"SCRIPTED_REPLY[{owner.name}/{owner.model_id}#{call_num}]: {latest_user[:80]}"
-                )
                 req_model = str(req.get("model") or owner.model_id)
+                short_model = req_model.split("/", 1)[-1]
+                reply_text = (
+                    f"SCRIPTED_REPLY[{owner.name}/{short_model}#{call_num}]: {latest_user[:80]}"
+                )
                 completion_id = f"chatcmpl-{uuid.uuid4().hex[:10]}"
                 created = int(time.time())
 
@@ -285,9 +295,11 @@ class ClioServer:
         name: str,
         web_dist: Path | None = None,
         extra_env: dict[str, str] | None = None,
+        extra_args: list[str] | None = None,
+        home_dir: Path | None = None,
     ) -> None:
         self.root = root / name
-        self.home = self.root / "home"
+        self.home = home_dir if home_dir is not None else (self.root / "home")
         self.runtime = self.root / "runtime"
         self.vault = self.root / "vault"
         self.workspace = self.root / "workspace"
@@ -295,6 +307,7 @@ class ClioServer:
             folder.mkdir(parents=True, exist_ok=True)
         self.web_dist = web_dist
         self.extra_env = dict(extra_env or {})
+        self.extra_args = list(extra_args or [])
         self.port = _free_port()
         self.core_port = _free_core_port_block()
         self.token = secrets.token_urlsafe(24)
@@ -351,6 +364,7 @@ class ClioServer:
                     "127.0.0.1",
                     "--port",
                     str(self.port),
+                    *self.extra_args,
                 ],
                 cwd=self.workspace,
                 env=self.env(),
@@ -846,7 +860,7 @@ def _wait_picker_contains(page: Any, expected: str, *, timeout_s: float = 4.0) -
             last_text = (picker.inner_text() or "").strip()
             if expected.lower() in last_text.lower():
                 return round((time.monotonic() - t0) * 1000.0, 1)
-        time.sleep(0.05)
+        page.wait_for_timeout(50)
     raise AssertionError(
         f"Model picker did not contain {expected!r} within {timeout_s}s; last_text={last_text!r}"
     )
@@ -865,7 +879,7 @@ def _wait_picker_unavailable_or_cleared(
             low = last_text.lower()
             if "unavailable" in low or "choose a model" in low or model_id.lower() not in low:
                 return round((time.monotonic() - t0) * 1000.0, 1), last_text
-        time.sleep(0.05)
+        page.wait_for_timeout(50)
     raise AssertionError(
         f"Model picker still showed ready {model_id!r} after {timeout_s}s; last_text={last_text!r}"
     )
@@ -883,7 +897,6 @@ def _wait_draft_settled(
         "/v1/session-defaults",
         "/v1/provider-catalog",
         "/v1/providers/lm",
-        "/v1/commands",
     }
     deadline = time.monotonic() + timeout_s
     seen: set[str] = set()
@@ -892,7 +905,7 @@ def _wait_draft_settled(
         if required.issubset(seen):
             page.wait_for_timeout(350)
             return
-        time.sleep(0.1)
+        page.wait_for_timeout(100)
     missing = sorted(required - seen)
     raise AssertionError(
         f"Mounted draft initial queries did not settle within {timeout_s}s; missing={missing}"
@@ -1036,7 +1049,7 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                             if _composer_is_focused(page):
                                 focused_in_composer = True
                                 break
-                            time.sleep(0.1)
+                            page.wait_for_timeout(100)
                         after_refusal_val = _composer_text(composer)
                         assert after_refusal_val == refusal_draft, (
                             f"Draft text lost on no-provider refusal: {after_refusal_val!r}"
@@ -1398,6 +1411,645 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
         fake_c.stop()
 
 
+def _write_startup_config(
+    home: Path,
+    *,
+    lm: dict[str, Any] | None = None,
+    servers: list[dict[str, Any]] | None = None,
+    models: dict[str, Any] | None = None,
+) -> Path:
+    cfg_path = home / "config" / "config.yaml"
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    doc: dict[str, Any] = {}
+    if lm is not None:
+        doc["lm"] = lm
+    if servers is not None:
+        doc["providers"] = {"servers": servers}
+    if models is not None:
+        doc["models"] = models
+    cfg_path.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    return cfg_path
+
+
+def _write_startup_session_defaults(home: Path, payload: dict[str, Any]) -> Path:
+    path = home / "state" / "server" / "session-defaults.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return path
+
+
+def _ui_verify_draft_model_and_send(
+    server: ClioServer,
+    api: httpx.Client,
+    *,
+    expected_model: str,
+    prompt_text: str,
+    expected_reply: str,
+    shot_path: Path | None = None,
+) -> dict[str, Any]:
+    from playwright.sync_api import sync_playwright  # noqa: PLC0415
+
+    ws_id = (api.get("/v1/workspaces").json().get("workspaces") or [])[0]["id"]
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        context = browser.new_context(
+            viewport={"width": 1280, "height": 800},
+            locale="en-US",
+            service_workers="block",
+        )
+        page = context.new_page()
+        resp_log: list[tuple[float, str, int]] = []
+        page_errors: list[str] = []
+        page.on(
+            "response",
+            lambda r: (
+                resp_log.append((time.monotonic(), urlsplit(r.url).path, r.status))
+                if urlsplit(r.url).path.startswith("/v1/")
+                else None
+            ),
+        )
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+        try:
+            t0 = time.monotonic()
+            _open_draft_page(page, server, ws_id)
+            _wait_draft_settled(page, resp_log, since=t0)
+            picker_ms = _wait_picker_contains(page, expected_model, timeout_s=5.0)
+            composer = page.locator(COMPOSER_INPUT_SEL).first
+            submit = page.locator(SUBMIT_BTN_SEL).first
+            _composer_set_text(page, composer, prompt_text)
+            submit.click()
+            sid, _ = _wait_assistant_reply(api, expected_substring=expected_reply)
+            if shot_path is not None:
+                page.wait_for_timeout(400)
+                page.screenshot(path=str(shot_path))
+            assert page_errors == [], f"Uncaught page errors: {page_errors}"
+            return {
+                "picker_resolved_ms": picker_ms,
+                "session_id": sid,
+                "expected_model": expected_model,
+            }
+        finally:
+            browser.close()
+
+
+def run_startup_defaults_suite(
+    root: Path, web_dist: Path | None, shots_dir: Path
+) -> dict[str, Any]:
+    """Verify --no-agent startup model-default persistence, surfacing, clear, and guardrails."""
+    shots_dir.mkdir(parents=True, exist_ok=True)
+    fake_lm = FakeOpenAIServer(
+        "startup-lm",
+        "clio-scripted-a",
+        extra_models=["clio-scripted-b"],
+    )
+    fake_lm.start()
+    dead_port = _free_port()
+    lm_server_entry = [
+        {
+            "id": "lm_studio",
+            "preset_id": "lm_studio",
+            "label": "LM Studio",
+            "address": fake_lm.base_url,
+        }
+    ]
+    out: dict[str, Any] = {}
+    try:
+        # 1. persisted_selection: cold boot, PATCH disk write, warm restart, explicit-beats-config,
+        #    and explicit CLIO_SESSIONS_PATH isolation.
+        home_persisted = root / "startup-persisted-home"
+        _write_startup_config(
+            home_persisted,
+            lm={
+                "provider": "lm_studio",
+                "model": "clio-scripted-a",
+                "api_base": fake_lm.base_url,
+            },
+            servers=lm_server_entry,
+        )
+        defaults_file = _write_startup_session_defaults(
+            home_persisted,
+            {"provider_id": "lm_studio", "model_id": "clio-scripted-a"},
+        )
+
+        srv_cold = ClioServer(
+            root,
+            name="startup-persisted-cold",
+            home_dir=home_persisted,
+            extra_args=["--no-agent"],
+        )
+        try:
+            srv_cold.start()
+            with httpx.Client(
+                base_url=srv_cold.url, headers=srv_cold.headers(v3=True), timeout=20.0
+            ) as api:
+                d0 = api.get("/v1/session-defaults").json()
+                assert d0["provider_id"] == "lm_studio", d0
+                assert d0["model_id"] == "clio-scripted-a", d0
+                lm0 = api.get("/v1/providers/lm").json()
+                assert lm0["configured"] is False, lm0
+                assert lm0["state"] == "idle", lm0
+                cap0 = api.get("/v1/capabilities").json()
+                assert cap0.get("active_model") is None, cap0
+
+                patch_b = api.patch(
+                    "/v1/session-defaults",
+                    json={"provider_id": "lm_studio", "model_id": "clio-scripted-b"},
+                )
+                assert patch_b.status_code == 200, patch_b.text
+                disk_after_patch = json.loads(defaults_file.read_text(encoding="utf-8"))
+                assert disk_after_patch["model_id"] == "clio-scripted-b", disk_after_patch
+        finally:
+            srv_cold.stop()
+
+        srv_warm = ClioServer(
+            root,
+            name="startup-persisted-warm",
+            web_dist=web_dist,
+            home_dir=home_persisted,
+            extra_args=["--no-agent"],
+        )
+        persisted_ui: dict[str, Any] | None = None
+        try:
+            srv_warm.start()
+            with httpx.Client(
+                base_url=srv_warm.url, headers=srv_warm.headers(v3=True), timeout=20.0
+            ) as api:
+                d1 = api.get("/v1/session-defaults").json()
+                assert d1["provider_id"] == "lm_studio", d1
+                assert d1["model_id"] == "clio-scripted-b", d1
+                cap1 = api.get("/v1/capabilities").json()
+                assert cap1.get("active_model") is None, cap1
+                if web_dist is not None:
+                    persisted_ui = _ui_verify_draft_model_and_send(
+                        srv_warm,
+                        api,
+                        expected_model="clio-scripted-b",
+                        prompt_text="persisted warm boot send",
+                        expected_reply="SCRIPTED_REPLY[startup-lm/clio-scripted-b",
+                        shot_path=shots_dir / "05-startup-persisted-warm-reply.png",
+                    )
+        finally:
+            srv_warm.stop()
+
+        # Explicit CLIO_SESSIONS_PATH isolation must not read or overwrite home defaults.
+        isolated_dir = root / "startup-isolated-sessions"
+        isolated_dir.mkdir(parents=True, exist_ok=True)
+        isolated_sessions = isolated_dir / "custom-sessions.json"
+        srv_iso = ClioServer(
+            root,
+            name="startup-persisted-isolated",
+            home_dir=home_persisted,
+            extra_args=["--no-agent"],
+            extra_env={"CLIO_SESSIONS_PATH": str(isolated_sessions)},
+        )
+        try:
+            srv_iso.start()
+            with httpx.Client(
+                base_url=srv_iso.url, headers=srv_iso.headers(v3=True), timeout=20.0
+            ) as api:
+                d_iso = api.get("/v1/session-defaults").json()
+                assert d_iso["provider_id"] == "", d_iso
+                assert d_iso["model_id"] == "", d_iso
+                assert (
+                    api.patch(
+                        "/v1/session-defaults",
+                        json={"provider_id": "lm_studio", "model_id": "clio-scripted-a"},
+                    ).status_code
+                    == 200
+                )
+                iso_disk = json.loads(
+                    (isolated_dir / "session-defaults.json").read_text(encoding="utf-8")
+                )
+                assert iso_disk["model_id"] == "clio-scripted-a", iso_disk
+                home_disk = json.loads(defaults_file.read_text(encoding="utf-8"))
+                assert home_disk["model_id"] == "clio-scripted-b", home_disk
+        finally:
+            srv_iso.stop()
+        out["persisted_selection"] = {
+            "passed": True,
+            "persisted_across_restart": True,
+            "explicit_defaults_overrode_config": True,
+            "explicit_sessions_path_isolated": True,
+            "ui": persisted_ui,
+        }
+
+        # 2. configured_provider_only: config.yaml ONLY, no session-defaults.json, no CLIO_LM_*.
+        home_cfg = root / "startup-configured-only-home"
+        _write_startup_config(
+            home_cfg,
+            lm={
+                "provider": "lm_studio",
+                "model": "clio-scripted-a",
+                "api_base": fake_lm.base_url,
+            },
+            servers=lm_server_entry,
+        )
+        assert not (home_cfg / "state" / "server" / "session-defaults.json").exists()
+        srv_cfg = ClioServer(
+            root,
+            name="startup-configured-only",
+            web_dist=web_dist,
+            home_dir=home_cfg,
+            extra_args=["--no-agent"],
+        )
+        cfg_ui: dict[str, Any] | None = None
+        try:
+            srv_cfg.start()
+            with httpx.Client(
+                base_url=srv_cfg.url, headers=srv_cfg.headers(v3=True), timeout=20.0
+            ) as api:
+                d_cfg = api.get("/v1/session-defaults").json()
+                assert d_cfg["provider_id"] == "", d_cfg
+                assert d_cfg["model_id"] == "", d_cfg
+                lm_cfg = api.get("/v1/providers/lm").json()
+                assert lm_cfg["configured"] is False, lm_cfg
+                assert lm_cfg["state"] == "idle", lm_cfg
+                assert lm_cfg["provider_id"] == "lm_studio", lm_cfg
+                assert lm_cfg["model"] == "clio-scripted-a", lm_cfg
+                cap_cfg = api.get("/v1/capabilities").json()
+                assert cap_cfg.get("active_model") is None, cap_cfg
+                if web_dist is not None:
+                    cfg_ui = _ui_verify_draft_model_and_send(
+                        srv_cfg,
+                        api,
+                        expected_model="clio-scripted-a",
+                        prompt_text="configured provider only first click send",
+                        expected_reply="SCRIPTED_REPLY[startup-lm/clio-scripted-a",
+                        shot_path=shots_dir / "06-startup-configured-only-reply.png",
+                    )
+        finally:
+            srv_cfg.stop()
+        out["configured_provider_only"] = {
+            "passed": True,
+            "configured_false_no_eager_agent": True,
+            "capabilities_active_model_omitted": True,
+            "session_defaults_stayed_empty": True,
+            "ui": cfg_ui,
+        }
+
+        # 3. Empty-pair user clear while config supplies selection:
+        #    mounted client live drop + disk persistence + cold restart no-revival +
+        #    fresh valid config NOT suppressed + rebind clear_model_ref distinguished from user clear.
+        home_clear = root / "startup-user-clear-home"
+        _write_startup_config(
+            home_clear,
+            lm={
+                "provider": "lm_studio",
+                "model": "clio-scripted-a",
+                "api_base": fake_lm.base_url,
+            },
+            servers=lm_server_entry,
+        )
+        clear_defaults_file = home_clear / "state" / "server" / "session-defaults.json"
+        assert not clear_defaults_file.exists()
+
+        srv_clear_1 = ClioServer(
+            root,
+            name="startup-clear-live",
+            web_dist=web_dist,
+            home_dir=home_clear,
+            extra_args=["--no-agent"],
+        )
+        clear_reader: GlobalSseReader | None = None
+        mounted_clear_ms: float | None = None
+        try:
+            srv_clear_1.start()
+            with httpx.Client(
+                base_url=srv_clear_1.url, headers=srv_clear_1.headers(v3=True), timeout=20.0
+            ) as api:
+                assert api.get("/v1/session-defaults").json()["provider_id"] == ""
+                lm_before = api.get("/v1/providers/lm").json()
+                assert lm_before["provider_id"] == "lm_studio", lm_before
+                assert lm_before["model"] == "clio-scripted-a", lm_before
+                assert lm_before["configured"] is False, lm_before
+
+                clear_reader = GlobalSseReader(srv_clear_1)
+                clear_reader.start()
+                clear_reader.drain()
+
+                def _trigger_empty_pair_clear() -> None:
+                    res = api.patch(
+                        "/v1/session-defaults",
+                        json={"provider_id": "", "model_id": ""},
+                    )
+                    assert res.status_code == 200, res.text
+                    res_body = res.json()
+                    assert "suppressed_config_provider_id" not in res_body, res_body
+                    assert "suppressed_config_model_id" not in res_body, res_body
+
+                if web_dist is not None:
+                    from playwright.sync_api import sync_playwright  # noqa: PLC0415
+
+                    ws_c = (api.get("/v1/workspaces").json().get("workspaces") or [])[0]["id"]
+                    with sync_playwright() as pw:
+                        browser = pw.chromium.launch(headless=True)
+                        ctx = browser.new_context(
+                            viewport={"width": 1280, "height": 800},
+                            locale="en-US",
+                            service_workers="block",
+                        )
+                        page = ctx.new_page()
+                        rlog: list[tuple[float, str, int]] = []
+                        perrs: list[str] = []
+                        page.on(
+                            "response",
+                            lambda r: (
+                                rlog.append((time.monotonic(), urlsplit(r.url).path, r.status))
+                                if urlsplit(r.url).path.startswith("/v1/")
+                                else None
+                            ),
+                        )
+                        page.on("pageerror", lambda e: perrs.append(str(e)))
+                        try:
+                            t0 = time.monotonic()
+                            _open_draft_page(page, srv_clear_1, ws_c)
+                            _wait_draft_settled(page, rlog, since=t0)
+                            _wait_picker_contains(page, "clio-scripted-a", timeout_s=4.0)
+                            nav_before = page.evaluate(
+                                "() => performance.getEntriesByType('navigation').length"
+                            )
+                            _trigger_empty_pair_clear()
+                            mounted_clear_ms, cleared_picker = _wait_picker_unavailable_or_cleared(
+                                page, "clio-scripted-a", timeout_s=4.0
+                            )
+                            assert "choose a model" in cleared_picker.lower(), cleared_picker
+                            assert (
+                                page.evaluate(
+                                    "() => performance.getEntriesByType('navigation').length"
+                                )
+                                == nav_before
+                            )
+                            assert perrs == [], perrs
+                        finally:
+                            browser.close()
+                else:
+                    _trigger_empty_pair_clear()
+
+                _, clear_batch = clear_reader.wait_for_type(
+                    "provider_catalog.invalidated", timeout=3.0
+                )
+                clear_sig = _filter_sig(clear_batch)
+                clear_types = [_frame_type(f) for f in clear_sig]
+                assert "session_defaults.updated" in clear_types, clear_sig
+                assert "provider_catalog.invalidated" in clear_types, clear_sig
+                assert "lm.provider.changed" not in clear_types, clear_sig
+                _assert_no_sensitive_content(clear_sig, srv_clear_1.token)
+
+                lm_after = api.get("/v1/providers/lm").json()
+                assert lm_after["provider_id"] == "", lm_after
+                assert lm_after["model"] == "", lm_after
+                assert lm_after["configured"] is False, lm_after
+
+                assert clear_defaults_file.exists(), "Empty-pair clear did not persist to disk"
+                disk_clear = json.loads(clear_defaults_file.read_text(encoding="utf-8"))
+                assert disk_clear.get("suppressed_config_provider_id") == "lm_studio", disk_clear
+                assert disk_clear.get("suppressed_config_model_id") == "clio-scripted-a", disk_clear
+
+                # Repeating the same clear must be a silent no-op.
+                assert (
+                    api.patch(
+                        "/v1/session-defaults",
+                        json={"provider_id": "", "model_id": ""},
+                    ).status_code
+                    == 200
+                )
+                repeat_events = _filter_sig(clear_reader.collect_for(1.0))
+                assert repeat_events == [], f"Repeated clear emitted SSE events: {repeat_events}"
+        finally:
+            if clear_reader is not None:
+                clear_reader.stop()
+            srv_clear_1.stop()
+
+        # Cold restart on the SAME home + SAME config.yaml must NOT revive clio-scripted-a.
+        srv_clear_cold = ClioServer(
+            root,
+            name="startup-clear-cold-restart",
+            home_dir=home_clear,
+            extra_args=["--no-agent"],
+        )
+        try:
+            srv_clear_cold.start()
+            with httpx.Client(
+                base_url=srv_clear_cold.url,
+                headers=srv_clear_cold.headers(v3=True),
+                timeout=20.0,
+            ) as api:
+                lm_cold = api.get("/v1/providers/lm").json()
+                assert lm_cold["provider_id"] == "", lm_cold
+                assert lm_cold["model"] == "", lm_cold
+                assert lm_cold["configured"] is False, lm_cold
+                d_cold = api.get("/v1/session-defaults").json()
+                assert d_cold["provider_id"] == "", d_cold
+                assert "suppressed_config_provider_id" not in d_cold, d_cold
+        finally:
+            srv_clear_cold.stop()
+
+        # Fresh valid config (clio-scripted-b) on the SAME home must NOT be suppressed.
+        _write_startup_config(
+            home_clear,
+            lm={
+                "provider": "lm_studio",
+                "model": "clio-scripted-b",
+                "api_base": fake_lm.base_url,
+            },
+            servers=lm_server_entry,
+        )
+        srv_fresh = ClioServer(
+            root,
+            name="startup-fresh-config",
+            home_dir=home_clear,
+            extra_args=["--no-agent"],
+        )
+        try:
+            srv_fresh.start()
+            with httpx.Client(
+                base_url=srv_fresh.url, headers=srv_fresh.headers(v3=True), timeout=20.0
+            ) as api:
+                lm_fresh = api.get("/v1/providers/lm").json()
+                assert lm_fresh["configured"] is False, lm_fresh
+                assert lm_fresh["state"] == "idle", lm_fresh
+                assert lm_fresh["provider_id"] == "lm_studio", lm_fresh
+                assert lm_fresh["model"] == "clio-scripted-b", lm_fresh
+
+                # Rebind via PUT /v1/providers/lm back to clio-scripted-a (calls clear_model_ref)
+                # must NOT set user-clear suppression on subsequent cold restart.
+                rebind_resp = api.put(
+                    "/v1/providers/lm",
+                    json={
+                        "provider": "lm_studio",
+                        "provider_id": "lm_studio",
+                        "model": "clio-scripted-a",
+                        "api_base": fake_lm.base_url,
+                    },
+                )
+                assert rebind_resp.status_code == 200, rebind_resp.text
+        finally:
+            srv_fresh.stop()
+
+        srv_post_rebind = ClioServer(
+            root,
+            name="startup-post-rebind-cold",
+            home_dir=home_clear,
+            extra_args=["--no-agent"],
+        )
+        try:
+            srv_post_rebind.start()
+            with httpx.Client(
+                base_url=srv_post_rebind.url,
+                headers=srv_post_rebind.headers(v3=True),
+                timeout=20.0,
+            ) as api:
+                lm_rebound = api.get("/v1/providers/lm").json()
+                assert lm_rebound["configured"] is False, lm_rebound
+                assert lm_rebound["state"] == "idle", lm_rebound
+                assert lm_rebound["provider_id"] == "lm_studio", lm_rebound
+                assert lm_rebound["model"] == "clio-scripted-a", lm_rebound
+        finally:
+            srv_post_rebind.stop()
+
+        out["user_clear_vs_rebind_and_fresh_config"] = {
+            "passed": True,
+            "empty_pair_clear_persisted_and_broadcast": True,
+            "mounted_client_cleared_ms": mounted_clear_ms,
+            "cold_restart_did_not_revive_cleared": True,
+            "fresh_valid_config_not_suppressed": True,
+            "rebind_clear_lifted_suppression": True,
+        }
+
+        # 4. Guardrails: unreachable provider, deleted saved server, genuine unconfigured,
+        #    and managed policy refusal.
+        home_dead = root / "startup-unreachable-home"
+        _write_startup_config(
+            home_dead,
+            lm={
+                "provider": "lm_studio",
+                "model": "clio-scripted-a",
+                "api_base": f"http://127.0.0.1:{dead_port}/v1",
+            },
+            servers=[
+                {
+                    "id": "lm_studio",
+                    "preset_id": "lm_studio",
+                    "label": "LM Studio",
+                    "address": f"http://127.0.0.1:{dead_port}/v1",
+                }
+            ],
+        )
+        srv_dead = ClioServer(
+            root,
+            name="startup-unreachable",
+            home_dir=home_dead,
+            extra_args=["--no-agent"],
+        )
+        try:
+            srv_dead.start()
+            with httpx.Client(
+                base_url=srv_dead.url, headers=srv_dead.headers(v3=True), timeout=20.0
+            ) as api:
+                lm_dead = api.get("/v1/providers/lm").json()
+                assert lm_dead["configured"] is False, lm_dead
+                assert lm_dead["provider_id"] == "", lm_dead
+                assert lm_dead["model"] == "", lm_dead
+        finally:
+            srv_dead.stop()
+
+        home_del = root / "startup-deleted-server-home"
+        _write_startup_config(
+            home_del,
+            lm={
+                "provider": "lm_studio",
+                "model": "clio-scripted-a",
+                "api_base": fake_lm.base_url,
+            },
+            servers=lm_server_entry,
+        )
+        srv_del = ClioServer(
+            root,
+            name="startup-deleted-server",
+            home_dir=home_del,
+            extra_args=["--no-agent"],
+        )
+        try:
+            srv_del.start()
+            with httpx.Client(
+                base_url=srv_del.url, headers=srv_del.headers(v3=True), timeout=20.0
+            ) as api:
+                assert api.get("/v1/providers/lm").json()["model"] == "clio-scripted-a"
+                assert api.delete("/v1/providers/servers/lm_studio").status_code == 200
+                lm_after_del = api.get("/v1/providers/lm").json()
+                assert lm_after_del["configured"] is False, lm_after_del
+                assert lm_after_del["provider_id"] == "", lm_after_del
+                assert lm_after_del["model"] == "", lm_after_del
+        finally:
+            srv_del.stop()
+
+        srv_unconf = ClioServer(
+            root,
+            name="startup-unconfigured",
+            extra_args=["--no-agent"],
+        )
+        try:
+            srv_unconf.start()
+            with httpx.Client(
+                base_url=srv_unconf.url, headers=srv_unconf.headers(v3=True), timeout=20.0
+            ) as api:
+                d_u = api.get("/v1/session-defaults").json()
+                assert d_u["provider_id"] == "", d_u
+                assert d_u["model_id"] == "", d_u
+                lm_u = api.get("/v1/providers/lm").json()
+                assert lm_u["configured"] is False, lm_u
+                assert lm_u["state"] == "idle", lm_u
+                assert lm_u["provider_id"] == "", lm_u
+                assert lm_u["model"] == "", lm_u
+                assert api.get("/v1/capabilities").json().get("active_model") is None
+        finally:
+            srv_unconf.stop()
+
+        home_pol = root / "startup-policy-refusal-home"
+        _write_startup_config(
+            home_pol,
+            lm={
+                "provider": "lm_studio",
+                "model": "clio-scripted-a",
+                "api_base": fake_lm.base_url,
+            },
+            servers=lm_server_entry,
+            models={
+                "require_approved_providers": True,
+                "allowed_providers": ["ollama"],
+            },
+        )
+        srv_pol = ClioServer(
+            root,
+            name="startup-policy-refusal",
+            home_dir=home_pol,
+            extra_args=["--no-agent"],
+        )
+        try:
+            srv_pol.start()
+            with httpx.Client(
+                base_url=srv_pol.url, headers=srv_pol.headers(v3=True), timeout=20.0
+            ) as api:
+                lm_pol = api.get("/v1/providers/lm").json()
+                assert lm_pol["configured"] is False, lm_pol
+                assert lm_pol["state"] == "error", lm_pol
+                assert lm_pol.get("refused") is not None, lm_pol
+        finally:
+            srv_pol.stop()
+
+        out["guardrails"] = {
+            "passed": True,
+            "unreachable_not_revived": True,
+            "deleted_server_not_revived": True,
+            "genuine_unconfigured_empty": True,
+            "managed_policy_refusal_preserved": True,
+        }
+        out["passed"] = True
+        return out
+    finally:
+        fake_lm.stop()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--work-dir", type=Path, required=True)
@@ -1408,6 +2060,9 @@ def main() -> int:
     args.work_dir.mkdir(parents=True, exist_ok=True)
     evidence: dict[str, Any] = {
         "api_contract": run_api_contract_suite(args.work_dir),
+        "startup_defaults": run_startup_defaults_suite(
+            args.work_dir, args.web_dist, args.work_dir / "shots"
+        ),
     }
     if args.web_dist is not None:
         evidence["paired_ui"] = run_paired_ui_suite(

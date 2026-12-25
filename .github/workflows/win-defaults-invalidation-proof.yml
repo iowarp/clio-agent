@@ -12,14 +12,14 @@ permissions:
   contents: read
 
 env:
-  EXPECTED_AGENT_PRODUCT_SHA: "0fc823f380958d5d09ccd85d0f5b5272a084b9e4"
-  EXPECTED_WEB_PRODUCT_SHA: "692775dd3361712ae15372652ee5c5a74531bfa4"
+  EXPECTED_AGENT_PRODUCT_SHA: "9e7281b7deaa2a83faa686dfb334d93787a8b5bf"
+  EXPECTED_WEB_PRODUCT_SHA: "f5a728a5eab08ca75ae5f07e42159a4e38073098"
 
 jobs:
   paired-proof:
     if: github.ref == 'refs/heads/jaimecernuda-defaults-invalidation-proof'
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       PYTHONUTF8: "1"
       PYTHONDONTWRITEBYTECODE: "1"
