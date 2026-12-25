@@ -1,0 +1,181 @@
+name: Proof Issue 1437 Windows Desktop ConPTY Fix (Before/After)
+
+on:
+  push:
+    branches:
+      - proof/issue-1437-conpty-fix
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: proof-issue-1437-conpty-fix-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROOF_ARTIFACT_ID: '17804264438'
+  EXPECTED_RUN_ID: '51675641167'
+  EXPECTED_BUILDER_COMMIT: 'dfab739e16a187d71453ae0bf2434eac9856a848'
+  EXPECTED_ARTIFACT_ZIP_SHA256: 'c414f260b364fab29023b1862d76cabc2d663111392e129009299bdf56314993'
+  EXPECTED_CLIO_AGENT_COMMIT: 'dbe35d7b1aea626fd65283c043121cfe2b146290'
+  EXPECTED_GACT_TUI_BASE_COMMIT: 'e2b1fe1c153d0ed3d03bf3224bd0311f3302b781'
+  CANDIDATE_GACT_TUI_COMMIT: '5323b4ea9348523cfd35b17577374d44ea8c4b8b'
+
+jobs:
+  proof-issue-1437-conpty-fix:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout proof branch
+        uses: actions/checkout@v4
+
+      - name: Checkout candidate gact-tui commit (5323b4ea9348523cfd35b17577374d44ea8c4b8b)
+        uses: actions/checkout@v4
+        with:
+          repository: iowarp/gact-tui
+          ref: 5323b4ea9348523cfd35b17577374d44ea8c4b8b
+          fetch-depth: 2
+          path: gact-tui-candidate
+
+      - name: Checkout exact clio-agent branding commit (dbe35d7b1)
+        uses: actions/checkout@v4
+        with:
+          repository: iowarp/clio-agent
+          ref: dbe35d7b1aea626fd65283c043121cfe2b146290
+          fetch-depth: 1
+          path: clio-agent-brand
+
+      - name: Verify candidate commit lineage and minimal diff
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = (git -C gact-tui-candidate rev-parse HEAD).Trim().ToLowerInvariant()
+          $parent = (git -C gact-tui-candidate rev-parse 'HEAD^').Trim().ToLowerInvariant()
+          if ($head -ne $env:CANDIDATE_GACT_TUI_COMMIT) { throw "Unexpected candidate HEAD $head" }
+          if ($parent -ne $env:EXPECTED_GACT_TUI_BASE_COMMIT) { throw "Unexpected candidate parent $parent (expected $($env:EXPECTED_GACT_TUI_BASE_COMMIT))" }
+          $changed = @(git -C gact-tui-candidate diff --name-only "$parent..$head")
+          Write-Host "Candidate commit $head parent $parent changed files: $($changed -join ', ')"
+          if ($changed.Count -ne 2 -or ($changed -notcontains 'desktop/src-tauri/src/ssh_transport.rs') -or ($changed -notcontains 'desktop/src-tauri/src/ssh_transport_output.rs')) {
+            throw "Unexpected changed file list: $($changed -join ', ')"
+          }
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Check Rust toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustc --version
+          cargo --version
+
+      - name: Download and verify candidate bundle artifact (17804264438)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundleDir = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle'
+          $zipPath = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle.zip'
+          if (Test-Path -LiteralPath $bundleDir) { Remove-Item -LiteralPath $bundleDir -Recurse -Force }
+          if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+
+          $meta = gh api "repos/${{ github.repository }}/actions/artifacts/$($env:PROOF_ARTIFACT_ID)" | ConvertFrom-Json
+          if ([string]$meta.name -ne 'clio-windows-candidate-bundle') { throw "Unexpected artifact name $($meta.name)" }
+          if ([string]$meta.workflow_run.id -ne $env:EXPECTED_RUN_ID) { throw "Unexpected run id $($meta.workflow_run.id)" }
+          if (([string]$meta.workflow_run.head_sha).ToLowerInvariant() -ne $env:EXPECTED_BUILDER_COMMIT) { throw "Unexpected builder sha $($meta.workflow_run.head_sha)" }
+
+          gh api "repos/${{ github.repository }}/actions/artifacts/$($env:PROOF_ARTIFACT_ID)/zip" > $zipPath
+          $zipSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($zipSha -ne $env:EXPECTED_ARTIFACT_ZIP_SHA256) { throw "Artifact ZIP SHA mismatch: $zipSha" }
+
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $bundleDir -Force
+          "CLIO_BUNDLE_DIR=$bundleDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          $manifest = Get-Content -LiteralPath (Join-Path $bundleDir 'artifact-manifest.json') -Raw -Encoding utf8 | ConvertFrom-Json
+          $webZip = Join-Path $bundleDir ([string]$manifest.artifacts.web_dist.file)
+          $webSha = (Get-FileHash -LiteralPath $webZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($webSha -ne ([string]$manifest.artifacts.web_dist.sha256).ToLowerInvariant()) { throw 'web_dist SHA mismatch' }
+          $webExtract = Join-Path $env:RUNNER_TEMP 'verified-web-dist'
+          if (Test-Path -LiteralPath $webExtract) { Remove-Item -LiteralPath $webExtract -Recurse -Force }
+          Expand-Archive -LiteralPath $webZip -DestinationPath $webExtract -Force
+          $webDistSrc = Join-Path $webExtract ([string]$manifest.artifacts.web_dist.extract_root)
+          if (-not (Test-Path -LiteralPath (Join-Path $webDistSrc 'index.html') -PathType Leaf)) { throw 'Missing index.html in verified web-dist' }
+          $webDistDst = Join-Path (Resolve-Path 'gact-tui-candidate').Path 'web\dist'
+          if (Test-Path -LiteralPath $webDistDst) { Remove-Item -LiteralPath $webDistDst -Recurse -Force }
+          Copy-Item -LiteralPath $webDistSrc -Destination $webDistDst -Recurse -Force
+          Write-Host "Verified shipped web-dist extracted to $webDistDst"
+
+      - name: Generate CLIO brand-backend.json, run Rust unit tests, and build candidate clio-desktop.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gactRoot = (Resolve-Path 'gact-tui-candidate').Path
+          $clioBrandRoot = (Resolve-Path 'clio-agent-brand\branding').Path
+          $brandCfgPath = Join-Path $env:RUNNER_TEMP 'clio-brand-config.json'
+          @{ profile = 'clio'; brandingRoot = $clioBrandRoot } | ConvertTo-Json | Set-Content -LiteralPath $brandCfgPath -Encoding utf8
+
+          Push-Location (Join-Path $gactRoot 'desktop')
+          try {
+            & node scripts/gen-brand-backend.mjs --config $brandCfgPath
+            if ($LASTEXITCODE -ne 0) { throw "gen-brand-backend.mjs failed ($LASTEXITCODE)" }
+          } finally {
+            Pop-Location
+          }
+
+          $cargoToml = Join-Path $gactRoot 'desktop\src-tauri\Cargo.toml'
+          Write-Host '=== Running cargo test ssh_transport_output on Windows ==='
+          & cargo test --manifest-path $cargoToml ssh_transport_output -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "cargo test ssh_transport_output failed ($LASTEXITCODE)" }
+
+          Write-Host '=== Building candidate clio-desktop.exe (release) ==='
+          & cargo build --release --manifest-path $cargoToml
+          if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed ($LASTEXITCODE)" }
+
+          $candidateExe = Join-Path $gactRoot 'desktop\src-tauri\target\release\clio-desktop.exe'
+          if (-not (Test-Path -LiteralPath $candidateExe -PathType Leaf)) { throw "Missing built $candidateExe" }
+          "CANDIDATE_DESKTOP_EXE=$candidateExe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Built candidate clio-desktop.exe: $candidateExe ($((Get-Item $candidateExe).Length) bytes)"
+
+      - name: Install playwright-core (CDP client only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pwDir = Join-Path $env:RUNNER_TEMP 'pw-1437-fix'
+          New-Item -ItemType Directory -Path $pwDir -Force | Out-Null
+          Push-Location $pwDir
+          try {
+            npm init -y | Out-Null
+            npm install --no-save playwright-core | Out-Null
+          } finally {
+            Pop-Location
+          }
+          "PLAYWRIGHT_CORE_DIR=$(Join-Path $pwDir 'node_modules\playwright-core')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 'Run Before/After #1437 Windows Desktop ConPTY Fix Proof'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidenceDir = Join-Path $env:RUNNER_TEMP 'issue-1437-conpty-fix-evidence'
+          & scripts/proof_issue_1437_conpty_fix/run_issue_1437_conpty_fix_proof.ps1 `
+            -BundleDir $env:CLIO_BUNDLE_DIR `
+            -ExpectedClioAgentCommit $env:EXPECTED_CLIO_AGENT_COMMIT `
+            -ExpectedGactTuiCommit $env:EXPECTED_GACT_TUI_BASE_COMMIT `
+            -CandidateDesktopExe $env:CANDIDATE_DESKTOP_EXE `
+            -EvidenceDir $evidenceDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload before/after evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-issue-1437-conpty-fix-evidence
+          path: ${{ runner.temp }}\issue-1437-conpty-fix-evidence
+          if-no-files-found: warn
+          retention-days: 7
