@@ -10,6 +10,7 @@ import os
 import platform as std_platform
 import shutil
 import sys
+import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from clio_agent.gact.code_task_context import peer_approval_scope
 from clio_agent.gact.external_agents import coder_provider
 from clio_agent.gact.external_agents.jsonrpc import JsonRpcClient
 from clio_agent.gact.external_agents.settings import (
@@ -260,8 +262,14 @@ class _ActiveTurn:
     started: dict[str, float] = field(default_factory=dict)
     usage: dict[str, Any] | None = None
     cancelled: bool = False
+    approvals_closed: threading.Event = field(default_factory=threading.Event)
     next_prompts: list[str] = field(default_factory=list)
     steer_result: Mapping[str, Any] | None = None
+
+    def cancel(self) -> None:
+        """Wake approval workers without cancelling the runner recording this outcome."""
+        self.cancelled = True
+        self.approvals_closed.set()
 
     def append_text(self, kind: str, text: str, message_id: str) -> None:
         """Keep token boundaries verbatim; separate distinct peer messages."""
@@ -1266,7 +1274,8 @@ class AcpExternalAgent(ExternalAgent):
             mapped["toolCall"] = {**merged_tc, "tool_title": operation.get("title")}
             if call_id:
                 turn.record_tool(operation)
-        raw_outcome = await turn.on_permission(session_id, mapped)
+        with peer_approval_scope(turn.approvals_closed):
+            raw_outcome = await turn.on_permission(session_id, mapped)
         if rec.active_turn is not turn or turn.cancelled:
             return {"outcome": {"outcome": "cancelled"}}
         if isinstance(raw_outcome, Mapping):
@@ -1338,7 +1347,7 @@ class AcpExternalAgent(ExternalAgent):
                             rec.active_turn = None
                             break
             except asyncio.CancelledError:
-                turn.cancelled = True
+                turn.cancel()
                 with contextlib.suppress(Exception):
                     await rec.client.notify("session/cancel", {"sessionId": rec.remote_session_id})
                 await self.stop_worker(session_id)
@@ -1353,6 +1362,7 @@ class AcpExternalAgent(ExternalAgent):
                     error=None if turn.cancelled else exc.to_error_dict(),
                 )
             finally:
+                turn.approvals_closed.set()
                 rec.retire_questions()
                 rec.active_turn = None
 
@@ -1577,7 +1587,7 @@ class AcpExternalAgent(ExternalAgent):
             return {"cancelled": False, "reason": "session_not_running"}
         if rec.active_turn is None:
             return {"cancelled": False, "reason": "no_active_turn"}
-        rec.active_turn.cancelled = True
+        rec.active_turn.cancel()
         rec.retire_questions()
         try:
             await rec.client.notify("session/cancel", {"sessionId": rec.remote_session_id})

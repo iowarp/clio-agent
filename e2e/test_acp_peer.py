@@ -164,6 +164,28 @@ def test_notebook_peer(own_clio: Callable[..., Clio], tmp_path: Path) -> None:
             "a cancelled turn",
         )
 
+        clio.post(route + "/settings", {"config_id": "compact", "value": True})
+        client.messages.post(sid, "Publish notes")
+        unanswered = wait_for(pending_cards, 60, "both unanswered notebook approvals")
+        approval_ids = {card["payload"]["permission_id"] for card in unanswered}
+        assert len(approval_ids) == 2
+        assert clio.post(route + "/cancel")["cancelled"]
+
+        def retired_approvals() -> bool:
+            rows = clio.get(f"/v1/permissions?session_id={sid}&status=all")["permissions"]
+            retired = {
+                row["id"]
+                for row in rows
+                if row["status"] == "resolved"
+                and row.get("grantor") == "system"
+                and row.get("reason") == "permission_request_cancelled"
+            }
+            return approval_ids <= retired and not client.tasks.query(
+                sid, kind="Session", active=True
+            )
+
+        wait_for(retired_approvals, 30, "peer cancellation to retire both approval waits")
+
         class Notebook(AcpExternalAgent):
             id = "notebook"
 

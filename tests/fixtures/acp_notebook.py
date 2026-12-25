@@ -33,6 +33,7 @@ def main() -> None:
     servers: list[dict[str, Any]] = []
     prompt = None
     pending: set[str] = set()
+    cancelling = False
     for line in sys.stdin:
         frame = json.loads(line)
         params = frame.get("params", {})
@@ -120,10 +121,18 @@ def main() -> None:
                 send(id=prompt, result={"stopReason": "refusal"})
         elif method == "session/cancel":
             assert session == params["sessionId"] and prompt is not None
-            send(id=prompt, result={"stopReason": "cancelled"})
+            cancelling = bool(pending)
+            if not cancelling:
+                send(id=prompt, result={"stopReason": "cancelled"})
         elif frame.get("id") in pending:
             call_id = frame["id"]
             pending.remove(call_id)
+            if cancelling:
+                assert frame["result"]["outcome"] == {"outcome": "cancelled"}
+                if not pending:
+                    cancelling = False
+                    send(id=prompt, result={"stopReason": "cancelled"})
+                continue
             option_id = "yes" if call_id == "copy" else "no"
             assert frame["result"]["outcome"] == {"outcome": "selected", "optionId": option_id}
             if option_id == "yes":

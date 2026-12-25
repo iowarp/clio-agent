@@ -274,6 +274,8 @@ async def relay_permission(
         logger.warning("external_agent_permission_failed session=%s error=%s", session_id, exc)
         return dict(_CANCELLED)
 
+    if getattr(decision, "outcome", None) == "cancelled":
+        return dict(_CANCELLED)
     if decision != "allow":
         decline_msg = f"Permission declined for {title!r} ({tool_name})."
         bus = getattr(getattr(app, "state", None), "bus", None)

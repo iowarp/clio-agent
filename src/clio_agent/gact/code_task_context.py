@@ -7,11 +7,18 @@ or FastMCP (``tests/test_gact/test_startup_imports.py``).
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
-__all__ = ["BackgroundTask", "active_background_task", "question_cancel_token"]
+__all__ = [
+    "BackgroundTask",
+    "active_background_task",
+    "peer_approval_scope",
+    "question_cancel_token",
+]
 
 
 @dataclass(frozen=True)
@@ -29,6 +36,19 @@ class BackgroundTask:
 _BACKGROUND_TASK: ContextVar[BackgroundTask | None] = ContextVar(
     "clio_background_task", default=None
 )
+_PEER_APPROVAL_STOP: ContextVar[threading.Event | None] = ContextVar(
+    "clio_peer_approval_stop", default=None
+)
+
+
+@contextmanager
+def peer_approval_scope(stopped: threading.Event) -> Iterator[None]:
+    """Keep the originating peer turn's lifetime even in a late gate worker."""
+    token = _PEER_APPROVAL_STOP.set(stopped)
+    try:
+        yield
+    finally:
+        _PEER_APPROVAL_STOP.reset(token)
 
 
 def active_background_task() -> BackgroundTask | None:
@@ -40,8 +60,8 @@ def question_cancel_token(app: Any, session_id: str) -> threading.Event | None:
     """What ends a permission question's wait (CT8): a background script's question ends
     only when its task is cancelled, never on Stop of whatever turn the session runs
     then; a view's own call's question ends with that call's request, never with a turn
-    (the event of a stopped turn stays tripped until the next turn); any other question
-    ends with its turn, as before."""
+    (the event of a stopped turn stays tripped until the next turn). A peer can
+    end its own turn independently of the session runner."""
     from clio_agent.gact import view_call_cancel  # noqa: PLC0415 - kept import-light
 
     task = _BACKGROUND_TASK.get()
@@ -49,5 +69,7 @@ def question_cancel_token(app: Any, session_id: str) -> threading.Event | None:
         return task.stop
     if view_call_cancel.bound_here():
         return view_call_cancel.event()
+    if (peer_stop := _PEER_APPROVAL_STOP.get()) is not None:
+        return peer_stop
     events = getattr(app.state, "cancel_events", None) or {}
     return events.get(session_id)
