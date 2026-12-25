@@ -19,17 +19,20 @@ from __future__ import annotations
 import importlib.util
 from typing import Any
 
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.provider_catalog_snapshot import invalidate_provider
 from clio_agent.gact.types import LMProviderPreset
 
 __all__ = [
     "copilot_handshake_gate",
     "copilot_readiness",
+    "copilot_readiness_async",
     "copilot_vault_connected",
     "install_copilot_token_source",
 ]
 
 _GITHUB = "github"
+_Readiness = tuple[str, str, bool, str]
 
 
 def _github_grant_changed() -> None:
@@ -159,7 +162,7 @@ def copilot_vault_connected(app: Any) -> bool:
     return any(entry.rejected_at is None for entry in entries)
 
 
-def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, str, bool, str]:
+def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> _Readiness:
     """``(status, message, verified, default_model)`` for the Copilot row.
 
     Ready only when CLIO is signed in to GitHub AND a ``list_models()`` read under
@@ -167,6 +170,17 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
     seat (or with the CLI policy off) never shows as ready. Reads only local
     state, never the network.
     """
+    return _read_copilot_state(app) or _unverified_readiness(app, ignore_startup)
+
+
+async def copilot_readiness_async(app: Any, *, ignore_startup: bool = False) -> _Readiness:
+    """Read local state off-loop, then inspect the startup task on its owning loop."""
+    result = await run_off_loop(_read_copilot_state, app)
+    return result or _unverified_readiness(app, ignore_startup)
+
+
+def _read_copilot_state(app: Any) -> _Readiness | None:
+    """Return None only for a signed-in account awaiting model verification."""
     from clio_agent.providers import model_discovery  # noqa: PLC0415
     from clio_agent.providers.copilot.errors import COPILOT_SIGNED_OUT_MESSAGE  # noqa: PLC0415
     from clio_agent.providers.support_restore import missing_support_status  # noqa: PLC0415
@@ -195,6 +209,10 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
             True,
             str(overlay.get("default_model") or ""),
         )
+    return None
+
+
+def _unverified_readiness(app: Any, ignore_startup: bool) -> _Readiness:
     startup_check = getattr(app.state, "provider_catalog_startup_task", None)
     if not ignore_startup and startup_check is not None and not startup_check.done():
         return "auth_check_required", "GitHub Copilot models are being checked", False, ""
@@ -238,7 +256,7 @@ async def copilot_handshake_gate(
         contains_copilot_dependency_error,
     )
 
-    status, message, verified, _ = copilot_readiness(app)
+    status, message, verified, _ = await copilot_readiness_async(app)
     if refresh and status not in {"auth_required", "install_required", "support_restoring"}:
         provider = get_provider(preset.id)
         results = await model_discovery.refresh_all(presets=[provider]) if provider else []
@@ -257,7 +275,7 @@ async def copilot_handshake_gate(
                 auth="rejected" if refused else "deferred",
                 at=str(result.get("generated_at") or ""),
             )
-        status, message, verified, _ = copilot_readiness(app, ignore_startup=True)
+        status, message, verified, _ = await copilot_readiness_async(app, ignore_startup=True)
     if verified:
         return None
     return _unverified_handshake(
