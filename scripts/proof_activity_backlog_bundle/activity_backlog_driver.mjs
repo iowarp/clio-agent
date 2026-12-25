@@ -98,8 +98,9 @@ async function startWebProxyServer(distDir) {
       }
       const ac = new AbortController();
       activeControllers.add(ac);
-      const onClientClose = () => ac.abort();
-      req.once('close', onClientClose);
+      const onClientClose = () => {
+        if (!res.writableEnded) ac.abort();
+      };
       res.once('close', onClientClose);
       try {
         const target = new URL(req.url || '/', AGENT_URL);
@@ -142,7 +143,6 @@ async function startWebProxyServer(distDir) {
         }
       } finally {
         activeControllers.delete(ac);
-        req.off('close', onClientClose);
         res.off('close', onClientClose);
       }
       return;
