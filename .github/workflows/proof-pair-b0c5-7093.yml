@@ -1,0 +1,279 @@
+name: Proof Pair Web b0c5f84c7 + Agent 70936568b (Activity + Issue 1437)
+
+on:
+  push:
+    branches:
+      - proof/pair-b0c5f84c7-70936568b
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: proof-pair-b0c5-7093-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROOF_ARTIFACT_ID: '17804264438'
+  EXPECTED_RUN_ID: '51675641167'
+  EXPECTED_BUILDER_COMMIT: 'dfab739e16a187d71453ae0bf2434eac9856a848'
+  EXPECTED_ARTIFACT_ZIP_SHA256: 'c414f260b364fab29023b1862d76cabc2d663111392e129009299bdf56314993'
+  TARGET_CLIO_AGENT_COMMIT: '70936568badf1a340d0d670aec0144d28002846e'
+  TARGET_GACT_TUI_COMMIT: 'b0c5f84c759e34d77181a5ef926f2bfa3ddb6cc6'
+
+jobs:
+  verify-activity-b0c5-7093:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout proof branch
+        uses: actions/checkout@v4
+
+      - name: Checkout exact clio-agent 70936568b
+        uses: actions/checkout@v4
+        with:
+          repository: iowarp/clio-agent
+          ref: 70936568badf1a340d0d670aec0144d28002846e
+          fetch-depth: 1
+          path: clio-agent-target
+
+      - name: Checkout exact gact-tui b0c5f84c7
+        uses: actions/checkout@v4
+        with:
+          repository: iowarp/gact-tui
+          ref: b0c5f84c759e34d77181a5ef926f2bfa3ddb6cc6
+          fetch-depth: 1
+          path: gact-tui-target
+
+      - name: Verify exact commit pins
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $agentHead = (git -C clio-agent-target rev-parse HEAD).Trim().ToLowerInvariant()
+          $webHead = (git -C gact-tui-target rev-parse HEAD).Trim().ToLowerInvariant()
+          $subPin = ((git -C clio-agent-target ls-tree HEAD external/gact-tui) -split '\s+')[2].Trim().ToLowerInvariant()
+          if ($agentHead -ne $env:TARGET_CLIO_AGENT_COMMIT) { throw "Agent HEAD mismatch: $agentHead" }
+          if ($webHead -ne $env:TARGET_GACT_TUI_COMMIT) { throw "Web HEAD mismatch: $webHead" }
+          if ($subPin -ne $env:TARGET_GACT_TUI_COMMIT) { throw "external/gact-tui pin mismatch: $subPin" }
+          Write-Host "Verified pair: clio-agent=$agentHead, gact-tui=$webHead (submodule pin matches)"
+
+      - name: Setup Node 22 and pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build CLIO-branded Web b0c5f84c7 dist
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gactRoot = (Resolve-Path 'gact-tui-target').Path
+          $clioBrandRoot = (Resolve-Path 'clio-agent-target\branding').Path
+          @{ profile = 'clio'; brandingRoot = $clioBrandRoot } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $gactRoot 'brand.config.local.json') -Encoding utf8
+          Push-Location $gactRoot
+          try {
+            & pnpm install --frozen-lockfile
+            if ($LASTEXITCODE -ne 0) { throw "pnpm install failed ($LASTEXITCODE)" }
+            & pnpm --filter @clio/workspace build
+            if ($LASTEXITCODE -ne 0) { throw "pnpm build failed ($LASTEXITCODE)" }
+          } finally {
+            Pop-Location
+          }
+          $webDist = Join-Path $gactRoot 'web\dist'
+          if (-not (Test-Path -LiteralPath (Join-Path $webDist 'index.html') -PathType Leaf)) { throw "Missing built web/dist/index.html" }
+          "BUILT_WEB_DIST=$webDist" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Download and verify candidate runtime bundle (17804264438)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundleDir = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle'
+          $zipPath = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle.zip'
+          $meta = gh api "repos/${{ github.repository }}/actions/artifacts/$($env:PROOF_ARTIFACT_ID)" | ConvertFrom-Json
+          if ([string]$meta.name -ne 'clio-windows-candidate-bundle') { throw "Unexpected artifact name $($meta.name)" }
+          if ([string]$meta.workflow_run.id -ne $env:EXPECTED_RUN_ID) { throw "Unexpected run id $($meta.workflow_run.id)" }
+          if (([string]$meta.workflow_run.head_sha).ToLowerInvariant() -ne $env:EXPECTED_BUILDER_COMMIT) { throw "Unexpected builder sha" }
+          gh api "repos/${{ github.repository }}/actions/artifacts/$($env:PROOF_ARTIFACT_ID)/zip" > $zipPath
+          $zipSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($zipSha -ne $env:EXPECTED_ARTIFACT_ZIP_SHA256) { throw "Artifact ZIP SHA mismatch: $zipSha" }
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $bundleDir -Force
+          "CLIO_BUNDLE_DIR=$bundleDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install Playwright Chromium
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pwDir = Join-Path $env:RUNNER_TEMP 'pw-activity-pair'
+          New-Item -ItemType Directory -Path $pwDir -Force | Out-Null
+          Push-Location $pwDir
+          try {
+            npm init -y | Out-Null
+            npm install --no-save playwright | Out-Null
+            npx playwright install chromium | Out-Null
+          } finally {
+            Pop-Location
+          }
+          "PLAYWRIGHT_PACKAGE_DIR=$(Join-Path $pwDir 'node_modules\playwright')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 'Run Activity 201-pending + live-stream + history/refresh proof (b0c5f84c7 + 70936568b)'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidenceDir = Join-Path $env:RUNNER_TEMP 'activity-pair-evidence'
+          $agentSrc = (Resolve-Path 'clio-agent-target\src').Path
+          & scripts/proof_pair_b0c5_7093/run_activity_pair_proof.ps1 `
+            -BundleDir $env:CLIO_BUNDLE_DIR `
+            -AgentSrcDir $agentSrc `
+            -WebDistDir $env:BUILT_WEB_DIST `
+            -EvidenceDir $evidenceDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Activity pair evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-activity-pair-b0c5-7093-evidence
+          path: ${{ runner.temp }}\activity-pair-evidence
+          if-no-files-found: warn
+          retention-days: 7
+
+  verify-1437-b0c5-7093:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout proof branch
+        uses: actions/checkout@v4
+
+      - name: Checkout exact clio-agent 70936568b
+        uses: actions/checkout@v4
+        with:
+          repository: iowarp/clio-agent
+          ref: 70936568badf1a340d0d670aec0144d28002846e
+          fetch-depth: 1
+          path: clio-agent-target
+
+      - name: Checkout exact gact-tui b0c5f84c7
+        uses: actions/checkout@v4
+        with:
+          repository: iowarp/gact-tui
+          ref: b0c5f84c759e34d77181a5ef926f2bfa3ddb6cc6
+          fetch-depth: 1
+          path: gact-tui-target
+
+      - name: Setup Node 22, pnpm, and uv
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build CLIO-branded Web b0c5f84c7 dist and debug clio-desktop.exe (no NSIS installer)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gactRoot = (Resolve-Path 'gact-tui-target').Path
+          $clioBrandRoot = (Resolve-Path 'clio-agent-target\branding').Path
+          $brandCfgPath = Join-Path $gactRoot 'brand.config.local.json'
+          @{ profile = 'clio'; brandingRoot = $clioBrandRoot } | ConvertTo-Json | Set-Content -LiteralPath $brandCfgPath -Encoding utf8
+
+          Push-Location $gactRoot
+          try {
+            & pnpm install --frozen-lockfile
+            if ($LASTEXITCODE -ne 0) { throw "pnpm install failed ($LASTEXITCODE)" }
+            & pnpm --filter @clio/workspace build
+            if ($LASTEXITCODE -ne 0) { throw "pnpm build failed ($LASTEXITCODE)" }
+          } finally {
+            Pop-Location
+          }
+
+          Push-Location (Join-Path $gactRoot 'desktop')
+          try {
+            & node scripts/gen-brand-backend.mjs --config $brandCfgPath
+            if ($LASTEXITCODE -ne 0) { throw "gen-brand-backend.mjs failed ($LASTEXITCODE)" }
+          } finally {
+            Pop-Location
+          }
+
+          $cargoToml = Join-Path $gactRoot 'desktop\src-tauri\Cargo.toml'
+          Write-Host '=== Running cargo test ssh_transport_output on b0c5f84c7 ==='
+          & cargo test --manifest-path $cargoToml ssh_transport_output -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "cargo test ssh_transport_output failed ($LASTEXITCODE)" }
+
+          Write-Host '=== Building debug clio-desktop.exe (embeds b0c5f84c7 web/dist via custom-protocol, no NSIS) ==='
+          & cargo build --manifest-path $cargoToml
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
+
+          $desktopExe = Join-Path $gactRoot 'desktop\src-tauri\target\debug\clio-desktop.exe'
+          if (-not (Test-Path -LiteralPath $desktopExe -PathType Leaf)) { throw "Missing built $desktopExe" }
+          "BUILT_DESKTOP_EXE=$desktopExe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Built debug clio-desktop.exe: $desktopExe ($((Get-Item $desktopExe).Length) bytes)"
+
+      - name: Download and verify candidate runtime bundle (17804264438)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundleDir = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle'
+          $zipPath = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle.zip'
+          $meta = gh api "repos/${{ github.repository }}/actions/artifacts/$($env:PROOF_ARTIFACT_ID)" | ConvertFrom-Json
+          if ([string]$meta.name -ne 'clio-windows-candidate-bundle') { throw "Unexpected artifact name $($meta.name)" }
+          if ([string]$meta.workflow_run.id -ne $env:EXPECTED_RUN_ID) { throw "Unexpected run id $($meta.workflow_run.id)" }
+          if (([string]$meta.workflow_run.head_sha).ToLowerInvariant() -ne $env:EXPECTED_BUILDER_COMMIT) { throw "Unexpected builder sha" }
+          gh api "repos/${{ github.repository }}/actions/artifacts/$($env:PROOF_ARTIFACT_ID)/zip" > $zipPath
+          $zipSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($zipSha -ne $env:EXPECTED_ARTIFACT_ZIP_SHA256) { throw "Artifact ZIP SHA mismatch: $zipSha" }
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $bundleDir -Force
+          "CLIO_BUNDLE_DIR=$bundleDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install playwright-core (CDP client only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pwDir = Join-Path $env:RUNNER_TEMP 'pw-1437-pair'
+          New-Item -ItemType Directory -Path $pwDir -Force | Out-Null
+          Push-Location $pwDir
+          try {
+            npm init -y | Out-Null
+            npm install --no-save playwright-core | Out-Null
+          } finally {
+            Pop-Location
+          }
+          "PLAYWRIGHT_CORE_DIR=$(Join-Path $pwDir 'node_modules\playwright-core')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 'Run #1437 Test Connection proof on Desktop/Web b0c5f84c7 + Agent 70936568b'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidenceDir = Join-Path $env:RUNNER_TEMP 'ssh-1437-pair-evidence'
+          $agentSrc = (Resolve-Path 'clio-agent-target\src').Path
+          & scripts/proof_pair_b0c5_7093/run_1437_pair_proof.ps1 `
+            -BundleDir $env:CLIO_BUNDLE_DIR `
+            -AgentSrcDir $agentSrc `
+            -DesktopExe $env:BUILT_DESKTOP_EXE `
+            -EvidenceDir $evidenceDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload #1437 pair evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-1437-pair-b0c5-7093-evidence
+          path: ${{ runner.temp }}\ssh-1437-pair-evidence
+          if-no-files-found: warn
+          retention-days: 7
