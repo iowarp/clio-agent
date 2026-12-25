@@ -20,10 +20,11 @@ import builtins
 import logging
 import threading
 import weakref
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from clio_agent.errors import CancellationError
 from clio_agent.gact.a2ui import (
     A2UISurfaceRecord,
     A2UIValidationError,
@@ -85,7 +86,9 @@ class PluginTabError(RuntimeError):
         super().__init__(message)
 
 
-def _prepare_server(executor: Any, namespace: str) -> None:
+def _prepare_server(
+    executor: Any, namespace: str, *, cancellation_checker: Callable[[], bool] | None = None
+) -> None:
     """Start the tab's server the way a tool call does before the tab reads it.
 
     A page runs no turn, and its context starts a warm-up only when it is created, so a
@@ -107,8 +110,12 @@ def _prepare_server(executor: Any, namespace: str) -> None:
     if spec is None:
         return
     try:
-        ensure_namespace_ready_for_call(executor, namespace, spec)
+        ensure_namespace_ready_for_call(
+            executor, namespace, spec, cancellation_checker=cancellation_checker
+        )
     except Exception as exc:  # noqa: BLE001 - surface typed tab failure
+        if isinstance(exc, CancellationError) and cancellation_checker and cancellation_checker():
+            raise
         raise PluginTabError(
             503,
             SERVER_UNAVAILABLE,
@@ -369,21 +376,46 @@ class PluginTabs:
         return surfaces, "", ""
 
     async def _read(self, state: TabState) -> tuple[Surfaces, str, str]:
+        from clio_agent.gact import view_call_cancel  # noqa: PLC0415
         from clio_agent.gact.mcp_apps import _run_bound  # noqa: PLC0415
         from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+        from clio_agent.gact.runtime.turn_cancellation_info import (  # noqa: PLC0415
+            turn_cancelled_by_shutdown,
+        )
 
         namespace, uri = state.watch_key
         locale = request_locale.current() or state.locale
         startups = page_startups(self._app)
+        stopped = object()
+
+        def shutting_down() -> bool:
+            return getattr(
+                self._app.state, "managed_shutdown_owner", None
+            ) is not None or turn_cancelled_by_shutdown(self._app)
+
+        def cancelled() -> bool:
+            return view_call_cancel.requested() or shutting_down()
 
         def read(executor: Any) -> Any:
-            _prepare_server(executor, namespace)
+            # Leave only this waiter, not the shared preparation. Lifespan cleanup
+            # runs after the HTTP drain, and readiness can race the last poll.
+            if cancelled():
+                return stopped
+            try:
+                _prepare_server(executor, namespace, cancellation_checker=cancelled)
+            except CancellationError:
+                return stopped
+            if cancelled():
+                return stopped
             startups.server_ready(state.session_id, state.plugin, state.tab)
             return executor.read_resource(namespace, uri)
 
         try:
             with request_locale.scope(locale):
                 result = await _run_bound(self._app, state.session_id, read)
+            if result is stopped:
+                cause = "server_shutdown" if shutting_down() else "view_cancelled"
+                raise PluginTabError(503, SERVER_UNAVAILABLE, f"Tab read cancelled: {cause}")
         except PluginTabError:
             raise
         except ValueError as exc:
