@@ -1934,11 +1934,17 @@ def run_startup_defaults_suite(
                 headers=srv_post_rebind.headers(v3=True),
                 timeout=20.0,
             ) as api:
+                # PUT /v1/providers/lm called clear_model_ref() without rewriting config.yaml
+                # (which still specifies clio-scripted-b). Rebind clear must NOT suppress
+                # valid config on the subsequent --no-agent cold restart.
+                defaults_rebound = api.get("/v1/session-defaults").json()
+                assert defaults_rebound["provider_id"] == "", defaults_rebound
+                assert defaults_rebound["model_id"] == "", defaults_rebound
                 lm_rebound = api.get("/v1/providers/lm").json()
                 assert lm_rebound["configured"] is False, lm_rebound
                 assert lm_rebound["state"] == "idle", lm_rebound
                 assert lm_rebound["provider_id"] == "lm_studio", lm_rebound
-                assert lm_rebound["model"] == "clio-scripted-a", lm_rebound
+                assert lm_rebound["model"] == "clio-scripted-b", lm_rebound
         finally:
             srv_post_rebind.stop()
 
