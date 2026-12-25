@@ -57,6 +57,7 @@ def start_required_servers(tool_executor: Any, rows: Mapping[str, Mapping[str, A
     from clio_agent.errors import CancellationError  # noqa: PLC0415
     from clio_agent.gact import mcp_background_prepare as preparing  # noqa: PLC0415
     from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
+    from clio_agent.tools.shared_direct_connections import ConnectionClosing  # noqa: PLC0415
 
     required = {name: row for name, row in rows.items() if row.get("required")}
     if not required:
@@ -73,9 +74,11 @@ def start_required_servers(tool_executor: Any, rows: Mapping[str, Mapping[str, A
                 tool_executor, name, declared[name], background=False
             )
     started = time.monotonic()
-    while waiting:
+    while True:
         if cancellation_requested():
             raise CancellationError("Stopped while starting the agent's MCP servers")
+        if not waiting:
+            break
         concurrent.futures.wait(
             waiting.values(), timeout=0.1, return_when=concurrent.futures.FIRST_COMPLETED
         )
@@ -83,7 +86,10 @@ def start_required_servers(tool_executor: Any, rows: Mapping[str, Mapping[str, A
             limit = required[name].get("start_timeout_s")
             if future.done():
                 del waiting[name]
-                if (exc := future.exception()) is not None:
+                exc = future.exception()
+                if isinstance(exc, (CancellationError, ConnectionClosing)):
+                    raise exc
+                if exc is not None:
                     failures[name] = (preparing.failure_reason(name, exc), _sentence(str(exc)))
             elif limit is not None and time.monotonic() - started > float(limit):
                 del waiting[name]

@@ -23,6 +23,9 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
+from clio_agent.errors import CancellationError
+from clio_agent.tools.shared_direct_connections import ConnectionClosing
+
 logger = logging.getLogger(__name__)
 
 #: Typed reason for one retried cold mount (queryable in logs/trace).
@@ -99,6 +102,29 @@ def mount_failure_reason(exc: BaseException) -> str:
     from clio_agent.tools.mcp_discovery import _classify_degrade_reason  # noqa: PLC0415
 
     return _classify_degrade_reason(exc)
+
+
+def preparation_stopping() -> bool:
+    """Only the owning service's shutdown stops a shared preparation."""
+    from clio_agent.gact import context as _ctx  # noqa: PLC0415
+    from clio_agent.gact.runtime.turn_cancellation_info import (  # noqa: PLC0415
+        turn_cancelled_by_shutdown,
+    )
+
+    app = _ctx.active_app()
+    state = getattr(app, "state", None)
+    return getattr(state, "managed_shutdown_owner", None) is not None or turn_cancelled_by_shutdown(
+        app
+    )
+
+
+def preparation_cancel_reason(exc: BaseException) -> str:
+    """Distinguish an interrupted wait from an actual server or provision failure."""
+    if isinstance(exc, ConnectionClosing):
+        return "server_shutdown"
+    if isinstance(exc, CancellationError):
+        return str(exc.details.get("cause") or "cancelled")
+    return ""
 
 
 def _retryable_mount_error(exc: BaseException) -> bool:
@@ -252,6 +278,9 @@ def _prepare_attempt(
 
     def enter(name: str, **fields: Any) -> None:
         phase[0] = name
+        if preparation_stopping():
+            # A provision can finish just as shutdown starts, before the next wait poll.
+            raise CancellationError("MCP preparation stopped", details={"cause": "server_shutdown"})
         mcp_prepare.record(namespace, mcp_prepare.PREPARING, name, attempt=attempt, **fields)
         _publish_dependency_state(
             namespace, phase=name, state="running", attempt=attempt, max_attempts=max_attempts
@@ -394,6 +423,18 @@ def mount_namespace_for_session(
                     raise RuntimeError("live MCP executor cannot accept mounted tools")
                 merger(namespace, mounted_tools)
         except Exception as exc:
+            if cancelled := preparation_cancel_reason(exc):
+                if connect:
+                    mcp_prepare.forget(namespace)
+                _publish_dependency_state(
+                    namespace,
+                    phase=phase[0],
+                    state="unknown",
+                    attempt=attempt,
+                    max_attempts=max_attempts,
+                    reason=cancelled,
+                )
+                raise
             if (kept := _connector_tools_kept(tool_executor, namespace, spec, exc)) is not None:
                 return kept
             # A preparation names its failures in the preparation vocabulary; a
@@ -509,6 +550,9 @@ def mount_namespaces_for_session(
                 mounted[namespace] = prepared.result()
                 spotter_mount_outcome.record_success(namespace)
                 continue
+            if cancelled := preparation_cancel_reason(exc):
+                failures[namespace] = cancelled
+                continue
             failures[namespace] = background.failure_reason(namespace, exc)
             spotter_mount_outcome.record_failure(namespace, failures[namespace])
             logger.warning(
@@ -535,6 +579,9 @@ def mount_namespaces_for_session(
                 mounted[namespace] = future.result()
                 spotter_mount_outcome.record_success(namespace)
             except Exception as exc:  # noqa: BLE001 - typed + named, never cached
+                if cancelled := preparation_cancel_reason(exc):
+                    failures[namespace] = cancelled
+                    continue
                 failures[namespace] = mount_failure_reason(exc)
                 spotter_mount_outcome.record_failure(namespace, failures[namespace])
                 logger.warning(

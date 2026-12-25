@@ -28,6 +28,10 @@ import threading
 from collections.abc import Mapping
 from typing import Any
 
+from clio_agent.errors import CancellationError
+from clio_agent.gact.mcp_readiness import preparation_cancel_reason, preparation_stopping
+from clio_agent.tools.shared_direct_connections import ConnectionClosing
+
 logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
@@ -112,14 +116,11 @@ def prepare_in_background(
 ) -> concurrent.futures.Future[Mapping[str, Any]]:
     """Start (or join) the preparation of ``namespace`` on ``tool_executor``.
 
-    The worker runs in a copy of the caller's context, so its progress events reach
-    the session that asked. The returned future resolves to the namespace's tools, or
-    raises the preparation's typed failure.
+    The worker keeps the caller's context for progress events, but not its stop
+    signal. A departing waiter leaves the fleet's preparation running for others.
     """
 
-    from clio_agent.gact.mcp_readiness import background_prepare_context  # noqa: PLC0415
     from clio_agent.tools import mcp_prepare  # noqa: PLC0415
-    from clio_agent.tools.shared_direct_connections import ConnectionClosing  # noqa: PLC0415
 
     key = (_fleet_key(tool_executor), namespace)
     with _lock:
@@ -135,6 +136,7 @@ def prepare_in_background(
         # Visible at once: a status read right after this call sees it preparing.
         mcp_prepare.record(namespace, mcp_prepare.PREPARING, mcp_prepare.PHASE_PROVISION)
         future = concurrent.futures.Future()
+        future.set_running_or_notify_cancel()  # a joiner cannot cancel the fleet's future
         listed = threading.Event()
         setattr(future, _LISTED, listed)
         context = contextvars.copy_context()
@@ -150,13 +152,16 @@ def prepare_in_background(
                     )
                 if adopt_cached_listing(tool_executor, namespace, spec):
                     listed.set()  # definitions known: only this fleet's connection remains
-                with background_prepare_context(background):
-                    result = context.run(
-                        _prepare_and_settle, tool_executor, namespace, spec, background
-                    )
+                result = context.run(
+                    _prepare_and_settle, tool_executor, namespace, spec, background
+                )
                 future.set_result(result)
-            except ConnectionClosing as exc:
-                logger.info("mcp_prepare_cancelled namespace=%s reason=server_shutdown", namespace)
+            except (CancellationError, ConnectionClosing) as exc:
+                logger.info(
+                    "mcp_prepare_cancelled namespace=%s reason=%s",
+                    namespace,
+                    preparation_cancel_reason(exc),
+                )
                 future.set_exception(exc)
             except Exception as exc:
                 # Already recorded typed (``failed`` + reason); the traceback is for the log.
@@ -188,10 +193,13 @@ def _prepare_and_settle(
         mount_namespace_for_session,
     )
     from clio_agent.tools import mcp_prepare  # noqa: PLC0415
+    from clio_agent.tools.call_cancellation import shared_preparation  # noqa: PLC0415
 
-    with background_prepare_context(background):
+    with background_prepare_context(background), shared_preparation(preparation_stopping):
         try:
             tools = mount_namespace_for_session(tool_executor, namespace, spec)
+        except (CancellationError, ConnectionClosing):
+            raise
         except Exception as exc:
             _settle(namespace, mcp_prepare.FAILED, exc=exc)
             raise
@@ -218,6 +226,8 @@ def failure_reason(namespace: str, exc: BaseException) -> str:
 
     from clio_agent.tools import mcp_prepare  # noqa: PLC0415
 
+    if reason := preparation_cancel_reason(exc):
+        return reason
     row = mcp_prepare.preparation_state(namespace) or {}
     return str(row.get("reason") or mcp_prepare.classify(exc, str(row.get("phase") or "")))
 
@@ -237,7 +247,6 @@ def prepare_for_turn(tool_executor: Any, specs: Mapping[str, Any]) -> dict[str, 
 
     if not specs:
         return {}
-    from clio_agent.errors import CancellationError  # noqa: PLC0415
     from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
 
     missing = {
@@ -264,6 +273,8 @@ def prepare_for_turn(tool_executor: Any, specs: Mapping[str, Any]) -> dict[str, 
             continue  # definitions adopted; its connection is still starting
         # exception() joins the same connection/listing as the conversation warm-up.
         exc = future.exception()
+        if isinstance(exc, (CancellationError, ConnectionClosing)):
+            raise exc
         if exc is not None and not has_definitions(tool_executor, namespace):
             failures[namespace] = failure_reason(namespace, exc)
     return failures
@@ -321,7 +332,6 @@ def ensure_namespace_ready_for_call(
     as a foreground wait (``background=False``) for the calling session.
     """
 
-    from clio_agent.errors import CancellationError  # noqa: PLC0415
     from clio_agent.gact.mcp_readiness import (  # noqa: PLC0415
         _publish_dependency_state,
         mcp_mount_retry_delays_s,
@@ -329,6 +339,17 @@ def ensure_namespace_ready_for_call(
     from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
     from clio_agent.tools import mcp_prepare  # noqa: PLC0415
 
+    def waiter_stopped() -> bool:
+        return cancellation_requested() or bool(
+            callable(cancellation_checker) and cancellation_checker()
+        )
+
+    def stopped_error() -> CancellationError:
+        details = {"cause": "server_shutdown"} if preparation_stopping() else {}
+        return CancellationError(f"Stopped while waiting for MCP server {namespace!r}", details)
+
+    if waiter_stopped():
+        raise stopped_error()
     key = (_fleet_key(tool_executor), namespace)
     with _lock:
         inflight = _inflight.get(key)
@@ -345,9 +366,7 @@ def ensure_namespace_ready_for_call(
     future = prepare_in_background(tool_executor, namespace, spec, background=False)
     max_attempts = len(mcp_mount_retry_delays_s()) + 1
     last_published: tuple[str, int] | None = None
-    while not future.done():
-        if cancellation_requested() or (callable(cancellation_checker) and cancellation_checker()):
-            raise CancellationError(f"Stopped while waiting for MCP server {namespace!r}")
+    while not future.done() and not waiter_stopped():
         current = mcp_prepare.preparation_state(namespace) or {}
         phase = str(current.get("phase") or mcp_prepare.PHASE_PROVISION)
         attempt = int(current.get("attempt") or 1)
@@ -363,18 +382,22 @@ def ensure_namespace_ready_for_call(
             last_published = (phase, attempt)
         concurrent.futures.wait([future], timeout=0.2)
 
-    exc = future.exception()
+    # Settle this session's progress even when it left another session's worker.
+    exc = future.exception() if future.done() else stopped_error()
     if exc is not None:
         current = mcp_prepare.preparation_state(namespace) or {}
+        cancelled = preparation_cancel_reason(exc)
         phase = str(current.get("phase") or mcp_prepare.PHASE_PROVISION)
         attempt = int(current.get("attempt") or 1)
+        if cancelled and last_published is not None:
+            phase, attempt = last_published
         _publish_dependency_state(
             namespace,
             phase=phase,
-            state="failed",
+            state="unknown" if cancelled else "failed",
             attempt=attempt,
             max_attempts=max_attempts,
-            reason=failure_reason(namespace, exc),
+            reason=cancelled or failure_reason(namespace, exc),
             background=False,
         )
         raise exc
@@ -387,6 +410,8 @@ def ensure_namespace_ready_for_call(
             max_attempts=max_attempts,
             background=False,
         )
+    if waiter_stopped():  # Stop may have arrived in the same poll as a successful connection.
+        raise stopped_error()
 
 
 def has_definitions(tool_executor: Any, namespace: str) -> bool:
