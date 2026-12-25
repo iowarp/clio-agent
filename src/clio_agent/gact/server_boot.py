@@ -493,10 +493,24 @@ async def await_task_runtime_ready(app: FastAPI) -> bool:
     return True
 
 
+def start_mcp_sdk_preload(app: FastAPI) -> asyncio.Future[None] | None:
+    """Overlap only shared SDK imports with real Windows server startup."""
+    if sys.platform != "win32" or not getattr(app.state, "server_boot", False):
+        return None
+    from clio_agent.gact import boot_timing  # noqa: PLC0415
+
+    def _preload() -> None:
+        with boot_timing.step(app, "task_sdk_preload"):
+            ensure_mcp_sdk_preloaded()
+
+    return asyncio.get_running_loop().run_in_executor(None, _preload)
+
+
 def start_task_runtime(
     app: FastAPI,
     readiness: asyncio.Future[None],
     runtime_stop: asyncio.Event,
+    sdk_preload: asyncio.Future[None] | None = None,
 ) -> asyncio.Task[tuple[BaseException, ...]]:
     """Import and run ``task_runtime.run_lifespan`` asynchronously after ``serving``.
 
@@ -514,10 +528,13 @@ def start_task_runtime(
         from clio_agent.gact import boot_timing  # noqa: PLC0415
 
         def _load_task_runtime() -> Any:
-            ensure_mcp_sdk_preloaded()
+            if sdk_preload is None:
+                ensure_mcp_sdk_preloaded()
             return importlib.import_module("clio_agent.gact.task_runtime")
 
         try:
+            if sdk_preload is not None:
+                await sdk_preload
             task_runtime = await boot_timing.timed(
                 app,
                 "task_runtime_import",
@@ -601,7 +618,9 @@ def _prepare_copilot_runtime_early() -> None:
         )
         from clio_agent.providers.copilot.runtime import staged_runtime_path  # noqa: PLC0415
 
-        if staged_runtime_path() is None and copilot_signed_in():
+        # Inspecting the staged runtime imports the entire Copilot SDK, including
+        # generated RPC models. A signed-out home has nothing to stage.
+        if copilot_signed_in() and staged_runtime_path() is None:
             from clio_agent.providers.dependencies import ensure_provider_support  # noqa: PLC0415
 
             ensure_provider_support("copilot")

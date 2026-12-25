@@ -451,6 +451,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     app.state.child_reaper = install_child_reaper()
 
+    sdk_preload = server_boot.start_mcp_sdk_preload(app)
+
     # #975: resolve the OS write-confinement backend (floor-first `none` + typed reason;
     # owner module runtime/sandbox.py). The boot `sandbox.state` event fires once ARC is
     # live (in _construct_agent_async).
@@ -529,7 +531,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     runtime_stop = asyncio.Event()
 
-    runtime_task = server_boot.start_task_runtime(app, readiness, runtime_stop)
+    runtime_task = server_boot.start_task_runtime(app, readiness, runtime_stop, sdk_preload)
     app.state.task_runtime_lifetime = runtime_task
     try:
         if not getattr(app.state, "server_boot", False):
