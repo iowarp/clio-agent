@@ -83,7 +83,7 @@ class SyntheticSshServer(asyncssh.SSHServer):
     def get_kbdint_challenge(self, username: str, lang: str, submethods: str):
         self._mfa_stage = 1
         self._recorder.emit("kbdint_challenge", username=username, step=1)
-        return ("Synthetic verification", "", [("Synthetic step-1 code:", False)])
+        return ("Synthetic verification", "", "en-US", [("Synthetic step-1 code: ", False)])
 
     def validate_kbdint_response(self, username: str, responses: list[str]):
         answer = responses[0] if responses else ""
@@ -105,7 +105,7 @@ class SyntheticSshServer(asyncssh.SSHServer):
                 return False
             self._mfa_stage = 2
             self._recorder.emit("kbdint_challenge", username=username, step=2)
-            return ("Synthetic verification", "", [("Synthetic step-2 OTP:", False)])
+            return ("Synthetic verification", "", "en-US", [("Synthetic step-2 OTP: ", False)])
 
         ok = self._mfa_stage == 2 and answer == self._mfa_step2
         self._recorder.emit(

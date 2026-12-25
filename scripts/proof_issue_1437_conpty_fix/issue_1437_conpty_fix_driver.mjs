@@ -340,9 +340,7 @@ async function run() {
     await page.waitForURL(/\/workspaces\//, { timeout: 20_000 });
     const workspaceUrlBefore = page.url();
 
-    const machineTrigger = page
-      .getByRole('button', { name: /Machines|Local|This computer|Switch/i })
-      .first();
+    const machineTrigger = page.locator('[data-slot="machine-picker"]').first();
     await machineTrigger.waitFor({ state: 'visible', timeout: 15_000 });
     await machineTrigger.click();
 
