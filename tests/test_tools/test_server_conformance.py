@@ -159,7 +159,11 @@ async def test_search_payload_path_round_trips_through_gateway(tmp_path: Path) -
     assert Path(path).parent == directory
 
     async with Client(_gateway(), cache=False) as client:
-        result = await client.call_tool("fs_read_file", {"path": path})
+        listing = await client.call_tool("fs_list_directory", {"path": str(directory)})
+        assert Path(listing.data["path"]) == directory
+        (entry,) = listing.data["entries"]
+        assert Path(entry["path"]) == Path(path)
+        result = await client.call_tool("fs_read_file", {"path": entry["path"]})
 
     assert Path(result.data["path"]) == Path(path)
     assert "retained excerpt" in result.content[0].text
