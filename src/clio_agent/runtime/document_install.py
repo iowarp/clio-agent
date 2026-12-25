@@ -810,24 +810,6 @@ def _open_once(path: str) -> bool:
     return True
 
 
-def _prewarm_marker_path() -> Path:
-    """Per-runtime marker in user cache so each installed runtime prewarms once."""
-    import hashlib  # noqa: PLC0415
-
-    from clio_agent import paths  # noqa: PLC0415
-
-    prefix = os.path.normcase(os.path.realpath(sys.prefix))
-    runtime_json = Path(prefix).parent / "runtime.json"
-    stamp = ""
-    try:
-        st = runtime_json.stat()
-        stamp = f":{st.st_mtime_ns}:{st.st_size}"
-    except OSError:
-        pass
-    digest = hashlib.sha256(f"{prefix}{stamp}".encode("utf-8")).hexdigest()[:16]
-    return paths.user_cache_dir() / f"prewarm-{digest}.done"
-
-
 def prewarm_runtime_if_cold() -> None:
     """Parallel-open server import files on Windows if this runtime wasn't prewarmed yet.
 
@@ -839,7 +821,7 @@ def prewarm_runtime_if_cold() -> None:
     """
     if sys.platform != "win32":
         return
-    marker = _prewarm_marker_path()
+    marker = paths.runtime_prewarm_marker_path()
     if marker.is_file():
         return
     files = _runtime_code_files()
@@ -869,7 +851,7 @@ def _prewarm_runtime_files(args: argparse.Namespace) -> dict[str, Any]:
     files = _runtime_code_files()
     with ThreadPoolExecutor(max_workers=8, thread_name_prefix="clio-prewarm") as opening:
         opened = sum(opening.map(_open_once, files))
-    marker = _prewarm_marker_path()
+    marker = paths.runtime_prewarm_marker_path()
     try:
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text("ok\n", encoding="utf-8")
