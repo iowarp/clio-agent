@@ -417,13 +417,8 @@ class TaskOperations:
                                 job.add_done_callback, lambda _job: wake(0)
                             )
                     if own is not None and await self.history.io.run(self._stopping, own.handle):
-                        return _wait_value(
-                            outcomes,
-                            unfinished,
-                            timed_out=False,
-                            interrupted="stopped",
-                            awaiting=awaiting,
-                        )
+                        interrupted = "stopped"
+                        break
                     uncertain = any(
                         item.get("status") == "task_state_uncertain" for item in outcomes
                     )
@@ -435,26 +430,32 @@ class TaskOperations:
                     if interrupt_on_mail and await self.history.io.run(
                         self._has_interrupting_input, caller
                     ):
-                        return _wait_value(
-                            outcomes,
-                            unfinished,
-                            timed_out=False,
-                            interrupted="mail_received",
-                            awaiting=awaiting,
-                        )
+                        interrupted = "mail_received"
+                        break
                     try:
                         await asyncio.wait_for(changed.wait(), remaining)
                     except TimeoutError:
-                        outcomes, unfinished, awaiting = await run_off_loop(
-                            self._outcomes,
-                            caller,
-                            handles,
-                            settle_awaiting_input,
-                            None,
-                            report,
-                            settle_stopped,
-                        )
-                        return _wait_value(outcomes, unfinished, timed_out=True, awaiting=awaiting)
+                        interrupted = ""
+                        break
+
+                # A yield notice or Stop can arrive after the member read, while the
+                # child is still retiring. Return the state after the interrupt.
+                outcomes, unfinished, awaiting = await run_off_loop(
+                    self._outcomes,
+                    caller,
+                    handles,
+                    settle_awaiting_input,
+                    None,
+                    report,
+                    settle_stopped,
+                )
+                return _wait_value(
+                    outcomes,
+                    unfinished,
+                    timed_out=not interrupted,
+                    interrupted=interrupted,
+                    awaiting=awaiting,
+                )
             finally:
                 remove()
 
