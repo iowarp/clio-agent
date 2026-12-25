@@ -72,7 +72,7 @@ def clio_memfd_dir() -> Path | None:
 
     folder = runtime_state_dir() / CORE_SHM_FOLDER
     budget = session_scratch.short_root_budget(session_scratch.CORE_IPC_ROLE)
-    if len(str(folder)) > budget:
+    if len(str(folder).encode("utf-8")) > budget:
         short = session_scratch.short_core_ipc_dir(folder)
         if short is not None:
             logger.info("clio-core IPC folder %s stands in for %s", short, folder)

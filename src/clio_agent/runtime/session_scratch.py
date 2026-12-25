@@ -328,11 +328,14 @@ SHORT_UV_CACHE_FAILED_REASON = "session_scratch_short_uv_cache_failed"
 #: Typed reason: the short folder for clio-core's IPC sockets could not be made.
 SHORT_CORE_IPC_FAILED_REASON = "session_scratch_short_core_ipc_failed"
 
-#: Where a short root may sit, tried in order: ``/tmp`` (POSIX only), the system temp, and
-#: ``%LOCALAPPDATA%`` (Windows only, for when the system temp is itself deep).
+#: Where a short root may sit, tried in order: ``/tmp`` (POSIX only), the system temp,
+#: ``%LOCALAPPDATA%`` (Windows only, for when the system temp is itself deep), and
+#: ``<drive>:\.clio-s`` on the target's Windows drive when same-drive temp/local bases are
+#: still too deep.
 POSIX_TMP = "tmp"
 SYSTEM_TEMP = "system-temp"
 LOCAL_APP_DATA = "local-app-data"
+SAME_DRIVE_ROOT = "same-drive-root"
 
 
 @dataclass(frozen=True)
@@ -348,6 +351,8 @@ class ShortRootRole:
     bases: tuple[str, ...] = (SYSTEM_TEMP,)
     #: Used by fenced children: a root in the system temp only while the fence grants it.
     fenced: bool = True
+    #: Child folder returned beneath a :data:`STAND_IN` root, counted toward the budget.
+    stand_in_child: str = ""
 
 
 #: ``TMPDIR``/``TEMP``/``TMP``: a ``mkdtemp`` folder and a socket name need about 44 bytes
@@ -374,15 +379,17 @@ UV_CACHE_ROLE = ShortRootRole(
 #: ``CLIO_MEMFD_DIR``: clio-core's per-user folder holds its IPC sockets, the longest
 #: ``clio_zmq_<port + 3>.ipc`` (18 bytes for any port); 20 adds the separator and the NUL.
 #: clio-core refuses a link there (``SystemInfo::CheckMemfdDir`` lstats it), so it gets a
-#: real folder. The daemon and its clients are not fenced. Its default sits under the
-#: system temp on Windows, so ``%LOCALAPPDATA%`` follows when that temp is itself deep.
+#: real folder with an ``m`` child (keeping ``owner.txt`` in the parent). The daemon and its
+#: clients are not fenced. Its default sits under the system temp on Windows, so
+#: ``%LOCALAPPDATA%`` and ``<drive>:\.clio-s`` follow when same-drive temp folders are deep.
 CORE_IPC_ROLE = ShortRootRole(
     "core-ipc",
     ((SOCKET_LIMIT, 20),),
     STAND_IN,
     SHORT_CORE_IPC_FAILED_REASON,
-    (POSIX_TMP, SYSTEM_TEMP, LOCAL_APP_DATA),
+    (POSIX_TMP, SYSTEM_TEMP, LOCAL_APP_DATA, SAME_DRIVE_ROOT),
     fenced=False,
+    stand_in_child="m",
 )
 
 
@@ -417,6 +424,16 @@ def short_root_budget(role: ShortRootRole) -> int:
     return min(limits[name] - room for name, room in role.limits if name in limits)
 
 
+def _path_bytes(path: Path | str) -> int:
+    """Encoded UTF-8 byte length (matches OS ``sun_path`` and path-byte limits)."""
+
+    return len(str(path).encode("utf-8"))
+
+
+def _effective_short_path(short: Path, role: ShortRootRole) -> Path:
+    return short / role.stand_in_child if role.stand_in_child else short
+
+
 def _windows_drive(path: Path) -> str:
     """Return normalized Windows drive like ``'D:'`` (stripping verbatim ``\\\\?\\``), or ``''``."""
 
@@ -427,6 +444,13 @@ def _windows_drive(path: Path) -> str:
         if drive.startswith(prefix):
             drive = drive[len(prefix) :]
     return drive if len(drive) == 2 and drive[1] == ":" else ""
+
+
+def _windows_drive_short_base(target: Path | None) -> Path | None:
+    if _host_os() != "windows" or target is None:
+        return None
+    drive = _windows_drive(target)
+    return Path(f"{drive}\\") / ".clio-s" if drive else None
 
 
 def _same_drive_base(base: Path, target: Path | None) -> Path:
@@ -454,6 +478,8 @@ def _base_dir(kind: str, target: Path | None = None) -> Path | None:
         if same_drive != base:
             return same_drive
         return base if local else None
+    if kind == SAME_DRIVE_ROOT:
+        return _windows_drive_short_base(target)
     return _same_drive_base(Path(tempfile.gettempdir()), target)
 
 
@@ -466,7 +492,13 @@ def _short_path(target: Path, role: ShortRootRole) -> Path:
     fallback = _same_drive_base(Path(tempfile.gettempdir()), target)
     shorts = [base / f"clio-{owner}-{digest}" for base in bases or [fallback]]
     budget = short_root_budget(role)
-    return next((short for short in shorts if len(str(short)) <= budget), shorts[0])
+    fitting = (
+        short for short in shorts if _path_bytes(_effective_short_path(short, role)) <= budget
+    )
+    return next(
+        fitting,
+        min(shorts, key=lambda short: _path_bytes(_effective_short_path(short, role))),
+    )
 
 
 def _same_path(left: str, right: Path) -> bool:
@@ -488,13 +520,18 @@ def _windows_drive_short_bases() -> list[Path]:
 
     if _host_os() != "windows":
         return []
-    candidates = (
+    candidates: list[Path] = [
         paths.user_cache_dir(),
         paths.user_config_dir(),
         paths.user_data_dir(),
         paths.user_state_dir(),
+        paths.host_state_dir(),
         scratch_root(),
-    )
+        Path(tempfile.gettempdir()),
+    ]
+    runtime_override = os.environ.get("CLIO_RUNTIME_STATE_DIR", "").strip()
+    if runtime_override:
+        candidates.append(Path(runtime_override).expanduser())
     seen: set[str] = set()
     bases: list[Path] = []
     for candidate in candidates:
@@ -654,13 +691,17 @@ def short_root(target: Path, role: ShortRootRole) -> Path:
     """
 
     target = _role_target(target, role)
-    if len(str(target)) <= short_root_budget(role):
+    budget = short_root_budget(role)
+    if _path_bytes(target) <= budget:
         return target
     in_system_temp = role.mechanism == STAND_IN or _host_os() == "windows"
     if role.fenced and in_system_temp and not allow_system_temp():
         return target
     short = _short_path(target, role)
-    if len(str(short)) >= len(str(target)):
+    effective = _effective_short_path(short, role)
+    if _path_bytes(effective) >= _path_bytes(target):
+        return target
+    if role.stand_in_child and _path_bytes(effective) > budget:
         return target
     if _owns_short_root(short, target, role):
         _inherit_parent_grants(short, role)
@@ -713,7 +754,7 @@ def socket_safe_temp(environment: dict[str, str]) -> dict[str, str]:
     changed: dict[str, str] = {}
     for key in ("TMPDIR", "TEMP", "TMP"):
         current = environment.get(key, "")
-        if len(current) <= short_root_budget(SOCKET_ROLE) or not Path(current).is_dir():
+        if _path_bytes(current) <= short_root_budget(SOCKET_ROLE) or not Path(current).is_dir():
             continue
         short = str(socket_safe_dir(Path(current)))
         if short != current:
@@ -725,11 +766,14 @@ def short_root_path(folder: Path, role: ShortRootRole) -> Path:
     """Path :func:`short_root` would choose for ``folder``, without creating it."""
 
     budget = short_root_budget(role)
-    if len(str(folder)) <= budget:
+    if _path_bytes(folder) <= budget:
         return folder
     target = _role_target(folder, role)
     short = _short_path(target, role)
-    return short if len(str(short)) < len(str(folder)) else folder
+    effective = _effective_short_path(short, role)
+    if role.stand_in_child and _path_bytes(effective) > budget:
+        return folder
+    return short if _path_bytes(effective) < _path_bytes(folder) else folder
 
 
 def short_uv_cache(cache: Path) -> Path:
@@ -752,13 +796,13 @@ def short_core_ipc_dir(folder: Path) -> Path | None:
     """
 
     budget = short_root_budget(CORE_IPC_ROLE)
-    if len(str(folder)) <= budget:
+    if _path_bytes(folder) <= budget:
         return None
     target = _role_target(folder, CORE_IPC_ROLE)
     short = short_root(folder, CORE_IPC_ROLE)
     if short != target:
-        ipc = short / "m"
-        if len(str(ipc)) <= budget:
+        ipc = _effective_short_path(short, CORE_IPC_ROLE)
+        if _path_bytes(ipc) <= budget:
             try:
                 _make_folder(ipc, fenced=CORE_IPC_ROLE.fenced)
                 info = ipc.lstat()
