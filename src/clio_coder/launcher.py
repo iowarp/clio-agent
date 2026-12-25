@@ -17,10 +17,9 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from clio_coder import git_ops, object_store, profile, provider_auth
+from clio_coder import git_ops, guest_host, object_store, profile
 from clio_coder.fx_home import prepare_fx_home, remove_fx_home, session_home
 from clio_coder.fx_packaging import (
-    FX_RELEASE_MANIFEST,
     FX_RELEASE_VERSION,
     detect_platform_key,
     resolve_fx_binary,
@@ -29,12 +28,10 @@ from clio_coder.task_report import prepare_task, task_brief, task_report
 from clio_coder.types import CoderError, LandStrategy
 from clio_coder.wsl import (
     HOST_GIT_UNSUPPORTED,
-    build_wsl_confined_argv,
     probe_wsl_fx,
     remove_wsl_session_home,
     select_wsl_distro,
     windows_to_wsl_path,
-    wsl_executable,
     wsl_git_version,
     wsl_session_home_paths,
     wsl_to_windows_path,
@@ -92,6 +89,8 @@ class CoderLauncher:
     prepare_task = staticmethod(prepare_task)
     task_brief = staticmethod(task_brief)
     session_command_receipt = staticmethod(profile.install_receipt)
+
+    guest_connection = staticmethod(guest_host.connection)
 
     def __init__(self, *, wsl_distro: str = "") -> None:
         self._explicit_distro = wsl_distro.strip()
@@ -242,7 +241,9 @@ class CoderLauncher:
                 return self._windows_host_git_unavailable(
                     host_git, git_probe_reason, git_probe_error
                 )
-            probe = probe_wsl_fx(self._explicit_distro)
+            distro = select_wsl_distro(self._explicit_distro)
+            guest_host.require_peer(distro)
+            probe = probe_wsl_fx(distro)
             if probe.available:
                 return {
                     "available": True,
@@ -257,7 +258,7 @@ class CoderLauncher:
                         "version": probe.version,
                         "host_git": host_git,
                         "wsl_git": probe.git_version,
-                        "fence": probe.fence,
+                        "fence": "codex_linux",
                     },
                 }
             return {
@@ -352,6 +353,7 @@ class CoderLauncher:
             resolved_distro = distro.strip() or select_wsl_distro(self._explicit_distro)
             if resolved_distro:
                 try:
+                    guest_host.require_peer(resolved_distro)
                     remove_wsl_session_home(resolved_distro, session_id)
                 except CoderError as exc:
                     errors.append(str(exc))
@@ -411,17 +413,17 @@ class CoderLauncher:
                 raise CoderError(
                     "Cannot forward a host profile to WSL.", reason="fx_profile_not_local"
                 )
-            plan = self._prepare_windows_wsl_launch(
+            return self._prepare_windows_wsl_launch(
                 session_id=session_id,
                 cwd=cwd,
                 model_id=resolved_model,
                 protocol=protocol,
                 model_metadata=model_metadata,
                 mcp_servers=mcp_servers,
-                extra_env={**(extra_env or {}), **objects},
+                objects=objects,
+                workspace=metadata,
                 distro=persisted_distro or self._explicit_distro,
             )
-            return self._coder_plan(plan, session_id, metadata)
 
         home_override = session_home(Path(instance_home)) if instance_home else None
         servers = profile.approved_servers(approved, mcp_servers)
@@ -466,15 +468,10 @@ class CoderLauncher:
     ) -> dict[str, Any]:
         """Run the installed package, never a module from the repository under edit."""
         env = plan["env"]
-        if plan["route"] == "wsl2":
-            env["CLIO_CODER_GUEST_ARGV"] = json.dumps(plan.pop("argv"))
-            env["CLIO_CODER_GUEST_CWD"] = plan["agent_cwd"]
-        else:
-            env.pop("CLIO_CODER_GUEST_ARGV", None)
-            binary, reason = resolve_fx_binary()
-            if binary is None:
-                raise CoderError(reason, reason="fx_binary_missing")
-            env["CLIO_FX_BIN"] = str(binary.resolve())
+        binary, reason = resolve_fx_binary()
+        if binary is None:
+            raise CoderError(reason, reason="fx_binary_missing")
+        env["CLIO_FX_BIN"] = str(binary.resolve())
         env["CLIO_CODER_WORKSPACE"] = json.dumps(
             {
                 key: (metadata or {}).get(key, "")
@@ -497,7 +494,8 @@ class CoderLauncher:
         protocol: str,
         model_metadata: Mapping[str, Any],
         mcp_servers: Sequence[Mapping[str, Any]],
-        extra_env: Mapping[str, str] | None,
+        objects: Mapping[str, str],
+        workspace: Mapping[str, Any],
         distro: str = "",
     ) -> dict[str, Any]:
         host_git, git_probe_reason, git_probe_error = self._probe_windows_host_git(cwd or None)
@@ -511,7 +509,9 @@ class CoderLauncher:
                 fix=_HOST_GIT_FIX,
                 details=dict(unavail["details"]),
             )
-        probe = probe_wsl_fx(distro or self._explicit_distro)
+        distro = select_wsl_distro(distro or self._explicit_distro)
+        guest_host.require_peer(distro)
+        probe = probe_wsl_fx(distro)
         if not probe.available:
             raise CoderError(
                 probe.detail or probe.message or "WSL2 is not ready for clio-coder",
@@ -525,8 +525,9 @@ class CoderLauncher:
                 "The installed coding plugin requires MCP over ACP.",
                 reason="acp_mcp_carrier_unsupported",
             )
-        wsl = wsl_executable()
-        assert wsl is not None
+        guest_host.require_peer(probe.distro)
+        meta = tuple(str(p) for p in git_ops.worktree_git_write_roots(cwd))
+        filesystem = guest_host.filesystem(probe.distro, [cwd, *meta])
 
         unc_home, posix_home = wsl_session_home_paths(probe.distro, session_id)
         existed_before = unc_home.exists()
@@ -543,31 +544,17 @@ class CoderLauncher:
                 env_home_path=posix_home,
             )
             agent_cwd = windows_to_wsl_path(cwd, probe.distro) if cwd else ""
-            write_roots: list[str] = []
-            if agent_cwd:
-                write_roots.append(agent_cwd)
-            write_roots.append(posix_home)
-            if cwd:
-                for meta_root in git_ops.worktree_git_write_roots(cwd):
-                    mapped_meta = windows_to_wsl_path(str(meta_root), probe.distro)
-                    if mapped_meta:
-                        write_roots.append(mapped_meta)
-            target = [
-                "/usr/bin/python3",
-                "-I",
-                "-S",
-                "-c",
-                Path(provider_auth.__file__).read_text(encoding="utf-8"),
-                probe.binary,
-                "acp",
-            ]
-            guest_argv = build_wsl_confined_argv(
-                probe.fence,
-                probe.fence_bin,
-                fx_home_unc=unc_home,
-                fx_home_posix=posix_home,
-                write_roots=write_roots,
-                target_argv=target,
+            (_fx_home / "mcp.json").unlink(missing_ok=True)
+            raw_env.update(
+                {key: windows_to_wsl_path(value, probe.distro) for key, value in objects.items()}
+            )
+            raw_env["CLIO_CODER_WORKSPACE"] = json.dumps(
+                {
+                    "repo_root": windows_to_wsl_path(workspace["repo_root"], probe.distro),
+                    "worktree_path": agent_cwd,
+                    "branch": workspace["branch"],
+                    "base_commit": workspace.get("base_commit", ""),
+                }
             )
         except Exception as exc:  # noqa: BLE001
             cleanup_error = ""
@@ -587,46 +574,25 @@ class CoderLauncher:
                 details={"cleanup_error": cleanup_error} if cleanup_error else None,
             ) from exc
 
-        shared_keys = list(raw_env.keys())
-        if extra_env:
-            for key in extra_env:
-                if key not in shared_keys:
-                    shared_keys.append(
-                        key + "/p"
-                        if key in {"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"}
-                        else key
-                    )
-        wslenv = ":".join(shared_keys)
-        env = {
-            **_runtime_env(),
-            **(dict(extra_env) if extra_env else {}),
-            **raw_env,
-            "WSLENV": wslenv,
-            "CLIO_CODER_GUEST_PIN": FX_RELEASE_MANIFEST[probe.platform_key].binary_sha256,
-        }
-
-        argv: list[str] = [wsl]
-        if probe.distro:
-            argv.extend(["-d", probe.distro])
-        if agent_cwd:
-            argv.extend(["--cd", agent_cwd])
-        # Pass the supervisor's multiline Python argument without a guest shell.
-        argv.append("-e")
-        argv.extend(guest_argv)
-
         return {
-            "argv": tuple(argv),
+            "argv": (str(installed_entry_point()), "guest-connect"),
             "cwd": cwd,
             "agent_cwd": agent_cwd,
-            "env": env,
+            "env": {**_runtime_env(), "PYTHONSAFEPATH": "1", "PYTHONDONTWRITEBYTECODE": "1"},
             "route": "wsl2",
-            "extra_write_roots": tuple(str(p) for p in git_ops.worktree_git_write_roots(cwd)),
-            "confinement_mechanism": f"wsl_{probe.fence}",
             "mcp_servers": tuple(dict(row) for row in mcp_servers),
             "metadata": {
+                "expected_agent_name": "clio-coder",
+                "inherit_env": False,
                 "distro": probe.distro,
                 "wsl_distro": probe.distro,
-                "guest_confinement": f"wsl_{probe.fence}",
+                "guest_confinement": "wsl_codex_linux",
+                "guest_config": {
+                    "sid": session_id,
+                    "cwd": agent_cwd,
+                    "env": raw_env,
+                    "filesystem": filesystem,
+                },
             },
         }
 
@@ -670,7 +636,11 @@ class CoderLauncher:
             except Exception:  # noqa: BLE001
                 resolved_base_branch = ""
         relativize = self._is_windows() and self._local_fx_override() is None
-        wsl_git = wsl_git_version(select_wsl_distro(self._explicit_distro)) if relativize else ""
+        wsl_git = ""
+        if relativize:
+            distro = select_wsl_distro(self._explicit_distro)
+            guest_host.require_peer(distro)
+            wsl_git = wsl_git_version(distro)
         info = git_ops.create_worktree(
             repo_path,
             worktree_root,

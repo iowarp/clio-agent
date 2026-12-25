@@ -1,8 +1,8 @@
 """Core types for the standalone ``clio_coder`` package.
 
 ``clio_coder`` owns the coding agent (fx launcher, packaging, WSL2 bridge,
-worktree/diff/landing git ops, and task brief/report models) and never imports
-``clio_agent``.
+worktree/diff/landing git ops, and task brief/report models). Only the connected
+Windows guest integration requires the ``clio_agent`` runtime.
 """
 
 from __future__ import annotations

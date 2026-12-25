@@ -50,8 +50,9 @@ not to the Code tab or `clio-coder`.
 (`clio_agent`) never imports `clio_coder` statically; instead, the thin
 marketplace `coding` plugin declares `clio_coder.launcher:CoderLauncher`
 and CLIO's generic `ExternalAgent` ACP runtime loads it dynamically.
-Both direct sessions and delegated tasks start the installed `clio-coder acp`
-console script. Missing scripts and unexpected ACP identities stop startup.
+Both direct sessions and delegated tasks use the installed `clio-coder acp`
+worker, running in the dedicated guest on Windows. Missing scripts and
+unexpected ACP identities stop startup.
 Only `clio-coder` starts the engine, negotiates asking mode, appends thread
 instructions, and translates non-content hook events and steering receipts.
 
@@ -113,33 +114,31 @@ credential-bearing configurations and duplicate names stop launch.
 
 - **Linux / macOS**: `clio-coder` runs the release-pinned `fx` binary natively.
   `CLIO_FX_BIN` must be an absolute path matching the platform's pinned digest.
-- **Windows (interim CLIO connection)**: the Windows `clio-coder.exe` entry
-  point starts the pinned Linux engine inside a confined WSL2 guest with
-  `/usr/bin/python3` (also required with bubblewrap) and two-way path
-  translation. CLIO also requires protected execution for the Windows process
-  that starts the guest. If the guest is ready but host protection is not set
-  up, select **Set up protected execution** in Infrastructure > CLIO hosts >
-  Protected execution. Restart CLIO if prompted, then check Code availability
-  again. CLIO runs `clio-coder check-wsl --distro NAME` inside the Windows
-  sandbox as well. A check from your own terminal is not sufficient. Both
-  native MXC and the elevated sandbox can report `Wsl/E_ACCESSDENIED` even
-  when the guest works in your terminal. This means the protected launch was
-  denied, not necessarily that the distribution is missing or belongs to a
-  different account. Reinstalling the guest is not a remedy for that refusal.
-  Neither sign-in nor CLIO's MCP tools
-  require mirrored networking. A provider on Windows localhost still needs
-  an address reachable from the guest. There is no pinned native Windows engine.
+- **Windows (CLIO connection)**: provision a dedicated WSL2 distribution
+  with the full CLIO installation. The protected Windows `clio-coder.exe`
+  client connects to a per-worker guest peer over authenticated loopback TLS;
+  the client never invokes WSL. The guest runs the pinned Linux engine under
+  CLIO's Linux sandbox, with translated file grants and exclusions, network
+  access through the Windows workspace's egress gate and a dedicated cgroup
+  for cleanup. It requires WSL2 localhost forwarding and cgroup v2 with
+  `cgroup.kill`. There is no unprotected or native Windows fallback.
+  If Windows protection is not ready, select **Set up protected execution**
+  in Infrastructure > CLIO hosts > Protected execution. Restart CLIO if
+  prompted, then check Code availability. That check requires a protected ACP
+  handshake; `check-wsl` alone only checks the guest prerequisites.
 
 ## Provisioning Pinned `fx`
 
 ```bash
 clio-coder-fx --if-missing                               # Linux / macOS, fx 0.0.21
-python -m clio_coder.fx_packaging --wsl                  # Install pinned fx into an existing WSL2 distro
-python -m clio_coder.fx_packaging --wsl-import D:\clio-wsl-distro  # Import pinned Ubuntu 26.04.1 LTS WSL2 distro (bootstraps Git >= 2.48 via apt + pinned fx)
+clio-coder-fx --wsl-import D:\clio-wsl-distro            # Windows, from the full CLIO installation
 ```
 
 `--wsl-import <DIR>` downloads (or verifies via `--rootfs-archive <TAR_GZ>`) the
 pinned Ubuntu 26.04.1 LTS `ubuntu-base` rootfs tarball, imports it as a WSL2
 distro (`clio-coder` by default, override with `--distro <NAME>`), installs
-`git`, `python3`, and `ca-certificates` via `apt-get` (requires package repo
-access even with a local archive), and installs the pinned Linux `fx` binary.
+`git`, `python3`, `python3-venv` and `ca-certificates` via `apt-get`, then
+installs the pinned Linux `fx` binary and the guest runtime. Package repositories
+and Python wheels must be reachable even with a local archive. An existing
+distribution with only `fx` is not a coding runtime. To keep it intact, import
+under a new name and directory and set `CLIO_CODER_WSL_DISTRO` to that name.

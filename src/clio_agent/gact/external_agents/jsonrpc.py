@@ -57,6 +57,7 @@ class JsonRpcClient:
         self._write_lock = asyncio.Lock()
         self._stderr: deque[str] = deque(maxlen=_MAX_STDERR_LINES)
         self._closed = False
+        self.resources = contextlib.AsyncExitStack()
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._stdout_task = asyncio.create_task(self._read_stdout(), name=f"{label}-stdout")
         self._stderr_task = asyncio.create_task(self._read_stderr(), name=f"{label}-stderr")
@@ -423,6 +424,12 @@ class JsonRpcClient:
         if self._closed:
             return
         self._closed = True
+        try:
+            await self._close_process()
+        finally:
+            await self.resources.aclose()
+
+    async def _close_process(self) -> None:
         for task in list(self._bg_tasks):
             task.cancel()
         if self.process.stdin is not None:

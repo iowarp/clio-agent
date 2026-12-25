@@ -97,7 +97,7 @@ def service_refusal(declaration: ExternalAgentDeclaration) -> ExternalAgentAvail
 def check_launcher_availability(
     declaration: ExternalAgentDeclaration, launcher: ExternalAgentLauncher
 ) -> ExternalAgentAvailability:
-    """Check both the guest engine and the Windows process that starts it."""
+    """Check both the guest engine and its protected Windows connection."""
     result = coerce_availability(launcher.check_availability())
     if (
         not result.available
@@ -108,7 +108,7 @@ def check_launcher_availability(
 
     from clio_agent.gact.external_agents.coder_windows import check_protected_guest
 
-    return check_protected_guest(result)
+    return check_protected_guest(result, launcher)
 
 
 def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLauncher | None:
@@ -801,6 +801,15 @@ class AcpExternalAgent(ExternalAgent):
                 on_request=_on_request,
                 label=f"acp:{self.declaration.id}:{session_id[:8]}",
             )
+            if plan.route == "wsl2" and coder_provider.first_party(self.declaration):
+                from clio_agent.gact.external_agents.coder_windows import connect_guest
+
+                await connect_guest(
+                    client,
+                    self._get_launcher(),
+                    plan.metadata["distro"],
+                    plan.metadata.pop("guest_config"),
+                )
             init_res = as_mapping(
                 await client.request(
                     "initialize", self._initialize_params(), timeout=_INIT_TIMEOUT_S
@@ -1572,6 +1581,8 @@ class AcpExternalAgent(ExternalAgent):
         rec.retire_questions()
         try:
             await rec.client.notify("session/cancel", {"sessionId": rec.remote_session_id})
+            if rec.route == "wsl2" and coder_provider.first_party(self.declaration):
+                await self.stop_worker(session_id)
         except ExternalAgentError as exc:
             await self.stop_worker(session_id)
             return {"cancelled": False, "reason": exc.reason, "message": str(exc)}

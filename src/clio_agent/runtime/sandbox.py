@@ -272,8 +272,9 @@ def _resolve_backend(
             )
         verdict = fence_probe(cdet.binary_path) if fence_probe is not None else (True, "")
         if verdict[0]:
-            if hasattr(verdict, "net_isolated"):  # the real Linux probe also judges the network
-                base_details["codex_net"] = {"isolated": verdict.net_isolated, "reason": verdict[1]}
+            # Only the real Linux probe reports a network verdict.
+            if isinstance(isolated := getattr(verdict, "net_isolated", None), bool):
+                base_details["codex_net"] = {"isolated": isolated, "reason": verdict[1]}
             return _activate_codex(cdet, base_details)
         codex_probe_failure = {"reason": verdict[1], "detail": getattr(verdict, "detail", "")}
         base_details["codex_probe"] = codex_probe_failure
@@ -591,6 +592,7 @@ def _compose_fence_prefix(
     office: bool = False,
     office_pipe_dir: str | None = None,
     requested: Sequence[str] = (),
+    projected_reads: read_rules.FenceReadSpec | None = None,
 ) -> tuple[str, list[str]]:
     """Compose the active fence's argv prefix around ``(command, args)`` (B-codex / Landlock).
 
@@ -613,6 +615,16 @@ def _compose_fence_prefix(
             from clio_agent.runtime import sandbox_codex  # noqa: PLC0415
 
             reads = read_rules.fence_read_spec(profile, roots, command, [*args, *requested])
+            if projected_reads is not None:
+                # A dedicated guest gets the controller's translated filesystem, not
+                # unrestricted access to its own host, other peers or control sockets.
+                if projected_reads.anywhere or projected_reads.unfenced or not reads.anywhere:
+                    raise SandboxCompositionError("Cannot project the controller read policy")
+                reads = read_rules.FenceReadSpec(
+                    False,
+                    roots=projected_reads.roots,
+                    denied=(*reads.denied, *projected_reads.denied),
+                )
             binary = str(state.details.get("codex_binary") or sandbox_codex.CODEX_BINARY_NAME)
             return sandbox_codex.compose_codex_spawn(
                 roots,
@@ -655,6 +667,7 @@ def wrap_confined(
     office: bool = False,
     egress_root: Path | str | None = None,
     container_env: Optional[Mapping[str, str]] = None,
+    projected_reads: read_rules.FenceReadSpec | None = None,
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -676,6 +689,13 @@ def wrap_confined(
     would otherwise replace them (:func:`_mxc_container_env`). Elsewhere it is unused.
     """
     resolved_state = state or current_state()
+    if projected_reads is not None and not (
+        resolved_state
+        and resolved_state.active
+        and resolved_state.mechanism == MECHANISM_CODEX
+        and sys.platform.startswith("linux")
+    ):
+        raise SandboxCompositionError("Projected reads require an active Linux Codex fence")
     if resolved_state is None:
         resolved_state = SandboxResult(
             mechanism=MECHANISM_NONE,
@@ -769,6 +789,7 @@ def wrap_confined(
                 office=office,
                 office_pipe_dir=office_pipe_dir,
                 requested=requested,
+                projected_reads=projected_reads,
             )
         except BaseException:
             if office_pipe_dir is not None:

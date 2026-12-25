@@ -28,6 +28,7 @@ def main() -> int:
         help="Unauthenticated loopback OpenAI API base (e.g. http://127.0.0.1:1234/v1)",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("guest-connect", help="Connect to a protected CLIO coding peer")
     acp = commands.add_parser("acp", help="Serve an ACP client on stdin/stdout")
     acp.add_argument("--session", required=True, help="Stable local state key for this ACP client")
     ask = commands.add_parser("ask", help="Run a coding request on a new isolated branch")
@@ -37,6 +38,13 @@ def main() -> int:
     check = commands.add_parser("check-wsl", help="Check a WSL2 guest as the current process")
     check.add_argument("--distro", required=True)
     args = parser.parse_args()
+    if args.command == "guest-connect":
+        import asyncio
+
+        from clio_coder.guest_transport import client
+
+        asyncio.run(client())
+        return 0
     if args.command == "check-wsl":
         from clio_coder.wsl import probe_wsl_fx
 
@@ -59,13 +67,10 @@ def main() -> int:
         return profile_cli(args.args)
     if args.command == "acp" and "CLIO_CODER_WORKSPACE" in os.environ:
         workspace = json.loads(os.environ.pop("CLIO_CODER_WORKSPACE"))
-        if guest := os.environ.pop("CLIO_CODER_GUEST_ARGV", ""):
-            engine = json.loads(guest)
-        else:
-            binary, source = resolve_fx_binary()
-            if binary is None:
-                parser.error(source)
-            engine = [str(binary), "acp"]
+        binary, source = resolve_fx_binary()
+        if binary is None:
+            parser.error(source)
+        engine = [str(binary), "acp"]
         return serve(engine, args.session, workspace, model=os.environ["FX_MODEL"])
     if not args.model.strip():
         parser.error("--model must not be empty")

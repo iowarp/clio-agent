@@ -94,7 +94,7 @@ WSL_ROOTFS_MANIFEST: dict[str, WslRootfsAsset] = {
 _ROOTFS_BOOTSTRAP_SCRIPT = """set -e
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends git python3 ca-certificates
+apt-get install -y --no-install-recommends git python3 python3-venv ca-certificates
 rm -rf /var/lib/apt/lists/*
 git --version | head -n 1
 """
@@ -1209,6 +1209,9 @@ def _provision_wsl_distro_locked(
                 distro=target_distro,
                 install_dir=str(dest_dir),
             )
+        from clio_coder.guest_host import provision_peer
+
+        provision_peer(target_distro, dest_dir)
         return probe
     except Exception as exc:
         rollback_errors: list[str] = []
