@@ -32,6 +32,7 @@ from clio_agent.gact.external_agents.availability import (
     declaration_from_plugin,
 )
 from clio_agent.gact.external_agents.elicitation import relay_elicitation
+from clio_agent.gact.external_agents.lifetime import PeerRegistry, Revision
 from clio_agent.gact.external_agents.mcp_bridge import SERVER_NAME, ExternalMcpBridge
 from clio_agent.gact.external_agents.permission_relay import relay_permission
 from clio_agent.gact.external_agents.rewind import archive_continuation, recover_transcript
@@ -46,7 +47,7 @@ from clio_agent.gact.external_agents.types import (
     as_mapping,
 )
 from clio_agent.gact.native_work import now
-from clio_agent.gact.off_loop import join_off_loop, run_off_loop
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.session_store import _append_session_message
 from clio_agent.gact.transcript import TurnTranscript
 from clio_agent.gact.types import ErrorInfo, Message, ModelRef
@@ -71,16 +72,17 @@ class ExternalAgentManager:
 
     def __init__(self, app: Any) -> None:
         self._app = app
-        self._agents: dict[str, ExternalAgent] = {}
         self._active_segments: dict[str, ConversationSegment] = {}
         self._proxy_leases: dict[str, Any] = {}
         self._mcp_bridge: ExternalMcpBridge | None = None
         self._mcp_tokens: dict[str, str] = {}
         self._lock = asyncio.Lock()
+        self._registry = PeerRegistry(app, self._lock)
+        self._agents: Mapping[str, ExternalAgent] = self._registry.agents
 
     def _declaration_snapshot(
         self,
-    ) -> tuple[tuple[int, int, int], dict[str, ExternalAgentDeclaration]]:
+    ) -> tuple[Revision, dict[str, ExternalAgentDeclaration]]:
         """Read trusted declarations after any in-flight Marketplace installation."""
         service = plugin_service(self._app)
         try:
@@ -127,21 +129,24 @@ class ExternalAgentManager:
         return None
 
     def get_agent(self, agent_id: str) -> ExternalAgent:
-        decl = self.get_declaration(agent_id)
+        return self._bind(agent_id, *self._declaration_snapshot())
+
+    def _bind(
+        self,
+        agent_id: str,
+        revision: Revision,
+        current: dict[str, ExternalAgentDeclaration],
+    ) -> ExternalAgent:
+        decl = current.get(agent_id)
         if decl is None:
             raise ExternalAgentError(
                 f"External agent {agent_id!r} is not installed",
                 reason="external_agent_not_found",
                 agent_id=agent_id,
             )
-        return self._agent_for_declaration(decl)
+        return self._registry.bind(decl, revision, self._new_agent)
 
-    def _agent_for_declaration(self, decl: ExternalAgentDeclaration) -> ExternalAgent:
-        """Bind a resolved declaration on the owning loop without rescanning plugins."""
-        agent_id = decl.id
-        existing = self._agents.get(agent_id)
-        if existing is not None and existing.declaration == decl:
-            return existing
+    def _new_agent(self, decl: ExternalAgentDeclaration) -> ExternalAgent:
         cls = _PROTOCOL_REGISTRY.get(decl.protocol)
         if cls is None:
             raise ExternalAgentError(
@@ -156,14 +161,18 @@ class ExternalAgentManager:
                 agent.on_authorize = partial(self._authorize_coder, agent)
                 if decl.mcp_bridge:
                     agent.on_mcp = partial(self._coder_mcp, agent)
-        self._agents[agent_id] = agent
         return agent
 
     async def list_agents(self) -> list[dict[str, Any]]:
         """Retry a listing once if an install or trust change races discovery or a probe."""
         for _ in range(2):
-            revision, decls = await run_off_loop(self._declaration_snapshot)
-            rows = await self._list_snapshot(revision, decls)
+            revision, decls = await self._current_snapshot()
+            try:
+                rows = await self._list_snapshot(revision, decls)
+            except ExternalAgentError as exc:
+                if exc.reason != "plugin_store_changed":
+                    raise
+                continue
             if rows is not None:
                 return rows
         raise ExternalAgentError(
@@ -171,16 +180,12 @@ class ExternalAgentManager:
         )
 
     async def _list_snapshot(
-        self, revision: tuple[int, int, int], decls: dict[str, ExternalAgentDeclaration]
+        self, revision: Revision, decls: dict[str, ExternalAgentDeclaration]
     ) -> list[dict[str, Any]] | None:
-        store = plugin_service(self._app).store
         rows: list[dict[str, Any]] = []
         for agent_id in sorted(decls):
             decl = decls[agent_id]
-            # No await between checking the store generation and touching live peers.
-            if store.revision() != revision:
-                return None
-            agent = self._agent_for_declaration(decl)
+            agent = self._bind(agent_id, revision, decls)
             avail = await agent.check_availability()
             card: dict[str, Any] | None = None
             if decl.protocol == "a2a" and avail.available:
@@ -214,26 +219,51 @@ class ExternalAgentManager:
                     **({"agent_card": card} if card else {}),
                 }
             )
-        return rows if store.revision() == revision else None
+        return rows if self._registry.current(revision) else None
 
     async def retire_changed_plugins(self) -> None:
         """Stop removed/replaced peers without deleting resumable sessions or user files."""
-        async with self._lock:
-            current = self.discover_declarations()
-            for key, agent in list(self._agents.items()):
-                if current.get(key) == agent.declaration:
-                    continue
-                self._agents.pop(key)
-                try:
-                    await agent.aclose()
-                finally:
-                    for sid in set(self._proxy_leases) | set(self._mcp_tokens):
-                        if (self.session_binding(sid) or {}).get("id") == key:
-                            await self._release_grants(sid)
+        await self._current_snapshot()
+
+    async def _current_snapshot(
+        self,
+    ) -> tuple[Revision, dict[str, ExternalAgentDeclaration]]:
+        """Reconcile a changed catalog before any session or listing can replace its peers."""
+        for _ in range(2):
+            revision, current = await run_off_loop(self._declaration_snapshot)
+            await self._registry.reconcile(revision, current, self._retire_peer)
+            if self._registry.current(revision):
+                return revision, current
+        raise ExternalAgentError("Peer catalog changed", reason="plugin_store_changed")
+
+    async def _retire_peer(self, agent: ExternalAgent) -> None:
+        try:
+            for sid in set(self._proxy_leases) | set(self._mcp_tokens):
+                owner = (self.session_binding(sid) or {}).get("id")
+                if owner == agent.id or (not owner and agent.has_live_session(sid)):
+                    await self._release_grants(sid)
+        finally:
+            await agent.aclose()
 
     async def check_availability(self, agent_id: str) -> ExternalAgentAvailability:
-        agent = self.get_agent(agent_id)
-        return await agent.check_availability()
+        revision, current = await self._current_snapshot()
+        agent = self._bind(agent_id, revision, current)
+        result = await agent.check_availability()
+        await self._check_owner(agent, revision)
+        return result
+
+    async def _check_owner(
+        self, agent: ExternalAgent, revision: Revision | None = None
+    ) -> Revision:
+        """A worker can commit a trust change while transport I/O holds the session lock."""
+        store = plugin_service(self._app).store
+        if revision is None or store.revision() != revision:
+            revision, current = await run_off_loop(self._declaration_snapshot)
+            if current.get(agent.id) != agent.declaration or store.revision() != revision:
+                raise ExternalAgentError("Peer changed", reason="external_agent_plugin_changed")
+        if self._agents.get(agent.id) is not agent:
+            raise ExternalAgentError("Peer retired", reason="external_agent_plugin_changed")
+        return revision
 
     def check_availability_sync(self, agent_id: str) -> ExternalAgentAvailability:
         """Synchronously evaluate availability for spawn resolution and prompt discovery."""
@@ -544,14 +574,16 @@ class ExternalAgentManager:
     ) -> dict[str, Any]:
         """Resolve only this live thread's selected account, never peer-supplied parameters."""
         session = self._app.state.sessions.get(sid)
-        if session is None or self.get_declaration(agent.declaration.id) != agent.declaration:
+        if session is None or self._agents.get(agent.id) is not agent:
             raise ExternalAgentError("Coding session retired", reason="coder_session_changed")
+        revision = await self._check_owner(agent)
         route, headers = await asyncio.to_thread(
             coder_provider.resolve,
             self._app,
             sid,
             *self._resolve_session_model(session, direct=True),
         )
+        await self._check_owner(agent, revision)
         if route != expected or not route["authenticated"]:
             raise ExternalAgentError("Coding provider changed", reason="coder_provider_changed")
         return {"token": headers.pop("authorization").removeprefix("Bearer "), "headers": headers}
@@ -599,11 +631,9 @@ class ExternalAgentManager:
         self, agent: AcpExternalAgent, sid: str, params: Mapping[str, Any]
     ) -> dict[str, Any]:
         """Bind the bridge to the originating session, never a peer-supplied session ID."""
-        if (
-            self._app.state.sessions.get(sid) is None
-            or self.get_declaration(agent.declaration.id) != agent.declaration
-        ):
+        if self._app.state.sessions.get(sid) is None or self._agents.get(agent.id) is not agent:
             raise ExternalAgentError("Coding session retired", reason="coder_session_changed")
+        await self._check_owner(agent)
         return await ExternalMcpBridge(self._app).acp_message(sid, params)
 
     async def _prepare_mcp_bridge(
@@ -630,6 +660,7 @@ class ExternalAgentManager:
     async def ensure_session(
         self, session_id: str, *, agent_id: str | None = None, recovery_id: str = ""
     ) -> ExternalAgentSettingsState:
+        revision, current = await self._current_snapshot()
         async with self._lock:
             session = self._app.state.sessions.get(session_id)
             if session is None:
@@ -656,7 +687,11 @@ class ExternalAgentManager:
                     reason="session_not_external",
                     session_id=session_id,
                 )
-            agent = self.get_agent(resolved_id)
+            if self._registry.retiring(resolved_id):
+                raise ExternalAgentError(
+                    "Peer is being replaced", reason="external_agent_plugin_changed"
+                )
+            agent = self._bind(resolved_id, revision, current)
             decl = agent.declaration
             if binding.get("plugin_id") and binding["plugin_id"] != decl.plugin_id:
                 raise ExternalAgentError(
@@ -677,6 +712,7 @@ class ExternalAgentManager:
                     )
                 await agent.stop_worker(session_id)
             avail = await agent.check_availability()
+            revision = await self._check_owner(agent, revision)
             if not avail.available:
                 raise ExternalAgentError(
                     avail.message or f"External agent {resolved_id!r} is unavailable",
@@ -725,8 +761,15 @@ class ExternalAgentManager:
                     else str(binding.get("remote_session_id") or "")
                 )
 
+                starting = True
+                initial_settings: ExternalAgentSettingsState | None = None
+
                 def _on_settings(new_state: ExternalAgentSettingsState) -> None:
-                    self._publish_settings(session_id, new_state)
+                    nonlocal initial_settings
+                    if starting:
+                        initial_settings = new_state
+                    elif self._agents.get(resolved_id) is agent:
+                        self._publish_settings(session_id, new_state)
 
                 launch_metadata = binding
                 if coder_provider.first_party(decl):
@@ -738,6 +781,7 @@ class ExternalAgentManager:
                         if session.workspace_id
                         else binding["repo_root"],
                     }
+                revision = await self._check_owner(agent, revision)
                 state = await agent.start_session(
                     session_id,
                     cwd=cwd,
@@ -752,6 +796,10 @@ class ExternalAgentManager:
                     metadata=launch_metadata,
                     on_settings=_on_settings,
                 )
+                await self._check_owner(agent, revision)
+                starting = False
+                if initial_settings is not None:
+                    self._publish_settings(session_id, initial_settings)
             except (Exception, asyncio.CancelledError) as exc:
                 if proxy_rotated and not agent.has_live_session(session_id):
                     lease = self._proxy_leases.pop(session_id, None)
@@ -1559,6 +1607,8 @@ class ExternalAgentManager:
         binding = self.session_binding(session_id) or (
             dict(binding_snapshot) if isinstance(binding_snapshot, Mapping) else None
         )
+        # A delayed transport close must never revoke its successor's session grants.
+        await self._release_grants(session_id)
         if binding is not None:
             agent_id = str(binding.get("id") or "").strip()
             agent = self._agents.get(agent_id)
@@ -1572,19 +1622,22 @@ class ExternalAgentManager:
                     instance_home=self._instance_home(agent_id, session_id),
                     metadata=binding,
                 )
-        await self._release_grants(session_id)
 
     async def _release_grants(self, session_id: str) -> None:
         lease = self._proxy_leases.pop(session_id, None)
-        if lease is not None:
-            with contextlib.suppress(Exception):
-                await lease.revoke()
         self._mcp_tokens.pop(session_id, None)
         if self._mcp_bridge is not None:
             with contextlib.suppress(Exception):
                 self._mcp_bridge.release(session_id)
+        if lease is not None:
+            with contextlib.suppress(Exception):
+                await lease.revoke()
 
     async def aclose(self) -> None:
+        await join_cleanup(self._shutdown(asyncio.current_task()))
+
+    async def _shutdown(self, caller: asyncio.Task[Any] | None) -> None:
+        agents = await self._registry.shutdown(caller)
         for sid in list(self._proxy_leases):
             lease = self._proxy_leases.pop(sid, None)
             if lease is not None:
@@ -1595,10 +1648,9 @@ class ExternalAgentManager:
             with contextlib.suppress(Exception):
                 await self._mcp_bridge.aclose()
             self._mcp_bridge = None
-        for agent in list(self._agents.values()):
+        for agent in agents:
             with contextlib.suppress(Exception):
                 await agent.aclose()
-        self._agents.clear()
         proxy = getattr(self._app.state, "external_model_proxy", None)
         if proxy is not None:
             with contextlib.suppress(Exception):
