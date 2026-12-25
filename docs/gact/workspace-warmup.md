@@ -25,6 +25,11 @@ is missing, explicit preparation returns 422 `agent_unavailable` with
 `error.details.reason` set to `mcp_connection_unavailable`. Automatic preparation
 logs that failure without failing a saved workspace, a defaults change or launch.
 
+`mcp.yaml` must be a UTF-8 YAML mapping. Empty and comment-only files are valid;
+an explicit scalar (including `null`) or a list is not an empty configuration.
+Discovery skips an unreadable file, reports it in `clio doctor` and keeps valid
+servers from other scopes. Settings will not overwrite the unreadable file.
+
 The connected agent resolves its registered workspace root and the persisted
 session-default agent (the session defaults' `agent_ref`, else `clio/standard`),
 without pinning a session. The request waits for root validation and server-set
