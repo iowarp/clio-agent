@@ -1,0 +1,146 @@
+name: Proof - Native Windows Desktop Shell & Startup Replay (c8d3c613e + fe46ceb24 + dc21c1641 on 17804264438)
+
+on:
+  push:
+    branches:
+      - 'proof/win-desktop-startup-replay-*'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CANDIDATE_RUN_ID: '51675641167'
+  CANDIDATE_ARTIFACT_ID: '17804264438'
+  CANDIDATE_ARTIFACT_DIGEST: 'sha256:c414f260b364fab29023b1862d76cabc2d663111392e129009299bdf56314993'
+  CANDIDATE_ZIP_SHA256: 'c414f260b364fab29023b1862d76cabc2d663111392e129009299bdf56314993'
+  CANDIDATE_BASE_AGENT_SHA: 'dbe35d7b1aea626fd65283c043121cfe2b146290'
+  CANDIDATE_BASE_WEB_SHA: 'e2b1fe1c153d0ed3d03bf3224bd0311f3302b781'
+  DESKTOP_STARTUP_SHA: 'c8d3c613e39ff83661e70c78593bf74c215a2852'
+  PREBUILT_SHELL_RUN_ID: '51715584466'
+  PREBUILT_SHELL_ARTIFACT_ID: '17822030633'
+  PREBUILT_SHELL_ARTIFACT_DIGEST: 'sha256:78e23a3bd92af9644c33b56900b4822ab40abc234dadb3c56bc22e3d63d99599'
+  PREBUILT_SHELL_EXE_SHA256: 'e9347f81d81c69df15507117f4d75d29485cca1444a46ed0480d5846baf8c303'
+  BACKEND_DEFAULTS_SHA: 'fe46ceb24fc9dc9fa78154a253c451a7406f4570'
+  BACKEND_DEFAULTS_FILES: 'src/clio_agent/gact/app.py,src/clio_agent/gact/protocol/v3/event.py,src/clio_agent/gact/provider_catalog.py,src/clio_agent/gact/provider_catalog_snapshot.py,src/clio_agent/gact/providers/boot_selection.py,src/clio_agent/gact/routes/local_servers.py,src/clio_agent/gact/routes/providers.py,src/clio_agent/gact/routes/session_defaults.py,src/clio_agent/gact/server_boot.py,src/clio_agent/gact/session_defaults.py,src/clio_agent/providers/capabilities/accepted_parameters.py,src/clio_agent/providers/capabilities/endpoint.py,src/clio_agent/providers/capabilities/invalidation.py,src/clio_agent/providers/capabilities/model_sources.py,src/clio_agent/providers/handshake/base.py,src/clio_agent/providers/handshake/sources/__init__.py,src/clio_agent/providers/handshake/sources/models_dev.py,src/clio_agent/providers/model_discovery/refresh.py'
+  BACKEND_SHUTDOWN_SHA: 'dc21c164196ecffa8cb4cbf6c7c30e20941447f5'
+  BACKEND_SHUTDOWN_FILES: 'src/clio_agent/arc/clio_core_memfd.py,src/clio_agent/arc/runtime_log.py,src/clio_agent/arc/runtime_stop.py,src/clio_agent/runtime/process_census.py,src/clio_agent/runtime/session_scratch.py'
+
+jobs:
+  native-startup-replay:
+    name: Native Windows cold/repeat startup + pending Send/Cancel replay (reusing shell 17822030633)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout proof branch
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 1
+
+      - name: Checkout backend startup-defaults overlay (fe46ceb24)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BACKEND_DEFAULTS_SHA }}
+          path: overlay-fe46ceb24
+          submodules: false
+          fetch-depth: 1
+
+      - name: Checkout backend shutdown overlay (dc21c1641)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BACKEND_SHUTDOWN_SHA }}
+          path: overlay-dc21c1641
+          submodules: false
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install proof driver deps (psutil + websockets)
+        shell: pwsh
+        run: |
+          python -m pip install --quiet psutil websockets
+
+      - name: Download & verify prebuilt c8d3c613e shell (17822030633) and candidate bundle (17804264438)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $shellZip = Join-Path $env:RUNNER_TEMP 'shell-17822030633.zip'
+          $shellDir = Join-Path $env:RUNNER_TEMP 'desktop-shell-c8d3c613e'
+          New-Item -ItemType Directory -Force -Path $shellDir | Out-Null
+          $shellMeta = gh api "repos/${{ github.repository }}/actions/artifacts/$($env:PREBUILT_SHELL_ARTIFACT_ID)" | ConvertFrom-Json
+          if ("$($shellMeta.workflow_run.id)" -ne $env:PREBUILT_SHELL_RUN_ID) {
+            throw "Unexpected shell run id: $($shellMeta.workflow_run.id)"
+          }
+          if ($shellMeta.digest -ne $env:PREBUILT_SHELL_ARTIFACT_DIGEST) {
+            throw "Unexpected shell digest: $($shellMeta.digest)"
+          }
+          & curl.exe -sSL --fail -H "Authorization: Bearer $($env:GH_TOKEN)" -H "Accept: application/vnd.github+json" `
+            -o $shellZip "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$($env:PREBUILT_SHELL_ARTIFACT_ID)/zip"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download shell artifact $($env:PREBUILT_SHELL_ARTIFACT_ID)" }
+          $actualShellZipHash = "sha256:" + (Get-FileHash -LiteralPath $shellZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualShellZipHash -ne $env:PREBUILT_SHELL_ARTIFACT_DIGEST) {
+            throw "Shell zip digest mismatch: $actualShellZipHash != $($env:PREBUILT_SHELL_ARTIFACT_DIGEST)"
+          }
+          Expand-Archive -LiteralPath $shellZip -DestinationPath $shellDir -Force
+          Remove-Item -LiteralPath $shellZip -Force
+          $shellExe = Join-Path $shellDir 'clio-desktop.exe'
+          $actualShellSha = (Get-FileHash -LiteralPath $shellExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualShellSha -ne $env:PREBUILT_SHELL_EXE_SHA256.ToLowerInvariant()) {
+            throw "Shell SHA-256 mismatch: expected=$($env:PREBUILT_SHELL_EXE_SHA256) actual=$actualShellSha"
+          }
+
+          $work = Join-Path $env:RUNNER_TEMP 'proof-startup-replay'
+          $bundleDir = Join-Path $work 'bundle'
+          $zipPath = Join-Path $work 'candidate-bundle.zip'
+          New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+          $apiUrl = "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$($env:CANDIDATE_ARTIFACT_ID)/zip"
+          & curl.exe -sSL --fail -H "Authorization: Bearer $($env:GH_TOKEN)" -H "Accept: application/vnd.github+json" -o $zipPath $apiUrl
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download artifact $($env:CANDIDATE_ARTIFACT_ID)" }
+          $actualSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha -ne $env:CANDIDATE_ZIP_SHA256.ToLowerInvariant()) {
+            throw "Artifact ZIP SHA256 mismatch: expected=$($env:CANDIDATE_ZIP_SHA256) actual=$actualSha"
+          }
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $bundleDir -Force
+          Remove-Item -LiteralPath $zipPath -Force
+          Write-Host "Verified prebuilt shell=$actualShellSha (17822030633) and bundle 17804264438=$actualSha"
+
+      - name: Run native Windows cold/repeat startup + pending Send/Cancel replay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'proof-startup-replay'
+          $bundleDir = Join-Path $work 'bundle'
+          $runWork = Join-Path $work 'run'
+          $outDir = Join-Path $work 'out'
+          $shellExe = Join-Path $env:RUNNER_TEMP 'desktop-shell-c8d3c613e\clio-desktop.exe'
+          New-Item -ItemType Directory -Force -Path $runWork, $outDir | Out-Null
+          $specFe = "$(Resolve-Path 'overlay-fe46ceb24')::$($env:BACKEND_DEFAULTS_SHA)::$($env:BACKEND_DEFAULTS_FILES)"
+          $specDc = "$(Resolve-Path 'overlay-dc21c1641')::$($env:BACKEND_SHUTDOWN_SHA)::$($env:BACKEND_SHUTDOWN_FILES)"
+          python proof/win_desktop_candidate_proof.py `
+            --label "startup-replay-c8d3c613e" `
+            --bundle-dir $bundleDir `
+            --work-dir $runWork `
+            --out-dir $outDir `
+            --expected-desktop-sha $env:CANDIDATE_BASE_WEB_SHA `
+            --expected-agent-sha $env:CANDIDATE_BASE_AGENT_SHA `
+            --overlay-desktop-exe $shellExe `
+            --overlay-desktop-commit $env:DESKTOP_STARTUP_SHA `
+            --overlay-backend-spec $specFe `
+            --overlay-backend-spec $specDc `
+            --scenario immediate_first_click `
+            --mode enforce
+
+      - name: Upload native Windows startup replay evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-desktop-startup-replay-c8d3c613e
+          path: ${{ runner.temp }}/proof-startup-replay/out
+          retention-days: 7
+          if-no-files-found: warn
