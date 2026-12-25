@@ -27,13 +27,13 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from clio_agent import paths
 from clio_agent.runtime import own_downloads, package_preparation, trace
 from clio_agent.runtime.document_install_receipt import reuse_install_receipt
+from clio_agent.runtime.document_stack.process import cancellable_pool, is_terminating
 
 # Release-plan capability line (scripts/release_install_plan.py) telling installers that
 # this release supports deferring heavy optional packages to a background worker.
@@ -338,6 +338,8 @@ def run_background_worker(
                     timings=installation_timings,
                 )
             except (DocumentRuntimeError, OSError) as exc:
+                if is_terminating():
+                    raise
                 last_exc = exc
                 if attempt >= max_attempts:
                     raise
@@ -358,7 +360,7 @@ def run_background_worker(
         assert last_exc is not None  # pragma: no cover
         raise last_exc
 
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-bg-packages") as bg:
+    with cancellable_pool(max_workers=3, thread_name_prefix="clio-bg-packages") as bg:
         browser = bg.submit(prepare_browser, args.reuse_installed, emit)
         providers = bg.submit(di._prepare_provider_support, args, emit)
         result = di._timed(installation_timings, "seconds", _install_with_retry)

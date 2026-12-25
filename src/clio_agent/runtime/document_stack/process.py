@@ -11,8 +11,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
@@ -48,6 +50,65 @@ Heartbeat = Callable[[float, float | None], None]
 _WATCH: ContextVar[tuple[Callable[[], bool] | None, Heartbeat | None]] = ContextVar(
     "clio_document_watch", default=(None, None)
 )
+_TERMINATING = threading.Event()
+_CLEANUP_THREAD_ID: int | None = None
+_ACTIVE_CHILDREN_LOCK = threading.Lock()
+_ACTIVE_CHILDREN: set[subprocess.Popen[Any]] = set()
+
+
+def is_terminating() -> bool:
+    """Whether this process has received a termination signal (SIGTERM/SIGHUP)."""
+    return _TERMINATING.is_set()
+
+
+def _cancelled_by_termination() -> bool:
+    return _TERMINATING.is_set() and threading.get_ident() != _CLEANUP_THREAD_ID
+
+
+def allow_cleanup_commands_on_current_thread() -> None:
+    """Permit registered exit cleanup handlers on this thread to run subprocesses."""
+    global _CLEANUP_THREAD_ID  # noqa: PLW0603
+    _CLEANUP_THREAD_ID = threading.get_ident()
+
+
+def kill_active_children() -> int:
+    """Kill every active child process started by this worker, including recursive descendants."""
+    with _ACTIVE_CHILDREN_LOCK:
+        active = [child for child in _ACTIVE_CHILDREN if child.poll() is None]
+    for child in active:
+        kill_tree(child)
+    killed = len(active)
+    try:
+        import psutil  # noqa: PLC0415
+
+        try:
+            descendants = psutil.Process(os.getpid()).children(recursive=True)
+        except (psutil.Error, OSError):
+            descendants = []
+        for child in reversed(descendants):
+            try:
+                child.kill()
+                killed += 1
+            except (psutil.Error, OSError):
+                pass
+        if descendants:
+            psutil.wait_procs(descendants, timeout=2.0)
+    except ImportError:
+        pass
+    return killed
+
+
+@contextlib.contextmanager
+def cancellable_pool(*, max_workers: int, thread_name_prefix: str) -> Iterator[ThreadPoolExecutor]:
+    """ThreadPoolExecutor that skips blocking thread joins when terminating."""
+    executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix=thread_name_prefix)
+    try:
+        yield executor
+    except BaseException:
+        executor.shutdown(wait=not _TERMINATING.is_set(), cancel_futures=True)
+        raise
+    else:
+        executor.shutdown(wait=True)
 
 
 def stall_message(name: str, stalled_s: float) -> str:
@@ -427,6 +488,7 @@ def end_on_termination() -> None:
         return
 
     def terminated(number: int, _frame: object) -> None:
+        _TERMINATING.set()
         raise SystemExit(128 + number)
 
     for number in (signal.SIGTERM, signal.SIGHUP):
@@ -452,6 +514,8 @@ def run(
     """
     if windows_command_line is not None and os.name != "nt":
         raise DocumentError("An explicit Windows command line requires Windows")
+    if _cancelled_by_termination():
+        raise DocumentCancelled(f"{Path(command[0]).name} was stopped; process is terminating")
     env = {**(os.environ if env is None else env), "PYTHONDONTWRITEBYTECODE": "1"}
     flags: dict[str, Any] = {}
     if os.name == "nt":
@@ -476,13 +540,24 @@ def run(
         )
     except OSError as exc:
         raise DocumentError(f"Could not run {Path(command[0]).name}: {exc}") from exc
-    stdout, stderr = wait_process(
-        process,
-        name=Path(command[0]).name,
-        timeout=timeout,
-        cancelled=cancelled,
-        heartbeat=heartbeat,
-    )
+    with _ACTIVE_CHILDREN_LOCK:
+        _ACTIVE_CHILDREN.add(process)
+    try:
+        effective_cancelled = (
+            (lambda: cancelled() or _cancelled_by_termination())
+            if cancelled is not None
+            else _cancelled_by_termination
+        )
+        stdout, stderr = wait_process(
+            process,
+            name=Path(command[0]).name,
+            timeout=timeout,
+            cancelled=effective_cancelled,
+            heartbeat=heartbeat,
+        )
+    finally:
+        with _ACTIVE_CHILDREN_LOCK:
+            _ACTIVE_CHILDREN.discard(process)
     if process.returncode:
         detail = (stderr or stdout).strip()[-4000:]
         raise DocumentError(f"{Path(command[0]).name} exited {process.returncode}: {detail}")
