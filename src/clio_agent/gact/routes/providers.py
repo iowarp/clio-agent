@@ -656,11 +656,14 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         elif configured_choice is not None:
             # Under --no-agent, surface a verified configured choice for selection
             # without eagerly constructing an agent or claiming an active binding.
-            cfg.setdefault("provider_id", configured_choice.provider_id)
-            cfg.setdefault("provider", configured_choice.provider)
-            cfg.setdefault("model", configured_choice.model)
-            if configured_choice.api_base:
-                cfg.setdefault("api_base", configured_choice.api_base)
+            if not cfg.get("provider_id"):
+                cfg["provider_id"] = configured_choice.provider_id
+            if not cfg.get("provider"):
+                cfg["provider"] = configured_choice.provider
+            if not cfg.get("model"):
+                cfg["model"] = configured_choice.model
+            if configured_choice.api_base and not cfg.get("api_base"):
+                cfg["api_base"] = configured_choice.api_base
         status = _lm_provider_status()
         refusal = server_model_refusal(app)
         if refusal is not None:  # say so instead of "ready": every turn on it is refused

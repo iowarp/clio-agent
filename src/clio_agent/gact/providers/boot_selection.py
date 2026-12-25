@@ -92,6 +92,20 @@ def _model_available_in_row(row: dict[str, Any], model_id: str) -> bool:
     return False
 
 
+def has_live_lm_binding(app: "FastAPI") -> bool:
+    """Whether ``app`` already has a bound agent, active startup build, or live LM binding.
+
+    ``_effective_lm_config`` always stamps native capability flags even when unbound,
+    so callers must check its provider identity fields rather than dict truthiness.
+    """
+    from clio_agent.gact.providers.config import _effective_lm_config  # noqa: PLC0415
+
+    if getattr(app.state, "agent", None) is not None or getattr(app.state, "want_agent", False):
+        return True
+    cfg = _effective_lm_config(app)
+    return bool(cfg.get("provider_id") or cfg.get("provider"))
+
+
 async def resolve_configured_startup_choice(app: "FastAPI") -> ConfiguredStartupChoice | None:
     """Resolve an unbound configured provider/model choice when currently valid and available.
 
@@ -104,15 +118,11 @@ async def resolve_configured_startup_choice(app: "FastAPI") -> ConfiguredStartup
         _resolve_presets,
         cached_provider_row,
         discover,
+        is_stale,
     )
-    from clio_agent.gact.providers.config import _effective_lm_config  # noqa: PLC0415
     from clio_agent.policy.model_providers import provider_refusal  # noqa: PLC0415
 
-    if (
-        getattr(app.state, "agent", None) is not None
-        or getattr(app.state, "want_agent", False)
-        or _effective_lm_config(app)
-    ):
+    if has_live_lm_binding(app):
         return None
     provider_id = explicit_lm_provider()
     model_id = explicit_lm_model()
@@ -129,9 +139,9 @@ async def resolve_configured_startup_choice(app: "FastAPI") -> ConfiguredStartup
     if preset is None:
         return None
     row = cached_provider_row(app, provider_id)
-    if row is None:
+    if row is None or is_stale(row):
         try:
-            records = await discover(app, [provider_id], refresh=False)
+            records = await discover(app, [provider_id], refresh=row is not None)
         except Exception as exc:  # noqa: BLE001 - fail closed with structured reason
             logger.warning(
                 "reason=configured_startup_choice_probe_failed provider_id=%s error=%s",
