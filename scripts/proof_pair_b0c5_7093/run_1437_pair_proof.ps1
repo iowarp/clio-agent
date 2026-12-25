@@ -306,6 +306,7 @@ try {
   $agentEnv['CLIO_CORE_PORT'] = [string]$corePort
   $agentEnv['CLIO_AUTH_TOKEN'] = $authToken
   $agentEnv['CLIO_GACT_CONTRACT'] = '0.2'
+  $agentEnv['CLIO_GACT_CORS_ORIGINS'] = 'http://tauri.localhost,https://tauri.localhost,tauri://localhost'
   $agentEnv['CLIO_DESKTOP_BOOT_HEARTBEAT'] = '1'
   $agentEnv['PYTHONUNBUFFERED'] = '1'
   $agentEnv['PYTHONDONTWRITEBYTECODE'] = '1'
@@ -353,8 +354,18 @@ try {
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$cdpPort"
   $env:PLAYWRIGHT_CORE_DIR = $PlaywrightCoreDir
 
+  $desktopDir = Split-Path -Parent $desktopExeResolved
+  # lib.rs requires a clio-agent.exe path before calling sup.start(launcher),
+  # whose first step is try_attach_existing() on CLIO_GACT_URL. Placing a
+  # non-runnable sentinel here satisfies locate_launcher() while failing closed
+  # if attach ever fell through to spawning a sidecar.
+  $launcherSentinel = Join-Path $desktopDir 'clio-agent.exe'
+  if (-not (Test-Path -LiteralPath $launcherSentinel -PathType Leaf)) {
+    [System.IO.File]::WriteAllText($launcherSentinel, 'attach-only-sentinel-do-not-execute')
+  }
+
   $desktopCmd = "`"$desktopExeResolved`""
-  $desktopPid = [MediumIntegrityLauncher]::LaunchCommandLine($desktopCmd, (Split-Path -Parent $desktopExeResolved))
+  $desktopPid = [MediumIntegrityLauncher]::LaunchCommandLine($desktopCmd, $desktopDir)
   Write-Host "Launched clio-desktop.exe (b0c5f84c7) at Medium Integrity (PID $desktopPid, CDP=$cdpPort, CLIO_GACT_URL=$($env:CLIO_GACT_URL))"
 
   $cdpDeadline = (Get-Date).AddSeconds(90)

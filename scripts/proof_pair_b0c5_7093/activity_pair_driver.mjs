@@ -858,11 +858,9 @@ async function main() {
     );
     await expandRecent(page);
 
-    const liveSidOk = await createSession(seeded.workspaceId, 'Live arrival succeeded Z1');
-    const liveSidFail = await createSession(seeded.workspaceId, 'Live arrival failed Z2');
-    await runTurnAndWait(liveSidOk, 'Complete live arrival succeeded Z1', 'succeeded');
-    await sleep(300);
-    await runTurnAndWait(liveSidFail, 'FAIL_TURN live arrival failed Z2', 'failed');
+    await runSessionTurn(seeded.workspaceId, 'Live arrival succeeded Z1', 'Complete live arrival succeeded Z1', 'completed');
+    await sleep(1100);
+    await runSessionTurn(seeded.workspaceId, 'Live arrival failed Z2', 'TRIGGER_TURN_FAILURE live arrival failed Z2', 'failed');
 
     // Wait for Activity live refresh (no manual click) to surface BOTH live arrivals at top of Recent.
     const liveArrivalDeadline = Date.now() + 25000;
