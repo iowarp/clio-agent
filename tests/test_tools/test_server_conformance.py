@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastmcp import Client, FastMCP
 
+from clio_agent.search.records import save_payload
 from clio_agent.tools.gateway import build_gateway
 from clio_agent.tools.servers.fs_server import fs_server
 from clio_agent.tools.servers.shell_server import shell_server
@@ -146,6 +147,22 @@ async def test_structured_tool_results_use_modern_envelopes(tmp_path: Path) -> N
         assert result.content, tool_name
         assert result.structured_content is not None, tool_name
         assert result.data == result.structured_content, tool_name
+
+
+@pytest.mark.asyncio
+async def test_search_payload_path_round_trips_through_gateway(tmp_path: Path) -> None:
+    """A deep tool-output path must be usable as returned, without Windows I/O prefixes."""
+    directory = (
+        tmp_path.resolve() / ("workspace-" * 12) / "tool-output" / ("session-" * 15) / "search"
+    )
+    path = save_payload("search", "keenable", {"full": "retained excerpt"}, directory=directory)
+    assert Path(path).parent == directory
+
+    async with Client(_gateway(), cache=False) as client:
+        result = await client.call_tool("fs_read_file", {"path": path})
+
+    assert Path(result.data["path"]) == Path(path)
+    assert "retained excerpt" in result.content[0].text
 
 
 @pytest.mark.asyncio

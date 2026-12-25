@@ -409,6 +409,8 @@ async def literature_lookup(
     payload = save_payload("lookup", "literature", full)
     if payload:
         row["payload_file"] = payload
+    else:
+        notes.append(note("search_payload_not_saved", "literature"))
     row["notes"] = [n.as_dict() for n in notes]
     return row
 

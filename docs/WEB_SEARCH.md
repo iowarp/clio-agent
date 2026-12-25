@@ -60,7 +60,11 @@ key moves to the front of the order unless the person keeps the order.
 
 **Results.** The model sees a compact list (title, URL, date, a snippet of
 `search.snippet_chars`). The source's full answer is saved under the session's
-tool-output folder and named in `payload_file`.
+tool-output folder and named in `payload_file`. Use `fs_read_file` with that
+path to read the full JSON, including on Windows with long folder names.
+If a web search, literature search or literature lookup cannot save the file,
+it still returns the compact result with a `search_payload_not_saved` note
+instead of a file path.
 
 ## Reading pages
 
