@@ -1,7 +1,7 @@
 # Voice dictation (browser API)
 
 Browser dictation streams microphone audio directly from the browser to
-ElevenLabs Realtime Scribe (`scribe_v2_realtime`). The CLIO server never
+ElevenLabs Scribe v3 Live (`scribe_v3_live`). The CLIO server never
 receives, stores, or proxies audio.
 
 For browser clients, the CLIO server owns two responsibilities:
