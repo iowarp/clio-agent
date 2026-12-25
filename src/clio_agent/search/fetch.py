@@ -198,7 +198,7 @@ async def web_fetch(url: str, max_chars: int = MAX_CHARS) -> dict[str, Any]:
                 if len(content.strip()) < MIN_TEXT_CHARS:
                     why = "page has no readable text (script-only or empty)"
     if why:
-        hosted = await hosted_read(final_url, settings, why)
+        hosted = await hosted_read(final_url, settings, why, failures=notes)
         if hosted is not None and "text" in hosted:
             notes.append(hosted["note"])
             return _ok(

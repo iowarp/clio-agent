@@ -371,7 +371,9 @@ def _readers(settings: SearchSettings) -> list[str]:
     ]
 
 
-async def hosted_read(url: str, settings: SearchSettings, why: str) -> dict[str, Any] | None:
+async def hosted_read(
+    url: str, settings: SearchSettings, why: str, *, failures: list[SearchNote] | None = None
+) -> dict[str, Any] | None:
     """Read ``url`` through the first approved hosted reader, or ``None``."""
 
     if not is_public_url(url):
@@ -386,7 +388,10 @@ async def hosted_read(url: str, settings: SearchSettings, why: str) -> dict[str,
                 caller=caller_id(),
                 patience_s=WEB_PATIENCE_S,
             )
-        except SourceError:
+        except SourceError as exc:
+            failure = note("fetch_failed", source, exc.detail or exc.kind)
+            if failures is not None:
+                failures.append(failure)
             continue
         if text.strip():
             return {

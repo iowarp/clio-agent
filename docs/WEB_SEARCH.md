@@ -73,6 +73,9 @@ blocked (401/403/429/5xx), empty or script-only, or the page is a PDF, an approv
 web source's hosted reader (Keenable, Exa, Parallel) reads it instead, only for a
 public URL: never a private address, an intranet name, a URL with credentials or a
 signed/token query. A PDF is also saved locally (`pdf_path`) for `view_pdf`.
+Reader failures appear in `notes` even when another reader succeeds. An empty or
+failed Parallel extraction is not page content. If no reader returns text and
+there is no readable local content, `web_fetch` reports `ok: false`.
 
 ## Literature sources
 
