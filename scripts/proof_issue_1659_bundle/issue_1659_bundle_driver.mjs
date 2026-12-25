@@ -104,12 +104,12 @@ async function startWebProxyServer(distDir) {
         },
       );
       activeUpstreams.add(upstream);
-      const cleanupUpstream = () => {
-        activeUpstreams.delete(upstream);
-        if (!upstream.destroyed) upstream.destroy();
-      };
-      req.once('close', cleanupUpstream);
-      res.once('close', cleanupUpstream);
+      res.once('close', () => {
+        if (!res.writableEnded) {
+          activeUpstreams.delete(upstream);
+          if (!upstream.destroyed) upstream.destroy();
+        }
+      });
       upstream.once('close', () => activeUpstreams.delete(upstream));
       upstream.on('error', (err) => {
         activeUpstreams.delete(upstream);
