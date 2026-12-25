@@ -61,6 +61,7 @@ SENSITIVE_NAMES = (
     "authorization",
     "cookie",
     "x_api_key",
+    "xi_api_key",
     "credential",
     "credentials",
 )
@@ -80,7 +81,7 @@ _PRIVATE_KEY = re.compile(
 )
 # ``Authorization: Bearer x`` as a header line, or the same pair in a JSON / repr mapping.
 _HEADER_NAMES = (
-    r"authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|"
+    r"authorization|proxy-authorization|cookie|set-cookie|x-api-key|xi-api-key|api-key|"
     r"x-goog-api-key|x-auth-token|anthropic-api-key|openai-api-key"
 )
 _HEADER_LINE = re.compile(rf"(?im)\b((?:{_HEADER_NAMES}))(\s*:\s*)(?![\"'])([^\r\n]+)")

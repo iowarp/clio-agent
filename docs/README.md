@@ -31,6 +31,7 @@ lives under [archive/](archive/README.md).
 - [ASK_USER_RETRY_PROTOCOL.md](ASK_USER_RETRY_PROTOCOL.md) — the ask-user / retry protocol.
 - [MCP_TOOL_INTEGRATION.md](MCP_TOOL_INTEGRATION.md) — adding tools via FastMCP.
 - [WEB_SEARCH.md](WEB_SEARCH.md) — the `web_search` backend: CLIO's private SearXNG, a CLIO Web Search gateway, or none.
+- [VOICE_DICTATION.md](VOICE_DICTATION.md) — browser voice dictation routes (`/v1/voice`), ElevenLabs vault storage, single-use token issuance, and caller admission.
 - [Managed infrastructure](https://clio.iowarp.ai/docs/managed-infrastructure/) (website; source `site/src/content/docs/docs/managed-infrastructure.mdx`) — services CLIO installs, what each OS and GPU supports, and host requirements.
 
 ## Demos

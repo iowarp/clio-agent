@@ -39,7 +39,6 @@ class CapabilityFlags(DocumentCapabilityFields):
     permissions: bool = False
     providers: bool = False
     commands: bool = False
-    voice: bool = False
     scheduled_sessions: bool = False
     hooks: bool = False
     session_tasks: bool = False
