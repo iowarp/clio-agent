@@ -11,27 +11,58 @@ from clio_agent.platform_paths import win_extended_path
 _IGNORED_NAMES = frozenset({".git", "__pycache__", ".venv", "node_modules"})
 
 
+def _ignored(name: str) -> bool:
+    return name in _IGNORED_NAMES or name.endswith(".pyc")
+
+
 def ignored_package_names(directory: str, names: list[str]) -> set[str]:
     """Return generated names excluded from both snapshots and their digests."""
     del directory
-    return {name for name in names if name in _IGNORED_NAMES or name.endswith(".pyc")}
+    return {name for name in names if _ignored(name)}
 
 
-def _raise_walk_error(error: OSError) -> None:
-    """Never silently omit unreadable authored content from a trust digest."""
-    raise error
+def _package_walk(
+    root: Path,
+) -> Iterator[tuple[Path, list[os.DirEntry[str]], list[os.DirEntry[str]]]]:
+    """Keep scandir's file types instead of probing every name again after os.walk.
+
+    Scan afresh for each pass. Directory enumeration errors must reach the caller:
+    an unreadable subtree cannot silently disappear from a trust digest.
+    """
+    pending = [(root, win_extended_path(root.absolute()))]
+    while pending:
+        logical, directory = pending.pop()
+        directories: list[os.DirEntry[str]] = []
+        files: list[os.DirEntry[str]] = []
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if _ignored(entry.name):
+                    continue
+                try:
+                    is_dir = entry.is_dir()
+                except OSError:
+                    # Like os.walk, leave an unclassifiable entry to the file/link checks.
+                    is_dir = False
+                if is_dir:
+                    directories.append(entry)
+                else:
+                    files.append(entry)
+        directories.sort(key=lambda entry: entry.name)
+        files.sort(key=lambda entry: entry.name)
+        yield logical, directories, files
+        # The caller may have changed a directory during the yield (as in os.walk).
+        for child in reversed(directories):
+            if not os.path.islink(child.path):
+                pending.append((logical / child.name, child.path))
 
 
 def package_files(root: Path) -> Iterator[Path]:
     """Yield package files, pruning generated directories before entering them."""
-    ext_root = win_extended_path(root.absolute())
-    for directory, directories, files in os.walk(ext_root, onerror=_raise_walk_error):
-        directories[:] = sorted(set(directories) - ignored_package_names(directory, directories))
-        rel = os.path.relpath(directory, ext_root)
-        logical_dir = root if rel == os.curdir else root / rel
-        for name in sorted(set(files) - ignored_package_names(directory, files)):
-            if os.path.isfile(os.path.join(directory, name)):
-                yield logical_dir / name
+    for logical, _, files in _package_walk(root):
+        for entry in files:
+            is_file = os.path.isfile(entry.path) if entry.is_symlink() else entry.is_file()
+            if is_file:
+                yield logical / entry.name
 
 
 def outside_link(root: Path) -> Path | None:
@@ -42,17 +73,12 @@ def outside_link(root: Path) -> Path | None:
     directory link is refused too: copying follows it, and it can loop.
     """
     inside = root.resolve()
-    ext_root = win_extended_path(root.absolute())
-    for directory, directories, files in os.walk(ext_root, onerror=_raise_walk_error):
-        directories[:] = sorted(set(directories) - ignored_package_names(directory, directories))
-        rel = os.path.relpath(directory, ext_root)
-        logical_dir = root if rel == os.curdir else root / rel
-        for name in [*directories, *sorted(set(files) - ignored_package_names(directory, files))]:
-            ext_path = os.path.join(directory, name)
-            if os.path.islink(ext_path):
-                logical = logical_dir / name
-                if os.path.isdir(ext_path) or not logical.resolve().is_relative_to(inside):
-                    return logical
+    for logical, directories, files in _package_walk(root):
+        for entry in [*directories, *files]:
+            if entry.is_symlink():
+                path = logical / entry.name
+                if os.path.isdir(entry.path) or not path.resolve().is_relative_to(inside):
+                    return path
     return None
 
 

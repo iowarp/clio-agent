@@ -237,11 +237,14 @@ def file_digest(path: Path) -> bytes:
     if memo is None:
         with open(ext, "rb") as fh:
             return hashlib.sha256(fh.read()).digest()
-    stat = os.stat(ext)
     known = memo.get(key)
-    if known is not None and known[:2] == (stat.st_size, stat.st_mtime_ns):
-        return known[2]
+    if known is not None:
+        stat = os.stat(ext)
+        if known[:2] == (stat.st_size, stat.st_mtime_ns):
+            return known[2]
     with open(ext, "rb") as fh:
+        # On a cold read, get metadata from the file we hash, not a second path lookup.
+        stat = os.fstat(fh.fileno())
         digest = hashlib.sha256(fh.read()).digest()
     memo[key] = (stat.st_size, stat.st_mtime_ns, digest)
     return digest
