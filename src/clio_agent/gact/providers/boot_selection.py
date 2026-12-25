@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from clio_agent import conf
+from clio_agent.gact.local_server_store import LocalServerEntry, catalog_servers
+from clio_agent.gact.off_loop import run_off_loop
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -106,7 +108,9 @@ def has_live_lm_binding(app: "FastAPI") -> bool:
     return bool(cfg.get("provider_id") or cfg.get("provider"))
 
 
-async def resolve_configured_startup_choice(app: "FastAPI") -> ConfiguredStartupChoice | None:
+async def resolve_configured_startup_choice(
+    app: "FastAPI", *, servers: tuple[LocalServerEntry, ...] | None = None
+) -> ConfiguredStartupChoice | None:
     """Resolve an unbound configured provider/model choice when currently valid and available.
 
     Applies only under ``--no-agent`` (no bound agent, no ``want_agent``, no live
@@ -115,10 +119,10 @@ async def resolve_configured_startup_choice(app: "FastAPI") -> ConfiguredStartup
     overriding explicit session defaults, or reviving a cleared/unavailable/refused provider.
     """
     from clio_agent.gact.provider_catalog_snapshot import (  # noqa: PLC0415
-        _resolve_presets,
         cached_provider_row,
         discover,
         is_stale,
+        resolve_presets,
     )
     from clio_agent.policy.model_providers import provider_refusal  # noqa: PLC0415
 
@@ -135,13 +139,16 @@ async def resolve_configured_startup_choice(app: "FastAPI") -> ConfiguredStartup
         return None
     if provider_refusal(provider_id) is not None:
         return None
-    preset = _resolve_presets(app).get(provider_id)
+    if servers is None:
+        servers = await run_off_loop(catalog_servers)
+    view = resolve_presets(app, servers)
+    preset = view.by_id.get(provider_id)
     if preset is None:
         return None
-    row = cached_provider_row(app, provider_id)
+    row = cached_provider_row(app, provider_id, view=view)
     if row is None or is_stale(row):
         try:
-            records = await discover(app, [provider_id], refresh=row is not None)
+            records = await discover(app, [provider_id], refresh=row is not None, view=view)
         except Exception as exc:  # noqa: BLE001 - fail closed with structured reason
             logger.warning(
                 "reason=configured_startup_choice_probe_failed provider_id=%s error=%s",
