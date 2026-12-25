@@ -603,7 +603,9 @@ async def _input(self: ExternalTasks, host: ExternalConnection, params: Any, req
 
     if shared:
         caller = self.app.state.conversations.caller(task.owner.session_id)
-        waiting = asyncio.ensure_future(self.app.state.task_operations.wait(caller, qid))
+        waiting = asyncio.ensure_future(
+            self.app.state.task_operations.wait(caller, qid, include_terminal_results=False)
+        )
     else:
         waiting = asyncio.ensure_future(
             await_question_input(

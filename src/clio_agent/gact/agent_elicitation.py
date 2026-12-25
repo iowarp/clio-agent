@@ -238,7 +238,9 @@ async def await_question_input(
     question = await history.io.run(history.task_snapshot, question_handle)
     caller = owner.caller(question.owner.session_id)
     if prepared is None:
-        await app.state.task_operations.wait(caller, question_handle)
+        await app.state.task_operations.wait(
+            caller, question_handle, include_terminal_results=False
+        )
         return
     helper, invocation, text, depth = prepared
 
@@ -270,10 +272,14 @@ async def await_question_input(
         )
     except ValueError:
         await history.io.run(fallback, "spawn_refused")
-        await app.state.task_operations.wait(caller, question_handle)
+        await app.state.task_operations.wait(
+            caller, question_handle, include_terminal_results=False
+        )
         return
 
-    await app.state.task_operations.wait(caller, [question_handle, helper], return_when="any")
+    await app.state.task_operations.wait(
+        caller, [question_handle, helper], return_when="any", include_terminal_results=False
+    )
 
     def propose() -> bool:
         with history.serialized():
@@ -313,4 +319,4 @@ async def await_question_input(
         return
     # Failed/uncertain helpers are historical work, never automatically replaced.
     # The human Question remains usable and shares its original identity.
-    await app.state.task_operations.wait(caller, question_handle)
+    await app.state.task_operations.wait(caller, question_handle, include_terminal_results=False)

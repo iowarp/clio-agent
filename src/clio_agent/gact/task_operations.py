@@ -352,6 +352,7 @@ class TaskOperations:
         interrupt_on_mail: bool = False,
         report: bool = False,
         settle_stopped: bool = False,
+        include_terminal_results: bool = True,
     ) -> dict[str, Any]:
         """Await mixed owner observations; timeout/cancellation never cancels a member.
 
@@ -368,6 +369,8 @@ class TaskOperations:
         coordination/input needs the caller. It never settles or consumes a task.
         ``report`` (an agent's wait) returns a finished child agent's report without its
         work record (:mod:`clio_agent.gact.assignment_report`).
+        ``include_terminal_results=False`` observes terminal status without projecting
+        or collecting results. MCP input reads the original typed reply itself.
         A member that has not finished is listed in ``unfinished`` with its own
         recorded ``status`` and ``activity``.
         """
@@ -408,6 +411,7 @@ class TaskOperations:
                         wake,
                         report,
                         settle_stopped,
+                        include_terminal_results,
                     )
                     pending = [row["handle"] for row in unfinished]
                     for handle in pending:
@@ -448,6 +452,7 @@ class TaskOperations:
                     None,
                     report,
                     settle_stopped,
+                    include_terminal_results,
                 )
                 return _wait_value(
                     outcomes,
@@ -533,6 +538,7 @@ class TaskOperations:
         wake: Callable[[int], None] | None = None,
         report: bool = False,
         settle_stopped: bool = False,
+        include_terminal_results: bool = True,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
         outcomes: list[dict[str, Any]] = []
         pending: list[str] = []
@@ -610,6 +616,9 @@ class TaskOperations:
                     ) and not self._cancellation_settling(current):
                         checks[len(outcomes)] = (handle, "observe")
                         outcomes.append({"handle": handle, "status": "task_state_uncertain"})
+                elif not include_terminal_results:
+                    checks[len(outcomes)] = (handle, "observe")
+                    outcomes.append({"handle": current.handle, "status": current.status})
                 elif "read" in access.rights(current):
                     value = self.result(caller, handle, report=report)
                     checks[len(outcomes)] = (handle, "read")
