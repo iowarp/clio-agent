@@ -295,7 +295,7 @@ async function run() {
     // 1E: Multi-step 2-step keyboard-interactive MFA (Continue on step 1, Enter on step 2)
     await fillLoopbackHost(reopenedHostDialog, 'synth-mfa');
     await reopenedHostDialog.getByRole('button', { name: /Test connection/i }).click();
-    await reopenedAuth.getByText(/Verification/i).waitFor({ timeout: 20_000 });
+    await reopenedAuth.locator('[data-slot="alert-title"]').getByText('Verification', { exact: true }).waitFor({ timeout: 20_000 });
     await reopenedAuth.locator('input[aria-label*="step-1"]').waitFor({ timeout: 20_000 });
     await page.screenshot({ path: path.join(outDir, '05a-mfa-step1-prompt.png') });
     await reopenedAuth.locator('input').fill(mfaStep1);
@@ -346,7 +346,7 @@ async function run() {
 
     const machinesPopover = page.locator('[data-slot="machines-popover"]');
     await machinesPopover.waitFor({ state: 'visible', timeout: 10_000 });
-    await machinesPopover.getByRole('button', { name: /Connect a machine/i }).click();
+    await machinesPopover.locator('[data-slot="connect-machine"]').click();
     await machinesPopover.getByRole('button', { name: /Add SSH host/i }).click();
 
     const machineHostDialog = page.getByRole('dialog', { name: /Add an SSH host/i });
