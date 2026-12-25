@@ -9,15 +9,12 @@ single, independently testable owner.
 
 Ground rules this module holds itself to (system-cleanup-2026-07.md #775):
 
-* **Cheap and offline.** No network call, no subprocess, no git probe --
-  updating a marketplace is ``clio-agent plugin update`` (``POST
-  /v1/plugins/marketplaces/{name}/update``); this module only reads
-  already-resolved in-process constants and the plugin store's marketplace row.
+* **Cheap and offline on the request path.** The placeholder uses only
+  in-process constants. The background snapshot also reads the marketplace
+  pin and resolves source metadata, which can run local git subprocesses.
 * **Never raises into capabilities.** A version probe is diagnostic, not
-  load-bearing -- any failure degrades to the typed ``"unknown"`` placeholder
-  (or ``marketplace=None``) rather than turning ``/v1/capabilities`` into a 500.
-* **No silent fallback.** Every degraded field is typed (``"unknown"``), not a
-  blank string a client would have to guess the meaning of.
+  load-bearing. Missing required values use ``"unknown"``; optional source
+  and marketplace details stay ``None`` until known.
 """
 
 from __future__ import annotations
@@ -65,23 +62,26 @@ def _marketplace_version() -> MarketplaceVersion | None:
 def build_version_info(*, include_marketplace: bool = True) -> VersionInfo:
     """Build the ``versions`` block for ``GET /v1/capabilities``.
 
-    Every field is resolved from already-computed, in-process values
-    (:data:`clio_agent.__version__`, :data:`GACT_BACKEND_VERSION`,
-    :func:`platform.python_version`, :data:`CONTRACT_VERSION`) plus one local
-    JSON read for the marketplace pin -- no network access, no subprocess. The
-    capabilities route reads it from :mod:`clio_agent.gact.capabilities_snapshot`,
-    which refreshes it off the request path.
+    The full version block is collected off the request path by
+    :mod:`clio_agent.gact.capabilities_snapshot`.
 
     Args:
-        include_marketplace: ``False`` skips the plugin-store read entirely and
-            reports ``marketplace=None`` (the capabilities placeholder used before
-            the first snapshot is collected).
+        include_marketplace: ``False`` builds the in-memory placeholder before
+            the first snapshot is collected, without probing the store or source.
 
     Returns:
-        A :class:`~clio_agent.gact.types.VersionInfo`. Never raises: an
-        unresolvable scalar field types as ``"unknown"``, and a missing or
-        unreadable marketplace source row types as ``marketplace=None``.
+        A :class:`~clio_agent.gact.types.VersionInfo` with nullable source and
+        marketplace metadata.
     """
+
+    versions = VersionInfo(
+        clio_agent=_typed(str(getattr(clio_agent, "__version__", "") or "")),
+        backend_build=_typed(str(GACT_BACKEND_VERSION or "")),
+        python=_typed(platform.python_version()),
+        gact_contract=_typed(str(CONTRACT_VERSION or "")),
+    )
+    if not include_marketplace:
+        return versions
 
     from clio_agent.gact.infrastructure.controller_source import (  # noqa: PLC0415
         controller_branch,
@@ -89,28 +89,15 @@ def build_version_info(*, include_marketplace: bool = True) -> VersionInfo:
         controller_repository,
     )
 
-    marketplace = None
     try:
-        if include_marketplace:
-            marketplace = _marketplace_version()
+        versions.marketplace = _marketplace_version()
     except Exception:  # noqa: BLE001 - marketplace pin is best-effort, never fatal
         logger.warning("version_info_marketplace_build_failed", exc_info=True)
-    source_commit = None
-    source_branch = None
-    source_repository = None
     try:
-        source_commit = controller_commit()
-        source_branch = controller_branch()
-        source_repository = controller_repository() if source_commit else None
+        versions.source_commit = controller_commit()
+        versions.source_branch = controller_branch()
+        if versions.source_commit:
+            versions.source_repository = controller_repository()
     except Exception:  # noqa: BLE001 - version probe must never break capabilities
         logger.warning("version_info_source_read_failed", exc_info=True)
-    return VersionInfo(
-        clio_agent=_typed(str(getattr(clio_agent, "__version__", "") or "")),
-        backend_build=_typed(str(GACT_BACKEND_VERSION or "")),
-        python=_typed(platform.python_version()),
-        gact_contract=_typed(str(CONTRACT_VERSION or "")),
-        marketplace=marketplace,
-        source_commit=source_commit,
-        source_branch=source_branch,
-        source_repository=source_repository,
-    )
+    return versions

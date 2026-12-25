@@ -342,6 +342,7 @@ def register_boot_health_route(app: FastAPI) -> None:
     from fastapi.responses import JSONResponse  # noqa: PLC0415
 
     from clio_agent import __version__  # noqa: PLC0415
+    from clio_agent.gact.capabilities_snapshot import inputs_for  # noqa: PLC0415
     from clio_agent.gact.protocol.v3 import project_for_request  # noqa: PLC0415
     from clio_agent.gact.protocol.v3.capabilities import capabilities_to_v3  # noqa: PLC0415
     from clio_agent.gact.protocol.v3.session import session_to_v3  # noqa: PLC0415
@@ -469,7 +470,12 @@ def register_boot_health_route(app: FastAPI) -> None:
     @app.get("/v1/capabilities", name="_clio_boot_capabilities")
     async def _boot_capabilities(request: Request) -> Any:
         bearer_enabled = bool(getattr(app.state, "bearer_token", None))
-        versions = build_version_info(include_marketplace=False)
+        snapshot = inputs_for(app).snapshot
+        versions = (
+            snapshot.versions.model_copy(update={"marketplace": None})
+            if snapshot is not None
+            else build_version_info(include_marketplace=False)
+        )
         response = Capabilities(
             contract_version=CONTRACT_VERSION,
             versions=versions,
