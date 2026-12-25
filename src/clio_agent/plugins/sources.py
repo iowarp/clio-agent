@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from urllib.parse import quote
 
-from clio_agent.platform_paths import remove_tree, rename_extended
+from clio_agent.platform_paths import remove_tree, rename_extended, win_extended_path
 from clio_agent.runtime.git_executable import GitUnavailableError, run_git
 
 _GITHUB_VAULT_TOKEN: contextvars.ContextVar[str | None] = contextvars.ContextVar(
@@ -690,7 +690,7 @@ def _unpack(bundle: tarfile.TarFile, staging: Path) -> None:
     until the first link member: once a link may exist, a plain name can lead through it,
     and every later member is resolved by ``tarfile.data_filter`` itself.
     """
-    destination = str(staging)
+    destination = str(staging.absolute())
     files: dict[str, tuple[tarfile.TarInfo, tarfile.TarInfo]] = {}
     rest: list[tarfile.TarInfo] = []
     for member in _inner_members(bundle):
@@ -721,7 +721,7 @@ def _unpack(bundle: tarfile.TarFile, staging: Path) -> None:
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="clio-unpack") as pool:
             futures = []
             for member, filtered in files.values():
-                path = os.path.join(staging, filtered.name)
+                path = win_extended_path(os.path.join(destination, filtered.name))
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 source = bundle.extractfile(member)
                 data = source.read() if source is not None else b""
@@ -735,10 +735,16 @@ def _unpack(bundle: tarfile.TarFile, staging: Path) -> None:
         nonlocal linked
         linked = linked or member.islnk() or member.issym()
         if not linked and member.isdir() and _plain_name(member.name):
-            return _data_view(member)
-        return tarfile.data_filter(member, path)
+            filtered = _data_view(member)
+        else:
+            filtered = tarfile.data_filter(member, path)
+        # tarfile joins the name again when restoring directory times. Windows
+        # extended paths require native separators even for that final pass.
+        if os.sep != "/" and filtered.isdir():
+            return filtered.replace(name=filtered.name.replace("/", os.sep), deep=False)
+        return filtered
 
-    bundle.extractall(staging, members=rest, filter=resolve)
+    bundle.extractall(win_extended_path(destination), members=rest, filter=resolve)
 
 
 def _discard(staging: Path) -> None:
