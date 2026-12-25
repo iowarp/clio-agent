@@ -82,13 +82,13 @@ def _free_port() -> int:
 
 
 def _free_core_port_block() -> int:
-    for _ in range(120):
-        base = _free_port()
-        if base > 60000:
-            continue
+    # Probe deterministic-length blocks in 20000..47990 so Windows's ephemeral
+    # port range (49152..65535) and Hyper-V excluded ranges never exhaust retries.
+    for _ in range(256):
+        base = 20000 + secrets.randbelow(28000)
         sockets: list[socket.socket] = []
         try:
-            for offset in range(5):
+            for offset in range(6):
                 sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 sock.bind(("127.0.0.1", base + offset))
                 sockets.append(sock)
@@ -98,7 +98,7 @@ def _free_core_port_block() -> int:
         finally:
             for sock in sockets:
                 sock.close()
-    raise RuntimeError("Could not reserve a 5-port block for clio-core")
+    raise RuntimeError("Could not reserve a 6-port block for clio-core")
 
 
 class FakeOpenAIServer:
