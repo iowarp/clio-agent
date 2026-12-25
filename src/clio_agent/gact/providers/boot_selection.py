@@ -114,12 +114,14 @@ async def resolve_configured_startup_choice(app: "FastAPI") -> ConfiguredStartup
         or _effective_lm_config(app)
     ):
         return None
-    defaults_store = getattr(app.state, "session_defaults", None)
-    if defaults_store is not None and getattr(defaults_store, "model_explicitly_cleared", False):
-        return None
     provider_id = explicit_lm_provider()
     model_id = explicit_lm_model()
     if not provider_id or not model_id:
+        return None
+    defaults_store = getattr(app.state, "session_defaults", None)
+    if defaults_store is not None and defaults_store.is_config_choice_suppressed(
+        provider_id, model_id
+    ):
         return None
     if provider_refusal(provider_id) is not None:
         return None
