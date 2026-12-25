@@ -357,6 +357,19 @@ def user_cache_dir() -> Path:
     return _root("cache")
 
 
+def runtime_prewarm_marker_path() -> Path:
+    """Return the marker shared by the installer and server for this runtime revision."""
+    prefix = os.path.normcase(os.path.realpath(sys.prefix))
+    try:
+        st = (Path(prefix).parent / "runtime.json").stat()
+    except OSError:
+        stamp = ""
+    else:
+        stamp = f":{st.st_mtime_ns}:{st.st_size}"
+    digest = hashlib.sha256(f"{prefix}{stamp}".encode("utf-8")).hexdigest()[:16]
+    return user_cache_dir() / f"prewarm-{digest}.done"
+
+
 #: Longest cache root MCP environment builds may sit under on Windows. With short
 #: ``mcp\<12-hex>`` and ``uv`` cache folders, deepest package files sit ~130 characters
 #: below the cache root; longer roots redirect to ``%LOCALAPPDATA%\clio-m\<hash>`` so
