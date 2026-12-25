@@ -65,18 +65,19 @@ def note_message_submitted(app: Any) -> None:
     app.state.first_chat_message_submitted = True
 
 
-def note_first_chat_needs_toolset(app: Any) -> None:
-    """Wake recovery and, only if deferred, marketplace sync for the first message.
+def _wake_recovery(app: Any) -> None:
+    """Automatic task results need recovery to finish even before the first reply."""
+    obligations = getattr(app.state, "obligations", None)
+    if obligations is not None:
+        obligations.wake_for_first_chat()
 
-    Local sync already runs independently. Recovery still needs to finish before
-    post-boot task results can wake a conversation, even before its first reply.
-    """
+
+def note_first_chat_needs_toolset(app: Any) -> None:
+    """Wake recovery and, only if deferred, marketplace sync for the first message."""
     if app is None or not getattr(app.state, "server_boot", False):
         return
     if getattr(app.state, "plugin_sync_local_prebuilt", False):
-        obligations = getattr(app.state, "obligations", None)
-        if obligations is not None:
-            obligations.wake_for_first_chat()
+        _wake_recovery(app)
         return
     _release(app, "first_chat_needs_toolset")
 
@@ -87,6 +88,7 @@ def note_turn_started(app: Any) -> None:
         return
     active = int(getattr(app.state, "first_chat_active_turns", 0) or 0)
     app.state.first_chat_active_turns = active + 1
+    _wake_recovery(app)
 
 
 def note_first_reply_underway(app: Any) -> None:
