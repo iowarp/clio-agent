@@ -56,12 +56,15 @@ class UnknownCatalogProviderError(LookupError):
 def invalidate_provider(app: "FastAPI", provider_id: str) -> None:
     """Retire one provider's catalog evidence after its credential state changed.
 
-    Drops every cached handshake report for the provider and marks its snapshot
-    entry so the next catalog read re-discovers it (with no ``refresh`` flag
-    needed). Other providers' entries are untouched.
+    Drops every cached handshake report and stored endpoint/deployment capability
+    record for the provider, and marks its snapshot entry so the next catalog read
+    re-discovers it (with no ``refresh`` flag needed). Other providers' entries are
+    untouched.
     """
+    from clio_agent.providers.capabilities import invalidation as cap_invalidation  # noqa: PLC0415
 
     handshake_cache.invalidate_provider(provider_id)
+    cap_invalidation.invalidate_provider(provider_id)
     _pending(app).add(provider_id)
 
 

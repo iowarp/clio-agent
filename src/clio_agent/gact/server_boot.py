@@ -316,6 +316,23 @@ _LITELLM_PRELOAD_LOCK = threading.Lock()
 _LITELLM_PRELOADED = False
 
 
+def get_preloaded_litellm() -> Any | None:
+    """Return ``litellm`` only after initialization finishes (never a partial module)."""
+    mod = sys.modules.get("litellm")
+    if mod is None:
+        return None
+    if _LITELLM_PRELOADED:
+        return mod
+    if _LITELLM_PRELOAD_LOCK.locked():
+        return None
+    spec = getattr(mod, "__spec__", None)
+    if getattr(spec, "_initializing", False):
+        return None
+    if not callable(getattr(mod, "get_supported_openai_params", None)):
+        return None
+    return mod
+
+
 def ensure_litellm_preloaded() -> None:
     """Import ``litellm`` once behind a lock, only when a LiteLLM provider needs it.
 

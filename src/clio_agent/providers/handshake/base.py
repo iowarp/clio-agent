@@ -484,6 +484,15 @@ class ProviderHandshake(abc.ABC):
             allow_litellm_import=False,
         )
         invalidation.record_endpoint_capabilities(caps)
+        if (
+            not caps.accepted_params.known
+            and caps.accepted_params.detail == capability_endpoint.LITELLM_WARMING_DETAIL
+        ):
+            capability_endpoint.queue_deferred_endpoint_refresh(
+                caps,
+                model_id=ctx.target_model or "",
+                custom_llm_provider=litellm_prefix,
+            )
 
     async def _dialect_endpoint_fingerprint(
         self, client: Any, ctx: HandshakeContext, dialect: str

@@ -27,6 +27,8 @@ P6/P4b) so their staleness is judged structurally -- see
 
 from __future__ import annotations
 
+import threading
+
 from clio_agent.providers.capabilities.records import (
     DeploymentCapabilities,
     EndpointCapabilities,
@@ -34,6 +36,7 @@ from clio_agent.providers.capabilities.records import (
 )
 from clio_agent.providers.identity import DeploymentKey, EndpointKey, ModelKey
 
+_STORE_LOCK = threading.RLock()
 _model_records: dict[ModelKey, ModelCapabilities] = {}
 _endpoint_records: dict[EndpointKey, EndpointCapabilities] = {}
 _deployment_records: dict[DeploymentKey, DeploymentCapabilities] = {}
@@ -41,19 +44,38 @@ _deployment_records: dict[DeploymentKey, DeploymentCapabilities] = {}
 
 def record_model_capabilities(capabilities: ModelCapabilities) -> None:
     """Store the latest known facts for one model, keyed by its own model_key."""
-    _model_records[capabilities.model_key] = capabilities
+    with _STORE_LOCK:
+        _model_records[capabilities.model_key] = capabilities
 
 
 def record_endpoint_capabilities(capabilities: EndpointCapabilities) -> None:
     """Store the latest known facts for one endpoint, keyed by ``(provider_id, api_base)``."""
-    _endpoint_records[(capabilities.provider_id, capabilities.api_base)] = capabilities
+    with _STORE_LOCK:
+        _endpoint_records[(capabilities.provider_id, capabilities.api_base)] = capabilities
+
+
+def replace_endpoint_capabilities_if_current(
+    expected: EndpointCapabilities, updated: EndpointCapabilities
+) -> bool:
+    """Atomically replace ``expected`` with ``updated`` only if it is still stored.
+
+    Prevents a deferred warmup refresh from superseding newer endpoint facts or
+    re-inserting a provider/endpoint that was invalidated or removed meanwhile.
+    """
+    key = (expected.provider_id, expected.api_base)
+    with _STORE_LOCK:
+        if _endpoint_records.get(key) is not expected:
+            return False
+        _endpoint_records[key] = updated
+        return True
 
 
 def record_deployment_capabilities(capabilities: DeploymentCapabilities) -> None:
     """Store the latest known facts for one deployment, keyed by ``(provider_id, api_base, model_id)``."""
-    _deployment_records[
-        (capabilities.provider_id, capabilities.api_base, capabilities.model_id)
-    ] = capabilities
+    with _STORE_LOCK:
+        _deployment_records[
+            (capabilities.provider_id, capabilities.api_base, capabilities.model_id)
+        ] = capabilities
 
 
 def get_model_capabilities(model_key: ModelKey | None) -> ModelCapabilities | None:
@@ -87,20 +109,22 @@ def invalidate_endpoint(key: EndpointKey) -> None:
     together rather than leaving stale deployment rows keyed to a dead
     endpoint identity.
     """
-    _endpoint_records.pop(key, None)
-    provider_id, api_base = key
-    stale_deployments = [
-        dep_key
-        for dep_key in _deployment_records
-        if dep_key[0] == provider_id and dep_key[1] == api_base
-    ]
-    for dep_key in stale_deployments:
-        _deployment_records.pop(dep_key, None)
+    with _STORE_LOCK:
+        _endpoint_records.pop(key, None)
+        provider_id, api_base = key
+        stale_deployments = [
+            dep_key
+            for dep_key in _deployment_records
+            if dep_key[0] == provider_id and dep_key[1] == api_base
+        ]
+        for dep_key in stale_deployments:
+            _deployment_records.pop(dep_key, None)
 
 
 def invalidate_deployment(key: DeploymentKey) -> None:
     """Drop one deployment record (e.g. the loaded model changed)."""
-    _deployment_records.pop(key, None)
+    with _STORE_LOCK:
+        _deployment_records.pop(key, None)
 
 
 def invalidate_provider(provider_id: str) -> None:
@@ -108,19 +132,23 @@ def invalidate_provider(provider_id: str) -> None:
 
     Model records are untouched -- they are not owned by any one provider.
     """
-    stale_endpoints = [end_key for end_key in _endpoint_records if end_key[0] == provider_id]
-    for end_key in stale_endpoints:
-        invalidate_endpoint(end_key)
-    stale_deployments = [dep_key for dep_key in _deployment_records if dep_key[0] == provider_id]
-    for dep_key in stale_deployments:
-        _deployment_records.pop(dep_key, None)
+    with _STORE_LOCK:
+        stale_endpoints = [end_key for end_key in _endpoint_records if end_key[0] == provider_id]
+        for end_key in stale_endpoints:
+            invalidate_endpoint(end_key)
+        stale_deployments = [
+            dep_key for dep_key in _deployment_records if dep_key[0] == provider_id
+        ]
+        for dep_key in stale_deployments:
+            _deployment_records.pop(dep_key, None)
 
 
 def clear_all() -> None:
     """Drop every stored record. Test-only; production code never needs a full wipe."""
-    _model_records.clear()
-    _endpoint_records.clear()
-    _deployment_records.clear()
+    with _STORE_LOCK:
+        _model_records.clear()
+        _endpoint_records.clear()
+        _deployment_records.clear()
 
 
 __all__ = [
@@ -135,4 +163,5 @@ __all__ = [
     "record_deployment_capabilities",
     "record_endpoint_capabilities",
     "record_model_capabilities",
+    "replace_endpoint_capabilities_if_current",
 ]
