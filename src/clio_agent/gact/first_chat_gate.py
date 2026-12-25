@@ -7,10 +7,9 @@ cold doctor pass. Running them eagerly at launch starves the first conversation
 for CPU, disk, and network.
 
 This gate gives the first chat uncontested priority on real servers
-(``app.state.server_boot``): optional background jobs wait until either
-1. the first assistant reply starts streaming (or the first turn settles),
-2. the idle delay has elapsed and no submission, turn or page open is active, or
-3. the first message needs a marketplace sync that is itself waiting on this gate.
+(``app.state.server_boot``): optional background jobs wait until the first reply
+starts streaming, the first turn settles, or the server goes idle. A first message
+that needs the marketplace wakes just that sync and recovery, not optional installs.
 
 In-process test apps (``server_boot`` unset) pass through immediately.
 """
@@ -96,10 +95,10 @@ def note_first_chat_needs_toolset(app: Any) -> None:
     """Wake recovery and, only if deferred, marketplace sync for the first message."""
     if app is None or not getattr(app.state, "server_boot", False):
         return
-    if getattr(app.state, "plugin_sync_local_prebuilt", False):
-        _wake_recovery(app)
-        return
-    _release(app, "first_chat_needs_toolset")
+    _wake_recovery(app)
+    requested = getattr(app.state, "plugin_sync_requested", None)
+    if requested is not None:
+        app.state.plugin_sync_task.get_loop().call_soon_threadsafe(requested.set)
 
 
 def note_turn_started(app: Any) -> None:

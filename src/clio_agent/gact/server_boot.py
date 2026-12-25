@@ -149,8 +149,8 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
     loop, with bounded automatic retries on transient failure and visible status on
     ``/v1/health``. When the bundled runtime ships the matching local ``bundle.zip`` (or
     the marketplace is already installed), it adopts immediately at boot instead of
-    idling ~24 s behind the first-chat gate; remote git fetches still wait behind the
-    first-chat gate so they never compete with the first chat reply.
+    idling behind the first-chat gate. Remote fetches wait for that gate unless
+    a bootstrap session needs the marketplace to admit its first message.
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
@@ -159,6 +159,8 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
         plugins.mark_background_sync_started()
     local_fast = _can_adopt_marketplace_locally(plugins)
     app.state.plugin_sync_local_prebuilt = local_fast
+    requested = None if local_fast else asyncio.Event()
+    app.state.plugin_sync_requested = requested
     ready_event = asyncio.Event()
     app.state.plugin_ready_event = ready_event
 
@@ -211,10 +213,21 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
             ready_event.set()
 
     async def _deferred_marketplace() -> None:
-        if not local_fast:
+        if requested is not None:
             from clio_agent.gact import first_chat_gate  # noqa: PLC0415
 
-            await first_chat_gate.wait_for_background_slot(app)
+            # A host can be ready while the gate still awaits other providers.
+            # Cancel only our own waiters, never the shared startup tasks.
+            async with asyncio.TaskGroup() as group:
+                background = group.create_task(first_chat_gate.wait_for_background_slot(app))
+                demand = group.create_task(requested.wait())
+                done, pending = await asyncio.wait(
+                    (background, demand), return_when=asyncio.FIRST_COMPLETED
+                )
+                for waiter in pending:
+                    waiter.cancel()
+                if background in done:
+                    background.result()
         await boot_timing.timed(
             app,
             "marketplace",
