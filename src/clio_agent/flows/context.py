@@ -696,18 +696,27 @@ class FlowContext:
         return await accept_call(self, call)
 
     def _collect(self, handle: str) -> None:
-        """Retire the settled task's notice: the flow consumed its result.
+        """Retire the collected result and any waits superseded by task completion.
 
         The result reaches the model only through the flow's own return, so the
         notice must not also wake this session (``session.mail.withdrawn`` records
         it, as for an unsubscribed result). A notice already committed to a model
-        iteration stays as it is.
+        iteration stays as it is. A flow can also collect a yield or replay an
+        earlier turn of a reopened child, so only a terminal task ends its waits.
         """
+
+        from clio_agent.gact.child_wait_notice import is_waiting_notice  # noqa: PLC0415
 
         history = self.app.state.task_history
         with history.serialized():
+            task = history.task_snapshot(handle)
+            terminal = task is not None and task.terminal_at is not None
             for item in history.pending_mail(self.session_id):
-                if item.handle == handle and item.kind in {"task_result", "question_answer"}:
+                if item.handle != handle:
+                    continue
+                if item.kind in {"task_result", "question_answer"} or (
+                    terminal and is_waiting_notice(item.kind, item.episode)
+                ):
                     try:
                         history.withdraw_mail(self.session_id, item.id)
                     except (KeyError, ValueError):
