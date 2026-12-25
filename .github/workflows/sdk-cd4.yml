@@ -1,0 +1,88 @@
+name: SDK candidate isolated macOS scratch cleanup
+on:
+  push:
+    branches: [jaimecernuda-proof-sdk-cleanup-cd4]
+permissions:
+  contents: read
+concurrency:
+  group: sdk-source-cd4
+  cancel-in-progress: false
+env:
+  PRODUCT: cd4c24e5e41b297a988aba4966b0e113d1f5900a
+  WEB: 5a8785538ab3bf2f3fb94ba093cf058dc22dba01
+  MARKET: 0b39a03b84838bbeaa1465715a9f96066efc1fd1
+  KIT: ae64370b33cf87822804310aab8c132c78b2f941
+  SCHEMAS: fcef21795c7b9839039ced4403f5087016945452
+  CLIO_DEFAULT_MARKETPLACE: ${{ github.workspace }}/external/clio-agent-marketplace
+  PYTHONUNBUFFERED: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  CLIO_SKIP_BACKGROUND_PACKAGE_PREP: '1'
+jobs:
+  sdk:
+    runs-on: macos-15
+    timeout-minutes: 33
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          submodules: true
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Exact source, submodules and frozen dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          git log -2 --format='%H %T %s'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$PRODUCT"
+          test "$(git rev-parse "$PRODUCT^{tree}")" = 69ff591f79c350406bef5dfec4b3b1993f9c5f3d
+          git diff --exit-code HEAD^ HEAD -- . ':(exclude)proof/*' ':(exclude).github/workflows/sdk-cd4.yml'
+          git diff --name-status HEAD^ HEAD
+          git submodule status
+          test "$(git -C external/gact-tui rev-parse HEAD)" = "$WEB"
+          test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = "$MARKET"
+          grep -F "clio-kit.git?rev=$KIT#$KIT" uv.lock
+          grep -F "clio-schemas.git?rev=$SCHEMAS#$SCHEMAS" uv.lock
+          uv sync --python 3.14 --frozen --extra dev --no-install-project --quiet
+          uv build --wheel --python .venv/bin/python --out-dir "$RUNNER_TEMP/wheels"
+          uv pip install --python .venv/bin/python --no-deps "$RUNNER_TEMP"/wheels/*.whl
+          uv pip check --python .venv/bin/python
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          echo "CLIO_CODER_CACHE_DIR=$RUNNER_TEMP/coder-cache" >> "$GITHUB_ENV"
+          .venv/bin/python -I -B - <<'PY'
+          import hashlib, json, os, sys
+          from importlib.metadata import distribution, version
+          from pathlib import Path
+          from clio.marketplace.default import ClioCoder
+          assert "clio_agent.gact.app" not in sys.modules
+          import clio, clio_agent
+          from clio_agent.plugins.service import DEFAULT_MARKETPLACE_COMMIT
+          assert DEFAULT_MARKETPLACE_COMMIT == os.environ["MARKET"]
+          for pkg, pin, expected in (("clio-kit","KIT","2.15.1"),("clio-schemas","SCHEMAS","0.9.15")):
+              rev = json.loads(distribution(pkg).read_text("direct_url.json"))["vcs_info"]["commit_id"]
+              print(pkg, version(pkg), rev)
+              assert (rev,version(pkg)) == (os.environ[pin],expected)
+          for package in (clio,clio_agent):
+              path = Path(package.__file__).resolve()
+              assert path.is_relative_to(sys.prefix), path
+              print(path)
+          for name in ("external_agents/acp","external_agents/availability","external_agents/coder_windows",
+                       "assignment_report","assignment_input","task_operations","task_result_content"):
+              rel = Path("gact") / (name + ".py")
+              installed = (Path(clio_agent.__file__).parent / rel).read_bytes()
+              assert installed == (Path("src/clio_agent") / rel).read_bytes(), rel
+              print(rel, hashlib.sha256(installed).hexdigest())
+          PY
+          git diff --exit-code -- src pyproject.toml uv.lock
+          cp proof/test_peer_identity.py e2e/
+      - name: Controlled ACP and A2A, restart, cancellation and stored task identity
+        run: python -I -B proof/run.py peers
+      - name: Installed coding SDK session and typed flow against loopback model
+        if: "!cancelled() && hashFiles('e2e/test_peer_identity.py') != ''"
+        env:
+          CLIO_E2E_CODER_PACKAGE: '1'
+        run: |
+          clio-coder-fx --if-missing
+          python -I -B proof/run.py coding
