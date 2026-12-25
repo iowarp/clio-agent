@@ -45,21 +45,26 @@ def core_default_memfd_dir(env: Mapping[str, str]) -> Path:
 #: On Windows clio-core backs its shared memory with files in that folder (about 3 GB per
 #: runtime), and the system temp folder sits on the system drive whatever drive CLIO's data
 #: is on. A daemon CLIO starts there keeps them with its runtime state instead
-#: (``<runtime_state_dir>\core-shm``). On POSIX the folder holds only the sockets and links
-#: to memory-backed segments, so clio-core's own ``/tmp`` folder stays.
+#: (``<runtime_state_dir>\core-shm``), or in a same-drive short stand-in
+#: (:func:`clio_agent.runtime.session_scratch.short_core_ipc_dir`, ``<drive>:\.clio-s``)
+#: when that path exceeds the IPC socket limit. On POSIX the folder holds only the sockets
+#: and links to memory-backed segments, so clio-core's own ``/tmp`` folder stays.
 CORE_SHM_FOLDER = "core-shm"
 
-#: The runtime state folder is too deep for clio-core's IPC socket below ``core-shm``, so a
-#: new daemon keeps clio-core's own folder (shared memory in the system temp folder).
+#: The runtime state folder is too deep for clio-core's IPC socket below ``core-shm`` and no
+#: same-drive short stand-in could be created, so a new daemon keeps clio-core's own folder
+#: (shared memory in the system temp folder).
 CORE_SHM_DIR_TOO_DEEP_REASON = "clio_core_shm_dir_too_deep"
 
 
 def clio_memfd_dir() -> Path | None:
     """The folder a daemon CLIO starts uses, ``None`` for clio-core's own default.
 
-    The folder also holds the daemon's IPC sockets. A short stand-in elsewhere would put
-    the shared memory back on the system drive, so a state folder too deep for the socket
-    keeps clio-core's own folder, with a logged reason.
+    The folder also holds the daemon's IPC sockets. When ``<runtime_state_dir>\\core-shm``
+    exceeds the socket path budget, use a same-drive short stand-in
+    (:func:`clio_agent.runtime.session_scratch.short_core_ipc_dir`) so Windows file-backed
+    shared memory stays on CLIO's drive instead of spilling onto the system drive. Fall back
+    to clio-core's own folder (with a logged reason) only when no short stand-in can be made.
     """
     if os.name != "nt":
         return None
@@ -68,6 +73,10 @@ def clio_memfd_dir() -> Path | None:
     folder = runtime_state_dir() / CORE_SHM_FOLDER
     budget = session_scratch.short_root_budget(session_scratch.CORE_IPC_ROLE)
     if len(str(folder)) > budget:
+        short = session_scratch.short_core_ipc_dir(folder)
+        if short is not None:
+            logger.info("clio-core IPC folder %s stands in for %s", short, folder)
+            return short
         logger.warning(
             "clio-core shared memory stays in its own folder reason=%s path=%s budget=%d",
             CORE_SHM_DIR_TOO_DEEP_REASON,
