@@ -47,6 +47,8 @@ def _read_document(path: Path) -> dict[str, Any]:
         return {}
     try:
         loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except UnicodeDecodeError:
+        raise McpUserConfigurationError("mcp.yaml is not valid UTF-8.") from None
     except (OSError, yaml.YAMLError) as exc:
         raise McpUserConfigurationError(f"could not read {path}: {exc}") from exc
     if not isinstance(loaded, Mapping):
