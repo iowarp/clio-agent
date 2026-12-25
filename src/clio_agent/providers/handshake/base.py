@@ -369,6 +369,22 @@ class ProviderHandshake(abc.ABC):
         from clio_agent.providers.capabilities.model_sources import (  # noqa: PLC0415
             resolve_model_capabilities,
         )
+        from clio_agent.providers.handshake.sources import (  # noqa: PLC0415
+            litellm_catalog,
+            models_dev,
+        )
+        from clio_agent.providers.model_discovery.refresh import (  # noqa: PLC0415
+            ensure_online_catalogs_warming,
+        )
+
+        # Hot handshake paths read disk caches / packaged backups only and
+        # never block on cold internet downloads. If the community catalog
+        # disk caches are cold, trigger one background warmup pass.
+        if (
+            not models_dev.default_cache_path().exists()
+            or not litellm_catalog._catalog().cache_path.exists()
+        ):
+            ensure_online_catalogs_warming()
 
         model = facts.model
         hf_source = self._hf_source(ctx, model.model_key, facts.discovered.id)
@@ -379,6 +395,7 @@ class ProviderHandshake(abc.ABC):
             hf_repo=hf_source,
             community_lookup_id=facts.discovered.id,
             authoritative_report=self._endpoint_dialect(ctx) in _AUTHORITATIVE_DIALECTS,
+            allow_network_fetch=False,
         )
         if resolved == model:
             return facts
@@ -454,7 +471,7 @@ class ProviderHandshake(abc.ABC):
         )
         server_version, fingerprint = await self._dialect_endpoint_fingerprint(client, ctx, dialect)
         # LiteLLM loads its provider catalogs lazily; importing those and resolving
-        # parameters must not stall startup health or the model-picker requests.
+        # parameters must not stall startup health, server checks, or model-picker requests.
         caps = await asyncio.to_thread(
             capability_endpoint.build_endpoint_capabilities,
             ctx.provider_id,
@@ -464,6 +481,7 @@ class ProviderHandshake(abc.ABC):
             custom_llm_provider=litellm_prefix,
             server_version=server_version,
             fingerprint=fingerprint,
+            allow_litellm_import=False,
         )
         invalidation.record_endpoint_capabilities(caps)
 

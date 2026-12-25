@@ -103,7 +103,9 @@ def lookup_native_context_with_source(model_id: str) -> tuple[int | None, str]:
     return (ctx, SOURCE_DB) if ctx is not None else (None, "")
 
 
-def resolve_context(model_id: str, provider_kind: str) -> tuple[int | None, str]:
+def resolve_context(
+    model_id: str, provider_kind: str, *, allow_fetch: bool = True
+) -> tuple[int | None, str]:
     """Resolve a context window via models.dev, then LiteLLM, then the local DB.
 
     This is the fallback tail of the full **provider-self-reported → models.dev →
@@ -114,6 +116,8 @@ def resolve_context(model_id: str, provider_kind: str) -> tuple[int | None, str]
         model_id: The raw model identifier (may include a ``vendor/`` prefix).
         provider_kind: The provider kind; accepted for call-site symmetry / a future
             source that disambiguates by backend (the current sources match on id).
+        allow_fetch: When ``False``, read disk caches / library-packaged backups
+            only without blocking on cold internet downloads.
 
     Returns:
         ``(context_window, source_name)`` where ``source_name`` is exactly
@@ -123,11 +127,11 @@ def resolve_context(model_id: str, provider_kind: str) -> tuple[int | None, str]
     if not (model_id or "").strip():
         return None, ""
 
-    window = lookup_models_dev(model_id)
+    window = lookup_models_dev(model_id, allow_fetch=allow_fetch)
     if window is not None:
         return window, SOURCE_MODELS_DEV
 
-    window = lookup_litellm_context(model_id)
+    window = lookup_litellm_context(model_id, allow_fetch=allow_fetch)
     if window is not None:
         return window, SOURCE_LITELLM
 
@@ -138,20 +142,24 @@ def resolve_context(model_id: str, provider_kind: str) -> tuple[int | None, str]
     return None, ""
 
 
-def resolve_output_limit(model_id: str, provider_kind: str) -> int | None:
+def resolve_output_limit(
+    model_id: str, provider_kind: str, *, allow_fetch: bool = True
+) -> int | None:
     """Resolve max output tokens via models.dev, then LiteLLM, then the local DB."""
     if not (model_id or "").strip():
         return None
-    output = lookup_models_dev_output(model_id)
+    output = lookup_models_dev_output(model_id, allow_fetch=allow_fetch)
     if output is not None:
         return output
-    output = lookup_litellm_output(model_id)
+    output = lookup_litellm_output(model_id, allow_fetch=allow_fetch)
     if output is not None:
         return output
     return db.lookup_output(model_id)
 
 
-def resolve_input_modalities(model_id: str) -> tuple[frozenset[str] | None, str, str]:
+def resolve_input_modalities(
+    model_id: str, *, allow_fetch: bool = True
+) -> tuple[frozenset[str] | None, str, str]:
     """Resolve a model's INPUT modalities via models.dev, then LiteLLM.
 
     models.dev states ``modalities.input`` outright; LiteLLM only through its
@@ -167,11 +175,11 @@ def resolve_input_modalities(model_id: str) -> tuple[frozenset[str] | None, str,
     """
     if not (model_id or "").strip():
         return None, "", ""
-    entry = lookup_models_dev_entry(model_id)
+    entry = lookup_models_dev_entry(model_id, allow_fetch=allow_fetch)
     modalities, _output = modalities_from_entry(entry)
     if modalities:
         return modalities, SOURCE_MODELS_DEV, f"models.dev {_entry_id(entry)} modalities.input"
-    matched = lookup_litellm_info(model_id)
+    matched = lookup_litellm_info(model_id, allow_fetch=allow_fetch)
     if matched is not None:
         key, info = matched
         modalities = modalities_from_info(info)
@@ -180,7 +188,7 @@ def resolve_input_modalities(model_id: str) -> tuple[frozenset[str] | None, str,
     return None, "", ""
 
 
-def resolve_task(model_id: str) -> tuple[str | None, str, str]:
+def resolve_task(model_id: str, *, allow_fetch: bool = True) -> tuple[str | None, str, str]:
     """Resolve a model's task via LiteLLM ``mode``, then models.dev output modalities.
 
     LiteLLM's ``mode`` names the task directly and is tried first. models.dev has
@@ -192,13 +200,13 @@ def resolve_task(model_id: str) -> tuple[str | None, str, str]:
     """
     if not (model_id or "").strip():
         return None, "", ""
-    matched = lookup_litellm_info(model_id)
+    matched = lookup_litellm_info(model_id, allow_fetch=allow_fetch)
     if matched is not None:
         key, info = matched
         task = task_from_info(info)
         if task is not None:
             return task, SOURCE_LITELLM, f"litellm {key} mode={info.get('mode')!r}"
-    entry = lookup_models_dev_entry(model_id)
+    entry = lookup_models_dev_entry(model_id, allow_fetch=allow_fetch)
     _input, output = modalities_from_entry(entry)
     task = task_from_output(output)
     if task is not None:
