@@ -24,6 +24,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from clio_agent.gact.session_kind import session_kind
 from clio_agent.runtime import trace
 
 __all__ = [
@@ -100,11 +101,11 @@ def report_fits(encoded: str) -> bool:
 
 
 def child_report_note(app: object, session_id: str, session: object) -> str:
-    """For a session another agent started: who reads its answer (``""`` otherwise).
+    """For a delegated session: who reads its answer (``""`` otherwise).
 
     A fact, not a limit: the child decides how long its answer must be.
     """
-    if not str(getattr(session, "parent_session_id", "") or ""):
+    if session_kind(session) != "agent":
         return ""
     from clio_agent import injections  # noqa: PLC0415
 

@@ -53,7 +53,7 @@ template (pieces built from conditions are one template each):
 | `plan_stale` | `gact/working_state.py` | after the reminder's `steps` setting (`x_param_steps`, 25) of tool-calling steps without a plan or todo write, outside plan mode |
 | `explore_nudge` | `gact/explore_nudge.py` | after `x_param_after` read-only calls without delegating, once per turn |
 | `replan` | `gact/replanning.py` | the turn after the stall monitor flags little progress in an approved playbook |
-| `child_report` | `gact/child_report_fit.py` | turn start of a session another agent started |
+| `child_report` | `gact/child_report_fit.py` | turn start when `session.delegated` is true (session kind `agent`, not a conversation branch) |
 | `task_result` | task notifications | when a child or background task finishes |
 | `plugin_change` | `gact/agents/prompt_basis.py` | when the agent's plugins or a deferred server's tools change |
 | `summarization`, `compaction_failed`, `compaction_skipped` | `gact/summarization_record.py` | around a compaction |
