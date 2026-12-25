@@ -67,6 +67,7 @@ __all__ = [
     "expand_env",
     "spec_from_declaration",
     "specs_from_mapping",
+    "read_mcp_document",
     "load_mcp_servers",
     "transport_for",
     "transport_from_spec",
@@ -464,19 +465,40 @@ def specs_from_mapping(
     }
 
 
-def _read_mcp_yaml(path: Path) -> dict[str, Any]:
-    """Read one ``mcp.yaml`` file. Missing -> ``{}`` (normal); unreadable/malformed
-    -> raises :class:`MCPConfigError` (#1201: no longer folded into the same ``{}``
-    as "no servers"). :func:`load_mcp_servers` catches it per-file and warns loud
-    rather than crash boot over a config typo (RULE 2)."""
+def read_mcp_document(path: Path) -> dict[str, Any]:
+    """Read a complete MCP mapping without disclosing YAML excerpts in diagnostics."""
     if not path.is_file():
         return {}
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError) as exc:
-        raise MCPConfigError(f"could not read MCP declaration file {path}: {exc}") from exc
-    servers = data.get("mcp_servers") if isinstance(data, Mapping) else None
-    return {str(k): v for k, v in servers.items()} if isinstance(servers, Mapping) else {}
+        loader = yaml.SafeLoader(path.read_text(encoding="utf-8"))
+        try:
+            # Only an omitted root (e.g. bare "---") has a zero-width scalar.
+            node = loader.get_single_node()
+            if node is None or (
+                isinstance(node, yaml.ScalarNode) and node.start_mark.index == node.end_mark.index
+            ):
+                return {}
+            data = loader.construct_document(node)
+        finally:
+            loader.dispose()
+    except UnicodeDecodeError:
+        raise MCPConfigError("mcp.yaml is not valid UTF-8.") from None
+    except OSError as exc:
+        raise MCPConfigError(f"Could not read mcp.yaml ({type(exc).__name__}).") from None
+    except (yaml.YAMLError, ValueError, OverflowError):
+        raise MCPConfigError("mcp.yaml is not valid YAML.") from None
+    if not isinstance(data, Mapping):
+        raise MCPConfigError("mcp.yaml must contain a YAML mapping.")
+    servers = data.get("mcp_servers")
+    if servers is not None and not isinstance(servers, Mapping):
+        raise MCPConfigError("mcp.yaml mcp_servers must be a mapping.")
+    return dict(data)
+
+
+def _read_mcp_yaml(path: Path) -> dict[str, Any]:
+    """Read one scope's servers; the merge reports and skips malformed files."""
+    servers = read_mcp_document(path).get("mcp_servers")
+    return {str(k): v for k, v in servers.items()} if servers is not None else {}
 
 
 #: #1201: paths that failed to read/parse during the LAST load_mcp_servers()

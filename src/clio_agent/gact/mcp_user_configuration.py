@@ -17,7 +17,7 @@ import yaml
 
 from clio_agent import paths
 from clio_agent.platform_paths import atomic_write_text
-from clio_agent.tools.mcp_config import _validate_server_name
+from clio_agent.tools.mcp_config import MCPConfigError, _validate_server_name, read_mcp_document
 from clio_agent.tools.mcp_secrets import move_out
 
 _CONFIG_LOCK = threading.RLock()
@@ -43,27 +43,15 @@ def user_mcp_configuration_path() -> Path:
 
 
 def _read_document(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        return {}
     try:
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except UnicodeDecodeError:
-        raise McpUserConfigurationError("mcp.yaml is not valid UTF-8.") from None
-    except (OSError, yaml.YAMLError) as exc:
-        raise McpUserConfigurationError(f"could not read {path}: {exc}") from exc
-    if not isinstance(loaded, Mapping):
-        raise McpUserConfigurationError(f"{path} must contain a YAML mapping")
-    document = dict(loaded)
+        document = read_mcp_document(path)
+    except MCPConfigError as exc:
+        raise McpUserConfigurationError(str(exc)) from exc
     labels = document.get("mcp_service_labels")
     if labels is not None and not isinstance(labels, Mapping):
         raise McpUserConfigurationError(f"{path} mcp_service_labels must be a mapping")
-    servers = document.get("mcp_servers", {})
-    if servers is None:
-        document["mcp_servers"] = {}
-    elif not isinstance(servers, Mapping):
-        raise McpUserConfigurationError(f"{path} mcp_servers must be a mapping")
-    else:
-        document["mcp_servers"] = dict(servers)
+    servers = document.get("mcp_servers")
+    document["mcp_servers"] = dict(servers) if servers is not None else {}
     return document
 
 
