@@ -355,8 +355,9 @@ def holds(
 ) -> bool:
     """Whether ``item`` is held back from starting a turn by a restart hold.
 
-    During startup recovery, non-person-post-boot mail waits so recovery notices
-    cannot start a turn before startup finishes recording ``held_mail_ids``.
+    During startup recovery, only a person's post-boot action or a live delegation
+    to an unheld conversation can wake it. Recovery notices must wait until startup
+    finishes recording ``held_mail_ids``.
     After recovery, ONLY items that were pending at boot (in ``held_mail_ids`` or
     created before ``boot_started_at``) are held; any new post-boot event passes
     through normal eligibility and, when admitted, releases the hold and carries
@@ -365,7 +366,14 @@ def holds(
     if is_post_boot_person_action(item, boot_started_at):
         return False
     if recovering:
-        return True
+        # Recovery runs behind the first reply, which may itself need this child.
+        # Only spawn and follow-up produce delegation mail, never restart repair.
+        return not (
+            item.kind == "delegation"
+            and item.handle
+            and not predates_boot(item, boot_started_at)
+            and not is_held(sessions, sid)
+        )
     session = sessions.get(sid)
     if session is None:
         return False
