@@ -15,12 +15,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Coroutine, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from clio_agent.errors import CancellationError
 
@@ -100,6 +100,48 @@ async def _watch(request: Any, event: threading.Event) -> None:
         await asyncio.sleep(DISCONNECT_POLL_S)
 
 
+async def open_while_connected(
+    request: Request, opening: Coroutine[Any, Any, dict[str, Any]]
+) -> dict[str, Any]:
+    """Cancel just this open, including context lookup and folding, on HTTP disconnect."""
+
+    task = asyncio.create_task(opening)
+    disconnected = False
+
+    async def watch() -> None:
+        nonlocal disconnected
+        # These routes have no body reader. As in script_calls, receive through
+        # the middleware rather than polling is_disconnected() with a zero timeout.
+        try:
+            while (await request.receive())["type"] != "http.disconnect":
+                pass
+            disconnected = True
+        finally:
+            task.cancel()
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await task
+    except asyncio.CancelledError as exc:
+        caller = asyncio.current_task()
+        if not disconnected or (caller is not None and caller.cancelling()):
+            raise
+        logger.info("%s reason=request_disconnected", VIEW_CALL_CANCELLED)
+        raise HTTPException(status_code=409, detail=VIEW_CALL_CANCELLED_TEXT) from exc
+    finally:
+        watcher.cancel()
+        await asyncio.wait({watcher})
+        if not watcher.cancelled():
+            watcher.result()
+
+
+def _report_late_failure(work: asyncio.Future[Any]) -> None:
+    """A shielded worker can fail after the request that awaited it has gone."""
+
+    if not work.cancelled() and (error := work.exception()) is not None:
+        logger.warning("view_call_failed_after_cancellation", exc_info=error)
+
+
 async def run(app: Any, invoke: Callable[[], Any], *, request: Any = None) -> Any:
     """Run the blocking ``invoke`` on a worker thread, cancellable as described above."""
 
@@ -124,6 +166,7 @@ async def run(app: Any, invoke: Callable[[], Any], *, request: Any = None) -> An
     except asyncio.CancelledError:
         logger.info("%s reason=caller_cancelled", VIEW_CALL_CANCELLED)
         event.set()
+        work.add_done_callback(_report_late_failure)
         raise
     finally:
         if watcher is not None:
@@ -139,6 +182,7 @@ __all__ = [
     "bound_here",
     "cancel_all",
     "event",
+    "open_while_connected",
     "requested",
     "run",
 ]

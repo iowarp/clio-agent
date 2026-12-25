@@ -10,6 +10,7 @@ from clio_agent.gact.plugin_tabs import PluginTabError, plugin_tabs
 from clio_agent.gact.protocol_v3 import A2UI_V091
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.gact.view_call_cancel import open_while_connected
 
 
 def _error(status: int, code: str, message: str) -> HTTPException:
@@ -34,10 +35,10 @@ def register_plugin_tab_routes(app: FastAPI) -> None:
         return {"tabs": plugin_tabs(app).list(sid)}
 
     @app.post("/v1/sessions/{sid}/plugin-tabs/{plugin}/{tab}/open")
-    async def open_plugin_tab(sid: str, plugin: str, tab: str) -> dict[str, Any]:
+    async def open_plugin_tab(sid: str, plugin: str, tab: str, request: Request) -> dict[str, Any]:
         require_session(sid)
         try:
-            return await plugin_tabs(app).open(sid, plugin, tab)
+            return await open_while_connected(request, plugin_tabs(app).open(sid, plugin, tab))
         except PluginTabError as exc:
             raise _error(exc.status, exc.reason, str(exc)) from exc
 

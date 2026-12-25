@@ -32,7 +32,6 @@ from clio_agent.gact.a2ui import (
     validate_client_action,
 )
 from clio_agent.gact.events import Event
-from clio_agent.gact.plugin_page_startup import page_startups
 from clio_agent.gact.plugin_tab_revisions import carry_revisions, new_lifecycle
 from clio_agent.gact.runtime import egress_declared
 from clio_agent.gact.server_actions import (
@@ -335,8 +334,8 @@ class PluginTabs:
 
     def _fold_contents(
         self, state: TabState, contents: builtins.list[Any]
-    ) -> tuple[Surfaces, str, str]:
-        """The tab's surfaces from one ``resources/read``, or ``({}, reason, detail)``."""
+    ) -> tuple[Surfaces, PayloadOutcome | None]:
+        """Fold one read without publishing a refusal from an abandoned worker."""
 
         from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
 
@@ -370,12 +369,13 @@ class PluginTabs:
                 refusal = refusal_of(exc)
                 outcome.reason, outcome.detail = refusal.reason, refusal.detail
             if outcome.reason:
-                publish_refusal(self._app, state.session_id, state.scope, tool="", outcome=outcome)
-                return {}, outcome.reason, outcome.detail
+                return {}, outcome
             first = False
-        return surfaces, "", ""
+        return surfaces, None
 
-    async def _read(self, state: TabState) -> tuple[Surfaces, str, str]:
+    async def _read(
+        self, state: TabState, *, on_server_ready: Callable[[], None] | None = None
+    ) -> tuple[Surfaces, str, str]:
         from clio_agent.gact import view_call_cancel  # noqa: PLC0415
         from clio_agent.gact.mcp_apps import _run_bound  # noqa: PLC0415
         from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
@@ -385,7 +385,6 @@ class PluginTabs:
 
         namespace, uri = state.watch_key
         locale = request_locale.current() or state.locale
-        startups = page_startups(self._app)
         stopped = object()
 
         def shutting_down() -> bool:
@@ -407,12 +406,13 @@ class PluginTabs:
                 return stopped
             if cancelled():
                 return stopped
-            startups.server_ready(state.session_id, state.plugin, state.tab)
+            if on_server_ready is not None:
+                on_server_ready()
             return executor.read_resource(namespace, uri)
 
         try:
             with request_locale.scope(locale):
-                result = await _run_bound(self._app, state.session_id, read)
+                result = await _run_bound(self._app, state.session_id, read, join_host_start=True)
             if result is stopped:
                 cause = "server_shutdown" if shutting_down() else "view_cancelled"
                 raise PluginTabError(503, SERVER_UNAVAILABLE, f"Tab read cancelled: {cause}")
@@ -424,7 +424,11 @@ class PluginTabs:
             raise PluginTabError(502, RESOURCE_FAILED, str(exc)) from exc
         except Exception as exc:  # noqa: BLE001 - forwards: a failed read is the tab's typed state
             raise PluginTabError(502, RESOURCE_FAILED, f"{type(exc).__name__}: {exc}") from exc
-        return await run_off_loop(self._fold_contents, state, _contents(result))
+        surfaces, refusal = await run_off_loop(self._fold_contents, state, _contents(result))
+        if refusal is not None:
+            publish_refusal(self._app, state.session_id, state.scope, tool="", outcome=refusal)
+            return {}, refusal.reason, refusal.detail
+        return surfaces, "", ""
 
     async def _subscribe(self, state: TabState, *, subscribed: bool) -> bool:
         from mcp.shared.exceptions import MCPError  # noqa: PLC0415
@@ -460,7 +464,14 @@ class PluginTabs:
 
     # -- open, close, refresh ----------------------------------------------------
 
-    async def open(self, session_id: str, plugin: str, tab: str) -> dict[str, Any]:
+    async def open(
+        self,
+        session_id: str,
+        plugin: str,
+        tab: str,
+        *,
+        on_server_ready: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
         self._ensure_listener()
         declared = self._declared(session_id, plugin, tab)
         key: TabKey = (session_id, plugin, tab)
@@ -473,18 +484,24 @@ class PluginTabs:
                 "surfaces": [],
                 "revision": 0,
             }
+        # An open is provisional until its own read answers. Cancellation must not
+        # install an unwatched tab, or change the locale/watch of a live sibling.
         with self._lock:
-            state = self._open.get(key)
-            if state is None:
-                state = TabState(session_id, plugin, tab, declared, scope)
-                self._open[key] = state
-            state.locale = request_locale.current() or state.locale
+            state = self._open.get(key) or TabState(session_id, plugin, tab, declared, scope)
         try:
-            surfaces, reason, detail = await self._read(state)
+            surfaces, reason, detail = await self._read(state, on_server_ready=on_server_ready)
         except PluginTabError as exc:
+            caller = asyncio.current_task()
+            if caller is not None and caller.cancelling():
+                logger.exception(
+                    "plugin_tab_read_failed_after_cancellation plugin=%s tab=%s", plugin, tab
+                )
+                raise asyncio.CancelledError from exc
             self._unavailable(key, exc.reason, str(exc))
             with self._lock:
                 # The records stay, so the tab's next read keeps their revisions rising.
+                state = self._open.get(key) or state
+                state.locale = request_locale.current() or state.locale
                 state.reason, state.detail = exc.reason, str(exc)
             return {
                 "tab": _tab_wire(declared, reason=exc.reason, detail=str(exc)),
@@ -492,16 +509,19 @@ class PluginTabs:
                 "revision": state.revision,
             }
         with self._lock:
+            # A live remount that answers after close still wins. If another open
+            # already answered, use its current revisions and single subscription.
+            current = self._open.get(key)
+            if current is None:
+                self._open[key] = state
+                state.subscribed = False
+            else:
+                state = current
+            state.locale = request_locale.current() or state.locale
             self._failures.pop(key, None)
             surfaces = carry_revisions(state.surfaces, surfaces)
             state.surfaces, state.reason, state.detail = surfaces, reason, detail
             state.revision += 1
-            if self._open.get(key) is None:
-                # A close finished while this open was reading. The client's requests race
-                # on separate connections (a remount sends open, close, open), and this open
-                # answers last, so the tab is open: keep it, and watch it again.
-                self._open[key] = state
-                state.subscribed = False
             need_subscribe = not state.subscribed and (
                 state.subscribe_task is None or state.subscribe_task.done()
             )

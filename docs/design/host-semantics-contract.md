@@ -356,6 +356,10 @@ POST /v1/sessions/{sid}/plugin-tabs/{plugin}/{tab}/actions
 - `open` and `close` may race: a client that remounts sends `open`, `close`, `open` on
   separate connections, and they can arrive in any order. An `open` that answers after
   a `close` keeps the tab open and watched, so the last answer the client got holds.
+  A disconnected `open` does not count as an answer. CLIO drops just that request's
+  wait and any late read result, not the shared server startup, another open, or
+  an existing watch. Aborting a re-read leaves the current tab in place; to remove
+  it, abort the pending request and send `close`.
 - `open` sends `resources/read` for the tab's resource and starts watching it for
   updates. The read result is the tab's whole state: its A2UI items replace every
   surface the tab held. The first batch must start with `createSurface`.
@@ -477,7 +481,9 @@ POST /v1/plugin-pages/{plugin}/{page}/actions
   come in that order. A page not opened since CLIO started is `idle` with every step
   `pending` and `elapsed_ms` 0. A failed open is `failed`, its step in progress
   `failed`, and `error` says why; the next `open` starts a new record. Opens that
-  overlap share one record. The route reads only the record, so polling is cheap.
+  overlap share one record. If all waiters disconnect before it settles, `status`
+  returns to the previous result (or `idle` on a first open). The route reads only
+  the record, so polling is cheap.
 
 - The list covers every installed plugin that declares a page. An untrusted plugin's
   page is `available: false, reason: "plugin_not_trusted"`, and opening it is 409 with

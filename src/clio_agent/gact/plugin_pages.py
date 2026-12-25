@@ -230,16 +230,15 @@ async def _await_local_prebuilt_sync(app: Any) -> None:
             return
         try:
             await asyncio.wait_for(ready_event.wait(), timeout=15.0)
-        except (TimeoutError, asyncio.CancelledError):
+        except TimeoutError:
             pass
         return
     sync_task = getattr(app.state, "plugin_sync_task", None)
     if sync_task is None or sync_task.done():
         return
-    try:
-        await asyncio.wait_for(asyncio.shield(sync_task), timeout=15.0)
-    except (TimeoutError, asyncio.CancelledError, Exception):  # noqa: BLE001
-        pass
+    # Only wait for settlement. The sync owner reports its outcome; cancellation
+    # of this request must neither stop the shared sync nor be swallowed here.
+    await asyncio.wait({sync_task}, timeout=15.0)
 
 
 class PluginPages:
@@ -293,7 +292,7 @@ class PluginPages:
 
         from clio_agent.gact import session_warmup  # noqa: PLC0415
         from clio_agent.gact.agents.resolution import SessionAgentUnavailable  # noqa: PLC0415
-        from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+        from clio_agent.gact.off_loop import join_off_loop, run_off_loop  # noqa: PLC0415
 
         if row is None:
             row = await self._row(plugin, page)
@@ -304,12 +303,14 @@ class PluginPages:
                     raise PluginTabError(
                         404, "plugin_page_not_open", f"page {plugin}/{page} is not open"
                     )
-                await run_off_loop(_adopt_default_model, self._app, found)
+                await join_off_loop(_adopt_default_model, self._app, found)
                 if create:
-                    await run_off_loop(_follow_updates, self._app, found)
+                    await join_off_loop(_follow_updates, self._app, found)
                 return found
             try:
-                context = await run_off_loop(_create_context, self._app, row)
+                # Keep the lock until a store write already in progress settles.
+                # A retry must find that context, not create a second one.
+                context = await join_off_loop(_create_context, self._app, row)
             except SessionAgentUnavailable as exc:
                 raise PluginTabError(422, exc.reason, str(exc)) from exc
         # Start the plugin's servers now unless a live conversation fleet already has it.
@@ -334,33 +335,40 @@ class PluginPages:
 
         first_chat_gate.note_page_open_started(self._app)
         startups = page_startups(self._app)
-        startups.begin(plugin, page)
+        startup = startups.begin(plugin, page)
         try:
             declared = await self._row(plugin, page)
-            startups.attach(plugin, page, namespace=str(declared["server"]))
+            startups.attach(startup, str(declared["server"]))
             context = await self.context(
                 plugin, page, create=True, row=declared, warmup_trigger=None
             )
-            startups.attach(plugin, page, context=context)
             tabs = plugin_tabs(self._app)
-            opened = await tabs.open(context, plugin, page)
-        except PluginTabError as exc:
-            startups.fail(plugin, page, str(exc))
-            raise
+            opened = await tabs.open(
+                context, plugin, page, on_server_ready=lambda: startups.server_ready(startup)
+            )
         except asyncio.CancelledError:
-            startups.fail(plugin, page, "the page open was cancelled")
+            startups.abandon(plugin, page, startup)
             raise
         except Exception as exc:
-            startups.fail(plugin, page, f"{type(exc).__name__}: {exc}")
+            # A joined context write can fail while cancellation is pending.
+            caller = asyncio.current_task()
+            if caller is not None and caller.cancelling():
+                startups.abandon(plugin, page, startup)
+                logger.exception(
+                    "plugin_page_open_failed_after_cancellation plugin=%s page=%s", plugin, page
+                )
+                raise asyncio.CancelledError from exc
+            detail = str(exc) if isinstance(exc, PluginTabError) else f"{type(exc).__name__}: {exc}"
+            startups.fail(startup, detail)
             raise
         finally:
             first_chat_gate.note_page_open_finished(self._app)
         tab = dict(opened["tab"])
         if tab.get("available", True):
-            startups.ready(plugin, page)
+            startups.ready(startup)
         else:
             detail = tabs.failure_detail(context, plugin, page)
-            startups.fail(plugin, page, detail or str(tab.get("reason") or ""))
+            startups.fail(startup, detail or str(tab.get("reason") or ""))
         row = {**tab, "page": page, "context_session_id": context}
         return {
             "page": row,

@@ -68,7 +68,8 @@ class _Step:
 @dataclass
 class _Startup:
     state: str = STARTING
-    context: str = ""
+    waiters: int = 1
+    previous: _Startup | None = None
     namespace: str = ""
     error: str = ""
     steps: dict[str, _Step] = field(default_factory=lambda: {step: _Step() for step in STEPS})
@@ -81,7 +82,7 @@ class PageStartups:
         self._lock = threading.Lock()
         self._records: dict[tuple[str, str], _Startup] = {}
 
-    def begin(self, plugin: str, page: str) -> None:
+    def begin(self, plugin: str, page: str) -> _Startup:
         """A new open of the page: its environment is being prepared.
 
         An open already in progress keeps its record; this one joins it.
@@ -91,56 +92,61 @@ class PageStartups:
         with self._lock:
             current = self._records.get((plugin, page))
             if current is not None and current.state == STARTING:
-                return
-            record = _Startup()
+                current.waiters += 1
+                return current
+            record = _Startup(previous=current)
             record.steps[STEP_ENV].begin(now)
             self._records[(plugin, page)] = record
+            return record
 
-    def attach(self, plugin: str, page: str, *, context: str = "", namespace: str = "") -> None:
-        """What the open learned: the page's server, then its context session.
-
-        Once the context is known, the tab read that follows in it is this open's.
-        """
+    def abandon(self, plugin: str, page: str, record: _Startup) -> None:
+        """Only the last abandoned waiter withdraws an unfinished startup."""
 
         with self._lock:
-            record = self._records.get((plugin, page))
-            if record is not None and record.state == STARTING:
-                record.context = context or record.context
-                record.namespace = namespace or record.namespace
+            record.waiters -= 1
+            key = (plugin, page)
+            if record.waiters or record.state != STARTING or self._records.get(key) is not record:
+                return
+            if record.previous is None:
+                del self._records[key]
+            else:
+                self._records[key] = record.previous
 
-    def server_ready(self, session_id: str, plugin: str, page: str) -> None:
+    def attach(self, record: _Startup, namespace: str) -> None:
+        """Attach the server to this startup, not to a later retry."""
+
+        with self._lock:
+            if record.state == STARTING:
+                record.namespace = namespace
+
+    def server_ready(self, record: _Startup) -> None:
         """The page's server is up: the environment and server steps are done."""
 
         now = time.monotonic()
         with self._lock:
-            record = self._records.get((plugin, page))
-            if record is None or record.state != STARTING or record.context != session_id:
+            if record.state != STARTING:
                 return
             record.steps[STEP_ENV].finish(now)
             record.steps[STEP_SERVER].finish(now)
             record.steps[STEP_PAGE].begin(now)
 
-    def ready(self, plugin: str, page: str) -> None:
+    def ready(self, record: _Startup) -> None:
         """The page's resource was read: the open is done."""
 
         now = time.monotonic()
         with self._lock:
-            record = self._records.get((plugin, page))
-            if record is None or record.state != STARTING:
+            if record.state != STARTING:
                 return
             for step in STEPS:
                 record.steps[step].finish(now)
             record.state = READY
+            record.previous = None
 
-    def fail(self, plugin: str, page: str, error: str) -> None:
+    def fail(self, record: _Startup, error: str) -> None:
         """The open failed: the step in progress (or the first unfinished one) failed."""
 
         now = time.monotonic()
         with self._lock:
-            record = self._records.get((plugin, page))
-            if record is None:
-                record = _Startup()
-                self._records[(plugin, page)] = record
             if record.state != STARTING:
                 return
             self._follow_preparation(record, now)
@@ -153,6 +159,7 @@ class PageStartups:
             if failing := (active or unfinished)[:1]:
                 failing[0].finish(now, FAILED)
             record.state = FAILED
+            record.previous = None
             record.error = (error or "the page did not open")[:MAX_ERROR]
 
     def status(self, plugin: str, page: str) -> dict[str, Any]:
