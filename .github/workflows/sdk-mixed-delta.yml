@@ -1,0 +1,98 @@
+name: Ordered child release and mixed wait on isolated SDK fix
+on:
+  push:
+    branches: [jaimecernuda-proof-sdk-wait-snapshot]
+permissions:
+  contents: read
+jobs:
+  mixed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      PRODUCT: ebfe1b029ae345277289d007ddd6f45ff17cbc3d
+      BASE: cd4c24e5e41b297a988aba4966b0e113d1f5900a
+      CLIO_DEFAULT_MARKETPLACE: ${{ github.workspace }}/candidate/external/clio-agent-marketplace
+      PYTHONUNBUFFERED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: driver
+          persist-credentials: false
+          sparse-checkout: proof
+          fetch-depth: 3
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          ref: ${{ env.PRODUCT }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Reproduce with exact installed wheel and matching controlled model
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git -C ../driver rev-parse HEAD^)" = "$PRODUCT"
+          test "$(git -C ../driver rev-parse HEAD^^)" = "$BASE"
+          test "$(git -C ../driver diff --name-only HEAD^^ HEAD^)" = src/clio_agent/gact/task_operations.py
+          git -C ../driver diff --exit-code HEAD^ HEAD -- . ':(exclude)proof/*' ':(exclude).github/workflows/sdk-mixed-delta.yml'
+          git log -1 --format='%H %T'
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          test "$(git rev-parse HEAD:external/gact-tui)" = 5a8785538ab3bf2f3fb94ba093cf058dc22dba01
+          git ls-tree HEAD external/
+          git submodule update --init --depth=1 external/clio-agent-marketplace
+          test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = 0b39a03b84838bbeaa1465715a9f96066efc1fd1
+          grep -F 'clio-kit.git?rev=ae64370b33cf87822804310aab8c132c78b2f941#ae64370b33cf87822804310aab8c132c78b2f941' uv.lock
+          uv sync --python 3.14 --frozen --extra dev --no-install-project --quiet
+          export PATH="$PWD/.venv/bin:$PATH"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/base"
+          git -C ../driver archive "$BASE" src catalogs pyproject.toml README.md uv.lock | tar -x -C "$RUNNER_TEMP/base"
+          cp ../driver/proof/test_*.py e2e/
+          cp tests/test_gact/test_session_export_rewind.py e2e/
+          sha256sum e2e/test_mixed_1971.py e2e/test_children_2371.py e2e/conftest.py scripts/scripted_model_server.py
+          for control in 1 0; do
+            src="$PWD"
+            if [[ "$control" == 1 ]]; then src="$RUNNER_TEMP/base"; fi
+            uv build --wheel --python .venv/bin/python --out-dir "$RUNNER_TEMP/wheels$control" "$src"
+            uv pip install --python .venv/bin/python --no-deps --reinstall "$RUNNER_TEMP/wheels$control"/*.whl
+            uv pip check --python .venv/bin/python
+            cmp "$src/src/clio_agent/gact/task_operations.py" .venv/lib/python3.14/site-packages/clio_agent/gact/task_operations.py
+            sha256sum .venv/lib/python3.14/site-packages/clio_agent/gact/task_operations.py
+            if [[ "$control" == 0 ]]; then echo "FIX_READY=yes" >> "$GITHUB_ENV"; fi
+            CONTROL=$control CLIO_SKIP_BACKGROUND_PACKAGE_PREP=1 CLIO_MCP_PAGE_PRESTART_S=0 python -I -B -m pytest -vs --tb=short --maxfail=2 -p no:cacheprovider e2e/test_interrupt.py || failed=1
+          done
+          exit "${failed:-0}"
+      - name: Same mixed wait, idle wake, Stop and restart
+        if: "!cancelled() && env.FIX_READY == 'yes'"
+        working-directory: candidate
+        run: |
+          python -I -B ../driver/proof/run.py mixed
+      - name: Retained results, wire selection and notices
+        if: "!cancelled() && env.FIX_READY == 'yes'"
+        working-directory: candidate
+        run: python -I -B ../driver/proof/run.py rewind
+      - name: Full synthetic wait outputs and settled statuses
+        if: always()
+        working-directory: candidate
+        run: |
+          .venv/bin/python -I -B - <<'PY'
+          import json
+          from pathlib import Path
+          for path in sorted(Path("children-evidence").glob("case-*.json")):
+              data=json.loads(path.read_text())
+              print(path.name, data.get("marks"))
+              for key in ("kids_settled","after_restart"):
+                  for name, row in (data.get(key) or {}).items():
+                      print(name, {k:row.get(k) for k in ["task_id","status","live_state","updated_at"]})
+              for key in ("wait_result","rewait_result","M_wait","N_wait"):
+                  if key in data:
+                      print(key, len(data[key]), data[key][:14000])
+              for part in data.get("parent_tools_after_window", []):
+                  if part["tool"].endswith("wait_tasks"):
+                      print("PART", part["type"], part["state"], part["input"], str(part.get("content"))[:1400])
+              for check in data.get("checks",[]):
+                  if not check["ok"]:
+                      print("FAILED", check["check"], check["detail"])
+          PY
