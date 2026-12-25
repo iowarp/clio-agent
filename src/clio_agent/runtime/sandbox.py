@@ -133,6 +133,22 @@ class ConfinedSpawn:
     cleanup_dirs: tuple[str, ...] = ()
     codex_layer: LayerHold | None = None  # the spawn's Codex ``-p`` layer, dropped on release
 
+    def launch_env(self, env: Mapping[str, str]) -> dict[str, str]:
+        """Add fence launcher inputs to a filtered environment, applying policy last."""
+        result = dict(env)
+        if self.codex_layer is not None:
+            from clio_agent.runtime.sandbox_codex_probe import codex_home_dir
+
+            # An explicit CODEX_HOME in the parent may have been filtered out.
+            result["CODEX_HOME"] = str(codex_home_dir().absolute())
+            if _is_mxc(self.result):
+                # MXC needs the host paths before it installs the private child profile.
+                for key in ("SYSTEMDRIVE", "SYSTEMROOT", *MXC_CONTAINER_ENV_KEYS):
+                    if value := os.environ.get(key):
+                        result[key] = value
+        result.update(self.env_overlay)
+        return result
+
     def release(self) -> None:
         """Close this spawn's per-child egress channel once its child has exited (idempotent).
 

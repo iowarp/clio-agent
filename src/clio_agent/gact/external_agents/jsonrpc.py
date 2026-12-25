@@ -133,7 +133,7 @@ class JsonRpcClient:
             confined_spawn = plan
             spawn_cmd = plan.command
             spawn_args = list(plan.args)
-            merged_env.update(plan.env_overlay)
+            merged_env = plan.launch_env(merged_env)
             extra_popen.update(plan.popen_kwargs)
             confinement_status = "active"
             active_mechanism = str(r.mechanism or "")

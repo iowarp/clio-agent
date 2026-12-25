@@ -137,14 +137,15 @@ def _run_confined(
             timeout=30,
             capture_output=True,
             stdin=subprocess.DEVNULL,
-            env={
-                **{k: os.environ[k] for k in ("PATH", "SystemRoot") if k in os.environ},
-                "HOME": str(home.parent),
-                "PYTHONSAFEPATH": "1",
-                "PYTHONDONTWRITEBYTECODE": "1",
-                **env,
-                **plan.env_overlay,
-            },
+            env=plan.launch_env(
+                {
+                    **{k: os.environ[k] for k in ("PATH", "SYSTEMROOT") if k in os.environ},
+                    "HOME": str(home.parent),
+                    "PYTHONSAFEPATH": "1",
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                    **env,
+                },
+            ),
             **plan.popen_kwargs,
         )
     finally:
