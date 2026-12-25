@@ -20,6 +20,10 @@ Content-Type: application/json
 is ready. `disabled` means `tools.mcp.session_warmup` /
 `CLIO_MCP_SESSION_WARMUP` is off. `unavailable` means the agent executor is not
 available yet. Unknown workspaces return 404; unavailable roots return 409.
+An unreadable MCP configuration also returns 409. If a required saved connection
+is missing, explicit preparation returns 422 `agent_unavailable` with
+`error.details.reason` set to `mcp_connection_unavailable`. Automatic preparation
+logs that failure without failing a saved workspace, a defaults change or launch.
 
 The connected agent resolves its registered workspace root and the persisted
 session-default agent (the session defaults' `agent_ref`, else `clio/standard`),

@@ -101,7 +101,7 @@ def mark_agent_ready(app: Any, agent: Any, *, boot: bool = False) -> None:
 
                 if getattr(app.state, "server_boot", False):
                     await first_chat_gate.wait_for_background_slot(app)
-                await workspace_warmup.start_workspace_warmup_async(app)
+                await workspace_warmup.start_workspace_warmup_async(app, best_effort=True)
                 plugin_prebuild.schedule_once(app)
 
             app.state.deferred_agent_prep_task = loop.create_task(

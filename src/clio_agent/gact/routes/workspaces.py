@@ -326,7 +326,9 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
                 lambda: _emit_boundary_root(app, ws.id, ws.root_path, grantor=_GRANTOR_USER)
             )
             # Its default-agent servers start now, off this request (and are reaped idle).
-            await start_workspace_warmup_async(app, ws.root_path, workspace_id=ws.id)
+            await start_workspace_warmup_async(
+                app, ws.root_path, workspace_id=ws.id, best_effort=True
+            )
         return project_for_request(
             request,
             v3=lambda: JSONResponse(content=workspace_to_v3(ws), status_code=201),

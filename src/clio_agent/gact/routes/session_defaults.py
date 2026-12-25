@@ -101,5 +101,5 @@ def register_session_defaults_routes(app: FastAPI) -> None:
             from clio_agent.gact import workspace_warmup  # noqa: PLC0415
 
             # Publish the persisted change before yielding to another patch or cancellation.
-            await workspace_warmup.start_workspace_warmup_async(app)
+            await workspace_warmup.start_workspace_warmup_async(app, best_effort=True)
         return response

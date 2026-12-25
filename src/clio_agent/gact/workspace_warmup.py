@@ -61,7 +61,12 @@ class _Plan:
 
 
 def _prepare(
-    app: Any, root: str | None, close_after: bool, workspace_id: str = ""
+    app: Any,
+    root: str | None,
+    close_after: bool,
+    workspace_id: str = "",
+    *,
+    best_effort: bool = False,
 ) -> _Plan | WarmupStatus:
     """Resolve the fleet off-loop, without reserving it on behalf of a cancelled caller."""
     if root is None and close_after:
@@ -80,13 +85,25 @@ def _prepare(
     if not root:
         return "unavailable"
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        SessionAgentUnavailable,
         agent_server_set,
         default_agent_ref,
         default_conversation_mode,
     )
+    from clio_agent.gact.mcp_user_configuration import McpUserConfigurationError  # noqa: PLC0415
 
     ref, mode = default_agent_ref(app), default_conversation_mode(app)
-    server_set = agent_server_set(app, ref)
+    try:
+        server_set = agent_server_set(app, ref)
+    except (SessionAgentUnavailable, McpUserConfigurationError, OSError) as exc:
+        if not best_effort:
+            raise
+        logger.warning(
+            "workspace_warmup_failed agent=%s reason=%s",
+            ref,
+            exc.reason if isinstance(exc, SessionAgentUnavailable) else type(exc).__name__,
+        )
+        return "unavailable"
     if (
         workspace_id
         and getattr(app.state.workspaces.get(workspace_id), "root_path", None) != registered
@@ -113,7 +130,7 @@ def _reserve(app: Any, plan: _Plan) -> _Key | WarmupStatus:
 
 def start_launch_warmup(app: Any) -> WarmupStatus:
     """Start the launch fleet for a synchronous standalone caller."""
-    return _start_prepared(app, _prepare(app, None, True))
+    return _start_prepared(app, _prepare(app, None, True, best_effort=True))
 
 
 def start_workspace_warmup(app: Any, root: str, *, close_after: bool = False) -> WarmupStatus:
@@ -144,16 +161,20 @@ def _start_prepared(app: Any, plan: _Plan | WarmupStatus) -> WarmupStatus:
 
 
 async def start_workspace_warmup_async(
-    app: Any, root: str | None = None, *, workspace_id: str = ""
+    app: Any, root: str | None = None, *, workspace_id: str = "", best_effort: bool = False
 ) -> WarmupStatus:
     """Await only resolution; keep one revision reader through the background fleet.
 
     An omitted root selects the private launch fleet, closed after listing.
+    Launch and post-save callers log resolution failures; an explicit warmup
+    request needs the error itself to tell the client what to fix.
     """
     gate = warmup_revision.revision_gate(app)
 
     async def prepare() -> _Plan | WarmupStatus:
-        plan = await join_off_loop(_prepare, app, root, root is None, workspace_id)
+        plan = await join_off_loop(
+            _prepare, app, root, root is None, workspace_id, best_effort=best_effort
+        )
         if warmup_revision.revision_gate(app) is not gate:
             logger.info("workspace_warmup_revision_gate_changed")
             return "unavailable"

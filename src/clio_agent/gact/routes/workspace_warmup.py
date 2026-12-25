@@ -4,6 +4,8 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 
+from clio_agent.gact.agents.resolution import SessionAgentUnavailable
+from clio_agent.gact.mcp_user_configuration import McpUserConfigurationError
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.workspace_warmup import WarmupStatus, start_workspace_warmup_async
 
@@ -24,4 +26,16 @@ def register_workspace_warmup_route(app: FastAPI) -> None:
     async def warmup_workspace(wid: str) -> dict[str, WarmupStatus]:
         """Warm the registered root on this service, including remote services."""
         root = await run_off_loop(registered_root, wid)
-        return {"status": await start_workspace_warmup_async(app, root, workspace_id=wid)}
+        try:
+            status = await start_workspace_warmup_async(app, root, workspace_id=wid)
+        except SessionAgentUnavailable as exc:
+            from clio_agent.gact.routes.session_creation import (  # noqa: PLC0415
+                agent_unavailable_envelope,
+            )
+
+            raise HTTPException(status_code=422, detail=agent_unavailable_envelope(exc)) from exc
+        except McpUserConfigurationError as exc:
+            raise HTTPException(
+                status_code=409, detail="Cannot read the saved MCP configuration."
+            ) from exc
+        return {"status": status}
