@@ -321,7 +321,7 @@ def collect_health_report(app: FastAPI) -> RuntimeReport:
     return refused_provider_report(report, server_model_refusal(app))
 
 
-#: A report this young is served as is; an older one is refreshed by one collection
+#: A report this young is reused; an older one is refreshed by one collection
 #: while polls keep getting it, up to HEALTH_STALE_S.
 HEALTH_FRESH_S = 10.0
 HEALTH_STALE_S = 30.0
@@ -358,32 +358,34 @@ async def shared_health_report(app: FastAPI) -> RuntimeReport:
     within :data:`HEALTH_FRESH_S` of a collection reuse it; after that, one refresh
     runs on the owner's own thread while polls get the previous report, so a burst of
     polls never runs a burst of doctors. A changed agent or LM bind waits for a new
-    collection.
+    collection. The sandbox verdict is read live even when the report is reused.
     """
+    from clio_agent.gact.sandbox_setup import current_sandbox_row  # noqa: PLC0415
 
     cached = getattr(app.state, "boot_doctor_cached_report", None)
     cached_until = float(getattr(app.state, "boot_doctor_cached_until", 0.0) or 0.0)
+    live_rows: list[IntegrationStatus] = []
     if cached is not None and time.monotonic() < cached_until:
-        from clio_agent.gact.sandbox_setup import current_sandbox_row  # noqa: PLC0415
         from clio_agent.runtime.clio_core_health import (  # noqa: PLC0415
             probe_clio_core_attach,
             probe_clio_core_daemon_replacement,
         )
 
-        # The banner can fall back to health. A previous boot's fence verdict
-        # says nothing about this boot's verification.
-        live_rows = [
-            *probe_clio_core_attach(),
-            *probe_clio_core_daemon_replacement(),
-            current_sandbox_row(app),
-        ]
-        live_names = {row.name for row in live_rows}
-        merged = [row for row in cached.integrations if row.name not in live_names] + live_rows
-        return RuntimeReport(integrations=merged)
-    if cached is not None:
-        app.state.boot_doctor_cached_report = None
+        report = cached
+        live_rows = [*probe_clio_core_attach(), *probe_clio_core_daemon_replacement()]
+    else:
+        if cached is not None:
+            app.state.boot_doctor_cached_report = None
+        report = await _health_results(app).get(
+            _health_key(app), lambda: collect_health_report(app)
+        )
 
-    return await _health_results(app).get(_health_key(app), lambda: collect_health_report(app))
+    # Verification or manual setup can settle during collection or cache reuse.
+    # Read after the await, without writing the new verdict into either cache.
+    live_rows.append(current_sandbox_row(app))
+    live_names = {row.name for row in live_rows}
+    merged = [row for row in report.integrations if row.name not in live_names] + live_rows
+    return RuntimeReport(integrations=merged, generated_at=report.generated_at)
 
 
 def register_system_routes(app: FastAPI, deps: "GactDeps") -> None:

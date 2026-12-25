@@ -464,7 +464,8 @@ before the other `/v1` routes stop returning 503:
 
 The same row in `GET /v1/health` `integrations[]` (`name: "sandbox"`) carries
 `active`, `acknowledgement_required`, `warning`, `reason`, `summary` and
-`next_action`; those three new fields are null on every other row.
+`next_action`. When present, the sandbox row reflects current verification and
+setup state even if the rest of the doctor report is cached.
 
 ### Windows preparation and progress
 
