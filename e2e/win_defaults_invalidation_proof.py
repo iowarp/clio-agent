@@ -1077,14 +1077,21 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         assert submit_btn.is_disabled() is False, (
                             "Send button should not be blanket-disabled with no provider"
                         )
+                        # Keyboard Enter submit must refuse cleanly while preserving both
+                        # draft text and input focus inside the composer.
+                        page.keyboard.press("Enter")
+                        page.wait_for_timeout(500)
+                        assert _composer_text(composer) == refusal_draft, (
+                            f"Draft text lost on Enter no-provider refusal: {_composer_text(composer)!r}"
+                        )
+                        focused_in_composer = _composer_is_focused(page)
+                        assert focused_in_composer is True, (
+                            "Input focus not preserved on Enter no-provider refusal"
+                        )
+                        # Clicking the Send button must also refuse cleanly without creating a
+                        # session, preserving draft text and keeping focus inside the composer.
                         submit_btn.click()
-                        focus_deadline = time.monotonic() + 3.0
-                        focused_in_composer = False
-                        while time.monotonic() < focus_deadline:
-                            if _composer_is_focused(page):
-                                focused_in_composer = True
-                                break
-                            page.wait_for_timeout(100)
+                        page.wait_for_timeout(500)
                         after_refusal_val = _composer_text(composer)
                         assert after_refusal_val == refusal_draft, (
                             f"Draft text lost on no-provider refusal: {after_refusal_val!r}"
@@ -1093,8 +1100,16 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         assert "sends when connected" not in body_after_refusal, (
                             "Send was held ('Sends when connected') instead of refused on settled draft"
                         )
-                        assert focused_in_composer is True, (
-                            "Focus not preserved on no-provider refusal"
+                        focused_in_composer_box = bool(
+                            page.evaluate(
+                                """() => {
+                                    const box = document.querySelector('[data-slot="clio-composer"]');
+                                    return Boolean(box && box.contains(document.activeElement));
+                                }"""
+                            )
+                        )
+                        assert focused_in_composer_box is True, (
+                            "Focus escaped composer on Send button no-provider refusal"
                         )
                         assert (api1.get("/v1/sessions").json().get("sessions") or []) == [], (
                             "No-provider refusal unexpectedly created a session"
