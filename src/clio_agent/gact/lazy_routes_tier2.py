@@ -61,6 +61,7 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
             "/v1/schedules",
             "/v1/infrastructure",
             "/v1/sandbox",
+            "/v1/system/sandbox",
             "/v1/dashboard",
             "/v1/policy",
             "/v1/auth",
