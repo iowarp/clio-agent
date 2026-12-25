@@ -1,0 +1,78 @@
+name: Isolate mixed wait receipts on baseline and candidate
+on:
+  push:
+    branches: [jaimecernuda-proof-sdk-mixed-delta]
+permissions:
+  contents: read
+jobs:
+  mixed:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        product: [dbe35d7b1aea626fd65283c043121cfe2b146290, cd4c24e5e41b297a988aba4966b0e113d1f5900a]
+    timeout-minutes: 22
+    env:
+      PRODUCT: ${{ matrix.product }}
+      CLIO_DEFAULT_MARKETPLACE: ${{ github.workspace }}/candidate/external/clio-agent-marketplace
+      PYTHONUNBUFFERED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: driver
+          persist-credentials: false
+          sparse-checkout: proof
+          fetch-depth: 2
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          ref: ${{ matrix.product }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Reproduce with exact installed wheel and matching controlled model
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git -C ../driver rev-parse HEAD^)" = cd4c24e5e41b297a988aba4966b0e113d1f5900a
+          git -C ../driver diff --exit-code HEAD^ HEAD -- . ':(exclude)proof/*' ':(exclude).github/workflows/sdk-mixed-delta.yml'
+          git log -1 --format='%H %T'
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          git ls-tree HEAD external/
+          git submodule update --init --depth=1 external/clio-agent-marketplace
+          test "$(git -C external/clio-agent-marketplace rev-parse HEAD)" = 0b39a03b84838bbeaa1465715a9f96066efc1fd1
+          grep -F 'clio-kit.git?rev=ae64370b33cf87822804310aab8c132c78b2f941#ae64370b33cf87822804310aab8c132c78b2f941' uv.lock
+          uv sync --python 3.14 --frozen --extra dev --no-install-project --quiet
+          uv build --wheel --python .venv/bin/python --out-dir "$RUNNER_TEMP/wheels"
+          uv pip install --python .venv/bin/python --no-deps "$RUNNER_TEMP"/wheels/*.whl
+          uv pip check --python .venv/bin/python
+          export PATH="$PWD/.venv/bin:$PATH"
+          cmp src/clio_agent/gact/task_operations.py .venv/lib/python3.14/site-packages/clio_agent/gact/task_operations.py
+          cp ../driver/proof/test_*.py e2e/
+          sha256sum e2e/test_mixed_1971.py e2e/test_children_2371.py e2e/conftest.py scripts/scripted_model_server.py
+          python -I -B ../driver/proof/run.py mixed
+      - name: Full synthetic wait outputs and settled statuses
+        if: always()
+        working-directory: candidate
+        run: |
+          .venv/bin/python -I -B - <<'PY'
+          import json
+          from pathlib import Path
+          for path in sorted(Path("children-evidence").glob("case-*.json")):
+              data=json.loads(path.read_text())
+              print(path.name, data.get("marks"))
+              for key in ("kids_settled","after_restart"):
+                  for name, row in (data.get(key) or {}).items():
+                      print(name, {k:row.get(k) for k in ["task_id","status","live_state","updated_at"]})
+              for key in ("wait_result","rewait_result","M_wait","N_wait"):
+                  if key in data:
+                      print(key, len(data[key]), data[key][:14000])
+              for part in data.get("parent_tools_after_window", []):
+                  if part["tool"].endswith("wait_tasks"):
+                      print("PART", part["type"], part["state"], part["input"], str(part.get("content"))[:1400])
+              for check in data.get("checks",[]):
+                  if not check["ok"]:
+                      print("FAILED", check["check"], check["detail"])
+          PY
