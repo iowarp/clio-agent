@@ -453,8 +453,8 @@ before the other `/v1` routes stop returning 503:
 | Field | Type | Meaning |
 |---|---|---|
 | `active` | bool | Agent tools run inside an OS write fence now. False on the floor, and while a just-activated fence still needs a restart. |
-| `resolved` | bool | A server boot has resolved the backend. Until it is true, wait and ask again; do not warn yet. |
-| `mechanism` | string or null | `codex`, `landlock` or `none`; null until resolved. |
+| `resolved` | bool | The backend verdict is final. While Windows automatically rechecks a missing or stale verification receipt, this is false. Wait and ask again; do not warn yet. |
+| `mechanism` | string or null | `codex`, `landlock` or `none`; null before backend selection. |
 | `reason` | string | Typed reason token, for example `codex_not_installed` or `sandbox_fence_pending_restart`. |
 | `acknowledgement_required` | bool | `resolved and not active`: show the warning and require acknowledgement. |
 | `warning` | string or null | Banner text, present exactly when `acknowledgement_required` is true. |

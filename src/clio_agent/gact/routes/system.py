@@ -364,12 +364,19 @@ async def shared_health_report(app: FastAPI) -> RuntimeReport:
     cached = getattr(app.state, "boot_doctor_cached_report", None)
     cached_until = float(getattr(app.state, "boot_doctor_cached_until", 0.0) or 0.0)
     if cached is not None and time.monotonic() < cached_until:
+        from clio_agent.gact.sandbox_setup import current_sandbox_row  # noqa: PLC0415
         from clio_agent.runtime.clio_core_health import (  # noqa: PLC0415
             probe_clio_core_attach,
             probe_clio_core_daemon_replacement,
         )
 
-        live_rows = [*probe_clio_core_attach(), *probe_clio_core_daemon_replacement()]
+        # The banner can fall back to health. A previous boot's fence verdict
+        # says nothing about this boot's verification.
+        live_rows = [
+            *probe_clio_core_attach(),
+            *probe_clio_core_daemon_replacement(),
+            current_sandbox_row(app),
+        ]
         live_names = {row.name for row in live_rows}
         merged = [row for row in cached.integrations if row.name not in live_names] + live_rows
         return RuntimeReport(integrations=merged)

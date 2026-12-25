@@ -374,9 +374,9 @@ def register_boot_health_route(app: FastAPI) -> None:
         lifted out of ``details`` so the panel need not parse ``summary``), and ``codex_source``
         (``bundled``/``path``/``None`` from codex detection)."""
         from clio_agent.gact.routes.sandbox_setup import sandbox_row_wire  # noqa: PLC0415
-        from clio_agent.runtime.sandbox_doctor import probe_sandbox  # noqa: PLC0415
+        from clio_agent.gact.sandbox_setup import current_sandbox_row  # noqa: PLC0415
 
-        return sandbox_row_wire(probe_sandbox())
+        return sandbox_row_wire(current_sandbox_row(app))
 
     @app.get("/v1/health", name="_clio_boot_health")
     async def _boot_health() -> dict[str, Any]:

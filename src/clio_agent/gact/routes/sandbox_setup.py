@@ -32,12 +32,13 @@ from clio_agent.gact import run_network
 from clio_agent.gact.routes.health_projection import integration_to_wire
 from clio_agent.gact.sandbox_setup import (
     SandboxSetupConflict,
+    current_sandbox_row,
     run_sandbox_setup,
     setup_in_progress,
 )
 from clio_agent.gact.sandbox_setup_progress import setup_progress
 from clio_agent.runtime import sandbox_cli
-from clio_agent.runtime.sandbox_doctor import probe_sandbox, sandbox_acknowledgement
+from clio_agent.runtime.sandbox_doctor import sandbox_acknowledgement
 
 
 def current_platform() -> str:
@@ -108,7 +109,7 @@ def register_sandbox_setup_routes(app: FastAPI) -> None:
                     "status": sandbox_cli.STATUS_NOT_WINDOWS,
                     "reason": REASON_SETUP_UNSUPPORTED,
                     "elevated": False,
-                    "row": sandbox_row_wire(probe_sandbox()),
+                    "row": sandbox_row_wire(current_sandbox_row(app)),
                 },
             )
         try:
@@ -121,7 +122,7 @@ def register_sandbox_setup_routes(app: FastAPI) -> None:
                     "status": exc.reason,
                     "reason": exc.reason,
                     "elevated": False,
-                    "row": sandbox_row_wire(probe_sandbox()),
+                    "row": sandbox_row_wire(current_sandbox_row(app)),
                 },
             )
         return JSONResponse(

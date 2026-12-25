@@ -58,7 +58,9 @@ def emit_boot_state_event(app: Any, state: "sb.SandboxResult | None") -> None:
         )
 
 
-def probe_sandbox(*, state: sb.SandboxResult | None = None) -> IntegrationStatus:
+def probe_sandbox(
+    *, state: sb.SandboxResult | None = None, verification_pending: bool = False
+) -> IntegrationStatus:
     """Report the confinement backend as a doctor row (#975/#976).
 
     READY when an OS fence is active (Codex / Landlock); DEGRADED on the honest floor. The
@@ -132,6 +134,12 @@ def probe_sandbox(*, state: sb.SandboxResult | None = None) -> IntegrationStatus
     from clio_agent.runtime.sandbox_codex_probe import (  # noqa: PLC0415
         REASON_CODEX_LINUX_FENCE_UNAVAILABLE,
     )
+
+    if verification_pending and resolved.reason in (
+        sc.REASON_CODEX_ENFORCEMENT_UNVERIFIED,
+        sc.REASON_CODEX_SETUP_STALE_VERSION,
+    ):
+        details["verification_pending"] = True
 
     codex_missing = (sc.REASON_CODEX_NOT_INSTALLED, sc.REASON_CODEX_VERSION_UNSUPPORTED)
     if resolved.reason in codex_missing and bundled_root() is not None:
@@ -222,13 +230,13 @@ def sandbox_acknowledgement(row: IntegrationStatus) -> dict[str, Any]:
     """The client-facing verdict for the start-up "protected execution is off" banner.
 
     ``active`` is True only when agent tools run inside an OS write fence right now (a READY
-    row). ``resolved`` is False until a server boot has picked a backend, so a client polling
-    during start-up waits instead of warning early. ``acknowledgement_required`` is
+    row). ``resolved`` is False until boot has picked a backend and finished any automatic
+    recheck of an unverified Windows fence. ``acknowledgement_required`` is
     ``resolved and not active``; ``warning`` is the banner text exactly when it is True, and
     ``warning_key`` its stable message key (no params).
     """
     details = row.details if isinstance(row.details, dict) else {}
-    resolved = row.state is not IntegrationState.SKIPPED
+    resolved = row.state is not IntegrationState.SKIPPED and not details.get("verification_pending")
     active = row.state is IntegrationState.READY
     required = resolved and not active
     warning = warning_key = None
