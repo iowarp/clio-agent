@@ -13,12 +13,14 @@ when the URL is public an approved hosted reader also returns its text.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
 
+from clio_agent.platform_paths import win_extended_path
 from clio_agent.search import http
 from clio_agent.search.reasons import SearchNote, note
 from clio_agent.search.records import payload_directory
@@ -94,12 +96,10 @@ def _save_pdf(body: bytes, url: str) -> str:
     import hashlib  # noqa: PLC0415
 
     name = hashlib.sha256(url.encode()).hexdigest()[:16] + ".pdf"
-    try:
-        target = payload_directory() / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(body)
-    except OSError:
-        return ""
+    target = payload_directory() / name
+    os.makedirs(win_extended_path(target.parent), exist_ok=True)
+    with open(win_extended_path(target), "wb") as stream:
+        stream.write(body)
     return str(target)
 
 
@@ -175,7 +175,12 @@ async def web_fetch(url: str, max_chars: int = MAX_CHARS) -> dict[str, Any]:
     elif 200 <= status < 300:
         is_pdf = ctype == "application/pdf" or body[:5] == b"%PDF-"
         if is_pdf:
-            pdf_path = _save_pdf(body, final_url)
+            try:
+                pdf_path = _save_pdf(body, final_url)
+            except OSError as exc:
+                notes.append(
+                    note("search_payload_not_saved", "web_fetch", f"PDF: {exc.strerror or exc}")
+                )
             why = "PDF"
         elif ctype.startswith(_TEXT_TYPES):
             content = (

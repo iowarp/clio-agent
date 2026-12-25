@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 from pathlib import Path
 
 from clio_agent.platform_paths import win_extended_path
@@ -57,9 +58,9 @@ def snapshot(data: bytes, suffix: str) -> tuple[str, str]:
     root = _workspace_root()
     digest = hashlib.sha256(data).hexdigest()
     folder = spill_directory(root, session_id=active_session_id())
-    folder.mkdir(parents=True, exist_ok=True)
+    os.makedirs(win_extended_path(folder), exist_ok=True)
     path = folder / f"viewed-{digest[:24]}{suffix}"
-    if not path.exists():
+    if not os.path.exists(win_extended_path(path)):
         with open(win_extended_path(path), "wb") as stream:
             stream.write(data)
     if path.is_relative_to(root):
