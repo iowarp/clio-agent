@@ -159,6 +159,43 @@ def test_voice_key_save_refuses_without_storing_on_upstream_error(
         assert get_vault().secret(VOICE_SECRET_KEY) is None
 
 
+@pytest.mark.parametrize(
+    "bad_key",
+    [
+        "sk_nonascii_caf\u00e9_secret",
+        "sk_newline\nsecret_line2",
+        "sk_crlf\r\nX-Injected: secret",
+        "sk_nul\x00byte_secret",
+        "sk_zero\u200bwidth_secret",
+        "sk_space inside_secret",
+    ],
+)
+def test_voice_key_rejects_invalid_header_chars_without_network_or_overwrite(
+    isolated_vault: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    bad_key: str,
+) -> None:
+    prior_key = "sk_prior_valid_synth_key_keep"
+    get_vault().set_secret(VOICE_SECRET_KEY, prior_key)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("upstream must not be called for invalid header characters")
+
+    app = _build_voice_app(monkeypatch=monkeypatch, handler=handler)
+    with caplog.at_level(logging.DEBUG), _client(app) as client:
+        resp = client.put("/v1/voice/key", json={"key": bad_key})
+        assert resp.status_code == 422
+        assert resp.json()["error"]["error"] == "voice_key_rejected"
+        assert resp.headers.get("cache-control") == "no-store"
+        assert bad_key not in resp.text
+        assert prior_key not in resp.text
+
+    assert get_vault().secret(VOICE_SECRET_KEY) == prior_key
+    assert bad_key not in caplog.text
+    assert prior_key not in caplog.text
+
+
 def test_voice_validation_and_secret_redaction(
     isolated_vault: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -177,6 +177,11 @@ def _classify_upstream_error(response: httpx.Response) -> _VoiceError:
     )
 
 
+def _is_valid_header_key(api_key: str) -> bool:
+    """Return True if ``api_key`` contains only printable non-whitespace ASCII characters."""
+    return bool(api_key) and all(0x21 <= ord(ch) <= 0x7E for ch in api_key)
+
+
 async def _request_elevenlabs_token(
     api_key: str,
     *,
@@ -184,6 +189,14 @@ async def _request_elevenlabs_token(
     client_factory: Callable[[], httpx.AsyncClient] | None = None,
 ) -> str:
     """Request one single-use realtime Scribe token from ElevenLabs."""
+    if not _is_valid_header_key(api_key):
+        logger.warning("voice_token_request_failed code=voice_key_rejected invalid_header_chars")
+        raise _VoiceError(
+            status_code=422,
+            error="voice_key_rejected",
+            message="ElevenLabs didn't accept this key.",
+        )
+
     headers = {
         "xi-api-key": api_key,
         "Accept": "application/json",

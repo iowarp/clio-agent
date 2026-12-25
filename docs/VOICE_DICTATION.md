@@ -30,7 +30,10 @@ All four endpoints set `Cache-Control: no-store` and return standard GACT
 ### Key verification and secret hygiene
 
 - `PUT /v1/voice/key` requires a non-empty, non-whitespace-only `key` string
-  (`VoiceKeyRequest`).
+  (`VoiceKeyRequest`). Keys containing invalid HTTP header characters (non-ASCII,
+  control characters, or internal newlines/whitespace) are rejected locally with
+  `422 voice_key_rejected` before any outbound request, preserving any previously
+  saved key.
 - Before writing to the vault, the server requests a single-use token from
   ElevenLabs using the `xi-api-key` header with redirects disabled
   (`follow_redirects=False`). The verification token is discarded immediately.
@@ -52,7 +55,7 @@ All four endpoints set `Cache-Control: no-store` and return standard GACT
 | `404` | `voice_key_missing` | `POST /v1/voice/token` called with no key saved in the vault |
 | `409` | `secret_store_policy_blocked` | Secret store policy blocks vault access |
 | `422` | `validation_error` | Missing, blank, non-string, or extra fields in `PUT /v1/voice/key` |
-| `422` | `voice_key_rejected` | ElevenLabs refused or revoked the API key (`401`/`403` upstream) |
+| `422` | `voice_key_rejected` | Key has invalid HTTP header characters (rejected locally) or ElevenLabs refused/revoked it (`401`/`403` upstream) |
 | `423` | `vault_locked` | Encrypted home vault is locked |
 | `429` | `voice_rate_limited` | ElevenLabs rate-limited the token request |
 | `502` | `voice_upstream_unreachable` | ElevenLabs could not be reached, timed out, returned `5xx`, or returned an invalid payload |

@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
-
-logger = logging.getLogger(__name__)
 
 ALL_TIER2_GROUPS: tuple[str, ...] = (
     "connected_storage",
@@ -203,17 +200,9 @@ def mount_tier2_group(
 
         register_browser_routes(app)
     elif group == "voice":
-        try:
-            from clio_agent.gact.routes.voice import register_voice_routes  # noqa: PLC0415
-        except ModuleNotFoundError as exc:
-            if exc.name != "clio_schemas.voice":
-                raise
-            logger.warning(
-                "voice_routes_unavailable reason=missing_clio_schemas_voice "
-                "(requires clio-schemas with clio_schemas.voice)"
-            )
-        else:
-            register_voice_routes(app)
+        from clio_agent.gact.routes.voice import register_voice_routes  # noqa: PLC0415
+
+        register_voice_routes(app)
     elif group == "memory_context":
         from clio_agent.gact.routes.context import register_context_routes  # noqa: PLC0415
         from clio_agent.gact.routes.diffs import register_diffs_routes  # noqa: PLC0415
