@@ -198,7 +198,7 @@ def tree_digests(
     for path in sorted(package_files(root)):
         relative = path.relative_to(root).as_posix()
         text = path.suffix.lower() in _TEXT_SUFFIXES or relative in _TEXT_FILES
-        target = exec_hash if path.resolve() in named or not text else text_hash
+        target = exec_hash if not text or (named and path.resolve() in named) else text_hash
         target.update(relative.encode("utf-8") + b"\0")
         target.update(file_digest(path))
     return exec_hash.hexdigest(), text_hash.hexdigest()
@@ -264,7 +264,7 @@ def carry_digests(source: Path, copy: Path) -> None:
             continue
         copied = os.path.join(target, key[len(prefix) :])
         try:
-            now, there = os.stat(key), os.stat(copied)
+            now, there = os.stat(win_extended_path(key)), os.stat(win_extended_path(copied))
         except OSError:
             continue
         if (now.st_size, now.st_mtime_ns) == (size, mtime) == (there.st_size, there.st_mtime_ns):
