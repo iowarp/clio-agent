@@ -997,7 +997,8 @@ class ExternalAgentManager:
                 )
 
         runner = getattr(getattr(self._app, "state", None), "turn_runner", None)
-        if runner is not None and runner.cancellation(sid).is_set():
+        stop = runner.cancellation(sid) if runner is not None else None
+        if stop is not None and stop.is_set():
             raise asyncio.CancelledError
 
         if seed := binding.get("rewind_seed"):
@@ -1011,6 +1012,10 @@ class ExternalAgentManager:
             )
         with peer_transcript(self._app, sid, turn_id) as ledger:
             self._active_segments[sid] = segment
+            # Peer turns skip the native watchdog. Their blocking approval waits
+            # still need the runner's token, even after the ACP reader exits.
+            if stop is not None:
+                self._app.state.cancel_events[sid] = stop
             try:
                 logger.info("peer_dispatch session=%s agent=%s turn=%s", sid, agent_id, turn_id)
                 outcome = await agent.run_turn(
@@ -1052,6 +1057,8 @@ class ExternalAgentManager:
                 )
             finally:
                 self._active_segments.pop(sid, None)
+                if stop is not None and self._app.state.cancel_events.get(sid) is stop:
+                    self._app.state.cancel_events.pop(sid)
             return await self._finish_turn(
                 segment=segment, ledger=ledger, outcome=outcome, binding=binding
             )
