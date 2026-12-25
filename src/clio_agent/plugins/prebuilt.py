@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent import path_relocation
+from clio_agent.platform_paths import win_extended_path
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,13 @@ def _extract_archive_snapshots(archive: Path, markets: set[str], dest_root: Path
     """Extract snapshot trees for ``markets`` from ``bundle.zip`` into ``dest_root``."""
     from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
 
+    def write_snapshot(payload: tuple[Path, bytes]) -> None:
+        target, data = payload
+        with open(win_extended_path(target), "wb") as stream:
+            stream.write(data)
+
+    if sys.platform == "win32":
+        dest_root = Path(os.path.abspath(dest_root))
     payloads: list[tuple[Path, bytes]] = []
     parents: set[Path] = set()
     with zipfile.ZipFile(archive, "r") as zf:
@@ -86,11 +94,11 @@ def _extract_archive_snapshots(archive: Path, markets: set[str], dest_root: Path
             parents.add(target.parent)
             payloads.append((target, zf.read(info)))
     for parent in sorted(parents):
-        parent.mkdir(parents=True, exist_ok=True)
+        os.makedirs(win_extended_path(parent), exist_ok=True)
     if not payloads:
         return
     with ThreadPoolExecutor(max_workers=min(8, len(payloads))) as pool:
-        for _ in pool.map(lambda pair: pair[0].write_bytes(pair[1]), payloads):
+        for _ in pool.map(write_snapshot, payloads):
             pass
 
 
