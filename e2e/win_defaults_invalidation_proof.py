@@ -352,20 +352,35 @@ class ClioServer:
 
     def start(self) -> None:
         assert self.process is None
+        argv = (
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "clio_agent.gact",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(self.port),
+                *self.extra_args,
+            ]
+            if "--no-agent" in self.extra_args
+            else [
+                sys.executable,
+                "-B",
+                "-m",
+                "clio_agent.ui.cli",
+                "serve",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(self.port),
+                *self.extra_args,
+            ]
+        )
         with self.log_path.open("wb") as log:
             self.process = subprocess.Popen(  # noqa: S603 - fixed argv
-                [
-                    sys.executable,
-                    "-B",
-                    "-m",
-                    "clio_agent.ui.cli",
-                    "serve",
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    str(self.port),
-                    *self.extra_args,
-                ],
+                argv,
                 cwd=self.workspace,
                 env=self.env(),
                 stdout=log,
