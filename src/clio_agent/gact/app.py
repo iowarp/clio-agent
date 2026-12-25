@@ -1112,7 +1112,7 @@ def build_app(
     app.state.schedules = _SchedStore(
         path=session_store_path.with_name("schedules.json") if session_store_path else None
     )
-    initialize_session_defaults(app, sessions_path)
+    initialize_session_defaults(app, session_store_path)
     app.state.scheduler_task = None
     # iowarp/clio-agent#22: shared session tokens.
     app.state.shared_tokens = {}

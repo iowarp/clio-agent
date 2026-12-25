@@ -67,7 +67,7 @@ def _event_identity(event_type: str, payload: Mapping[str, Any]) -> str | None:
         "resource": ("resource_id", "id"),
         "queued_message": ("queued_message_id", "id"),
         "pending_steer": ("message_id", "id"),
-        "provider_catalog": ("catalog_id", "id"),
+        "provider_catalog": ("catalog_id", "provider_id", "id"),
         "auth": ("subject_id", "id"),
         "memory": ("event_id", "name", "id"),
     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
+from clio_agent.gact.events import Event
 from clio_agent.gact.routes.runtime_settings import register_runtime_settings_routes
 from clio_agent.gact.session_defaults import (
     SessionDefaults,
@@ -53,8 +54,20 @@ def register_session_defaults_routes(app: FastAPI) -> None:
     @app.patch("/v1/session-defaults", response_model=SessionDefaultsResponse)
     async def patch_session_defaults(req: UpdateSessionDefaultsRequest) -> SessionDefaultsResponse:
         require_provider(req.provider_id or "", at="session_defaults")
-        before = app.state.session_defaults.get()
-        value = app.state.session_defaults.update(req)
+        configured_ref: tuple[str, str] | None = None
+        if "provider_id" in req.model_fields_set and not (req.provider_id or "").strip():
+            from clio_agent.gact.providers.boot_selection import (  # noqa: PLC0415
+                explicit_lm_model,
+                explicit_lm_provider,
+            )
+
+            cfg_provider = explicit_lm_provider()
+            cfg_model = explicit_lm_model()
+            if cfg_provider and cfg_model:
+                configured_ref = (cfg_provider, cfg_model)
+        before, value, changed_fields, suppressed_provider_id = (
+            app.state.session_defaults.apply_patch(req, configured_ref=configured_ref)
+        )
         if (
             value.agent_ref != before.agent_ref
             or value.conversation_mode != before.conversation_mode
@@ -62,4 +75,27 @@ def register_session_defaults_routes(app: FastAPI) -> None:
             from clio_agent.gact.workspace_warmup import start_launch_warmup  # noqa: PLC0415
 
             start_launch_warmup(app)  # the new default agent's servers, listed off this request
+        bus = getattr(app.state, "bus", None)
+        if bus is not None and changed_fields:
+            bus.publish(
+                Event(
+                    type="session_defaults.updated",
+                    session_id="",
+                    payload={"changed_fields": changed_fields},
+                )
+            )
+            if suppressed_provider_id:
+                from clio_agent.gact.providers.config import _effective_lm_config  # noqa: PLC0415
+
+                if getattr(app.state, "agent", None) is None and not _effective_lm_config(app):
+                    bus.publish(
+                        Event(
+                            type="provider_catalog.invalidated",
+                            session_id="",
+                            payload={
+                                "reason": "defaults_cleared",
+                                "provider_id": suppressed_provider_id,
+                            },
+                        )
+                    )
         return _respond(value)

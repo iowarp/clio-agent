@@ -25,6 +25,13 @@ EFFORT_SOURCE_USER = "user"
 #: The level older builds force-wrote for everyone (never a person's choice).
 LEGACY_FORCED_EFFORT = "medium"
 
+#: Internal on-disk keys recording a configured startup provider/model that the
+#: user explicitly cleared via ``PATCH /v1/session-defaults``. Never exposed on
+#: ``SessionDefaults`` / ``SessionDefaultsResponse`` and cleared on rebind or
+#: explicit model selection so valid fresh config is never suppressed.
+_SUPPRESSED_CONFIG_PROVIDER_KEY = "suppressed_config_provider_id"
+_SUPPRESSED_CONFIG_MODEL_KEY = "suppressed_config_model_id"
+
 
 class SessionDefaultsResponse(BaseModel):
     """What the session-defaults routes serve: the defaults plus typed degradations."""
@@ -108,6 +115,7 @@ class SessionDefaultsStore:
         self._lock = threading.Lock()
         self._load_degradation: dict[str, str] | None = None
         self._migration: dict[str, str] | None = None
+        self._suppressed_config_ref: tuple[str, str] | None = None
         self._value = self._load()
         if self._value.effort is not None and self._value.effort_source != EFFORT_SOURCE_USER:
             self._migrate_legacy_effort()
@@ -147,7 +155,23 @@ class SessionDefaultsStore:
             return SessionDefaults()
         try:
             payload = json.loads(self._path.read_text(encoding="utf-8"))
-            return SessionDefaults.model_validate(payload)
+            if not isinstance(payload, dict):
+                raise ValueError("session defaults payload must be a JSON object")
+            suppressed_provider = str(
+                payload.pop(_SUPPRESSED_CONFIG_PROVIDER_KEY, "") or ""
+            ).strip()
+            suppressed_model = str(payload.pop(_SUPPRESSED_CONFIG_MODEL_KEY, "") or "").strip()
+            loaded = SessionDefaults.model_validate(payload)
+            if (
+                suppressed_provider
+                and suppressed_model
+                and not loaded.provider_id
+                and not loaded.model_id
+            ):
+                self._suppressed_config_ref = (suppressed_provider, suppressed_model)
+            else:
+                self._suppressed_config_ref = None
+            return loaded
         except (OSError, json.JSONDecodeError, ValueError):
             quarantine_path = self._quarantine_corrupt_file()
             self._load_degradation = {
@@ -155,6 +179,7 @@ class SessionDefaultsStore:
                 "source_path": str(self._path),
                 "quarantine_path": str(quarantine_path) if quarantine_path else "",
             }
+            self._suppressed_config_ref = None
             return SessionDefaults()
 
     def _quarantine_corrupt_file(self) -> Path | None:
@@ -175,14 +200,37 @@ class SessionDefaultsStore:
 
         return dict(self._load_degradation) if self._load_degradation is not None else None
 
+    def is_config_choice_suppressed(self, provider_id: str, model_id: str) -> bool:
+        """Whether ``(provider_id, model_id)`` was explicitly cleared by the user."""
+
+        candidate = (provider_id.strip(), model_id.strip())
+        if not candidate[0] or not candidate[1]:
+            return False
+        with self._lock:
+            return self._suppressed_config_ref == candidate
+
     def get(self) -> SessionDefaults:
         """Return an immutable snapshot of the current defaults."""
 
         with self._lock:
             return self._value.model_copy(deep=True)
 
-    def update(self, patch: UpdateSessionDefaultsRequest) -> SessionDefaults:
-        """Apply a validated partial update and persist it atomically."""
+    def apply_patch(
+        self,
+        patch: UpdateSessionDefaultsRequest,
+        *,
+        configured_ref: tuple[str, str] | None = None,
+    ) -> tuple[SessionDefaults, SessionDefaults, list[str], str]:
+        """Apply a validated partial update, persisting only when state changes.
+
+        Returns ``(before, after, changed_fields, suppressed_provider_id)``
+        captured atomically under the store lock so callers never race when
+        deciding whether to broadcast. When the user clears ``provider_id`` /
+        ``model_id`` while ``configured_ref`` supplies a startup choice, that
+        exact ``(provider_id, model_id)`` pair is persisted as suppressed so
+        mounted clients invalidate and cold restarts do not revive it, while
+        different fresh config remains eligible.
+        """
 
         updates = patch.model_dump(exclude_none=True, exclude_unset=True)
         if "effort" in patch.model_fields_set:
@@ -190,23 +238,74 @@ class SessionDefaultsStore:
             # selected model's own default.
             updates["effort"] = patch.effort
             updates["effort_source"] = EFFORT_SOURCE_USER if patch.effort else None
+        normalized_configured: tuple[str, str] | None = None
+        if configured_ref is not None:
+            cfg_provider = configured_ref[0].strip()
+            cfg_model = configured_ref[1].strip()
+            if cfg_provider and cfg_model:
+                normalized_configured = (cfg_provider, cfg_model)
+        model_ref_patched = "provider_id" in patch.model_fields_set
+        model_ref_cleared = model_ref_patched and not (patch.provider_id or "").strip()
         with self._lock:
-            self._value = self._value.model_copy(update=updates)
-            self._flush()
-            return self._value.model_copy(deep=True)
+            before = self._value.model_copy(deep=True)
+            candidate = self._value.model_copy(update=updates)
+            before_dump = before.model_dump()
+            after_dump = candidate.model_dump()
+            changed_fields = sorted(
+                field for field, new_val in after_dump.items() if before_dump.get(field) != new_val
+            )
+            next_suppressed = self._suppressed_config_ref
+            if model_ref_cleared:
+                next_suppressed = normalized_configured
+            elif model_ref_patched:
+                next_suppressed = None
+            suppressed_changed = next_suppressed != self._suppressed_config_ref
+            suppressed_provider_id = ""
+            if model_ref_cleared and suppressed_changed and next_suppressed is not None:
+                suppressed_provider_id = next_suppressed[0]
+                for field in ("model_id", "provider_id"):
+                    if field not in changed_fields:
+                        changed_fields.append(field)
+                changed_fields.sort()
+            if changed_fields or suppressed_changed:
+                self._value = candidate
+                self._suppressed_config_ref = next_suppressed
+                self._flush()
+            return (
+                before,
+                self._value.model_copy(deep=True),
+                changed_fields,
+                suppressed_provider_id,
+            )
+
+    def update(self, patch: UpdateSessionDefaultsRequest) -> SessionDefaults:
+        """Apply a validated partial update and persist it atomically."""
+
+        _, after, _, _ = self.apply_patch(patch)
+        return after
 
     def clear_model_ref(self) -> SessionDefaults:
-        """Clear the provider/model pair after the active provider changes."""
+        """Clear stale stored defaults after a global LM provider rebind.
+
+        Distinct from a user clear via ``PATCH /v1/session-defaults``: a rebind
+        replaces the active provider rather than clearing selection, so it lifts
+        any prior config-choice suppression instead of setting one.
+        """
 
         with self._lock:
             self._value = self._value.model_copy(update={"provider_id": "", "model_id": ""})
+            self._suppressed_config_ref = None
             self._flush()
             return self._value.model_copy(deep=True)
 
     def _flush(self) -> None:
         if self._path is None:
             return
-        atomic_write_text(self._path, self._value.model_dump_json(indent=2))
+        data = self._value.model_dump(mode="json")
+        if self._suppressed_config_ref is not None:
+            data[_SUPPRESSED_CONFIG_PROVIDER_KEY] = self._suppressed_config_ref[0]
+            data[_SUPPRESSED_CONFIG_MODEL_KEY] = self._suppressed_config_ref[1]
+        atomic_write_text(self._path, json.dumps(data, indent=2))
 
 
 def apply_default_effort(metadata: dict[str, object], defaults: SessionDefaults) -> None:
