@@ -543,8 +543,33 @@ async def _read_catalog_snapshot(
     return payload
 
 
+def cached_provider_row(app: "FastAPI", provider_id: str) -> dict[str, Any] | None:
+    """Return the fresh cached catalog row for ``provider_id``, or ``None`` if absent/stale."""
+
+    if provider_id in _pending(app):
+        return None
+    cached = getattr(app.state, "provider_catalog", None)
+    if not isinstance(cached, dict):
+        return None
+    preset = _resolve_presets(app).get(provider_id)
+    if preset is None:
+        return None
+    for row in cached.get("providers") or ():
+        if not isinstance(row, dict) or str(row.get("id") or "") != provider_id:
+            continue
+        if _normalize_api_base(str(row.get("endpoint") or "")) != _normalize_api_base(
+            preset.api_base
+        ):
+            return None
+        if bool(row.get("refused")) != bool(provider_refusal(provider_id)):
+            return None
+        return row
+    return None
+
+
 __all__ = [
     "UnknownCatalogProviderError",
+    "cached_provider_row",
     "checking_provider_ids",
     "clear_checking",
     "commit",

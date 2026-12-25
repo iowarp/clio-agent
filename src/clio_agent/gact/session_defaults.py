@@ -108,6 +108,7 @@ class SessionDefaultsStore:
         self._lock = threading.Lock()
         self._load_degradation: dict[str, str] | None = None
         self._migration: dict[str, str] | None = None
+        self._model_explicitly_cleared = False
         self._value = self._load()
         if self._value.effort is not None and self._value.effort_source != EFFORT_SOURCE_USER:
             self._migrate_legacy_effort()
@@ -175,6 +176,13 @@ class SessionDefaultsStore:
 
         return dict(self._load_degradation) if self._load_degradation is not None else None
 
+    @property
+    def model_explicitly_cleared(self) -> bool:
+        """Whether a caller explicitly cleared the default model in this store."""
+
+        with self._lock:
+            return self._model_explicitly_cleared
+
     def get(self) -> SessionDefaults:
         """Return an immutable snapshot of the current defaults."""
 
@@ -196,6 +204,8 @@ class SessionDefaultsStore:
             # selected model's own default.
             updates["effort"] = patch.effort
             updates["effort_source"] = EFFORT_SOURCE_USER if patch.effort else None
+        model_ref_patched = "provider_id" in patch.model_fields_set
+        model_ref_cleared = model_ref_patched and not (patch.provider_id or "").strip()
         with self._lock:
             before = self._value.model_copy(deep=True)
             candidate = self._value.model_copy(update=updates)
@@ -204,6 +214,8 @@ class SessionDefaultsStore:
             changed_fields = sorted(
                 field for field, new_val in after_dump.items() if before_dump.get(field) != new_val
             )
+            if model_ref_patched:
+                self._model_explicitly_cleared = model_ref_cleared
             if changed_fields:
                 self._value = candidate
                 self._flush()
