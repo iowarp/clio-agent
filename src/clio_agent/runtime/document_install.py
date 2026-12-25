@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import logging
 import os
@@ -13,10 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import Any, NoReturn
 
 from clio_agent import paths
-from clio_agent.runtime import package_preparation
+from clio_agent.runtime import own_downloads, package_preparation
 from clio_agent.runtime.codex_desktop_setup import prepare_existing_windows_fence
 from clio_agent.runtime.codex_windows_helpers import ensure_bundled_codex_windows_helpers
 from clio_agent.runtime.document_install_receipt import (
@@ -31,7 +32,13 @@ from clio_agent.runtime.document_runtime import (
     prepare_document_runtime,
     prepare_office_runtime,
 )
-from clio_agent.runtime.document_stack.process import end_on_termination
+from clio_agent.runtime.document_stack.process import (
+    allow_cleanup_commands_on_current_thread,
+    cancellable_pool,
+    end_on_termination,
+    is_terminating,
+    kill_active_children,
+)
 from clio_agent.runtime.execution_environment import (
     protect_bundled_runtime,
     publish_environment,
@@ -133,7 +140,7 @@ def prepare_managed_packages(
             report(message)
             tracker.update("packages", "preparing", detail="Setting up document tools...")
 
-        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="clio-install") as workers:
+        with cancellable_pool(max_workers=4, thread_name_prefix="clio-install") as workers:
             office_job = workers.submit(_timed, timings, "office", prepare_office)
             tool_specs = (
                 ("gh", "GitHub command-line tool", ensure_github_cli),
@@ -226,7 +233,7 @@ def install_document_runtime(
                 with progress_lock:
                     progress(message)
 
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="clio-protection") as checking:
+        with cancellable_pool(max_workers=1, thread_name_prefix="clio-protection") as checking:
             protection_job = checking.submit(
                 _timed,
                 timings,
@@ -356,6 +363,20 @@ def _report_warnings() -> None:
     logging.getLogger("clio_agent.runtime.document_stack.office_fetch").setLevel(logging.INFO)
 
 
+def _cleanup_and_exit_on_termination(code: int) -> NoReturn:
+    """Kill active children, run registered exit cleanup handlers, and exit without thread hangs."""
+    own_downloads.end_all(grace_s=0.0)
+    kill_active_children()
+    allow_cleanup_commands_on_current_thread()
+    atexit._run_exitfuncs()
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except OSError:
+        pass
+    os._exit(code)
+
+
 def main() -> None:
     """Run the installer step; a failed step exits 1 with its message, not a traceback."""
     end_on_termination()
@@ -363,8 +384,15 @@ def main() -> None:
     try:
         _main()
     except DocumentRuntimeError as error:
+        if is_terminating():
+            _cleanup_and_exit_on_termination(143)
         print(f"CLIO runtime setup failed: {error}", file=sys.stderr, flush=True)
         raise SystemExit(1) from None
+    except BaseException as exc:
+        if is_terminating():
+            code = exc.code if isinstance(exc, SystemExit) and isinstance(exc.code, int) else 143
+            _cleanup_and_exit_on_termination(code)
+        raise
 
 
 def _main() -> None:
@@ -436,7 +464,7 @@ def _main() -> None:
 
     if args.prefetch_only:
         # The full step that follows finds all three ready and only checks them.
-        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-prefetch") as fetching:
+        with cancellable_pool(max_workers=3, thread_name_prefix="clio-prefetch") as fetching:
             browser = fetching.submit(
                 managed_packages_bg.prepare_browser, args.reuse_installed, print
             )
@@ -502,7 +530,7 @@ def _main() -> None:
 
     adopt_prelaid_python()
     # on the marketplace, so it is installed from the start.
-    with ThreadPoolExecutor(max_workers=7, thread_name_prefix="clio-packages") as installing:
+    with cancellable_pool(max_workers=7, thread_name_prefix="clio-packages") as installing:
         browser = installing.submit(managed_packages_bg.prepare_browser, args.reuse_installed, emit)
         server_python = installing.submit(_prefetch_server_python, args, emit)
         marketplace = installing.submit(_prepare_default_marketplace, args, emit)
