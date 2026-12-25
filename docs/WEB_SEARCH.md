@@ -114,6 +114,10 @@ provider, CLIO is one well-behaved client, however many researchers run.
   without a key, $1 with a free key (a search $0.001, a list $0.0001, one work free);
   Keenable 1,000 an hour; You.com 100 a day. A paid key has no CLIO allowance.
 - **Fair turns.** Sessions take turns; within a session, first come first served.
+- **Request time.** Each `web_search` source attempt has `search.request_timeout_s`
+  (default 20 s) for the entire exchange, including redirects and response chunks.
+  Network permission decisions pause that clock. A retry gets a fresh request
+  limit. Queue wait notes count time in line, not prior requests or retry pauses.
 - **Push-back.** Too-many-requests pauses the provider for everyone (its
   `Retry-After`, else a backoff from 2 s doubling to 60 s), lets one fewer request
   run at once until 20 answers in a row, and puts the request back at the head of

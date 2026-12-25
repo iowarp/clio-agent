@@ -343,12 +343,13 @@ async def search(
 ) -> SourceAnswer:
     """Ask ``source`` for ``query``; a failure is a typed :class:`SourceError`."""
 
-    if source == "service":
-        return await _service(query, key, timeout, base_url=service_url)
-    adapter = _ADAPTERS.get(source)
-    if adapter is None:
-        raise SourceError(source, http.FAILED, "unknown source")
-    return await adapter(query, key, timeout)
+    async with http.source_timeout(source, timeout):
+        if source == "service":
+            return await _service(query, key, timeout, base_url=service_url)
+        adapter = _ADAPTERS.get(source)
+        if adapter is None:
+            raise SourceError(source, http.FAILED, "unknown source")
+        return await adapter(query, key, timeout)
 
 
 # ------------------------------------------------------------- hosted readers

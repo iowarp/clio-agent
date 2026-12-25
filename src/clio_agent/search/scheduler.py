@@ -192,13 +192,15 @@ class ProviderScheduler:
 
         report = events if events is not None else CallEvents()
         deadline = time.monotonic() + patience_s
-        began = time.monotonic()
         failed_once = False
         ticket = self._enqueue(source, terms, caller)
         try:
             while True:
-                await self._turn(source, ticket, caller, deadline, cost_usd)
-                report.waited_s = time.monotonic() - began
+                queued = time.monotonic()
+                try:
+                    await self._turn(source, ticket, caller, deadline, cost_usd)
+                finally:
+                    report.waited_s += time.monotonic() - queued
                 try:
                     value = await run()
                 except SourceError as exc:

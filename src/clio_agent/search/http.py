@@ -13,6 +13,9 @@ import json
 import re
 import threading
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -70,6 +73,28 @@ class HostNotAllowed(Exception):
     """The conversation that asked may not reach this host; the text says why."""
 
 
+_SOURCE_LIMIT: ContextVar[asyncio.Timeout | None] = ContextVar("search_source_limit", default=None)
+
+
+@asynccontextmanager
+async def source_timeout(source: str, seconds: float) -> AsyncIterator[None]:
+    """Bound one source attempt, including redirects, MCP setup and all response chunks."""
+
+    # HTTPX timeouts alone restart on each read, so a trickling body can run indefinitely.
+    limit = asyncio.timeout(seconds)
+    try:
+        async with limit:
+            token = _SOURCE_LIMIT.set(limit)
+            try:
+                yield
+            finally:
+                _SOURCE_LIMIT.reset(token)
+    except TimeoutError as exc:
+        if not limit.expired():
+            raise
+        raise SourceError(source, FAILED, f"search request timed out after {seconds:g}s") from exc
+
+
 async def _allowed_host(request: httpx.Request) -> None:
     """Ask the network rules about a request before it is sent, and about each redirect.
 
@@ -80,8 +105,20 @@ async def _allowed_host(request: httpx.Request) -> None:
     from clio_agent.gact.run_network import current_refusal  # noqa: PLC0415 - search is a leaf
 
     port = request.url.port or (80 if request.url.scheme == "http" else 443)
-    # Off the loop: the rules may ask a person first.
-    if refused := await asyncio.to_thread(current_refusal, request.url.host, port):
+    # A person's decision is not provider time. Resume with the remaining budget,
+    # not a fresh one, when this request (or redirect) is approved.
+    limit = _SOURCE_LIMIT.get()
+    deadline = limit.when() if limit is not None else None
+    loop = asyncio.get_running_loop()
+    paused = loop.time()
+    if limit is not None and deadline is not None:
+        limit.reschedule(None)
+    try:
+        refused = await asyncio.to_thread(current_refusal, request.url.host, port)
+    finally:
+        if limit is not None and deadline is not None:
+            limit.reschedule(deadline + (loop.time() - paused))
+    if refused:
         raise HostNotAllowed(refused)
 
 
@@ -360,4 +397,5 @@ __all__ = [
     "request",
     "reset_for_tests",
     "retry_after_seconds",
+    "source_timeout",
 ]
