@@ -19,12 +19,15 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from clio_agent import conf
-from clio_agent.gact.external_agents.acp import load_launcher, service_refusal
+from clio_agent.gact.external_agents.acp import (
+    check_launcher_availability,
+    load_launcher,
+    service_refusal,
+)
 from clio_agent.gact.external_agents.types import (
     ExternalAgentAvailability,
     ExternalAgentDeclaration,
     ExternalAgentError,
-    coerce_availability,
 )
 from clio_agent.plugins.records import PluginRecord
 
@@ -185,7 +188,7 @@ def check_plugin_availability_sync(
                 )
             if launcher is not None:
                 try:
-                    return coerce_availability(launcher.check_availability())
+                    return check_launcher_availability(decl, launcher)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "external_agent_availability_probe_failed plugin=%s agent=%s error=%s",

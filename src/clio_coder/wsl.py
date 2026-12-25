@@ -409,6 +409,14 @@ def _text(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace").strip()
 
 
+def wsl_error_code(*streams: bytes) -> str:
+    """Extract a Windows control error, not localized text or guest output."""
+    for raw in streams:
+        if match := re.search(r"\bWsl/[A-Za-z0-9_/.-]{1,128}", _text(raw)):
+            return match.group().rstrip(".")
+    return ""
+
+
 def _parse_wsl_distro_versions(output: str) -> dict[str, int]:
     versions: dict[str, int] = {}
     for raw_line in output.splitlines():
@@ -497,6 +505,14 @@ def probe_wsl_fx(distro: str = "") -> WslFxProbe:
 
     fields = dict(line.split("=", 1) for line in _text(proc.stdout).splitlines() if "=" in line)
     if proc.returncode != 0 or not fields.get("distro"):
+        if wsl_error_code(proc.stdout, proc.stderr) == "Wsl/E_ACCESSDENIED":
+            return _missing(
+                "wsl_access_denied",
+                "Windows denied access to WSL2 (Wsl/E_ACCESSDENIED).",
+                "Wsl/E_ACCESSDENIED",
+                "Check that the launching Windows account can use the selected WSL2 distribution.",
+                distro=target,
+            )
         failure = _text(proc.stderr) or f"exit {proc.returncode}"
         try:
             listed = _run([wsl, "-l", "-q"])

@@ -34,7 +34,27 @@ def main() -> int:
     ask.add_argument("prompt")
     profile = commands.add_parser("profile", help="Manage an isolated thread profile")
     profile.add_argument("args", nargs=argparse.REMAINDER)
+    check = commands.add_parser("check-wsl", help="Check a WSL2 guest as the current process")
+    check.add_argument("--distro", required=True)
     args = parser.parse_args()
+    if args.command == "check-wsl":
+        from clio_coder.wsl import probe_wsl_fx
+
+        if not args.distro.strip():
+            parser.error("Supply a WSL2 distribution name")
+        probe = probe_wsl_fx(args.distro)
+        print(
+            json.dumps(
+                {
+                    "available": probe.available,
+                    "distro": probe.distro,
+                    "fence": probe.fence,
+                    "reason": probe.reason,
+                    "message": probe.message,
+                }
+            )
+        )
+        return 0 if probe.available else 1
     if args.command == "profile":
         return profile_cli(args.args)
     if args.command == "acp" and "CLIO_CODER_WORKSPACE" in os.environ:

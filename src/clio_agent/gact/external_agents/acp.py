@@ -94,6 +94,23 @@ def service_refusal(declaration: ExternalAgentDeclaration) -> ExternalAgentAvail
     )
 
 
+def check_launcher_availability(
+    declaration: ExternalAgentDeclaration, launcher: ExternalAgentLauncher
+) -> ExternalAgentAvailability:
+    """Check both the guest engine and the Windows process that starts it."""
+    result = coerce_availability(launcher.check_availability())
+    if (
+        not result.available
+        or result.route != "wsl2"
+        or not coder_provider.first_party(declaration)
+    ):
+        return result
+
+    from clio_agent.gact.external_agents.coder_windows import check_protected_guest
+
+    return check_protected_guest(result)
+
+
 def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLauncher | None:
     """Dynamically load a trusted plugin's declared launcher without core imports."""
     if not declaration.launcher_module:
@@ -374,7 +391,9 @@ class AcpExternalAgent(ExternalAgent):
                 )
             if launcher is not None:
                 try:
-                    return coerce_availability(await asyncio.to_thread(launcher.check_availability))
+                    return await asyncio.to_thread(
+                        check_launcher_availability, self.declaration, launcher
+                    )
                 except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "acp_availability_probe_failed agent=%s error=%s",
