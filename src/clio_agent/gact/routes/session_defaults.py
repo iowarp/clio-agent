@@ -85,9 +85,11 @@ def register_session_defaults_routes(app: FastAPI) -> None:
                 )
             )
             if suppressed_provider_id:
-                from clio_agent.gact.providers.config import _effective_lm_config  # noqa: PLC0415
+                from clio_agent.gact.providers.boot_selection import (  # noqa: PLC0415
+                    has_live_lm_binding,
+                )
 
-                if getattr(app.state, "agent", None) is None and not _effective_lm_config(app):
+                if not has_live_lm_binding(app):
                     bus.publish(
                         Event(
                             type="provider_catalog.invalidated",
