@@ -275,11 +275,17 @@ def _rpc_payload(source: str, response: httpx.Response) -> dict[str, Any]:
 async def _mcp_post(
     source: str, url: str, body: dict[str, Any], headers: dict[str, str], *, keyed: bool
 ) -> httpx.Response:
+    # Do not cap slower networks at the HTTP default or restart the clock on
+    # each MCP handshake, tool call or session refresh.
+    limit = _SOURCE_LIMIT.get()
+    deadline = limit.when() if limit is not None else None
+    remaining = max(0.0, deadline - asyncio.get_running_loop().time()) if deadline else 20.0
     return await request(
         source,
         "POST",
         url,
         keyed=keyed,
+        timeout=remaining,
         json=body,
         headers={"accept": _MCP_ACCEPT, "content-type": "application/json", **headers},
     )

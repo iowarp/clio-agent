@@ -399,11 +399,14 @@ def _parallel_page(text: str) -> tuple[str, str]:
     raise SourceError("parallel", http.REFUSED, detail)
 
 
-async def read_page(
-    source: str, url: str, *, key: str = "", timeout: float = 30.0
-) -> tuple[str, str]:
+async def read_page(source: str, url: str, *, key: str = "", timeout: float) -> tuple[str, str]:
     """Read ``url`` through ``source``'s hosted reader; return ``(title, text)``."""
 
+    async with http.source_timeout(source, timeout):
+        return await _read_page(source, url, key, timeout)
+
+
+async def _read_page(source: str, url: str, key: str, timeout: float) -> tuple[str, str]:
     if source == "keenable":
         path = "/v1/fetch" if key else "/v1/fetch/public"
         headers = {"X-API-KEY": key} if key else {"X-Keenable-Title": http.APP_TITLE}

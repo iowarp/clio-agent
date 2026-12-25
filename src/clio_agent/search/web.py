@@ -383,7 +383,9 @@ async def hosted_read(
         try:
             title, text = await SCHEDULER.call(
                 source,
-                functools.partial(web_sources.read_page, source, url, key=key),
+                functools.partial(
+                    web_sources.read_page, source, url, key=key, timeout=settings.request_timeout_s
+                ),
                 terms=terms_of(source, settings, has_key=bool(key)),
                 caller=caller_id(),
                 patience_s=WEB_PATIENCE_S,
