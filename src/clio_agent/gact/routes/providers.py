@@ -615,7 +615,11 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             return {"state": "configuring" if "agent" in boot_timing.readiness(app)[1] else "idle"}
         return status
 
-    def _lm_provider_info(*, presets: list[LMProviderPreset] | None = None) -> LMProviderInfo:
+    def _lm_provider_info(
+        *,
+        presets: list[LMProviderPreset] | None = None,
+        configured_choice: Any | None = None,
+    ) -> LMProviderInfo:
         cfg = dict(_effective_lm_config(app))
         # Reframed read side (design §5): the GET body reports the per-app store's
         # default profile. When the live/bound config already names a provider the
@@ -649,6 +653,14 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             spec_transport = getattr(default_spec, "transport", None)
             if not cfg.get("transport") and spec_transport:
                 cfg["transport"] = spec_transport
+        elif configured_choice is not None:
+            # Under --no-agent, surface a verified configured choice for selection
+            # without eagerly constructing an agent or claiming an active binding.
+            cfg.setdefault("provider_id", configured_choice.provider_id)
+            cfg.setdefault("provider", configured_choice.provider)
+            cfg.setdefault("model", configured_choice.model)
+            if configured_choice.api_base:
+                cfg.setdefault("api_base", configured_choice.api_base)
         status = _lm_provider_status()
         refusal = server_model_refusal(app)
         if refusal is not None:  # say so instead of "ready": every turn on it is refused
@@ -744,10 +756,14 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         modal on connect. A Claude Code default CLIO last saw signed out is
         re-asked first, so a sign-in made in a terminal shows (#1455).
         """
+        from clio_agent.gact.providers.boot_selection import (  # noqa: PLC0415
+            resolve_configured_startup_choice,
+        )
 
         await reprobe_for_provider_list(app)
+        configured_choice = await resolve_configured_startup_choice(app)
         # The preset rows read provider credentials and overlays from disk.
-        return await run_off_loop(_lm_provider_info)
+        return await run_off_loop(lambda: _lm_provider_info(configured_choice=configured_choice))
 
     async def _apply_lm_provider(req: LMProviderRequest) -> LMProviderInfo:
         """Reconfigure the LM in-place. Rebuilds DSPy + the
