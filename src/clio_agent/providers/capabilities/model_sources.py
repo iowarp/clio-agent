@@ -95,7 +95,7 @@ class HfRepoSource(Protocol):
         ...
 
 
-def community_catalog_facts(model_id: str) -> ModelCapabilities | None:
+def community_catalog_facts(model_id: str, *, allow_fetch: bool = True) -> ModelCapabilities | None:
     """Model facts from the fetched community catalogs (brief 5.1 step 5).
 
     Reuses :mod:`clio_agent.providers.handshake.sources` rather than fetching
@@ -132,20 +132,24 @@ def community_catalog_facts(model_id: str) -> ModelCapabilities | None:
         descriptive_catalog_facts,
     )
 
-    limits = _catalog_limit_facts(model_id, sources)
-    descriptive = descriptive_catalog_facts(model_id)
+    limits = _catalog_limit_facts(model_id, sources, allow_fetch=allow_fetch)
+    descriptive = descriptive_catalog_facts(model_id, allow_fetch=allow_fetch)
     if limits is None and descriptive is None:
         return None
     return merge_model_layers(model_id, limits, descriptive)
 
 
-def _catalog_limit_facts(model_id: str, sources: Any) -> ModelCapabilities | None:
+def _catalog_limit_facts(
+    model_id: str, sources: Any, *, allow_fetch: bool = True
+) -> ModelCapabilities | None:
     """Limits, modalities and task from models.dev / LiteLLM / the local DB."""
     observed_at = _now_iso()
-    context, context_source = sources.resolve_context(model_id, "")
-    output = sources.resolve_output_limit(model_id, "")
-    modalities, modality_source, modality_detail = sources.resolve_input_modalities(model_id)
-    task, type_source, type_detail = sources.resolve_task(model_id)
+    context, context_source = sources.resolve_context(model_id, "", allow_fetch=allow_fetch)
+    output = sources.resolve_output_limit(model_id, "", allow_fetch=allow_fetch)
+    modalities, modality_source, modality_detail = sources.resolve_input_modalities(
+        model_id, allow_fetch=allow_fetch
+    )
+    task, type_source, type_detail = sources.resolve_task(model_id, allow_fetch=allow_fetch)
     if context is None and output is None and modalities is None and task is None:
         return None
     # resolve_context's provenance strings are exactly "models.dev" | "litellm" | "db"
@@ -226,6 +230,7 @@ def resolve_model_capabilities(
     hf_repo: HfRepoSource | None = None,
     community_lookup_id: str | None = None,
     authoritative_report: bool = False,
+    allow_network_fetch: bool = True,
 ) -> ModelCapabilities:
     """Resolve one model's effective facts through the full brief 5.1 precedence.
 
@@ -245,6 +250,9 @@ def resolve_model_capabilities(
         community_lookup_id: The wire/catalog id to resolve through
             :func:`community_catalog_facts`, when different from ``model_key``
             (e.g. before a link is established). Defaults to ``model_key``.
+        allow_network_fetch: When ``False``, community catalog lookups read
+            disk caches / packaged backups only without blocking on cold
+            internet downloads.
 
     Returns:
         The merged :class:`ModelCapabilities`, per-field precedence-resolved.
@@ -259,7 +267,9 @@ def resolve_model_capabilities(
 
         overlay_source = default_overlay_source()
     overlay_facts = overlay_source.facts(model_key)
-    catalog_facts = community_catalog_facts(community_lookup_id or model_key)
+    catalog_facts = community_catalog_facts(
+        community_lookup_id or model_key, allow_fetch=allow_network_fetch
+    )
     if hf_repo is None:
         hf_repo = _linked_hf_source(user_override, server_report, overlay_facts, catalog_facts)
     hf_facts = hf_repo.facts(model_key) if hf_repo is not None else None
