@@ -1111,16 +1111,24 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         assert focused_in_composer_box is True, (
                             "Focus escaped composer on Send button no-provider refusal"
                         )
-                        assert (api1.get("/v1/sessions").json().get("sessions") or []) == [], (
-                            "No-provider refusal unexpectedly created a session"
-                        )
+                        assert (
+                            api1.get("/v1/sessions?kinds=conversation,branch")
+                            .json()
+                            .get("sessions")
+                            or []
+                        ) == [], "No-provider refusal unexpectedly created a session"
 
                         # --- UI-1b: Model-free slash command (/help) runs on mounted draft without provider ---
                         _composer_set_text(page, composer, "/help")
                         page.wait_for_timeout(400)
                         submit_btn.click()
                         page.wait_for_timeout(2000)
-                        help_sessions = api1.get("/v1/sessions").json().get("sessions") or []
+                        help_sessions = (
+                            api1.get("/v1/sessions?kinds=conversation,branch")
+                            .json()
+                            .get("sessions")
+                            or []
+                        )
                         help_url = page.url
                         body_text_help = (page.locator("body").inner_text() or "").lower()
                         help_ran = (
@@ -1192,7 +1200,12 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                             page.evaluate("() => performance.getEntriesByType('navigation').length")
                             == nav_entries_before
                         )
-                        assert (api1.get("/v1/sessions").json().get("sessions") or []) == []
+                        assert (
+                            api1.get("/v1/sessions?kinds=conversation,branch")
+                            .json()
+                            .get("sessions")
+                            or []
+                        ) == []
 
                         # No-op + failed updates must trigger ZERO extra refetches on the mounted UI.
                         page.wait_for_timeout(600)
