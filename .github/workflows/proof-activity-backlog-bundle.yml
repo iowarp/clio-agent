@@ -10,9 +10,6 @@ on:
   push:
     branches:
       - 'proof/activity-backlog-bundle'
-    paths:
-      - '.github/workflows/proof-activity-backlog-bundle.yml'
-      - 'scripts/proof_activity_backlog_bundle/**'
   workflow_dispatch:
     inputs:
       artifact_id:
