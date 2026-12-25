@@ -7,7 +7,7 @@ is started once to list it, a listed one only has its environment built. Leaving
 composer needs no session cleanup: the ordinary fleet idle reaper owns any connection
 a listing opened.
 
-Three moments start this preparation, all off the request path:
+Three moments start this preparation, all off the serving loop:
 
 * the agent becoming ready (:func:`start_launch_warmup`): a CLIO-owned root's fleet
   provisions every default server, lists each one with no listing, persists the
@@ -19,22 +19,25 @@ Three moments start this preparation, all off the request path:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 import time
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-from clio_agent.gact import session_warmup
+from clio_agent.gact import session_warmup, warmup_revision
+from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.runtime.globals import _gact_app_context
-from clio_agent.gact.warmup_revision import start_revision_warmup
 from clio_agent.runtime import trace
 from clio_agent.tools.execution import tool_server_set_context, tool_workspace_context
 from clio_agent.tools.workspace_root import canonical_workspace_root
 
 logger = logging.getLogger(__name__)
 WarmupStatus = Literal["warming", "disabled", "unavailable"]
-_inflight: set[tuple[int, str, str]] = set()
+_Key = tuple[int, int, str, str]
+_inflight: set[_Key] = set()
 _lock = threading.Lock()
 #: The CLIO-owned folder (under the user state dir) the launch warm-up runs its fleet in.
 LAUNCH_WARMUP_DIR = "launch-warmup"
@@ -49,67 +52,165 @@ def launch_warmup_root() -> str:
     return str(root)
 
 
-def start_launch_warmup(app: Any) -> WarmupStatus:
-    """Prepare the default agent's servers once the agent is ready, before any turn.
-
-    Runs in a CLIO-owned root rather than a user workspace: what it keeps is the
-    persisted listing every workspace fleet preloads, not a running server. Its fleet
-    is closed when the preparation settles.
-    """
-    try:
-        root = launch_warmup_root()
-    except OSError:
-        logger.exception("launch_warmup_root_unavailable")
-        return "unavailable"
-    return start_workspace_warmup(app, root, close_after=True)
+@dataclass(frozen=True)
+class _Plan:
+    agent: Any
+    root: str
+    server_set: str
+    close_after: bool
 
 
-def start_workspace_warmup(app: Any, root: str, *, close_after: bool = False) -> WarmupStatus:
-    """Start or join background preparation for a registered workspace root.
-
-    Uses the same persisted default agent as session creation. Concurrent
-    requests coalesce per app, canonical workspace root, and server set. No
-    session is created, selected, or used to attribute this preparation.
-    ``close_after`` closes the root's fleet once the preparation settles.
-    """
+def _prepare(
+    app: Any, root: str | None, close_after: bool, workspace_id: str = ""
+) -> _Plan | WarmupStatus:
+    """Resolve the fleet off-loop, without reserving it on behalf of a cancelled caller."""
+    if root is None and close_after:
+        try:
+            root = launch_warmup_root()
+        except OSError:
+            logger.exception("launch_warmup_root_unavailable")
+            return "unavailable"
     if not session_warmup.session_warmup_enabled():
         return "disabled"
     agent = getattr(app.state, "agent", None)
     if not callable(getattr(agent, "_active_tool_executor", None)):
         return "unavailable"
+    registered = root
     root = canonical_workspace_root(root)
     if not root:
         return "unavailable"
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         agent_server_set,
         default_agent_ref,
+        default_conversation_mode,
     )
 
-    server_set = agent_server_set(app, default_agent_ref(app))
-    key = (id(app), root, server_set)
+    ref, mode = default_agent_ref(app), default_conversation_mode(app)
+    server_set = agent_server_set(app, ref)
+    if (
+        workspace_id
+        and getattr(app.state.workspaces.get(workspace_id), "root_path", None) != registered
+    ):
+        logger.info("workspace_warmup_root_changed")
+        return "unavailable"
+    if (ref, mode) != (default_agent_ref(app), default_conversation_mode(app)):
+        logger.info("workspace_warmup_defaults_changed")
+        return "unavailable"
+    return _Plan(agent, root, server_set, close_after)
+
+
+def _reserve(app: Any, plan: _Plan) -> _Key | WarmupStatus:
+    if getattr(app.state, "agent", None) is not plan.agent:
+        logger.info("workspace_warmup_agent_changed")
+        return "unavailable"
+    key = (id(app), id(plan.agent), plan.root, plan.server_set)
     with _lock:
         if key in _inflight:
             return "warming"
         _inflight.add(key)
-    extra = {"close_after": True} if close_after else {}
-    start_revision_warmup(
+    return key
+
+
+def start_launch_warmup(app: Any) -> WarmupStatus:
+    """Start the launch fleet for a synchronous standalone caller."""
+    return _start_prepared(app, _prepare(app, None, True))
+
+
+def start_workspace_warmup(app: Any, root: str, *, close_after: bool = False) -> WarmupStatus:
+    """Start or join preparation without a serving loop."""
+    return _start_prepared(app, _prepare(app, root, close_after))
+
+
+def _start_prepared(app: Any, plan: _Plan | WarmupStatus) -> WarmupStatus:
+    if isinstance(plan, str):
+        return plan
+    key = _reserve(app, plan)
+    if isinstance(key, str):
+        return key
+
+    def warm_and_release() -> None:
+        try:
+            _warm(app, plan)
+        finally:
+            _release(key)
+
+    warmup_revision.start_revision_warmup(
         app,
-        lambda: _warm_and_release(app, root, server_set, key, **extra),
+        warm_and_release,
         name="clio-workspace-warmup",
         aborted=lambda: _release(key),
     )
     return "warming"
 
 
-def _release(key: tuple[int, str, str]) -> None:
+async def start_workspace_warmup_async(
+    app: Any, root: str | None = None, *, workspace_id: str = ""
+) -> WarmupStatus:
+    """Await only resolution; keep one revision reader through the background fleet.
+
+    An omitted root selects the private launch fleet, closed after listing.
+    """
+    gate = warmup_revision.revision_gate(app)
+
+    async def prepare() -> _Plan | WarmupStatus:
+        plan = await join_off_loop(_prepare, app, root, root is None, workspace_id)
+        if warmup_revision.revision_gate(app) is not gate:
+            logger.info("workspace_warmup_revision_gate_changed")
+            return "unavailable"
+        return plan
+
+    if gate is None:
+        return _start_prepared(app, await prepare())
+
+    loop = asyncio.get_running_loop()
+    ready: asyncio.Future[WarmupStatus] = loop.create_future()
+
+    async def run() -> None:
+        plan = await prepare()
+        if ready.cancelled():
+            return
+        if isinstance(plan, str):
+            ready.set_result(plan)
+            return
+        key = _reserve(app, plan)
+        if isinstance(key, str):
+            ready.set_result(key)
+            return
+        try:
+            ready.set_result("warming")
+            await warmup_revision.finish_thread(lambda: _warm(app, plan))
+        finally:
+            _release(key)
+
+    def finished(task: asyncio.Task[None]) -> None:
+        if task.cancelled():
+            ready.cancel()
+        elif (error := task.exception()) is not None:
+            if not ready.done():
+                ready.set_exception(error)
+            else:
+                logger.error("workspace_warmup_failed", exc_info=error)
+
+    task = warmup_revision.start_gated_warmup(gate, run, name="clio-workspace-warmup")
+    task.add_done_callback(finished)
+    try:
+        return await ready
+    except asyncio.CancelledError:
+        if ready.cancelled():
+            task.cancel()
+        raise
+
+
+def _release(key: _Key) -> None:
     with _lock:
         _inflight.discard(key)
 
 
-def _warm_and_release(
-    app: Any, root: str, server_set: str, key: tuple[int, str, str], *, close_after: bool = False
-) -> None:
-    agent = getattr(app.state, "agent", None)
+def _warm(app: Any, plan: _Plan) -> None:
+    agent, root, server_set = plan.agent, plan.root, plan.server_set
+    if getattr(app.state, "agent", None) is not agent:
+        logger.info("workspace_warmup_agent_changed")
+        return
     started = time.monotonic()
     try:
         from clio_agent.tools.reaper import residency_lease  # noqa: PLC0415
@@ -136,8 +237,7 @@ def _warm_and_release(
         # Best-effort startup never blocks Send; the real turn retries failures.
         logger.exception("workspace_warmup_failed root=%s server_set=%s", root, server_set)
     finally:
-        _release(key)
-        if close_after:
+        if plan.close_after:
             _close_fleet(agent, root)
 
 
