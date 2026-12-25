@@ -15,7 +15,10 @@ from clio_agent.gact.provider_catalog import probe_api_key
 from clio_agent.gact.provider_catalog_snapshot import invalidate_provider
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.provider_auth import handle_auth_action
-from clio_agent.gact.routes.provider_auth_copilot import copilot_handshake_gate, copilot_readiness
+from clio_agent.gact.routes.provider_auth_copilot import (
+    copilot_handshake_gate,
+    copilot_readiness_async,
+)
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, LMProviderPreset
 from clio_agent.policy.model_providers import require_provider
 from clio_agent.providers.dependencies import (
@@ -171,12 +174,14 @@ def register_provider_catalog_routes(
             _, message, verified, _ = (
                 _codex_readiness()
                 if preset.provider == "codex"
-                else copilot_readiness(app)
+                else await copilot_readiness_async(app)
                 if preset.provider == "copilot"
                 else _claude_code_readiness()
             )
             try:
-                overlay = model_discovery.overlay_models_wire(preset.id, preset.provider)
+                overlay = await run_off_loop(
+                    model_discovery.overlay_models_wire, preset.id, preset.provider
+                )
             except model_discovery.OverlayMalformedError as exc:
                 raise HTTPException(
                     status_code=500,
