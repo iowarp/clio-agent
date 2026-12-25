@@ -420,19 +420,39 @@ class ClioServer:
     def stop(self) -> None:
         proc = self.process
         self.process = None
-        if proc is None:
-            return
-        with contextlib.suppress(psutil.Error):
-            parent = psutil.Process(proc.pid)
-            children = parent.children(recursive=True)
-            for child in children:
-                with contextlib.suppress(psutil.Error):
-                    child.terminate()
-            parent.terminate()
-            _, alive = psutil.wait_procs([parent, *children], timeout=5.0)
-            for p in alive:
-                with contextlib.suppress(psutil.Error):
-                    p.kill()
+        if proc is not None:
+            with contextlib.suppress(psutil.Error):
+                parent = psutil.Process(proc.pid)
+                children = parent.children(recursive=True)
+                for child in children:
+                    with contextlib.suppress(psutil.Error):
+                        child.terminate()
+                parent.terminate()
+                _, alive = psutil.wait_procs([parent, *children], timeout=5.0)
+                for p in alive:
+                    with contextlib.suppress(psutil.Error):
+                        p.kill()
+        # Each isolated ClioServer spawns its own detached clio-core daemon recorded in
+        # self.runtime/clio-runtime.pid. Reap it deterministically on teardown so sequential
+        # servers never accumulate live daemons on the Windows runner.
+        try:
+            from clio_agent.arc.clio_core_effective_runtime import read_daemon_pid
+
+            daemon_pid, alive = read_daemon_pid(self.runtime)
+        except Exception:
+            daemon_pid, alive = None, None
+        if daemon_pid is not None and alive:
+            with contextlib.suppress(psutil.Error):
+                dproc = psutil.Process(daemon_pid)
+                dchildren = dproc.children(recursive=True)
+                for child in dchildren:
+                    with contextlib.suppress(psutil.Error):
+                        child.terminate()
+                dproc.terminate()
+                _, remaining = psutil.wait_procs([dproc, *dchildren], timeout=5.0)
+                for p in remaining:
+                    with contextlib.suppress(psutil.Error):
+                        p.kill()
 
 
 class GlobalSseReader:

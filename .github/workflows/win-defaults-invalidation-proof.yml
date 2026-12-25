@@ -113,4 +113,5 @@ jobs:
             ${{ runner.temp }}/defaults-invalidation-proof/evidence.json
             ${{ runner.temp }}/defaults-invalidation-proof/shots/*.png
             ${{ runner.temp }}/defaults-invalidation-proof/*/server.log
+            ${{ runner.temp }}/defaults-invalidation-proof/*/runtime/clio-runtime.log
           retention-days: 7
