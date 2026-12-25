@@ -287,9 +287,9 @@ async def start(app: Any) -> None:
 
                     if not segment.trigger.handle or not isinstance(original, dict):
                         raise ValueError("External delegation has no retained assignment")
-                    model_text = render_delegation(history, segment.trigger.handle, original)[
-                        "text"
-                    ]
+                    model_text = render_delegation(
+                        history, segment.trigger.handle, original, app=app
+                    )["text"]
                 elif segment.trigger.kind == "peer":
                     if not isinstance(original, dict) or not isinstance(original.get("text"), str):
                         raise ValueError("External peer message has no retained text")

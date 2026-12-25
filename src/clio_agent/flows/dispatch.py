@@ -81,7 +81,7 @@ async def accept_call(ctx: FlowContext, call: FlowCall) -> str:
             )
 
             pins = await app.state.task_history.io.run(
-                select_assignment_evidence, app.state.task_history, caller, call.evidence
+                select_assignment_evidence, app.state.task_history, caller, call.evidence, app=app
             )
             launch_context = {"input_task_refs": [pin.model_dump(mode="json") for pin in pins]}
         scope: dict[str, Any] | None = None

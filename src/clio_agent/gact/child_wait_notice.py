@@ -225,6 +225,33 @@ def historical_question_targets(
     yield from _question_targets(history, question, definition, include_terminal=True)
 
 
+def is_waiting_progress_message(message: str) -> bool:
+    """Return True when ``message`` matches a canonical Question waiting progress frame."""
+    if not message:
+        return False
+    return message.startswith(
+        ("Waiting for the person: ", "This task is waiting for the person: ")
+    ) or (
+        message.startswith("A subagent under it (") and ") is waiting for the person: " in message
+    )
+
+
+def is_legacy_wait_observation_id(observation_id: str) -> bool:
+    """Return True when an observation ID lacks full current-format Question handle tags.
+
+    Current-format ``waiting:<q>:<uuid>`` and ``waiting_closed:<q1>:restored:<q2>:<uuid>``
+    observations already carry every involved Question handle, and stall notices
+    (``waiting:stall:...``) do not belong to a Question. Untagged random-UUID observations
+    and single-handle ``waiting_closed:<q1>:<uuid>`` observations that still carry a
+    waiting ``progress.message`` require Question provenance lookup.
+    """
+    if observation_id.startswith(WAITING_EPISODE):
+        return False
+    if observation_id.startswith(WAITING_CLOSED_PREFIX):
+        return WAITING_RESTORED_MARKER not in observation_id
+    return True
+
+
 def _remaining_wait(history: TaskHistory, task: TaskSnapshot) -> tuple[str, str]:
     """Restore a concurrent question's handle and line, even if its attention was already read."""
     pending = (

@@ -179,10 +179,23 @@ class SessionMail:
             budget = _budget()
             used = 0
             for item in self.history.pending_mail(caller.session_id):
+                if rollback_filter is not None and rollback_filter.is_mail_discarded(item):
+                    continue
                 if item.delivery != "eligible" or not self.eligible(caller.session_id, item):
                     continue
                 if not self._authorized(item, access):
                     continue
+                if item.kind == "delegation" and item.handle and rollback_filter is not None:
+                    from clio_agent.gact.assignment_evidence import delegation_evidence_discarded
+
+                    raw_payload = self.history.read_content(item.content)
+                    if delegation_evidence_discarded(
+                        self.history,
+                        item.handle,
+                        raw_payload if isinstance(raw_payload, dict) else None,
+                        rollback_filter,
+                    ):
+                        continue
                 task = None
                 if item.handle is not None and item.kind in {
                     "task_result",
@@ -384,7 +397,7 @@ class SessionMail:
                     tuple(item for item in staged.items if item.id not in retired)
                 )
             pending = {item.id: item for item in self.history.pending_mail(caller.session_id)}
-            for item in staged.items:
+            for idx, item in enumerate(staged.items):
                 if rollback_filter is not None and rollback_filter.is_mail_discarded(item):
                     raise TaskAccessDenied("Staged input belongs to rewound history")
                 if pending.get(item.id) != item:
@@ -394,16 +407,45 @@ class SessionMail:
                     and item.id in staged.collected
                     and item.kind in {"task_result", "question_answer"}
                 )
+                delegation_payload: dict[str, Any] | None = None
+                if item.kind == "delegation" and item.handle:
+                    from clio_agent.gact.assignment_evidence import validate_delegation_evidence
+
+                    raw_payload = self.history.read_content(item.content)
+                    delegation_payload = raw_payload if isinstance(raw_payload, dict) else None
+                    validate_delegation_evidence(
+                        self.history, item.handle, delegation_payload, app=self.app
+                    )
                 if not explicit_collection and (
                     item.delivery != "eligible" or not self.eligible(caller.session_id, item)
                 ):
                     raise ValueError("Staged input is gated; retain it pending")
                 if not explicit_collection and not self._authorized(item, access):
                     raise ValueError("Staged input authorization changed; retain it pending")
-                if item.kind == "delegation" and item.handle:
-                    from clio_agent.gact.assignment_evidence import validate_delegation_evidence
+                if (
+                    item.kind == "delegation"
+                    and item.handle
+                    and self.app is not None
+                    and rendered_content
+                    and idx < len(rendered_content)
+                ):
+                    from clio_agent.gact.assignment_evidence import (
+                        delegation_rendered_input_stale,
+                    )
 
-                    validate_delegation_evidence(self.history, item.handle)
+                    raw_rendered = self.history.read_content(rendered_content[idx])
+                    raw_text = raw_rendered.get("text") if isinstance(raw_rendered, dict) else None
+                    rendered_text = raw_text if isinstance(raw_text, str) else ""
+                    if rendered_text and delegation_rendered_input_stale(
+                        self.history,
+                        item.handle,
+                        delegation_payload,
+                        rendered_text,
+                        app=self.app,
+                    ):
+                        raise ValueError(
+                            "Delegated evidence changed; restage before model execution"
+                        )
                 if item.handle is not None and item.kind in {
                     "task_result",
                     "task_progress",

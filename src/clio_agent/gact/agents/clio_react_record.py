@@ -249,7 +249,9 @@ class StepRecorder:
                 if item.kind == "delegation" and isinstance(payload, dict) and item.handle:
                     from clio_agent.gact.assignment_evidence import render_delegation
 
-                    rendered[notification] = render_delegation(owner.history, item.handle, payload)
+                    rendered[notification] = render_delegation(
+                        owner.history, item.handle, payload, app=app
+                    )
                 elif item.kind == "question_answer" and item.handle:
                     from clio_agent.gact.question_surface import render_answer_input
 

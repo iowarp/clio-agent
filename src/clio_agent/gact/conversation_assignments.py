@@ -625,7 +625,9 @@ async def spawn(
     if not isinstance(raw_evidence, list):
         raise ValueError("Delegation evidence must be an immutable reference list")
     pins = tuple(AssignmentEvidence.model_validate(value) for value in raw_evidence)
-    await self.history.io.run(validate_assignment_evidence, self.history, caller, pins)
+    await self.history.io.run(
+        validate_assignment_evidence, self.history, caller, pins, app=self.app
+    )
     normalized_strategy = None
     if strategy is not None:
         from clio_agent.gact.agents.module_variants import strategy_module
@@ -655,7 +657,7 @@ async def spawn(
             ):
                 raise ValueError("Spawning requires an active owning assignment")
             self.require_admission(parent)
-            validate_assignment_evidence(self.history, caller, pins)
+            validate_assignment_evidence(self.history, caller, pins, app=self.app)
             return parent.handle
 
     prepared_parent = await self.history.io.run(preflight)
@@ -680,7 +682,7 @@ async def spawn(
 
     def create() -> TaskSnapshot:
         with self.history.serialized(writing=True):
-            validate_assignment_evidence(self.history, caller, pins)
+            validate_assignment_evidence(self.history, caller, pins, app=self.app)
             existing = self.history.task_snapshot(handle)
             session = None
             if existing is not None:

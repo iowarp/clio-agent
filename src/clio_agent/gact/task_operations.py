@@ -206,6 +206,11 @@ class TaskOperations:
         the active work record, excluding calls discarded by rewind.
         """
         value = self._read_result(caller, handle, cursor, select, report)
+        is_discarded = self._rollback_discarded()
+        if is_discarded is not None:
+            snap = self.history.task_snapshot(value["handle"])
+            if snap is not None and is_discarded(snap):
+                raise TaskAccessDenied("Task is unavailable")
         if value.get("result_kind") == "shared_evidence":
             pin = committed_evidence(self.history, caller, value["handle"])
             if value.get("result_reference") != pin.result.model_dump(mode="json"):
@@ -247,6 +252,7 @@ class TaskOperations:
                     raise  # A task-result continuation cannot silently change read mode.
         if current is None:
             pin = committed_evidence(self.history, caller, canonical)
+            source_task = self.history.task_snapshot(pin.handle)
             return {
                 "result_kind": "shared_evidence",
                 "handle": pin.handle,
@@ -266,6 +272,11 @@ class TaskOperations:
                     position,
                     select,
                     self._saver(caller, pin.handle),
+                    (
+                        (lambda value: active_assignment_result(value, source_task, app=self.app))
+                        if source_task is not None and reports_work(source_task)
+                        else None
+                    ),
                 ),
             }
         result: dict[str, Any] = {
