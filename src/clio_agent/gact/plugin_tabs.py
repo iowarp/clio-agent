@@ -54,6 +54,7 @@ from clio_agent.gact.server_surfaces import (
     server_scope,
 )
 from clio_agent.tools import fleet_close_listeners, request_locale
+from clio_agent.tools.shared_direct_connections import ConnectionClosing
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,10 @@ class PluginTabError(RuntimeError):
         super().__init__(message)
 
 
+class PluginTabCancelled(PluginTabError):
+    """An interrupted read says nothing about the availability of the tab."""
+
+
 def _prepare_server(
     executor: Any, namespace: str, *, cancellation_checker: Callable[[], bool] | None = None
 ) -> None:
@@ -113,7 +118,11 @@ def _prepare_server(
             executor, namespace, spec, cancellation_checker=cancellation_checker
         )
     except Exception as exc:  # noqa: BLE001 - surface typed tab failure
-        if isinstance(exc, CancellationError) and cancellation_checker and cancellation_checker():
+        if (
+            isinstance(exc, (CancellationError, ConnectionClosing))
+            and cancellation_checker
+            and cancellation_checker()
+        ):
             raise
         raise PluginTabError(
             503,
@@ -410,7 +419,7 @@ class PluginTabs:
                 return stopped
             try:
                 _prepare_server(executor, namespace, cancellation_checker=cancelled)
-            except CancellationError:
+            except (CancellationError, ConnectionClosing):
                 return stopped
             if cancelled():
                 return stopped
@@ -423,7 +432,9 @@ class PluginTabs:
                 result = await _run_bound(self._app, state.session_id, read, join_host_start=True)
             if result is stopped:
                 cause = "server_shutdown" if shutting_down() else "view_cancelled"
-                raise PluginTabError(503, SERVER_UNAVAILABLE, f"Tab read cancelled: {cause}")
+                raise PluginTabCancelled(
+                    409, view_call_cancel.VIEW_CALL_CANCELLED, f"Tab read cancelled: {cause}"
+                )
         except PluginTabError:
             raise
         except ValueError as exc:
@@ -502,6 +513,8 @@ class PluginTabs:
             state = self._open.get(key) or TabState(session_id, plugin, tab, declared, scope)
         try:
             surfaces, refusal = await self._read(state, on_server_ready=on_server_ready)
+        except PluginTabCancelled:
+            raise
         except PluginTabError as exc:
             caller = asyncio.current_task()
             if caller is not None and caller.cancelling():
@@ -613,6 +626,9 @@ class PluginTabs:
                     result = exc
                 with self._lock:
                     if self._open.get(key) is not state or state.refresh is not refresh:
+                        return
+                    if isinstance(result, PluginTabCancelled):
+                        refresh.running = refresh.again = False
                         return
                     if isinstance(result, PluginTabError):
                         self._unavailable(key, result.reason, str(result))
@@ -985,6 +1001,7 @@ __all__ = [
     "SURFACE_DELETED",
     "SURFACE_UPSERTED",
     "UNAVAILABLE",
+    "PluginTabCancelled",
     "PluginTabError",
     "PluginTabs",
     "TabState",

@@ -17,7 +17,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from clio_agent.gact.plugin_tabs import PluginTabError, plugin_tabs
+from clio_agent.gact.plugin_tabs import PluginTabCancelled, PluginTabError, plugin_tabs
 from clio_agent.tools.request_locale import localized
 
 logger = logging.getLogger(__name__)
@@ -346,7 +346,7 @@ class PluginPages:
             opened = await tabs.open(
                 context, plugin, page, on_server_ready=lambda: startups.server_ready(startup)
             )
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, PluginTabCancelled):
             startups.abandon(plugin, page, startup)
             raise
         except Exception as exc:

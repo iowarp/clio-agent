@@ -359,7 +359,9 @@ POST /v1/sessions/{sid}/plugin-tabs/{plugin}/{tab}/actions
   A disconnected `open` does not count as an answer. CLIO drops just that request's
   wait and any late read result, not the shared server startup, another open, or
   an existing watch. Aborting a re-read leaves the current tab in place; to remove
-  it, abort the pending request and send `close`.
+  it, abort the pending request and send `close`. If managed shutdown interrupts an
+  `open` waiting for server preparation, the response is `mcp_app_call_cancelled`
+  (409). Cancellation does not mark the tab unavailable.
 - `open` sends `resources/read` for the tab's resource and starts watching it for
   updates. The read result is the tab's whole state: its A2UI items replace every
   surface the tab held. The first batch must start with `createSurface`.
@@ -482,7 +484,7 @@ POST /v1/plugin-pages/{plugin}/{page}/actions
   come in that order. A page not opened since CLIO started is `idle` with every step
   `pending` and `elapsed_ms` 0. A failed open is `failed`, its step in progress
   `failed`, and `error` says why; the next `open` starts a new record. Opens that
-  overlap share one record. If all waiters disconnect before it settles, `status`
+  overlap share one record. If all waiters disconnect or are cancelled before it settles, `status`
   returns to the previous result (or `idle` on a first open). The route reads only
   the record, so polling is cheap.
 
