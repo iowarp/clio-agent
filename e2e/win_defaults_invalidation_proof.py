@@ -1185,12 +1185,13 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                             json={"provider_id": srv_a, "model_id": "proof-model-a"},
                         )
                         assert r_def_a.status_code == 200, r_def_a.text
+                        api_mutation_ms = round((time.monotonic() - t_ext) * 1000.0, 1)
 
-                        _wait_picker_contains(page, "proof-model-a", timeout_s=3.5)
-                        live_update_ms = round((time.monotonic() - t_ext) * 1000.0, 1)
+                        live_update_ms = _wait_picker_contains(page, "proof-model-a", timeout_s=3.5)
                         page.screenshot(path=str(shots_dir / "02-draft-after-live-update.png"))
-                        assert live_update_ms < 2500.0, (
-                            f"Draft live update too slow: {live_update_ms}ms"
+                        assert live_update_ms < 2000.0, (
+                            f"Draft live update too slow after PATCH: {live_update_ms}ms "
+                            f"(api_mutation_ms={api_mutation_ms}ms)"
                         )
                         assert _composer_text(composer) == preserved_draft, (
                             "Draft text lost on live update"
@@ -1248,6 +1249,7 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         )
                         results["ui_2_live_draft_update_and_noop_silence"] = {
                             "passed": True,
+                            "api_mutation_ms": api_mutation_ms,
                             "live_update_ms": live_update_ms,
                             "reload_performed": False,
                             "draft_text_preserved": True,
