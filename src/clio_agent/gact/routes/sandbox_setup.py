@@ -4,7 +4,8 @@ Two loopback-only routes (no extra auth, matching the rest of the GACT ``/v1`` s
 ``routes/system.py``'s ``/v1/health``) backing the desktop's Infrastructure > Agent "Protected
 execution" row:
 
-* ``GET /v1/system/sandbox`` — the ``sandbox`` doctor row alone, projected through the SAME
+* ``GET /v1/system/sandbox`` (registered at boot in ``lazy_routes``) — the ``sandbox``
+  doctor row alone, projected through the same
   :func:`~clio_agent.gact.routes.health_projection.integration_to_wire` helper ``/v1/health``
   uses (no divergent wire shape).
 * ``POST /v1/system/sandbox/setup`` — fires the "Set up protected execution" button: runs the
@@ -88,18 +89,7 @@ def sandbox_row_wire(row: Any) -> dict[str, Any]:
 
 
 def register_sandbox_setup_routes(app: FastAPI) -> None:
-    """Register the ``sandbox`` row GET and the setup-trigger POST. Loopback-only, no extra auth."""
-
-    @app.get("/v1/system/sandbox")
-    async def get_sandbox_row() -> dict[str, Any]:
-        """The ``sandbox`` doctor row, wire-projected the same way ``/v1/health`` does, plus
-        three desktop-panel conveniences the shared health projection drops (it has no ``sandbox``-
-        specific shape): ``setup_in_progress`` (the setup lock, so the button can show a spinner
-        instead of racing a concurrent run), ``reason`` (the doctor row's typed reason token,
-        lifted out of ``details`` so the panel need not parse ``summary``), and ``codex_source``
-        (``bundled``/``path``/``None`` from codex detection)."""
-
-        return sandbox_row_wire(probe_sandbox())
+    """Register the setup-trigger POST. The read-only verdict is available during boot."""
 
     @app.post("/v1/system/sandbox/setup")
     async def post_sandbox_setup() -> JSONResponse:

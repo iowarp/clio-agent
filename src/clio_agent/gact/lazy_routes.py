@@ -296,6 +296,7 @@ _BOOT_READ_EXACT_PATHS: frozenset[str] = frozenset(
         "/v1/sessions",
         "/v1/workspaces",
         "/v1/capabilities",
+        "/v1/system/sandbox",
     }
 )
 
@@ -337,7 +338,7 @@ _BOOT_SHIM_NAMES: frozenset[str] = frozenset(
 
 
 def register_boot_health_route(app: FastAPI) -> None:
-    """Register lightweight Tier-0 boot routes active until chat-core mounts."""
+    """Register the sandbox read and the Tier-0 shims replaced when chat-core mounts."""
     from fastapi.responses import JSONResponse  # noqa: PLC0415
 
     from clio_agent import __version__  # noqa: PLC0415
@@ -361,6 +362,21 @@ def register_boot_health_route(app: FastAPI) -> None:
         Workspace,
     )
     from clio_agent.gact.version_info import build_version_info  # noqa: PLC0415
+
+    # Fence selection precedes serving. Keep this read independent of chat and
+    # deferred route mounts; FastAPI runs the sync handler's cold imports off-loop.
+    @app.get("/v1/system/sandbox")
+    def get_sandbox_row() -> dict[str, Any]:
+        """The ``sandbox`` doctor row, wire-projected the same way ``/v1/health`` does, plus
+        three desktop-panel conveniences the shared health projection drops (it has no ``sandbox``-
+        specific shape): ``setup_in_progress`` (the setup lock, so the button can show a spinner
+        instead of racing a concurrent run), ``reason`` (the doctor row's typed reason token,
+        lifted out of ``details`` so the panel need not parse ``summary``), and ``codex_source``
+        (``bundled``/``path``/``None`` from codex detection)."""
+        from clio_agent.gact.routes.sandbox_setup import sandbox_row_wire  # noqa: PLC0415
+        from clio_agent.runtime.sandbox_doctor import probe_sandbox  # noqa: PLC0415
+
+        return sandbox_row_wire(probe_sandbox())
 
     @app.get("/v1/health", name="_clio_boot_health")
     async def _boot_health() -> dict[str, Any]:
