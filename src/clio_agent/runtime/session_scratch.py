@@ -745,14 +745,29 @@ def short_core_ipc_dir(folder: Path) -> Path | None:
     too deep and no short folder could be made; that is logged, and ``folder`` stays.
     ``folder`` is judged as written: a socket's ``sun_path`` is the name clio-core binds, so
     a short name through a link (macOS ``/tmp``) fits and a running daemon keeps it.
+
+    clio-core clears unrecognized files inside ``CLIO_MEMFD_DIR``, so the returned folder is
+    an ``m`` child of the stand-in while ``owner.txt`` stays in the stand-in parent for
+    ownership reuse and :mod:`clio_agent.runtime.short_root_sweep`.
     """
 
     budget = short_root_budget(CORE_IPC_ROLE)
     if len(str(folder)) <= budget:
         return None
+    target = _role_target(folder, CORE_IPC_ROLE)
     short = short_root(folder, CORE_IPC_ROLE)
-    if len(str(short)) <= budget:
-        return short
+    if short != target:
+        ipc = short / "m"
+        if len(str(ipc)) <= budget:
+            try:
+                _make_folder(ipc, fenced=CORE_IPC_ROLE.fenced)
+                info = ipc.lstat()
+                if stat.S_ISDIR(info.st_mode) and not ipc.is_junction() and _mine(info):
+                    return ipc
+            except OSError as exc:
+                trace.event(
+                    "SCRATCH", "%s path=%s error=%r", SHORT_CORE_IPC_FAILED_REASON, ipc, exc
+                )
     logger.warning(
         "clio-core IPC folder too deep reason=%s path=%s budget=%d",
         SHORT_CORE_IPC_FAILED_REASON,
