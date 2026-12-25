@@ -21,7 +21,7 @@ from clio_agent.gact.assignment_report import notice_report, reports_work
 from clio_agent.gact.child_wait_notice import is_waiting_notice, resolved_wait
 from clio_agent.gact.native_work import now
 from clio_agent.gact.restart_interruptions import note_resumed_turn
-from clio_agent.gact.task_access import TaskAccess, TaskCaller
+from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_history import MailboxFull, TaskHistory
 from clio_agent.gact.task_publication import task_owner_recipient
 from clio_agent.injections import render as render_reminder
@@ -161,7 +161,14 @@ class SessionMail:
         with self.history.serialized():
             access = TaskAccess(self.history, caller)
             coalesce_pending_inputs(self.history, caller.session_id)
+            from clio_agent.gact.session_export_active import TaskRollbackFilter
+
+            rollback_filter = (
+                TaskRollbackFilter(self.app, self.history) if self.app is not None else None
+            )
             for item in self.history.pending_mail(caller.session_id):
+                if rollback_filter is not None and rollback_filter.is_mail_discarded(item):
+                    continue
                 if resolved_wait(self.history, item):
                     self.history.withdraw_mail(caller.session_id, item.id)
                     continue
@@ -297,6 +304,14 @@ class SessionMail:
             rendered_count += 1
         return staged.select(tuple(items))
 
+    def _rollback_filter(self, app: Any | None = None) -> Any | None:
+        target_app = app if app is not None else self.app
+        if target_app is None:
+            return None
+        from clio_agent.gact.session_export_active import TaskRollbackFilter
+
+        return TaskRollbackFilter(target_app, self.history)
+
     def commit(
         self,
         caller: TaskCaller,
@@ -319,6 +334,7 @@ class SessionMail:
                 if scope_epoch(boundary.scope) != details.context_epoch:
                     raise ValueError("Model context changed; retain inputs for the admitted epoch")
             access = TaskAccess(self.history, caller)
+            rollback_filter = self._rollback_filter()
             if tool_observation is not None:
                 observed = self.history.read_content(tool_observation)
                 reads = observed.get("task_read_handles", ()) if isinstance(observed, dict) else ()
@@ -328,6 +344,8 @@ class SessionMail:
                     if not isinstance(handle, str):
                         raise ValueError("Collected observation read identities are malformed")
                     access.require(handle, "read")
+                    if rollback_filter is not None and rollback_filter.is_handle_discarded(handle):
+                        raise TaskAccessDenied("Collected task belongs to rewound history")
                 observations = (
                     observed.get("task_observe_handles", ()) if isinstance(observed, dict) else ()
                 )
@@ -337,6 +355,8 @@ class SessionMail:
                     if not isinstance(handle, str):
                         raise ValueError("Observed task identities are malformed")
                     access.require(handle, "observe")
+                    if rollback_filter is not None and rollback_filter.is_handle_discarded(handle):
+                        raise TaskAccessDenied("Observed task belongs to rewound history")
                 # Every disclosed result must still be readable, including a result
                 # whose automatic delivery won the collection race already.
                 notices = observed.get("notification_ids", ()) if isinstance(observed, dict) else ()
@@ -365,6 +385,8 @@ class SessionMail:
                 )
             pending = {item.id: item for item in self.history.pending_mail(caller.session_id)}
             for item in staged.items:
+                if rollback_filter is not None and rollback_filter.is_mail_discarded(item):
+                    raise TaskAccessDenied("Staged input belongs to rewound history")
                 if pending.get(item.id) != item:
                     raise ValueError("Staged input changed; restage before model execution")
                 explicit_collection = (
@@ -434,15 +456,26 @@ class SessionMail:
             if not isinstance(identities, (tuple, list)) or tuple(identities) != notifications:
                 raise ValueError("Stored collection identities differ from the observation")
             staged = self.collection(caller, notifications)
-            handles = content.get("task_read_handles", ())
-            if not isinstance(handles, (tuple, list)) or any(
-                not isinstance(handle, str) for handle in handles
+            raw_handles = content.get("task_read_handles", ())
+            if not isinstance(raw_handles, (tuple, list)) or any(
+                not isinstance(handle, str) for handle in raw_handles
             ):
                 raise ValueError("Collected task read identities are malformed")
-            handles = tuple(
+            read_handles: tuple[str, ...] = tuple(
+                handle for handle in raw_handles if isinstance(handle, str)
+            )
+            raw_obs_handles = content.get("task_observe_handles", ())
+            if not isinstance(raw_obs_handles, (tuple, list)) or any(
+                not isinstance(handle, str) for handle in raw_obs_handles
+            ):
+                raise ValueError("Observed task identities are malformed")
+            obs_handles: tuple[str, ...] = tuple(
+                handle for handle in raw_obs_handles if isinstance(handle, str)
+            )
+            handles: tuple[str, ...] = tuple(
                 dict.fromkeys(
                     (
-                        *handles,
+                        *read_handles,
                         *(
                             item.handle
                             for item in staged.items
@@ -451,6 +484,15 @@ class SessionMail:
                     )
                 )
             )
+            rollback_filter = self._rollback_filter(app)
+            if rollback_filter is not None:
+                for identity in dict.fromkeys(notifications):
+                    item = self.history.mail_item(caller.session_id, identity)
+                    if item is not None and rollback_filter.is_mail_discarded(item):
+                        raise TaskAccessDenied("Collected result belongs to rewound history")
+                for handle in (*handles, *obs_handles):
+                    if rollback_filter.is_handle_discarded(handle):
+                        raise TaskAccessDenied("Collected task belongs to rewound history")
             rendered = (
                 tuple(
                     self.history.write_content(caller.session_id, value)
@@ -474,6 +516,7 @@ class SessionMail:
         """Select only notices represented by a persisted explicit tool observation."""
         with self.history.serialized():
             access = TaskAccess(self.history, caller)
+            rollback_filter = self._rollback_filter()
             acknowledged = self.history.acknowledged_notifications(caller.session_id)
             items = []
             for identity in dict.fromkeys(identities):
@@ -485,6 +528,8 @@ class SessionMail:
                 ):
                     raise ValueError("Collected result has no accepted recipient notification")
                 access.require(item.handle, "read")
+                if rollback_filter is not None and rollback_filter.is_mail_discarded(item):
+                    raise TaskAccessDenied("Collected result belongs to rewound history")
                 if self.history.mail_withdrawn(caller.session_id, identity):
                     # Unsubscribing withdraws automatic mail, not an authorized
                     # explicit read already retained in the tool observation.

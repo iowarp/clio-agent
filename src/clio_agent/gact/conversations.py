@@ -173,6 +173,11 @@ class Conversations:
         session = self.sessions.get(sid)
         if session is None or self.model_paused(sid):
             return False
+        if item.handle or item.episode:
+            from clio_agent.gact.session_export_active import TaskRollbackFilter
+
+            if TaskRollbackFilter(self.app, self.history).is_mail_discarded(item):
+                return False
         if conversation_stop_hold.holds(self.sessions, self.history, sid, item):
             return False  # stopped by the person: waits for their next message
         if child_yield_notice.is_stale(self.app, item):
@@ -188,12 +193,6 @@ class Conversations:
             recovering=self._is_recovering_startup(),
         ):
             return False  # restarted with pending work: waits for the person to act
-        if item.kind == "task_result" and item.handle:
-            from clio_agent.gact.session_export_active import TaskRollbackFilter
-
-            task = self.history.task_snapshot(item.handle)
-            if task is not None and TaskRollbackFilter(self.app, self.history).is_discarded(task):
-                return False
         if item.kind == "delegation" and item.handle:
             delegated = self.history.task_snapshot(item.handle)
             if delegated is None or delegated.terminal_at is not None:

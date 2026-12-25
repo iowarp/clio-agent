@@ -20,12 +20,18 @@ import os
 import re
 import stat
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from clio_agent.gact.child_wait_notice import (
+    historical_question_targets,
+    waiting_observation_handles,
+    waiting_question_handle,
+)
 from clio_agent.gact.legacy_transcript_bound import legacy_spill_dir
 from clio_agent.gact.session_descendants import AGENT_TASK_ATTRIBUTION, SessionDescendant
 from clio_agent.gact.session_export_tool_outputs import (
@@ -48,6 +54,173 @@ _MAX_ROLLBACK_HISTORY = 100
 _MAX_SPILL_READ_BYTES = 32 * 1024 * 1024
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:/")
 _SPILL_PREFIX = f".clio/{SPILL_DIRNAME}/"
+_RESOLVING_ROLLBACK_SIDS: ContextVar[frozenset[str]] = ContextVar(
+    "_resolving_rollback_sids", default=frozenset()
+)
+_ROLLBACK_SCOPED_MAIL_KINDS = frozenset(
+    {
+        "task_result",
+        "question_answer",
+        "attention",
+        "task_progress",
+        "task_change",
+        "approval",
+        "delegation",
+    }
+)
+
+
+@dataclass(frozen=True)
+class _ActiveResolutionOverlay:
+    """In-flight rollback state for the session currently being resolved."""
+
+    session_id: str
+    discarded_handles: Collection[str]
+    discarded_invocations: Collection[str]
+    discarded_call_ids: Collection[str]
+    discarded_turn_ids: Collection[str]
+
+
+_QuestionWindow = tuple[float | None, float | None]
+_LegacyWaitIndex = dict[
+    str, tuple[dict[str, list[_QuestionWindow]], dict[str, list[_QuestionWindow]]]
+]
+
+
+def _ts_in_question_window(ts: float | None, window: _QuestionWindow) -> bool:
+    start, end = window
+    if ts is None or start is None:
+        return False
+    lo = start - 1.0
+    hi = (end + 1.0) if end is not None else float("inf")
+    return lo <= ts <= hi
+
+
+def _build_legacy_wait_index(
+    history: Any,
+    rollback_filter: TaskRollbackFilter,
+    target_handles: Collection[str],
+) -> _LegacyWaitIndex:
+    """Map retained target handles to canonical waiting lines from their own Question tasks."""
+    if history is None or not target_handles:
+        return {}
+    from clio_agent.errors import ClioError  # noqa: PLC0415
+    from clio_agent.gact.question_surface import QuestionDefinition  # noqa: PLC0415
+
+    desc_fn = getattr(history, "descendant_handles", None)
+    sess_fn = getattr(history, "session_handles", None)
+    index: _LegacyWaitIndex = {}
+    for target_handle in target_handles:
+        if not target_handle:
+            continue
+        target = history.task_snapshot(target_handle)
+        if target is None:
+            continue
+        candidate_handles: set[str] = set()
+        if callable(desc_fn):
+            try:
+                found_desc: Any = desc_fn(target_handle)
+                if isinstance(found_desc, (set, frozenset, list, tuple)):
+                    candidate_handles.update(h for h in found_desc if isinstance(h, str) and h)
+            except (ClioError, OSError, ValueError):
+                pass
+        owner_sid = str(getattr(getattr(target, "owner", None), "session_id", "") or "")
+        if owner_sid and callable(sess_fn):
+            try:
+                found_sess: Any = sess_fn(owner_sid)
+                if isinstance(found_sess, (set, frozenset, list, tuple)):
+                    candidate_handles.update(h for h in found_sess if isinstance(h, str) and h)
+            except (ClioError, OSError, ValueError):
+                pass
+        if not candidate_handles:
+            continue
+        discarded_msgs: dict[str, list[_QuestionWindow]] = {}
+        retained_msgs: dict[str, list[_QuestionWindow]] = {}
+        for cand_h in candidate_handles:
+            question = history.task_snapshot(cand_h)
+            if question is None or question.kind != "Question" or question.details is None:
+                continue
+            try:
+                raw_def = history.read_content(question.details)
+                definition = QuestionDefinition.model_validate(raw_def)
+            except (ClioError, KeyError, OSError, ValueError):
+                continue
+            window: _QuestionWindow = (
+                _parse_iso_ts(getattr(question, "created_at", None)),
+                _parse_iso_ts(getattr(question, "terminal_at", None)),
+            )
+            bucket = discarded_msgs if rollback_filter.is_discarded(question) else retained_msgs
+            for resolved_target, wait_msg in historical_question_targets(
+                history, question, definition
+            ):
+                if resolved_target.handle == target_handle and wait_msg:
+                    bucket.setdefault(wait_msg, []).append(window)
+        if discarded_msgs:
+            index[target_handle] = (discarded_msgs, retained_msgs)
+    return index
+
+
+def _is_wait_clear_only_delta(
+    prev_record: Mapping[str, Any] | None,
+    record: Mapping[str, Any],
+) -> bool:
+    """Return True when ``record`` only clears ``progress.message`` compared to ``prev_record``."""
+    if not isinstance(prev_record, Mapping):
+        return False
+    for key in (
+        "status",
+        "raw_status",
+        "activity",
+        "terminal_at",
+        "result",
+        "turn",
+        "wake_trigger",
+    ):
+        if prev_record.get(key) != record.get(key):
+            return False
+    prev_prog = prev_record.get("progress")
+    cur_prog = record.get("progress")
+    if isinstance(prev_prog, Mapping) and isinstance(cur_prog, Mapping):
+        for key in set(prev_prog.keys()) | set(cur_prog.keys()):
+            if key == "message":
+                continue
+            if prev_prog.get(key) != cur_prog.get(key):
+                return False
+    return True
+
+
+def _is_legacy_wait_observation_discarded(
+    ev: Mapping[str, Any],
+    record: Mapping[str, Any],
+    *,
+    target_handle: str,
+    waiting_handles: tuple[str, ...],
+    progress_msg: str,
+    prev_obs_was_dropped_wait: bool,
+    prev_record: Mapping[str, Any] | None,
+    legacy_index: _LegacyWaitIndex,
+) -> bool:
+    """Classify untagged or single-tag restored wait observations from Question provenance."""
+    entry = legacy_index.get(target_handle)
+    if entry is None:
+        return False
+    discarded_msgs, retained_msgs = entry
+    if progress_msg:
+        disc_windows = discarded_msgs.get(progress_msg)
+        if not disc_windows:
+            return False
+        ret_windows = retained_msgs.get(progress_msg)
+        if not ret_windows:
+            return True
+        ev_ts = _parse_iso_ts(record.get("updated_at")) or _event_ts(ev)
+        in_disc = any(_ts_in_question_window(ev_ts, w) for w in disc_windows)
+        in_ret = any(_ts_in_question_window(ev_ts, w) for w in ret_windows)
+        return in_disc and not in_ret
+    return (
+        not waiting_handles
+        and prev_obs_was_dropped_wait
+        and _is_wait_clear_only_delta(prev_record, record)
+    )
 
 
 @dataclass(frozen=True)
@@ -732,8 +905,70 @@ def resolve_active_branch(
     discarded_qids -= active_qids
 
     has_discarded = bool(has_rollback_meta or discarded_turns or discarded_mids or discarded_cids)
+    history = getattr(getattr(app, "state", None), "task_history", None)
+    sessions = _sessions_registry(app)
+    resolving_sids = _RESOLVING_ROLLBACK_SIDS.get() | {sid}
+    has_external_discarded_mail = False
+    if not has_discarded and history is not None and sessions is not None:
+        token = _RESOLVING_ROLLBACK_SIDS.set(resolving_sids)
+        try:
+            fast_filter = TaskRollbackFilter(app, history)
+            legacy_wait_candidates: list[tuple[str, str]] = []
+            for ev in raw_events:
+                etype = str(ev.get("event_type") or "")
+                raw_payload = ev.get("payload")
+                if not isinstance(raw_payload, Mapping):
+                    continue
+                if etype in _MAIL_EVENTS:
+                    rec = raw_payload.get("record")
+                    rec_map: Mapping[str, Any] = rec if isinstance(rec, Mapping) else raw_payload
+                    if fast_filter.is_mail_record_discarded(rec_map):
+                        has_external_discarded_mail = True
+                        break
+                elif etype == "task.observed":
+                    obs_id = str(raw_payload.get("observation_id") or "")
+                    obs_handle = str(raw_payload.get("handle") or "")
+                    raw_rec = raw_payload.get("record")
+                    obs_rec: Mapping[str, Any] = (
+                        raw_rec if isinstance(raw_rec, Mapping) else raw_payload
+                    )
+                    if not obs_handle:
+                        obs_handle = str(obs_rec.get("handle") or "")
+                    obs_owner = obs_rec.get("owner")
+                    obs_parent = (
+                        str(obs_owner.get("parent_handle") or "")
+                        if isinstance(obs_owner, Mapping)
+                        else ""
+                    )
+                    if (
+                        (obs_handle and fast_filter.is_handle_discarded(obs_handle))
+                        or (obs_parent and fast_filter.is_handle_discarded(obs_parent))
+                        or any(
+                            fast_filter.is_handle_discarded(wh)
+                            for wh in waiting_observation_handles(obs_id)
+                        )
+                    ):
+                        has_external_discarded_mail = True
+                        break
+                    prog = obs_rec.get("progress")
+                    prog_msg = str(prog.get("message") or "") if isinstance(prog, Mapping) else ""
+                    if obs_handle and prog_msg:
+                        legacy_wait_candidates.append((obs_handle, prog_msg))
+            if not has_external_discarded_mail and legacy_wait_candidates:
+                fast_legacy_index = _build_legacy_wait_index(
+                    history,
+                    fast_filter,
+                    {h for h, _ in legacy_wait_candidates},
+                )
+                for obs_handle, prog_msg in legacy_wait_candidates:
+                    entry = fast_legacy_index.get(obs_handle)
+                    if entry is not None and prog_msg in entry[0]:
+                        has_external_discarded_mail = True
+                        break
+        finally:
+            _RESOLVING_ROLLBACK_SIDS.reset(token)
 
-    if not has_discarded:
+    if not has_discarded and not has_external_discarded_mail:
         return ActiveBranchScope(
             session_id=sid,
             has_discarded_history=False,
@@ -815,7 +1050,6 @@ def resolve_active_branch(
                 if is_question:
                     discarded_qids.add(handle)
 
-    history = getattr(getattr(app, "state", None), "task_history", None)
     if history is not None:
         from clio_agent.errors import ClioError  # noqa: PLC0415
 
@@ -877,25 +1111,50 @@ def resolve_active_branch(
                 discarded_task_handles.add(handle)
                 propagating = True
 
-    # Recover discarded message IDs carried by mail events admitted into discarded turns/tasks.
-    for ev in raw_events:
-        etype = str(ev.get("event_type") or "")
-        if etype not in _MAIL_EVENTS:
-            continue
-        raw_payload = ev.get("payload")
-        m_payload: Mapping[str, Any] = raw_payload if isinstance(raw_payload, Mapping) else {}
-        rec = m_payload.get("record")
-        rec_map: Mapping[str, Any] = rec if isinstance(rec, Mapping) else m_payload
-        rec_id = str(rec_map.get("id") or "")
-        if not rec_id or rec_id in retained_mids:
-            continue
-        handle = str(rec_map.get("handle") or "")
-        admission = rec_map.get("admission")
-        adm_tid = str(admission.get("turn_id") or "") if isinstance(admission, Mapping) else ""
-        if (adm_tid and adm_tid in discarded_turns) or (
-            handle and handle in discarded_task_handles
-        ):
-            discarded_mids.add(rec_id)
+    # Recover discarded message IDs carried by mail events admitted into discarded turns/tasks
+    # (including child-owned tasks/questions rewound on this session or on a retained child).
+    overlay = _ActiveResolutionOverlay(
+        session_id=sid,
+        discarded_handles=discarded_task_handles,
+        discarded_invocations=discarded_invocations,
+        discarded_call_ids=discarded_cids,
+        discarded_turn_ids=discarded_turns,
+    )
+    rollback_filter = TaskRollbackFilter(app, history, active_overlay=overlay)
+    token = _RESOLVING_ROLLBACK_SIDS.set(resolving_sids)
+    try:
+        for ev in raw_events:
+            etype = str(ev.get("event_type") or "")
+            if etype not in _MAIL_EVENTS:
+                continue
+            raw_payload = ev.get("payload")
+            m_payload: Mapping[str, Any] = raw_payload if isinstance(raw_payload, Mapping) else {}
+            rec = m_payload.get("record")
+            rec_map: Mapping[str, Any] = rec if isinstance(rec, Mapping) else m_payload
+            rec_id = str(rec_map.get("id") or "")
+            if not rec_id or rec_id in retained_mids:
+                continue
+            handle = str(rec_map.get("handle") or "")
+            episode = rec_map.get("episode")
+            waiting_h = waiting_question_handle(
+                str(rec_map.get("kind") or ""),
+                episode if isinstance(episode, str) else None,
+            )
+            if handle and rollback_filter.is_handle_discarded(handle):
+                discarded_task_handles.add(handle)
+            if waiting_h and rollback_filter.is_handle_discarded(waiting_h):
+                discarded_task_handles.add(waiting_h)
+            admission = rec_map.get("admission")
+            adm_tid = str(admission.get("turn_id") or "") if isinstance(admission, Mapping) else ""
+            if (
+                (adm_tid and adm_tid in discarded_turns)
+                or (handle and handle in discarded_task_handles)
+                or (waiting_h and waiting_h in discarded_task_handles)
+                or rollback_filter.is_mail_record_discarded(rec_map)
+            ):
+                discarded_mids.add(rec_id)
+    finally:
+        _RESOLVING_ROLLBACK_SIDS.reset(token)
 
     discarded_qids -= active_qids
 
@@ -967,6 +1226,26 @@ def resolve_active_branch(
     kept_events: list[dict[str, Any]] = []
     dropped_events: list[dict[str, Any]] = []
     issues: list[dict[str, Any]] = []
+    observed_target_handles: set[str] = set()
+    for ev in raw_events:
+        if str(ev.get("event_type") or "") != "task.observed":
+            continue
+        raw_payload = ev.get("payload")
+        if not isinstance(raw_payload, Mapping):
+            continue
+        rec = raw_payload.get("record")
+        rec_map = rec if isinstance(rec, Mapping) else raw_payload
+        obs_h = str(raw_payload.get("handle") or rec_map.get("handle") or "")
+        if obs_h and obs_h not in discarded_task_handles:
+            observed_target_handles.add(obs_h)
+    token = _RESOLVING_ROLLBACK_SIDS.set(resolving_sids)
+    try:
+        legacy_wait_index = _build_legacy_wait_index(
+            history, rollback_filter, observed_target_handles
+        )
+    finally:
+        _RESOLVING_ROLLBACK_SIDS.reset(token)
+    obs_prev_state: dict[str, tuple[bool, Mapping[str, Any] | None]] = {}
 
     for ev in raw_events:
         etype = str(ev.get("event_type") or "")
@@ -990,18 +1269,78 @@ def resolve_active_branch(
             inv = str(record_map.get("invocation_id") or "")
             ptid = str(record_map.get("parent_turn_id") or "")
             obs_id = str(t_payload.get("observation_id") or "")
+            waiting_handles = waiting_observation_handles(obs_id)
+            token = _RESOLVING_ROLLBACK_SIDS.set(resolving_sids)
+            try:
+                waiting_obs_discarded = any(
+                    wh in discarded_task_handles
+                    or wh in discarded_qids
+                    or rollback_filter.is_handle_discarded(wh)
+                    for wh in waiting_handles
+                )
+                handle_discarded = bool(
+                    handle
+                    and (
+                        handle in discarded_task_handles
+                        or rollback_filter.is_handle_discarded(handle)
+                    )
+                )
+                parent_discarded = bool(
+                    parent_handle
+                    and (
+                        parent_handle in discarded_task_handles
+                        or rollback_filter.is_handle_discarded(parent_handle)
+                    )
+                )
+            finally:
+                _RESOLVING_ROLLBACK_SIDS.reset(token)
+            if handle_discarded and handle:
+                discarded_task_handles.add(handle)
+            if parent_discarded and parent_handle:
+                discarded_task_handles.add(parent_handle)
+            record_map: Mapping[str, Any] = record if isinstance(record, Mapping) else {}
+            prog = record_map.get("progress")
+            progress_msg = str(prog.get("message") or "") if isinstance(prog, Mapping) else ""
+            prev_was_dropped_wait, prev_record = obs_prev_state.get(handle, (False, None))
+            legacy_wait_discarded = False
             if (
-                (handle and handle in discarded_task_handles)
-                or (parent_handle and parent_handle in discarded_task_handles)
+                not handle_discarded
+                and not parent_discarded
+                and not waiting_obs_discarded
+                and handle
+                and handle in legacy_wait_index
+            ):
+                legacy_wait_discarded = _is_legacy_wait_observation_discarded(
+                    ev,
+                    record_map,
+                    target_handle=handle,
+                    waiting_handles=waiting_handles,
+                    progress_msg=progress_msg,
+                    prev_obs_was_dropped_wait=prev_was_dropped_wait,
+                    prev_record=prev_record,
+                    legacy_index=legacy_wait_index,
+                )
+            if (
+                handle_discarded
+                or parent_discarded
                 or (inv and inv in discarded_invocations)
                 or (ptid and ptid in (discarded_turns | discarded_mids))
                 or (
                     obs_id.startswith("followup:")
                     and obs_id.removeprefix("followup:") in discarded_cids
                 )
+                or waiting_obs_discarded
+                or legacy_wait_discarded
             ):
+                if handle:
+                    dropped_wait = bool(
+                        (waiting_obs_discarded or legacy_wait_discarded) and progress_msg
+                    )
+                    obs_prev_state[handle] = (dropped_wait, record_map)
                 dropped_events.append(ev)
                 continue
+            if handle:
+                obs_prev_state[handle] = (False, record_map)
 
         if etype in _MAIL_EVENTS or etype in _INPUT_EVENTS:
             raw_payload = ev.get("payload")
@@ -1110,7 +1449,9 @@ def resolve_active_branch(
 
     return ActiveBranchScope(
         session_id=sid,
-        has_discarded_history=True,
+        has_discarded_history=bool(
+            has_discarded or dropped_events or discarded_mids or discarded_task_handles
+        ),
         retained_message_ids=frozenset(retained_mids),
         retained_turn_ids=frozenset(retained_turns | active_turns),
         retained_call_ids=frozenset(active_cids),
@@ -2247,14 +2588,24 @@ def discarded_task_call_ids(app: Any, sid: str) -> frozenset[str]:
 class TaskRollbackFilter:
     """Scoped active-branch predicate for ``TaskHistory`` queries and live observations."""
 
-    def __init__(self, app: Any, history: Any) -> None:
+    def __init__(
+        self,
+        app: Any,
+        history: Any,
+        *,
+        active_overlay: _ActiveResolutionOverlay | None = None,
+    ) -> None:
         self._app = app
         self._history = history
         self._sessions = _sessions_registry(app)
+        self._active_overlay = active_overlay
         self._local: dict[str, _SessionTaskRollbackSummary | None] = {}
+        self._excluded_sessions: dict[str, bool] = {}
 
     def _summary(self, sid: str) -> _SessionTaskRollbackSummary | None:
         if not sid or self._sessions is None:
+            return None
+        if sid in _RESOLVING_ROLLBACK_SIDS.get():
             return None
         if sid in self._local:
             return self._local[sid]
@@ -2262,25 +2613,62 @@ class TaskRollbackFilter:
         self._local[sid] = summary
         return summary
 
+    def _is_direct_child_discarded_by_overlay(self, child_sid: str) -> bool:
+        overlay = self._active_overlay
+        if overlay is None or self._sessions is None or not child_sid:
+            return False
+        sess_obj = self._sessions.get(child_sid) if hasattr(self._sessions, "get") else None
+        if sess_obj is None:
+            return False
+        if str(getattr(sess_obj, "parent_session_id", "") or "") != overlay.session_id:
+            return False
+        meta = getattr(sess_obj, "metadata", None)
+        if not isinstance(meta, Mapping):
+            return False
+        src_cid = str(meta.get("source_call_id") or "")
+        src_tid = str(meta.get("parent_turn_id") or "")
+        if (src_cid and src_cid in overlay.discarded_call_ids) or (
+            src_tid and src_tid in overlay.discarded_turn_ids
+        ):
+            return True
+        saved = meta.get("saved_delegation_origin")
+        if isinstance(saved, Mapping):
+            saved_tid = str(saved.get("turn_id") or "")
+            if saved_tid and saved_tid in overlay.discarded_turn_ids:
+                return True
+        return False
+
     def is_session_excluded(self, sid: str) -> bool:
         """Return True when ``sid`` was created on a rewound-away branch of an ancestor."""
         if not sid or self._sessions is None:
             return False
+        cached = self._excluded_sessions.get(sid)
+        if cached is not None:
+            return cached
+        overlay = self._active_overlay
         child_sid = sid
         seen = {sid}
         parent_sid = _session_parent_id(self._sessions, sid)
+        excluded = False
         while parent_sid and parent_sid not in seen and len(seen) <= _MAX_SESSION_PARENT_HOPS:
             seen.add(parent_sid)
-            parent_summary = self._summary(parent_sid)
-            if parent_summary is not None and parent_summary.has_discarded_history:
-                if (
-                    child_sid in parent_summary.excluded_children
-                    or sid in parent_summary.excluded_children
-                ):
-                    return True
+            if overlay is not None and parent_sid == overlay.session_id:
+                if self._is_direct_child_discarded_by_overlay(child_sid):
+                    excluded = True
+                    break
+            else:
+                parent_summary = self._summary(parent_sid)
+                if parent_summary is not None and parent_summary.has_discarded_history:
+                    if (
+                        child_sid in parent_summary.excluded_children
+                        or sid in parent_summary.excluded_children
+                    ):
+                        excluded = True
+                        break
             child_sid = parent_sid
             parent_sid = _session_parent_id(self._sessions, parent_sid)
-        return False
+        self._excluded_sessions[sid] = excluded
+        return excluded
 
     def rewound_sessions_among(
         self,
@@ -2360,10 +2748,23 @@ class TaskRollbackFilter:
             combined.update(session_handles)
         return frozenset(combined)
 
+    def is_handle_discarded(self, handle: str) -> bool:
+        """Return True when ``handle`` (or any ancestor task/session) was rewound away."""
+        if not handle:
+            return False
+        overlay = self._active_overlay
+        if overlay is not None and handle in overlay.discarded_handles:
+            return True
+        if self._history is None:
+            return False
+        task = self._history.task_snapshot(handle)
+        return task is not None and self.is_discarded(task)
+
     def is_discarded(self, task: Any) -> bool:
         """Return True when ``task`` (or any ancestor task/session) was rewound away."""
-        if self._sessions is None:
+        if self._sessions is None and self._active_overlay is None:
             return False
+        overlay = self._active_overlay
         current = task
         seen: set[str] = set()
         while current is not None:
@@ -2374,53 +2775,98 @@ class TaskRollbackFilter:
             owner = getattr(current, "owner", None)
             owner_sid = str(getattr(owner, "session_id", "") or "")
             invocation_id = str(getattr(current, "invocation_id", "") or "")
+            if overlay is not None:
+                if handle in overlay.discarded_handles:
+                    return True
+                if (
+                    owner_sid == overlay.session_id
+                    and invocation_id
+                    and invocation_id in overlay.discarded_invocations
+                ):
+                    return True
             owner_summary = self._summary(owner_sid)
             if owner_summary is not None and owner_summary.has_discarded_history:
                 if handle in owner_summary.discarded_handles:
                     return True
                 if invocation_id and invocation_id in owner_summary.discarded_invocations:
                     return True
+            if owner_sid and self.is_session_excluded(owner_sid):
+                return True
             parent_handle = str(getattr(owner, "parent_handle", "") or "")
-            parent = self._history.task_snapshot(parent_handle) if parent_handle else None
+            parent = (
+                self._history.task_snapshot(parent_handle)
+                if parent_handle and self._history is not None
+                else None
+            )
             if parent is not None:
                 parent_owner = getattr(parent, "owner", None)
                 parent_sid = str(getattr(parent_owner, "session_id", "") or "")
                 if parent_sid and parent_sid != owner_sid:
+                    if overlay is not None and parent_sid == overlay.session_id:
+                        if self._is_direct_child_discarded_by_overlay(owner_sid):
+                            return True
+                    else:
+                        parent_summary = self._summary(parent_sid)
+                        if parent_summary is not None and parent_summary.has_discarded_history:
+                            if owner_sid in parent_summary.excluded_children:
+                                return True
+                            if handle in parent_summary.discarded_handles:
+                                return True
+                            if (
+                                invocation_id
+                                and invocation_id in parent_summary.discarded_invocations
+                            ):
+                                return True
+                current = parent
+                continue
+            # Root-level task without parent_handle: check direct handle/invocation attribution
+            # on ancestor sessions in addition to excluded_children checked above.
+            if self._sessions is not None:
+                parent_sid = _session_parent_id(self._sessions, owner_sid)
+                visited_sids = {owner_sid}
+                while (
+                    parent_sid
+                    and parent_sid not in visited_sids
+                    and len(visited_sids) <= _MAX_SESSION_PARENT_HOPS
+                ):
+                    visited_sids.add(parent_sid)
                     parent_summary = self._summary(parent_sid)
                     if parent_summary is not None and parent_summary.has_discarded_history:
-                        if owner_sid in parent_summary.excluded_children:
-                            return True
                         if handle in parent_summary.discarded_handles:
                             return True
                         if invocation_id and invocation_id in parent_summary.discarded_invocations:
                             return True
-                current = parent
-                continue
-            # Root-level Subagent/Session task without parent_handle: check session parent chain.
-            parent_sid = _session_parent_id(self._sessions, owner_sid)
-            child_sid = owner_sid
-            visited_sids = {owner_sid}
-            while (
-                parent_sid
-                and parent_sid not in visited_sids
-                and len(visited_sids) <= _MAX_SESSION_PARENT_HOPS
-            ):
-                visited_sids.add(parent_sid)
-                parent_summary = self._summary(parent_sid)
-                if parent_summary is not None and parent_summary.has_discarded_history:
-                    if (
-                        child_sid in parent_summary.excluded_children
-                        or owner_sid in parent_summary.excluded_children
-                    ):
-                        return True
-                    if handle in parent_summary.discarded_handles:
-                        return True
-                    if invocation_id and invocation_id in parent_summary.discarded_invocations:
-                        return True
-                child_sid = parent_sid
-                parent_sid = _session_parent_id(self._sessions, parent_sid)
+                    parent_sid = _session_parent_id(self._sessions, parent_sid)
             break
         return False
+
+    def is_mail_discarded(self, item: Any) -> bool:
+        """Return True when a task-linked mail item belongs to a rewound task or wait."""
+        kind = str(getattr(item, "kind", "") or "")
+        if kind not in _ROLLBACK_SCOPED_MAIL_KINDS:
+            return False
+        handle = str(getattr(item, "handle", "") or "")
+        if handle and self.is_handle_discarded(handle):
+            return True
+        episode = getattr(item, "episode", None)
+        waiting_handle = waiting_question_handle(
+            kind, episode if isinstance(episode, str) else None
+        )
+        return bool(waiting_handle and self.is_handle_discarded(waiting_handle))
+
+    def is_mail_record_discarded(self, rec_map: Mapping[str, Any]) -> bool:
+        """Return True when a serialized mail event record belongs to a rewound task or wait."""
+        kind = str(rec_map.get("kind") or "")
+        if kind not in _ROLLBACK_SCOPED_MAIL_KINDS:
+            return False
+        handle = str(rec_map.get("handle") or "")
+        if handle and self.is_handle_discarded(handle):
+            return True
+        episode = rec_map.get("episode")
+        waiting_handle = waiting_question_handle(
+            kind, episode if isinstance(episode, str) else None
+        )
+        return bool(waiting_handle and self.is_handle_discarded(waiting_handle))
 
 
 def _diff_row_is_discarded_by_summary(

@@ -38,6 +38,10 @@ from clio_agent.gact.task_publication import publish_task_notice, task_owner_rec
 
 WAITING_EPISODE = "waiting:"
 """Prefix of the attention episode a child's wait on the person is published under."""
+WAITING_CLOSED_PREFIX = "waiting_closed:"
+"""Prefix of the progress-clearing observation_id emitted when a question closes."""
+WAITING_RESTORED_MARKER = ":restored:"
+"""Separator naming a concurrent question restored when another question closes."""
 PROMPT_CHARS = 240
 
 
@@ -73,6 +77,26 @@ def waiting_message(definition: QuestionDefinition, *, through: str = "") -> str
     )
 
 
+def _asking_task(
+    history: TaskHistory,
+    question: TaskSnapshot,
+    definition: QuestionDefinition,
+    *,
+    include_terminal: bool = False,
+) -> TaskSnapshot | None:
+    handle = question.owner.parent_handle
+    elicitation = definition.metadata.get("elicitation")
+    key = str(elicitation.get("input_key") or "") if isinstance(elicitation, Mapping) else ""
+    if not handle or not key or key.startswith("inline:"):
+        return None
+    task = history.task_snapshot(handle)
+    if task is None or task.kind in _CONVERSATIONS:
+        return None
+    if not include_terminal and task.terminal_at is not None:
+        return None
+    return task
+
+
 def asking_task(
     history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
 ) -> TaskSnapshot | None:
@@ -84,15 +108,7 @@ def asking_task(
     (an inline request belongs to a call the agent is still inside, which hears the
     answer as the call's result).
     """
-    handle = question.owner.parent_handle
-    elicitation = definition.metadata.get("elicitation")
-    key = str(elicitation.get("input_key") or "") if isinstance(elicitation, Mapping) else ""
-    if not handle or not key or key.startswith("inline:"):
-        return None
-    task = history.task_snapshot(handle)
-    if task is None or task.terminal_at is not None or task.kind in _CONVERSATIONS:
-        return None
-    return task
+    return _asking_task(history, question, definition, include_terminal=False)
 
 
 def task_waiting_message(definition: QuestionDefinition) -> str:
@@ -109,7 +125,12 @@ def task_waiting_message(definition: QuestionDefinition) -> str:
 
 
 def _progress(
-    history: TaskHistory, task: TaskSnapshot, message: str, *, question: bool
+    history: TaskHistory,
+    task: TaskSnapshot,
+    message: str,
+    *,
+    question: bool,
+    observation_id: str | None = None,
 ) -> TaskSnapshot:
     if task.progress.message == message:
         return task
@@ -121,17 +142,24 @@ def _progress(
     )
     # Subscribers already get the exact attention episode. A second, unkeyed progress
     # wake would outlive it when the person answers.
-    history.record_snapshot(observed, observation_id=uuid4().hex, notify_progress=not question)
+    history.record_snapshot(
+        observed, observation_id=observation_id or uuid4().hex, notify_progress=not question
+    )
     return observed
 
 
 def _ancestors(
-    history: TaskHistory, child: TaskSnapshot | None
+    history: TaskHistory,
+    child: TaskSnapshot | None,
+    *,
+    include_terminal: bool = False,
 ) -> Iterator[tuple[TaskSnapshot, str]]:
     """Yield each subagent and the intervening child's name, starting at the asker."""
     through = ""
     for _ in range(MAX_ANCESTORS):
-        if child is None or child.terminal_at is not None or child.kind != "Subagent":
+        if child is None or child.kind != "Subagent":
+            break
+        if not include_terminal and child.terminal_at is not None:
             break
         yield child, through
         parent_handle = child.owner.parent_handle
@@ -151,7 +179,13 @@ def question_posted(
     """
     told = 0
     for task, message in _question_targets(history, question, definition):
-        observed = _progress(history, task, message, question=True)
+        observed = _progress(
+            history,
+            task,
+            message,
+            question=True,
+            observation_id=f"{WAITING_EPISODE}{question.handle}:{uuid4().hex}",
+        )
         content = history.write_content(
             task.owner.session_id,
             {
@@ -170,18 +204,29 @@ def question_posted(
 
 
 def _question_targets(
-    history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
+    history: TaskHistory,
+    question: TaskSnapshot,
+    definition: QuestionDefinition,
+    *,
+    include_terminal: bool = False,
 ) -> Iterator[tuple[TaskSnapshot, str]]:
-    asker = asking_task(history, question, definition)
+    asker = _asking_task(history, question, definition, include_terminal=include_terminal)
     if asker is not None:
         yield asker, task_waiting_message(definition)
     assignment = history.task_snapshot(question.owner.assignment_id)
-    for child, through in _ancestors(history, assignment):
+    for child, through in _ancestors(history, assignment, include_terminal=include_terminal):
         yield child, waiting_message(definition, through=through)
 
 
-def _remaining_wait(history: TaskHistory, task: TaskSnapshot) -> str:
-    """Restore a concurrent question's line, even if its attention was already read."""
+def historical_question_targets(
+    history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
+) -> Iterator[tuple[TaskSnapshot, str]]:
+    """Yield ``(target_task, waiting_message)`` for provenance, including finished tasks."""
+    yield from _question_targets(history, question, definition, include_terminal=True)
+
+
+def _remaining_wait(history: TaskHistory, task: TaskSnapshot) -> tuple[str, str]:
+    """Restore a concurrent question's handle and line, even if its attention was already read."""
     pending = (
         other
         for handle in history.tree_handles(task.owner.session_id, active_only=True)
@@ -195,8 +240,8 @@ def _remaining_wait(history: TaskHistory, task: TaskSnapshot) -> str:
         definition = QuestionDefinition.model_validate(history.read_content(other.details))
         for target, message in _question_targets(history, other, definition):
             if target.handle == task.handle:
-                return message
-    return ""
+                return other.handle, message
+    return "", ""
 
 
 def question_closed(
@@ -222,15 +267,65 @@ def question_closed(
                     history.withdraw_mail(sid, item.id)
         # Only undo our own status line, never newer work or a separate call stall.
         if task.progress.message == message:
-            _progress(history, task, _remaining_wait(history, task), question=True)
+            restored_handle, restored_message = _remaining_wait(history, task)
+            if restored_handle:
+                observation_id = (
+                    f"{WAITING_CLOSED_PREFIX}{question.handle}"
+                    f"{WAITING_RESTORED_MARKER}{restored_handle}:{uuid4().hex}"
+                )
+            else:
+                observation_id = f"{WAITING_CLOSED_PREFIX}{question.handle}:{uuid4().hex}"
+            _progress(
+                history,
+                task,
+                restored_message,
+                question=True,
+                observation_id=observation_id,
+            )
+
+
+def waiting_question_handle(kind: str, episode: str | None) -> str:
+    """Return the Question handle carried by a child waiting notice, else ``""``."""
+    if not is_waiting_notice(kind, episode):
+        return ""
+    handle = (episode or "").removeprefix(WAITING_EPISODE)
+    if not handle or handle.startswith("stall:"):
+        return ""
+    return handle
+
+
+def waiting_observation_handles(observation_id: str) -> tuple[str, ...]:
+    """Return every Question handle carried by a waiting progress observation ID."""
+    if observation_id.startswith(WAITING_EPISODE):
+        rest = observation_id.removeprefix(WAITING_EPISODE)
+        if rest.startswith("stall:") or ":" not in rest:
+            return ()
+        handle = rest.rsplit(":", 1)[0]
+        return (handle,) if handle else ()
+    if observation_id.startswith(WAITING_CLOSED_PREFIX):
+        rest = observation_id.removeprefix(WAITING_CLOSED_PREFIX)
+        if ":" not in rest:
+            return ()
+        body = rest.rsplit(":", 1)[0]
+        if WAITING_RESTORED_MARKER in body:
+            closed_h, restored_h = body.split(WAITING_RESTORED_MARKER, 1)
+            return tuple(h for h in (closed_h, restored_h) if h)
+        return (body,) if body else ()
+    return ()
+
+
+def waiting_observation_handle(observation_id: str) -> str:
+    """Return the primary Question handle carried by a waiting progress observation ID."""
+    handles = waiting_observation_handles(observation_id)
+    return handles[0] if handles else ""
 
 
 def resolved_wait(history: TaskHistory, item: MailItem) -> bool:
     """Recheck retained mail after recovery and when an answer races model staging."""
-    if item.sender_human or item.sender_session or not is_waiting_notice(item.kind, item.episode):
+    if item.sender_human or item.sender_session:
         return False
-    handle = (item.episode or "").removeprefix(WAITING_EPISODE)
-    if handle.startswith("stall:"):
+    handle = waiting_question_handle(item.kind, item.episode)
+    if not handle:
         return False
     question = history.task_snapshot(handle)
     return question is not None and question.kind == "Question" and question.terminal_at is not None

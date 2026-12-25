@@ -290,7 +290,12 @@ def hold(
     session = sessions.get(sid)
     if session is None:
         return False
-    pending = tuple(history.pending_mail(sid))
+    from clio_agent.gact.session_export_active import TaskRollbackFilter
+
+    rollback_filter = TaskRollbackFilter(app, history)
+    pending = tuple(
+        item for item in history.pending_mail(sid) if not rollback_filter.is_mail_discarded(item)
+    )
     if not pending and not interrupted:
         return False
     if any(is_post_boot_person_action(item, restarted_at) for item in pending):
