@@ -429,12 +429,6 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         streaming UX, and no way to surface progress to the user.
         """
 
-        # Hold optional background installs behind this first user message even
-        # while model discovery or agent startup finishes before the turn spawns.
-        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
-
-        first_chat_gate.note_message_submitted(app)
-
         # #1057 B2 (BLOCKER): reject — never strip — any client metadata that
         # collides with an internal turn-control key. A smuggled ``hook_defer_resume``
         # bypasses the UserPromptSubmit hook; the rest are equivalent escalation
@@ -455,13 +449,15 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # reference-carrying POST no longer hashes files and folds evidence
         # ledgers on the event loop.
         # #1448: a message naming a pending question IS that question's answer.
+        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
         from clio_agent.gact.message_submission import accept_message_async  # noqa: PLC0415
         from clio_agent.gact.session_auto_title import (  # noqa: PLC0415
             schedule_fast_title,
             title_from_first_message,
         )
 
-        ack, status_code = await accept_message_async(app, deps, sid, req)
+        with first_chat_gate.message_submission(app):
+            ack, status_code = await accept_message_async(app, deps, sid, req)
         if ack.state == "started" and not ack.idempotent_replay and ack.task_handle:
             await run_clock.start(app, sid, ack.task_handle, req.timeout_s)
         if status_code == 202:

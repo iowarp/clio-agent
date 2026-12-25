@@ -9,7 +9,7 @@ for CPU, disk, and network.
 This gate gives the first chat uncontested priority on real servers
 (``app.state.server_boot``): optional background jobs wait until either
 1. the first assistant reply starts streaming (or the first turn settles),
-2. the server stays idle with no active user turn for ``idle_delay_s``, or
+2. the idle delay has elapsed and no submission, turn or page open is active, or
 3. the first message needs a marketplace sync that is itself waiting on this gate.
 
 In-process test apps (``server_boot`` unset) pass through immediately.
@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -58,11 +60,29 @@ def _release(app: Any, reason: str) -> None:
     boot_timing.mark(app, f"background_slot_open({reason})")
 
 
-def note_message_submitted(app: Any) -> None:
-    """Record that a user message arrived at POST /messages before turn setup finishes."""
+def _has_activity(app: Any) -> bool:
+    return (
+        int(getattr(app.state, "first_chat_active_turns", 0) or 0) > 0
+        or int(getattr(app.state, "first_chat_active_page_opens", 0) or 0) > 0
+        or getattr(app.state, "first_chat_active_submissions", 0) > 0
+    )
+
+
+@contextmanager
+def message_submission(app: Any) -> Iterator[None]:
+    """Protect acceptance until a confirmed user turn takes over or the POST exits."""
     if app is None or not getattr(app.state, "server_boot", False):
+        yield
         return
-    app.state.first_chat_message_submitted = True
+    active = int(getattr(app.state, "first_chat_active_submissions", 0))
+    app.state.first_chat_active_submissions = active + 1
+    try:
+        yield
+    finally:
+        app.state.first_chat_active_submissions -= 1
+        # An idle check during acceptance would otherwise wait until max_wait.
+        if getattr(app.state, "first_chat_idle_elapsed", False) and not _has_activity(app):
+            _release(app, "idle")
 
 
 def _wake_recovery(app: Any) -> None:
@@ -111,9 +131,8 @@ def note_page_open_finished(app: Any) -> None:
     if app is None or not getattr(app.state, "server_boot", False):
         return
     active = int(getattr(app.state, "first_chat_active_page_opens", 0) or 0)
-    remaining = max(0, active - 1)
-    app.state.first_chat_active_page_opens = remaining
-    if remaining == 0 and int(getattr(app.state, "first_chat_active_turns", 0) or 0) == 0:
+    app.state.first_chat_active_page_opens = max(0, active - 1)
+    if not _has_activity(app):
         _release(app, "first_page_ready")
 
 
@@ -165,18 +184,12 @@ async def wait_for_background_slot(
     except asyncio.TimeoutError:
         pass
 
-    # If no user message, turn, or plugin page open is in flight after idle_delay_s,
-    # the machine is idle.
-    has_active = (
-        int(getattr(app.state, "first_chat_active_turns", 0) or 0) > 0
-        or int(getattr(app.state, "first_chat_active_page_opens", 0) or 0) > 0
-        or bool(getattr(app.state, "first_chat_message_submitted", False))
-    )
-    if not has_active:
+    app.state.first_chat_idle_elapsed = True
+    if not _has_activity(app):
         _release(app, "idle")
         return "idle"
 
-    # A user turn IS active; wait until its first reply arrives (bounded by max_wait_s).
+    # Interactive work is still active; keep the original upper bound.
     remaining = max(0.0, deadline - time.monotonic())
     if remaining > 0.0:
         try:
