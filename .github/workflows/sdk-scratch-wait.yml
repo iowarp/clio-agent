@@ -1,0 +1,105 @@
+name: Windows integrated SDK wait and rewind
+on:
+  push:
+    branches: [jaimecernuda-proof-sdk-scratch-wait]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      PRODUCT: cba30186b08b239b6ed5f0271baf8f513c9e5207
+      TREE: ee279773ba97c3020b6fb161e11c482655d33bbe
+      WEB: b0c5f84c759e34d77181a5ef926f2bfa3ddb6cc6
+      MARKET: 0b39a03b84838bbeaa1465715a9f96066efc1fd1
+      KIT: ae64370b33cf87822804310aab8c132c78b2f941
+      SCHEMAS: fcef21795c7b9839039ced4403f5087016945452
+      CLIO_DEFAULT_MARKETPLACE: ${{ github.workspace }}\external\clio-agent-marketplace
+      CLIO_CODER_WSL_DISTRO: clio-qualification-not-registered
+      CLIO_SKIP_BACKGROUND_PACKAGE_PREP: '1'
+      PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      CONTROL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+          submodules: true
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Verify exact product, scratch and wait blobs, dependencies and installed source
+        run: |
+          $ErrorActionPreference='Stop'
+          git log -2 --format='%H %P %T'
+          if ((git rev-parse HEAD^) -ne $env:PRODUCT -or (git rev-parse "$env:PRODUCT^{tree}") -ne $env:TREE) {throw 'product'}
+          if ((git rev-parse HEAD~3) -ne '70936568badf1a340d0d670aec0144d28002846e'){throw 'base'}
+          git diff --exit-code HEAD^ HEAD -- . ':(exclude)proof/*' ':(exclude).github/workflows/sdk-scratch-wait.yml'
+          if ($LASTEXITCODE){throw 'proof drift'}
+          $changed=@(git diff --name-only HEAD~3 HEAD^)
+          if (($changed -join ',') -ne 'src/clio_agent/gact/task_operations.py,src/clio_agent/runtime/session_scratch.py'){throw 'union'}
+          if ((git rev-parse HEAD:src/clio_agent/gact/task_operations.py) -ne 'baad5250f922a407318eb668f8b06bfd8fbd651e'){throw 'wait'}
+          if ((git rev-parse HEAD:src/clio_agent/runtime/session_scratch.py) -ne 'c67aeaaf72b98d1411bf95783ec1fada11578a41'){throw 'scratch'}
+          git submodule status
+          if ((git -C external\gact-tui rev-parse HEAD) -ne $env:WEB){throw 'Web'}
+          if ((git -C external\clio-agent-marketplace rev-parse HEAD) -ne $env:MARKET){throw 'Marketplace'}
+          if (!(Select-String -SimpleMatch "clio-kit.git?rev=$env:KIT#$env:KIT" uv.lock)){throw 'Kit'}
+          uv sync --python 3.14 --frozen --extra dev --no-install-project --quiet
+          if ($LASTEXITCODE){throw 'sync'}
+          $py=(Get-Item .venv\Scripts\python.exe).FullName
+          uv build --wheel --python $py --out-dir "$env:RUNNER_TEMP\wheels"
+          if ($LASTEXITCODE){throw 'wheel'}
+          $wheel=(Get-Item "$env:RUNNER_TEMP\wheels\*.whl").FullName
+          Get-FileHash $wheel
+          uv pip install --python $py --no-deps $wheel
+          if ($LASTEXITCODE){throw 'install'}
+          uv pip check --python $py
+          if ($LASTEXITCODE){throw 'deps'}
+          $env:CLIO_AGENT_HOME="$env:RUNNER_TEMP\driver-home"
+          $env:CLIO_RUNTIME_STATE_DIR="$env:RUNNER_TEMP\driver-state"
+          $env:CLIO_HOME_VAULT_DIR="$env:RUNNER_TEMP\driver-vault"
+          foreach($name in 'CLIO_AGENT_HOME','CLIO_RUNTIME_STATE_DIR','CLIO_HOME_VAULT_DIR'){
+            "$name=$([Environment]::GetEnvironmentVariable($name))" >> $env:GITHUB_ENV
+          }
+          "$PWD\.venv\Scripts" >> $env:GITHUB_PATH
+          "PY=$py" >> $env:GITHUB_ENV
+          Copy-Item proof\guard_no_guest.py .venv\Lib\site-packages\
+          'import guard_no_guest' | Set-Content .venv\Lib\site-packages\proof_no_guest.pth -Encoding ascii
+          @'
+          import hashlib, json, os, sys
+          from importlib.metadata import distribution
+          from pathlib import Path
+          assert 'guard_no_guest' in sys.modules
+          import clio, clio_agent
+          from clio_agent.plugins.service import DEFAULT_MARKETPLACE_COMMIT
+          assert DEFAULT_MARKETPLACE_COMMIT == os.environ['MARKET']
+          for name,pin in [('clio-kit','KIT'),('clio-schemas','SCHEMAS')]:
+              dist = distribution(name)
+              commit = json.loads(dist.read_text('direct_url.json'))['vcs_info']['commit_id']
+              print(name, dist.version, commit)
+              assert commit == os.environ[pin]
+          for m in (clio, clio_agent):
+              assert Path(m.__file__).resolve().is_relative_to(sys.prefix)
+          for rel in ('gact/task_operations.py','runtime/session_scratch.py','arc/clio_core_memfd.py',
+                      'gact/assignment_input.py','gact/assignment_report.py','gact/task_result_content.py'):
+              data=(Path(clio_agent.__file__).parent / rel).read_bytes().replace(b'\r\n',b'\n')
+              assert data == (Path('src/clio_agent')/rel).read_bytes().replace(b'\r\n',b'\n'), rel
+              print(rel,hashlib.sha256(data).hexdigest())
+          '@ | & $py -I -B -
+          if ($LASTEXITCODE){throw 'source'}
+          & $py -I -B -m clio_agent.ui.cli sandbox setup --json --yes
+          if ($LASTEXITCODE){throw 'sandbox setup'}
+          Copy-Item proof\test_*.py e2e\
+          Copy-Item tests\test_gact\test_session_export_rewind.py e2e\
+          'FIX_READY=yes' >> $env:GITHUB_ENV
+      - name: Ordered release between member read and interrupt
+        run: '& $env:PY -I -B proof\run.py interrupt'
+      - name: Rewound SDK results and waits, wire selection, mixed notices and immutable audit
+        if: "!cancelled() && env.FIX_READY == 'yes'"
+        run: '& $env:PY -I -B proof\run.py rewind'
+      - name: Mixed untimed wait, Stop, re-wait, restart and held delivery
+        if: "!cancelled() && env.FIX_READY == 'yes'"
+        run: '& $env:PY -I -B proof\run.py mixed'
