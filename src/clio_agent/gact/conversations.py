@@ -173,10 +173,12 @@ class Conversations:
         session = self.sessions.get(sid)
         if session is None or self.model_paused(sid):
             return False
+        rollback_filter = None
         if item.handle or item.episode:
             from clio_agent.gact.session_export_active import TaskRollbackFilter
 
-            if TaskRollbackFilter(self.app, self.history).is_mail_discarded(item):
+            rollback_filter = TaskRollbackFilter(self.app, self.history)
+            if rollback_filter.is_mail_discarded(item):
                 return False
         if conversation_stop_hold.holds(self.sessions, self.history, sid, item):
             return False  # stopped by the person: waits for their next message
@@ -199,6 +201,17 @@ class Conversations:
                 return False
             if delegated.cancellation_requested_at or delegated.handle in self._control_holds:
                 return False  # A stale launch cannot create a successor assignment.
+            if rollback_filter is not None:
+                from clio_agent.gact.assignment_evidence import delegation_evidence_discarded
+
+                payload = self.history.read_content(item.content)
+                if delegation_evidence_discarded(
+                    self.history,
+                    item.handle,
+                    payload if isinstance(payload, dict) else None,
+                    rollback_filter,
+                ):
+                    return False
         if item.kind == "composer" and item.automatic_promotion:
             from clio_agent.gact.composer_runtime import session_autostart_suspended
 

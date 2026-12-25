@@ -58,7 +58,7 @@ async def spawn_child(
         # A copy of the caller runs react, never the caller's selected flow (D14).
         session_metadata["agent_flow"] = {"id": "react", "options": {}}
     pins = await app.state.task_history.io.run(
-        select_assignment_evidence, app.state.task_history, caller, input_task_ids
+        select_assignment_evidence, app.state.task_history, caller, input_task_ids, app=app
     )
     result = await app.state.conversations.spawn(
         caller,

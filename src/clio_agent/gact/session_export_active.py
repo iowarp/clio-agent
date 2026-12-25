@@ -29,6 +29,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from clio_agent.gact.child_wait_notice import (
     historical_question_targets,
+    is_legacy_wait_observation_id,
+    is_waiting_progress_message,
     waiting_observation_handles,
     waiting_question_handle,
 )
@@ -99,19 +101,22 @@ def _ts_in_question_window(ts: float | None, window: _QuestionWindow) -> bool:
 def _build_legacy_wait_index(
     history: Any,
     rollback_filter: TaskRollbackFilter,
-    target_handles: Collection[str],
+    target_messages: Mapping[str, Collection[str]],
 ) -> _LegacyWaitIndex:
     """Map retained target handles to canonical waiting lines from their own Question tasks."""
-    if history is None or not target_handles:
+    if history is None or not target_messages:
         return {}
     from clio_agent.errors import ClioError  # noqa: PLC0415
     from clio_agent.gact.question_surface import QuestionDefinition  # noqa: PLC0415
 
     desc_fn = getattr(history, "descendant_handles", None)
     sess_fn = getattr(history, "session_handles", None)
-    index: _LegacyWaitIndex = {}
-    for target_handle in target_handles:
-        if not target_handle:
+    session_cache: dict[str, tuple[str, ...]] = {}
+    target_candidates: dict[str, set[str]] = {}
+    all_candidate_handles: set[str] = set()
+
+    for target_handle, wanted_msgs in target_messages.items():
+        if not target_handle or not wanted_msgs:
             continue
         target = history.task_snapshot(target_handle)
         if target is None:
@@ -126,38 +131,93 @@ def _build_legacy_wait_index(
                 pass
         owner_sid = str(getattr(getattr(target, "owner", None), "session_id", "") or "")
         if owner_sid and callable(sess_fn):
-            try:
-                found_sess: Any = sess_fn(owner_sid)
-                if isinstance(found_sess, (set, frozenset, list, tuple)):
-                    candidate_handles.update(h for h in found_sess if isinstance(h, str) and h)
-            except (ClioError, OSError, ValueError):
-                pass
-        if not candidate_handles:
+            cached = session_cache.get(owner_sid)
+            if cached is None:
+                try:
+                    found_sess: Any = sess_fn(owner_sid)
+                    cached = (
+                        tuple(h for h in found_sess if isinstance(h, str) and h)
+                        if isinstance(found_sess, (set, frozenset, list, tuple))
+                        else ()
+                    )
+                except (ClioError, OSError, ValueError):
+                    cached = ()
+                session_cache[owner_sid] = cached
+            candidate_handles.update(cached)
+        if candidate_handles:
+            target_candidates[target_handle] = candidate_handles
+            all_candidate_handles.update(candidate_handles)
+
+    if not all_candidate_handles:
+        return {}
+
+    # Phase 1 (metadata only, zero read_content): partition unique Question handles once.
+    discarded_questions: list[Any] = []
+    retained_questions: dict[str, Any] = {}
+    for cand_h in all_candidate_handles:
+        question = history.task_snapshot(cand_h)
+        if question is None or question.kind != "Question" or question.details is None:
             continue
-        discarded_msgs: dict[str, list[_QuestionWindow]] = {}
-        retained_msgs: dict[str, list[_QuestionWindow]] = {}
-        for cand_h in candidate_handles:
-            question = history.task_snapshot(cand_h)
-            if question is None or question.kind != "Question" or question.details is None:
-                continue
-            try:
-                raw_def = history.read_content(question.details)
-                definition = QuestionDefinition.model_validate(raw_def)
-            except (ClioError, KeyError, OSError, ValueError):
-                continue
-            window: _QuestionWindow = (
-                _parse_iso_ts(getattr(question, "created_at", None)),
-                _parse_iso_ts(getattr(question, "terminal_at", None)),
-            )
-            bucket = discarded_msgs if rollback_filter.is_discarded(question) else retained_msgs
-            for resolved_target, wait_msg in historical_question_targets(
-                history, question, definition
-            ):
-                if resolved_target.handle == target_handle and wait_msg:
-                    bucket.setdefault(wait_msg, []).append(window)
-        if discarded_msgs:
-            index[target_handle] = (discarded_msgs, retained_msgs)
-    return index
+        if rollback_filter.is_discarded(question):
+            discarded_questions.append(question)
+        else:
+            retained_questions[cand_h] = question
+
+    if not discarded_questions:
+        return {}
+
+    # Phase 2: read each discarded Question's details at most once across all targets.
+    discarded_by_target: dict[str, dict[str, list[_QuestionWindow]]] = {}
+    for question in discarded_questions:
+        try:
+            raw_def = history.read_content(question.details)
+            definition = QuestionDefinition.model_validate(raw_def)
+        except (ClioError, KeyError, OSError, ValueError):
+            continue
+        window: _QuestionWindow = (
+            _parse_iso_ts(getattr(question, "created_at", None)),
+            _parse_iso_ts(getattr(question, "terminal_at", None)),
+        )
+        for resolved_target, wait_msg in historical_question_targets(history, question, definition):
+            wanted = target_messages.get(resolved_target.handle)
+            if wanted and wait_msg in wanted:
+                discarded_by_target.setdefault(resolved_target.handle, {}).setdefault(
+                    wait_msg, []
+                ).append(window)
+
+    if not discarded_by_target:
+        return {}
+
+    # Phase 3: read each relevant retained Question's details at most once to preserve ambiguity.
+    relevant_retained = {
+        cand_h
+        for target_handle in discarded_by_target
+        for cand_h in target_candidates.get(target_handle, ())
+        if cand_h in retained_questions
+    }
+    retained_by_target: dict[str, dict[str, list[_QuestionWindow]]] = {}
+    for cand_h in relevant_retained:
+        question = retained_questions[cand_h]
+        try:
+            raw_def = history.read_content(question.details)
+            definition = QuestionDefinition.model_validate(raw_def)
+        except (ClioError, KeyError, OSError, ValueError):
+            continue
+        window = (
+            _parse_iso_ts(getattr(question, "created_at", None)),
+            _parse_iso_ts(getattr(question, "terminal_at", None)),
+        )
+        for resolved_target, wait_msg in historical_question_targets(history, question, definition):
+            disc_msgs = discarded_by_target.get(resolved_target.handle)
+            if disc_msgs is not None and wait_msg in disc_msgs:
+                retained_by_target.setdefault(resolved_target.handle, {}).setdefault(
+                    wait_msg, []
+                ).append(window)
+
+    return {
+        target_handle: (disc_msgs, retained_by_target.get(target_handle, {}))
+        for target_handle, disc_msgs in discarded_by_target.items()
+    }
 
 
 def _is_wait_clear_only_delta(
@@ -913,7 +973,7 @@ def resolve_active_branch(
         token = _RESOLVING_ROLLBACK_SIDS.set(resolving_sids)
         try:
             fast_filter = TaskRollbackFilter(app, history)
-            legacy_wait_candidates: list[tuple[str, str]] = []
+            legacy_wait_candidates: dict[str, set[str]] = {}
             for ev in raw_events:
                 etype = str(ev.get("event_type") or "")
                 raw_payload = ev.get("payload")
@@ -952,19 +1012,20 @@ def resolve_active_branch(
                         break
                     prog = obs_rec.get("progress")
                     prog_msg = str(prog.get("message") or "") if isinstance(prog, Mapping) else ""
-                    if obs_handle and prog_msg:
-                        legacy_wait_candidates.append((obs_handle, prog_msg))
+                    if (
+                        obs_handle
+                        and is_waiting_progress_message(prog_msg)
+                        and is_legacy_wait_observation_id(obs_id)
+                    ):
+                        legacy_wait_candidates.setdefault(obs_handle, set()).add(prog_msg)
             if not has_external_discarded_mail and legacy_wait_candidates:
                 fast_legacy_index = _build_legacy_wait_index(
                     history,
                     fast_filter,
-                    {h for h, _ in legacy_wait_candidates},
+                    legacy_wait_candidates,
                 )
-                for obs_handle, prog_msg in legacy_wait_candidates:
-                    entry = fast_legacy_index.get(obs_handle)
-                    if entry is not None and prog_msg in entry[0]:
-                        has_external_discarded_mail = True
-                        break
+                if fast_legacy_index:
+                    has_external_discarded_mail = True
         finally:
             _RESOLVING_ROLLBACK_SIDS.reset(token)
 
@@ -1226,7 +1287,7 @@ def resolve_active_branch(
     kept_events: list[dict[str, Any]] = []
     dropped_events: list[dict[str, Any]] = []
     issues: list[dict[str, Any]] = []
-    observed_target_handles: set[str] = set()
+    observed_target_messages: dict[str, set[str]] = {}
     for ev in raw_events:
         if str(ev.get("event_type") or "") != "task.observed":
             continue
@@ -1236,12 +1297,17 @@ def resolve_active_branch(
         rec = raw_payload.get("record")
         rec_map = rec if isinstance(rec, Mapping) else raw_payload
         obs_h = str(raw_payload.get("handle") or rec_map.get("handle") or "")
-        if obs_h and obs_h not in discarded_task_handles:
-            observed_target_handles.add(obs_h)
+        if not obs_h or obs_h in discarded_task_handles:
+            continue
+        obs_id = str(raw_payload.get("observation_id") or "")
+        prog = rec_map.get("progress")
+        prog_msg = str(prog.get("message") or "") if isinstance(prog, Mapping) else ""
+        if is_waiting_progress_message(prog_msg) and is_legacy_wait_observation_id(obs_id):
+            observed_target_messages.setdefault(obs_h, set()).add(prog_msg)
     token = _RESOLVING_ROLLBACK_SIDS.set(resolving_sids)
     try:
         legacy_wait_index = _build_legacy_wait_index(
-            history, rollback_filter, observed_target_handles
+            history, rollback_filter, observed_target_messages
         )
     finally:
         _RESOLVING_ROLLBACK_SIDS.reset(token)

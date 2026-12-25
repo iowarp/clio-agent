@@ -115,7 +115,7 @@ async def follow_up(
     if input_task_ids is not None:
         try:
             new_pins = await self.history.io.run(
-                select_assignment_evidence, self.history, caller, input_task_ids
+                select_assignment_evidence, self.history, caller, input_task_ids, app=self.app
             )
         except (TaskAccessDenied, ValueError) as error:
             raise FollowUpError("invalid_evidence", str(error), handle=handle) from error
@@ -284,7 +284,7 @@ async def follow_up(
 
             if new_pins:
                 try:
-                    validate_assignment_evidence(self.history, caller, new_pins)
+                    validate_assignment_evidence(self.history, caller, new_pins, app=self.app)
                 except (TaskAccessDenied, ValueError) as error:
                     raise FollowUpError(
                         "invalid_evidence", str(error), handle=task.handle, status=task.status

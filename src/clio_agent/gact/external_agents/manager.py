@@ -1079,7 +1079,7 @@ class ExternalAgentManager:
         *,
         sid: str,
         agent_id: str,
-        status: Literal["withdrawn", "recheck", "already_consumed", "unavailable"],
+        status: Literal["withdrawn", "recheck", "already_consumed", "denied", "unavailable"],
     ) -> ConversationOutcome:
         """Restore idle session status and return control to Core without peer dispatch."""
         await run_off_loop(self._app.state.sessions.update, sid, status="idle")
@@ -1105,6 +1105,19 @@ class ExternalAgentManager:
                 error={
                     "error": "cancelled",
                     "message": "Pending prompt was withdrawn before dispatch",
+                },
+            )
+        if status == "denied":
+            return ConversationOutcome(
+                outputs={
+                    **base_outputs,
+                    "status": "failed",
+                    "stop_reason": "input_access_denied",
+                },
+                disposition="complete",
+                error={
+                    "error": "input_access_denied",
+                    "message": "Pending input is no longer authorized before dispatch",
                 },
             )
         if status == "recheck":
@@ -1140,7 +1153,7 @@ class ExternalAgentManager:
 
     def _commit_segment_input(
         self, segment: Any, model_text: str
-    ) -> Literal["committed", "withdrawn", "recheck", "already_consumed", "unavailable"]:
+    ) -> Literal["committed", "withdrawn", "recheck", "already_consumed", "denied", "unavailable"]:
         """Atomically verify and commit the exact admitted trigger before peer dispatch.
 
         Serializes on ``owner.history.serialized()`` alongside pending-steer
@@ -1150,6 +1163,9 @@ class ExternalAgentManager:
         - If this commit wins first, ``owner.mail.commit`` records ``trigger.id``
           in ``acknowledged_notifications`` so any later cancel sees
           ``state == "consumed"`` and returns HTTP 409.
+        - If the trigger or its delegated evidence belongs to rewound history or
+          lost access, returns ``"denied"`` so Core settles cleanly without
+          peer dispatch or a retry loop.
         - If the trigger was edited, held, gated, or the admitted context epoch
           changed during cold reconnect, returns ``"recheck"`` so Core regains
           control without sending stale text.
@@ -1157,6 +1173,7 @@ class ExternalAgentManager:
         from clio_agent.arc.task_types import ContextBoundary  # noqa: PLC0415
         from clio_agent.gact.session_mail import StagedInput  # noqa: PLC0415
         from clio_agent.gact.session_store import project_accepted_mail_messages  # noqa: PLC0415
+        from clio_agent.gact.task_access import TaskAccessDenied  # noqa: PLC0415
 
         owner = getattr(getattr(self._app, "state", None), "conversations", None)
         if owner is None:
@@ -1204,6 +1221,18 @@ class ExternalAgentManager:
                     turn_id=str(getattr(segment, "turn_id", "") or ""),
                     rendered_content=rendered_refs,
                 )
+            except TaskAccessDenied as exc:
+                logger.info(
+                    "External agent input commit denied for session %s trigger %s: %s",
+                    sid,
+                    trigger_id,
+                    exc,
+                )
+                if owner.history.mail_withdrawn(sid, trigger_id):
+                    return "withdrawn"
+                if trigger_id in owner.history.acknowledged_notifications(sid):
+                    return "already_consumed"
+                return "denied"
             except ValueError as exc:
                 logger.info(
                     "External agent input commit deferred for session %s trigger %s: %s",
