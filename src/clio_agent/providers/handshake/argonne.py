@@ -30,6 +30,7 @@ Reaching them requires a short-lived Globus bearer token tied to an
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from dataclasses import dataclass
@@ -212,9 +213,7 @@ class ArgonneHandshake(ProviderHandshake):
                 value = os.environ.get(var)
                 if value and value.strip():
                     return PassiveTokenLookup(token=value.strip())
-        # Fall back to an already-stored Globus token. ``tokens_exist`` is a
-        # cheap on-disk check that does not import globus-sdk; only when a token
-        # is present do we ask for it (force_refresh=False never prompts).
+        # Only ask for a stored Globus token when the Vault lists one.
         if not argonne_auth.tokens_exist():
             return PassiveTokenLookup(token=None, reason="argonne_token_missing")
         try:
@@ -265,10 +264,14 @@ class ArgonneHandshake(ProviderHandshake):
                 auth=AuthState.OK,
                 auth_header={"Authorization": f"Bearer {provided}"},
             )
+        return await asyncio.to_thread(self._resolve_connectivity, ctx.auth_mode)
+
+    def _resolve_connectivity(self, auth_mode: str) -> ConnectivityResult:
+        """Keep Vault listing, token retrieval and any non-interactive refresh in one worker."""
         lookup = self._resolve_passive_token()
         token = lookup.token
 
-        if token is None and ctx.auth_mode == "active":
+        if token is None and auth_mode == "active":
             # Active bind: allow a non-interactive refresh. This may use a
             # stored refresh token but must never open a browser.
             from clio_agent.providers import argonne_auth  # noqa: PLC0415
@@ -321,7 +324,7 @@ class ArgonneHandshake(ProviderHandshake):
         ``is_loaded`` on the matching rows.
         """
         gateway_root, cluster = self._split_api_base(ctx.api_base)
-        headers = self._auth_header(ctx)
+        headers = await self._auth_header(ctx)
 
         models_resp = await client.get(f"{gateway_root}/{cluster}/models", headers=headers)
         if models_resp.status_code in (401, 403):
@@ -412,7 +415,7 @@ class ArgonneHandshake(ProviderHandshake):
         return DiscoveredModelFacts(discovered=discovered, model=model, deployment=deployment)
 
     # ------------------------------------------------------------------ helpers
-    def _auth_header(self, ctx: HandshakeContext) -> dict[str, str]:
+    async def _auth_header(self, ctx: HandshakeContext) -> dict[str, str]:
         """Resolve the bearer header for discovery from the context or env.
 
         ``ctx.extra["auth_header"]`` (carried over from the connectivity phase,
@@ -425,7 +428,7 @@ class ArgonneHandshake(ProviderHandshake):
             return dict(carried)
         if ctx.api_key:
             return {"Authorization": f"Bearer {ctx.api_key}"}
-        token = self._resolve_passive_token().token
+        token = (await asyncio.to_thread(self._resolve_passive_token)).token
         if token:
             return {"Authorization": f"Bearer {token}"}
         return {}
