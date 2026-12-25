@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - 'proof/issue-1659-bundle'
-    paths:
-      - '.github/workflows/proof-issue-1659-bundle.yml'
-      - 'scripts/proof_issue_1659_bundle/**'
   workflow_dispatch:
 
 env:
