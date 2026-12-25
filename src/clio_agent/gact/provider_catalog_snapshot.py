@@ -346,10 +346,17 @@ def _is_saved_server_row(row: Any) -> bool:
 
 
 async def discover(
-    app: "FastAPI", provider_ids: list[str], *, refresh: bool, view: CatalogPresets | None = None
+    app: "FastAPI",
+    provider_ids: list[str],
+    *,
+    refresh: bool,
+    refresh_only: str = "",
+    view: CatalogPresets | None = None,
 ) -> list[dict[str, Any]]:
     """Discover the named providers concurrently (unknown ids are skipped).
 
+    ``refresh_only`` limits a forced refresh to that provider; siblings in
+    the same batch still reconcile through the normal handshake cache.
     The provider currently bound as the active global LM is probed at its
     CONFIGURED ``api_base`` rather than the catalog preset's default; see
     :func:`_configured_preset_override`.
@@ -360,7 +367,10 @@ async def discover(
     presets, saved = view.by_id, view.custom_origins
     records = await asyncio.gather(
         *(
-            discover_provider(presets[provider_id], refresh=refresh)
+            discover_provider(
+                presets[provider_id],
+                refresh=refresh and (not refresh_only or provider_id == refresh_only),
+            )
             for provider_id in provider_ids
             if provider_id in presets
         )
@@ -559,11 +569,8 @@ async def _read_catalog_snapshot(
     if not targets:
         _schedule_reprobe(app, cached)
         return cached
-    # An invalidated provider's cached handshake is already gone, so a plain
-    # read re-probes it; an explicit refresh forces through the TTL cache.
-    records, stamped = _keep_newer(
-        app, await discover(app, targets, refresh=refresh, view=view), seqs
-    )
+    discovered = await discover(app, targets, refresh=refresh, refresh_only=provider_id, view=view)
+    records, stamped = _keep_newer(app, discovered, seqs)
     pending.difference_update(targets)
     current = getattr(app.state, "provider_catalog", None)
     payload = merge(current if isinstance(current, dict) else cached, records)
