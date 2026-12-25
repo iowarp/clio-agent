@@ -237,7 +237,7 @@ def register_provider_catalog_routes(
                 or preset.api_base
                 or ""
             ),
-            api_key=probe_api_key(preset),
+            api_key=await probe_api_key(preset),
             auth_mode="passive",
             allow_external_sources=True,
         )
@@ -472,7 +472,7 @@ def register_provider_catalog_routes(
                 or preset.api_base
                 or ""
             ),
-            api_key=probe_api_key(preset),
+            api_key=await probe_api_key(preset),
             auth_mode="passive",
             allow_external_sources=True,
         )

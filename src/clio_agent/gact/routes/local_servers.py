@@ -29,6 +29,7 @@ from pydantic import BaseModel
 from clio_agent.gact import local_server_store as store
 from clio_agent.gact.events import Event
 from clio_agent.gact.lm_provider_types import LMProviderRequest
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.providers.response_settings import SETTING_FIELDS
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.policy.model_providers import provider_refusal, require_provider
@@ -87,13 +88,17 @@ async def check_address(
     from clio_agent.providers.model_discovery import resolve_cloud_api_key  # noqa: PLC0415
 
     effective_provider_id = server_id or preset.id
-    own_key = resolve_cloud_api_key(server_id) if server_id and server_id != preset.id else ""
+    own_key = (
+        await run_off_loop(resolve_cloud_api_key, server_id)
+        if server_id and server_id != preset.id
+        else ""
+    )
     report = await run_handshake(
         HandshakeContext(
             provider_id=effective_provider_id,
             provider_kind=preset.provider,
             api_base=address,
-            api_key=own_key or probe_api_key(preset),
+            api_key=own_key or await probe_api_key(preset),
             auth_mode="passive",
             allow_external_sources=True,
         ),

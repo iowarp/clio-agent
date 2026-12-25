@@ -16,6 +16,7 @@ from typing import Any
 
 from clio_agent.gact.catalog_context import context_wire
 from clio_agent.gact.modality_evidence import DOCUMENTED_MODALITY_REASONS
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.providers.working_context import model_context_controls
 from clio_agent.gact.types import LMProviderPreset
 from clio_agent.lm import dialect_wire
@@ -53,7 +54,7 @@ def _now_iso() -> str:
 KEYLESS_PROBE_API_KEY = "EMPTY"
 
 
-def probe_api_key(preset: LMProviderPreset) -> str:
+async def probe_api_key(preset: LMProviderPreset) -> str:
     """The API key a probe of ``preset`` sends: its stored one, else the keyless placeholder.
 
     Keyed by provider_id, never provider_kind (Part 3). A sign-in provider
@@ -62,14 +63,10 @@ def probe_api_key(preset: LMProviderPreset) -> str:
     """
     if preset.auth_method in {"oauth", "subscription"}:
         return ""
-    stored = model_discovery.resolve_cloud_api_key(preset.id)
+    stored = await run_off_loop(model_discovery.resolve_cloud_api_key, preset.id)
     if stored or preset.requires_api_key:
         return stored
     return KEYLESS_PROBE_API_KEY
-
-
-def _api_key_for(preset: LMProviderPreset) -> str:
-    return probe_api_key(preset)
 
 
 async def _ensure_codex_live_catalog(preset: LMProviderPreset) -> str:
@@ -495,7 +492,7 @@ async def discover_provider(preset: LMProviderPreset, *, refresh: bool = False) 
             provider_id=preset.id,
             provider_kind=preset.provider,
             api_base=preset.api_base,
-            api_key=_api_key_for(preset),
+            api_key=await probe_api_key(preset),
             auth_mode="passive",
             allow_external_sources=True,
         ),
