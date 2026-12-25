@@ -18,7 +18,7 @@ from clio_agent.arc.task_types import (
     RecipientInput,
 )
 from clio_agent.gact.assignment_report import notice_report, reports_work
-from clio_agent.gact.child_wait_notice import is_waiting_notice
+from clio_agent.gact.child_wait_notice import is_waiting_notice, resolved_wait
 from clio_agent.gact.native_work import now
 from clio_agent.gact.restart_interruptions import note_resumed_turn
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
@@ -125,6 +125,19 @@ class StagedInput:
     injections: tuple[tuple[str, MailText], ...]
     collected: tuple[str, ...] = ()
 
+    def select(self, items: tuple[MailItem, ...]) -> StagedInput:
+        """Keep the selected mail and its corresponding injection text together."""
+        included = {item.id for item in items}
+        return StagedInput(
+            items,
+            tuple(
+                (source, text)
+                for source, text in self.injections
+                if included.issuperset(text.notification_ids)
+            ),
+            self.collected,
+        )
+
 
 class SessionMail:
     """Compose bounded model input without a lossy inbox or competing delivery guard."""
@@ -149,6 +162,9 @@ class SessionMail:
             access = TaskAccess(self.history, caller)
             coalesce_pending_inputs(self.history, caller.session_id)
             for item in self.history.pending_mail(caller.session_id):
+                if resolved_wait(self.history, item):
+                    self.history.withdraw_mail(caller.session_id, item.id)
+                    continue
                 if item.delivery == "eligible" and self.eligible(caller.session_id, item):
                     apply_retry_supersession(self.history, item)
             items: list[MailItem] = []
@@ -236,7 +252,10 @@ class SessionMail:
                 for item in self.history.pending_mail(caller.session_id)
                 if (
                     item.kind in {"peer", "human", "composer", "question_answer"}
-                    or is_waiting_notice(item.kind, item.episode)
+                    or (
+                        is_waiting_notice(item.kind, item.episode)
+                        and not resolved_wait(self.history, item)
+                    )
                 )
                 and item.delivery == "eligible"
                 and self.eligible(caller.session_id, item)
@@ -276,16 +295,7 @@ class SessionMail:
             items.append(item)
             used += cost
             rendered_count += 1
-        included = {item.id for item in items}
-        return StagedInput(
-            tuple(items),
-            tuple(
-                (source, text)
-                for source, text in staged.injections
-                if set(text.notification_ids) <= included
-            ),
-            staged.collected,
-        )
+        return staged.select(tuple(items))
 
     def commit(
         self,
@@ -340,6 +350,19 @@ class SessionMail:
                         )
                     result_notices.append(identity)
                 self.collection(caller, tuple(result_notices))
+            # Rendering runs outside the writer lock. A decision can settle after stage()
+            # but before this model input; do not fail the turn or lose its other mail.
+            retired = {item.id for item in staged.items if resolved_wait(self.history, item)}
+            if retired:
+                if rendered_content:
+                    rendered_content = tuple(
+                        ref
+                        for item, ref in zip(staged.items, rendered_content, strict=True)
+                        if item.id not in retired
+                    )
+                staged = staged.select(
+                    tuple(item for item in staged.items if item.id not in retired)
+                )
             pending = {item.id: item for item in self.history.pending_mail(caller.session_id)}
             for item in staged.items:
                 if pending.get(item.id) != item:

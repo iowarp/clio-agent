@@ -11,6 +11,8 @@ publishes one ``attention`` notice for it through the ordinary owner/subscriber 
 starts with :data:`WAITING_EPISODE`. :mod:`clio_agent.gact.session_mail` lets that
 episode end a ``wait_tasks``, so the parent reads who is waiting on what and decides:
 tell the person, look at the child, cancel it, or go on waiting.
+Once the question closes, only its unread notices are withdrawn. A notice already
+committed to a model iteration remains part of that iteration's history.
 
 A subagent's tool call that gets no reply is carried up the same way
 (:func:`call_stalled`, from the call's own silence watcher), so the agent waiting on that
@@ -26,13 +28,13 @@ harness itself created (a pending question) to the agent that depends on it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Iterator, Mapping
 from uuid import uuid4
 
-from clio_agent.arc.task_types import QuestionDefinition, TaskSnapshot
+from clio_agent.arc.task_types import MailItem, QuestionDefinition, TaskSnapshot
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_history import TaskHistory
-from clio_agent.gact.task_publication import publish_task_notice
+from clio_agent.gact.task_publication import publish_task_notice, task_owner_recipient
 
 WAITING_EPISODE = "waiting:"
 """Prefix of the attention episode a child's wait on the person is published under."""
@@ -106,75 +108,35 @@ def task_waiting_message(definition: QuestionDefinition) -> str:
     )
 
 
-def _tell_owner_its_task_asked(
-    history: TaskHistory, task: TaskSnapshot, question: TaskSnapshot, message: str
-) -> None:
-    observed = task
-    if task.progress.message != message:
-        observed = task.model_copy(
-            update={
-                "progress": task.progress.model_copy(update={"message": message}),
-                "updated_at": now(),
-            }
-        )
-        history.record_snapshot(observed, observation_id=uuid4().hex)
-    content = history.write_content(
-        task.owner.session_id,
-        {
-            "message": message,
-            "session_id": task.owner.session_id,
-            "waiting_on": "person",
-            "question": question.handle,
-            "source": "mcp_elicitation",
-        },
+def _progress(
+    history: TaskHistory, task: TaskSnapshot, message: str, *, question: bool
+) -> TaskSnapshot:
+    if task.progress.message == message:
+        return task
+    observed = task.model_copy(
+        update={
+            "progress": task.progress.model_copy(update={"message": message}),
+            "updated_at": now(),
+        }
     )
-    publish_task_notice(
-        history, observed, episode=WAITING_EPISODE + question.handle, attention_content=content
-    )
+    # Subscribers already get the exact attention episode. A second, unkeyed progress
+    # wake would outlive it when the person answers.
+    history.record_snapshot(observed, observation_id=uuid4().hex, notify_progress=not question)
+    return observed
 
 
-def _tell_ancestors(
-    history: TaskHistory,
-    session_id: str,
-    episode: str,
-    message: Callable[[str], str],
-    facts: dict[str, str],
-) -> int:
-    """One notice to every agent above ``session_id``; how many were told.
-
-    The session, and every session above it that was itself started by another task, has
-    a parent waiting on it. ``message`` is given the subagent in between ("" for the
-    direct parent). A root conversation has nobody above it.
-    """
-    told = 0
-    asked_in = session_id
+def _ancestors(
+    history: TaskHistory, child: TaskSnapshot | None
+) -> Iterator[tuple[TaskSnapshot, str]]:
+    """Yield each subagent and the intervening child's name, starting at the asker."""
     through = ""
     for _ in range(MAX_ANCESTORS):
-        child = history.latest_assignment(session_id)
         if child is None or child.terminal_at is not None or child.kind != "Subagent":
             break
-        text = message(through)
-        observed = child
-        if child.progress.message != text:
-            observed = child.model_copy(
-                update={
-                    "progress": child.progress.model_copy(update={"message": text}),
-                    "updated_at": now(),
-                }
-            )
-            history.record_snapshot(observed, observation_id=uuid4().hex)
-        content = history.write_content(
-            child.owner.session_id, {"message": text, "session_id": asked_in, **facts}
-        )
-        publish_task_notice(history, observed, episode=episode, attention_content=content)
-        told += 1
+        yield child, through
         parent_handle = child.owner.parent_handle
-        parent = history.task_snapshot(parent_handle) if parent_handle else None
-        if parent is None:
-            break
-        through = child.label or session_id
-        session_id = parent.owner.session_id
-    return told
+        through = child.label or child.owner.session_id
+        child = history.task_snapshot(parent_handle) if parent_handle else None
 
 
 def question_posted(
@@ -188,17 +150,90 @@ def question_posted(
     root conversation's own question is already in front of the person and wakes nobody.
     """
     told = 0
+    for task, message in _question_targets(history, question, definition):
+        observed = _progress(history, task, message, question=True)
+        content = history.write_content(
+            task.owner.session_id,
+            {
+                "message": message,
+                "session_id": question.owner.session_id,
+                "waiting_on": "person",
+                "question": question.handle,
+                "source": definition.source if task.kind == "Subagent" else "mcp_elicitation",
+            },
+        )
+        publish_task_notice(
+            history, observed, episode=WAITING_EPISODE + question.handle, attention_content=content
+        )
+        told += 1
+    return told
+
+
+def _question_targets(
+    history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
+) -> Iterator[tuple[TaskSnapshot, str]]:
     asker = asking_task(history, question, definition)
     if asker is not None:
-        _tell_owner_its_task_asked(history, asker, question, task_waiting_message(definition))
-        told += 1
-    return told + _tell_ancestors(
-        history,
-        question.owner.session_id,
-        WAITING_EPISODE + question.handle,
-        lambda through: waiting_message(definition, through=through),
-        {"waiting_on": "person", "question": question.handle, "source": definition.source},
+        yield asker, task_waiting_message(definition)
+    assignment = history.task_snapshot(question.owner.assignment_id)
+    for child, through in _ancestors(history, assignment):
+        yield child, waiting_message(definition, through=through)
+
+
+def _remaining_wait(history: TaskHistory, task: TaskSnapshot) -> str:
+    """Restore a concurrent question's line, even if its attention was already read."""
+    pending = (
+        other
+        for handle in history.tree_handles(task.owner.session_id, active_only=True)
+        if (other := history.task_snapshot(handle)) is not None
+        and other.kind == "Question"
+        and other.raw_status == "pending"
     )
+    for other in sorted(pending, key=lambda item: item.created_at, reverse=True):
+        if other.details is None:
+            continue
+        definition = QuestionDefinition.model_validate(history.read_content(other.details))
+        for target, message in _question_targets(history, other, definition):
+            if target.handle == task.handle:
+                return message
+    return ""
+
+
+def question_closed(
+    history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
+) -> None:
+    """Retire only this question's unread notices under the Question writer lock."""
+    episode = WAITING_EPISODE + question.handle
+    for task, message in _question_targets(history, question, definition):
+        recipients = {
+            sub.recipient_session for sub in history.subscriptions(task.handle) if sub.enabled
+        }
+        if owner := task_owner_recipient(history, task):
+            recipients.add(owner)
+        for sid in recipients:
+            for item in history.pending_mail(sid):
+                if (
+                    item.kind == "attention"
+                    and item.sender_human is None
+                    and item.sender_session is None
+                    and item.handle == task.handle
+                    and item.episode == episode
+                ):
+                    history.withdraw_mail(sid, item.id)
+        # Only undo our own status line, never newer work or a separate call stall.
+        if task.progress.message == message:
+            _progress(history, task, _remaining_wait(history, task), question=True)
+
+
+def resolved_wait(history: TaskHistory, item: MailItem) -> bool:
+    """Recheck retained mail after recovery and when an answer races model staging."""
+    if item.sender_human or item.sender_session or not is_waiting_notice(item.kind, item.episode):
+        return False
+    handle = (item.episode or "").removeprefix(WAITING_EPISODE)
+    if handle.startswith("stall:"):
+        return False
+    question = history.task_snapshot(handle)
+    return question is not None and question.kind == "Question" and question.terminal_at is not None
 
 
 def stalled_message(server: str, tool: str, silent_s: float, *, through: str = "") -> str:
@@ -222,13 +257,25 @@ def call_stalled(
     told once per call). The session that made the call reads the notice on the call's
     own row, so only the agents above it are told here.
     """
-    return _tell_ancestors(
-        history,
-        session_id,
-        f"{WAITING_EPISODE}stall:{server}:{tool}:{call}",
-        lambda through: stalled_message(server, tool, silent_s, through=through),
-        {"waiting_on": "tool", "server": server, "tool": tool, "silent_s": str(round(silent_s))},
-    )
+    told = 0
+    episode = f"{WAITING_EPISODE}stall:{server}:{tool}:{call}"
+    for child, through in _ancestors(history, history.latest_assignment(session_id)):
+        message = stalled_message(server, tool, silent_s, through=through)
+        observed = _progress(history, child, message, question=False)
+        content = history.write_content(
+            child.owner.session_id,
+            {
+                "message": message,
+                "session_id": session_id,
+                "waiting_on": "tool",
+                "server": server,
+                "tool": tool,
+                "silent_s": str(round(silent_s)),
+            },
+        )
+        publish_task_notice(history, observed, episode=episode, attention_content=content)
+        told += 1
+    return told
 
 
 async def report_stalled_call(server: str, tool: str, silent_s: float, call: str) -> None:

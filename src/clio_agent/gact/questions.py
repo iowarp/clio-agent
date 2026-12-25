@@ -355,6 +355,7 @@ class QuestionCommands:
                     and QuestionReply.model_validate(self.history.read_content(current.result))
                     == reply
                 ):
+                    child_wait_notice.question_closed(self.history, current, definition)
                     publish_task_notice(self.history, current)
                     return current
                 raise ValueError("Question is no longer awaiting an answer")
@@ -423,6 +424,7 @@ class QuestionCommands:
                 }
             )
             self.history.record_snapshot(answered, observation_id=uuid4().hex)
+            child_wait_notice.question_closed(self.history, answered, definition)
             if self.on_change is not None:
                 self.on_change(answered)
             publish_task_notice(self.history, answered)
@@ -470,12 +472,14 @@ class QuestionCommands:
             }
         )
         self.history.record_snapshot(closed, observation_id=uuid4().hex)
+        definition = self._definition(current)
+        child_wait_notice.question_closed(self.history, closed, definition)
         if self.on_change is not None:
             self.on_change(closed)
         publish_task_notice(self.history, closed)
         # A search decision asked once for every caller: closing its question unanswered
         # releases the callers waiting on it, so one of them asks again.
-        search_decisions.question_closed(self._definition(current).prompt)
+        search_decisions.question_closed(definition.prompt)
         return closed
 
     def _question(self, handle: str) -> TaskSnapshot:

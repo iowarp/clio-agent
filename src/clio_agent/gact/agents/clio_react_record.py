@@ -287,7 +287,7 @@ class StepRecorder:
             scope=self.scope,
             logical_time=max((row.logical_time for row in segments), default=0),
         )
-        owner.mail.commit(
+        confirmed = owner.mail.commit(
             caller,
             staged,
             assignment_id=assignment,
@@ -301,6 +301,8 @@ class StepRecorder:
         for source, text in staged.injections:
             if source != "steer":
                 for notification in text.notification_ids:
+                    if notification not in confirmed.notification_ids:
+                        continue
                     value = rendered[notification]
                     emit_injection(source, str(value.get("text", "")), agent_id=self.expert_id)
 

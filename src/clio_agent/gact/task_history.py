@@ -199,7 +199,9 @@ class TaskHistory:
             raise ValueError("Task content failed integrity validation")
         return value
 
-    def record_snapshot(self, snapshot: TaskSnapshot, *, observation_id: str) -> None:
+    def record_snapshot(
+        self, snapshot: TaskSnapshot, *, observation_id: str, notify_progress: bool = True
+    ) -> None:
         """Record an owner's observation without imposing cross-owner transitions."""
         assert_store_write_off_loop("task.observation")
         snapshot = TaskSnapshot.model_validate(snapshot)
@@ -246,8 +248,11 @@ class TaskHistory:
             task_history_group.after_commit(
                 self, lambda: task_history_group.observation_hint(self, snapshot)
             )
-            if snapshot.terminal_at is None and snapshot.progress.message != (
-                previous.progress.message if previous is not None else ""
+            if (
+                notify_progress
+                and snapshot.terminal_at is None
+                and snapshot.progress.message
+                != (previous.progress.message if previous is not None else "")
             ):
                 from clio_agent.gact.task_progress import publish_task_progress  # noqa: PLC0415
 
