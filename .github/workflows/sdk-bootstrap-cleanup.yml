@@ -1,0 +1,103 @@
+name: Windows integrated external peers and package shutdown
+on:
+  push:
+    branches: [jaimecernuda-proof-sdk-bootstrap-cleanup]
+permissions:
+  contents: read
+jobs:
+  peers:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      PRODUCT: 838b5551be6d2e1717693c6febdbbceda7e3c820
+      TREE: 28a2f3336c63683f18d85bbcdfafa7389509d0ee
+      WEB: b0c5f84c759e34d77181a5ef926f2bfa3ddb6cc6
+      MARKET: 0b39a03b84838bbeaa1465715a9f96066efc1fd1
+      KIT: ae64370b33cf87822804310aab8c132c78b2f941
+      SCHEMAS: fcef21795c7b9839039ced4403f5087016945452
+      CLIO_DEFAULT_MARKETPLACE: ${{ github.workspace }}\external\clio-agent-marketplace
+      CLIO_CODER_WSL_DISTRO: clio-qualification-not-registered
+      PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 6
+          submodules: true
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Verify exact product, launch inputs, dependencies and installed wheel
+        run: |
+          $ErrorActionPreference='Stop'
+          git log --first-parent -4 --format='%H %P %T'
+          if ((git rev-parse HEAD^) -ne $env:PRODUCT -or (git rev-parse "$env:PRODUCT^{tree}") -ne $env:TREE) {throw 'product'}
+          if ((git rev-parse HEAD~3) -ne 'cba30186b08b239b6ed5f0271baf8f513c9e5207'){throw 'first'}
+          if ((git rev-parse HEAD~5) -ne '70936568badf1a340d0d670aec0144d28002846e'){throw 'base'}
+          git diff --exit-code HEAD^ HEAD -- . ':(exclude)proof/*' ':(exclude).github/workflows/sdk-bootstrap-cleanup.yml'
+          if ($LASTEXITCODE){throw 'proof drift'}
+          if (@(git diff --name-only HEAD~5 HEAD^).Count -ne 12){throw 'union'}
+          git submodule status
+          if ((git -C external\gact-tui rev-parse HEAD) -ne $env:WEB){throw 'Web'}
+          if ((git -C external\clio-agent-marketplace rev-parse HEAD) -ne $env:MARKET){throw 'Marketplace'}
+          uv sync --python 3.14 --frozen --extra dev --no-install-project --quiet
+          if ($LASTEXITCODE){throw 'sync'}
+          $py=(Get-Item .venv\Scripts\python.exe).FullName
+          uv build --wheel --python $py --out-dir "$env:RUNNER_TEMP\wheels"
+          if ($LASTEXITCODE){throw 'wheel'}
+          $wheel=(Get-Item "$env:RUNNER_TEMP\wheels\*.whl").FullName
+          Get-FileHash $wheel
+          uv pip install --python $py --no-deps $wheel
+          if ($LASTEXITCODE){throw 'install'}
+          uv pip check --python $py
+          if ($LASTEXITCODE){throw 'deps'}
+          $env:CLIO_AGENT_HOME="$env:RUNNER_TEMP\driver-home"
+          $env:CLIO_RUNTIME_STATE_DIR="$env:RUNNER_TEMP\driver-state"
+          $env:CLIO_HOME_VAULT_DIR="$env:RUNNER_TEMP\driver-vault"
+          $env:CODEX_HOME="$env:RUNNER_TEMP\isolated-layer"
+          foreach($name in 'CLIO_AGENT_HOME','CLIO_RUNTIME_STATE_DIR','CLIO_HOME_VAULT_DIR','CODEX_HOME'){
+            "$name=$([Environment]::GetEnvironmentVariable($name))" >> $env:GITHUB_ENV
+          }
+          "$PWD\.venv\Scripts" >> $env:GITHUB_PATH
+          "PY=$py" >> $env:GITHUB_ENV
+          Copy-Item proof\guard_no_guest.py .venv\Lib\site-packages\
+          'import guard_no_guest' | Set-Content .venv\Lib\site-packages\proof_no_guest.pth -Encoding ascii
+          @'
+          import hashlib, json, os, subprocess, sys
+          from importlib.metadata import distribution
+          from pathlib import Path
+          assert 'guard_no_guest' in sys.modules and 'CLIO_SKIP_BACKGROUND_PACKAGE_PREP' not in os.environ
+          import clio, clio_agent
+          from clio_agent.plugins.service import DEFAULT_MARKETPLACE_COMMIT
+          assert DEFAULT_MARKETPLACE_COMMIT == os.environ['MARKET']
+          for name,pin in [('clio-kit','KIT'),('clio-schemas','SCHEMAS')]:
+              dist = distribution(name)
+              commit = json.loads(dist.read_text('direct_url.json'))['vcs_info']['commit_id']
+              print(name, dist.version, commit)
+              assert commit == os.environ[pin]
+          for m in (clio, clio_agent):
+              assert Path(m.__file__).resolve().is_relative_to(sys.prefix)
+          files = subprocess.check_output(['git','diff','--name-only','HEAD~5','HEAD^'],text=True).splitlines()
+          paths = [Path(f) for f in files if f.endswith('.py')]
+          assert len(paths)==11
+          for source in paths:
+              installed=Path(clio_agent.__file__).parent/source.relative_to('src/clio_agent')
+              data=installed.read_bytes().replace(b'\r\n',b'\n')
+              assert data==source.read_bytes().replace(b'\r\n',b'\n'), source
+              print(source,hashlib.sha256(data).hexdigest())
+          '@ | & $py -I -B -
+          if ($LASTEXITCODE){throw 'source'}
+          & $py -I -B -m clio_agent.ui.cli sandbox setup --json --yes
+          if ($LASTEXITCODE){throw 'sandbox setup'}
+          Copy-Item proof\test_*.py e2e\
+          'FIX_READY=yes' >> $env:GITHUB_ENV
+      - name: Trusted filtered ACP launcher and read-only session command
+        run: '& $env:PY -I -B proof\run.py filtered'
+      - name: Native ACP lifecycle and bridge policy
+        if: "!cancelled() && env.FIX_READY == 'yes'"
+        run: '& $env:PY -I -B proof\run.py acp'
+      - name: Operator-bound A2A delegation, cancellation, restart and SDK
+        if: "!cancelled() && env.FIX_READY == 'yes'"
+        run: '& $env:PY -I -B proof\run.py a2a'
