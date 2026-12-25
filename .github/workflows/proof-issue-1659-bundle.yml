@@ -1,0 +1,133 @@
+name: "Proof Issue 1659 Branching Candidate Bundle (Disposable)"
+
+on:
+  push:
+    branches:
+      - 'proof/issue-1659-bundle'
+    paths:
+      - '.github/workflows/proof-issue-1659-bundle.yml'
+      - 'scripts/proof_issue_1659_bundle/**'
+  workflow_dispatch:
+
+env:
+  PROOF_ARTIFACT_ID: '17804264438'
+  EXPECTED_RUN_ID: '51675641167'
+  EXPECTED_BUILDER_COMMIT: 'dfab739e16a187d71453ae0bf2434eac9856a848'
+  EXPECTED_ARTIFACT_ZIP_SHA256: 'c414f260b364fab29023b1862d76cabc2d663111392e129009299bdf56314993'
+  EXPECTED_CLIO_AGENT_COMMIT: 'dbe35d7b1aea626fd65283c043121cfe2b146290'
+  EXPECTED_GACT_TUI_COMMIT: 'e2b1fe1c153d0ed3d03bf3224bd0311f3302b781'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  proof-issue-1659-bundle:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate proof parameters (fail-closed)
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -in @('main', 'develop', 'relay_ready')) {
+            throw "Refusing to run disposable proof workflow on shared branch '$env:GITHUB_REF_NAME'"
+          }
+          $artifactId = "$($env:PROOF_ARTIFACT_ID)".Trim()
+          $runId = "$($env:EXPECTED_RUN_ID)".Trim()
+          $builderSha = "$($env:EXPECTED_BUILDER_COMMIT)".Trim()
+          $zipSha = "$($env:EXPECTED_ARTIFACT_ZIP_SHA256)".Trim()
+          $agentSha = "$($env:EXPECTED_CLIO_AGENT_COMMIT)".Trim()
+          $gactSha = "$($env:EXPECTED_GACT_TUI_COMMIT)".Trim()
+          if ($artifactId -notmatch '^\d+$') { throw "Invalid artifact_id '$artifactId'" }
+          if ($runId -notmatch '^\d+$') { throw "Invalid run_id '$runId'" }
+          if ($builderSha -notmatch '^[0-9a-fA-F]{40}$') { throw "Invalid builder_sha '$builderSha'" }
+          if ($zipSha -notmatch '^[0-9a-fA-F]{64}$') { throw "Invalid zip_sha '$zipSha'" }
+          if ($agentSha -notmatch '^[0-9a-fA-F]{40}$') { throw "Invalid agent_sha '$agentSha'" }
+          if ($gactSha -notmatch '^[0-9a-fA-F]{40}$') { throw "Invalid gact_sha '$gactSha'" }
+          "RESOLVED_ARTIFACT_ID=$artifactId" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RESOLVED_RUN_ID=$runId" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RESOLVED_BUILDER_COMMIT=$($builderSha.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RESOLVED_ARTIFACT_ZIP_SHA256=$($zipSha.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RESOLVED_CLIO_AGENT_COMMIT=$($agentSha.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RESOLVED_GACT_TUI_COMMIT=$($gactSha.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Checkout disposable proof branch
+        uses: actions/checkout@v4
+
+      - name: Setup uv and Node.js
+        uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Playwright and Chromium (out-of-tree temp dir)
+        shell: pwsh
+        run: |
+          $pkgDir = Join-Path $env:RUNNER_TEMP 'pw-1659'
+          New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
+          Push-Location $pkgDir
+          try {
+            npm init -y | Out-Null
+            npm install --no-save playwright@1.52.0
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            npx playwright install chromium
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          "PLAYWRIGHT_PACKAGE_DIR=$(Join-Path $pkgDir 'node_modules\playwright')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Verify and download clio-windows-candidate-bundle from same repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $artifactId = $env:RESOLVED_ARTIFACT_ID
+          $meta = gh api "repos/${{ github.repository }}/actions/artifacts/$artifactId" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "Artifact metadata lookup failed" }
+          if ($meta.name -ne 'clio-windows-candidate-bundle') { throw "Unexpected artifact name '$($meta.name)'" }
+          if ([string]$meta.workflow_run.id -ne $env:RESOLVED_RUN_ID) { throw "Artifact run ID mismatch" }
+          if (([string]$meta.workflow_run.head_sha).ToLowerInvariant() -ne $env:RESOLVED_BUILDER_COMMIT) { throw "Artifact builder SHA mismatch" }
+          if (([string]$meta.digest).ToLowerInvariant() -ne "sha256:$($env:RESOLVED_ARTIFACT_ZIP_SHA256)") { throw "Artifact digest mismatch" }
+
+          $bundleZip = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle.zip'
+          $bundleErr = Join-Path $env:RUNNER_TEMP 'artifact-download.err.log'
+          $bundleDir = Join-Path $env:RUNNER_TEMP 'clio-windows-candidate-bundle'
+          New-Item -ItemType Directory -Path $bundleDir -Force | Out-Null
+          $dl = Start-Process -FilePath 'gh' `
+            -ArgumentList @('api', "repos/${{ github.repository }}/actions/artifacts/$artifactId/zip") `
+            -RedirectStandardOutput $bundleZip `
+            -RedirectStandardError $bundleErr `
+            -NoNewWindow -PassThru
+          $dl.WaitForExit()
+          if ($dl.ExitCode -ne 0) {
+            if (Test-Path -LiteralPath $bundleErr) { Get-Content -LiteralPath $bundleErr }
+            throw "Artifact download failed ($($dl.ExitCode))"
+          }
+          $actualZipSha = (Get-FileHash -LiteralPath $bundleZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualZipSha -ne $env:RESOLVED_ARTIFACT_ZIP_SHA256) { throw "ZIP SHA-256 mismatch" }
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($bundleZip, $bundleDir, $true)
+          Remove-Item -LiteralPath $bundleZip -Force
+          "CLIO_BUNDLE_DIR=$bundleDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: "Run Issue 1659 Branching Recheck (Exact Shipped Runtime + Web Dist)"
+        shell: pwsh
+        run: |
+          $evidenceDir = Join-Path $env:RUNNER_TEMP 'issue-1659-bundle-evidence'
+          & scripts/proof_issue_1659_bundle/run_issue_1659_bundle_proof.ps1 `
+            -BundleDir $env:CLIO_BUNDLE_DIR `
+            -ExpectedClioAgentCommit $env:RESOLVED_CLIO_AGENT_COMMIT `
+            -ExpectedGactTuiCommit $env:RESOLVED_GACT_TUI_COMMIT `
+            -EvidenceDir $evidenceDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload sanitized proof evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-issue-1659-bundle-evidence
+          path: |
+            ${{ runner.temp }}/issue-1659-bundle-evidence/*.png
+            ${{ runner.temp }}/issue-1659-bundle-evidence/*.json
+            ${{ runner.temp }}/issue-1659-bundle-evidence/*.log
