@@ -1178,20 +1178,36 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                             "/v1/providers/servers",
                             json={"address": fake_a.base_url, "label": "Proof Local A"},
                         )
+                        t_after_post = time.monotonic()
                         assert r_add_a.status_code == 200, r_add_a.text
                         srv_a = r_add_a.json()["id"]
                         r_def_a = api1.patch(
                             "/v1/session-defaults",
                             json={"provider_id": srv_a, "model_id": "proof-model-a"},
                         )
+                        t_after_patch = time.monotonic()
                         assert r_def_a.status_code == 200, r_def_a.text
-                        api_mutation_ms = round((time.monotonic() - t_ext) * 1000.0, 1)
+                        post_server_ms = round((t_after_post - t_ext) * 1000.0, 1)
+                        patch_defaults_ms = round((t_after_patch - t_after_post) * 1000.0, 1)
+                        api_mutation_ms = round((t_after_patch - t_ext) * 1000.0, 1)
 
-                        live_update_ms = _wait_picker_contains(page, "proof-model-a", timeout_s=3.5)
+                        ui_after_patch_ms = _wait_picker_contains(
+                            page, "proof-model-a", timeout_s=3.5
+                        )
+                        total_e2e_ms = round((time.monotonic() - t_ext) * 1000.0, 1)
                         page.screenshot(path=str(shots_dir / "02-draft-after-live-update.png"))
-                        assert live_update_ms < 2000.0, (
-                            f"Draft live update too slow after PATCH: {live_update_ms}ms "
-                            f"(api_mutation_ms={api_mutation_ms}ms)"
+                        assert ui_after_patch_ms < 2000.0, (
+                            f"Draft live update too slow after PATCH: {ui_after_patch_ms}ms "
+                            f"(post_server_ms={post_server_ms}ms, "
+                            f"patch_defaults_ms={patch_defaults_ms}ms, "
+                            f"total_e2e_ms={total_e2e_ms}ms)"
+                        )
+                        assert total_e2e_ms < 2500.0, (
+                            f"End-to-end POST->PATCH->picker latency regressed: "
+                            f"total_e2e_ms={total_e2e_ms}ms "
+                            f"(post_server_ms={post_server_ms}ms, "
+                            f"patch_defaults_ms={patch_defaults_ms}ms, "
+                            f"ui_after_patch_ms={ui_after_patch_ms}ms)"
                         )
                         assert _composer_text(composer) == preserved_draft, (
                             "Draft text lost on live update"
@@ -1249,8 +1265,11 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         )
                         results["ui_2_live_draft_update_and_noop_silence"] = {
                             "passed": True,
+                            "post_server_ms": post_server_ms,
+                            "patch_defaults_ms": patch_defaults_ms,
                             "api_mutation_ms": api_mutation_ms,
-                            "live_update_ms": live_update_ms,
+                            "ui_after_patch_ms": ui_after_patch_ms,
+                            "total_e2e_ms": total_e2e_ms,
                             "reload_performed": False,
                             "draft_text_preserved": True,
                             "focus_preserved": True,
@@ -1258,10 +1277,12 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         }
 
                         # --- UI-3: External PATCH defaults A->B, PUT /v1/providers/lm, DELETE server ---
+                        t_add_b = time.monotonic()
                         r_add_b = api1.post(
                             "/v1/providers/servers",
                             json={"address": fake_b.base_url, "label": "Proof Local B"},
                         )
+                        post_server_b_ms = round((time.monotonic() - t_add_b) * 1000.0, 1)
                         assert r_add_b.status_code == 200, r_add_b.text
                         srv_b = r_add_b.json()["id"]
                         assert (
@@ -1301,6 +1322,7 @@ def run_paired_ui_suite(root: Path, web_dist: Path, shots_dir: Path) -> dict[str
                         )
                         results["ui_3_external_mutations_update_draft"] = {
                             "passed": True,
+                            "post_server_b_ms": post_server_b_ms,
                             "patch_defaults_a_to_b_ms": a_to_b_ms,
                             "put_lm_to_a_ms": put_lm_ms,
                             "delete_server_b_ms": del_update_ms,
