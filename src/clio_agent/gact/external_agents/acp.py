@@ -114,7 +114,13 @@ def check_command_availability(command: str) -> ExternalAgentAvailability:
             message=f"Needs {cmd} installed on PATH",
             route="unavailable",
         )
+    return _require_host_fence(
+        ExternalAgentAvailability(available=True, route="local", details={"binary": resolved})
+    )
 
+
+def _require_host_fence(result: ExternalAgentAvailability) -> ExternalAgentAvailability:
+    """Apply the live host prerequisite without changing a ready launcher's result."""
     from clio_agent.gact.sandbox_setup import REASON_SETUP_IN_PROGRESS, setup_in_progress
     from clio_agent.runtime import sandbox
     from clio_agent.runtime.sandbox_doctor import probe_sandbox
@@ -123,9 +129,7 @@ def check_command_availability(command: str) -> ExternalAgentAvailability:
     checking = setup_in_progress()
     state = sandbox.current_state()
     if state is not None and has_write_fence(state):
-        return ExternalAgentAvailability(
-            available=True, route="local", details={"binary": resolved}
-        )
+        return result
     if state is None or checking:
         return ExternalAgentAvailability(
             available=False,
@@ -145,18 +149,17 @@ def check_command_availability(command: str) -> ExternalAgentAvailability:
 def check_launcher_availability(
     declaration: ExternalAgentDeclaration, launcher: ExternalAgentLauncher
 ) -> ExternalAgentAvailability:
-    """Check both the guest engine and its protected Windows connection."""
+    """Check the launcher's declared prerequisites without preparing a session."""
     result = coerce_availability(launcher.check_availability())
-    if (
-        not result.available
-        or result.route != "wsl2"
-        or not coder_provider.first_party(declaration)
-    ):
+    if not result.available:
         return result
+    if result.route == "wsl2" and coder_provider.first_party(declaration):
+        from clio_agent.gact.external_agents.coder_windows import check_protected_guest
 
-    from clio_agent.gact.external_agents.coder_windows import check_protected_guest
-
-    return check_protected_guest(result, launcher)
+        return check_protected_guest(result, launcher)
+    if result.details.get("requires_host_fence") is True:
+        return _require_host_fence(result)
+    return result
 
 
 def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLauncher | None:

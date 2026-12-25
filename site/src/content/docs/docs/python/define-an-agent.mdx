@@ -113,6 +113,10 @@ peer id. For a local ACP peer, declare `command` and `args` or a trusted `launch
 protection on the host. If CLIO is still checking protection, retry after startup.
 Otherwise the availability response gives the reason and how to fix it.
 
+If a launcher relies on CLIO for OS write protection, include `"requires_host_fence": True`
+in the `details` mapping of its successful `check_availability()` result. CLIO then checks
+the host before offering the peer. This flag does not change launch-time enforcement.
+
 For A2A, only the server operator supplies the card and optional
 authentication in the **user** configuration. Keep the token in the named environment variable:
 
