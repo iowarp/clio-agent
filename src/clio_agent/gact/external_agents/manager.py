@@ -1195,7 +1195,7 @@ class ExternalAgentManager:
                 logical_time=0,
             )
             try:
-                owner.mail.commit(
+                committed = owner.mail.commit(
                     caller,
                     staged_trigger,
                     assignment_id=assignment,
@@ -1215,6 +1215,10 @@ class ExternalAgentManager:
                     return "withdrawn"
                 if trigger_id in owner.history.acknowledged_notifications(sid):
                     return "already_consumed"
+                return "recheck"
+            # A question can close during reconnect. Commit drops its resolved
+            # notice even when the child has already settled and left it pending.
+            if trigger_id not in committed.notification_ids:
                 return "recheck"
             project_accepted_mail_messages(self._app, owner.history, sid, staged_trigger.items)
             return "committed"
