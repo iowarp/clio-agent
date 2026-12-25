@@ -22,7 +22,7 @@ import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Union
+from typing import IO, Any, Union
 
 from clio_agent.arc.runtime_spawn import _detached_popen_kwargs
 
@@ -160,6 +160,24 @@ def _pump_argv(log_path: Path, max_bytes: int, state_dir: Path, pidfile: Path) -
     ]
 
 
+def _pump_popen_kwargs(*, breakaway: bool = True) -> dict[str, Any]:
+    """Popen kwargs for the detached daemon log pump.
+
+    Unlike ``clio_run`` itself (which needs ``CREATE_NO_WINDOW`` for ZeroMQ Winsock
+    init, #870), ``runtime_log_pump.py`` only reads a pipe and writes a file. Using
+    ``DETACHED_PROCESS`` on Windows detaches it without spawning an extra
+    ``conhost.exe`` child process.
+    """
+    if sys.platform.startswith("win"):
+        flags = 0
+        flags |= getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+        flags |= getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        if breakaway:
+            flags |= getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+        return {"creationflags": flags}
+    return _detached_popen_kwargs(breakaway=breakaway)
+
+
 def start_log_pump(
     log_path: Path, max_bytes: int, state_dir: Path, pidfile: Path
 ) -> DaemonLogSink | None:
@@ -180,7 +198,7 @@ def start_log_pump(
             stdin=read_fd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            **_detached_popen_kwargs(breakaway=breakaway),
+            **_pump_popen_kwargs(breakaway=breakaway),
         )
 
     try:

@@ -58,6 +58,10 @@ logger = logging.getLogger(__name__)
 # Configurable (``arc.liveness.stop_no_progress_s``), see :func:`stop_no_progress_s`.
 _DEFAULT_STOP_NO_PROGRESS_S = 15.0
 _RUNTIME_STOP_POLL_SECONDS = 0.025
+# After the daemon has already exited and freed its port, a healthy Windows
+# ``clio-run.exe stop`` helper finishes within a few milliseconds; waiting a full
+# second here stalls Desktop Quit on a wedged helper after stop is already complete.
+_WINDOWS_STOP_HELPER_EXIT_GRACE_S = 0.25
 # A daemon that received ``clio_run stop`` frees its port within about 2 s; one still
 # serving after this window never got the request, and the helper waits for it forever
 # (clio-core loses the request when another home's daemon started later). See
@@ -423,12 +427,16 @@ def stop_runtime_daemon(
                 env["CLIO_SERVER_CONF"] = config_path
             pin_core_child_env(env)
             runtime_port = _resolve_runtime_port(config_path)
+            creationflags = (
+                getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
+            )
             stop_process = subprocess.Popen(  # noqa: S603 - fixed launcher path
                 [exe, "stop"],
                 env=env,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                creationflags=creationflags,
             )
             # Wait on the DAEMON, not a fixed deadline: a durable daemon flushes its data
             # while stopping, which takes as long as the disk takes. The port freeing AND
@@ -522,10 +530,11 @@ def stop_runtime_daemon(
                 else:
                     time.sleep(_RUNTIME_STOP_POLL_SECONDS)
             if os.name == "nt" and stopped and stop_process.poll() is None:
-                # The daemon can exit just before a poll expires. Let the helper
-                # finish its own teardown rather than racing it with TerminateProcess.
+                # The daemon can exit just before a poll expires. Let a healthy
+                # helper finish its own teardown rather than racing it with
+                # TerminateProcess, without spending a full second on a wedged one.
                 with contextlib.suppress(subprocess.TimeoutExpired):
-                    stop_process.wait(timeout=1.0)
+                    stop_process.wait(timeout=_WINDOWS_STOP_HELPER_EXIT_GRACE_S)
             if stop_process.poll() is None:
                 logger.warning(
                     "clio-core stop helper still running; ending it (reason=helper_late)"
