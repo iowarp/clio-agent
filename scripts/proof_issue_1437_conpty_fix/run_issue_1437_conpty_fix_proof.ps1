@@ -597,10 +597,12 @@ try {
   $phase1BootLogEvidence = Join-Path $EvidenceDir 'backend-boot-phase1-baseline.log'
   $phase1BootRoots = @($installDir, (Join-Path $WorkRoot 'desktop-state-baseline'), $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) }
   $phase1BootLogs = @(
-    foreach ($root in $phase1BootRoots) {
-      Get-ChildItem -LiteralPath $root -Recurse -Filter 'backend-boot.log' -ErrorAction SilentlyContinue
-    }
-  ) | Sort-Object LastWriteTimeUtc -Descending | Select-Object -ExpandProperty FullName -Unique
+    @(
+      foreach ($root in $phase1BootRoots) {
+        Get-ChildItem -LiteralPath $root -Recurse -Filter 'backend-boot.log' -ErrorAction SilentlyContinue
+      }
+    ) | Sort-Object LastWriteTimeUtc -Descending | Select-Object -ExpandProperty FullName -Unique
+  )
   if ($phase1BootLogs.Count -gt 0) {
     Copy-Item -LiteralPath $phase1BootLogs[0] -Destination $phase1BootLogEvidence -Force
   }
@@ -638,10 +640,12 @@ try {
   $bootLogEvidence = Join-Path $EvidenceDir 'backend-boot.log'
   $bootSearchRoots = @($installDir, (Join-Path $WorkRoot 'desktop-state-baseline'), (Join-Path $WorkRoot 'desktop-state-candidate'), $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) }
   $discoveredBootLogs = @(
-    foreach ($root in $bootSearchRoots) {
-      Get-ChildItem -LiteralPath $root -Recurse -Filter 'backend-boot.log' -ErrorAction SilentlyContinue
-    }
-  ) | Sort-Object LastWriteTimeUtc -Descending | Select-Object -ExpandProperty FullName -Unique
+    @(
+      foreach ($root in $bootSearchRoots) {
+        Get-ChildItem -LiteralPath $root -Recurse -Filter 'backend-boot.log' -ErrorAction SilentlyContinue
+      }
+    ) | Sort-Object LastWriteTimeUtc -Descending | Select-Object -ExpandProperty FullName -Unique
+  )
   if ($discoveredBootLogs.Count -gt 0) {
     Copy-Item -LiteralPath $discoveredBootLogs[0] -Destination $bootLogEvidence -Force
   }
@@ -666,7 +670,9 @@ try {
     throw "Installed runtime pack.sha256 receipt ($receiptSha) differs from verified runtime_archive ($($archiveInfo.Sha256))"
   }
 
-  $logCandidates = @($installedRuntimeLog, $runtimeInstallLog, $phase1BootLogEvidence, $bootLogEvidence) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) }
+  $logCandidates = @(
+    @($installedRuntimeLog, $runtimeInstallLog, $phase1BootLogEvidence, $bootLogEvidence) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) }
+  )
   if ($logCandidates.Count -eq 0) {
     throw 'Missing runtime-install.log and backend-boot.log after Desktop first-launch startup; cannot prove local CLIO_INSTALL_DOWNLOADS origin without network fallback'
   }
@@ -699,6 +705,8 @@ try {
     installed_pack_receipt = $installedPackReceipt
     installed_runtime_manifest = $runtimeManifest
     verified_logs = $logCandidates
+    baseline_desktop_exe_sha256 = $baselineExeSha
+    candidate_desktop_exe_sha256 = $candidateExeSha
     local_origin_marker_verified = $true
     network_fallback_detected = $false
   } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $EvidenceDir 'manifest-verification.json') -Encoding utf8
