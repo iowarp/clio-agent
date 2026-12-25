@@ -68,13 +68,6 @@ def register_session_defaults_routes(app: FastAPI) -> None:
         before, value, changed_fields, suppressed_provider_id = (
             app.state.session_defaults.apply_patch(req, configured_ref=configured_ref)
         )
-        if (
-            value.agent_ref != before.agent_ref
-            or value.conversation_mode != before.conversation_mode
-        ):
-            from clio_agent.gact.workspace_warmup import start_launch_warmup  # noqa: PLC0415
-
-            start_launch_warmup(app)  # the new default agent's servers, listed off this request
         bus = getattr(app.state, "bus", None)
         if bus is not None and changed_fields:
             bus.publish(
@@ -100,4 +93,13 @@ def register_session_defaults_routes(app: FastAPI) -> None:
                             },
                         )
                     )
-        return _respond(value)
+        response = _respond(value)
+        if (
+            value.agent_ref != before.agent_ref
+            or value.conversation_mode != before.conversation_mode
+        ):
+            from clio_agent.gact import workspace_warmup  # noqa: PLC0415
+
+            # Publish the persisted change before yielding to another patch or cancellation.
+            await workspace_warmup.start_workspace_warmup_async(app)
+        return response

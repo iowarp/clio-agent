@@ -4,13 +4,36 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from typing import Any
 
 from clio_agent.gact.turn_revision_gate import TurnRevisionGate
 
 
-async def _finish_thread(work: Callable[[], None]) -> None:
+def revision_gate(app: Any) -> TurnRevisionGate | None:
+    """Return the revision owner when the app has a turn runner."""
+    runner = getattr(getattr(app, "state", None), "turn_runner", None)
+    gate = getattr(runner, "revision_gate", None)
+    return gate if isinstance(gate, TurnRevisionGate) else None
+
+
+def start_gated_warmup(
+    gate: TurnRevisionGate, work: Callable[[], Coroutine[Any, Any, None]], *, name: str
+) -> asyncio.Task[None]:
+    """Create the reader on the calling loop, retaining any parent-turn context."""
+
+    async def run_revision() -> None:
+        await gate.run(work())
+
+    revision = run_revision()
+    try:
+        return asyncio.create_task(revision, name=name)
+    except BaseException:
+        revision.close()
+        raise
+
+
+async def finish_thread(work: Callable[[], None]) -> None:
     """Retain the revision reader until its worker really finishes, even on cancellation."""
     worker = asyncio.create_task(asyncio.to_thread(work))
     cancelled = False
@@ -49,18 +72,17 @@ def start_revision_warmup(
         if not started.is_set():
             aborted()
 
-    state = getattr(app, "state", None)
-    gate = getattr(getattr(state, "turn_runner", None), "revision_gate", None)
+    gate = revision_gate(app)
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         loop = None
-    if loop is not None and isinstance(gate, TurnRevisionGate):
-
-        async def run_revision() -> None:
-            await gate.run(_finish_thread(marked_work))
-
-        task = loop.create_task(run_revision(), name=name)
+    if loop is not None and gate is not None:
+        try:
+            task = start_gated_warmup(gate, lambda: finish_thread(marked_work), name=name)
+        except BaseException:
+            abort_if_not_started()
+            raise
         task.add_done_callback(lambda _task: abort_if_not_started())
         return task
 

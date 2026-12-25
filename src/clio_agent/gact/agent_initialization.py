@@ -89,19 +89,19 @@ def mark_agent_ready(app: Any, agent: Any, *, boot: bool = False) -> None:
         owner = getattr(app.state, "conversations", None)
         if owner is not None:
             owner.signal_pending()
-        from clio_agent.gact import plugin_prebuild  # noqa: PLC0415
+        from clio_agent.gact import plugin_prebuild, workspace_warmup  # noqa: PLC0415
         from clio_agent.gact.session_warmup import start_deferred_warmups  # noqa: PLC0415
-        from clio_agent.gact.workspace_warmup import start_launch_warmup  # noqa: PLC0415
 
         start_deferred_warmups(app)  # conversations opened while the agent was starting
-        if getattr(app.state, "server_boot", False) and loop is not None and loop.is_running():
+        if loop is not None and loop.is_running():
             # Keep launch MCP warmups and page-server ``uv sync`` prebuilds
             # behind the first chat so they never compete with the first reply.
             async def _run_deferred_agent_prep() -> None:
                 from clio_agent.gact import first_chat_gate  # noqa: PLC0415
 
-                await first_chat_gate.wait_for_background_slot(app)
-                start_launch_warmup(app)
+                if getattr(app.state, "server_boot", False):
+                    await first_chat_gate.wait_for_background_slot(app)
+                await workspace_warmup.start_workspace_warmup_async(app)
                 plugin_prebuild.schedule_once(app)
 
             app.state.deferred_agent_prep_task = loop.create_task(
@@ -109,7 +109,7 @@ def mark_agent_ready(app: Any, agent: Any, *, boot: bool = False) -> None:
                 name="clio-deferred-agent-prep",
             )
         else:
-            start_launch_warmup(app)  # the default agent's servers, listed before any turn
+            workspace_warmup.start_launch_warmup(app)
             # Page servers start now, not when the app first lists its pages, so a page
             # opened right after a restart finds its server running.
             plugin_prebuild.schedule_once(app)
