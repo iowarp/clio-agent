@@ -23,7 +23,9 @@ from clio_agent.gact.app import build_app
 from clio_agent.gact.science_log import tools
 from clio_agent.gact.science_log.entries import EntryRejected
 from clio_agent.gact.science_log.store import science_log
+from clio_agent.gact.task_result_spill import save_task_result
 from clio_agent.gact.types import Message, Part
+from clio_agent.platform_paths import win_extended_path
 
 HEADERS = {"X-GACT-Version": "0.3"}
 PERSON = {"approved": True, "answered_by": {"kind": "person", "id": "local"}, "question": "Allow?"}
@@ -1010,6 +1012,53 @@ def test_shell_bash_json_stdout_spilled_stdout_and_plain_text_errors(
     assert rejected["accepted"] is False
     assert rejected["reason"] == "measurement_field_unknown"
     assert "plain text, not a JSON object or list" in rejected["error"]
+
+
+def test_observations_reject_edited_saved_task_fields(
+    study: Study, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    ids = _frame(study)
+    check = _check(study, ids["question"])["id"]
+    value = {"score": 17, "verdict": "pass", "detail": "report\n" * 500}
+
+    def record() -> tuple[str, Path]:
+        saved = save_task_result(study.app, study.sid, "task_run", value, json.dumps(value))
+        row = {"handle": "task_run", "pending": False, "status": "completed", **saved}
+        return study.call("get_task_result", row), Path(
+            win_extended_path(saved["result_file"]["path"])
+        )
+
+    call, path = record()
+    edited = path.read_bytes().replace(b"17", b"91").replace(b'"pass"', b'"fail"')
+    path.write_bytes(edited)
+    for prefix in ("result.", ""):
+        measurement = {"metric": "score", "source": {"call": call, "field": prefix + "score"}}
+        for fields, links in (
+            ({"measurements": [measurement]}, {"experiment": ids["experiment"]}),
+            (
+                {"outcome": {"call": call, "field": prefix + "verdict"}},
+                {"experiment": ids["experiment"], "check": check},
+            ),
+        ):
+            refused = study.entry("observation", {"from_calls": [call], **fields}, links)
+            assert not refused["accepted"] and refused["reason"] == "measurement_field_unknown"
+
+    alternate, _ = record()
+    obs = study.entry(
+        "observation",
+        {
+            "from_calls": [alternate],
+            "measurements": [{"metric": "score", "source": {"call": alternate, "field": "score"}}],
+            "outcome": {"call": alternate, "field": "result.verdict"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs["accepted"], obs
+    stored = study.entries()[obs["id"]]["fields"]
+    assert stored["measurements"][0]["value"] == 17
+    assert stored["outcome"]["value"] == "pass"
+    assert path.read_bytes() == edited
 
 
 def test_background_task_citation_via_wait_tasks_and_settled_launch_receipt(
