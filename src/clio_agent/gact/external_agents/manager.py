@@ -237,15 +237,15 @@ class ExternalAgentManager:
 
     async def retire_changed_plugins(self) -> None:
         """Stop removed/replaced peers without deleting resumable sessions or user files."""
-        await self._current_snapshot()
+        await join_cleanup(self._current_snapshot())
 
     async def _current_snapshot(
-        self,
+        self, *, starting: str = ""
     ) -> tuple[Revision, dict[str, ExternalAgentDeclaration]]:
         """Reconcile a changed catalog before any session or listing can replace its peers."""
         for _ in range(2):
             revision, current = await run_off_loop(self._declaration_snapshot)
-            await self._registry.reconcile(revision, current, self._retire_peer)
+            await self._registry.reconcile(revision, current, self._retire_peer, starting=starting)
             if self._registry.current(revision):
                 return revision, current
         raise ExternalAgentError("Peer catalog changed", reason="plugin_store_changed")
@@ -688,8 +688,28 @@ class ExternalAgentManager:
         recovery_id: str = "",
         require_settings: bool = False,
     ) -> ExternalAgentSettingsState:
-        revision, current = await self._current_snapshot()
-        async with self._lock:
+        async with self._open_session(
+            session_id,
+            agent_id=agent_id,
+            recovery_id=recovery_id,
+            require_settings=require_settings,
+        ) as (_, state):
+            return state
+
+    @contextlib.asynccontextmanager
+    async def _open_session(
+        self,
+        session_id: str,
+        *,
+        agent_id: str | None = None,
+        recovery_id: str = "",
+        require_settings: bool = False,
+        checkpoint_peer: str = "",
+    ) -> AsyncIterator[tuple[ExternalAgent, ExternalAgentSettingsState]]:
+        """Keep checkpoint startup and restoration under a single peer reservation."""
+        peer_id = agent_id or str((self.session_binding(session_id) or {}).get("id") or "")
+        revision, current = await self._current_snapshot(starting=peer_id)
+        async with self._registry.session(session_id, checkpoint_peer=checkpoint_peer):
             session = self._app.state.sessions.get(session_id)
             if session is None:
                 raise ExternalAgentError(
@@ -701,6 +721,8 @@ class ExternalAgentManager:
             interrupted = _check_pending_rewind(binding, recovery_id)
             pre_binding = dict(binding)
             resolved_id = (agent_id or str(binding.get("id") or "")).strip()
+            if checkpoint_peer and resolved_id != checkpoint_peer:
+                raise ExternalAgentError("Checkpoint owner changed", reason="checkpoint_busy")
             if not resolved_id:
                 raise ExternalAgentError(
                     f"Session {session_id!r} is not bound to an external agent",
@@ -730,7 +752,7 @@ class ExternalAgentManager:
                     raise ExternalAgentError(
                         "Recovery session changed", reason="checkpoint_binding_changed"
                     )
-                await agent.stop_worker(session_id)
+                await join_cleanup(agent.stop_worker(session_id))
             avail = await agent.check_availability()
             revision = await self._check_owner(agent, revision)
             if not avail.available:
@@ -750,14 +772,19 @@ class ExternalAgentManager:
             proxy_rotated = False
             mcp_rotated = False
             try:
-                (
-                    proxy_url,
-                    proxy_token,
-                    model_id,
-                    model_protocol,
-                    model_meta,
-                    proxy_rotated,
-                ) = await self._prepare_model(session_id, session, decl)
+                # The shared HTTP proxy still needs serialized first startup.
+                proxy_gate = (
+                    self._lock if checkpoint_peer and decl.model_proxy else contextlib.nullcontext()
+                )
+                async with proxy_gate:
+                    (
+                        proxy_url,
+                        proxy_token,
+                        model_id,
+                        model_protocol,
+                        model_meta,
+                        proxy_rotated,
+                    ) = await self._prepare_model(session_id, session, decl)
                 if decl.workspace_mode == "worktree" and not binding.get("worktree_path"):
                     created_worktree = await run_off_loop(
                         self.provision_worktree,
@@ -805,7 +832,7 @@ class ExternalAgentManager:
                 start_session = agent.start_session
                 if require_settings and isinstance(agent, A2aExternalAgent):
                     start_session = partial(agent.start_session, require_settings=True)
-                state = await start_session(
+                opening = start_session(
                     session_id,
                     cwd=cwd,
                     instance_home=instance_home,
@@ -819,7 +846,14 @@ class ExternalAgentManager:
                     metadata=launch_metadata,
                     on_settings=_on_settings,
                 )
-                await self._check_owner(agent, revision)
+                try:
+                    state = await join_cleanup(opening) if checkpoint_peer else await opening
+                    await self._check_owner(agent, revision)
+                except (asyncio.CancelledError, ExternalAgentError):
+                    # A joined reconnect can finish after the waiter or its plugin is gone.
+                    if checkpoint_peer and isinstance(agent, AcpExternalAgent):
+                        await join_cleanup(agent.stop_worker(session_id))
+                    raise
                 starting = False
             except (Exception, asyncio.CancelledError) as exc:
                 if proxy_rotated and not agent.has_live_session(session_id):
@@ -882,17 +916,19 @@ class ExternalAgentManager:
                 state = initial_settings
             pending = isinstance(agent, A2aExternalAgent) and agent.settings_pending(session_id)
             if pending and require_settings:
-                return await agent.list_settings(session_id)
+                yield agent, await agent.list_settings(session_id)
+                return
             # A conversation can resume without settings. Keep its last confirmed snapshot.
             if pending and "settings" in binding:
                 if new_binding != binding:
                     self._persist_binding(session_id, binding=new_binding)
-                return state
+                yield agent, state
+                return
             if new_binding != binding or binding.get("settings") != state.to_dict():
                 self._persist_binding(session_id, binding=new_binding, settings=state)
             if initial_settings is not None:
                 self._emit_settings(session_id, state)
-            return state
+            yield agent, state
 
     async def settle_workspace(self, agent: ExternalAgent, binding: Mapping[str, Any]) -> None:
         """Ask a workspace-owning launcher to finalize its changes before review or landing."""
@@ -946,6 +982,7 @@ class ExternalAgentManager:
             not target
             or target.role != "assistant"
             or not point
+            or not binding
             or peer.get("id") != binding.get("id")
         ):
             raise ExternalAgentError("Select a completed peer turn", reason="checkpoint_missing")
@@ -955,12 +992,13 @@ class ExternalAgentManager:
                 raise ExternalAgentError(
                     "No matching interrupted rewind", reason="checkpoint_missing"
                 )
-            await self.ensure_session(sid, recovery_id=pending["archive_id"])
-            async with self._lock:
+            async with self._open_session(
+                sid, recovery_id=pending["archive_id"], checkpoint_peer=str(binding["id"])
+            ) as (agent, _):
                 binding = self.session_binding(sid) or {}
-                agent = self.get_agent(str(binding.get("id")))
                 if (
                     not isinstance(agent, AcpExternalAgent)
+                    or agent.id != binding.get("id")
                     or sid in self._active_segments
                     or binding.get("pending_rewind") != pending
                 ):
@@ -982,12 +1020,11 @@ class ExternalAgentManager:
                 str(point.get("detail") or "Checkpoint does not support this mode"),
                 reason=str(point.get("reason") or "rewind_unsupported"),
             )
-        await self.ensure_session(sid)
-        async with self._lock:
+        async with self._open_session(sid, checkpoint_peer=str(binding["id"])) as (agent, _):
             binding = self.session_binding(sid) or {}
-            agent = self.get_agent(str(binding.get("id")))
             if (
                 not isinstance(agent, AcpExternalAgent)
+                or agent.id != binding.get("id")
                 or sid in self._active_segments
                 or binding.get("pending_rewind")
             ):
