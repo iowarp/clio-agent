@@ -240,22 +240,32 @@ class Checkpoints:
         git = partial(_git, _root(self.workspace))
         current, target = self.prefix + before, self.prefix + identity
         git("rev-parse", "--verify", f"{target}^^")
-        git("rev-parse", "--verify", f"{current}^^")
+        expected_head = git("rev-parse", "--verify", f"{current}^^")
         write_started = False
         try:
             with TemporaryDirectory(dir=Path(git("rev-parse", "--absolute-git-dir"))) as tmp:
                 work = partial(git, index=str(Path(tmp) / "index"))
                 _prepare_restore(work, current, target)
+                # The snapshot's first parent holds the real index, not the working files.
+                staged_changes = git(
+                    "diff-index",
+                    "--cached",
+                    "--name-only",
+                    "-z",
+                    "--ignore-submodules=none",
+                    f"{current}^",
+                    "--",
+                )
+                if staged_changes or git("rev-parse", "--verify", "HEAD") != expected_head:
+                    raise CoderError(
+                        "The Git index or HEAD changed during rewind. Review before retrying.",
+                        reason="checkpoint_checkout_changed",
+                    )
                 # Even a failed read-tree -u may already have changed checkout files.
                 write_started = True
                 work("read-tree", "-m", "-u", current, target)
             git("read-tree", f"{target}^")
-            git(
-                "update-ref",
-                "HEAD",
-                git("rev-parse", f"{target}^^"),
-                git("rev-parse", f"{current}^^"),
-            )
+            git("update-ref", "HEAD", git("rev-parse", f"{target}^^"), expected_head)
         except CHECKPOINT_ERRORS as exc:
             if not write_started:
                 raise
