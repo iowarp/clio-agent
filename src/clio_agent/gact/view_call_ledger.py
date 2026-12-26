@@ -22,7 +22,9 @@ What such a call's record holds (its arguments and reply) is compacted by
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import partial
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -41,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 #: ``attribution.origin`` of a view's call in its submission record.
 VIEW_ORIGIN = "view"
+_TAB_OPENING: ContextVar[str] = ContextVar("clio_tab_opening", default="")
 #: Typed reason when CLIO restarted while a view's call was in flight.
 VIEW_CALL_INTERRUPTED = "mcp_app_call_interrupted"
 #: Typed reason when a view's submission failed with its acceptance unknown.
@@ -67,10 +70,25 @@ def uncertain(
     return partial(settle_cut_off, tasks.history, handle, message, status="failed")
 
 
+@contextmanager
+def tab_action(opening: str) -> Iterator[None]:
+    """Bind a tab's open lifetime before its call can become a task."""
+
+    token = _TAB_OPENING.set(opening)
+    try:
+        yield
+    finally:
+        _TAB_OPENING.reset(token)
+
+
 def attribution() -> dict[str, JsonValue]:
     """The origin mark for the submission being recorded (empty for the agent's call)."""
 
-    return {"origin": VIEW_ORIGIN} if call_origin.current() == VIEW_ORIGIN else {}
+    if call_origin.current() != VIEW_ORIGIN:
+        return {}
+    if opening := _TAB_OPENING.get():
+        return {"origin": VIEW_ORIGIN, "tab_opening": opening}
+    return {"origin": VIEW_ORIGIN}
 
 
 def is_view_call(submission: SubmissionContext) -> bool:
@@ -130,5 +148,6 @@ __all__ = [
     "is_view_call",
     "restored_cut_off",
     "settle_cut_off",
+    "tab_action",
     "uncertain",
 ]

@@ -184,8 +184,9 @@ A surface with no `owner` is CLIO's own, and keeps today's behaviour. The owner 
 at `createSurface` and never changes. Replay of an old surface whose server is gone
 renders it read-only (actions refused with `a2ui_server_unavailable`).
 
-A task-augmented tool call (MCP tasks) applies A2UI from its terminal result, when the
-task completes. Progress notifications carry no A2UI.
+A task-augmented tool call (MCP tasks) applies A2UI from its validated terminal result.
+A deliberate `isError` result can carry error UI. A result rejected by validation stays
+in the task record but updates no surface. Progress notifications carry no A2UI.
 
 ## HS2: actions on a server's surface go to that server
 
@@ -420,7 +421,10 @@ POST /v1/sessions/{sid}/plugin-tabs/{plugin}/{tab}/actions
 - Tab surfaces are not part of the transcript and are not seen by the model. They live
   in memory for the open tab; after a server restart the next `actions` or `open` reads
   the tab again. Every tab surface carries the tab
-  server's `owner`. Actions on them follow HS2; their results are applied to the tab.
+  server's `owner`. Actions on them follow HS2; their results belong to the opening
+  that sent the action, even when a task completes before its receipt arrives. Closing
+  the tab discards subsequent UI updates, not the task record. They never fall through
+  to the conversation.
 - `available: false` with a typed `reason` (`plugin_tab_server_unavailable`,
   `plugin_tab_resource_failed`) when the server is not mounted or the read failed. A read
   that returns refused A2UI opens the tab empty with the HS1 reason.

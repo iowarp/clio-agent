@@ -274,6 +274,7 @@ class ExternalTasks:
                     submission.tool_version,
                     submission.output_schema,
                     submission.argument_digest,
+                    tab_opening=str(submission.attribution.get("tab_opening", "")),
                 )
                 assert host.client is not None
                 existing = AcceptedNativeCall(
@@ -561,6 +562,7 @@ class ExternalTasks:
             submission.output_schema,
             submission.argument_digest,
             caller=tree_root(self.app, sid),
+            tab_opening=str(submission.attribution.get("tab_opening", "")),
         )
 
         heard = [asyncio.get_running_loop().time()]  # sent, or last progress (stall watch)

@@ -157,6 +157,7 @@ class TabState:
     subscribe_task: asyncio.Task[Any] | None = None
     #: The mounted server the watch was started on; a remount drops it (HS3).
     watch_proxy: Any = None
+    opening_id: str = ""
     actions: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: The person's language when the tab was opened, so a pushed re-read keeps it.
     locale: str | None = None
@@ -244,7 +245,6 @@ class PluginTabs:
         self._lock = threading.RLock()
         self._open: dict[TabKey, TabState] = {}
         self._failures: dict[TabKey, tuple[str, str]] = {}
-        self._handles: dict[str, TabKey] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._remove_listener: Any = None
@@ -539,8 +539,10 @@ class PluginTabs:
             # already answered, use its current revisions and single subscription.
             current = self._open.get(key)
             if current is None:
-                # A remount can reuse the closed state, but not its pending refreshes.
+                # A remount can reuse the closed state, not its refreshes or actions.
                 state.refresh = _Refresh()
+                state.opening_id = new_lifecycle()
+                state.actions = {}
                 self._open[key] = state
                 state.subscribed = False
             else:
@@ -589,8 +591,6 @@ class PluginTabs:
         with self._lock:
             state = self._open.pop(key, None)
             self._failures.pop(key, None)
-            for handle in [h for h, k in self._handles.items() if k == key]:
-                self._handles.pop(handle, None)
             last = (
                 state is not None
                 and state.subscribed
@@ -799,11 +799,12 @@ class PluginTabs:
             task.cancel()
         with self._lock:
             self._open.clear()
-            self._handles.clear()
 
     # -- actions -----------------------------------------------------------------
 
-    def _apply_result(self, key: TabKey, raw_result: Any) -> builtins.list[PayloadOutcome] | None:
+    def _apply_result(
+        self, key: TabKey, opening: str, raw_result: Any
+    ) -> builtins.list[PayloadOutcome] | None:
         """Apply a server result's A2UI to the tab (HS2 for tab surfaces)."""
 
         from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
@@ -814,14 +815,13 @@ class PluginTabs:
         lifecycle = new_lifecycle()
         outcomes: list[PayloadOutcome] = []
         for resource in resources:
-            with self._lock:
-                state = self._open.get(key)
-            if state is None:
-                return outcomes or None
             outcome = PayloadOutcome(uri=str(getattr(resource, "uri", "") or ""))
             try:
                 messages = payload_messages(resource)
                 with self._lock:
+                    state = self._open.get(key)
+                    if state is None or state.opening_id != opening:
+                        return outcomes or None
                     before = state.surfaces
                     after, applied = apply_batch(
                         before,
@@ -849,7 +849,13 @@ class PluginTabs:
                 refusal = refusal_of(exc)
                 outcome.reason, outcome.detail = refusal.reason, refusal.detail
             if outcome.reason:
-                publish_refusal(self._app, state.session_id, state.scope, tool="", outcome=outcome)
+                with self._lock:
+                    state = self._open.get(key)
+                    if state is None or state.opening_id != opening:
+                        return outcomes or None
+                    publish_refusal(
+                        self._app, state.session_id, state.scope, tool="", outcome=outcome
+                    )
             outcomes.append(outcome)
         return outcomes
 
@@ -863,6 +869,7 @@ class PluginTabs:
             new_record_id,
         )
         from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
+        from clio_agent.gact.view_call_ledger import tab_action  # noqa: PLC0415
 
         key: TabKey = (session_id, plugin, tab)
         if set(body) - {"message", "correlation", "metadata"}:
@@ -882,12 +889,13 @@ class PluginTabs:
             await self.open(session_id, plugin, tab)
         with self._lock:
             state = self._open.get(key)
-            surface = state.surfaces.get((session_id, surface_id)) if state is not None else None
-        if state is None:
-            reason = self.failure(session_id, plugin, tab)
-            if reason:
-                raise PluginTabError(409, reason, f"tab {plugin}/{tab} is unavailable")
-            raise PluginTabError(404, "plugin_tab_not_open", f"tab {plugin}/{tab} is not open")
+            if state is None:
+                reason = self.failure(session_id, plugin, tab)
+                if reason:
+                    raise PluginTabError(409, reason, f"tab {plugin}/{tab} is unavailable")
+                raise PluginTabError(404, "plugin_tab_not_open", f"tab {plugin}/{tab} is not open")
+            surface = state.surfaces.get((session_id, surface_id))
+            opening, actions = state.opening_id, state.actions
         if surface is None or surface.state == "deleted":
             raise PluginTabError(404, "not_found", f"A2UI surface not found: {surface_id}")
         try:
@@ -909,7 +917,7 @@ class PluginTabs:
             context,
         )
         with self._lock:
-            seen = state.actions.get(idempotency_key)
+            seen = actions.get(idempotency_key)
         if seen is not None:
             return dict(seen)
         action_id = new_record_id()
@@ -928,23 +936,21 @@ class PluginTabs:
                 }
             else:
                 await egress_declared.approve_click(self._app, session_id, state, surface, action)
-                outcome = await deliver_server_action(
-                    self._app,
-                    session_id,
-                    state.scope,
-                    name,
-                    context,
-                    apply=lambda raw: self._apply_result(key, raw),
-                    place="page" if state.declared.get("placement") == "primary" else "tab",
-                    place_title=request_locale.localized(
-                        state.declared.get("titles"),
-                        str(state.declared.get("title") or ""),
-                        state.locale,
-                    ),
-                )
-                if outcome.task_handle:
-                    with self._lock:
-                        self._handles[outcome.task_handle] = key
+                with tab_action(opening):
+                    outcome = await deliver_server_action(
+                        self._app,
+                        session_id,
+                        state.scope,
+                        name,
+                        context,
+                        apply=lambda raw: self._apply_result(key, opening, raw),
+                        place="page" if state.declared.get("placement") == "primary" else "tab",
+                        place_title=request_locale.localized(
+                            state.declared.get("titles"),
+                            str(state.declared.get("title") or ""),
+                            state.locale,
+                        ),
+                    )
                 result = outcome.wire(action_id)
                 # The action may change what the server says it reaches (a site added on
                 # a page, say): the next search in a running turn reads it as it is now.
@@ -952,21 +958,20 @@ class PluginTabs:
         except ServerActionError as exc:
             raise PluginTabError(exc.status, exc.reason, str(exc)) from exc
         with self._lock:
-            state.actions[idempotency_key] = dict(result)
+            actions[idempotency_key] = dict(result)
         return result
 
-    def apply_task_result(self, handle: str, result: Any) -> bool:
-        """Apply a tab action's task terminal result to its tab; ``False`` if not a tab's."""
+    def apply_task_result(self, session_id: str, opening: str, result: Any) -> None:
+        """Apply a terminal result only to the opening that submitted its task."""
 
         with self._lock:
-            key = self._handles.pop(handle, None)
-            state = self._open.get(key) if key is not None else None
-        if key is None:
-            return False
-        self._apply_result(key, result)
-        if state is not None:
-            refresh_soon(self._app, state.scope.namespace, self._loop)
-        return True
+            for key, state in self._open.items():
+                if key[0] == session_id and state.opening_id == opening:
+                    break
+            else:
+                return
+        self._apply_result(key, opening, result)
+        refresh_soon(self._app, state.scope.namespace, self._loop)
 
 
 def plugin_tabs(app: Any) -> PluginTabs:
@@ -979,11 +984,12 @@ def plugin_tabs(app: Any) -> PluginTabs:
     return tabs
 
 
-def apply_task_result(app: Any, handle: str, result: Any) -> bool:
+def apply_task_result(app: Any, session_id: str, opening: str, result: Any) -> None:
     """Route a task's terminal result to the tab whose action started it."""
 
     tabs = getattr(app.state, "plugin_tabs", None)
-    return isinstance(tabs, PluginTabs) and tabs.apply_task_result(handle, result)
+    if isinstance(tabs, PluginTabs):
+        tabs.apply_task_result(session_id, opening, result)
 
 
 def session_agent_changed(app: Any, session_id: str) -> None:

@@ -48,6 +48,8 @@ class TaskSubmission:
     argument_digest: str
     # The conversation the call is made for, named to the server so it can tell callers apart.
     caller: str | None = None
+    # Host-only destination for terminal A2UI, never sent to the server.
+    tab_opening: str = ""
 
     def __post_init__(self) -> None:
         # Catalog refresh must not alter an accepted call's output contract.
