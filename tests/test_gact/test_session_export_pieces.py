@@ -14,12 +14,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from clio_agent.arc.schema import Segment
+from clio_agent.gact.agents.native_presenters import native_presentation
 from clio_agent.gact.legacy_transcript_bound import bound_legacy_chunk_segments
+from clio_agent.gact.routes.deps import GactDeps
+from clio_agent.gact.routes.workspaces import register_workspaces_routes
 from clio_agent.gact.session_export_archive import include_tool_outputs
 from clio_agent.gact.session_export_pieces import (
     ARCHIVE_PIECES_FORMAT,
@@ -85,6 +90,43 @@ def test_archive_distinguishes_inline_sessions_from_missing_child_outputs(
     ]
     payload.write_bytes(b'{"hits":[]}')
     assert export() == ([], {"tool-output/sess_child/search/results.json": b'{"hits":[]}'})
+
+
+def test_saved_task_links_open_only_in_the_owning_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    root = tmp_path / "project"
+    root.mkdir()
+    app = FastAPI()
+    app.state.workspaces = {wid: SimpleNamespace(root_path=str(root)) for wid in ("ws", "other")}
+    app.state.sessions = {"sess_root": SimpleNamespace(workspace_id="ws")}
+    register_workspaces_routes(app, Mock(spec=GactDeps))
+    value = {"score": 42}
+
+    def save_link() -> Path:
+        result = save_task_result(app, "sess_root", "task", value, json.dumps(value))
+        presentation = native_presentation("task_output", {"handle": "task"}, result, result)
+        return Path(next(b["uri"] for b in presentation["blocks"] if b.get("target") == "file"))
+
+    with TestClient(app) as client:
+        read = "/v1/workspaces/ws/files/read"
+        first = save_link()
+        response = client.get(
+            read, params={"path": first.as_posix()}, headers={"Range": "bytes=0-524288"}
+        )
+        assert response.status_code == 206 and response.json() == value
+        first.write_text("user edit", encoding="utf-8")
+        current = save_link()
+        assert current != first
+        assert client.get(read, params={"path": str(current)}).json() == value
+        other = "/v1/workspaces/other/files/read"
+        assert client.get(other, params={"path": str(current)}).status_code == 403
+        staging = first.parent.parent / ".partial-example"
+        staging.write_bytes(b"pending")
+        assert client.get(read, params={"path": str(staging)}).status_code == 403
+        app.state.sessions.clear()
+        assert client.get(read, params={"path": str(current)}).status_code == 403
 
 
 def test_export_preserves_distinct_task_reports_and_exact_line_endings(

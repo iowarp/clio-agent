@@ -749,7 +749,9 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
         file policy's max_file_size_bytes.
         """
 
-        target = await asyncio.to_thread(readable_workspace_file, app, wid, path)
+        target = await asyncio.to_thread(
+            readable_workspace_file, app, wid, path, allow_task_result=True
+        )
         try:
             media_type = await asyncio.to_thread(workspace_file_media_type, target)
         except OSError as exc:
