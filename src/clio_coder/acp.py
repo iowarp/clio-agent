@@ -191,10 +191,10 @@ class CodingSession:
             if mode in ("files", "paired") and (not before or before != params.get("before")):
                 raise CoderError("Recovery snapshot changed", reason="checkpoint_binding_changed")
             if mode == "files":
-                return False, _reply(
-                    identity,
-                    {"sessionId": self.remote, "archive": self.points.restore(point, before)},
+                archive = self.points.restore(
+                    point, before, recovering=params.get("recovering") is True
                 )
+                return False, _reply(identity, {"sessionId": self.remote, "archive": archive})
             if mode not in ("paired", "summary"):
                 raise CoderError("Invalid rewind mode", reason="invalid_rewind_mode")
             if not self.points.command:

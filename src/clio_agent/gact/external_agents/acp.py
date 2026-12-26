@@ -1548,7 +1548,13 @@ class AcpExternalAgent(ExternalAgent):
             return dict(point)
 
     async def rewind(
-        self, session_id: str, point: Mapping[str, Any], mode: str, *, before: str = ""
+        self,
+        session_id: str,
+        point: Mapping[str, Any],
+        mode: str,
+        *,
+        before: str = "",
+        recovering: bool = False,
     ) -> dict[str, Any]:
         """Ask the connected peer to restore a checkpoint it previously returned."""
         rec = self._require_session(session_id)
@@ -1566,6 +1572,7 @@ class AcpExternalAgent(ExternalAgent):
                             "mode": mode,
                             "before": before,
                             "checkpoint": dict(point),
+                            **({"recovering": True} if recovering else {}),
                         },
                         timeout=_SESSION_TIMEOUT_S,
                     )

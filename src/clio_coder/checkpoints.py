@@ -119,14 +119,15 @@ def _capture(root: Path, ref: str) -> None:
     git("update-ref", ref, tip, "")
 
 
-def _move_snapshot(git: partial[str], source: str, destination: str) -> None:
-    """Only one of the writer and a reconnecting recovery can claim a prepared snapshot."""
+def _move_snapshot(
+    git: partial[str], source: str, destination: str, *, head: tuple[str, str] | None = None
+) -> None:
+    """Claim or retire a snapshot in the same transaction as any final HEAD update."""
     tip = git("rev-parse", "--verify", source)
-    git(
-        "update-ref",
-        "--stdin",
-        data=f"create {destination} {tip}\ndelete {source} {tip}\n".encode(),
-    )
+    commands = f"create {destination} {tip}\ndelete {source} {tip}\n"
+    if head is not None:
+        commands += f"update HEAD {head[0]} {head[1]}\n"
+    git("update-ref", "--stdin", data=commands.encode())
 
 
 def _prepare_restore(work: partial[str], current: str, target: str) -> None:
@@ -242,7 +243,7 @@ class Checkpoints:
         _capture(_root(self.workspace), self.prefix + identity + "-prepared")
         return identity
 
-    def restore(self, point: Mapping[str, Any], before: str) -> str:
+    def restore(self, point: Mapping[str, Any], before: str, *, recovering: bool = False) -> str:
         """Retain a rollback ref before replacing the files and the index."""
         identity = str(point.get("id") or "")
         if not point.get("files") or not all(
@@ -288,7 +289,12 @@ class Checkpoints:
                 write_started = True
                 work("read-tree", "-m", "-u", current, target)
             git("read-tree", f"{target}^")
-            git("update-ref", "HEAD", git("rev-parse", f"{target}^^"), expected_head)
+            restored_head = git("rev-parse", f"{target}^^")
+            if recovering:
+                # A lost acknowledgement must not replay a completed recovery over new edits.
+                _move_snapshot(git, target, retired, head=(restored_head, expected_head))
+            else:
+                git("update-ref", "HEAD", restored_head, expected_head)
         except CHECKPOINT_ERRORS as exc:
             if not write_started:
                 raise

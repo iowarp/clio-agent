@@ -89,6 +89,9 @@ worktree and archive, and passes through the same destructive-action gate.
 If the worktree's snapshot still shows that Code never started writing,
 recovery leaves the checkout alone. Once writes may have begun, or for older
 snapshots without that distinction, it restores the pre-rewind checkout.
+If the recovery reply is lost, retrying completes the pending operation without
+reapplying a finished restore over newer edits. Saved turn checkpoints remain
+reusable.
 
 ## Thread profiles
 

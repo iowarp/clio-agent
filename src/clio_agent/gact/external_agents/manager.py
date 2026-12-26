@@ -1012,7 +1012,9 @@ class ExternalAgentManager:
                 if pending.get("before"):
                     current = await join_cleanup(agent.prepare_rewind(sid))
                     await join_cleanup(
-                        agent.rewind(sid, pending["before"], "files", before=current["id"])
+                        agent.rewind(
+                            sid, pending["before"], "files", before=current["id"], recovering=True
+                        )
                     )
                     await join_cleanup(self.settle_workspace(agent, binding))
                 await join_cleanup(self._finish_rewind(sid, agent, binding, recovering=True))
