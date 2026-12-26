@@ -1554,18 +1554,9 @@ class ExternalAgentManager:
             )
         agent_id = str(binding["id"])
         agent = self.get_agent(agent_id)
-        if isinstance(agent, A2aExternalAgent) and isinstance(binding.get("settings"), Mapping):
-            if not agent.has_live_session(session_id):
-                return await self.ensure_session(
-                    session_id, agent_id=agent_id, require_settings=True
-                )
-            return await agent.list_settings(session_id)
-        state = await agent.list_settings(session_id)
-        if not state.settings and isinstance(binding.get("settings"), Mapping):
-            # If the process hasn't been booted yet in this server lifetime, try starting or return cached.
-            with contextlib.suppress(ExternalAgentError):
-                state = await self.ensure_session(session_id, agent_id=agent_id)
-        return state
+        if isinstance(binding.get("settings"), Mapping) and not agent.has_live_session(session_id):
+            return await self.ensure_session(session_id, agent_id=agent_id, require_settings=True)
+        return await agent.list_settings(session_id)
 
     async def set_setting(
         self, session_id: str, config_id: str, value: str | bool
