@@ -24,7 +24,7 @@ from clio_agent.arc.task_types import (
     TaskOwner,
     TaskSnapshot,
 )
-from clio_agent.gact import connector_setup
+from clio_agent.gact import connector_setup, context, task_operations
 from clio_agent.gact import session_export as session_export_mod
 from clio_agent.gact.app import build_app
 from clio_agent.gact.artifacts.registry import get_registry
@@ -38,6 +38,8 @@ from clio_agent.gact.session_export_archive import (
     build_session_export_with_summary,
 )
 from clio_agent.gact.session_export_pieces import parse_pieces_from_html
+from clio_agent.gact.task_access import TaskAccessDenied, TaskCaller
+from clio_agent.gact.task_result_spill import save_task_result
 from clio_agent.gact.types import Message
 from clio_agent.tools.servers.shell_spill_store import spill_directory
 
@@ -992,6 +994,65 @@ def test_retained_assignment_result_and_wait_follow_child_rewind(
         assert selected["result"] == {"/tools_called/0": kept}
         waited = client.post(f"{tasks}/wait", json={"tasks": ["child"], "timeout_s": 1}).json()
         assert waited["outcomes"][0]["result"] == active
+        assert app.state.task_history.read_content(task.result) == original
+
+
+def test_parent_rollback_during_first_result_save_leaves_no_discarded_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Undo can discard a first assignment after the read, before its files are published."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+    app = build_app(sessions_path=tmp_path / "sessions.json")
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        ws_root = tmp_path / "workspace"
+        ws_root.mkdir()
+        ws = client.post("/v1/workspaces", json={"name": "Spills", "root_path": str(ws_root)})
+        wid = ws.json()["id"]
+        sessions = app.state.sessions
+        parent = sessions.create(workspace_id=wid, title="Parent")
+        child = sessions.create(workspace_id=wid, title="Child", parent_session_id=parent.id)
+        _record_task_snapshot(app, handle="root", sid=parent.id, kind="Session")
+        kept = {"body": (KEPT_BEFORE_MARKER + "\n") * 200}
+        sibling = sessions.create(workspace_id=wid, title="Retained", parent_session_id=parent.id)
+        _record_task_snapshot(
+            app,
+            handle="retained",
+            sid=sibling.id,
+            kind="Subagent",
+            parent_handle="root",
+            invocation_id="keep",
+            result=kept,
+        )
+        original = {"body": (REMOVED_MARKER + "\n") * 200}
+        task = _record_task_snapshot(
+            app,
+            handle="child",
+            sid=child.id,
+            kind="Subagent",
+            parent_handle="root",
+            invocation_id="spawn",
+            result=original,
+        )
+
+        def rollback_then_save(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            record = {"occurred_at": "2026-07-01T13:01:00Z", "deleted_call_ids": ["spawn"]}
+            sessions.update(parent.id, metadata_patch={"rollback_history": [record]})
+            return save_task_result(*args, **kwargs)
+
+        caller = TaskCaller(parent.id, app.state.human_principal)
+        token = context.set_react_window(128)
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(task_operations, "save_task_result", rollback_then_save)
+                with pytest.raises(TaskAccessDenied):
+                    app.state.task_operations.result(caller, task.handle)
+            assert not list(spill_directory(ws_root, session_id=parent.id).glob("*"))
+            saved = app.state.task_operations.result(caller, "retained")["result_file"]
+            assert json.loads(Path(saved["path"]).read_bytes()) == kept
+            assert Path(saved["text_files"]["body"]).read_bytes() == kept["body"].encode()
+        finally:
+            context.reset(token)
         assert app.state.task_history.read_content(task.result) == original
 
 

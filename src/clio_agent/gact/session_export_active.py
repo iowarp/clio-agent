@@ -2439,6 +2439,7 @@ def _session_has_rollback_marker(session: Any) -> bool:
 class _SessionTaskRollbackSummary:
     """Compact cached active-branch discard summary for one rewound session."""
 
+    stamp: tuple[int, str, str, int]
     has_discarded_history: bool
     discarded_handles: frozenset[str]
     discarded_invocations: frozenset[str]
@@ -2594,15 +2595,15 @@ def _cached_session_task_rollback_summary(app: Any, sid: str) -> _SessionTaskRol
     stamp = _session_rollback_stamp(sessions, sid)
     if stamp is None:
         return None
-    cache: dict[str, tuple[tuple[int, str, str, int], _SessionTaskRollbackSummary]] | None = (
-        getattr(state, "_task_rollback_summary_cache", None)
+    cache: dict[str, _SessionTaskRollbackSummary] | None = getattr(
+        state, "_task_rollback_summary_cache", None
     )
     if cache is None:
         cache = {}
         state._task_rollback_summary_cache = cache
     cached = cache.get(sid)
-    if cached is not None and cached[0] == stamp:
-        return cached[1]
+    if cached is not None and cached.stamp == stamp:
+        return cached
 
     from clio_agent.gact.session_export import _events  # noqa: PLC0415
 
@@ -2620,6 +2621,7 @@ def _cached_session_task_rollback_summary(app: Any, sid: str) -> _SessionTaskRol
     )
     if not scope.has_discarded_history:
         summary = _SessionTaskRollbackSummary(
+            stamp=stamp,
             has_discarded_history=False,
             discarded_handles=frozenset(),
             discarded_invocations=frozenset(),
@@ -2640,6 +2642,7 @@ def _cached_session_task_rollback_summary(app: Any, sid: str) -> _SessionTaskRol
             ):
                 excluded_children.add(item.session_id)
         summary = _SessionTaskRollbackSummary(
+            stamp=stamp,
             has_discarded_history=True,
             discarded_handles=scope.discarded_task_handles,
             discarded_invocations=(
@@ -2654,7 +2657,7 @@ def _cached_session_task_rollback_summary(app: Any, sid: str) -> _SessionTaskRol
 
     if len(cache) >= _MAX_TASK_ROLLBACK_CACHE and sid not in cache:
         cache.pop(next(iter(cache)), None)
-    cache[sid] = (stamp, summary)
+    cache[sid] = summary
     return summary
 
 
@@ -2756,6 +2759,10 @@ class TaskRollbackFilter:
         summary = _cached_session_task_rollback_summary(self._app, sid)
         self._local[sid] = summary
         return summary
+
+    def checked_stamps(self) -> dict[str, tuple[int, str, str, int] | None]:
+        """Return the exact session versions consulted, including never-rewound ancestors."""
+        return {sid: summary.stamp if summary else None for sid, summary in self._local.items()}
 
     def _is_direct_child_discarded_by_overlay(self, child_sid: str) -> bool:
         overlay = self._active_overlay

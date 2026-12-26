@@ -8,7 +8,7 @@ import logging
 import math
 import re
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from typing import Any
 
@@ -206,13 +206,10 @@ class TaskOperations:
         record (:mod:`clio_agent.gact.assignment_report`); a selection or cursor reads
         the active work record, excluding calls discarded by rewind. If Undo changes
         the parent's retained turns during a read, the caller must restart the read.
+        Oversized results also check their source branch before publishing files.
         """
         value = self._read_result(caller, handle, cursor, select, report)
-        is_discarded = self._rollback_discarded()
-        if is_discarded is not None:
-            snap = self.history.task_snapshot(value["handle"])
-            if snap is not None and is_discarded(snap):
-                raise TaskAccessDenied("Task is unavailable")
+        self._require_retained(value["handle"], self._rollback_discarded())
         if value.get("result_kind") == "shared_evidence":
             pin = committed_evidence(self.history, caller, value["handle"])
             if value.get("result_reference") != pin.result.model_dump(mode="json"):
@@ -220,6 +217,15 @@ class TaskOperations:
         else:
             TaskAccess(self.history, caller).require(value["handle"], "read")
         return value
+
+    def _require_retained(
+        self, handle: str, is_discarded: Callable[[TaskSnapshot], bool] | None
+    ) -> None:
+        """Apply the same source-task rollback check before reading, publishing and returning."""
+        if is_discarded is not None:
+            snap = self.history.task_snapshot(handle)
+            if snap is not None and is_discarded(snap):
+                raise TaskAccessDenied("Task is unavailable")
 
     def _rollback_discarded(self) -> Callable[[TaskSnapshot], bool] | None:
         """Return a scoped rollback discard predicate for live task reads/observations."""
@@ -239,11 +245,7 @@ class TaskOperations:
     ) -> dict[str, Any]:
         """Capture a retained reference and read its bounded page without serializing writers."""
         canonical = self.history.resolve_handle(handle) or handle
-        is_discarded = self._rollback_discarded()
-        if is_discarded is not None:
-            snap = self.history.task_snapshot(canonical)
-            if snap is not None and is_discarded(snap):
-                raise TaskAccessDenied("Task is unavailable")
+        self._require_retained(canonical, self._rollback_discarded())
         position = read_cursor(cursor, caller, canonical) if cursor is not None else {}
         current = None
         if position.get("mode") != "shared_evidence":
@@ -377,17 +379,22 @@ class TaskOperations:
 
         @contextmanager
         def publication() -> Iterator[None]:
-            if before_save is None:
-                yield
-                return
+            from clio_agent.gact.session_export_active import TaskRollbackFilter
+
             sessions = app.state.sessions
-            sid = caller.session_id
-            # Resolve the active branch outside the guard; only the final renames
-            # need to exclude a concurrent rollback of this parent.
-            stamp = sessions.rollback_stamp(sid)
-            before_save()
-            with sessions.rollback_guard(sid):
-                if sessions.rollback_stamp(sid) != stamp:
+            live = TaskRollbackFilter(app, self.history)
+            self._require_retained(handle, live.is_discarded)
+            stamps = live.checked_stamps()
+            if before_save is not None:
+                if caller.session_id not in stamps:
+                    stamps[caller.session_id] = sessions.rollback_stamp(caller.session_id)
+                before_save()
+            # Shared evidence can be read outside the source tree. Guard the
+            # sessions that actually decided visibility, in a stable order.
+            with ExitStack() as guards:
+                for sid in sorted(stamps):
+                    guards.enter_context(sessions.rollback_guard(sid))
+                if any(sessions.rollback_stamp(sid) != stamp for sid, stamp in stamps.items()):
                     raise TaskAccessDenied("Task result history changed; restart this read")
                 yield
 
