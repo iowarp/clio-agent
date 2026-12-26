@@ -203,7 +203,8 @@ class TaskOperations:
 
         ``report`` reads a finished child agent's result as its report, without its work
         record (:mod:`clio_agent.gact.assignment_report`); a selection or cursor reads
-        the active work record, excluding calls discarded by rewind.
+        the active work record, excluding calls discarded by rewind. If Undo changes
+        the parent's retained turns during a read, the caller must restart the read.
         """
         value = self._read_result(caller, handle, cursor, select, report)
         is_discarded = self._rollback_discarded()
@@ -279,14 +280,26 @@ class TaskOperations:
                     ),
                 ),
             }
+        recheck_turns: Callable[[], None] | None = None
         if current.turn > 1 and current.terminal_at and self.app is not None:
             from clio_agent.gact.assignment_rewind import retained_result
             from clio_agent.gact.session_export_active import TaskRollbackFilter
 
+            source = current
             discarded = TaskRollbackFilter(self.app, self.history).discarded_follow_ups(
-                current, caller.session_id
+                source, caller.session_id
             )
-            current = retained_result(self.history, current, discarded)
+            current = retained_result(self.history, source, discarded)
+
+            def check_history() -> None:
+                # The projected turn may be older than the handle's last admission.
+                live = TaskRollbackFilter(self.app, self.history)
+                if live.is_discarded(source) or (
+                    live.discarded_follow_ups(source, caller.session_id) != discarded
+                ):
+                    raise TaskAccessDenied("Task result history changed; restart this read")
+
+            recheck_turns = check_history
         result: dict[str, Any] = {
             "handle": current.handle,
             "status": current.status,
@@ -324,10 +337,12 @@ class TaskOperations:
                 )
             return result
         if current.result is None:
+            if recheck_turns is not None:
+                recheck_turns()
             result["result"] = None
             return result
 
-        save = self._saver(caller, current.handle)
+        save = self._saver(caller, current.handle, before_save=recheck_turns)
 
         def project(value: Any) -> Any:
             if report and save is not None and select is None and not position:
@@ -347,18 +362,24 @@ class TaskOperations:
                 project if reports_work(current) else None,
             )
         )
+        if recheck_turns is not None:
+            recheck_turns()
         return result
 
     def _saver(
-        self, caller: TaskCaller, handle: str
+        self, caller: TaskCaller, handle: str, *, before_save: Callable[[], None] | None = None
     ) -> Callable[[Any, str], dict[str, Any]] | None:
         """Save a result too big to return whole into the caller's session (#1844)."""
         if self.app is None:
             return None
         app = self.app
-        return lambda value, encoded: save_task_result(
-            app, caller.session_id, handle, value, encoded
-        )
+
+        def save(value: Any, encoded: str) -> dict[str, Any]:
+            if before_save is not None:
+                before_save()
+            return save_task_result(app, caller.session_id, handle, value, encoded)
+
+        return save
 
     async def wait(
         self,
