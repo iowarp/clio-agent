@@ -20,8 +20,8 @@ compacts its context first if the report pushes it past the threshold.
 A string result is saved as text; any other result as indented JSON whose parse
 equals the result, and each long multi-line text field in it (a child's report) is
 also saved beside it as its own text file, so the report reads as written instead of
-as one escaped JSON line. The file name carries the handle and a digest of the
-content, so reading the same result again reuses the file; the handle is in the trace.
+as one escaped JSON line. The file name carries a digest of the content, so reading
+the same result again reuses the file; the handle is in the trace.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -47,8 +46,6 @@ TASK_RESULT_SAVE_FAILED_REASON = "task_result_save_failed"
 #: Characters of the result's head returned beside the file.
 RESULT_EXCERPT_CHARS = 2000
 
-_UNSAFE = re.compile(r"[^A-Za-z0-9_.-]+")
-
 
 def _workspace_root(app: Any, session_id: str) -> Path:
     """The reading session's workspace root, else the folder shell spills fall back to."""
@@ -60,16 +57,17 @@ def _workspace_root(app: Any, session_id: str) -> Path:
     return Path(root) if root else spill_root(Path.cwd())
 
 
-def _write_once(path: Path, text: str) -> None:
+def _write_once(path: Path, data: bytes) -> None:
     target = win_extended_path(path)  # a deep home passes MAX_PATH; no-op off win32
-    if os.path.isfile(target):
+    # Older Windows writes expanded LF to CRLF under the same content digest.
+    if os.path.isfile(target) and os.path.getsize(target) == len(data):
         return
     folder = win_extended_path(path.parent)
     os.makedirs(folder, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=folder, prefix=".partial-")
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            stream.write(text)
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
         os.replace(temporary, target)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
@@ -80,11 +78,15 @@ def _text_fields(path: Path, value: Any) -> dict[str, str]:
     """Write each long multi-line text field of a mapping result beside its JSON file."""
     if not isinstance(value, Mapping):
         return {}
+    # Use the key's position in the canonical JSON, independent of selection order
+    # and which fields meet the spill threshold. Keep read_with in caller order.
+    # The dash keeps these distinct from legacy <stem>.<sanitized-key>.md links.
+    positions = {key: i for i, key in enumerate(sorted(value))}
     texts: dict[str, str] = {}
     for key, field in value.items():
         if isinstance(field, str) and "\n" in field and len(field) > RESULT_EXCERPT_CHARS:
-            target = path.with_name(f"{path.stem}.{_UNSAFE.sub('_', str(key))[:24]}.md")
-            _write_once(target, field)
+            target = path.with_name(f"{path.stem}-{positions[key]}.md")
+            _write_once(target, field.encode("utf-8"))
             texts[str(key)] = str(target)
     return texts
 
@@ -113,19 +115,19 @@ def save_task_result(
         if isinstance(value, str)
         else (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True), ".json")
     )
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    data = text.encode("utf-8")
+    digest = hashlib.sha256(data).hexdigest()[:16]
     name = f"r-{digest}{suffix}"
     path = spill_directory(_workspace_root(app, session_id), session_id=session_id) / name
-    size = len(text.encode("utf-8"))
     saved: dict[str, Any] = {
         "path": str(path),
-        "bytes": size,
+        "bytes": len(data),
         "chars": len(encoded),
         "media_type": "text/plain" if suffix == ".txt" else "application/json",
         "reason": TASK_RESULT_SAVED_REASON,
     }
     try:
-        _write_once(path, text)
+        _write_once(path, data)
         texts = _text_fields(path, value)
         if texts:
             saved["text_files"] = texts

@@ -29,6 +29,7 @@ from clio_agent.gact.session_export_pieces import (
     viewer_loader_script,
 )
 from clio_agent.gact.session_export_viewer import write_archive_review
+from clio_agent.gact.task_result_spill import save_task_result
 from clio_agent.tools.servers.shell_spill_store import spill_directory
 
 
@@ -81,6 +82,48 @@ def test_archive_distinguishes_inline_sessions_from_missing_child_outputs(
     ]
     payload.write_bytes(b'{"hits":[]}')
     assert export() == ([], {"tool-output/sess_child/search/results.json": b'{"hits":[]}'})
+
+
+def test_export_preserves_distinct_task_reports_and_exact_line_endings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("CLIO_AGENT_DATA_DIR", str(tmp_path / "data"))
+    app = FastAPI()
+    app.state.workspaces = {"ws": SimpleNamespace(root_path=str(tmp_path))}
+    app.state.sessions = {"sess_root": SimpleNamespace(workspace_id="ws")}
+    prefix = "a shared report prefix longer than 24 characters"
+    fields = {
+        key: f"{key}\n" + "report \u2603\r\n" * 240
+        for key in ("a:b", "a?b", "Summary", "summary", prefix + "1", prefix + "2")
+    }
+
+    def save(value: dict[str, str] | str) -> dict[str, Any]:
+        return save_task_result(app, "sess_root", "task", value, json.dumps(value, sort_keys=True))
+
+    report = save(fields)
+    links = report["result_file"]["text_files"]
+    assert links == save(dict(reversed(fields.items())))["result_file"]["text_files"]
+    plain = save(fields["Summary"])
+    transcript = {
+        "session": {"id": "sess_root", "workspace_id": "ws"},
+        "tool_records": [{"output": report}, {"output": plain}],
+    }
+    manifest: dict[str, Any] = {"files": [], "omissions": []}
+    with zipfile.ZipFile(io.BytesIO(), "w") as archive:
+        include_tool_outputs(archive, app, transcript, manifest)
+        assert not manifest["omissions"]
+
+        def exported(path: str) -> bytes:
+            return archive.read(f"tool-output/sess_root/{Path(path).name}")
+
+        for key, text in fields.items():
+            assert exported(links[key]) == text.encode()
+        for row in (report, plain):
+            saved = row["result_file"]
+            assert len(exported(saved["path"])) == saved["bytes"]
+        assert json.loads(exported(report["result_file"]["path"])) == fields
+        assert exported(plain["result_file"]["path"]) == fields["Summary"].encode()
 
 
 def _make_message(
