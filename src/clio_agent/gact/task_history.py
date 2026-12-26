@@ -771,6 +771,12 @@ class TaskHistory:
             )
             return state._workflow_executions.get((root, binding.execution_id)) if binding else None
 
+    def workflow_execution(self, root: str, execution_id: str) -> WorkflowCheckpoint | None:
+        """Resolve the original run of a flow call, even after another run began."""
+        with self._lock:
+            state = self._handle_state(root)
+            return state._workflow_executions.get((root, execution_id)) if state else None
+
     @contextmanager
     def _writing(self) -> Iterator[None]:
         with self._lock:

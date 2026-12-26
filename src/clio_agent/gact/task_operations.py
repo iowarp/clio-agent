@@ -279,6 +279,14 @@ class TaskOperations:
                     ),
                 ),
             }
+        if current.turn > 1 and current.terminal_at and self.app is not None:
+            from clio_agent.gact.assignment_rewind import retained_result
+            from clio_agent.gact.session_export_active import TaskRollbackFilter
+
+            discarded = TaskRollbackFilter(self.app, self.history).discarded_follow_ups(
+                current, caller.session_id
+            )
+            current = retained_result(self.history, current, discarded)
         result: dict[str, Any] = {
             "handle": current.handle,
             "status": current.status,

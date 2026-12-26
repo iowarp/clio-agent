@@ -18,6 +18,7 @@ from clio_agent.gact.transcript_file import file_transcript_enabled
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
+    from clio_agent.gact.assignment_rewind import ExcludedFollowUps
     from clio_agent.gact.session_export_active import ActiveBranchScope
 
 
@@ -261,7 +262,9 @@ def _missing_offer_history_issues(
     return issues
 
 
-def _session_transcript(app: FastAPI, sid: str) -> tuple[dict[str, Any], ActiveBranchScope]:
+def _session_transcript(
+    app: FastAPI, sid: str, excluded: ExcludedFollowUps | None = None
+) -> tuple[dict[str, Any], ActiveBranchScope]:
     from clio_agent.gact.routes.interactions import recorded_session_interactions
 
     session = app.state.sessions.get(sid)
@@ -288,7 +291,11 @@ def _session_transcript(app: FastAPI, sid: str) -> tuple[dict[str, Any], ActiveB
                 "detail": str(exc),
             }
         )
-    messages = [m.model_dump(mode="json", exclude_none=True) for m in message_rows]
+    messages = [
+        m.model_dump(mode="json", exclude_none=True)
+        for m in message_rows
+        if not excluded or m.turn_id not in excluded.turn_ids
+    ]
     raw_events, source = _events(app, sid)
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
         _event_permission_id,
@@ -303,6 +310,7 @@ def _session_transcript(app: FastAPI, sid: str) -> tuple[dict[str, Any], ActiveB
         session=session,
         messages=messages,
         raw_events=raw_events,
+        excluded=excluded,
     )
     raw_interactions = recorded_session_interactions(app, sid)
     interactions, interaction_issues, excluded_interaction_ids = filter_session_interactions(
@@ -405,7 +413,19 @@ def build_transcript_with_scopes(
                 {"reason": "child_session_unavailable", "session_id": item.session_id}
             )
             continue
-        child, child_scope = _session_transcript(app, item.session_id)
+        excluded = None
+        if item.task_id and parent_scope and parent_scope.has_discarded_history:
+            from clio_agent.gact.assignment_rewind import excluded_follow_ups
+
+            excluded = excluded_follow_ups(
+                app.state.task_history,
+                item.parent_session_id,
+                item.session_id,
+                parent_scope.discarded_turn_ids
+                | parent_scope.discarded_call_ids
+                | parent_scope.discarded_message_ids,
+            )
+        child, child_scope = _session_transcript(app, item.session_id, excluded)
         scopes[item.session_id] = child_scope
         retained_rows[item.session_id] = child
         children.append({**child, "relationship": asdict(item)})

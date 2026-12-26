@@ -495,6 +495,12 @@ def query_tasks(
     approvals = pending_approval_assignments(self.app)
     for task in page:
         task_view = access.view(task)
+        if rollback_filter and task.turn in rollback_filter.discarded_follow_ups(
+            task, caller.session_id
+        ):
+            # Controls still target the live turn. Do not attach its discarded evidence.
+            task_view.pop("wake_trigger", None)
+            task_view.pop("result", None)
         if waiting_for_approval(task, approvals):
             task_view["activity"] = "waiting_permission"
         if projected_job_handle is not None:

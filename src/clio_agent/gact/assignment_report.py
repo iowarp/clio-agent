@@ -111,6 +111,12 @@ def _failure_fields(calls: Any, discarded: frozenset[str]) -> dict[str, Any]:
     return fields
 
 
+def outcome_turn(handle: str, notice_id: str) -> int:
+    """Read the immutable turn address assigned by task publication."""
+    prefix = f"outcome:{handle}:turn:"
+    return int(notice_id[len(prefix) :].split(":", 1)[0]) if notice_id.startswith(prefix) else 1
+
+
 def notice_report(
     app: Any, history: TaskHistory, task: TaskSnapshot, item: MailItem, value: Any
 ) -> Any:
@@ -124,8 +130,7 @@ def notice_report(
         return value
 
     # A follow-up reuses the handle, but its result must never replace this notice's.
-    prefix = f"outcome:{task.handle}:turn:"
-    turn = int(item.id[len(prefix) :].split(":", 1)[0]) if item.id.startswith(prefix) else 1
+    turn = outcome_turn(task.handle, item.id)
     reference = task.result
     if turn != task.turn:
         details = (

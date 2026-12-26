@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from clio_agent.gact.assignment_report import outcome_turn
+from clio_agent.gact.assignment_rewind import ExcludedFollowUps, FollowUp, follow_ups
 from clio_agent.gact.child_wait_notice import (
     historical_question_targets,
     is_legacy_wait_observation_id,
@@ -801,12 +803,21 @@ def _assignment_parent_turn(history: Any, task: Any) -> str | None:
 
 
 def _child_result_origin(
-    history: Any, sid: str, handle: str, retained: Collection[str], discarded: Collection[str]
+    history: Any,
+    rollback_filter: TaskRollbackFilter,
+    sid: str,
+    handle: str,
+    turn: int,
+    retained: Collection[str],
+    discarded: Collection[str],
 ) -> str | None:
-    """Attribute an asynchronous result to its parent's spawn, not its arrival time."""
+    """Attribute an asynchronous result to its parent request, not its arrival time."""
     task = history.task_snapshot(handle)
     if task is None or task.kind != "Subagent" or not task.owner.parent_handle:
         return None
+    if turn > 1:
+        call = rollback_filter.follow_up_calls(task, sid).get(turn)
+        return call.origin if call else None
     parent = history.task_snapshot(task.owner.parent_handle)
     if parent is None or parent.owner.session_id != sid:
         return None
@@ -823,6 +834,7 @@ def resolve_active_branch(
     session: Any,
     messages: Sequence[Any],
     raw_events: Sequence[dict[str, Any]],
+    excluded: ExcludedFollowUps | None = None,
 ) -> ActiveBranchScope:
     """Classify turns, calls, events, and time windows into active vs discarded history.
 
@@ -860,6 +872,9 @@ def resolve_active_branch(
     ) = _collect_rollback_records(session, raw_events)
     explicit_deleted_mids -= retained_mids
     explicit_deleted_cids -= retained_call_ids
+    if excluded:
+        explicit_deleted_mids.update(excluded.mail_ids)
+        explicit_deleted_tids.update(excluded.turn_ids)
 
     # Index every turn seen in raw_events.
     turn_completed_mids: dict[str, set[str]] = {}
@@ -913,7 +928,7 @@ def resolve_active_branch(
     live_turns = _live_turn_ids(app, sid, session, messages)
 
     active_turns: set[str] = set()
-    discarded_turns: set[str] = set()
+    discarded_turns: set[str] = set(excluded.turn_ids) if excluded else set()
 
     for tid in all_event_turns:
         completed_mids = turn_completed_mids.get(tid, set())
@@ -1233,11 +1248,21 @@ def resolve_active_branch(
             if handle and rollback_filter.is_handle_discarded(handle):
                 discarded_task_handles.add(handle)
             elif handle and history is not None and rec_map.get("kind") == "task_result":
+                turn = outcome_turn(handle, rec_id)
                 origin = _child_result_origin(
-                    history, sid, handle, retained_invocations, discarded_invocations
+                    history,
+                    rollback_filter,
+                    sid,
+                    handle,
+                    turn,
+                    retained_invocations,
+                    discarded_invocations,
                 )
                 if origin in discarded_invocations:
-                    discarded_task_handles.add(handle)
+                    if turn == 1:
+                        discarded_task_handles.add(handle)
+                    else:
+                        discarded_mids.add(rec_id)
                 elif origin in retained_invocations:
                     retained_result_ids.add(rec_id)
             if waiting_h and rollback_filter.is_handle_discarded(waiting_h):
@@ -1365,6 +1390,14 @@ def resolve_active_branch(
             record = t_payload.get("record")
             record_map: Mapping[str, Any] = record if isinstance(record, Mapping) else {}
             handle = str(record_map.get("handle") or "")
+            observed_turn = record_map.get("turn")
+            if (
+                excluded
+                and isinstance(observed_turn, int)
+                and (handle, observed_turn) in excluded.turns
+            ):
+                dropped_events.append(ev)
+                continue
             owner = record_map.get("owner")
             parent_handle = (
                 str(owner.get("parent_handle") or "") if isinstance(owner, Mapping) else ""
@@ -1473,6 +1506,11 @@ def resolve_active_branch(
                     continue
             else:
                 rec_tid = str(rec_map.get("turn_id") or "")
+                if excluded and not rec_tid and rec_map.get("id"):
+                    receipt = history.recipient_input(sid, str(rec_map["id"]))
+                    if receipt and receipt.turn_id in excluded.turn_ids:
+                        dropped_events.append(ev)
+                        continue
                 raw_notifs = rec_map.get("notification_ids")
                 notifs = (
                     {str(x) for x in raw_notifs if isinstance(x, str) and x}
@@ -2701,6 +2739,7 @@ class TaskRollbackFilter:
         self._active_overlay = active_overlay
         self._local: dict[str, _SessionTaskRollbackSummary | None] = {}
         self._excluded_sessions: dict[str, bool] = {}
+        self._follow_ups: dict[tuple[str, str, int], dict[int, FollowUp]] = {}
 
     def _summary(self, sid: str) -> _SessionTaskRollbackSummary | None:
         if not sid or self._sessions is None:
@@ -2940,6 +2979,26 @@ class TaskRollbackFilter:
             break
         return False
 
+    def follow_up_calls(self, task: Any, sid: str) -> dict[int, FollowUp]:
+        """Resolve the turn archive once per handle for all notices in this read."""
+        key = (sid, task.handle, task.turn)
+        if key not in self._follow_ups:
+            self._follow_ups[key] = follow_ups(self._history, task, sid)
+        return self._follow_ups[key]
+
+    def discarded_follow_ups(self, task: Any, sid: str) -> set[int]:
+        """Return only the child turns discarded by this specific parent."""
+        if not sid or getattr(task, "turn", 1) <= 1 or task.kind != "Subagent":
+            return set()
+        summary = self._summary(sid)
+        if summary is None or not summary.has_discarded_history:
+            return set()
+        return {
+            turn
+            for turn, call in self.follow_up_calls(task, sid).items()
+            if call.origin in summary.discarded_invocations
+        }
+
     def is_mail_discarded(self, item: Any) -> bool:
         """Return True when a task-linked mail item belongs to a rewound task or wait."""
         kind = str(getattr(item, "kind", "") or "")
@@ -2948,6 +3007,11 @@ class TaskRollbackFilter:
         handle = str(getattr(item, "handle", "") or "")
         if handle and self.is_handle_discarded(handle):
             return True
+        if handle and kind == "task_result" and self._history is not None:
+            turn = outcome_turn(handle, item.id)
+            if turn > 1:
+                task = self._history.task_snapshot(handle)
+                return turn in self.discarded_follow_ups(task, item.recipient_session)
         episode = getattr(item, "episode", None)
         waiting_handle = waiting_question_handle(
             kind, episode if isinstance(episode, str) else None

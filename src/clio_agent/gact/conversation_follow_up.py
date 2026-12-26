@@ -87,6 +87,11 @@ def _wake_summary(message: str) -> str:
     return f"Follow-up: {first[:70]}…" if len(first) > 70 else f"Follow-up: {first}"
 
 
+def follow_up_mail_id(session_id: str, invocation_id: str) -> str:
+    """Return the durable delegation address for this parent invocation."""
+    return "followup_" + hashlib.sha256((session_id + "\0" + invocation_id).encode()).hexdigest()
+
+
 async def follow_up(
     self: Conversations,
     caller: TaskCaller,
@@ -120,10 +125,7 @@ async def follow_up(
         except (TaskAccessDenied, ValueError) as error:
             raise FollowUpError("invalid_evidence", str(error), handle=handle) from error
 
-    mail_id = (
-        "followup_"
-        + hashlib.sha256((caller.session_id + "\0" + invocation_id).encode("utf-8")).hexdigest()
-    )
+    mail_id = follow_up_mail_id(caller.session_id, invocation_id)
 
     def admit() -> dict[str, Any]:
         with self.history.serialized(writing=True):
