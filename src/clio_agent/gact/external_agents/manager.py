@@ -67,6 +67,20 @@ def register_external_agent_protocol(protocol: str, cls: type[ExternalAgent]) ->
     _PROTOCOL_REGISTRY[protocol.strip().lower()] = cls
 
 
+def _check_pending_rewind(binding: Mapping[str, Any], recovery_id: str = "") -> Mapping[str, Any]:
+    """Only a matching recovery may access a peer before its new binding commits."""
+    pending = as_mapping(binding.get("pending_rewind"))
+    if pending and (not recovery_id or pending.get("archive_id") != recovery_id):
+        raise ExternalAgentError(
+            "Wait for the rewind to finish. If interrupted, use mode=recover with its message_id.",
+            reason="rewind_recovery_required",
+            pending_rewind=pending,
+        )
+    if recovery_id and not pending:
+        raise ExternalAgentError("No interrupted rewind", reason="checkpoint_missing")
+    return pending
+
+
 class ExternalAgentManager:
     """Owns external-agent instances, session bindings, and turn execution."""
 
@@ -684,15 +698,7 @@ class ExternalAgentManager:
                     session_id=session_id,
                 )
             binding = self.session_binding(session_id) or {}
-            interrupted = as_mapping(binding.get("pending_rewind"))
-            if interrupted and (not recovery_id or interrupted.get("archive_id") != recovery_id):
-                raise ExternalAgentError(
-                    "Recover the interrupted rewind with mode=recover and its message_id first",
-                    reason="rewind_recovery_required",
-                    pending_rewind=binding["pending_rewind"],
-                )
-            if recovery_id and not interrupted:
-                raise ExternalAgentError("No interrupted rewind", reason="checkpoint_missing")
+            interrupted = _check_pending_rewind(binding, recovery_id)
             pre_binding = dict(binding)
             resolved_id = (agent_id or str(binding.get("id") or "")).strip()
             if not resolved_id:
@@ -1571,6 +1577,7 @@ class ExternalAgentManager:
                 reason="session_not_external",
                 session_id=session_id,
             )
+        _check_pending_rewind(binding)
         agent_id = str(binding["id"])
         agent = self.get_agent(agent_id)
         if isinstance(binding.get("settings"), Mapping) and not agent.has_live_session(session_id):
