@@ -10,7 +10,8 @@
 * ``GET  /v1/sessions/{sid}/external-agent/settings`` — unified ACP/A2A settings.
 * ``POST /v1/sessions/{sid}/external-agent/settings`` — apply one setting change.
 * ``POST /v1/sessions/{sid}/external-agent/steer`` — steer an active turn.
-* ``POST /v1/sessions/{sid}/external-agent/cancel`` — cancel an active turn.
+* ``POST /v1/sessions/{sid}/external-agent/cancel`` — cancel an active turn, or
+  pass ``?uncertain_task_id=`` to address a retained A2A task after losing its reply.
 """
 
 from __future__ import annotations
@@ -340,8 +341,14 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
             raise _http_error(exc) from exc
 
     @app.post("/v1/sessions/{sid}/external-agent/cancel")
-    async def cancel_session_external_agent(sid: str) -> dict[str, Any]:
-        return await _manager(app).cancel(sid)
+    async def cancel_session_external_agent(
+        sid: str, uncertain_task_id: str | None = None
+    ) -> dict[str, Any]:
+        """Target only a task recorded in this session's ``a2a_uncertain_tasks`` binding."""
+        try:
+            return await _manager(app).cancel(sid, uncertain_task_id=uncertain_task_id)
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
 
     def _session_launcher_op(sid: str, op_name: str) -> tuple[dict[str, Any], Any]:
         mgr = _manager(app)

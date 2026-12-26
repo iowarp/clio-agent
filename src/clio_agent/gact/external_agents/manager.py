@@ -1581,18 +1581,44 @@ class ExternalAgentManager:
         agent = self.get_agent(str(binding["id"]))
         return await agent.steer(session_id, text)
 
-    async def cancel(self, session_id: str) -> dict[str, Any]:
+    async def cancel(
+        self, session_id: str, *, uncertain_task_id: str | None = None
+    ) -> dict[str, Any]:
         binding = self.session_binding(session_id)
         if binding is None:
             return {"cancelled": False, "reason": "session_not_external"}
         agent = self._agents.get(str(binding["id"]))
-        if binding.get("protocol") == "a2a" and binding.get("a2a_active_task_id"):
+        if uncertain_task_id is not None and (
+            binding.get("protocol") != "a2a"
+            or uncertain_task_id not in as_mapping(binding.get("a2a_uncertain_tasks"))
+        ):
+            return {"cancelled": False, "reason": "a2a_unknown_task"}
+        if binding.get("protocol") == "a2a" and (
+            binding.get("a2a_active_task_id") or uncertain_task_id is not None
+        ):
             await self.ensure_session(session_id)
             agent = self.get_agent(str(binding["id"]))
         if agent is None:
-            return {"cancelled": False, "reason": "agent_not_started"}
-        result = await agent.cancel(session_id)
-        if result.get("cancelled"):
+            result = {"cancelled": False, "reason": "agent_not_started"}
+        elif uncertain_task_id is not None:
+            if not isinstance(agent, A2aExternalAgent):
+                return {"cancelled": False, "reason": "a2a_unknown_task"}
+            result = await agent.cancel(session_id, task_id=uncertain_task_id)
+        else:
+            result = await agent.cancel(session_id)
+        if result.get("reason") in {"agent_not_started", "no_active_task"}:
+            uncertain = as_mapping(
+                (self.session_binding(session_id) or {}).get("a2a_uncertain_tasks")
+            )
+            if uncertain:
+                return {
+                    "cancelled": False,
+                    "reason": "a2a_task_state_uncertain",
+                    "message": "Specify uncertain_task_id to cancel a task with an unknown outcome.",
+                    "task_ids": list(uncertain),
+                }
+        if agent is not None and result.get("cancelled"):
+            self._require_owner(agent)
             extra_meta = agent.session_metadata(session_id)
             if extra_meta:
                 refreshed_binding = dict(self.session_binding(session_id) or binding)

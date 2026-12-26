@@ -6,7 +6,9 @@ capabilities read-only. When the card declares
 ``urn:iowarp:clio:agent-settings:v1`` and both sides opt in via the
 ``X-A2A-Extensions`` header, also supports ``settings/list``, ``settings/set``,
 and ``settings/updated`` full-list replacements through the same shared settings
-component as ACP.
+component as ACP. Only a peer requesting input or authentication receives the
+next message with a task ID. A task whose outcome is unknown stays addressable
+by ID in ``a2a_uncertain_tasks`` without becoming a continuation target.
 """
 
 from __future__ import annotations
@@ -59,6 +61,7 @@ class _A2aSession:
     supports_settings_ext: bool
     settings: ExternalAgentSettingsState
     active_task_id: str = ""
+    uncertain_tasks: dict[str, str] = field(default_factory=dict)
     on_settings: SettingsCallback | None = None
     turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     exchange: asyncio.Task[ExternalAgentTurnOutcome] | None = None
@@ -309,7 +312,14 @@ class A2aExternalAgent(ExternalAgent):
             editable=supports_ext,
             extension_uri=A2A_SETTINGS_EXTENSION_URI if supports_ext else "",
         )
-        self._sessions[session_id] = _A2aSession(
+        saved = as_mapping(metadata)
+        uncertain = saved.get("a2a_uncertain_tasks", {})
+        if not isinstance(uncertain, Mapping) or not all(
+            isinstance(key, str) and key and isinstance(value, str) and value
+            for key, value in uncertain.items()
+        ):
+            raise ExternalAgentError("Invalid saved A2A task identities", reason="a2a_invalid_task")
+        rec = _A2aSession(
             session_id=session_id,
             context_id=context_id,
             endpoint_url=endpoint,
@@ -318,11 +328,36 @@ class A2aExternalAgent(ExternalAgent):
             supports_settings_ext=supports_ext,
             settings=settings_state,
             on_settings=on_settings,
-            active_task_id=str(as_mapping(metadata).get("a2a_active_task_id") or "").strip(),
+            active_task_id=str(saved.get("a2a_active_task_id") or "").strip(),
+            uncertain_tasks=dict(uncertain),
         )
+        if rec.active_task_id and saved.get("a2a_task_waiting") is not True:
+            # An in-flight snapshot or older binding may refer to a working task.
+            await self._verify_saved_task(rec)
+        self._sessions[session_id] = rec
         if on_settings is not None:
             on_settings(settings_state)
         return settings_state
+
+    async def _verify_saved_task(self, rec: _A2aSession) -> None:
+        """Only a matching remote pause authorizes continuation of an unmarked binding."""
+        try:
+            result = as_mapping(
+                await self._rpc(
+                    rec.endpoint_url,
+                    "tasks/get",
+                    {"id": rec.active_task_id},
+                    opt_in_settings=rec.supports_settings_ext,
+                )
+            )
+            self._retain_task(rec, result)
+        except ExternalAgentError as exc:
+            logger.warning(
+                "a2a_task_state_unconfirmed session=%s reason=%s", rec.session_id, exc.reason
+            )
+            self._mark_uncertain(rec)
+            return
+        self._settle_task(rec, str(as_mapping(result.get("status")).get("state") or ""))
 
     def has_live_session(self, session_id: str) -> bool:
         return session_id in self._sessions
@@ -339,6 +374,8 @@ class A2aExternalAgent(ExternalAgent):
             "a2a_context_id": rec.context_id,
             "remote_session_id": rec.context_id,
             "a2a_active_task_id": rec.active_task_id,
+            "a2a_task_waiting": bool(rec.active_task_id) and rec.exchange is None,
+            "a2a_uncertain_tasks": dict(rec.uncertain_tasks),
         }
 
     def _require_session(self, session_id: str) -> _A2aSession:
@@ -415,19 +452,30 @@ class A2aExternalAgent(ExternalAgent):
             if cb is not None:
                 cb(new_state)
 
-    def _map_state(self, state: str) -> tuple[ExternalAgentTurnStatus, str]:
+    def _settle_task(self, rec: _A2aSession, state: str) -> tuple[ExternalAgentTurnStatus, str]:
+        """Keep a continuation only for an explicit pause, not for loss of visibility."""
         normalized = state.strip().lower().replace("_", "-")
-        if normalized in ("completed", "done"):
-            return "completed", "end_turn"
-        if normalized in ("canceled", "cancelled"):
-            return "cancelled", "cancelled"
-        if normalized in ("failed", "rejected"):
-            return "failed", normalized
         if normalized == "input-required":
             return "waiting", "input_required"
         if normalized == "auth-required":
             return "waiting", "auth_required"
+        if normalized in ("completed", "done"):
+            rec.active_task_id = ""
+            return "completed", "end_turn"
+        if normalized in ("canceled", "cancelled"):
+            rec.active_task_id = ""
+            return "cancelled", "cancelled"
+        if normalized in ("failed", "rejected"):
+            rec.active_task_id = ""
+            return "failed", normalized
+        self._mark_uncertain(rec)
         return "failed", f"incomplete_{normalized or 'empty'}"
+
+    @staticmethod
+    def _mark_uncertain(rec: _A2aSession) -> None:
+        if rec.active_task_id:
+            rec.uncertain_tasks[rec.active_task_id] = rec.context_id
+            rec.active_task_id = ""
 
     async def run_turn(
         self,
@@ -518,9 +566,7 @@ class A2aExternalAgent(ExternalAgent):
                 if is_direct_message
                 else str(as_mapping(result.get("status")).get("state") or "")
             )
-            status, stop_reason = self._map_state(state_str)
-            if stop_reason not in ("input_required", "auth_required"):
-                rec.active_task_id = ""
+            status, stop_reason = self._settle_task(rec, state_str)
             reply = self._extract_text(result)
             if reply and on_event is not None:
                 on_event({"type": "text_delta", "turn_id": turn_id, "text": reply})
@@ -547,15 +593,28 @@ class A2aExternalAgent(ExternalAgent):
             self._check_session(rec)
             # Retirement owns the HTTP exchange, not the caller settling the assignment.
             rec.exchange = asyncio.create_task(exchange())
+            outcome = None
             try:
                 outcome = await rec.exchange
             except asyncio.CancelledError:
                 self._check_session(rec)
                 await self.cancel(session_id)
-                return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
+                outcome = ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
             finally:
                 rec.exchange = None
+                if outcome is None:
+                    self._mark_uncertain(rec)
             self._check_session(rec)
+            # Transport failures and unconfirmed Stop leave remote work addressable,
+            # but are not a request for the next message.
+            if outcome.status != "waiting" and rec.active_task_id:
+                if outcome.error is not None:
+                    outcome.error.setdefault("details", {}).update(
+                        a2a_task_id=rec.active_task_id,
+                        a2a_context_id=rec.context_id,
+                        remote_state="unknown",
+                    )
+                self._mark_uncertain(rec)
             return outcome
 
     def _check_session(self, rec: _A2aSession) -> None:
@@ -575,6 +634,7 @@ class A2aExternalAgent(ExternalAgent):
             or not task
             or not isinstance(context, str)
             or not context
+            or task in rec.uncertain_tasks
             or (rec.active_task_id and (rec.active_task_id, rec.context_id) != (task, context))
         ):
             raise ExternalAgentError(
@@ -701,9 +761,7 @@ class A2aExternalAgent(ExternalAgent):
                 },
             )
         effective_state = final_state or ("completed" if saw_direct_message else "")
-        status, stop_reason = self._map_state(effective_state)
-        if stop_reason not in ("input_required", "auth_required"):
-            rec.active_task_id = ""
+        status, stop_reason = self._settle_task(rec, effective_state)
         err = (
             {
                 "error": f"a2a_{stop_reason}",
@@ -727,11 +785,18 @@ class A2aExternalAgent(ExternalAgent):
         del session_id, text
         return {"accepted": False, "reason": "a2a_steer_unsupported"}
 
-    async def cancel(self, session_id: str) -> dict[str, Any]:
+    async def cancel(self, session_id: str, *, task_id: str | None = None) -> dict[str, Any]:
         rec = self._sessions.get(session_id)
-        if rec is None or not rec.active_task_id:
+        if rec is None:
             return {"cancelled": False, "reason": "no_active_task"}
-        task_id = rec.active_task_id
+        if task_id is not None:
+            if task_id not in rec.uncertain_tasks:
+                return {"cancelled": False, "reason": "a2a_unknown_task"}
+            context_id = rec.uncertain_tasks[task_id]
+        elif rec.active_task_id:
+            task_id, context_id = rec.active_task_id, rec.context_id
+        else:
+            return {"cancelled": False, "reason": "no_active_task"}
         try:
             result = as_mapping(
                 await self._rpc(
@@ -743,11 +808,14 @@ class A2aExternalAgent(ExternalAgent):
             )
             if (
                 result.get("id") != task_id
-                or result.get("contextId") != rec.context_id
+                or result.get("contextId") != context_id
                 or as_mapping(result.get("status")).get("state") != "canceled"
             ):
                 return {"cancelled": False, "reason": "a2a_cancellation_unconfirmed"}
-            rec.active_task_id = ""
+            if (rec.active_task_id, rec.context_id) == (task_id, context_id):
+                rec.active_task_id = ""
+            if rec.uncertain_tasks.get(task_id) == context_id:
+                del rec.uncertain_tasks[task_id]
             return {"cancelled": True, "task_id": task_id}
         except ExternalAgentError as exc:
             return {"cancelled": False, "reason": exc.reason, "message": str(exc)}
