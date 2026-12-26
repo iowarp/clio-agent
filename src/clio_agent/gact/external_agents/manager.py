@@ -1008,6 +1008,8 @@ class ExternalAgentManager:
                     or binding.get("pending_rewind") != pending
                 ):
                     raise ExternalAgentError("Recovery state changed", reason="checkpoint_busy")
+                if pending.get("before"):
+                    agent.require_file_rewind(sid)
                 await join_off_loop(recover_transcript, self._app, sid, pending)
                 if pending.get("before"):
                     current = await join_cleanup(agent.prepare_rewind(sid))

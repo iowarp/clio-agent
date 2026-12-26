@@ -93,6 +93,19 @@ If the recovery reply is lost, retrying completes the pending operation without
 reapplying a finished restore over newer edits. Saved turn checkpoints remain
 reusable.
 
+For `files`, `paired` and recovery that restores files, CLIO requires the
+connected Code runtime to advertise `_meta.checkpoints.idempotentRecovery: true`
+alongside `supported: true` during ACP initialization. An older runtime can
+still open sessions and use `summary` when no recovery is pending.
+
+On Windows the guest receives its own copy of Code at import. Updating the
+host does not update that copy. If you see `checkpoint_peer_incompatible`,
+keep the original guest, worktree and pending recovery intact. Save any newer
+edits separately: an older runtime may already have completed a restore without
+recording that fact. Ask your administrator for a compatible runtime for the
+original guest before retrying. A separate, newly provisioned guest works for
+new sessions, but does not migrate an existing session or its history.
+
 ## Thread profiles
 
 In an idle local Code thread, the shared command menu offers:

@@ -286,7 +286,10 @@ class CodingSession:
             meta = result.setdefault("_meta", {})
             meta["engine"] = "fx"
             meta["steering"] = {"supported": self.steering}
-            meta["checkpoints"] = {"supported": bool(self.workspace)}
+            meta["checkpoints"] = {
+                "supported": bool(self.workspace),
+                "idempotentRecovery": bool(self.workspace),
+            }
         elif method in ("session/new", "session/load", "session/resume"):
             self.remote = result.get("sessionId") or self.requested
         elif method == "session/set_config_option":

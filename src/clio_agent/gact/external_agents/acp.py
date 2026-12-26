@@ -1033,7 +1033,9 @@ class AcpExternalAgent(ExternalAgent):
                             exc.details["cleanup_error"] = str(cleanup_exc)
             raise
 
-        steering = as_mapping(as_mapping(init_res.get("_meta")).get("steering"))
+        peer_meta = as_mapping(init_res.get("_meta"))
+        steering = as_mapping(peer_meta.get("steering"))
+        checkpoints = as_mapping(peer_meta.get("checkpoints"))
         record = _AcpSession(
             session_id=session_id,
             remote_session_id=remote_id,
@@ -1050,10 +1052,8 @@ class AcpExternalAgent(ExternalAgent):
                 **plan.metadata,
                 "executable": plan.argv[0],
                 "hooks": as_mapping(session_res.get("_meta")).get("hooks"),
-                "checkpoints": as_mapping(as_mapping(init_res.get("_meta")).get("checkpoints")).get(
-                    "supported"
-                )
-                is True,
+                "checkpoints": checkpoints.get("supported") is True,
+                "idempotent_recovery": checkpoints.get("idempotentRecovery") is True,
             },
             on_settings=on_settings,
         )
@@ -1530,9 +1530,28 @@ class AcpExternalAgent(ExternalAgent):
                 return {"accepted": False, "reason": "steering_unsupported"}
             return await self._send_steer(rec, text, uuid4().hex)
 
+    def require_file_rewind(self, session_id: str) -> _AcpSession:
+        """Check the live peer, not the capabilities saved by a previous connection."""
+        rec = self._require_session(session_id)
+        if coder_provider.first_party(self.declaration) and not (
+            rec.launch_metadata.get("checkpoints")
+            and rec.launch_metadata.get("idempotent_recovery")
+        ):
+            guidance = (
+                "Keep the original WSL2 guest, worktree and pending recovery. Save newer edits "
+                "separately and ask your administrator to update Code in that guest before retrying."
+                if rec.route == "wsl2"
+                else "Update clio-coder and reconnect to this session before retrying."
+            )
+            raise ExternalAgentError(
+                f"This Code runtime cannot safely retry file recovery. {guidance}",
+                reason="checkpoint_peer_incompatible",
+            )
+        return rec
+
     async def prepare_rewind(self, session_id: str) -> dict[str, Any]:
         """Obtain the peer's rollback checkpoint before the host records an intent."""
-        rec = self._require_session(session_id)
+        rec = self.require_file_rewind(session_id)
         if not rec.launch_metadata.get("checkpoints") or rec.turn_lock.locked():
             raise ExternalAgentError("Cannot capture a checkpoint", reason="checkpoint_busy")
         async with rec.turn_lock:
@@ -1557,7 +1576,11 @@ class AcpExternalAgent(ExternalAgent):
         recovering: bool = False,
     ) -> dict[str, Any]:
         """Ask the connected peer to restore a checkpoint it previously returned."""
-        rec = self._require_session(session_id)
+        rec = (
+            self.require_file_rewind(session_id)
+            if mode in ("files", "paired")
+            else self._require_session(session_id)
+        )
         if not rec.launch_metadata.get("checkpoints"):
             raise ExternalAgentError("Peer has no checkpoints", reason="rewind_unsupported")
         if rec.turn_lock.locked():
