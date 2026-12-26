@@ -995,6 +995,64 @@ def test_retained_assignment_result_and_wait_follow_child_rewind(
         assert app.state.task_history.read_content(task.result) == original
 
 
+def test_child_result_notices_follow_spawn_not_arrival(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A retained result arrives during the removed turn; its sibling arrives after rewind."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+    app = build_app(sessions_path=tmp_path / "sessions.json")
+    with TestClient(app, base_url="http://127.0.0.1"):
+        sessions = app.state.sessions
+        sid = sessions.create(workspace_id="ws_default", title="Parent").id
+        _record_task_snapshot(app, handle="root", sid=sid, kind="Session")
+        app.state.messages[sid] = [
+            _msg(sid, "kept", "user", "delegate", turn_id="kept", created_at="2026-07-01T13:00:01Z")
+        ]
+        events = _turn_events(
+            sid,
+            turn_id="removed",
+            asst_id="reply_removed",
+            call_id="call_removed",
+            tool_name="spawn_agent_task",
+            code="delegate",
+            ts_start="2026-07-01T13:00:04Z",
+            ts_mid="2026-07-01T13:00:05Z",
+            ts_end="2026-07-01T13:00:06Z",
+        )
+        for turn, arrival in (("kept", "05"), ("removed", "08")):
+            child = sessions.create(workspace_id="ws_default", title=turn, parent_session_id=sid)
+            handle = f"task_{turn}"
+            _record_task_snapshot(
+                app,
+                handle=handle,
+                sid=child.id,
+                kind="Subagent",
+                parent_handle="root",
+                parent_turn_id=turn if turn == "kept" else None,
+                invocation_id="call_removed" if turn == "removed" else "",
+            )
+            record = {"kind": "task_result", "id": f"outcome:{handle}:{sid}", "handle": handle}
+            events.append(
+                {
+                    "event_id": f"result_{turn}",
+                    "session_id": sid,
+                    "turn_id": "",
+                    "ts": f"2026-07-01T13:00:{arrival}Z",
+                    "event_type": "session.mail.accepted",
+                    "status": "accepted",
+                    "payload": {"record": record},
+                }
+            )
+        path = _write_trace(app, sid, sorted(events, key=lambda event: event["ts"]))
+        original = path.read_bytes()
+        transcript = build_transcript(app, sid)
+        ids = {event["event_id"] for event in transcript["semantic_events"]}
+        assert "result_kept" in ids
+        assert "result_removed" not in ids
+        assert path.read_bytes().startswith(original)
+
+
 def test_retained_child_rewind_excludes_discarded_grandchild_and_prefix_mentions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

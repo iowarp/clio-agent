@@ -788,6 +788,34 @@ def _in_windows(ts: float | None, windows: Sequence[tuple[float, float]]) -> boo
     return any(lo <= ts <= hi for lo, hi in windows)
 
 
+def _assignment_parent_turn(history: Any, task: Any) -> str | None:
+    from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
+    from clio_agent.errors import ClioError  # noqa: PLC0415
+
+    if task.details is None:
+        return None
+    try:
+        return AssignmentDetails.model_validate(history.read_content(task.details)).parent_turn_id
+    except (ClioError, KeyError, OSError, ValueError):
+        return None
+
+
+def _child_result_origin(
+    history: Any, sid: str, handle: str, retained: Collection[str], discarded: Collection[str]
+) -> str | None:
+    """Attribute an asynchronous result to its parent's spawn, not its arrival time."""
+    task = history.task_snapshot(handle)
+    if task is None or task.kind != "Subagent" or not task.owner.parent_handle:
+        return None
+    parent = history.task_snapshot(task.owner.parent_handle)
+    if parent is None or parent.owner.session_id != sid:
+        return None
+    invocation = str(task.invocation_id or "")
+    if invocation in retained or invocation in discarded:
+        return invocation
+    return _assignment_parent_turn(history, task)
+
+
 def resolve_active_branch(
     app: Any,
     sid: str,
@@ -1182,6 +1210,7 @@ def resolve_active_branch(
         discarded_turn_ids=discarded_turns,
     )
     rollback_filter = TaskRollbackFilter(app, history, active_overlay=overlay)
+    retained_result_ids: set[str] = set()
     token = _RESOLVING_ROLLBACK_SIDS.set(resolving_sids)
     try:
         for ev in raw_events:
@@ -1203,6 +1232,14 @@ def resolve_active_branch(
             )
             if handle and rollback_filter.is_handle_discarded(handle):
                 discarded_task_handles.add(handle)
+            elif handle and history is not None and rec_map.get("kind") == "task_result":
+                origin = _child_result_origin(
+                    history, sid, handle, retained_invocations, discarded_invocations
+                )
+                if origin in discarded_invocations:
+                    discarded_task_handles.add(handle)
+                elif origin in retained_invocations:
+                    retained_result_ids.add(rec_id)
             if waiting_h and rollback_filter.is_handle_discarded(waiting_h):
                 discarded_task_handles.add(waiting_h)
             admission = rec_map.get("admission")
@@ -1427,7 +1464,11 @@ def resolve_active_branch(
                 ):
                     dropped_events.append(ev)
                     continue
-                if (rec_id and rec_id in retained_mids) or (adm_tid and adm_tid in active_turns):
+                if (
+                    (not tid and rec_id in retained_result_ids)
+                    or (rec_id and rec_id in retained_mids)
+                    or (adm_tid and adm_tid in active_turns)
+                ):
                     kept_events.append(ev)
                     continue
             else:
@@ -1880,7 +1921,6 @@ def _authoritative_child_links(
     item: SessionDescendant,
 ) -> tuple[set[str], set[str], set[str]]:
     """Return ``(task_handles, parent_turn_ids, invocation_ids)`` for a delegated child."""
-    from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
     from clio_agent.errors import ClioError  # noqa: PLC0415
     from clio_agent.gact.conversation_origin import saved_delegation_origin  # noqa: PLC0415
 
@@ -1914,14 +1954,8 @@ def _authoritative_child_links(
             task_handles.add(task.handle)
             if task.invocation_id:
                 invocation_ids.add(task.invocation_id)
-            if task.details is not None:
-                try:
-                    raw_details = history.read_content(task.details)
-                    details = AssignmentDetails.model_validate(raw_details)
-                except (ClioError, KeyError, OSError, ValueError):
-                    details = None
-                if details is not None and details.parent_turn_id:
-                    parent_turn_ids.add(details.parent_turn_id)
+            if parent_turn := _assignment_parent_turn(history, task):
+                parent_turn_ids.add(parent_turn)
 
     sessions = getattr(getattr(app, "state", None), "sessions", None)
     child_session = sessions.get(item.session_id) if sessions is not None else None
