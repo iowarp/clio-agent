@@ -444,7 +444,7 @@ class A2aExternalAgent(ExternalAgent):
         raw_options: Any,
         on_settings: SettingsCallback | None,
         *,
-        notify: bool = True,
+        skip_unchanged: bool = False,
         context_id: str = "",
     ) -> None:
         if not rec.supports_settings_ext:
@@ -472,14 +472,13 @@ class A2aExternalAgent(ExternalAgent):
             editable=rec.supports_settings_ext,
             extension_uri=A2A_SETTINGS_EXTENSION_URI if rec.supports_settings_ext else "",
         )
-        if not notify and rec.settings.settings == new_state.settings:
+        if skip_unchanged and rec.settings.settings == new_state.settings:
             return
         rec.settings_pending = False
         rec.settings = new_state
-        if notify:
-            cb = on_settings or rec.on_settings
-            if cb is not None:
-                cb(new_state)
+        cb = on_settings or rec.on_settings
+        if cb is not None:
+            cb(new_state)
 
     def _settle_task(self, rec: _A2aSession, state: str) -> tuple[ExternalAgentTurnStatus, str]:
         """Keep a continuation only for an explicit pause, not for loss of visibility."""
@@ -870,7 +869,7 @@ class A2aExternalAgent(ExternalAgent):
                         res.get("settings", res.get("configOptions", ())),
                         None,
                         context_id=context_id,
-                        notify=rec.settings_pending,
+                        skip_unchanged=not rec.settings_pending,
                     )
             return rec.settings
         card = await self._discover_agent_card()
