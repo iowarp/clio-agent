@@ -1381,11 +1381,11 @@ class AcpExternalAgent(ExternalAgent):
                 turn.cancel()
                 with contextlib.suppress(Exception):
                     await rec.client.notify("session/cancel", {"sessionId": rec.remote_session_id})
-                await self.stop_worker(session_id)
+                await self._stop_worker_if_current(rec)
                 return self._build_outcome(turn, status="cancelled", stop_reason="cancelled")
             except ExternalAgentError as exc:
                 if exc.reason == "rpc_timeout":
-                    await self.stop_worker(session_id)
+                    await self._stop_worker_if_current(rec)
                 return self._build_outcome(
                     turn,
                     status="cancelled" if turn.cancelled else "failed",
@@ -1563,7 +1563,7 @@ class AcpExternalAgent(ExternalAgent):
                 return {"remote_session_id": remote, "archive": result.get("archive")}
             except (ExternalAgentError, asyncio.CancelledError):
                 # A failed load can leave the engine on the candidate instead of the old session.
-                await self.stop_worker(session_id)
+                await self._stop_worker_if_current(rec)
                 raise
 
     async def steer_mail(
@@ -1623,9 +1623,9 @@ class AcpExternalAgent(ExternalAgent):
         try:
             await rec.client.notify("session/cancel", {"sessionId": rec.remote_session_id})
             if rec.route == "wsl2" and coder_provider.first_party(self.declaration):
-                await self.stop_worker(session_id)
+                await self._stop_worker_if_current(rec)
         except ExternalAgentError as exc:
-            await self.stop_worker(session_id)
+            await self._stop_worker_if_current(rec)
             return {"cancelled": False, "reason": exc.reason, "message": str(exc)}
         return {"cancelled": True, "session_id": session_id}
 
@@ -1685,6 +1685,11 @@ class AcpExternalAgent(ExternalAgent):
         if cb is not None:
             cb(new_state)
         return new_state
+
+    async def _stop_worker_if_current(self, rec: _AcpSession) -> None:
+        """A reconnect during peer I/O can reuse both session IDs with a new worker."""
+        if self._sessions.get(rec.session_id) is rec:
+            await self.stop_worker(rec.session_id)
 
     async def stop_worker(self, session_id: str) -> None:
         """Stop the live ACP worker process while preserving resumable session state."""
