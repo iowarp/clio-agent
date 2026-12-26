@@ -520,6 +520,9 @@ class ExternalAgentManager:
             "protocol": state.protocol,
         }
         self._persist_binding(session_id, binding=binding, settings=state)
+        self._emit_settings(session_id, state)
+
+    def _emit_settings(self, session_id: str, state: ExternalAgentSettingsState) -> None:
         self._app.state.bus.publish(
             Event(
                 type="external_agent.settings_updated",
@@ -801,8 +804,6 @@ class ExternalAgentManager:
                 )
                 await self._check_owner(agent, revision)
                 starting = False
-                if initial_settings is not None:
-                    self._publish_settings(session_id, initial_settings)
             except (Exception, asyncio.CancelledError) as exc:
                 if proxy_rotated and not agent.has_live_session(session_id):
                     lease = self._proxy_leases.pop(session_id, None)
@@ -860,7 +861,12 @@ class ExternalAgentManager:
                 "remote_session_id": remote_id,
                 "route": str(extra_meta.get("route") or avail.route),
             }
-            self._persist_binding(session_id, binding=new_binding, settings=state)
+            if initial_settings is not None:
+                state = initial_settings
+            if new_binding != binding or binding.get("settings") != state.to_dict():
+                self._persist_binding(session_id, binding=new_binding, settings=state)
+            if initial_settings is not None:
+                self._emit_settings(session_id, state)
             return state
 
     async def settle_workspace(self, agent: ExternalAgent, binding: Mapping[str, Any]) -> None:
@@ -1553,7 +1559,10 @@ class ExternalAgentManager:
         await self.ensure_session(session_id, agent_id=agent_id)
         agent = self.get_agent(agent_id)
         new_state = await agent.set_setting(session_id, config_id, value)
-        self._publish_settings(session_id, new_state)
+        self._require_owner(agent)
+        # An adapter may already have published this exact snapshot via on_settings.
+        if (self.session_binding(session_id) or {}).get("settings") != new_state.to_dict():
+            self._publish_settings(session_id, new_state)
         return new_state
 
     async def steer_peer_mail(self, mail: MailItem, text: str) -> dict[str, Any] | None:

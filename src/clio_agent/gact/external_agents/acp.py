@@ -755,16 +755,19 @@ class AcpExternalAgent(ExternalAgent):
         )
 
         def _on_notification(method: str, params: dict[str, Any]) -> None:
+            # A retiring worker can still drain stdout after both session IDs are reused.
+            rec = self._sessions.get(session_id)
+            if rec is None or rec.client is not client:
+                return
             if method == "session/update":
-                self._handle_session_update(session_id, params)
+                self._handle_session_update(rec, params)
             elif method == "notifications/cancelled":
                 key = params.get("requestId")
                 if isinstance(key, (int, str)):
                     # The request handler itself may still be queued from the same read.
                     asyncio.get_running_loop().call_soon(_cancel_question, key)
             elif method == "_session/hook":
-                rec = self._sessions.get(session_id)
-                if rec and params.get("sessionId") == rec.remote_session_id and rec.active_turn:
+                if params.get("sessionId") == rec.remote_session_id and rec.active_turn:
                     if callback := rec.active_turn.on_event:
                         callback({"type": "hook", "update": params})
 
@@ -1085,10 +1088,10 @@ class AcpExternalAgent(ExternalAgent):
             )
         return rec
 
-    def _handle_session_update(self, session_id: str, params: dict[str, Any]) -> None:
-        rec = self._sessions.get(session_id)
-        if rec is None or params.get("sessionId", rec.remote_session_id) != rec.remote_session_id:
+    def _handle_session_update(self, rec: _AcpSession, params: dict[str, Any]) -> None:
+        if params.get("sessionId", rec.remote_session_id) != rec.remote_session_id:
             return
+        session_id = rec.session_id
         update = as_mapping(params.get("update"))
         if not update:
             update = params
@@ -1645,7 +1648,8 @@ class AcpExternalAgent(ExternalAgent):
         self, session_id: str, config_id: str, value: str | bool
     ) -> ExternalAgentSettingsState:
         rec = self._require_session(session_id)
-        setting, clean_value = validate_setting_value(rec.settings, config_id, value)
+        before = rec.settings
+        setting, clean_value = validate_setting_value(before, config_id, value)
         params: dict[str, Any] = {
             "sessionId": rec.remote_session_id,
             "configId": config_id,
@@ -1656,6 +1660,15 @@ class AcpExternalAgent(ExternalAgent):
         result = as_mapping(
             await rec.client.request("session/set_config_option", params, timeout=_CONFIG_TIMEOUT_S)
         )
+        if (
+            self._sessions.get(session_id) is not rec
+            or rec.remote_session_id != params["sessionId"]
+        ):
+            raise ExternalAgentError(
+                "The ACP session changed while applying the setting.",
+                reason="external_agent_session_changed",
+                session_id=session_id,
+            )
         raw_options = result.get("configOptions")
         if raw_options is not None:
             new_state = replace_settings_state(
@@ -1680,6 +1693,9 @@ class AcpExternalAgent(ExternalAgent):
                 raw_options=updated,
                 editable=True,
             )
+        # Some peers send the same snapshot as a config_option_update before replying.
+        if rec.settings is not before and rec.settings.settings == new_state.settings:
+            return rec.settings
         rec.settings = new_state
         cb = (rec.active_turn.on_settings if rec.active_turn else None) or rec.on_settings
         if cb is not None:
