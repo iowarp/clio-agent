@@ -9,7 +9,7 @@ import io
 import json
 import re
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +20,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from clio_agent.arc.batch_put import PutRecord
 from clio_agent.arc.schema import Segment
 from clio_agent.gact import context
 from clio_agent.gact.agents.context_reader import model_context_segments
@@ -40,6 +41,7 @@ from clio_agent.gact.session_export_pieces import (
     viewer_loader_script,
 )
 from clio_agent.gact.session_export_viewer import write_archive_review
+from clio_agent.gact.session_records import PageQuery
 from clio_agent.gact.sessions import SessionStore
 from clio_agent.gact.task_access import TaskAccessDenied
 from clio_agent.gact.task_result_spill import save_task_result
@@ -198,6 +200,66 @@ def test_saved_result_follows_session_without_overwriting_a_conflict(
         assert str(current) in saved["read_with"]
         assert json.loads(Path(saved["path"]).read_bytes()) == value
         assert json.dumps(observation.content["text"]) == recorded
+
+
+def test_partial_family_move_preserves_outputs_and_retries_after_reopen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    records: dict[str, bytes] = {}
+    refused = ""
+
+    def put_many(kind: str, batch: Sequence[PutRecord]) -> None:
+        for item in batch:
+            if (
+                refused
+                and item.name.endswith(refused)
+                and json.loads(item.data)["workspace_id"] == "b"
+            ):
+                raise OSError("child write refused after parent landed")
+            records[item.name] = item.data
+
+    store = SimpleNamespace(get=lambda kind, name: records.get(name), put_many=put_many)
+    app = FastAPI()
+    app.state.bus = EventBus()
+    app.state.workspaces = {}
+    for wid in ("a", "b"):
+        (tmp_path / wid).mkdir()
+        app.state.workspaces[wid] = SimpleNamespace(root_path=str(tmp_path / wid))
+    register_session_move_route(app)
+    sessions = app.state.sessions = SessionStore(store=store)
+    parent = sessions.create(workspace_id="a")
+    child = sessions.create(
+        workspace_id="a", parent_session_id=parent.id, metadata={"side_session": True}
+    )
+    outputs = {
+        row.id: Path(
+            save_task_result(app, row.id, "task", row.id, json.dumps(row.id))["result_file"]["path"]
+        )
+        for row in (parent, child)
+    }
+    move = f"/v1/sessions/{parent.id}/move"
+    with TestClient(app) as client:
+        refused = f"row/{child.id}"
+        with monkeypatch.context() as patch:
+            patch.setattr("clio_agent.gact.session_records._WRITE_WAIT_SECONDS", 0.25)
+            response = client.post(move, json={"workspace_id": "b"})
+        refused = ""
+        assert response.status_code == 503 and sessions.flush(5)
+        reopened = app.state.sessions = SessionStore(store=store)
+        assert set(reopened.index.select(PageQuery(workspace_id="a"))) == set(outputs)
+        for sid, path in outputs.items():
+            row = reopened.get(sid)
+            assert row and row.workspace_id == "a" and "last_workspace_move" not in row.metadata
+            assert path.read_bytes() == sid.encode()
+        assert client.post(move, json={"workspace_id": "b"}).status_code == 200
+        reopened = SessionStore(store=store)
+        assert set(reopened.index.select(PageQuery(workspace_id="b"))) == set(outputs)
+        for sid, path in outputs.items():
+            row = reopened.get(sid)
+            assert row and row.workspace_id == "b" and not path.exists()
+            target = spill_directory(tmp_path / "b", session_id=sid) / path.name
+            assert target.read_bytes() == sid.encode()
 
 
 def test_export_preserves_distinct_task_reports_and_exact_line_endings(

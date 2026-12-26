@@ -115,6 +115,14 @@ class SessionRecordsNotReadyError(TranscriptNotReadyError):
         super().__init__("", reason, detail)
 
 
+class SessionMoveWriteError(Exception):
+    """The store refused a move; an unconfirmed restore needs both file locations."""
+
+    def __init__(self, *, restore_unconfirmed: bool = False) -> None:
+        super().__init__("Could not confirm session workspace ownership")
+        self.restore_unconfirmed = restore_unconfirmed
+
+
 @dataclass(frozen=True)
 class PageQuery:
     """Which sessions a list or page reads; ``None`` filters are not applied."""
@@ -562,6 +570,55 @@ class SessionRecords:
         if self._boot_cache_path is not None and self._bound.is_set():
             self._persist_boot_cache()
 
+    def workspace_confirmed(self, sid: str, target: str) -> bool:
+        """A same-target retry must not trust a stale bucket or an unlanded restore."""
+        with self._lock:
+            row = self._columns.get(sid)
+            return (
+                row is not None
+                and row.workspace_id == target
+                and not self._writer.peek(_ROW + sid)[0]
+            )
+
+    def put_move(
+        self, columns: dict[str, RecordColumns], bodies: dict[str, str], originals: dict[str, str]
+    ) -> None:
+        """Confirm one family's rows and buckets before publishing its new owners.
+
+        The session store serializes mutations. A batch can land only partly, and
+        a timed-out ticket keeps retrying. Supersede *every* affected record on
+        the same ordered writer, including the row that appeared to fail.
+        """
+        if _on_server_loop():
+            raise SessionMoveWriteError
+        self._ready()
+        changes: dict[str, bytes | None] = {
+            _ROW + sid: body.encode() for sid, body in bodies.items()
+        }
+        restore: dict[str, bytes | None] = {
+            _ROW + sid: body.encode() for sid, body in originals.items()
+        }
+        with self._lock:
+            unfilled = self._unfilled.difference(columns)
+            for bucket in {bucket_of(sid) for sid in columns}:
+                restore.update(self._bucket_bodies(bucket))
+                rows = (columns.get(sid, self._columns[sid]) for sid in self._buckets[bucket])
+                changes.update(encode_bucket(bucket, rows, unfilled))
+        try:
+            self._settle(self._writer.submit(changes))
+        except (ClioError, OSError, RuntimeError, ValueError) as exc:
+            try:
+                self._settle(self._writer.submit(restore))
+            except (ClioError, OSError, RuntimeError, ValueError) as rollback:
+                raise SessionMoveWriteError(restore_unconfirmed=True) from rollback
+            raise SessionMoveWriteError from exc
+        with self._lock:
+            for row in columns.values():
+                self._index(row)
+            if self._boot_cache_path is not None and self._bound.is_set():
+                self._boot_bodies.update(bodies)
+        self._persist_boot_cache()
+
     def reindex(self, rows: Iterable[RecordColumns], attempted: Iterable[str] = ()) -> int:
         """Rewrite the index columns of stored sessions (records untouched); returns
         how many changed. Each touched bucket is written once. Every ``attempted`` id
@@ -878,6 +935,7 @@ __all__ = [
     "InvalidCursorError",
     "PageQuery",
     "RecordColumns",
+    "SessionMoveWriteError",
     "SessionRecords",
     "SessionRecordsNotReadyError",
     "WAITING_ON_PERSON",

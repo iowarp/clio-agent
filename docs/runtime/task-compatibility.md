@@ -71,7 +71,13 @@ A string result is saved as text, anything else as indented JSON. Long multiline
 fields also get Markdown files in `result_file.text_files`. After a workspace
 move the model sees the current `path`, `text_files` and `read_with` for those
 saved results. Recorded observations retain the original paths. Ordinary file
-references and read permissions do not change. Version-1
+references and read permissions do not change. A move retires source files only
+after storage confirms the conversation and its owned sessions. A
+`503 session_move_write_failed` is retryable; `restore_unconfirmed: true`
+means both file locations are retained because storage has not confirmed
+the restore. Retry the same destination even if the conversation already
+appears there: the move checks its owned sessions and workspace index too.
+Version-1
 `next_cursor` values from earlier releases still read paginated fragments at
 `result.preview`, identified by `chunk_field`; no new cursors are issued. Explicit
 collection is acknowledged through the recipient-input commitment used by

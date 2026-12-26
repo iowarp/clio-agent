@@ -22,7 +22,7 @@ import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional, get_args
@@ -30,6 +30,7 @@ from typing import Any, Optional, get_args
 from clio_agent.gact.message_marks import merge_session_metadata
 from clio_agent.gact.session_records import (
     PageQuery,
+    SessionMoveWriteError,
     SessionRecords,
     cache_capacity,
     record_columns,
@@ -830,6 +831,45 @@ class SessionStore:
             assert existing is not None
             self._observe_lifecycle("session.deleted", existing)
         return existed
+
+    def move_workspace(
+        self, target: str, moves: Mapping[str, dict[str, Any] | None]
+    ) -> builtins.list[Session]:
+        """Publish the staged family's workspace changes together, off the server loop."""
+        if not target or not moves:
+            raise ValueError("Expected a workspace and sessions to move")
+        with self._lock:
+            current: dict[str, Session] = {}
+            updated: dict[str, Session] = {}
+            for sid, move in moves.items():
+                row = self._row(sid)
+                if row is None or row.workspace_id != (
+                    move["from_workspace_id"] if move else target
+                ):
+                    raise SessionMoveWriteError
+                current[sid] = row
+                if move is None:
+                    # Confirm the original row/index pair without fabricating a move.
+                    updated[sid] = row
+                    continue
+                updated[sid] = replace(
+                    row,
+                    workspace_id=target,
+                    metadata=merge_session_metadata(row.metadata, {"last_workspace_move": move}),
+                    updated_at=_utcnow_iso(),
+                )
+            self._records.put_move(
+                {sid: record_columns(row) for sid, row in updated.items()},
+                {sid: json.dumps(asdict(row), sort_keys=True) for sid, row in updated.items()},
+                {sid: json.dumps(asdict(row), sort_keys=True) for sid, row in current.items()},
+            )
+            for sid, row in current.items():
+                row.metadata = updated[sid].metadata
+                row.workspace_id = target
+                row.updated_at = updated[sid].updated_at
+                self._mark_written(sid)
+                self._remember(row)
+            return [row for sid, row in current.items() if moves[sid] is not None]
 
     def update(
         self,

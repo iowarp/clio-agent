@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.gact.session_kind import session_kind
+from clio_agent.gact.session_records import PageQuery, SessionMoveWriteError
 from clio_agent.gact.session_tool_output import prior_output_keys
 from clio_agent.paths import user_state_dir, workspace_key
 from clio_agent.platform_paths import win_extended_path
@@ -50,6 +51,7 @@ __all__ = [
     "ToolOutputMoveError",
     "active_work",
     "move_session",
+    "needs_move",
     "owned_sessions",
 ]
 
@@ -87,11 +89,23 @@ def owned_sessions(app: Any, sid: str) -> list[Any]:
                 continue
             seen.add(child_id)
             child = app.state.sessions.get(child_id)
-            if child is None or session_kind(child) not in OWNED_KINDS:
+            if child is None:
+                query = PageQuery(ids=frozenset({child_id}), kinds=OWNED_KINDS, archived=None)
+                if app.state.sessions.index.select(query):
+                    raise SessionMoveWriteError
+                continue
+            if session_kind(child) not in OWNED_KINDS:
                 continue
             owned.append(child)
             frontier.append(child_id)
     return owned
+
+
+def needs_move(app: Any, row: Any, target: str) -> bool:
+    """Check both the session body and the listing used to reopen it."""
+    return row.workspace_id != target or not app.state.sessions.index.workspace_confirmed(
+        row.id, target
+    )
 
 
 def active_work(app: Any, sessions: list[Any]) -> dict[str, list[str]]:
@@ -147,8 +161,21 @@ def _check_entry(path: Path) -> int:
 
 def _undo_link(entry: Path, destination: Path) -> None:
     """Only undo a link we created, never a subsequent replacement."""
-    if stat.S_ISREG(_check_entry(destination)) and entry.samefile(destination):
-        destination.unlink()
+    try:
+        if stat.S_ISREG(_check_entry(destination)) and entry.samefile(destination):
+            destination.unlink()
+    except OSError as exc:
+        logger.warning("session move link rollback incomplete path=%s error=%r", destination, exc)
+
+
+def _undo_directory(destination: Path) -> None:
+    """A subsequent arrival must survive without masking a storage failure."""
+    try:
+        destination.rmdir()
+    except OSError as exc:
+        logger.warning(
+            "session move directory rollback incomplete path=%s error=%r", destination, exc
+        )
 
 
 def _stage_tool_output(
@@ -186,7 +213,7 @@ def _stage_tool_output(
                 if not stat.S_ISDIR(_check_entry(destination)):
                     raise
             else:
-                undo.callback(destination.rmdir)
+                undo.callback(_undo_directory, destination)
             entries.extend((child, destination / child.name) for child in entry.iterdir())
         elif stat.S_ISREG(mode):
             try:
@@ -232,42 +259,45 @@ def move_session(
     result = MoveResult(session=session, from_workspace_id=from_workspace_id)
     new_root = _workspace_root(app, target_workspace_id)
     owned = owned_sessions(app, session.id) if owned is None else owned
-    rows = [row for row in [session, *owned] if row.workspace_id != target_workspace_id]
+    rows = [row for row in [session, *owned] if needs_move(app, row, target_workspace_id)]
+    if not rows:
+        return result
     staged: dict[str, list[tuple[Path, Path]]] = {}
+    moves: dict[str, dict[str, Any] | None] = {}
     try:
         with ExitStack() as undo:
             for row in rows:
+                if row.workspace_id == target_workspace_id:
+                    moves[row.id] = None
+                    continue
                 prior_root = _workspace_root(app, row.workspace_id)
                 staged[row.id] = _stage_tool_output(row.id, prior_root, new_root, undo)
+                keys = prior_output_keys(app, row)
+                if staged[row.id]:
+                    keys.add(workspace_key(prior_root))
+                moves[row.id] = {
+                    "from_workspace_id": row.workspace_id,
+                    "to_workspace_id": target_workspace_id,
+                    "moved_at": moved_at,
+                    "tool_output_keys": sorted(keys),
+                    **({} if row.id == session.id else {"with_session_id": session.id}),
+                }
+            try:
+                result.moved = app.state.sessions.move_workspace(target_workspace_id, moves)
+            except SessionMoveWriteError as exc:
+                if exc.restore_unconfirmed:
+                    # Either location may be authoritative after a cold restart.
+                    undo.pop_all()
+                raise
             undo.pop_all()
     except OSError as exc:
         logger.warning(
             "session move refused reason=%s error=%r", TOOL_OUTPUT_RELOCATE_FAILED_REASON, exc
         )
         raise ToolOutputMoveError from exc
-    for row in rows:
-        prior = row.workspace_id
-        keys = prior_output_keys(app, row)
-        if staged[row.id]:
-            keys.add(workspace_key(_workspace_root(app, prior)))
-        updated = app.state.sessions.update(
-            row.id,
-            workspace_id=target_workspace_id,
-            metadata_patch={
-                "last_workspace_move": {
-                    "from_workspace_id": prior,
-                    "to_workspace_id": target_workspace_id,
-                    "moved_at": moved_at,
-                    "tool_output_keys": sorted(keys),
-                    **({} if row.id == session.id else {"with_session_id": session.id}),
-                }
-            },
-        )
-        if updated is None:
-            continue
-        result.moved.append(updated)
-        if updated.id == session.id:
-            result.session = updated
+    for row in result.moved:
+        if row.id == session.id:
+            result.session = row
         try:
             if staged[row.id]:
                 _retire_tool_output(staged[row.id])
