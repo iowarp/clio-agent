@@ -54,12 +54,15 @@ def _pin(
     )
     if active_filter is not None and active_filter.is_discarded(task):
         raise TaskAccessDenied("Input evidence belongs to rewound history")
-    if (
-        task.owner.human_id != caller.human_id
-        or not access.in_scope(task, "tree")
-        or task.terminal_at is None
-        or task.result is None
-    ):
+    if task.owner.human_id != caller.human_id or not access.in_scope(task, "tree"):
+        raise ValueError("Input evidence must be a readable finished task in this session's tree")
+    if active_filter is not None and task.turn > 1:
+        from clio_agent.gact.assignment_rewind import retained_result
+
+        task = retained_result(
+            history, task, active_filter.discarded_follow_ups(task, caller.session_id)
+        )
+    if task.terminal_at is None or task.result is None:
         raise ValueError("Input evidence must be a readable finished task in this session's tree")
     return AssignmentEvidence(
         handle=task.handle,
@@ -100,23 +103,27 @@ def select_assignment_evidence(
     return pins
 
 
-def _matches_pinned_turn(history: TaskHistory, task: TaskSnapshot, pin: AssignmentEvidence) -> bool:
+def _pinned_turn(history: TaskHistory, task: TaskSnapshot, pin: AssignmentEvidence) -> int | None:
+    """Locate the exact captured outcome; never reselect a replacement during admission."""
+    if task.owner != pin.owner:
+        return None
     if (
-        task.owner == pin.owner
-        and task.terminal_at == pin.terminal_at
+        task.terminal_at == pin.terminal_at
         and task.result == pin.result
         and task.status == pin.status
     ):
-        return True
-    if task.owner != pin.owner or task.details is None:
-        return False
+        return task.turn
+    if task.details is None:
+        return None
     details = AssignmentDetails.model_validate(history.read_content(task.details))
-    return any(
-        turn.result == pin.result
-        and turn.terminal_at == pin.terminal_at
-        and turn.status == pin.status
-        for turn in details.turns
-    )
+    for turn in details.turns:
+        if (
+            turn.result == pin.result
+            and turn.terminal_at == pin.terminal_at
+            and turn.status == pin.status
+        ):
+            return turn.turn
+    return None
 
 
 def validate_assignment_evidence(
@@ -136,12 +143,15 @@ def validate_assignment_evidence(
             task = access.require(pin.handle, "read")
             if rollback_filter is not None and rollback_filter.is_discarded(task):
                 raise TaskAccessDenied("Delegated evidence belongs to rewound history")
-            if (
-                task.owner.human_id != caller.human_id
-                or not access.in_scope(task, "tree")
-                or not _matches_pinned_turn(history, task, pin)
-            ):
+            if task.owner.human_id != caller.human_id or not access.in_scope(task, "tree"):
                 raise ValueError("Delegated evidence changed; select the result again")
+            turn = _pinned_turn(history, task, pin)
+            if turn is None:
+                raise ValueError("Delegated evidence changed; select the result again")
+            if rollback_filter and turn in rollback_filter.discarded_follow_ups(
+                task, caller.session_id
+            ):
+                raise TaskAccessDenied("Delegated evidence belongs to rewound history")
 
 
 def validate_delegation_evidence(
@@ -185,7 +195,18 @@ def delegation_evidence_discarded(
     except (ClioError, KeyError, OSError, ValueError):
         return False
     pins = active_delegation_pins(details, payload)
-    return any(rollback_filter.is_handle_discarded(pin.handle) for pin in pins)
+    if not pins:
+        return False
+    parent = history.task_snapshot(task.owner.parent_handle) if task.owner.parent_handle else None
+    for pin in pins:
+        if rollback_filter.is_handle_discarded(pin.handle):
+            return True
+        source = history.task_snapshot(pin.handle)
+        if source is not None and parent is not None:
+            discarded = rollback_filter.discarded_follow_ups(source, parent.owner.session_id)
+            if discarded and _pinned_turn(history, source, pin) in discarded:
+                return True
+    return False
 
 
 def delegation_rendered_input_stale(
