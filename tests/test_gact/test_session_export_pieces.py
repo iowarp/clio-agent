@@ -10,8 +10,10 @@ import json
 import re
 import zipfile
 from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -208,9 +210,14 @@ def test_partial_family_move_preserves_outputs_and_retries_after_reopen(
     monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
     records: dict[str, bytes] = {}
     refused = ""
+    delayed = ""
+    entered, release = Event(), Event()
 
     def put_many(kind: str, batch: Sequence[PutRecord]) -> None:
         for item in batch:
+            if delayed and item.name.endswith(delayed):
+                entered.set()
+                release.wait(5)
             if (
                 refused
                 and item.name.endswith(refused)
@@ -252,8 +259,23 @@ def test_partial_family_move_preserves_outputs_and_retries_after_reopen(
             row = reopened.get(sid)
             assert row and row.workspace_id == "a" and "last_workspace_move" not in row.metadata
             assert path.read_bytes() == sid.encode()
-        assert client.post(move, json={"workspace_id": "b"}).status_code == 200
+        other = reopened.create(workspace_id="a")
+        delayed = f"row/{parent.id}"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            retry = pool.submit(client.post, move, json={"workspace_id": "b"})
+            try:
+                assert entered.wait(5)
+                # Stop persists this non-indexed edit even while a move is stalled.
+                updated = reopened.update(other.id, metadata_patch={"composer_queue_paused": True})
+                assert updated and updated.metadata["composer_queue_paused"]
+                assert not retry.done() and not reopened.flush(0)
+                assert all(path.exists() for path in outputs.values())
+            finally:
+                release.set()
+            assert retry.result().status_code == 200
         reopened = SessionStore(store=store)
+        saved = reopened.get(other.id)
+        assert saved and saved.metadata["composer_queue_paused"] and saved.workspace_id == "a"
         assert set(reopened.index.select(PageQuery(workspace_id="b"))) == set(outputs)
         for sid, path in outputs.items():
             row = reopened.get(sid)

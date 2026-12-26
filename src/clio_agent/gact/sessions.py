@@ -21,17 +21,19 @@ import uuid
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional, get_args
 
+from clio_agent.errors import ClioError
 from clio_agent.gact.message_marks import merge_session_metadata
 from clio_agent.gact.session_records import (
     PageQuery,
     SessionMoveWriteError,
     SessionRecords,
+    WriteTickets,
     cache_capacity,
     record_columns,
 )
@@ -43,6 +45,8 @@ from clio_agent.plugins.modes import (
 )
 
 logger = logging.getLogger(__name__)
+
+_MOVE_ERRORS = (ClioError, OSError, RuntimeError, ValueError, SessionMoveWriteError)
 
 # Keep session ids namespaced so log scraping (and humans) can tell
 # them apart from e.g. message ids at a glance.
@@ -322,6 +326,10 @@ def session_rollback_stamp(session: Any) -> tuple[int, str, str, int] | None:
     return (rb_count, occurred_at, target_id, restored_count)
 
 
+def _session_bodies(rows: Mapping[str, Session]) -> dict[str, str]:
+    return {sid: json.dumps(asdict(row), sort_keys=True) for sid, row in rows.items()}
+
+
 class SessionStore:
     """Thread-safe session registry over one clio-core record per session.
 
@@ -335,6 +343,7 @@ class SessionStore:
     def __init__(self, path: Optional[Path] = None, *, store: Any = None) -> None:
         self._path = path
         self._lock = threading.RLock()
+        self._move_lock = threading.Lock()
         self._records = SessionRecords()
         if store is not None:
             self._records.bind(store)
@@ -478,15 +487,30 @@ class SessionStore:
         session = None if body is None else self._decode(sid, body)
         return None if session is None else self._remember(session)
 
-    def _persist(self, session: Session) -> None:
-        """Write this one session's record; on failure the next read reloads it."""
+    def _persist(self, session: Session, *, after_unlock: ExitStack | None = None) -> None:
+        """Order writes under the lock; a caller may defer only the acknowledgement."""
         self._mark_written(session.id)
         try:
-            self._records.put(record_columns(session), json.dumps(asdict(session), sort_keys=True))
+            columns = record_columns(session)
+            body = json.dumps(asdict(session), sort_keys=True)
+            if after_unlock is None:
+                self._records.put(columns, body)
+            else:
+                tickets = self._records.submit_put(columns, body)
+                after_unlock.callback(self._confirm, session.id, self._write_stamp, tickets)
         except BaseException:
             self._forget(session.id)
             raise
         self._remember(session)
+
+    def _confirm(self, sid: str, stamp: int, tickets: WriteTickets) -> None:
+        try:
+            self._records.settle_put(tickets)
+        except BaseException:
+            with self._lock:
+                if self._written.get(sid) == stamp:
+                    self._forget(sid)
+            raise
 
     def _forget(self, sid: str) -> None:
         self._mark_written(sid)
@@ -616,7 +640,7 @@ class SessionStore:
             creation_digest=creation_digest,
             creation_hook_state="pending" if creation_id else "unknown",
         )
-        with self._lock:
+        with ExitStack() as after_unlock, self._lock:
             existing = self._row(sid)
             if existing is not None:
                 if (
@@ -630,10 +654,8 @@ class SessionStore:
                     raise ValueError("Session creation identity was reused with different work")
                 # Reconfirm the original address, then resume only initialization
                 # that is known unfinished. Completed work is never repeated.
-                self._persist(existing)
                 sess = existing
-            else:
-                self._persist(sess)
+            self._persist(sess, after_unlock=after_unlock)
         if defer_initialization:
             return sess
         if creation_id:
@@ -838,38 +860,61 @@ class SessionStore:
         """Publish the staged family's workspace changes together, off the server loop."""
         if not target or not moves:
             raise ValueError("Expected a workspace and sessions to move")
-        with self._lock:
-            current: dict[str, Session] = {}
-            updated: dict[str, Session] = {}
-            for sid, move in moves.items():
-                row = self._row(sid)
-                if row is None or row.workspace_id != (
-                    move["from_workspace_id"] if move else target
-                ):
-                    raise SessionMoveWriteError
-                current[sid] = row
-                if move is None:
-                    # Confirm the original row/index pair without fabricating a move.
-                    updated[sid] = row
-                    continue
-                updated[sid] = replace(
-                    row,
-                    workspace_id=target,
-                    metadata=merge_session_metadata(row.metadata, {"last_workspace_move": move}),
-                    updated_at=_utcnow_iso(),
-                )
-            self._records.put_move(
-                {sid: record_columns(row) for sid, row in updated.items()},
-                {sid: json.dumps(asdict(row), sort_keys=True) for sid, row in updated.items()},
-                {sid: json.dumps(asdict(row), sort_keys=True) for sid, row in current.items()},
-            )
-            for sid, row in current.items():
-                row.metadata = updated[sid].metadata
-                row.workspace_id = target
-                row.updated_at = updated[sid].updated_at
-                self._mark_written(sid)
-                self._remember(row)
-            return [row for sid, row in current.items() if moves[sid] is not None]
+        with self._move_lock:
+            # Keep the source objects resident until confirmation. Ordinary edits
+            # still update them while the move waits for storage.
+            with self._lock:
+                current: dict[str, Session] = {}
+                for sid in moves:
+                    row = self._row(sid)
+                    if row is None:
+                        raise SessionMoveWriteError
+                    current[sid] = row
+            try:
+                # Rebase once on a concurrent edit. Under continued contention
+                # restore the latest source state and return a retryable failure.
+                for _ in range(2):
+                    with self._lock:
+                        updated = current.copy()
+                        for sid, move in moves.items():
+                            row = current[sid]
+                            prior = move["from_workspace_id"] if move is not None else target
+                            if row.workspace_id != prior or self._identity.get(sid) is not row:
+                                raise SessionMoveWriteError
+                            if move is None:
+                                continue
+                            updated[sid] = replace(
+                                row,
+                                workspace_id=target,
+                                metadata=merge_session_metadata(
+                                    row.metadata, {"last_workspace_move": move}
+                                ),
+                                updated_at=_utcnow_iso(),
+                            )
+                        columns = {sid: record_columns(row) for sid, row in updated.items()}
+                        bodies = _session_bodies(updated)
+                        ticket, revisions = self._records.submit_move(columns, bodies)
+                    self._records.settle_move(ticket)
+                    with self._lock:
+                        if not self._records.publish_move(columns, bodies, revisions):
+                            continue
+                        for sid, row in current.items():
+                            row.metadata = updated[sid].metadata
+                            row.workspace_id = target
+                            row.updated_at = updated[sid].updated_at
+                            self._mark_written(sid)
+                            self._remember(row)
+                        return [row for sid, row in current.items() if moves[sid] is not None]
+                raise SessionMoveWriteError
+            except _MOVE_ERRORS as exc:
+                try:
+                    with self._lock:
+                        latest = {sid: self._identity.get(sid, row) for sid, row in current.items()}
+                        restore = self._records.submit_restore(_session_bodies(latest))
+                    self._records.settle_move(restore)
+                except _MOVE_ERRORS as rollback:
+                    raise SessionMoveWriteError(restore_unconfirmed=True) from rollback
+                raise SessionMoveWriteError from exc
 
     def update(
         self,
@@ -917,7 +962,7 @@ class SessionStore:
             "last_rollback" in metadata_patch or "rollback_history" in metadata_patch
         )
         guard = self.rollback_guard(sid) if changes_branch else nullcontext()
-        with guard, self._lock:
+        with guard, ExitStack() as after_unlock, self._lock:
             sess = self._row(sid)
             if sess is None:
                 return None
@@ -995,7 +1040,7 @@ class SessionStore:
             if message_count is not None:
                 sess.last_interaction_at = now
             sess.updated_at = now
-            self._persist(sess)
+            self._persist(sess, after_unlock=after_unlock)
             return sess
 
     def sessions_without_interaction_time(self) -> "builtins.list[Session]":
