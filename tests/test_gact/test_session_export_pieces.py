@@ -22,8 +22,10 @@ from fastapi.testclient import TestClient
 
 from clio_agent.arc.schema import Segment
 from clio_agent.gact.agents.native_presenters import native_presentation
+from clio_agent.gact.events import EventBus
 from clio_agent.gact.legacy_transcript_bound import bound_legacy_chunk_segments
 from clio_agent.gact.routes.deps import GactDeps
+from clio_agent.gact.routes.session_move import register_session_move_route
 from clio_agent.gact.routes.workspaces import register_workspaces_routes
 from clio_agent.gact.session_export_archive import include_tool_outputs
 from clio_agent.gact.session_export_pieces import (
@@ -36,6 +38,7 @@ from clio_agent.gact.session_export_pieces import (
     viewer_loader_script,
 )
 from clio_agent.gact.session_export_viewer import write_archive_review
+from clio_agent.gact.sessions import SessionStore
 from clio_agent.gact.task_access import TaskAccessDenied
 from clio_agent.gact.task_result_spill import save_task_result
 from clio_agent.tools.servers.shell_spill_store import spill_directory
@@ -127,6 +130,40 @@ def test_saved_task_links_open_only_in_the_owning_workspace(
         assert client.get(read, params={"path": str(staging)}).status_code == 403
         app.state.sessions.clear()
         assert client.get(read, params={"path": str(current)}).status_code == 403
+
+
+def test_saved_result_follows_session_without_overwriting_a_conflict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    app = FastAPI()
+    app.state.bus = EventBus()
+    app.state.sessions = SessionStore()
+    app.state.workspaces = {}
+    for wid in ("before", "after"):
+        (tmp_path / wid).mkdir()
+        app.state.workspaces[wid] = SimpleNamespace(root_path=str(tmp_path / wid))
+    register_session_move_route(app)
+    register_workspaces_routes(app, Mock(spec=GactDeps))
+    sid = app.state.sessions.create(workspace_id="before").id
+    result = save_task_result(app, sid, "task", "original", '"original"')
+    path = Path(result["result_file"]["path"])
+    target = spill_directory(tmp_path / "after", session_id=sid) / path.name
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"modified")
+    move = f"/v1/sessions/{sid}/move"
+    with TestClient(app) as client:
+        refused = client.post(move, json={"workspace_id": "after"})
+        assert refused.status_code == 409
+        session = app.state.sessions.get(sid)
+        assert session is not None and session.workspace_id == "before"
+        assert path.read_bytes() == b"original" and target.read_bytes() == b"modified"
+        target.unlink()
+        assert client.post(move, json={"workspace_id": "after"}).status_code == 200
+        assert not path.exists() and target.read_bytes() == b"original"
+        params = {"path": path.as_posix()}
+        assert client.get("/v1/workspaces/after/files/read", params=params).content == b"original"
+        assert client.get("/v1/workspaces/before/files/read", params=params).status_code == 403
 
 
 def test_export_preserves_distinct_task_reports_and_exact_line_endings(

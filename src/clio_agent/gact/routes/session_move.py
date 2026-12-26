@@ -9,6 +9,8 @@ Contract (the gact-tui "Move to › Conversations / <workspace>" action):
 * 200 with the unchanged session when it is already in the target workspace;
 * 409 ``session_has_active_work`` while a turn runs or tasks are active in the
   conversation or a session it owns (the session-delete guard);
+* 409 ``session_move_tool_output_relocate_failed`` before the move if saved
+  output conflicts with destination files or cannot be safely transferred;
 * 200 with the moved session, same id, in the v2/v3 projection; ``session.updated``
   is published for it and for each owned session that moved with it.
 
@@ -30,6 +32,8 @@ from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.session_move import (
     MOVABLE_KINDS,
+    TOOL_OUTPUT_RELOCATE_FAILED_REASON,
+    ToolOutputMoveError,
     active_work,
     move_session,
     owned_sessions,
@@ -128,7 +132,16 @@ def register_session_move_route(app: FastAPI) -> None:
                 busy = {key: handles for key, handles in active_work(app, rows).items() if handles}
                 if busy:
                     raise _active_work_error(sid, busy)
-                result = await join_off_loop(move_session, app, sess, target, owned)
+                try:
+                    result = await join_off_loop(move_session, app, sess, target, owned)
+                except ToolOutputMoveError as exc:
+                    raise _error(
+                        409,
+                        TOOL_OUTPUT_RELOCATE_FAILED_REASON,
+                        "Could not move saved tool output safely. Check for conflicting files or storage errors.",
+                        {"session_id": sid, "workspace_id": target},
+                        True,
+                    ) from exc
             sess = result.session
             for row in result.moved:
                 app.state.bus.publish(

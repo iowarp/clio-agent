@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 from typing import NoReturn
 
@@ -15,37 +14,17 @@ from clio_agent.gact.routes.workspace_file_listing import (
 )
 from clio_agent.gact.routes.workspace_file_policy import workspace_read_redaction_reason
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
-from clio_agent.platform_paths import resolve_existing_path, win_extended_path
 from clio_agent.runtime import trace
 from clio_agent.tools.file_policy import FileAccessPolicy
 
 
-def _managed_task_result(app: FastAPI, workspace_id: str, root: Path, path: str) -> Path | None:
-    """Open only a primary result in an owning session's managed spill directory."""
-    requested = Path(path)
-    if not requested.is_absolute() or not re.fullmatch(
-        r"r-[0-9a-f]{16}(?:-v[1-9][0-9]*)?\.(?:txt|json)", requested.name
-    ):
-        return None
-    from clio_agent.paths import user_state_dir
-    from clio_agent.tools.servers.shell_spill_store import spill_directory
+def _managed_task_result(app: FastAPI, workspace_id: str, path: str) -> Path | None:
+    from clio_agent.gact.session_tool_output import task_result_path
 
-    sid = requested.parent.name
-    if requested.parent != spill_directory(root, session_id=sid):
-        return None
-    session = app.state.sessions.get(sid)
-    if session is None or session.workspace_id != workspace_id:
-        return None
-    # The configured state root may itself be redirected, but nothing beneath
-    # it may redirect a result link to another session or an unrelated file.
-    state = user_state_dir()
     try:
-        target = resolve_existing_path(requested)
-        if target != resolve_existing_path(state) / requested.relative_to(state):
-            return None
+        return task_result_path(app, Path(path), workspace_id=workspace_id)
     except FileNotFoundError:
         return None
-    return Path(win_extended_path(target))
 
 
 def readable_workspace_file(
@@ -82,7 +61,7 @@ def readable_workspace_file(
     from clio_agent.runtime.workspace_folders import resolve_folder_location
 
     try:
-        result = _managed_task_result(app, workspace_id, root, path) if allow_task_result else None
+        result = _managed_task_result(app, workspace_id, path) if allow_task_result else None
         additional = None if result else resolve_folder_location(root, path)
         managed = (
             result

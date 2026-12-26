@@ -54,6 +54,7 @@ RESERVED_METADATA_KEYS = frozenset(
         "agent_flow",
         "external_agent",  # trusted plugin binding, worktree and peer checkpoint intent
         "peer_continuation",
+        "last_workspace_move",  # server-recorded managed output origins
         UNATTENDED_KEY,
         RUN_LIMITS_KEY,
         TRUSTED_KEY,

@@ -18,26 +18,36 @@ the HTTP contract; this module owns what moves with the conversation.
   workspace/project memory belong to the workspace and stay. References to them in
   the transcript are not rewritten; the next turn runs with the target workspace's
   root, grants, policies and project memory (a ``run_code`` kernel restarts there).
+* **Conflicts:** a different file at the same managed name refuses the move before
+  changing any owner. Recorded links stay intact and resolve in the current store.
 """
 
 from __future__ import annotations
 
 import logging
-import shutil
+import os
+import stat
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from clio_agent.gact.session_kind import session_kind
+from clio_agent.gact.session_tool_output import prior_output_keys
+from clio_agent.paths import user_state_dir, workspace_key
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime import trace
+from clio_agent.tools.servers.shell_spill_store import spill_directory
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "MOVABLE_KINDS",
     "OWNED_KINDS",
+    "TOOL_OUTPUT_RELOCATE_FAILED_REASON",
     "MoveResult",
+    "ToolOutputMoveError",
     "active_work",
     "move_session",
     "owned_sessions",
@@ -110,27 +120,102 @@ def _workspace_root(app: Any, workspace_id: str) -> str:
     return str(getattr(workspace, "root_path", "") or "")
 
 
-def _relocate_tool_output(sid: str, old_root: str, new_root: str) -> bool:
-    """Move ``sid``'s tool-output folder between workspace states; ``True`` if moved."""
-    from clio_agent.tools.servers.shell_spill_store import spill_directory  # noqa: PLC0415
+class ToolOutputMoveError(Exception):
+    """The destination cannot safely receive the session's outputs."""
 
+
+def _same_output(source: Path, target: Path) -> bool:
+    """Compare actual bytes, not sizes, timestamps or cached comparisons."""
+    if source.samefile(target):
+        return True
+    with source.open("rb") as left, target.open("rb") as right:
+        while chunk := left.read(65536):
+            if right.read(len(chunk)) != chunk:
+                return False
+        return not right.read(1)
+
+
+def _check_entry(path: Path) -> int:
+    info = path.lstat()
+    if (
+        stat.S_ISLNK(info.st_mode)
+        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise OSError(f"Refusing redirected tool output: {path}")
+    return info.st_mode
+
+
+def _undo_link(entry: Path, destination: Path) -> None:
+    """Only undo a link we created, never a subsequent replacement."""
+    if stat.S_ISREG(_check_entry(destination)) and entry.samefile(destination):
+        destination.unlink()
+
+
+def _stage_tool_output(
+    sid: str, old_root: str, new_root: str, undo: ExitStack
+) -> list[tuple[Path, Path]]:
+    """Publish without replacement, retaining every source until all sessions are ready."""
     if not old_root or not new_root:
-        return False
-    source = spill_directory(old_root, session_id=sid)
-    target = spill_directory(new_root, session_id=sid)
-    if source.resolve() == target.resolve() or not source.is_dir():
-        return False
-    target.mkdir(parents=True, exist_ok=True)
-    for entry in sorted(source.rglob("*")):
-        if not entry.is_file():
-            continue
-        destination = target / entry.relative_to(source)
-        if destination.exists():
-            continue  # content-addressed snapshots; an existing file is the same bytes
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(win_extended_path(entry), win_extended_path(destination))
-    shutil.rmtree(win_extended_path(source), ignore_errors=True)
-    return True
+        return []
+    source = Path(win_extended_path(spill_directory(old_root, session_id=sid)))
+    target = Path(win_extended_path(spill_directory(new_root, session_id=sid)))
+    if source == target:
+        return []
+    if source.name != sid:
+        raise OSError("Invalid tool output session")
+    state = Path(win_extended_path(user_state_dir()))
+    for folder in (source, target):
+        path = state
+        for part in folder.relative_to(state).parts:
+            path = path / part
+            try:
+                if not stat.S_ISDIR(_check_entry(path)):
+                    raise NotADirectoryError(str(path))
+            except FileNotFoundError:
+                if folder == source:
+                    return []
+                break
+
+    entries = [(source, target)]
+    for entry, destination in entries:
+        mode = _check_entry(entry)
+        if stat.S_ISDIR(mode):
+            try:
+                destination.mkdir(parents=True)
+            except FileExistsError:
+                if not stat.S_ISDIR(_check_entry(destination)):
+                    raise
+            else:
+                undo.callback(destination.rmdir)
+            entries.extend((child, destination / child.name) for child in entry.iterdir())
+        elif stat.S_ISREG(mode):
+            try:
+                # Both stores are under the same managed state root. A hard link
+                # publishes atomically without copying or replacing a competing file.
+                os.link(entry, destination)
+            except FileExistsError:
+                if not stat.S_ISREG(_check_entry(destination)) or not _same_output(
+                    entry, destination
+                ):
+                    raise FileExistsError(
+                        f"Different tool output already exists: {destination}"
+                    ) from None
+            else:
+                undo.callback(_undo_link, entry, destination)
+        else:
+            raise OSError(f"Not a regular tool output: {entry}")
+    return entries
+
+
+def _retire_tool_output(entries: list[tuple[Path, Path]]) -> None:
+    """Never recursively remove late arrivals or a source whose duplicate changed."""
+    for entry, destination in reversed(entries):
+        if stat.S_ISDIR(_check_entry(entry)):
+            entry.rmdir()
+        elif stat.S_ISREG(_check_entry(destination)) and _same_output(entry, destination):
+            entry.unlink()
+        else:
+            raise OSError(f"Tool output changed during move: {entry}")
 
 
 def move_session(
@@ -145,13 +230,26 @@ def move_session(
     from_workspace_id = session.workspace_id
     moved_at = datetime.now(timezone.utc).isoformat()
     result = MoveResult(session=session, from_workspace_id=from_workspace_id)
-    old_root = _workspace_root(app, from_workspace_id)
     new_root = _workspace_root(app, target_workspace_id)
     owned = owned_sessions(app, session.id) if owned is None else owned
-    for row in [session, *owned]:
+    rows = [row for row in [session, *owned] if row.workspace_id != target_workspace_id]
+    staged: dict[str, list[tuple[Path, Path]]] = {}
+    try:
+        with ExitStack() as undo:
+            for row in rows:
+                prior_root = _workspace_root(app, row.workspace_id)
+                staged[row.id] = _stage_tool_output(row.id, prior_root, new_root, undo)
+            undo.pop_all()
+    except OSError as exc:
+        logger.warning(
+            "session move refused reason=%s error=%r", TOOL_OUTPUT_RELOCATE_FAILED_REASON, exc
+        )
+        raise ToolOutputMoveError from exc
+    for row in rows:
         prior = row.workspace_id
-        if prior == target_workspace_id:
-            continue
+        keys = prior_output_keys(app, row)
+        if staged[row.id]:
+            keys.add(workspace_key(_workspace_root(app, prior)))
         updated = app.state.sessions.update(
             row.id,
             workspace_id=target_workspace_id,
@@ -160,6 +258,7 @@ def move_session(
                     "from_workspace_id": prior,
                     "to_workspace_id": target_workspace_id,
                     "moved_at": moved_at,
+                    "tool_output_keys": sorted(keys),
                     **({} if row.id == session.id else {"with_session_id": session.id}),
                 }
             },
@@ -169,14 +268,14 @@ def move_session(
         result.moved.append(updated)
         if updated.id == session.id:
             result.session = updated
-        prior_root = old_root if prior == from_workspace_id else _workspace_root(app, prior)
         try:
-            if _relocate_tool_output(row.id, prior_root, new_root):
+            if staged[row.id]:
+                _retire_tool_output(staged[row.id])
                 result.relocated_tool_output.append(row.id)
         except OSError as exc:
-            # The row already moved; its earlier spills stay readable at their old path.
+            # Publication succeeded; leave unconfirmed source bytes intact.
             logger.warning(
-                "session move tool output not relocated reason=%s session=%s error=%r",
+                "session move source cleanup incomplete reason=%s session=%s error=%r",
                 TOOL_OUTPUT_RELOCATE_FAILED_REASON,
                 row.id,
                 exc,
