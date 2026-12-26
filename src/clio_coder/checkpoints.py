@@ -119,27 +119,21 @@ def _capture(root: Path, ref: str) -> None:
     git("update-ref", ref, tip, "")
 
 
-def _restore(root: Path, current: str, target: str) -> None:
-    """Restore both Git trees without overwriting paths outside either snapshot."""
-    git = partial(_git, root)
-    with TemporaryDirectory(dir=Path(git("rev-parse", "--absolute-git-dir"))) as tmp:
-        work = partial(git, index=str(Path(tmp) / "index"))
-        work("read-tree", target)
-        _check_attrs(work)
-        work("read-tree", current)
-        outside = {Path(p) for p in work("ls-files", "-o", "--directory", "-z").split("\0") if p}
-        added = {Path(p) for p in git("ls-tree", "-rz", "--name-only", target).split("\0") if p}
-        if any(outside.intersection((p, *p.parents)) for p in added) or any(
-            added.intersection(p.parents) for p in outside
-        ):
-            raise CoderError(
-                "A file outside the checkpoint would be overwritten",
-                reason="checkpoint_file_collision",
-            )
-        work("update-index", "--refresh")
-        work("read-tree", "-m", "-u", current, target)
-    git("read-tree", f"{target}^")
-    git("update-ref", "HEAD", git("rev-parse", f"{target}^^"), git("rev-parse", f"{current}^^"))
+def _prepare_restore(work: partial[str], current: str, target: str) -> None:
+    """Check for collisions and refresh only the temporary index."""
+    work("read-tree", target)
+    _check_attrs(work)
+    work("read-tree", current)
+    outside = {Path(p) for p in work("ls-files", "-o", "--directory", "-z").split("\0") if p}
+    added = {Path(p) for p in work("ls-tree", "-rz", "--name-only", target).split("\0") if p}
+    if any(outside.intersection((p, *p.parents)) for p in added) or any(
+        added.intersection(p.parents) for p in outside
+    ):
+        raise CoderError(
+            "A file outside the checkpoint would be overwritten. Move it aside before retrying.",
+            reason="checkpoint_file_collision",
+        )
+    work("update-index", "--refresh")
 
 
 class Checkpoints:
@@ -243,12 +237,28 @@ class Checkpoints:
         identity = str(point.get("id") or "")
         if not point.get("files") or not re.fullmatch(r"[0-9a-f]{32}", identity):
             raise CoderError("Invalid checkpoint", reason="checkpoint_invalid_ref")
-        root = _root(self.workspace)
-        _git(root, "rev-parse", "--verify", f"{self.prefix}{identity}^^")
-        _git(root, "rev-parse", "--verify", f"{self.prefix}{before}^^")
+        git = partial(_git, _root(self.workspace))
+        current, target = self.prefix + before, self.prefix + identity
+        git("rev-parse", "--verify", f"{target}^^")
+        git("rev-parse", "--verify", f"{current}^^")
+        write_started = False
         try:
-            _restore(root, self.prefix + before, self.prefix + identity)
+            with TemporaryDirectory(dir=Path(git("rev-parse", "--absolute-git-dir"))) as tmp:
+                work = partial(git, index=str(Path(tmp) / "index"))
+                _prepare_restore(work, current, target)
+                # Even a failed read-tree -u may already have changed checkout files.
+                write_started = True
+                work("read-tree", "-m", "-u", current, target)
+            git("read-tree", f"{target}^")
+            git(
+                "update-ref",
+                "HEAD",
+                git("rev-parse", f"{target}^^"),
+                git("rev-parse", f"{current}^^"),
+            )
         except CHECKPOINT_ERRORS as exc:
+            if not write_started:
+                raise
             raise CoderError(
                 f"Restore failed; recovery checkpoint {before}: {exc}",
                 reason="checkpoint_restore_failed",

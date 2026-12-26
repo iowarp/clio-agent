@@ -79,8 +79,10 @@ A completed reply's `external_agent.checkpoint` metadata records which
 rewind modes are available. `paired` restores files and a fork of native
 history; `files` keeps the conversation; `summary` starts a new engine session
 with excerpts of the kept conversation and leaves files alone. Before swapping,
-CLIO archives the continuation and records the peer's recovery snapshot. An
-interrupted restore blocks turns and landing. To restore the prior state, POST
+CLIO archives the continuation and records the peer's recovery snapshot. If
+Code refuses a rewind before writing, no recovery is needed. For a file
+collision, move the conflicting file aside before retrying. An interrupted
+restore blocks turns and landing. To restore the prior state, POST
 `{"mode":"recover","message_id":"<pending_rewind.message_id>"}` to the same
 `/v1/sessions/{sid}/rewind` endpoint. Recovery requires the original plugin,
 worktree and archive, and passes through the same destructive-action gate.
