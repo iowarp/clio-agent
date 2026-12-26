@@ -293,7 +293,6 @@ class A2aExternalAgent(ExternalAgent):
                         opt_in_settings=True,
                     )
                 )
-                raw_options = res.get("settings", res.get("configOptions", ()))
             except ExternalAgentError as exc:
                 logger.warning(
                     "a2a_settings_list_failed agent=%s session=%s reason=%s",
@@ -301,7 +300,9 @@ class A2aExternalAgent(ExternalAgent):
                     session_id,
                     exc.reason,
                 )
-                raw_options = ()
+            else:
+                self._check_settings_context(res, context_id)
+                raw_options = res.get("settings", res.get("configOptions", ()))
 
         settings_state = replace_settings_state(
             protocol="a2a",
@@ -412,6 +413,20 @@ class A2aExternalAgent(ExternalAgent):
                             chunks.append(text)
         return "\n".join(chunks)
 
+    def _check_settings_context(
+        self, result: Mapping[str, Any], requested: str, rec: _A2aSession | None = None
+    ) -> None:
+        """An omitted context echoes the request, not a later turn's context."""
+        if rec is not None:
+            self._check_session(rec)
+        if result.get("contextId", requested) != requested or (
+            rec is not None and rec.context_id != requested
+        ):
+            raise ExternalAgentError(
+                "A2A settings response does not match the active context.",
+                reason="a2a_settings_context_invalid",
+            )
+
     def _apply_settings_update(
         self,
         rec: _A2aSession,
@@ -446,6 +461,8 @@ class A2aExternalAgent(ExternalAgent):
             editable=rec.supports_settings_ext,
             extension_uri=A2A_SETTINGS_EXTENSION_URI if rec.supports_settings_ext else "",
         )
+        if not notify and rec.settings.settings == new_state.settings:
+            return
         rec.settings = new_state
         if notify:
             cb = on_settings or rec.on_settings
@@ -620,7 +637,7 @@ class A2aExternalAgent(ExternalAgent):
     def _check_session(self, rec: _A2aSession) -> None:
         if self._sessions.get(rec.session_id) is not rec:
             raise ExternalAgentError(
-                "The A2A session was retired during the turn.",
+                "The A2A session was retired during the request.",
                 reason="external_agent_plugin_changed",
             )
 
@@ -824,24 +841,25 @@ class A2aExternalAgent(ExternalAgent):
         rec = self._sessions.get(session_id)
         if rec is not None:
             if rec.supports_settings_ext:
-                try:
-                    res = as_mapping(
-                        await self._rpc(
-                            rec.endpoint_url,
-                            "settings/list",
-                            {"contextId": rec.context_id},
-                            opt_in_settings=True,
-                        )
+                context_id, before = rec.context_id, rec.settings
+                res = as_mapping(
+                    await self._rpc(
+                        rec.endpoint_url,
+                        "settings/list",
+                        {"contextId": context_id},
+                        opt_in_settings=True,
                     )
+                )
+                self._check_settings_context(res, context_id, rec)
+                # An edit or peer notification can supersede this in-flight read.
+                if rec.settings is before:
                     self._apply_settings_update(
                         rec,
                         res.get("settings", res.get("configOptions", ())),
                         None,
-                        context_id=str(res.get("contextId") or rec.context_id),
+                        context_id=context_id,
                         notify=False,
                     )
-                except ExternalAgentError:
-                    pass
             return rec.settings
         card = await self._discover_agent_card()
         supports_ext = self._card_supports_settings(card)
@@ -865,30 +883,29 @@ class A2aExternalAgent(ExternalAgent):
                 reason="a2a_settings_unsupported",
             )
         _setting, clean_value = validate_setting_value(rec.settings, config_id, value)
+        context_id = rec.context_id
         res = as_mapping(
             await self._rpc(
                 rec.endpoint_url,
                 "settings/set",
                 {
-                    "contextId": rec.context_id,
+                    "contextId": context_id,
                     "configId": config_id,
                     "value": clean_value,
                 },
                 opt_in_settings=True,
             )
         )
+        self._check_settings_context(res, context_id, rec)
         raw_options = res.get("settings", res.get("configOptions"))
-        resp_ctx = str(res.get("contextId") or rec.context_id)
-        if raw_options is not None:
-            self._apply_settings_update(rec, raw_options, None, context_id=resp_ctx)
-        else:
-            updated = [
+        if raw_options is None:
+            raw_options = [
                 {**item.to_dict(), "currentValue": clean_value}
                 if item.id == config_id
                 else item.to_dict()
                 for item in rec.settings.settings
             ]
-            self._apply_settings_update(rec, updated, None, context_id=resp_ctx)
+        self._apply_settings_update(rec, raw_options, None, context_id=context_id)
         return rec.settings
 
     async def close_session(
