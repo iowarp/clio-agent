@@ -186,7 +186,9 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
     )
     # Every store keyed by the conversation, before its record: a store that refuses
     # raises the typed 503 and the conversation is kept, so a retry finishes the erase.
-    await run_off_loop(erase_session_stores, app, sid, session, workspace_id)
+    # An interrupted move can leave an owned child in a different workspace.
+    owner = session.workspace_id if session is not None else workspace_id
+    await run_off_loop(erase_session_stores, app, sid, session, owner)
     existed = await run_off_loop(app.state.sessions.delete, sid)  # trusted: off-loop only
     if not existed:
         return False
@@ -200,7 +202,8 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
     await run_off_loop(close_session_model_clients, app, sid)
     deps.delete_session_context_files(app, sid)
     await run_off_loop(forget_system_prompts, sid)
-    await run_off_loop(delete_session_tool_output, app, workspace_id, sid)
+    if session is not None and session.id == sid:
+        await run_off_loop(delete_session_tool_output, app, session, workspace_id)
     await run_off_loop(close_session_processes, app, sid)  # its kernels and pages (BR23)
     await run_off_loop(deps.release_session_arc, app, sid)  # #1334: drops _events scopes
     await run_off_loop(app.state.task_history.restore)

@@ -35,8 +35,13 @@ from typing import Any
 
 from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.session_records import PageQuery, SessionMoveWriteError
-from clio_agent.gact.session_tool_output import prior_output_keys
-from clio_agent.paths import user_state_dir, workspace_key
+from clio_agent.gact.session_tool_output import (
+    output_directory_exists,
+    output_stat,
+    prior_output_keys,
+    retire_output_links,
+)
+from clio_agent.paths import workspace_key
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime import trace
 from clio_agent.tools.servers.shell_spill_store import spill_directory
@@ -149,20 +154,10 @@ def _same_output(source: Path, target: Path) -> bool:
         return not right.read(1)
 
 
-def _check_entry(path: Path) -> int:
-    info = path.lstat()
-    if (
-        stat.S_ISLNK(info.st_mode)
-        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-    ):
-        raise OSError(f"Refusing redirected tool output: {path}")
-    return info.st_mode
-
-
 def _undo_link(entry: Path, destination: Path) -> None:
     """Only undo a link we created, never a subsequent replacement."""
     try:
-        if stat.S_ISREG(_check_entry(destination)) and entry.samefile(destination):
+        if stat.S_ISREG(output_stat(destination).st_mode) and entry.samefile(destination):
             destination.unlink()
     except OSError as exc:
         logger.warning("session move link rollback incomplete path=%s error=%r", destination, exc)
@@ -190,27 +185,18 @@ def _stage_tool_output(
         return []
     if source.name != sid:
         raise OSError("Invalid tool output session")
-    state = Path(win_extended_path(user_state_dir()))
-    for folder in (source, target):
-        path = state
-        for part in folder.relative_to(state).parts:
-            path = path / part
-            try:
-                if not stat.S_ISDIR(_check_entry(path)):
-                    raise NotADirectoryError(str(path))
-            except FileNotFoundError:
-                if folder == source:
-                    return []
-                break
+    if not output_directory_exists(source):
+        return []
+    output_directory_exists(target)
 
     entries = [(source, target)]
     for entry, destination in entries:
-        mode = _check_entry(entry)
+        mode = output_stat(entry).st_mode
         if stat.S_ISDIR(mode):
             try:
                 destination.mkdir(parents=True)
             except FileExistsError:
-                if not stat.S_ISDIR(_check_entry(destination)):
+                if not stat.S_ISDIR(output_stat(destination).st_mode):
                     raise
             else:
                 undo.callback(_undo_directory, destination)
@@ -221,7 +207,7 @@ def _stage_tool_output(
                 # publishes atomically without copying or replacing a competing file.
                 os.link(entry, destination)
             except FileExistsError:
-                if not stat.S_ISREG(_check_entry(destination)) or not _same_output(
+                if not stat.S_ISREG(output_stat(destination).st_mode) or not _same_output(
                     entry, destination
                 ):
                     raise FileExistsError(
@@ -237,9 +223,9 @@ def _stage_tool_output(
 def _retire_tool_output(entries: list[tuple[Path, Path]]) -> None:
     """Never recursively remove late arrivals or a source whose duplicate changed."""
     for entry, destination in reversed(entries):
-        if stat.S_ISDIR(_check_entry(entry)):
+        if stat.S_ISDIR(output_stat(entry).st_mode):
             entry.rmdir()
-        elif stat.S_ISREG(_check_entry(destination)) and _same_output(entry, destination):
+        elif stat.S_ISREG(output_stat(destination).st_mode) and _same_output(entry, destination):
             entry.unlink()
         else:
             raise OSError(f"Tool output changed during move: {entry}")
@@ -295,6 +281,10 @@ def move_session(
             "session move refused reason=%s error=%r", TOOL_OUTPUT_RELOCATE_FAILED_REASON, exc
         )
         raise ToolOutputMoveError from exc
+    # A cold retry can confirm an already-published row without staging it again.
+    for row in [session, *owned]:
+        if new_root and row.id not in staged:
+            retire_output_links(app, row, new_root)
     for row in result.moved:
         if row.id == session.id:
             result.session = row

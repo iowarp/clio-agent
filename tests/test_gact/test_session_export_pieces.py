@@ -16,7 +16,7 @@ from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import FastAPI
@@ -31,6 +31,7 @@ from clio_agent.gact.events import EventBus
 from clio_agent.gact.legacy_transcript_bound import bound_legacy_chunk_segments
 from clio_agent.gact.routes.deps import GactDeps
 from clio_agent.gact.routes.session_move import register_session_move_route
+from clio_agent.gact.routes.sessions import register_sessions_routes
 from clio_agent.gact.routes.workspaces import register_workspaces_routes
 from clio_agent.gact.session_export_archive import include_tool_outputs
 from clio_agent.gact.session_export_pieces import (
@@ -282,6 +283,62 @@ def test_partial_family_move_preserves_outputs_and_retries_after_reopen(
             assert row and row.workspace_id == "b" and not path.exists()
             target = spill_directory(tmp_path / "b", session_id=sid) / path.name
             assert target.read_bytes() == sid.encode()
+
+
+@pytest.mark.parametrize("repair", [False, True])
+def test_delete_split_family_retires_only_managed_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repair: bool
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    app = FastAPI()
+    app.state.bus = EventBus()
+    app.state.workspaces = {
+        wid: SimpleNamespace(root_path=str(tmp_path / wid)) for wid in ("a", "b")
+    }
+    sessions = app.state.sessions = SessionStore()
+    register_session_move_route(app)
+    register_sessions_routes(app, Mock())
+    parent = sessions.create(workspace_id="a")
+    original = spill_directory(tmp_path / "a", session_id=parent.id) / "result.txt"
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"parent")
+    url = f"/v1/sessions/{parent.id}"
+    with TestClient(app) as client:
+        assert client.post(url + "/move", json={"workspace_id": "b"}).status_code == 200
+        # Cold snapshot: the parent row landed, the lookup row did not, and
+        # both workspaces still have the staged names.
+        child = sessions.create(
+            workspace_id="a", parent_session_id=parent.id, metadata={"side_session": True}
+        )
+        current = spill_directory(tmp_path / "b", session_id=parent.id) / original.name
+        original.parent.mkdir(exist_ok=True)
+        original.hardlink_to(current)
+        replacement = original.with_name("replacement.txt")
+        replacement.write_bytes(b"same bytes")
+        current.with_name(replacement.name).write_bytes(replacement.read_bytes())
+        source = spill_directory(tmp_path / "a", session_id=child.id) / "result.txt"
+        staged = spill_directory(tmp_path / "b", session_id=child.id) / source.name
+        source.parent.mkdir()
+        staged.parent.mkdir()
+        source.write_bytes(b"lookup")
+        staged.hardlink_to(source)
+        if repair:
+            assert client.post(url + "/move", json={"workspace_id": "b"}).status_code == 200
+            assert not original.exists() and not source.exists()
+            assert current.read_bytes() == b"parent" and staged.read_bytes() == b"lookup"
+        else:
+            staged.with_name("decoy").write_bytes(b"unrelated")
+
+        app.state.turn_runner = Mock(settle_admission=AsyncMock(), busy=Mock(return_value=False))
+        app.state.task_history = Mock(tree_handles=Mock(return_value=[]))
+        app.state.a2ui_catalogs = app.state.a2ui_store = Mock()
+        monkeypatch.setattr("clio_agent.gact.routes.session_delete.erase_session_stores", Mock())
+        assert client.delete(url).status_code == 204
+        assert sessions.get(parent.id) is None and sessions.get(child.id) is None
+        assert not any(path.exists() for path in (original, current, source, staged))
+        assert replacement.read_bytes() == b"same bytes"
+        if not repair:
+            assert staged.with_name("decoy").read_bytes() == b"unrelated"
 
 
 def test_export_preserves_distinct_task_reports_and_exact_line_endings(

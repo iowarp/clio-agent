@@ -77,6 +77,10 @@ after storage confirms the conversation and its owned sessions. A
 means both file locations are retained because storage has not confirmed
 the restore. Retry the same destination even if the conversation already
 appears there: the move checks its owned sessions and workspace index too.
+After a confirmed repair, CLIO removes leftover hard links for sessions already
+at the destination. Deletion uses each session's own workspace, even before
+repair. In other move locations it removes only matching hard links, not
+independent files with the same name or contents.
 Version-1
 `next_cursor` values from earlier releases still read paginated fragments at
 `result.preview`, identified by `chunk_field`; no new cursors are issued. Explicit
