@@ -208,6 +208,20 @@ def load_launcher(declaration: ExternalAgentDeclaration) -> ExternalAgentLaunche
     return launcher
 
 
+def _settings_result(result: Any, *, nullable_options: bool) -> Mapping[str, Any]:
+    """Session responses allow null options; an ack-only edit omits the field."""
+    if isinstance(result, Mapping):
+        options = result.get("configOptions")
+        if "configOptions" not in result or isinstance(options, list):
+            return result
+        if nullable_options and options is None:
+            return result
+    raise ExternalAgentError(
+        "The connected agent did not return a valid ACP settings response.",
+        reason="acp_settings_invalid",
+    )
+
+
 def _public_options(options: Any, metadata: Mapping[str, Any]) -> Any:
     """Never expose a launcher-owned mode as an editable session setting."""
     if not metadata.get("ask_mode") or not isinstance(options, list):
@@ -935,12 +949,10 @@ class AcpExternalAgent(ExternalAgent):
                     **session_meta,
                 }
                 try:
-                    session_res = as_mapping(
-                        await client.request(
-                            "session/load",
-                            load_params,
-                            timeout=_SESSION_TIMEOUT_S,
-                        )
+                    load_result = await client.request(
+                        "session/load",
+                        load_params,
+                        timeout=_SESSION_TIMEOUT_S,
                     )
                 except ExternalAgentError as exc:
                     raise ExternalAgentError(
@@ -950,6 +962,7 @@ class AcpExternalAgent(ExternalAgent):
                         remote_session_id=resume_remote_id,
                         cause_reason=exc.reason,
                     ) from exc
+                session_res = _settings_result(load_result, nullable_options=True)
                 remote_id = str(session_res.get("sessionId") or resume_remote_id)
                 if remote_id != resume_remote_id:
                     raise ExternalAgentError(
@@ -962,12 +975,13 @@ class AcpExternalAgent(ExternalAgent):
                     "mcpServers": filtered_mcp,
                     **session_meta,
                 }
-                session_res = as_mapping(
+                session_res = _settings_result(
                     await client.request(
                         "session/new",
                         new_params,
                         timeout=_SESSION_TIMEOUT_S,
-                    )
+                    ),
+                    nullable_options=True,
                 )
                 remote_id = str(session_res.get("sessionId") or "").strip()
                 if not remote_id:
@@ -1099,11 +1113,19 @@ class AcpExternalAgent(ExternalAgent):
         kind = str(update.get("sessionUpdate") or "").strip()
 
         if kind == "config_option_update":
+            options = update.get("configOptions")
+            if not isinstance(options, list):
+                logger.warning(
+                    "acp_settings_update_ignored agent=%s session=%s reason=acp_settings_invalid",
+                    self.declaration.id,
+                    session_id,
+                )
+                return
             new_state = replace_settings_state(
                 protocol="acp",
                 agent_id=self.declaration.id,
                 session_id=session_id,
-                raw_options=_public_options(update.get("configOptions"), rec.launch_metadata),
+                raw_options=_public_options(options, rec.launch_metadata),
                 editable=True,
             )
             rec.settings = new_state
@@ -1553,8 +1575,8 @@ class AcpExternalAgent(ExternalAgent):
                     raise ExternalAgentError(
                         "Invalid rewind identity", reason="rewind_identity_mismatch"
                     )
-                rec.remote_session_id = remote
                 if mode != "files":
+                    _settings_result(result, nullable_options=True)
                     rec.settings = replace_settings_state(
                         protocol="acp",
                         agent_id=self.declaration.id,
@@ -1564,6 +1586,7 @@ class AcpExternalAgent(ExternalAgent):
                         ),
                         editable=True,
                     )
+                rec.remote_session_id = remote
                 return {"remote_session_id": remote, "archive": result.get("archive")}
             except (ExternalAgentError, asyncio.CancelledError):
                 # A failed load can leave the engine on the candidate instead of the old session.
@@ -1676,17 +1699,17 @@ class AcpExternalAgent(ExternalAgent):
         }
         if setting.type == "boolean":
             params["type"] = "boolean"
-        result = as_mapping(
-            await rec.client.request("session/set_config_option", params, timeout=_CONFIG_TIMEOUT_S)
+        reply = await rec.client.request(
+            "session/set_config_option", params, timeout=_CONFIG_TIMEOUT_S
         )
         self._check_settings_session(rec, params["sessionId"])
-        raw_options = result.get("configOptions")
-        if raw_options is not None:
+        result = _settings_result(reply, nullable_options=False)
+        if "configOptions" in result:
             new_state = replace_settings_state(
                 protocol="acp",
                 agent_id=self.declaration.id,
                 session_id=session_id,
-                raw_options=_public_options(raw_options, rec.launch_metadata),
+                raw_options=_public_options(result["configOptions"], rec.launch_metadata),
                 editable=True,
             )
         else:
