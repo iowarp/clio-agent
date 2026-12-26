@@ -415,9 +415,17 @@ POST /v1/sessions/{sid}/plugin-tabs/{plugin}/{tab}/actions
   on that event. An update that does not resolve yet (not yet trusted) leaves the
   session on its copy until it does. A session that is not open moves when it is next
   opened.
-- `close` drops the tab's surfaces and, when no session still has the tab open, ends the
-  listen stream. Updates queued or in flight for that opening cannot replace surfaces,
-  mark the tab unavailable or publish a refusal after close, even if the tab reopens.
+- A rebind follows the plugin and tab or page id, not a server name another plugin
+  can reuse. Removing that declaration or changing its server or resource ends the
+  opening. A replacement or re-add starts with a fresh read and independent actions.
+  A click still awaiting approval or dispatch cannot move to the replacement, and
+  late results stay with their original tasks. A title change, re-read or renewed
+  subscription to the same source keeps the opening and its receipts.
+- `close` drops the tab's surfaces and ends the listen stream when no other opening
+  on that executor and server holds or is acquiring the same resource. An identical
+  URI on another executor has its own stream. Updates queued or in flight for that
+  opening cannot replace surfaces, mark the tab unavailable or publish a refusal
+  after close, even if the tab reopens.
 - Tab surfaces are not part of the transcript and are not seen by the model. They live
   in memory for the open tab; after a server restart the next `actions` or `open` reads
   the tab again. Every tab surface carries the tab

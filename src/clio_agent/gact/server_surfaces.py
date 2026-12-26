@@ -48,6 +48,11 @@ class ServerScope:
     namespace: str
     host: Mapping[str, Any] = field(default_factory=dict)
 
+    @classmethod
+    def from_mount(cls, namespace: str, row: Mapping[str, Any]) -> ServerScope:
+        """Bind the owner and host metadata from one mounted plugin server."""
+        return cls(str(row["plugin"]), namespace, namespace, dict(row.get("host") or {}))
+
     @property
     def owner(self) -> dict[str, str]:
         owner = {
@@ -183,12 +188,7 @@ def server_scope(app: Any, session_id: str, namespace: str) -> ServerScope | Non
     row = rows.get(namespace)
     if not isinstance(row, Mapping) or not row.get("plugin"):
         return None
-    return ServerScope(
-        plugin=str(row["plugin"]),
-        server=str(namespace),
-        namespace=str(namespace),
-        host=dict(row.get("host") or {}),
-    )
+    return ServerScope.from_mount(str(namespace), row)
 
 
 def publish_refusal(

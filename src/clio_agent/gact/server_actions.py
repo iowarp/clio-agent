@@ -253,6 +253,7 @@ async def call_server_action(
     *,
     place: str = "",
     place_title: str = "",
+    before_call: Callable[[], None] | None = None,
 ) -> Any:
     """Send ``tools/call`` for one action, as a view call outside any turn.
 
@@ -277,6 +278,8 @@ async def call_server_action(
             place_title=place_title,
         )
         with view_only_results.scope(full, definition), surface_consent.scope(consent):
+            if before_call is not None:
+                before_call()
             return executor.call_tool_result(full, dict(context))
 
     try:
@@ -299,6 +302,7 @@ async def deliver_server_action(
     apply: Callable[[Any], list[PayloadOutcome] | None],
     place: str = "",
     place_title: str = "",
+    before_call: Callable[[], None] | None = None,
 ) -> ServerActionOutcome:
     """Call the server for one action and apply the A2UI its result carries.
 
@@ -313,7 +317,14 @@ async def deliver_server_action(
     from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
 
     raw = await call_server_action(
-        app, session_id, scope, name, context, place=place, place_title=place_title
+        app,
+        session_id,
+        scope,
+        name,
+        context,
+        place=place,
+        place_title=place_title,
+        before_call=before_call,
     )
     toast = result_toast(raw, tool=name)
     handle = task_handle(raw)
