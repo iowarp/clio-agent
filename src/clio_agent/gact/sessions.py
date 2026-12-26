@@ -305,7 +305,9 @@ def session_rollback_stamp(session: Any) -> tuple[int, str, str, int] | None:
     if not rb_history and not last_rb:
         return None
     rb_count = len(rb_history) if isinstance(rb_history, list) else (1 if last_rb else 0)
-    if not isinstance(last_rb, Mapping) and isinstance(rb_history, list) and rb_history:
+    # Peer recovery explicitly restores None after a first interrupted rewind.
+    # Only legacy rows missing the key should reuse the audit tail's discard stamp.
+    if "last_rollback" not in meta and isinstance(rb_history, list) and rb_history:
         tail = rb_history[-1]
         if isinstance(tail, Mapping):
             last_rb = tail
