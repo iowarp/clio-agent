@@ -28,7 +28,12 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from clio_agent.gact.assignment_report import outcome_turn
-from clio_agent.gact.assignment_rewind import ExcludedFollowUps, FollowUp, follow_ups
+from clio_agent.gact.assignment_rewind import (
+    ExcludedFollowUps,
+    FollowUp,
+    excluded_follow_ups,
+    follow_ups,
+)
 from clio_agent.gact.child_wait_notice import (
     historical_question_targets,
     is_legacy_wait_observation_id,
@@ -2998,6 +3003,15 @@ class TaskRollbackFilter:
             for turn, call in self.follow_up_calls(task, sid).items()
             if call.origin in summary.discarded_invocations
         }
+
+    def excluded_child_turns(self, sid: str, child: str) -> ExcludedFollowUps | None:
+        """Resolve discarded admissions across every handle in a child transcript."""
+        if not sid or sid == child:
+            return None
+        summary = self._summary(sid)
+        if summary is None or not summary.has_discarded_history:
+            return None
+        return excluded_follow_ups(self._history, sid, child, summary.discarded_invocations)
 
     def is_mail_discarded(self, item: Any) -> bool:
         """Return True when a task-linked mail item belongs to a rewound task or wait."""

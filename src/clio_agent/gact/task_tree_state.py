@@ -54,6 +54,8 @@ class TreeState:
         # Filing session per subscription (only the one-time build reads it).
         self.subscription_files: dict[tuple[str, str], str] = {}
         self._tasks: dict[str, TaskSnapshot] = {}
+        # Follow-up chunk -> (owning turn, output head before that turn).
+        self._follow_up_outputs: dict[tuple[str, str], tuple[int, CoreReference | None]] = {}
         self._aliases: dict[str, dict[str, TaskAlias]] = {}
         self._mail: dict[str, dict[str, MailItem]] = {}
         self._pending: dict[str, dict[str, MailItem]] = {}

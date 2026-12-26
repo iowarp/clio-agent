@@ -12,6 +12,7 @@ from itertools import islice
 from typing import TYPE_CHECKING, Any, get_args
 
 from clio_agent.arc.task_types import TaskKind, TaskSnapshot
+from clio_agent.gact.assignment_rewind import visible_task
 from clio_agent.gact.permission_evidence import pending_approval_assignments, waiting_for_approval
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_cursors import decode_cursor as _decode
@@ -494,11 +495,13 @@ def query_tasks(
     expand_runs = handle is None and relation != "direct"
     approvals = pending_approval_assignments(self.app)
     for task in page:
-        task_view = access.view(task)
-        if rollback_filter and task.turn in rollback_filter.discarded_follow_ups(
-            task, caller.session_id
-        ):
-            # Controls still target the live turn. Do not attach its discarded evidence.
+        discarded = (
+            rollback_filter.discarded_follow_ups(task, caller.session_id)
+            if rollback_filter
+            else set()
+        )
+        task_view = access.view(visible_task(self.history, task, discarded))
+        if task.turn in discarded:
             task_view.pop("wake_trigger", None)
             task_view.pop("result", None)
         if waiting_for_approval(task, approvals):

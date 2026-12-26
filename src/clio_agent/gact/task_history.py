@@ -518,6 +518,16 @@ class TaskHistory:
         with self._view_lock:
             return state._tasks.get(handle)
 
+    def follow_up_output(
+        self, handle: str, content_id: str
+    ) -> tuple[int, CoreReference | None] | None:
+        """Resolve a follow-up chunk's turn and preceding head from confirmed observations."""
+        state = self._handle_state(handle)
+        if state is None:
+            raise ValueError("Task output history is unavailable")
+        with self._view_lock:
+            return state._follow_up_outputs.get((handle, content_id))
+
     def resolve_handle(self, value: str) -> str | None:
         """Resolve an exact public handle or an unambiguous historical alias only."""
         handles = {row.handle for row in self.aliases(value)}

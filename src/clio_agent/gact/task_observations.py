@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable
 from typing import Any
 
 from clio_agent.arc.task_types import TaskSnapshot
+from clio_agent.gact.assignment_rewind import visible_task
 from clio_agent.gact.relay_job_runs import resolve_relay_job_run, split_relay_job_run_handle
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_cursors import encode_cursor
@@ -56,9 +56,11 @@ def read_observations(
     include_state: bool = False,
     pattern: re.Pattern[str] | None = None,
     *,
-    is_discarded: Callable[[TaskSnapshot], bool] | None = None,
+    app: Any = None,
 ) -> dict[str, Any]:
     """Advance only returned rows/bytes; preserve omitted positions in the opaque cursor."""
+    from clio_agent.gact.session_export_active import TaskRollbackFilter
+
     if row_limit is not None and (type(row_limit) is not int or row_limit < 1):
         raise ValueError("Observation limit must be positive")
     if previous and (
@@ -89,13 +91,15 @@ def read_observations(
     if type(start) is not int or not 0 <= start < len(handles):
         raise ValueError("Observation cursor has an invalid scan position")
     next_start, first_omitted = start, None
+    rollback = TaskRollbackFilter(app, history) if app is not None else None
+    exclusions: dict[str, set[int]] = {}
     for scanned in range(len(handles)):
         index = (start + scanned) % len(handles)
         handle = handles[index]
         with history.serialized():
             access = TaskAccess(history, caller)
             current, view, readable, is_projected_job = resolve_observed_target(access, handle)
-        if current is not None and is_discarded is not None and is_discarded(current):
+        if current is not None and rollback and rollback.is_discarded(current):
             current, view, readable, is_projected_job = None, {}, False, False
         if current is None:
             if positions.get(handle) != "unavailable":
@@ -108,6 +112,11 @@ def read_observations(
                         first_omitted = index
             any_settled = True
             continue
+        discarded = rollback.discarded_follow_ups(current, caller.session_id) if rollback else set()
+        exclusions[handle] = discarded
+        if discarded:
+            current = visible_task(history, current, discarded)
+            view = access.view(current)
         terminal_at = view.get("terminal_at") if is_projected_job else current.terminal_at
         status = view.get("status") if is_projected_job else current.status
         settled = settled and terminal_at is not None
@@ -140,7 +149,7 @@ def read_observations(
                 if include_state:
                     view.update(workflow_state(history, current))
                 chunks, continuation, used, more = output_page(
-                    history, current, output_state, budget, pattern
+                    history, current, output_state, budget, pattern, discarded=discarded
                 )
                 outputs[handle] = continuation
                 if budget is not None:
@@ -162,14 +171,20 @@ def read_observations(
                 continue
             latest, latest_view, latest_readable, _ = resolve_observed_target(access, handle)
             rechecked.append((row, latest, latest_view, latest_readable))
+    rollback = TaskRollbackFilter(app, history) if app is not None else None
     for row, latest, latest_view, latest_readable in rechecked:
         handle = row["handle"]
-        if latest is None or (is_discarded is not None and is_discarded(latest)):
+        if latest is None or (rollback and rollback.is_discarded(latest)):
             row.clear()
             row.update(handle=handle, error="task_unavailable")
             positions[handle] = "unavailable"
             outputs.pop(handle, None)
             any_settled = True
+        elif (
+            rollback
+            and rollback.discarded_follow_ups(latest, caller.session_id) != exclusions[handle]
+        ):
+            raise ValueError("Task observation history changed; restart this view")
         elif not latest_readable:
             row.clear()
             row.update(latest_view)

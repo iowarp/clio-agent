@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Collection
 from typing import Any
 
 from clio_agent.arc.live import is_events_scope
 from clio_agent.arc.task_types import AssignmentDetails, CoreReference, TaskSnapshot
+from clio_agent.gact.assignment_rewind import retained_output
 from clio_agent.gact.task_history import TaskHistory, _encoded, owns_output_reference
 
 
@@ -74,6 +76,8 @@ def output_page(
     previous: dict[str, Any] | None,
     budget: int | None,
     pattern: re.Pattern[str] | None = None,
+    *,
+    discarded: Collection[int] = (),
 ) -> tuple[list[dict[str, Any]], dict[str, Any], int, bool]:
     """Read newest chunks first, retaining omitted bytes and a fixed backlog anchor."""
     state = dict(previous or {})
@@ -87,6 +91,17 @@ def output_page(
     anchor = pending["anchor"] if pending else latest_id
     stop = state.get("completed")
     offset = pending.get("offset", 0) if pending else 0
+    if discarded:
+        # Both ends of an older page may now point into a removed turn.
+        def visible_id(identity: str | None) -> str | None:
+            boundary = history.follow_up_output(task.handle, identity) if identity else None
+            if not boundary or boundary[0] not in discarded:
+                return identity
+            head = retained_output(history, task.handle, boundary[1], discarded)
+            return head.content_id if head else None
+
+        anchor, stop = visible_id(anchor), visible_id(stop)
+        state = {"completed": stop}
     chunks: list[dict[str, Any]] = []
     used = 0
     while reference is not None and reference.content_id != stop:
@@ -103,6 +118,10 @@ def output_page(
                 used,
                 anchor != latest_id,
             )
+        visible = retained_output(history, task.handle, reference, discarded)
+        if visible != reference:
+            reference, offset = visible, 0
+            continue
         if len(chunks) >= 40 or (budget is not None and used >= budget):
             break
         value = history.read_content(reference)

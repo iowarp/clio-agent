@@ -832,7 +832,6 @@ class TaskOperations:
         include_state: bool = False,
         pattern: re.Pattern[str] | None = None,
     ) -> dict[str, Any]:
-        is_discarded = self._rollback_discarded()
         result = read_observations(
             self.history,
             caller,
@@ -841,7 +840,7 @@ class TaskOperations:
             row_limit,
             include_state,
             pattern,
-            is_discarded=is_discarded,
+            app=self.app,
         )
         if self.app is not None and isinstance(result, dict):
             from clio_agent.gact.relay_run_views import view_evidence  # noqa: PLC0415
@@ -849,6 +848,7 @@ class TaskOperations:
             # Frames can change even when the task cursor has not advanced.
             views_by_handle = {}
             access = TaskAccess(self.history, caller)
+            is_discarded = self._rollback_discarded()
             for handle in handles:
                 if evidence := view_evidence(self.app, handle):
                     current, _, readable, _ = resolve_observed_target(access, handle)
