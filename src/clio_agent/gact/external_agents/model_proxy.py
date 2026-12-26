@@ -29,6 +29,7 @@ from starlette.routing import Route
 from clio_agent.gact.external_agents import proxy_wire
 from clio_agent.gact.external_agents.embedded_server import LoopbackService
 from clio_agent.gact.external_agents.proxy_wire import ProxyUsage, add_usage
+from clio_agent.gact.off_loop import join_cleanup
 from clio_agent.providers.codex.errors import CodexAuthError
 from clio_agent.providers.http_wire import (
     WireProtocol,
@@ -132,6 +133,7 @@ class ExternalModelProxy(LoopbackService):
         self._on_failure = on_failure
         self._transient_budget = transient_budget
         self._transient_streak = 0
+        self._start_lock = asyncio.Lock()
         self._grants_lock = threading.Lock()
         self._grants_by_session: dict[str, _SessionGrant] = {}
         self._client: httpx.AsyncClient | None = None
@@ -460,17 +462,24 @@ class ExternalModelProxy(LoopbackService):
             self._record_usage(grant, meter.usage(model_id=grant.model_id, billing=route.billing))
 
     async def start(self) -> str:
-        if self._server is not None:
+        async with self._start_lock:
+            if self._server is not None:
+                return self.base_url
+            self._client = httpx.AsyncClient(
+                transport=self._upstream_transport, timeout=_UPSTREAM_TIMEOUT
+            )
+            routes = [
+                Route("/v1/models", self._handle_models, methods=["GET"]),
+                *(Route(p, self._handle_forward, methods=["POST"]) for p in _PATH_PROTOCOL),
+            ]
+            try:
+                await join_cleanup(
+                    self.start_service(Starlette(routes=routes), name_prefix="ext-model-proxy")
+                )
+            except Exception:
+                await self.aclose()
+                raise
             return self.base_url
-        self._client = httpx.AsyncClient(
-            transport=self._upstream_transport, timeout=_UPSTREAM_TIMEOUT
-        )
-        routes = [
-            Route("/v1/models", self._handle_models, methods=["GET"]),
-            *(Route(p, self._handle_forward, methods=["POST"]) for p in _PATH_PROTOCOL),
-        ]
-        await self.start_service(Starlette(routes=routes), name_prefix="ext-model-proxy")
-        return self.base_url
 
     async def aclose(self) -> None:
         self.revoke_all()

@@ -167,7 +167,7 @@ async def run_command(
     await runner.settle_admission(sid)
     try:
         with runner.session_change(sid):
-            async with manager._lock:
+            async with manager._registry.session(sid, row["external_agent_id"]):
                 session = app.state.sessions.get(sid)
                 binding = manager.session_binding(sid) or {}
                 if (

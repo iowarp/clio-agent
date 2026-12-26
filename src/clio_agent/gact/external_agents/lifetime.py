@@ -7,6 +7,7 @@ import logging
 import threading
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from typing import Any
 
 from clio_agent.gact.agents.resolution import plugin_service
@@ -21,17 +22,23 @@ logger = logging.getLogger(__name__)
 Revision = tuple[int, int, int]
 
 
+@dataclass
+class _SessionUse:
+    peer: str
+    checkpoint: bool
+    released: asyncio.Event = field(default_factory=asyncio.Event)
+
+
 class PeerRegistry:
     """Publish peers atomically; only the serving loop may detach and close them."""
 
-    def __init__(self, app: Any, session_lock: asyncio.Lock) -> None:
+    def __init__(self, app: Any) -> None:
         self._app = app
-        self._session_lock = session_lock
         self._lock = threading.Lock()
         self._closed = False
         self.agents: dict[str, ExternalAgent] = {}
         self._retiring: dict[asyncio.Task[None], str] = {}
-        self._checkpoints: dict[str, tuple[str, asyncio.Event]] = {}
+        self._sessions: dict[str, _SessionUse] = {}
 
     def current(self, revision: Revision) -> bool:
         return not self._closed and plugin_service(self._app).store.revision() == revision
@@ -66,21 +73,24 @@ class PeerRegistry:
         return agent_id in self._retiring.values()
 
     @asynccontextmanager
-    async def session(self, sid: str, *, checkpoint_peer: str = "") -> AsyncIterator[None]:
-        """Keep normal launch serialization, but pin only the restoring session and its owner."""
-        async with self._session_lock:
-            if sid in self._checkpoints:
+    async def session(
+        self, sid: str, peer: str, *, checkpoint: bool = False, closing: bool = False
+    ) -> AsyncIterator[None]:
+        """Own one session and pin its peer until the operation has settled."""
+        # Only the serving loop changes reservations. Never await between checking
+        # the slot and claiming it, or between checking pins and detaching a peer.
+        while active := self._sessions.get(sid):
+            if active.checkpoint and not closing:
                 raise ExternalAgentError("Checkpoint in progress", reason="checkpoint_busy")
-            if not checkpoint_peer:
-                yield
-                return
-            done = asyncio.Event()
-            self._checkpoints[sid] = (checkpoint_peer, done)
+            await active.released.wait()
+        if self._closed or self.retiring(peer):
+            raise ExternalAgentError("Peer is retiring", reason="external_agent_plugin_changed")
+        use = self._sessions[sid] = _SessionUse(peer, checkpoint)
         try:
             yield
         finally:
-            del self._checkpoints[sid]
-            done.set()
+            del self._sessions[sid]
+            use.released.set()
 
     async def reconcile(
         self,
@@ -91,34 +101,25 @@ class PeerRegistry:
         starting: str = "",
     ) -> None:
         """Only a changed peer needs to serialize with startup, never a normal listing."""
-        with self._lock:
-            stale = [
-                agent
-                for key, agent in self.agents.items()
-                if declarations.get(key) != agent.declaration
-            ]
-        if not stale:
-            return
         while True:
-            async with self._session_lock:
-                held = dict(self._checkpoints.values())
-                # A start for another peer need not join a pending plugin replacement.
+            with self._lock:
+                if not self.current(revision):
+                    return
+                stale = {
+                    key
+                    for key, agent in self.agents.items()
+                    if declarations.get(key) != agent.declaration
+                }
+                held = {use.peer: use.released for use in self._sessions.values()}
                 if starting:
-                    stale = [a for a in stale if a.id == starting or a.id not in held]
-                with self._lock:
-                    if not self.current(revision):
-                        return
-                    waiting = next((held[a.id] for a in stale if a.id in held), None)
-                    if waiting is None:
-                        detached = [
-                            self.agents.pop(agent.id)
-                            for agent in stale
-                            if self.agents.get(agent.id) is agent
-                        ]
-                        break
+                    stale.difference_update(held.keys() - {starting})
+                waiting = next((held[key] for key in stale if key in held), None)
+                if waiting is None:
+                    detached = [self.agents.pop(key) for key in stale]
+                    break
             await waiting.wait()
         # A transport can call back into the manager while closing. Join only
-        # the retirements we own, outside both locks, even on request cancellation.
+        # the retirements we own, outside the lock, even on request cancellation.
         if detached:
             tasks = {asyncio.create_task(retire(agent)): agent.id for agent in detached}
             self._retiring.update(tasks)
@@ -137,11 +138,10 @@ class PeerRegistry:
 
     async def shutdown(self, caller: asyncio.Task[Any] | None) -> list[ExternalAgent]:
         """Prevent late publication and transfer the remaining peers to service shutdown."""
-        async with self._session_lock:
-            with self._lock:
-                self._closed = True
-        for _, done in list(self._checkpoints.values()):
-            await done.wait()
+        with self._lock:
+            self._closed = True
+        for use in list(self._sessions.values()):
+            await use.released.wait()
         with self._lock:
             agents = list(self.agents.values())
             self.agents.clear()

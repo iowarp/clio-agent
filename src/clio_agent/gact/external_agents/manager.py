@@ -90,8 +90,7 @@ class ExternalAgentManager:
         self._proxy_leases: dict[str, Any] = {}
         self._mcp_bridge: ExternalMcpBridge | None = None
         self._mcp_tokens: dict[str, str] = {}
-        self._lock = asyncio.Lock()
-        self._registry = PeerRegistry(app, self._lock)
+        self._registry = PeerRegistry(app)
         self._agents: Mapping[str, ExternalAgent] = self._registry.agents
 
     def _declaration_snapshot(
@@ -707,9 +706,11 @@ class ExternalAgentManager:
         checkpoint_peer: str = "",
     ) -> AsyncIterator[tuple[ExternalAgent, ExternalAgentSettingsState]]:
         """Keep checkpoint startup and restoration under a single peer reservation."""
-        peer_id = agent_id or str((self.session_binding(session_id) or {}).get("id") or "")
+        peer_id = (
+            agent_id or str((self.session_binding(session_id) or {}).get("id") or "")
+        ).strip()
         revision, current = await self._current_snapshot(starting=peer_id)
-        async with self._registry.session(session_id, checkpoint_peer=checkpoint_peer):
+        async with self._registry.session(session_id, peer_id, checkpoint=bool(checkpoint_peer)):
             session = self._app.state.sessions.get(session_id)
             if session is None:
                 raise ExternalAgentError(
@@ -729,9 +730,9 @@ class ExternalAgentManager:
                     reason="session_not_external",
                     session_id=session_id,
                 )
-            if self._registry.retiring(resolved_id):
+            if resolved_id != peer_id or binding.get("id", resolved_id) != resolved_id:
                 raise ExternalAgentError(
-                    "Peer is being replaced", reason="external_agent_plugin_changed"
+                    "Session owner changed", reason="external_agent_plugin_changed"
                 )
             agent = self._bind(resolved_id, revision, current)
             decl = agent.declaration
@@ -753,7 +754,7 @@ class ExternalAgentManager:
                         "Recovery session changed", reason="checkpoint_binding_changed"
                     )
                 await join_cleanup(agent.stop_worker(session_id))
-            avail = await agent.check_availability()
+            avail = await join_cleanup(agent.check_availability())
             revision = await self._check_owner(agent, revision)
             if not avail.available:
                 raise ExternalAgentError(
@@ -772,27 +773,27 @@ class ExternalAgentManager:
             proxy_rotated = False
             mcp_rotated = False
             try:
-                # The shared HTTP proxy still needs serialized first startup.
-                proxy_gate = (
-                    self._lock if checkpoint_peer and decl.model_proxy else contextlib.nullcontext()
-                )
-                async with proxy_gate:
-                    (
-                        proxy_url,
-                        proxy_token,
-                        model_id,
-                        model_protocol,
-                        model_meta,
-                        proxy_rotated,
-                    ) = await self._prepare_model(session_id, session, decl)
+                (
+                    proxy_url,
+                    proxy_token,
+                    model_id,
+                    model_protocol,
+                    model_meta,
+                    proxy_rotated,
+                ) = await self._prepare_model(session_id, session, decl)
                 if decl.workspace_mode == "worktree" and not binding.get("worktree_path"):
-                    created_worktree = await run_off_loop(
-                        self.provision_worktree,
-                        decl,
-                        source_cwd=source_cwd,
-                        branch_name=(str(binding.get("branch") or "").strip() or None),
-                        base_ref=(str(binding.get("base_branch") or "").strip() or None),
-                    )
+                    # Retain the result for rollback even if cancellation arrives mid-create.
+                    def provision() -> None:
+                        nonlocal created_worktree
+                        created_worktree = self.provision_worktree(
+                            decl,
+                            source_cwd=source_cwd,
+                            branch_name=(str(binding.get("branch") or "").strip() or None),
+                            base_ref=(str(binding.get("base_branch") or "").strip() or None),
+                        )
+
+                    await join_off_loop(provision)
+                    assert created_worktree is not None
                     binding = {**binding, **created_worktree}
                     self._persist_binding(session_id, binding=binding)
                 cwd = str(binding.get("cwd") or source_cwd)
@@ -800,7 +801,7 @@ class ExternalAgentManager:
                 if agent.has_live_session(session_id) and (proxy_rotated or mcp_rotated):
                     # Grant rotated or invalidated: restart the worker without deleting
                     # its resumable session state so session/load succeeds with the fresh token.
-                    await agent.stop_worker(session_id)
+                    await join_cleanup(agent.stop_worker(session_id))
                 # A summary restart has no saved native history until its first prompt.
                 resume_id = (
                     ""
@@ -832,6 +833,7 @@ class ExternalAgentManager:
                 start_session = agent.start_session
                 if require_settings and isinstance(agent, A2aExternalAgent):
                     start_session = partial(agent.start_session, require_settings=True)
+                already_live = agent.has_live_session(session_id)
                 opening = start_session(
                     session_id,
                     cwd=cwd,
@@ -847,12 +849,12 @@ class ExternalAgentManager:
                     on_settings=_on_settings,
                 )
                 try:
-                    state = await join_cleanup(opening) if checkpoint_peer else await opening
+                    state = await join_cleanup(opening)
                     await self._check_owner(agent, revision)
                 except (asyncio.CancelledError, ExternalAgentError):
                     # A joined reconnect can finish after the waiter or its plugin is gone.
-                    if checkpoint_peer and isinstance(agent, AcpExternalAgent):
-                        await join_cleanup(agent.stop_worker(session_id))
+                    if (checkpoint_peer or not already_live) and agent.has_live_session(session_id):
+                        await join_cleanup(agent.close_session(session_id, cleanup_home=False))
                     raise
                 starting = False
             except (Exception, asyncio.CancelledError) as exc:
@@ -868,13 +870,16 @@ class ExternalAgentManager:
                             self._mcp_bridge.release(session_id)
                 rollback_errors: list[str] = []
                 if created_worktree is not None:
-                    rollback_errors = self.rollback_worktree(
-                        decl,
-                        repo_root=str(created_worktree.get("repo_root") or source_cwd),
-                        worktree_path=str(created_worktree.get("worktree_path") or ""),
-                        branch_name=str(created_worktree.get("branch") or "") or None,
-                    )
-                    self._persist_binding(session_id, binding=pre_binding)
+                    try:
+                        rollback_errors = await join_off_loop(
+                            self.rollback_worktree,
+                            decl,
+                            repo_root=str(created_worktree.get("repo_root") or source_cwd),
+                            worktree_path=str(created_worktree.get("worktree_path") or ""),
+                            branch_name=str(created_worktree.get("branch") or "") or None,
+                        )
+                    finally:
+                        self._persist_binding(session_id, binding=pre_binding)
                 if rollback_errors:
                     leftover_wt = (
                         str(created_worktree.get("worktree_path") or "") if created_worktree else ""
@@ -1736,10 +1741,16 @@ class ExternalAgentManager:
         binding = self.session_binding(session_id) or (
             dict(binding_snapshot) if isinstance(binding_snapshot, Mapping) else None
         )
-        # A delayed transport close must never revoke its successor's session grants.
-        await self._release_grants(session_id)
-        if binding is not None:
-            agent_id = str(binding.get("id") or "").strip()
+        # The record may already be deleted. A cancelled waiter must still close
+        # a worker that finishes reconnecting before we acquire its slot.
+        await join_cleanup(self._close_session(session_id, binding))
+
+    async def _close_session(self, session_id: str, binding: Mapping[str, Any] | None) -> None:
+        agent_id = str((binding or {}).get("id") or "").strip()
+        async with self._registry.session(session_id, agent_id, closing=True):
+            await self._release_grants(session_id)
+            if binding is None:
+                return
             agent = self._agents.get(agent_id)
             if agent is None and agent_id:
                 with contextlib.suppress(ExternalAgentError):

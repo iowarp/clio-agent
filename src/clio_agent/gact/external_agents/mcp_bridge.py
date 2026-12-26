@@ -22,6 +22,7 @@ from starlette.routing import Mount
 
 from clio_agent.gact.external_agents.embedded_server import LoopbackService
 from clio_agent.gact.external_agents.types import ExternalAgentError
+from clio_agent.gact.off_loop import join_cleanup
 
 logger = logging.getLogger(__name__)
 
@@ -507,8 +508,10 @@ class ExternalMcpBridge(LoopbackService):
         async with self._lock:
             if not self.running:
                 try:
-                    await self.start_service(
-                        self._http_app(), name_prefix="clio-ext-mcp", lifespan="on"
+                    await join_cleanup(
+                        self.start_service(
+                            self._http_app(), name_prefix="clio-ext-mcp", lifespan="on"
+                        )
                     )
                 except Exception as exc:  # noqa: BLE001
                     raise ExternalAgentError(
