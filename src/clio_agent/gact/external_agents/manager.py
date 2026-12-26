@@ -261,9 +261,12 @@ class ExternalAgentManager:
             revision, current = await run_off_loop(self._declaration_snapshot)
             if current.get(agent.id) != agent.declaration or store.revision() != revision:
                 raise ExternalAgentError("Peer changed", reason="external_agent_plugin_changed")
+        self._require_owner(agent)
+        return revision
+
+    def _require_owner(self, agent: ExternalAgent) -> None:
         if self._agents.get(agent.id) is not agent:
             raise ExternalAgentError("Peer retired", reason="external_agent_plugin_changed")
-        return revision
 
     def check_availability_sync(self, agent_id: str) -> ExternalAgentAvailability:
         """Synchronously evaluate availability for spawn resolution and prompt discovery."""
@@ -1095,21 +1098,32 @@ class ExternalAgentManager:
                 status=commit_state,
             )
         with peer_transcript(self._app, sid, turn_id) as ledger:
+
+            def on_event(event: dict[str, Any]) -> None:
+                if self._agents.get(agent_id) is agent:
+                    record_update(self._app, ledger, agent_id, event)
+
+            def on_settings(state: ExternalAgentSettingsState) -> None:
+                if self._agents.get(agent_id) is agent:
+                    self._publish_settings(sid, state)
+
             self._active_segments[sid] = segment
             # Peer turns skip the native watchdog. Their blocking approval waits
             # still need the runner's token, even after the ACP reader exits.
             if stop is not None:
                 self._app.state.cancel_events[sid] = stop
             try:
+                self._require_owner(agent)
                 logger.info("peer_dispatch session=%s agent=%s turn=%s", sid, agent_id, turn_id)
                 outcome = await agent.run_turn(
                     sid,
                     model_text,
                     turn_id=turn_id,
-                    on_event=partial(record_update, self._app, ledger, agent_id),
-                    on_settings=partial(self._publish_settings, sid),
+                    on_event=on_event,
+                    on_settings=on_settings,
                     on_permission=partial(relay_permission, self._app, segment=segment),
                 )
+                self._require_owner(agent)
                 logger.info(
                     "peer_return session=%s agent=%s turn=%s status=%s stop=%s",
                     sid,

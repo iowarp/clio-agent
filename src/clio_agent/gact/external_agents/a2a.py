@@ -61,6 +61,7 @@ class _A2aSession:
     active_task_id: str = ""
     on_settings: SettingsCallback | None = None
     turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    exchange: asyncio.Task[ExternalAgentTurnOutcome] | None = None
 
 
 class A2aExternalAgent(ExternalAgent):
@@ -440,7 +441,8 @@ class A2aExternalAgent(ExternalAgent):
     ) -> ExternalAgentTurnOutcome:
         del on_permission
         rec = self._require_session(session_id)
-        async with rec.turn_lock:
+
+        async def exchange() -> ExternalAgentTurnOutcome:
             msg_payload: dict[str, Any] = {
                 "kind": "message",
                 "messageId": turn_id,
@@ -489,9 +491,6 @@ class A2aExternalAgent(ExternalAgent):
                         return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
                 if "status" in result:
                     self._retain_task(rec, result)
-            except asyncio.CancelledError:
-                await self.cancel(session_id)
-                return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
             except ExternalAgentError as exc:
                 return ExternalAgentTurnOutcome(
                     status="failed",
@@ -542,6 +541,28 @@ class A2aExternalAgent(ExternalAgent):
                 parts=parts,
                 error=err,
                 raw=dict(result),
+            )
+
+        async with rec.turn_lock:
+            self._check_session(rec)
+            # Retirement owns the HTTP exchange, not the caller settling the assignment.
+            rec.exchange = asyncio.create_task(exchange())
+            try:
+                outcome = await rec.exchange
+            except asyncio.CancelledError:
+                self._check_session(rec)
+                await self.cancel(session_id)
+                return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
+            finally:
+                rec.exchange = None
+            self._check_session(rec)
+            return outcome
+
+    def _check_session(self, rec: _A2aSession) -> None:
+        if self._sessions.get(rec.session_id) is not rec:
+            raise ExternalAgentError(
+                "The A2A session was retired during the turn.",
+                reason="external_agent_plugin_changed",
             )
 
     @staticmethod
@@ -654,9 +675,6 @@ class A2aExternalAgent(ExternalAgent):
                     status_obj = as_mapping(result.get("status"))
                     if status_obj.get("state"):
                         final_state = str(status_obj["state"])
-        except asyncio.CancelledError:
-            await self.cancel(rec.session_id)
-            return ExternalAgentTurnOutcome(status="cancelled", stop_reason="cancelled")
         except (httpx.HTTPError, ExternalAgentError) as exc:
             err_dict: dict[str, Any] = (
                 exc.to_error_dict()
@@ -814,7 +832,19 @@ class A2aExternalAgent(ExternalAgent):
         metadata: Mapping[str, Any] | None = None,
     ) -> None:
         del cleanup_home, instance_home, metadata
-        self._sessions.pop(session_id, None)
+        rec = self._sessions.pop(session_id, None)
+        if rec is not None:
+            await self._stop_exchanges([rec])
 
     async def aclose(self) -> None:
+        sessions = list(self._sessions.values())
         self._sessions.clear()
+        await self._stop_exchanges(sessions)
+
+    @staticmethod
+    async def _stop_exchanges(sessions: Sequence[_A2aSession]) -> None:
+        exchanges = [rec.exchange for rec in sessions if rec.exchange is not None]
+        for exchange in exchanges:
+            exchange.cancel()
+        if exchanges:
+            await asyncio.wait(exchanges)  # run_turn owns each result or exception
