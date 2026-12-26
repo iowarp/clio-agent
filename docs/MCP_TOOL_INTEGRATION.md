@@ -318,6 +318,14 @@ same room and say how to continue. `tools.full_result` names tools whose whole r
 the point of the call (`load_skill`). `recall_context` uses a fixed size instead,
 `tools.recall_result_chars` (16,000 characters), with the same file and note past it.
 
+`fs_read_file` numbers lines from 1. If a line exceeds `fs.read_line_chars` or
+cannot fit in one result, the page stops partway through that line, even at EOF.
+For example, `continue with offset=3, char_offset=2000` resumes line 3 after
+2,000 Unicode characters, not bytes. The skip applies only to that first line.
+While `truncated` is true, pass `next_offset` as `offset` and, when present,
+`next_char_offset` as `char_offset`. Omit `char_offset` when advancing to a new
+line. The numbered text contains no synthetic cut marker.
+
 ---
 
 ## ARC Caching Integration

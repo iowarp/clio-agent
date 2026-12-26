@@ -1616,8 +1616,8 @@ code.start_timeout_s: 60.0
 fs.count_bytes: 67108864
 
 # CLIO_FS_READ_LINE_CHARS  (int)  <- src/clio_agent/tools/fs_read.py
-# Characters of one line fs_read_file returns; a longer line is cut with a
-# marker giving its full length.
+# Most characters returned per line by fs_read_file. Resume longer lines
+# with the offset and char_offset in the header.
 fs.read_line_chars: 2000
 
 # CLIO_FS_READ_LINES  (int)  <- src/clio_agent/tools/fs_read.py

@@ -1632,8 +1632,8 @@ KEY_NOTES: dict[str, str] = {
         "result size and names the offset to continue from. Read when the fs server starts."
     ),
     "fs.read_line_chars": (
-        "Characters of one line fs_read_file returns; a longer line is cut with a marker "
-        "giving its full length."
+        "Most characters returned per line by fs_read_file. Resume longer lines "
+        "with the offset and char_offset in the header."
     ),
     "fs.count_bytes": (
         "File size above which fs_read_file stops counting lines once its range is filled, so "

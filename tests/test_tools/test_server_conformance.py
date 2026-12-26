@@ -11,8 +11,11 @@ from fastmcp import Client, FastMCP
 
 from clio_agent.search.records import save_payload
 from clio_agent.tools.gateway import build_gateway
+from clio_agent.tools.mcp_result_text import result_to_text
+from clio_agent.tools.mcp_results import call_tool_result_to_observer
 from clio_agent.tools.servers.fs_server import fs_server
 from clio_agent.tools.servers.shell_server import shell_server
+from clio_agent.tools.tool_presentation import present_mcp_result
 
 PROTOCOL_VERSION = "2026-07-28"
 TASKS_EXTENSION = "io.modelcontextprotocol/tasks"
@@ -166,7 +169,40 @@ async def test_search_payload_path_round_trips_through_gateway(tmp_path: Path) -
         result = await client.call_tool("fs_read_file", {"path": entry["path"]})
 
     assert Path(result.data["path"]) == Path(path)
-    assert "retained excerpt" in result.content[0].text
+    assert "retained excerpt" in result_to_text(result)
+
+
+@pytest.mark.asyncio
+async def test_gateway_read_resumes_inside_unicode_lines(tmp_path: Path) -> None:
+    """The model and the transcript can follow a partial line through the last character."""
+    path = tmp_path / "report.txt"
+    lines = ["heading", "雪🌊\t" * 1_700, "ordinary", "final " * 850 + "end"]
+    path.write_text("\n".join(lines), encoding="utf-8")
+    seen = [""] * len(lines)
+    args: dict[str, Any] = {"path": str(path), "offset": 1, "limit": 2}
+    async with Client(_gateway(), cache=False) as client:
+        while True:
+            result = await client.call_tool("fs_read_file", args)
+            row = result.structured_content
+            assert row is not None
+            header, *body = result_to_text(result).split("\n")
+            view = present_mcp_result("fs_read_file", args, call_tool_result_to_observer(result))
+            shown = next(block["text"] for block in view["blocks"] if block["id"] == "file")
+            assert shown == "\n".join(line.split("\t", 1)[1] for line in body)
+            for line in body:
+                number, text = line.split("\t", 1)
+                seen[int(number) - 1] += text
+            if not row["truncated"]:
+                assert row["next_offset"] is None
+                break
+            offset, skip = row["next_offset"], row.get("next_char_offset", 0)
+            assert (offset, skip) > (args["offset"], args.get("char_offset", 0))
+            assert f"offset={offset}" in header
+            if skip:
+                assert f"char_offset={skip}" in header
+            args.update(offset=offset, char_offset=skip)
+
+    assert seen == lines
 
 
 @pytest.mark.asyncio
@@ -181,5 +217,5 @@ async def test_legacy_client_round_trips_gateway_tool(tmp_path: Path) -> None:
 
         assert client.protocol_version == "2025-11-25"
         assert result.data["total_lines"] == 1
-        assert result.content[0].text.endswith("1\tlegacy")
+        assert result_to_text(result).endswith("1\tlegacy")
         assert result.is_error is False
