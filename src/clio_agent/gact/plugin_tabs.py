@@ -20,7 +20,7 @@ import builtins
 import logging
 import threading
 import weakref
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,7 +51,6 @@ from clio_agent.gact.server_surfaces import (
     publish_refusal,
     refusal_of,
     result_blocks,
-    server_scope,
 )
 from clio_agent.tools import fleet_close_listeners, request_locale
 from clio_agent.tools.shared_direct_connections import ConnectionClosing
@@ -165,6 +164,7 @@ class TabState:
     subscribe_task: asyncio.Task[Any] | None = None
     #: The mounted server the watch was started on; a remount drops it (HS3).
     watch_proxy: Any = None
+    #: Empty while provisional or after this source was withdrawn.
     opening_id: str = ""
     actions: dict[str, dict[str, Any] | _PendingAction] = field(default_factory=dict)
     #: The person's language when the tab was opened, so a pushed re-read keeps it.
@@ -179,6 +179,12 @@ class TabState:
     def watch_key(self) -> tuple[str, str]:
         return (self.scope.namespace, str(self.declared["resource"]))
 
+    def matches(self, declared: Mapping[str, Any]) -> bool:
+        """Compare sources within a tab key, not display metadata or proxy identity."""
+        return self.watch_key == (declared["server"], declared["resource"]) and (
+            self.declared["placement"] == declared["placement"]
+        )
+
     def live(self) -> list[A2UISurfaceRecord]:
         return [record for record in self.surfaces.values() if record.state != "deleted"]
 
@@ -186,22 +192,40 @@ class TabState:
 def declared_tabs(app: Any, session_id: str) -> list[dict[str, Any]]:
     """The tabs of every plugin server the session's agent mounts, in mount order."""
 
+    return [row for row, _ in _mounted_tabs(app, session_id)]
+
+
+def _mounted_tabs(
+    app: Any, session_id: str, *, pinned: bool = False
+) -> Iterator[tuple[dict[str, Any], ServerScope]]:
+    """Read the declaration and its server from the same resolution snapshot."""
+
     from clio_agent.gact.agents.prompt_basis import mounted_servers  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        AGENT_RESOLUTION_KEY,
         SessionAgentUnavailable,
+        pinned_resolution,
         session_resolution,
     )
 
     try:
-        rows = mounted_servers(app, session_id, session_resolution(app, session_id))
+        if pinned:
+            # A late worker checks ownership without itself following plugin updates.
+            session = app.state.sessions.get(session_id)
+            digest = (session.metadata or {}).get(AGENT_RESOLUTION_KEY) if session else None
+            if not digest:
+                return
+            resolution = pinned_resolution(app, digest)
+        else:
+            resolution = session_resolution(app, session_id)
+        rows = mounted_servers(app, session_id, resolution)
     except SessionAgentUnavailable:
-        return []
-    tabs: list[dict[str, Any]] = []
+        return
     for namespace, row in rows.items():
         if not isinstance(row, Mapping) or not row.get("plugin"):
             continue
-        plugin = str(row["plugin"])
-        host = row.get("host") or {}
+        scope = ServerScope.from_mount(str(namespace), row)
+        plugin, host = scope.plugin, scope.host
         # A plugin's navigation page is a tab the host shows in its primary navigation.
         entries = [(tab, "tab") for tab in host.get("tabs") or ()]
         if host.get("navigation"):
@@ -220,8 +244,7 @@ def declared_tabs(app: Any, session_id: str) -> list[dict[str, Any]]:
             }
             if host.get("title"):
                 declared["plugin_title"] = str(host["title"])
-            tabs.append(declared)
-    return tabs
+            yield declared, scope
 
 
 def _tab_wire(declared: Mapping[str, Any], reason: str = "", detail: str = "") -> dict[str, Any]:
@@ -281,17 +304,24 @@ class PluginTabs:
         with self._lock:
             return self._failures.get((session_id, plugin, tab), ("", ""))[1]
 
-    def _declared(self, session_id: str, plugin: str, tab: str) -> dict[str, Any]:
+    def _binding(
+        self, key: TabKey, *, pinned: bool = False
+    ) -> tuple[dict[str, Any], ServerScope] | None:
         from clio_agent.gact.plugin_pages import page_context  # noqa: PLC0415
 
-        for row in declared_tabs(self._app, session_id):
+        session_id, plugin, tab = key
+        for row, scope in _mounted_tabs(self._app, session_id, pinned=pinned):
             if row["plugin"] != plugin or row["tab"] != tab:
                 continue
             # A navigation page opens only in its own host-owned context.
             primary = row.get("placement", "tab") != "tab"
             if not primary or page_context(self._app, session_id) == (plugin, tab):
-                return row
-        raise PluginTabError(404, "plugin_tab_not_found", f"no tab {plugin}/{tab} in this session")
+                return row, scope
+        return None
+
+    def _mounted(self, state: TabState) -> bool:
+        binding = self._binding((state.session_id, state.plugin, state.tab), pinned=True)
+        return binding is not None and state.matches(binding[0])
 
     # -- events ------------------------------------------------------------------
 
@@ -431,6 +461,8 @@ class PluginTabs:
                 return stopped
             if cancelled():
                 return stopped
+            if not self._mounted(state):
+                raise PluginTabCancelled(409, SERVER_UNAVAILABLE, "Tab source changed before read")
             if on_server_ready is not None:
                 on_server_ready()
             return executor.read_resource(namespace, uri)
@@ -451,7 +483,14 @@ class PluginTabs:
             raise PluginTabError(502, RESOURCE_FAILED, str(exc)) from exc
         except Exception as exc:  # noqa: BLE001 - forwards: a failed read is the tab's typed state
             raise PluginTabError(502, RESOURCE_FAILED, f"{type(exc).__name__}: {exc}") from exc
-        return await run_off_loop(self._fold_contents, state, _contents(result))
+
+        def fold() -> tuple[Surfaces, PayloadOutcome | None]:
+            folded = self._fold_contents(state, _contents(result))
+            if not self._mounted(state):
+                raise PluginTabCancelled(409, SERVER_UNAVAILABLE, "Tab source changed during read")
+            return folded
+
+        return await run_off_loop(fold)
 
     def _publish_read_refusal(
         self, state: TabState, refusal: PayloadOutcome | None
@@ -472,9 +511,21 @@ class PluginTabs:
             method = getattr(executor, "set_resource_subscription", None)
             if method is None:
                 return False
-            held = bool(method(namespace, uri, subscribed=subscribed))
             inner = getattr(executor, "_async_executor", executor)
             servers = getattr(inner, "_namespace_servers", None)
+            if subscribed and not self._mounted(state):
+                return False
+            if not subscribed:
+                with self._lock:
+                    if self._watched(state):
+                        return False
+                if state.watch_proxy is not None and (
+                    not isinstance(servers, Mapping)
+                    or servers.get(namespace) is not state.watch_proxy
+                ):
+                    # Never drop the old watch on a replacement proxy.
+                    return False
+            held = bool(method(namespace, uri, subscribed=subscribed))
             with self._lock:
                 held_on = servers.get(namespace) if isinstance(servers, Mapping) else None
                 state.watch_proxy = held_on if held else None
@@ -495,6 +546,28 @@ class PluginTabs:
 
     # -- open, close, refresh ----------------------------------------------------
 
+    def _watched(self, state: TabState) -> bool:
+        return any(
+            other.opening_id and other.watch_key == state.watch_key for other in self._open.values()
+        )
+
+    def _replace_source(
+        self, key: TabKey, old: TabState, binding: tuple[dict[str, Any], ServerScope] | None
+    ) -> TabState:
+        """Retire the opening under the lock. Keep an absent tab for a later re-add."""
+        old.opening_id = ""
+        declared, scope = binding or (old.declared, old.scope)
+        state = TabState(*key, declared, scope, revision=old.revision, locale=old.locale)
+        if binding is not None:
+            state.opening_id = new_lifecycle()
+        self._open[key] = state
+        self._publish_changes(state, old.surfaces, {}, refreshed=False)
+        if old.subscribed and not self._watched(old):
+            task = asyncio.create_task(self._subscribe(old, subscribed=False))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+        return state
+
     async def open(
         self,
         session_id: str,
@@ -503,22 +576,22 @@ class PluginTabs:
         *,
         on_server_ready: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
+        from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+
         self._ensure_listener()
-        declared = self._declared(session_id, plugin, tab)
         key: TabKey = (session_id, plugin, tab)
-        scope = server_scope(self._app, session_id, declared["server"])
-        if scope is None:
-            detail = f"server {declared['server']!r} is not mounted in this session"
-            self._unavailable(key, SERVER_UNAVAILABLE, detail)
-            return {
-                "tab": _tab_wire(declared, reason=SERVER_UNAVAILABLE, detail=detail),
-                "surfaces": [],
-                "revision": 0,
-            }
+        binding = await run_off_loop(self._binding, key)
+        if binding is None:
+            raise PluginTabError(
+                404, "plugin_tab_not_found", f"no tab {plugin}/{tab} in this session"
+            )
+        declared, scope = binding
         # An open is provisional until its own read answers. Cancellation must not
         # install an unwatched tab, or change the locale/watch of a live sibling.
         with self._lock:
-            state = self._open.get(key) or TabState(session_id, plugin, tab, declared, scope)
+            previous = self._open.get(key)
+            prior_opening = previous.opening_id if previous else ""
+            state = TabState(*key, declared, scope, locale=previous.locale if previous else None)
         try:
             surfaces, refusal = await self._read(state, on_server_ready=on_server_ready)
         except PluginTabCancelled:
@@ -530,8 +603,10 @@ class PluginTabs:
                     "plugin_tab_read_failed_after_cancellation plugin=%s tab=%s", plugin, tab
                 )
                 raise asyncio.CancelledError from exc
-            self._unavailable(key, exc.reason, str(exc))
             with self._lock:
+                if self._open.get(key) is not previous:
+                    raise
+                self._unavailable(key, exc.reason, str(exc))
                 # The records stay, so the tab's next read keeps their revisions rising.
                 state = self._open.get(key) or state
                 state.locale = request_locale.current() or state.locale
@@ -541,20 +616,25 @@ class PluginTabs:
                 "surfaces": [],
                 "revision": state.revision,
             }
-        reason, detail = self._publish_read_refusal(state, refusal)
         with self._lock:
             # A live remount that answers after close still wins. If another open
             # already answered, use its current revisions and single subscription.
             current = self._open.get(key)
+            if previous and previous.opening_id != prior_opening and previous.matches(declared):
+                raise PluginTabCancelled(409, SERVER_UNAVAILABLE, "Tab source changed during open")
             if current is None:
-                # A remount can reuse the closed state, not its refreshes or actions.
-                state.refresh = _Refresh()
                 state.opening_id = new_lifecycle()
-                state.actions = {}
                 self._open[key] = state
-                state.subscribed = False
+            elif not current.opening_id or not current.matches(declared):
+                if current is not previous:
+                    raise PluginTabCancelled(
+                        409, SERVER_UNAVAILABLE, "Tab source changed during open"
+                    )
+                state = self._replace_source(key, current, binding)
             else:
                 state = current
+                state.declared, state.scope = binding
+            reason, detail = self._publish_read_refusal(state, refusal)
             state.locale = request_locale.current() or state.locale
             self._failures.pop(key, None)
             surfaces = carry_revisions(state.surfaces, surfaces)
@@ -574,21 +654,21 @@ class PluginTabs:
             "revision": state.revision,
         }
 
-    def _schedule_subscribe(self, key: TabKey, state: TabState) -> None:
-        async def _run() -> None:
-            held = await self._subscribe(state, subscribed=True)
-            with self._lock:
-                if self._open.get(key) is state:
-                    state.subscribed = held
+    async def _watch(self, key: TabKey, state: TabState) -> None:
+        held = await self._subscribe(state, subscribed=True)
+        with self._lock:
+            if self._open.get(key) is state:
+                state.subscribed = held
+                if state.subscribe_task is asyncio.current_task():
                     state.subscribe_task = None
-                    return
-                still_watched = any(
-                    other.watch_key == state.watch_key for other in self._open.values()
-                )
-            if held and not still_watched:
-                await self._subscribe(state, subscribed=False)
+                return
+        if held:
+            await self._subscribe(state, subscribed=False)
 
-        task = asyncio.create_task(_run(), name=f"clio-tab-subscribe-{state.tab_id}")
+    def _schedule_subscribe(self, key: TabKey, state: TabState) -> None:
+        task = asyncio.create_task(
+            self._watch(key, state), name=f"clio-tab-subscribe-{state.tab_id}"
+        )
         with self._lock:
             state.subscribe_task = task
         self._tasks.add(task)
@@ -599,18 +679,14 @@ class PluginTabs:
         with self._lock:
             state = self._open.pop(key, None)
             self._failures.pop(key, None)
-            last = (
-                state is not None
-                and state.subscribed
-                and not any(other.watch_key == state.watch_key for other in self._open.values())
-            )
+            last = state is not None and state.subscribed and not self._watched(state)
         if last and state is not None:
             await self._subscribe(state, subscribed=False)
             with self._lock:
                 reopened = self._open.get(key)
-            if reopened is not None:
+            if reopened is not None and reopened.opening_id:
                 # An open answered while this watch was being dropped: watch it again.
-                reopened.subscribed = await self._subscribe(reopened, subscribed=True)
+                await self._watch(key, reopened)
         return {"closed": True}
 
     async def refresh(self, key: TabKey, *, expected: _Refresh | None = None) -> None:
@@ -618,7 +694,11 @@ class PluginTabs:
 
         with self._lock:
             state = self._open.get(key)
-            if state is None or (expected is not None and state.refresh is not expected):
+            if (
+                state is None
+                or not state.opening_id
+                or (expected is not None and state.refresh is not expected)
+            ):
                 return
             refresh = state.refresh
             if refresh.running:
@@ -667,7 +747,7 @@ class PluginTabs:
             updates = [
                 (key, state.refresh)
                 for key, state in self._open.items()
-                if state.watch_key == (namespace, uri)
+                if state.opening_id and state.watch_key == (namespace, uri)
             ]
         if updates:
             loop.call_soon_threadsafe(self._start_refreshes, updates)
@@ -750,17 +830,24 @@ class PluginTabs:
             if state is None:
                 return
             refresh = state.refresh
-        # The server mounted now may come from an updated plugin (a new title, say).
-        scope = await run_off_loop(server_scope, self._app, state.session_id, state.scope.namespace)
+        # A namespace may now belong to another plugin. Resolve by the declared tab.
+        binding = await run_off_loop(self._binding, key)
         with self._lock:
             if self._open.get(key) is not state or state.refresh is not refresh:
                 return
-            if scope is not None:
-                state.scope = scope
-        held = await self._subscribe(state, subscribed=True)
-        with self._lock:
-            if self._open.get(key) is state and state.refresh is refresh:
-                state.subscribed = held
+            if binding is None:
+                if state.opening_id:
+                    self._replace_source(key, state, None)
+                    self._unavailable(
+                        key, SERVER_UNAVAILABLE, f"Tab {state.tab_id} is no longer mounted"
+                    )
+                return
+            if not state.opening_id or not state.matches(binding[0]):
+                state = self._replace_source(key, state, binding)
+                refresh = state.refresh
+            else:
+                state.declared, state.scope = binding
+        await self._watch(key, state)
         await self.refresh(key, expected=refresh)
 
     def _ensure_listener(self) -> None:
@@ -832,6 +919,10 @@ class PluginTabs:
                 return None
             return state if still_pending is None or still_pending() else None
 
+        with self._lock:
+            target = current()
+        if target is None or not self._mounted(target):
+            return None
         lifecycle = new_lifecycle()
         outcomes: list[PayloadOutcome] = []
         for resource in resources:
@@ -889,6 +980,7 @@ class PluginTabs:
             new_record_id,
         )
         from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
+        from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
         from clio_agent.gact.view_call_cancel import report_late_failure  # noqa: PLC0415
         from clio_agent.gact.view_call_ledger import tab_action  # noqa: PLC0415
 
@@ -910,7 +1002,7 @@ class PluginTabs:
             await self.open(session_id, plugin, tab)
         with self._lock:
             state = self._open.get(key)
-            if state is None:
+            if state is None or not state.opening_id:
                 reason = self.failure(session_id, plugin, tab)
                 if reason:
                     raise PluginTabError(409, reason, f"tab {plugin}/{tab} is unavailable")
@@ -919,6 +1011,11 @@ class PluginTabs:
             opening, actions = state.opening_id, state.actions
         if surface is None or surface.state == "deleted":
             raise PluginTabError(404, "not_found", f"A2UI surface not found: {surface_id}")
+
+        def require_current(mounted: bool) -> None:
+            if not mounted or self._open.get(key) is not state:
+                raise PluginTabError(409, SERVER_UNAVAILABLE, f"Tab {plugin}/{tab} source changed")
+
         try:
             action = validate_client_action(
                 message,
@@ -942,6 +1039,14 @@ class PluginTabs:
             def still_pending() -> bool:
                 return actions.get(idempotency_key) is owner
 
+            def check_source() -> None:
+                # The pin can change before rebind runs, even while tools/list waits.
+                mounted = self._mounted(state)
+                with self._lock:
+                    if not still_pending():
+                        raise asyncio.CancelledError
+                    require_current(mounted)
+
             action_id = new_record_id()
             provider = login_provider(name)
             if provider:
@@ -957,9 +1062,7 @@ class PluginTabs:
                 }
             else:
                 await egress_declared.approve_click(self._app, session_id, state, surface, action)
-                with self._lock:
-                    if not still_pending():
-                        raise asyncio.CancelledError
+                await run_off_loop(check_source)
                 with tab_action(opening):
                     outcome = await deliver_server_action(
                         self._app,
@@ -967,6 +1070,7 @@ class PluginTabs:
                         state.scope,
                         name,
                         context,
+                        before_call=check_source,
                         apply=lambda raw: self._apply_result(
                             key, opening, raw, still_pending=still_pending
                         ),
@@ -982,12 +1086,16 @@ class PluginTabs:
             with self._lock:
                 if not still_pending():
                     raise asyncio.CancelledError
+                if self._open.get(key) is not state:
+                    return result
                 actions[idempotency_key] = dict(result)
-            if not provider:
+            if not provider and await run_off_loop(self._mounted, state):
                 await refresh_server(self._app, state.scope.namespace)
             return result
 
+        mounted = await run_off_loop(self._mounted, state)
         with self._lock:
+            require_current(mounted)
             pending = actions.get(idempotency_key)
             if isinstance(pending, dict):
                 return dict(pending)
@@ -1022,12 +1130,13 @@ class PluginTabs:
 
         with self._lock:
             for key, state in self._open.items():
-                if key[0] == session_id and state.opening_id == opening:
+                if key[0] == session_id and opening and state.opening_id == opening:
                     break
             else:
                 return
-        self._apply_result(key, opening, result)
-        refresh_soon(self._app, state.scope.namespace, self._loop)
+        if self._mounted(state):
+            self._apply_result(key, opening, result)
+            refresh_soon(self._app, state.scope.namespace, self._loop)
 
 
 def plugin_tabs(app: Any) -> PluginTabs:
