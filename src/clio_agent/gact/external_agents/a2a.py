@@ -60,6 +60,7 @@ class _A2aSession:
     supports_streaming: bool
     supports_settings_ext: bool
     settings: ExternalAgentSettingsState
+    settings_pending: bool = False
     active_task_id: str = ""
     uncertain_tasks: dict[str, str] = field(default_factory=dict)
     on_settings: SettingsCallback | None = None
@@ -267,6 +268,7 @@ class A2aExternalAgent(ExternalAgent):
         resume_remote_id: str = "",
         metadata: Mapping[str, Any] | None = None,
         on_settings: SettingsCallback | None = None,
+        require_settings: bool = False,
     ) -> ExternalAgentSettingsState:
         existing = self._sessions.get(session_id)
         if existing is not None:
@@ -283,6 +285,7 @@ class A2aExternalAgent(ExternalAgent):
         supports_streaming = bool(as_mapping(card.get("capabilities")).get("streaming"))
 
         raw_options: Any = ()
+        settings_pending = False
         if supports_ext:
             try:
                 res = as_mapping(
@@ -294,6 +297,9 @@ class A2aExternalAgent(ExternalAgent):
                     )
                 )
             except ExternalAgentError as exc:
+                if require_settings:
+                    raise
+                settings_pending = True
                 logger.warning(
                     "a2a_settings_list_failed agent=%s session=%s reason=%s",
                     self.declaration.id,
@@ -328,6 +334,7 @@ class A2aExternalAgent(ExternalAgent):
             supports_streaming=supports_streaming,
             supports_settings_ext=supports_ext,
             settings=settings_state,
+            settings_pending=settings_pending,
             on_settings=on_settings,
             active_task_id=str(saved.get("a2a_active_task_id") or "").strip(),
             uncertain_tasks=dict(uncertain),
@@ -336,7 +343,7 @@ class A2aExternalAgent(ExternalAgent):
             # An in-flight snapshot or older binding may refer to a working task.
             await self._verify_saved_task(rec)
         self._sessions[session_id] = rec
-        if on_settings is not None:
+        if on_settings is not None and (not settings_pending or "settings" not in saved):
             on_settings(settings_state)
         return settings_state
 
@@ -362,6 +369,10 @@ class A2aExternalAgent(ExternalAgent):
 
     def has_live_session(self, session_id: str) -> bool:
         return session_id in self._sessions
+
+    def settings_pending(self, session_id: str) -> bool:
+        """An optional startup probe failed, so no settings snapshot is confirmed yet."""
+        return self._require_session(session_id).settings_pending
 
     def remote_session_id(self, session_id: str) -> str:
         rec = self._sessions.get(session_id)
@@ -463,6 +474,7 @@ class A2aExternalAgent(ExternalAgent):
         )
         if not notify and rec.settings.settings == new_state.settings:
             return
+        rec.settings_pending = False
         rec.settings = new_state
         if notify:
             cb = on_settings or rec.on_settings
@@ -858,7 +870,7 @@ class A2aExternalAgent(ExternalAgent):
                         res.get("settings", res.get("configOptions", ())),
                         None,
                         context_id=context_id,
-                        notify=False,
+                        notify=rec.settings_pending,
                     )
             return rec.settings
         card = await self._discover_agent_card()

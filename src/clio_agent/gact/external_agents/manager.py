@@ -664,7 +664,12 @@ class ExternalAgentManager:
         return entries, True
 
     async def ensure_session(
-        self, session_id: str, *, agent_id: str | None = None, recovery_id: str = ""
+        self,
+        session_id: str,
+        *,
+        agent_id: str | None = None,
+        recovery_id: str = "",
+        require_settings: bool = False,
     ) -> ExternalAgentSettingsState:
         revision, current = await self._current_snapshot()
         async with self._lock:
@@ -788,7 +793,10 @@ class ExternalAgentManager:
                         else binding["repo_root"],
                     }
                 revision = await self._check_owner(agent, revision)
-                state = await agent.start_session(
+                start_session = agent.start_session
+                if require_settings and isinstance(agent, A2aExternalAgent):
+                    start_session = partial(agent.start_session, require_settings=True)
+                state = await start_session(
                     session_id,
                     cwd=cwd,
                     instance_home=instance_home,
@@ -863,6 +871,14 @@ class ExternalAgentManager:
             }
             if initial_settings is not None:
                 state = initial_settings
+            pending = isinstance(agent, A2aExternalAgent) and agent.settings_pending(session_id)
+            if pending and require_settings:
+                return await agent.list_settings(session_id)
+            # A conversation can resume without settings. Keep its last confirmed snapshot.
+            if pending and "settings" in binding:
+                if new_binding != binding:
+                    self._persist_binding(session_id, binding=new_binding)
+                return state
             if new_binding != binding or binding.get("settings") != state.to_dict():
                 self._persist_binding(session_id, binding=new_binding, settings=state)
             if initial_settings is not None:
@@ -1540,7 +1556,9 @@ class ExternalAgentManager:
         agent = self.get_agent(agent_id)
         if isinstance(agent, A2aExternalAgent) and isinstance(binding.get("settings"), Mapping):
             if not agent.has_live_session(session_id):
-                return await self.ensure_session(session_id, agent_id=agent_id)
+                return await self.ensure_session(
+                    session_id, agent_id=agent_id, require_settings=True
+                )
             return await agent.list_settings(session_id)
         state = await agent.list_settings(session_id)
         if not state.settings and isinstance(binding.get("settings"), Mapping):
@@ -1560,7 +1578,7 @@ class ExternalAgentManager:
                 session_id=session_id,
             )
         agent_id = str(binding["id"])
-        await self.ensure_session(session_id, agent_id=agent_id)
+        await self.ensure_session(session_id, agent_id=agent_id, require_settings=True)
         agent = self.get_agent(agent_id)
         new_state = await agent.set_setting(session_id, config_id, value)
         self._require_owner(agent)
