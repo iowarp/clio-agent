@@ -375,7 +375,8 @@ def install_transcript_error_handler(app: "FastAPI") -> None:
     retryable 503 when the conversation is unchanged, and a non-retryable 500 when
     the change landed but the old copy is still there (repeating it would apply it
     twice); the message says which, in plain words. A failed erase
-    (:class:`TranscriptEraseError`) is always a retryable 503: the session was kept.
+    (:class:`TranscriptEraseError`) is a 503. A record restore does not undo
+    earlier erasures, including the message ledger.
     """
 
     from fastapi.responses import JSONResponse  # noqa: PLC0415
@@ -401,15 +402,35 @@ def install_transcript_error_handler(app: "FastAPI") -> None:
 
     @app.exception_handler(TranscriptEraseError)
     async def _transcript_erase_failed(_request: object, exc: TranscriptEraseError) -> JSONResponse:
-        kept = (
-            "it, so the session was kept. Retry to finish."
-            if exc.error_type == "session_erase_failed"
-            else "it, so the session was kept and nothing else was deleted. Retry to finish."
-        )
+        if exc.error_type == "session_erase_failed" and "restore_unconfirmed" in exc.details:
+            from clio_agent.gact import core_write_refusal  # noqa: PLC0415
+
+            if exc.__cause__ is not None and (
+                refused := core_write_refusal.unhandled_refusal(
+                    exc.__cause__, getattr(_request, "scope", {}), erase_details=exc.details
+                )
+            ):
+                return refused
+            record = (
+                "CLIO could not confirm deletion or restoration of the session record."
+                if exc.details["restore_unconfirmed"]
+                else "CLIO could not confirm deletion and restored the session record."
+            )
+            message = (
+                f"{record} Messages and other data may already have been removed. "
+                "Retry deletion when storage is available."
+            )
+        else:
+            kept = "the session was kept"
+            if exc.error_type != "session_erase_failed":
+                kept += " and nothing else was deleted"
+            message = (
+                "The conversation could not be removed: clio-core did not finish erasing "
+                f"it, so {kept}. Retry to finish."
+            )
         info = ErrorInfo(
             error=exc.error_type,
-            message="The conversation could not be removed: clio-core did not finish erasing "
-            + kept,
+            message=message,
             details={**exc.details, "detail": exc.message},
             recoverable=True,
         )

@@ -160,12 +160,16 @@ def held_recording_degradation(app: Any, session_id: str) -> dict[str, str] | No
     return {"reason": CORE_WRITES_REFUSED, "owner_session_id": session_id, "detail": info.message}
 
 
-def unhandled_refusal(exc: BaseException, scope: Any) -> JSONResponse | None:
+def unhandled_refusal(
+    exc: BaseException, scope: Any, *, erase_details: dict[str, Any] | None = None
+) -> JSONResponse | None:
     """The answer to a session record that never landed while writes are being lost."""
 
     if not (isinstance(exc, TimeoutError) and str(exc).startswith(WRITE_FAILED_REASON)):
         return None
     info = _refusal(str(scope.get("path") or ""))
+    if info is not None and erase_details is not None:
+        info.details["session_erase"] = erase_details
     return _response(info) if info is not None else None
 
 

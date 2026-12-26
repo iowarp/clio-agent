@@ -29,7 +29,7 @@ from clio_agent.gact.goal import stop_session_goal
 from clio_agent.gact.mcp_apps import cleanup_session_mcp_apps
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.session_delete_settle import settle_held_assignments
-from clio_agent.gact.session_erase import erase_session_stores
+from clio_agent.gact.session_erase import erase_session_record, erase_session_stores
 from clio_agent.gact.session_processes import close_session_processes
 from clio_agent.gact.session_records import PageQuery
 from clio_agent.gact.session_tool_output import delete_session_tool_output
@@ -189,7 +189,7 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
     # An interrupted move can leave an owned child in a different workspace.
     owner = session.workspace_id if session is not None else workspace_id
     await run_off_loop(erase_session_stores, app, sid, session, owner)
-    existed = await run_off_loop(app.state.sessions.delete, sid)  # trusted: off-loop only
+    existed = await run_off_loop(erase_session_record, app, sid)
     if not existed:
         return False
     ext_mgr = getattr(app.state, "external_agents", None)

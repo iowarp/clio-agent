@@ -116,6 +116,15 @@ class SessionRecordsNotReadyError(TranscriptNotReadyError):
         super().__init__("", reason, detail)
 
 
+class SessionDeleteWriteError(TimeoutError):
+    """The delete receipt timed out; compensation concerns only the row and index."""
+
+    def __init__(self, failure: TimeoutError, restore_error: TimeoutError | None = None) -> None:
+        super().__init__(str(failure))
+        self.failure = failure
+        self.restore_error = restore_error
+
+
 class SessionMoveWriteError(Exception):
     """The store refused a move; an unconfirmed restore needs both file locations."""
 
@@ -1018,6 +1027,7 @@ __all__ = [
     "InvalidCursorError",
     "PageQuery",
     "RecordColumns",
+    "SessionDeleteWriteError",
     "SessionMoveWriteError",
     "SessionRecords",
     "SessionRecordsNotReadyError",

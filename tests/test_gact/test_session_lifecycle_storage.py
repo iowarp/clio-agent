@@ -3,14 +3,21 @@
 import json
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from clio_agent.arc.batch_put import PutRecord
 from clio_agent.gact import hooks
+from clio_agent.gact.routes.sessions import register_sessions_routes
 from clio_agent.gact.sessions import SessionStore
+from clio_agent.gact.transcript_file import install_transcript_error_handler
+from clio_agent.tools.servers.shell_spill_store import spill_directory
 
 
 @pytest.mark.parametrize("stage", ["started", "completed", "delete"])
@@ -87,3 +94,46 @@ def test_session_lifecycle_orders_effects_without_holding_other_rows(
     else:
         assert reopened.initialize(child.id).creation_hook_state == "completed"
         assert effects == ["session.created", "start"]
+
+
+@pytest.mark.parametrize("lose_restore", [False, True])
+def test_child_delete_receipt_failure_is_retryable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lose_restore: bool
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    app = FastAPI()
+    sessions = app.state.sessions = SessionStore()
+    app.state.workspaces = {"w": SimpleNamespace(root_path=str(tmp_path))}
+    app.state.turn_runner = Mock(settle_admission=AsyncMock(), busy=Mock(return_value=False))
+    app.state.task_history = Mock(tree_handles=Mock(return_value=[]))
+    app.state.a2ui_catalogs = app.state.a2ui_store = Mock()
+    monkeypatch.setattr("clio_agent.gact.routes.session_delete.erase_session_stores", Mock())
+    register_sessions_routes(app, Mock())
+    install_transcript_error_handler(app)
+    parent = sessions.create(workspace_id="w")
+    child = sessions.create(
+        workspace_id="w", parent_session_id=parent.id, metadata={"session_type": "agent_task"}
+    )
+    saved = spill_directory(tmp_path, session_id=child.id) / "result.txt"
+    saved.parent.mkdir(parents=True)
+    saved.write_bytes(b"saved")
+    ended: list[str] = []
+    sessions.set_lifecycle_observer(lambda event, row: ended.append(row.id))
+    url = f"/v1/sessions/{parent.id}"
+    with TestClient(app) as client:
+        # The in-memory writer lands the mutations; only their acknowledgements are lost.
+        receipts = [
+            TimeoutError("delete receipt"),
+            TimeoutError("restore receipt") if lose_restore else None,
+        ]
+        with patch.object(sessions.index, "settle_write", side_effect=receipts):
+            response = client.delete(url)
+        assert response.status_code == 503 and response.headers["Retry-After"] == "1"
+        error = response.json()["error"]
+        assert error["error"] == "session_erase_failed" and error["recoverable"]
+        details = error["details"]
+        assert details["session_id"] == child.id and details["restore_unconfirmed"] is lose_restore
+        assert "delete receipt" in details["detail"]
+        assert not ended and sessions.get(child.id) and saved.read_bytes() == b"saved"
+        assert client.delete(url).status_code == 204
+        assert ended == [child.id, parent.id] and not saved.exists()

@@ -81,6 +81,16 @@ After a confirmed repair, CLIO removes leftover hard links for sessions already
 at the destination. Deletion uses each session's own workspace, even before
 repair. In other move locations it removes only matching hard links, not
 independent files with the same name or contents.
+
+If storage does not confirm the final session deletion, `503 session_erase_failed`
+identifies the affected session (possibly a child) and `store: session_records`.
+`restore_unconfirmed: false` confirms restoration of the session record and
+index only. With `true`, even that restoration is uncertain. Messages and
+other data may already be gone in either case. Retry deletion when storage
+is available; managed result files remain until deletion is confirmed.
+When the store reports an explicit write refusal, `clio_core_writes_refused`
+keeps its recovery instructions and includes this context under `details.session_erase`.
+
 Version-1
 `next_cursor` values from earlier releases still read paginated fragments at
 `result.preview`, identified by `chunk_field`; no new cursors are issued. Explicit

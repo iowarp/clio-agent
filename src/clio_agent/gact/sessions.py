@@ -31,6 +31,7 @@ from clio_agent.errors import ClioError
 from clio_agent.gact.message_marks import merge_session_metadata
 from clio_agent.gact.session_records import (
     PageQuery,
+    SessionDeleteWriteError,
     SessionMoveWriteError,
     SessionRecords,
     WriteTickets,
@@ -860,13 +861,20 @@ class SessionStore:
             self._forget(sid)
         try:
             self._records.settle_write(tickets)
-        except BaseException:
-            if not rollback_creation:
-                # The writer keeps retrying. Supersede even a late delete with the
-                # original row and the current bucket so the erase can be retried.
-                with self._lock:
-                    self._queue(existing, lifecycle=True)
-            raise
+        except BaseException as exc:
+            if rollback_creation:
+                raise
+            # Supersede even a late delete with the original row and current bucket.
+            # A queued restore is visible to readers but is not a storage receipt.
+            with self._lock:
+                restore = self._queue(existing, lifecycle=True)
+            if not isinstance(exc, TimeoutError):
+                raise
+            try:
+                self._records.settle_write(restore)
+            except TimeoutError as rollback:
+                raise SessionDeleteWriteError(exc, rollback) from rollback
+            raise SessionDeleteWriteError(exc) from exc
         finally:
             with self._lock:
                 self._deleting.discard(sid)
