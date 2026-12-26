@@ -423,8 +423,12 @@ POST /v1/sessions/{sid}/plugin-tabs/{plugin}/{tab}/actions
   the tab again. Every tab surface carries the tab
   server's `owner`. Actions on them follow HS2; their results belong to the opening
   that sent the action, even when a task completes before its receipt arrives. Closing
-  the tab discards subsequent UI updates, not the task record. They never fall through
-  to the conversation.
+  the tab discards subsequent UI updates, not the task record. Tab updates never fall
+  through to the conversation.
+- Within one opening, identical action submissions share one approval and delivery.
+  Retries receive the same action id and, for a task, the same handle. A fresh click
+  (new timestamp) or a new opening is independent. Cancelling one request does not
+  cancel delivery for another waiting request.
 - `available: false` with a typed `reason` (`plugin_tab_server_unavailable`,
   `plugin_tab_resource_failed`) when the server is not mounted or the read failed. A read
   that returns refused A2UI opens the tab empty with the HS1 reason.

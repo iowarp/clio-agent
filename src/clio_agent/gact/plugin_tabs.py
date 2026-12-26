@@ -21,6 +21,7 @@ import logging
 import threading
 import weakref
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -140,6 +141,14 @@ class _Refresh:
 
 
 @dataclass
+class _PendingAction:
+    """One delivery shared by the requests still waiting for this click."""
+
+    task: asyncio.Task[dict[str, Any]]
+    waiters: int = 0
+
+
+@dataclass
 class TabState:
     """One open tab in one session."""
 
@@ -158,7 +167,7 @@ class TabState:
     #: The mounted server the watch was started on; a remount drops it (HS3).
     watch_proxy: Any = None
     opening_id: str = ""
-    actions: dict[str, dict[str, Any]] = field(default_factory=dict)
+    actions: dict[str, dict[str, Any] | _PendingAction] = field(default_factory=dict)
     #: The person's language when the tab was opened, so a pushed re-read keeps it.
     locale: str | None = None
     refresh: _Refresh = field(default_factory=_Refresh)
@@ -916,15 +925,12 @@ class PluginTabs:
             str(action.get("timestamp") or ""),
             context,
         )
-        with self._lock:
-            seen = actions.get(idempotency_key)
-        if seen is not None:
-            return dict(seen)
-        action_id = new_record_id()
-        provider = login_provider(name)
-        try:
+
+        async def deliver() -> dict[str, Any]:
+            action_id = new_record_id()
+            provider = login_provider(name)
             if provider:
-                result = {
+                result: dict[str, Any] = {
                     "name": name,
                     "status": "accepted",
                     "action_id": action_id,
@@ -952,14 +958,36 @@ class PluginTabs:
                         ),
                     )
                 result = outcome.wire(action_id)
-                # The action may change what the server says it reaches (a site added on
-                # a page, say): the next search in a running turn reads it as it is now.
+            # A cancellation during the instruction refresh must not replay the click.
+            with self._lock:
+                actions[idempotency_key] = dict(result)
+            if not provider:
                 await refresh_server(self._app, state.scope.namespace)
+            return result
+
+        with self._lock:
+            pending = actions.get(idempotency_key)
+            if isinstance(pending, dict):
+                return dict(pending)
+            if pending is None:
+                task = asyncio.create_task(deliver())
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+                pending = _PendingAction(task)
+                actions[idempotency_key] = pending
+            pending.waiters += 1
+        try:
+            return dict(await asyncio.shield(pending.task))
         except ServerActionError as exc:
             raise PluginTabError(exc.status, exc.reason, str(exc)) from exc
-        with self._lock:
-            actions[idempotency_key] = dict(result)
-        return result
+        finally:
+            with self._lock:
+                pending.waiters -= 1
+                if not pending.waiters and actions.get(idempotency_key) is pending:
+                    del actions[idempotency_key]
+            if not pending.waiters and pending.task.cancel():
+                with suppress(asyncio.CancelledError):
+                    await pending.task
 
     def apply_task_result(self, session_id: str, opening: str, result: Any) -> None:
         """Apply a terminal result only to the opening that submitted its task."""
