@@ -76,6 +76,7 @@ class _A2aSession:
     uncertain_tasks: dict[str, str] = field(default_factory=dict)
     on_settings: SettingsCallback | None = None
     turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    settings_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     exchange: asyncio.Task[ExternalAgentTurnOutcome] | None = None
 
 
@@ -436,12 +437,12 @@ class A2aExternalAgent(ExternalAgent):
         return "\n".join(chunks)
 
     def _check_settings_context(
-        self, result: Mapping[str, Any], requested: str, rec: _A2aSession | None = None
+        self, result: Mapping[str, Any] | None, requested: str, rec: _A2aSession | None = None
     ) -> None:
         """An omitted context echoes the request, not a later turn's context."""
         if rec is not None:
             self._check_session(rec)
-        if result.get("contextId", requested) != requested or (
+        if (result is not None and result.get("contextId", requested) != requested) or (
             rec is not None and rec.context_id != requested
         ):
             raise ExternalAgentError(
@@ -925,6 +926,15 @@ class A2aExternalAgent(ExternalAgent):
                 f"A2A agent {self.declaration.id!r} does not advertise {A2A_SETTINGS_EXTENSION_URI}",
                 reason="a2a_settings_unsupported",
             )
+        context_id = rec.context_id
+        # Replies replace the entire list, even when edits target different options.
+        async with rec.settings_lock:
+            self._check_settings_context(None, context_id, rec)
+            return await self._set_setting(rec, config_id, value)
+
+    async def _set_setting(
+        self, rec: _A2aSession, config_id: str, value: str | bool
+    ) -> ExternalAgentSettingsState:
         _setting, clean_value = validate_setting_value(rec.settings, config_id, value)
         context_id = rec.context_id
         res = as_mapping(

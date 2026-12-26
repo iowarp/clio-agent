@@ -385,6 +385,7 @@ class _AcpSession:
     active_turn: _ActiveTurn | None = None
     turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     steer_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    settings_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     questions: dict[int | str, asyncio.Event] = field(default_factory=dict)
 
     def retire_questions(self) -> None:
@@ -1644,10 +1645,28 @@ class AcpExternalAgent(ExternalAgent):
             )
         return rec.settings
 
+    def _check_settings_session(self, rec: _AcpSession, remote_id: str) -> None:
+        if self._sessions.get(rec.session_id) is not rec or rec.remote_session_id != remote_id:
+            raise ExternalAgentError(
+                "The ACP session changed while applying the setting.",
+                reason="external_agent_session_changed",
+                session_id=rec.session_id,
+            )
+
     async def set_setting(
         self, session_id: str, config_id: str, value: str | bool
     ) -> ExternalAgentSettingsState:
         rec = self._require_session(session_id)
+        remote_id = rec.remote_session_id
+        # Replies replace the entire list, even when edits target different options.
+        async with rec.settings_lock:
+            self._check_settings_session(rec, remote_id)
+            return await self._set_setting(rec, config_id, value)
+
+    async def _set_setting(
+        self, rec: _AcpSession, config_id: str, value: str | bool
+    ) -> ExternalAgentSettingsState:
+        session_id = rec.session_id
         before = rec.settings
         setting, clean_value = validate_setting_value(before, config_id, value)
         params: dict[str, Any] = {
@@ -1660,15 +1679,7 @@ class AcpExternalAgent(ExternalAgent):
         result = as_mapping(
             await rec.client.request("session/set_config_option", params, timeout=_CONFIG_TIMEOUT_S)
         )
-        if (
-            self._sessions.get(session_id) is not rec
-            or rec.remote_session_id != params["sessionId"]
-        ):
-            raise ExternalAgentError(
-                "The ACP session changed while applying the setting.",
-                reason="external_agent_session_changed",
-                session_id=session_id,
-            )
+        self._check_settings_session(rec, params["sessionId"])
         raw_options = result.get("configOptions")
         if raw_options is not None:
             new_state = replace_settings_state(
