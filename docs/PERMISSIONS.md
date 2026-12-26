@@ -561,8 +561,11 @@ short-root sweep removes any of these:
   (`short_root_owner_gone`, `short_root_target_gone`);
 - an old temp stand-in that a home's `clio-u` root replaced (`short_root_superseded`).
 
-A root whose hash doesn't match the path it names isn't CLIO's, and the sweep leaves
-it alone.
+A root whose hash doesn't match the path it names isn't CLIO's, and both startup
+sweeps leave it alone. A separate CLIO home or a private `CLIO_RUNTIME_STATE_DIR`
+limits cleanup to roots representing that instance's configuration, data, state,
+cache, scratch and pinned runtime directories. The default install (including
+Desktop with its normal host pin) still retires stale roots for deleted homes.
 
 ### Network chokepoint + deny mode (#978/#979)
 

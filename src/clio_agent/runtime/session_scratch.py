@@ -483,10 +483,15 @@ def _base_dir(kind: str, target: Path | None = None) -> Path | None:
     return _same_drive_base(Path(tempfile.gettempdir()), target)
 
 
-def _short_path(target: Path, role: ShortRootRole) -> Path:
+def short_root_digest(target: str, size: int) -> str:
+    """Return the path identity used by short-root writers and both startup sweeps."""
     import hashlib  # noqa: PLC0415
 
-    digest = hashlib.sha256(os.path.normcase(str(target)).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(os.path.normcase(target).encode("utf-8")).hexdigest()[:size]
+
+
+def _short_path(target: Path, role: ShortRootRole) -> Path:
+    digest = short_root_digest(str(target), 16)
     owner = os.getuid() if hasattr(os, "getuid") else "w"
     bases = [base for kind in role.bases if (base := _base_dir(kind, target)) is not None]
     fallback = _same_drive_base(Path(tempfile.gettempdir()), target)
@@ -885,7 +890,52 @@ def sweep(last_activity: Callable[[str], float | None], *, now: float | None = N
     return removed
 
 
-def _orphaned(short: Path) -> bool:
+def short_root_owner_check() -> Callable[[str, str], bool]:
+    """Match an ownership record to its name and, for isolated launches, to this home."""
+    from clio_agent.arc import home_runtime  # noqa: PLC0415
+    from clio_agent.platform_paths import path_is_within  # noqa: PLC0415
+
+    pinned = home_runtime.pinned_state_dir()
+    default = home_runtime.desktop_managed() or (
+        paths.allow_legacy_host_state()
+        and not paths.has_explicit_root("data")
+        and not paths.has_explicit_root("cache")
+        and not paths.has_explicit_root("config")
+    )
+    roots: set[Path] = set()
+    if pinned is not None or not default:
+        roots = {
+            paths.user_config_dir(),
+            paths.user_data_dir(),
+            paths.user_state_dir(),
+            paths.user_cache_dir(),
+            scratch_root(),
+        }
+        if pinned is not None:
+            roots.add(pinned)
+    resolved = {root.resolve() for root in roots}
+    roots.update(resolved)
+
+    def matches(owner: str, digest: str) -> bool:
+        if not owner or short_root_digest(owner, len(digest)) != digest:
+            return False
+        if not roots:
+            return True
+        target = Path(owner)
+        # Reject foreign names before probing their targets, then exclude junction escapes.
+        if ".." in target.parts or not any(path_is_within(target, root) for root in roots):
+            return False
+        try:
+            real = target.resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            trace.event("SCRATCH", "short_root_owner_unresolved path=%s error=%r", target, exc)
+            return False
+        return any(path_is_within(real, root) for root in resolved)
+
+    return matches
+
+
+def _orphaned(short: Path, matches: Callable[[str, str], bool]) -> bool:
     """Whether ``short`` is this user's short root and the folder it serves is gone.
 
     A link serves its target. A stand-in's target may not exist yet (a cache is named before
@@ -896,17 +946,18 @@ def _orphaned(short: Path) -> bool:
         info = short.lstat()
         if not _mine(info):
             return False
+        digest = short.name.rsplit("-", 1)[1]
         if stat.S_ISLNK(info.st_mode) or short.is_junction():
             target = os.readlink(short)
             for prefix in ("\\\\?\\", "\\??\\"):
                 target = target.removeprefix(prefix)
-            return not os.path.lexists(target)
+            return matches(target.rstrip("\\/"), digest) and not os.path.lexists(target)
         if not stat.S_ISDIR(info.st_mode):
             return False
         owner = (short / _OWNER_FILE).read_text(encoding="utf-8").strip()
     except OSError:
         return False
-    return bool(owner) and not Path(owner).parent.exists()
+    return matches(owner, digest) and not Path(owner).parent.exists()
 
 
 def sweep_short_roots() -> list[Path]:
@@ -919,6 +970,7 @@ def sweep_short_roots() -> list[Path]:
 
     owner = os.getuid() if hasattr(os, "getuid") else "w"
     name = re.compile(rf"clio-{re.escape(str(owner))}-[0-9a-f]{{16}}")
+    matches = short_root_owner_check()
     bases = set(short_root_bases())
     removed: list[Path] = []
     for base in sorted(bases):
@@ -927,7 +979,7 @@ def sweep_short_roots() -> list[Path]:
         except OSError:
             continue
         for short in entries:
-            if not name.fullmatch(short.name) or not _orphaned(short):
+            if not name.fullmatch(short.name) or not _orphaned(short, matches):
                 continue
             try:
                 if short.is_junction():
@@ -965,6 +1017,8 @@ __all__ = [
     "short_root",
     "short_root_bases",
     "short_root_budget",
+    "short_root_digest",
+    "short_root_owner_check",
     "short_uv_cache",
     "socket_safe_dir",
     "socket_safe_temp",
