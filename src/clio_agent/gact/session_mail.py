@@ -19,6 +19,7 @@ from clio_agent.arc.task_types import (
 )
 from clio_agent.gact.assignment_report import notice_report, reports_work
 from clio_agent.gact.child_wait_notice import is_waiting_notice, resolved_wait
+from clio_agent.gact.child_yield_notice import is_stale as stale_yield
 from clio_agent.gact.native_work import now
 from clio_agent.gact.restart_interruptions import note_resumed_turn
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
@@ -383,9 +384,14 @@ class SessionMail:
                         )
                     result_notices.append(identity)
                 self.collection(caller, tuple(result_notices))
-            # Rendering runs outside the writer lock. A decision can settle after stage()
-            # but before this model input; do not fail the turn or lose its other mail.
-            retired = {item.id for item in staged.items if resolved_wait(self.history, item)}
+            # While rendering outside the writer lock, a question can close or a child
+            # can resume or stop. Drop only the obsolete notice, not the turn's other mail.
+            retired = {
+                item.id
+                for item in staged.items
+                if resolved_wait(self.history, item)
+                or (self.app is not None and stale_yield(self.app, item))
+            }
             if retired:
                 if rendered_content:
                     rendered_content = tuple(
