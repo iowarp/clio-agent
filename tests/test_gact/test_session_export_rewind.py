@@ -28,11 +28,13 @@ from clio_agent.gact import connector_setup, context, task_operations
 from clio_agent.gact import session_export as session_export_mod
 from clio_agent.gact.app import build_app
 from clio_agent.gact.artifacts.registry import get_registry
+from clio_agent.gact.assignment_rewind import ExcludedFollowUps
 from clio_agent.gact.builder.records import write_records
 from clio_agent.gact.legacy_transcript_bound import legacy_spill_dir
 from clio_agent.gact.semantic_trace_file import FileSemanticTraceBackend
 from clio_agent.gact.server_boot import process_arc
 from clio_agent.gact.session_export import build_transcript
+from clio_agent.gact.session_export_active import resolve_active_branch
 from clio_agent.gact.session_export_archive import (
     build_archive_with_summary,
     build_session_export_with_summary,
@@ -762,6 +764,40 @@ def test_future_rewind_and_delete_record_rollback_and_keep_audit_intact(
         assert session_after is not None
         assert len(session_after.metadata["rollback_history"]) == 2
         assert "call_keep" in session_after.metadata["last_rollback"]["deleted_call_ids"]
+
+
+def test_excluded_follow_up_requires_input_turn_attribution() -> None:
+    """A prepared locator cannot establish which turn consumed an input on its own."""
+    excluded = ExcludedFollowUps(turn_ids={"removed"})
+    events = [
+        {
+            "event_id": identity,
+            "event_type": "session.input.prepared",
+            "payload": {"record": {"id": identity}},
+        }
+        for identity in ("first", "second", "unconfirmed")
+    ]
+    turns = {"first": SimpleNamespace(turn_id="kept"), "second": SimpleNamespace(turn_id="removed")}
+    history = SimpleNamespace(recipient_input=lambda sid, identity: turns.get(identity))
+    app = SimpleNamespace(state=SimpleNamespace())
+    unavailable = resolve_active_branch(
+        app, "child", session={}, messages=[], raw_events=events, excluded=excluded
+    )
+    assert not unavailable.active_events
+    assert unavailable.discarded_events == tuple(events)
+    assert {issue["event_id"] for issue in unavailable.ambiguous_issues} == {
+        "first",
+        "second",
+        "unconfirmed",
+    }
+
+    app.state.task_history = history
+    resolved = resolve_active_branch(
+        app, "child", session={}, messages=[], raw_events=events, excluded=excluded
+    )
+    assert resolved.active_events == (events[0],)
+    assert resolved.discarded_events == tuple(events[1:])
+    assert [issue["event_id"] for issue in resolved.ambiguous_issues] == ["unconfirmed"]
 
 
 def test_ambiguous_historical_permission_fails_closed_and_surfaces_issue(

@@ -1512,8 +1512,24 @@ def resolve_active_branch(
             else:
                 rec_tid = str(rec_map.get("turn_id") or "")
                 if excluded and not rec_tid and rec_map.get("id"):
-                    receipt = history.recipient_input(sid, str(rec_map["id"]))
-                    if receipt and receipt.turn_id in excluded.turn_ids:
+                    # A prepared input names a receipt, not the turn that admitted it.
+                    receipt = (
+                        history.recipient_input(sid, str(rec_map["id"]))
+                        if history is not None
+                        else None
+                    )
+                    if not receipt or not receipt.turn_id:
+                        dropped_events.append(ev)
+                        issues.append(
+                            {
+                                "reason": "ambiguous_rolled_back_event",
+                                "event_id": str(ev.get("event_id") or ""),
+                                "event_type": etype,
+                                "detail": "No input receipt identifies the turn after rollback.",
+                            }
+                        )
+                        continue
+                    if receipt.turn_id in discarded_turns:
                         dropped_events.append(ev)
                         continue
                 raw_notifs = rec_map.get("notification_ids")
