@@ -51,6 +51,17 @@ _HTTP_TIMEOUT_S = 30.0
 _STREAM_TIMEOUT_S = 3600.0
 
 
+def _settings_list(result: Mapping[str, Any]) -> list[Any]:
+    """Only an explicit array, including [], can replace the confirmed settings."""
+    options = result.get("settings", result.get("configOptions"))
+    if not isinstance(options, list):
+        raise ExternalAgentError(
+            "The connected agent did not return a valid settings list.",
+            reason="a2a_settings_invalid",
+        )
+    return options
+
+
 @dataclass
 class _A2aSession:
     session_id: str
@@ -296,6 +307,7 @@ class A2aExternalAgent(ExternalAgent):
                         opt_in_settings=True,
                     )
                 )
+                raw_options = _settings_list(res)
             except ExternalAgentError as exc:
                 if require_settings:
                     raise
@@ -308,7 +320,6 @@ class A2aExternalAgent(ExternalAgent):
                 )
             else:
                 self._check_settings_context(res, context_id)
-                raw_options = res.get("settings", res.get("configOptions", ()))
 
         settings_state = replace_settings_state(
             protocol="a2a",
@@ -441,7 +452,7 @@ class A2aExternalAgent(ExternalAgent):
     def _apply_settings_update(
         self,
         rec: _A2aSession,
-        raw_options: Any,
+        raw_options: list[Any],
         on_settings: SettingsCallback | None,
         *,
         skip_unchanged: bool = False,
@@ -479,6 +490,27 @@ class A2aExternalAgent(ExternalAgent):
         cb = on_settings or rec.on_settings
         if cb is not None:
             cb(new_state)
+
+    def _apply_settings_notification(
+        self,
+        rec: _A2aSession,
+        update: Mapping[str, Any],
+        on_settings: SettingsCallback | None,
+        *,
+        context_id: str,
+    ) -> None:
+        """An invalid optional notification must not interrupt the conversation."""
+        try:
+            options = _settings_list(update)
+        except ExternalAgentError as exc:
+            logger.warning(
+                "a2a_settings_update_ignored agent=%s session=%s reason=%s",
+                self.declaration.id,
+                rec.session_id,
+                exc.reason,
+            )
+            return
+        self._apply_settings_update(rec, options, on_settings, context_id=context_id)
 
     def _settle_task(self, rec: _A2aSession, state: str) -> tuple[ExternalAgentTurnStatus, str]:
         """Keep a continuation only for an explicit pause, not for loss of visibility."""
@@ -580,9 +612,9 @@ class A2aExternalAgent(ExternalAgent):
                 as_mapping(result.get("metadata")).get(A2A_SETTINGS_EXTENSION_URI)
             )
             if ext_meta and ("settings" in ext_meta or "configOptions" in ext_meta):
-                self._apply_settings_update(
+                self._apply_settings_notification(
                     rec,
-                    ext_meta.get("settings", ext_meta.get("configOptions")),
+                    ext_meta,
                     on_settings,
                     context_id=str(ext_meta.get("contextId") or result_ctx),
                 )
@@ -724,9 +756,9 @@ class A2aExternalAgent(ExternalAgent):
                         )
                     if frame.get("method") == "settings/updated":
                         upd = as_mapping(frame.get("params"))
-                        self._apply_settings_update(
+                        self._apply_settings_notification(
                             rec,
-                            upd.get("settings", upd.get("configOptions")),
+                            upd,
                             on_settings,
                             context_id=str(upd.get("contextId") or ""),
                         )
@@ -745,9 +777,9 @@ class A2aExternalAgent(ExternalAgent):
                         as_mapping(result.get("metadata")).get(A2A_SETTINGS_EXTENSION_URI)
                     )
                     if ext_meta and ("settings" in ext_meta or "configOptions" in ext_meta):
-                        self._apply_settings_update(
+                        self._apply_settings_notification(
                             rec,
-                            ext_meta.get("settings", ext_meta.get("configOptions")),
+                            ext_meta,
                             on_settings,
                             context_id=str(ext_meta.get("contextId") or result_ctx),
                         )
@@ -866,7 +898,7 @@ class A2aExternalAgent(ExternalAgent):
                 if rec.settings is before:
                     self._apply_settings_update(
                         rec,
-                        res.get("settings", res.get("configOptions", ())),
+                        _settings_list(res),
                         None,
                         context_id=context_id,
                         skip_unchanged=not rec.settings_pending,
@@ -908,8 +940,9 @@ class A2aExternalAgent(ExternalAgent):
             )
         )
         self._check_settings_context(res, context_id, rec)
-        raw_options = res.get("settings", res.get("configOptions"))
-        if raw_options is None:
+        if "settings" in res or "configOptions" in res:
+            raw_options = _settings_list(res)
+        else:
             raw_options = [
                 {**item.to_dict(), "currentValue": clean_value}
                 if item.id == config_id
