@@ -19,8 +19,9 @@ import asyncio
 import importlib
 import logging
 import threading
+import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Request
 
@@ -357,6 +358,7 @@ def register_boot_health_route(app: FastAPI) -> None:
         BackendInfo,
         Capabilities,
         CapabilityFlags,
+        HealthResponse,
         ListSessionsResponse,
         ListWorkspacesResponse,
         TransportFlags,
@@ -379,31 +381,40 @@ def register_boot_health_route(app: FastAPI) -> None:
 
         return sandbox_row_wire(current_sandbox_row(app))
 
-    @app.get("/v1/health", name="_clio_boot_health")
-    async def _boot_health() -> dict[str, Any]:
+    @app.get("/v1/health", name="_clio_boot_health", response_model=HealthResponse)
+    async def _boot_health() -> JSONResponse:
         from clio_agent.gact import boot_timing  # noqa: PLC0415
 
         readiness, pending = boot_timing.readiness(app)
-        failure = boot_timing.startup_failure(app)
-        payload: dict[str, Any] = {
-            "status": (
-                "ok" if readiness == "ready" else ("error" if readiness == "failed" else "starting")
-            ),
-            "overall_status": (
-                "healthy"
-                if readiness == "ready"
-                else ("unhealthy" if readiness == "failed" else "degraded")
-            ),
-            "readiness": readiness,
-            "starting": pending,
+        overall: Literal["ready", "degraded", "unavailable"]
+        if readiness == "failed":
+            overall, status = "unavailable", "error"
+        elif readiness == "starting":
+            overall, status = "degraded", "starting"
+        else:
+            overall, status = "ready", "ok"
+        health = HealthResponse(
+            healthy=overall != "unavailable",
+            uptime_s=max(0, int(time.time() - app.state.started_at)),
+            overall_status=overall,
+            integrations=[],
+            tool_hooks_installed=getattr(app.state, "tool_hooks_installed", None),
+            readiness=readiness,
+            starting=pending,
+            failure=boot_timing.startup_failure(app),
+        )
+        # Keep the boot-only fields for callers that predate the shared health contract.
+        payload = {
+            **health.model_dump(mode="json", exclude_none=True),
+            "tool_hooks_installed": health.tool_hooks_installed,
+            "status": status,
             "version": __version__,
             "api_version": GACT_BACKEND_VERSION,
             "contract_version": CONTRACT_VERSION,
-            "integrations": [],
         }
-        if failure is not None:
-            payload["startup_failure"] = failure
-        return payload
+        if health.failure is not None:
+            payload["startup_failure"] = health.failure
+        return JSONResponse(status_code=200 if health.healthy else 503, content=payload)
 
     @app.get("/v1/sessions", name="_clio_boot_sessions")
     async def _boot_sessions(
