@@ -472,9 +472,7 @@ def register_boot_health_route(app: FastAPI) -> None:
         rows = app.state.workspaces.list()
         return project_for_request(
             request,
-            v3=lambda: JSONResponse(
-                content={"workspaces": [workspace_to_v3(r.to_wire()) for r in rows]}
-            ),
+            v3=lambda: JSONResponse(content={"workspaces": [workspace_to_v3(r) for r in rows]}),
             v2=lambda: ListWorkspacesResponse(workspaces=[Workspace(**r.to_wire()) for r in rows]),
         )
 
