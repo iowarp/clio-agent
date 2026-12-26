@@ -26,9 +26,10 @@ from clio_agent.gact.external_agents.manager import (
     ExternalAgentManager,
 )
 from clio_agent.gact.external_agents.types import ExternalAgentError
-from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.session_records import InvalidCursorError, PageQuery, encode_cursor
+from clio_agent.gact.turn_runner import TurnAdmissionError
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 if TYPE_CHECKING:
@@ -425,6 +426,17 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.post("/v1/sessions/{sid}/external-agent/land")
     async def land_session_external_agent_branch(sid: str, request: Request) -> dict[str, Any]:
         body = await json_body(request, route="POST /v1/sessions/{sid}/external-agent/land")
+        runner = app.state.turn_runner
+        await runner.settle_admission(sid)
+        try:
+            with runner.session_change(sid):
+                return await _land_branch(sid, body)
+        except TurnAdmissionError as exc:
+            raise _http_error(
+                ExternalAgentError("Landing requires an idle session", reason="session_busy")
+            ) from exc
+
+    async def _land_branch(sid: str, body: dict[str, Any]) -> dict[str, Any]:
         binding, land_fn = _session_launcher_op(sid, "land_branch")
         cwd = str(binding.get("cwd") or "")
         base_branch = str(
@@ -447,12 +459,10 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         title = str(body.get("title") or (session.title if session else "")).strip()
         if (
             session is None
-            or session.status in {"running", "waiting_permission"}
+            or session.status in {"running", "stopping", "waiting_permission", "waiting_user"}
             or binding.get("pending_rewind")
         ):
-            raise _http_error(
-                ExternalAgentError("Landing requires an idle session", reason="session_busy")
-            )
+            raise TurnAdmissionError(sid)
         deps.guard_direct_destructive_action(
             app,
             session_id=sid,
@@ -464,9 +474,9 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
         try:
             mgr = _manager(app)
-            await mgr.settle_workspace(mgr.get_agent(str(binding["id"])), binding)
+            await join_cleanup(mgr.settle_workspace(mgr.get_agent(str(binding["id"])), binding))
             result = dict(
-                await run_off_loop(
+                await join_off_loop(
                     land_fn,
                     cwd,
                     base_branch=base_branch,
