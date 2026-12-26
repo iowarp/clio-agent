@@ -119,6 +119,16 @@ def _capture(root: Path, ref: str) -> None:
     git("update-ref", ref, tip, "")
 
 
+def _move_snapshot(git: partial[str], source: str, destination: str) -> None:
+    """Only one of the writer and a reconnecting recovery can claim a prepared snapshot."""
+    tip = git("rev-parse", "--verify", source)
+    git(
+        "update-ref",
+        "--stdin",
+        data=f"create {destination} {tip}\ndelete {source} {tip}\n".encode(),
+    )
+
+
 def _prepare_restore(work: partial[str], current: str, target: str) -> None:
     """Check for collisions and refresh only the temporary index."""
     work("read-tree", target)
@@ -229,23 +239,35 @@ class Checkpoints:
     def snapshot(self) -> str:
         """Capture the pre-rewind checkout before the host commits its recovery intent."""
         identity = uuid4().hex
-        _capture(_root(self.workspace), self.prefix + identity)
+        _capture(_root(self.workspace), self.prefix + identity + "-prepared")
         return identity
 
     def restore(self, point: Mapping[str, Any], before: str) -> str:
         """Retain a rollback ref before replacing the files and the index."""
         identity = str(point.get("id") or "")
-        if not point.get("files") or not re.fullmatch(r"[0-9a-f]{32}", identity):
+        if not point.get("files") or not all(
+            re.fullmatch(r"[0-9a-f]{32}", key) for key in (identity, before)
+        ):
             raise CoderError("Invalid checkpoint", reason="checkpoint_invalid_ref")
         git = partial(_git, _root(self.workspace))
         current, target = self.prefix + before, self.prefix + identity
+        # An ACP reply can be lost even for a pre-write refusal. On recovery, retire
+        # that unused snapshot without overwriting newer edits, including on retry.
+        prepared, retired = target + "-prepared", target + "-retired"
+        refs = git("for-each-ref", "--format=%(refname)", prepared, retired).splitlines()
+        if prepared in refs:
+            _move_snapshot(git, prepared, retired)
+            return before
+        if retired in refs:
+            return before
         git("rev-parse", "--verify", f"{target}^^")
-        expected_head = git("rev-parse", "--verify", f"{current}^^")
+        pending = current + "-prepared"
+        expected_head = git("rev-parse", "--verify", f"{pending}^^")
         write_started = False
         try:
             with TemporaryDirectory(dir=Path(git("rev-parse", "--absolute-git-dir"))) as tmp:
                 work = partial(git, index=str(Path(tmp) / "index"))
-                _prepare_restore(work, current, target)
+                _prepare_restore(work, pending, target)
                 # The snapshot's first parent holds the real index, not the working files.
                 staged_changes = git(
                     "diff-index",
@@ -253,7 +275,7 @@ class Checkpoints:
                     "--name-only",
                     "-z",
                     "--ignore-submodules=none",
-                    f"{current}^",
+                    f"{pending}^",
                     "--",
                 )
                 if staged_changes or git("rev-parse", "--verify", "HEAD") != expected_head:
@@ -261,7 +283,8 @@ class Checkpoints:
                         "The Git index or HEAD changed during rewind. Review before retrying.",
                         reason="checkpoint_checkout_changed",
                     )
-                # Even a failed read-tree -u may already have changed checkout files.
+                # Publish recovery intent before read-tree -u can change even one file.
+                _move_snapshot(git, pending, current)
                 write_started = True
                 work("read-tree", "-m", "-u", current, target)
             git("read-tree", f"{target}^")

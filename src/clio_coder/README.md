@@ -80,12 +80,15 @@ rewind modes are available. `paired` restores files and a fork of native
 history; `files` keeps the conversation; `summary` starts a new engine session
 with excerpts of the kept conversation and leaves files alone. Before swapping,
 CLIO archives the continuation and records the peer's recovery snapshot. If
-Code refuses a rewind before writing, no recovery is needed. For a file
-collision, move the conflicting file aside before retrying. An interrupted
-restore blocks turns and landing. To restore the prior state, POST
+CLIO receives a pre-write refusal, no recovery is needed. For a file
+collision, move the conflicting file aside before retrying. A lost reply
+or interrupted restore blocks turns and landing. To recover, POST
 `{"mode":"recover","message_id":"<pending_rewind.message_id>"}` to the same
 `/v1/sessions/{sid}/rewind` endpoint. Recovery requires the original plugin,
 worktree and archive, and passes through the same destructive-action gate.
+If the worktree's snapshot still shows that Code never started writing,
+recovery leaves the checkout alone. Once writes may have begun, or for older
+snapshots without that distinction, it restores the pre-rewind checkout.
 
 ## Thread profiles
 
