@@ -12,6 +12,7 @@ Shared route dependencies travel on :class:`GactDeps`.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -299,6 +300,46 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         )
 
+    def _publish_peer_rewind(
+        sid: str, mode: str, prior_metadata: dict[str, Any], prior_count: int
+    ) -> None:
+        """Notify other views of the settled checkpoint, even on interruption."""
+        current = app.state.sessions.get(sid)
+        if current is None:
+            return
+        was_pending = bool(prior_metadata["external_agent"].get("pending_rewind"))
+        pending = bool(current.metadata["external_agent"].get("pending_rewind"))
+        record = current.metadata.get("last_rollback")
+        transcript_changed = record != prior_metadata.get("last_rollback")
+        if mode == "recover":
+            # The transcript can already be restored when file recovery fails.
+            # Never replay deletions from the previous rollback we just restored.
+            transcript_changed = (
+                transcript_changed
+                or prior_count != current.message_count
+                or (was_pending and not pending)
+            )
+            record = {}
+        if not transcript_changed and was_pending == pending:
+            return
+
+        # The legacy event and replay log must not carry the peer's continuation or seed.
+        metadata = session_to_v3(current).get("metadata", {})
+        payload = Session(**replace(current, metadata=metadata).to_wire()).model_dump(
+            exclude_none=True
+        )
+        if transcript_changed:
+            _publish_rollback_events(
+                sid,
+                operation="rewind",
+                deleted_ids=record.get("deleted_message_ids", []),
+                target_message_id=record.get("target_message_id", ""),
+                include_target=record.get("include_target", False),
+                session_payload=payload,
+            )
+        else:
+            app.state.bus.publish(Event(type="session.updated", session_id=sid, payload=payload))
+
     async def _commit_rollback(  # #1334: awaited; the ledger replace is store RPCs
         sid: str,
         *,
@@ -308,6 +349,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         target_message_id: str = "",
         include_target: bool = False,
         memory_scope: str = "gact_visible_transcript_only",
+        publish: bool = True,
     ) -> dict[str, Any]:
         from clio_agent.gact.session_input import withdraw_message_inputs
 
@@ -347,14 +389,15 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             raise session_not_found(sid)
         await run_off_loop(record_rollback_event, app, sid, rollback_record)
         session_payload = Session(**updated.to_wire()).model_dump(exclude_none=True)
-        _publish_rollback_events(
-            sid,
-            operation=operation,
-            deleted_ids=deleted_ids,
-            session_payload=session_payload,
-            target_message_id=target_message_id,
-            include_target=include_target,
-        )
+        if publish:
+            _publish_rollback_events(
+                sid,
+                operation=operation,
+                deleted_ids=deleted_ids,
+                session_payload=session_payload,
+                target_message_id=target_message_id,
+                include_target=include_target,
+            )
         return {
             "session_id": sid,
             "operation": operation,
@@ -500,9 +543,17 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                     or manager.session_binding(sid) != binding
                 ):
                     raise TurnAdmissionError(sid)
-                return await _rewind_to_message(
-                    sid, sess, target_message_id, include_target, mode, manager
-                )
+                # The peer's intent is temporary until the final binding write. Keep
+                # the session slot through publication, including joined cancellation.
+                prior_metadata, prior_count = sess.metadata, sess.message_count
+                try:
+                    return await _rewind_to_message(
+                        sid, sess, target_message_id, include_target, mode, manager
+                    )
+                finally:
+                    await join_off_loop(
+                        _publish_peer_rewind, sid, mode, prior_metadata, prior_count
+                    )
         except TurnAdmissionError as exc:
             raise _http_error(
                 ExternalAgentError("Rewind requires an idle session", reason="session_busy")
@@ -578,6 +629,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                         target_message_id=target_message_id,
                         include_target=include_target,
                         memory_scope="peer_and_transcript",
+                        publish=False,
                     )
                 )
             result["session"] = app.state.sessions.get(sid).to_wire()

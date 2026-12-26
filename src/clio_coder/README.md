@@ -93,6 +93,13 @@ If the recovery reply is lost, retrying completes the pending operation without
 reapplying a finished restore over newer edits. Saved turn checkpoints remain
 reusable.
 
+Other live views receive the settled checkpoint state in `session.upserted`
+(GACT 0.3). An interrupted rewind exposes `metadata.external_agent.pending_rewind`
+with the target message ID. Recovery sends `session.rewind` with an empty
+`deleted_message_ids` list so clients can reload the transcript without sending
+its contents on the stream. If files still need recovery, the session remains
+pending even after the transcript is restored.
+
 For `files`, `paired` and recovery that restores files, CLIO requires the
 connected Code runtime to advertise `_meta.checkpoints.idempotentRecovery: true`
 alongside `supported: true` during ACP initialization. An older runtime can
