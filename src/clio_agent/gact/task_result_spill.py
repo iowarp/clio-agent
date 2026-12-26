@@ -20,16 +20,18 @@ compacts its context first if the report pushes it past the threshold.
 A string result is saved as text; any other result as indented JSON whose parse
 equals the result, and each long multi-line text field in it (a child's report) is
 also saved beside it as its own text file, so the report reads as written instead of
-as one escaped JSON line. The file name carries a digest of the content, so reading
-the same result again reuses the file; the handle is in the trace. New files are
+as one escaped JSON line. A digest names each result, but only byte-identical files
+are reused. Edited files stay in place; the original gets a numbered name. New files are
 staged together before the parent's retained history is checked for publication.
 """
 
 from __future__ import annotations
 
+import filecmp
 import hashlib
 import json
 import os
+import stat
 import tempfile
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, ExitStack, nullcontext
@@ -59,7 +61,7 @@ def _workspace_root(app: Any, session_id: str) -> Path:
     return Path(root) if root else spill_root(Path.cwd())
 
 
-def _text_fields(path: Path, value: Any, stage: Callable[[Path, bytes], None]) -> dict[str, str]:
+def _text_fields(path: Path, value: Any, stage: Callable[[Path, bytes], Path]) -> dict[str, str]:
     """Write each long multi-line text field of a mapping result beside its JSON file."""
     if not isinstance(value, Mapping):
         return {}
@@ -71,23 +73,43 @@ def _text_fields(path: Path, value: Any, stage: Callable[[Path, bytes], None]) -
     for key, field in value.items():
         if isinstance(field, str) and "\n" in field and len(field) > RESULT_EXCERPT_CHARS:
             target = path.with_name(f"{path.stem}-{positions[key]}.md")
-            stage(target, field.encode("utf-8"))
-            texts[str(key)] = str(target)
+            texts[str(key)] = str(stage(target, field.encode("utf-8")))
     return texts
+
+
+def _matches(target: str, content: bytes) -> bool:
+    """Compare without loading a second copy of a potentially large report."""
+    expected = memoryview(content)
+    chunk = 64 * 1024
+    with open(target, "rb") as stream:
+        for offset in range(0, len(content), chunk):
+            if stream.read(chunk) != expected[offset : offset + chunk]:
+                return False
+        return not stream.read(1)
 
 
 def _write_once(
     path: Path, data: bytes, value: Any, publication: AbstractContextManager[None] | None
-) -> dict[str, str]:
+) -> tuple[Path, dict[str, str]]:
     """Stage the entire result outside the session's exportable folder before disclosure."""
     pending: list[tuple[str, str]] = []
     with ExitStack() as cleanup:
 
-        def stage(destination: Path, content: bytes) -> None:
-            target = win_extended_path(destination)
-            # Older Windows writes expanded LF to CRLF under the same content digest.
-            if os.path.isfile(target) and os.path.getsize(target) == len(content):
-                return
+        def stage(destination: Path, content: bytes) -> Path:
+            candidate = destination
+            version = 0
+            while True:
+                target = win_extended_path(candidate)
+                try:
+                    info = os.lstat(target)
+                except FileNotFoundError:
+                    break
+                if not stat.S_ISREG(info.st_mode):
+                    raise FileExistsError(f"Not a regular task result file: {candidate}")
+                if info.st_size == len(content) and _matches(target, content):
+                    return candidate
+                version += 1
+                candidate = destination.with_stem(f"{destination.stem}-v{version}")
             if not pending:
                 os.makedirs(win_extended_path(path.parent), exist_ok=True)
             handle, temporary = tempfile.mkstemp(
@@ -97,15 +119,30 @@ def _write_once(
             with os.fdopen(handle, "wb") as stream:
                 stream.write(content)
             pending.append((temporary, target))
+            return candidate
 
-        stage(path, data)
+        primary = stage(path, data)
         texts = _text_fields(path, value, stage)
         if pending:
+            races: list[tuple[str, str]] = []
             with publication if publication is not None else nullcontext():
                 for temporary, target in pending:
-                    os.replace(temporary, target)
-            cleanup.pop_all()
-        return texts
+                    # Publish without replacing a file created during staging.
+                    try:
+                        if os.name == "nt":
+                            os.rename(temporary, target)
+                        else:
+                            os.link(temporary, target)
+                    except FileExistsError:
+                        races.append((temporary, target))
+            # Concurrent readers may have published the same result. Compare
+            # their files only after releasing the history guards.
+            for temporary, target in races:
+                if not stat.S_ISREG(os.lstat(target).st_mode) or not filecmp.cmp(
+                    temporary, target, shallow=False
+                ):
+                    raise FileExistsError(f"Task result changed during publication: {target}")
+        return primary, texts
 
 
 def save_task_result(
@@ -125,7 +162,7 @@ def save_task_result(
         handle: The task handle, traced with the file.
         value: The (selected) result.
         encoded: ``value`` as the compact JSON the size bound was measured on.
-        publication: Revalidate the read after staging and guard only the final renames.
+        publication: Revalidate the read after staging and guard only final publication.
 
     Returns:
         ``result`` (``None``), ``result_file`` (path, size, reason) and
@@ -151,11 +188,12 @@ def save_task_result(
         "reason": TASK_RESULT_SAVED_REASON,
     }
     try:
-        texts = _write_once(path, data, value, publication)
+        primary, texts = _write_once(path, data, value, publication)
+        saved["path"] = str(primary)
         if texts:
             saved["text_files"] = texts
         # A report reads as written from its own text file; JSON is written line by line.
-        first = next(iter(texts.values()), str(path))
+        first = next(iter(texts.values()), saved["path"])
         saved["read_with"] = f'fs_read_file(path="{first}", offset=1)'
     except OSError as exc:
         saved = {**saved, "reason": TASK_RESULT_SAVE_FAILED_REASON, "error": str(exc)}

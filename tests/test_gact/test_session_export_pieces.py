@@ -108,6 +108,19 @@ def test_export_preserves_distinct_task_reports_and_exact_line_endings(
     links = report["result_file"]["text_files"]
     assert links == save(dict(reversed(fields.items())))["result_file"]["text_files"]
     plain = save(fields["Summary"])
+    edited = {}
+    for path in (report["result_file"]["path"], links["a:b"], plain["result_file"]["path"]):
+        target = Path(path)
+        original = target.read_bytes()
+        edited[target] = original.replace(b"report", b"edited")
+        target.write_bytes(edited[target])
+    report = save(fields)
+    plain = save(fields["Summary"])
+    assert save(fields) == report
+    assert save(fields["Summary"]) == plain
+    assert {path: path.read_bytes() for path in edited} == edited
+    assert report["result_file"]["text_files"]["summary"] == links["summary"]
+    links = report["result_file"]["text_files"]
     transcript = {
         "session": {"id": "sess_root", "workspace_id": "ws"},
         "tool_records": [{"output": report}, {"output": plain}],
