@@ -359,6 +359,7 @@ class SessionStore:
         self._cache_cap = cache_capacity()
         self._lifecycle_observer: Callable[[str, Session], None] | None = None
         self._initializing: set[str] = set()
+        self._deleting: set[str] = set()
         # Bumped by every row write/forget (under ``self._lock``); ``_written`` keeps
         # each session's latest stamp so an unlocked row read can tell whether a
         # write raced it (:meth:`_load_rows`).
@@ -487,25 +488,31 @@ class SessionStore:
         session = None if body is None else self._decode(sid, body)
         return None if session is None else self._remember(session)
 
-    def _persist(self, session: Session, *, after_unlock: ExitStack | None = None) -> None:
-        """Order writes under the lock; a caller may defer only the acknowledgement."""
+    def _queue(self, session: Session, *, lifecycle: bool = False) -> WriteTickets:
+        """Update the resident row and order its storage write under the same lock."""
         self._mark_written(session.id)
         try:
-            columns = record_columns(session)
-            body = json.dumps(asdict(session), sort_keys=True)
-            if after_unlock is None:
-                self._records.put(columns, body)
-            else:
-                tickets = self._records.submit_put(columns, body)
-                after_unlock.callback(self._confirm, session.id, self._write_stamp, tickets)
+            tickets = self._records.submit_put(
+                record_columns(session),
+                json.dumps(asdict(session), sort_keys=True),
+                lifecycle=lifecycle,
+            )
         except BaseException:
             self._forget(session.id)
             raise
         self._remember(session)
+        return tickets
+
+    def _persist(
+        self, session: Session, *, after_unlock: ExitStack, lifecycle: bool = False
+    ) -> None:
+        """Confirm this write after releasing the registry lock, before the next effect."""
+        tickets = self._queue(session, lifecycle=lifecycle)
+        after_unlock.callback(self._confirm, session.id, self._write_stamp, tickets)
 
     def _confirm(self, sid: str, stamp: int, tickets: WriteTickets) -> None:
         try:
-            self._records.settle_put(tickets)
+            self._records.settle_write(tickets)
         except BaseException:
             with self._lock:
                 if self._written.get(sid) == stamp:
@@ -641,6 +648,8 @@ class SessionStore:
             creation_hook_state="pending" if creation_id else "unknown",
         )
         with ExitStack() as after_unlock, self._lock:
+            if sid in self._deleting:
+                raise RuntimeError("Session deletion is still running")
             existing = self._row(sid)
             if existing is not None:
                 if (
@@ -669,18 +678,22 @@ class SessionStore:
         fails immediately instead of blocking a shared worker or repeating effects.
         """
         _require_creation_worker()
-        with self._lock:
+        with ExitStack() as after_unlock, self._lock:
             sess = self._row(sid)
             if sess is None:
                 raise ValueError("Prepared session is unavailable")
             if not sess.creation_digest:
                 return sess
+            # A terminal state can already be queued but not yet confirmed.
+            if sid in self._initializing:
+                raise RuntimeError("Session initialization is already running")
             if sess.creation_hook_state in {"completed", "interrupted"}:
                 if not sess.creation_lifecycle_confirmed:
                     raise ValueError("Session initialization receipts are inconsistent")
+                # A timed-out receipt can still be in the retrying writer's read overlay.
+                if self._records.row_pending(sid):
+                    self._persist(sess, after_unlock=after_unlock, lifecycle=True)
                 return sess
-            if sid in self._initializing:
-                raise RuntimeError("Session initialization is already running")
             self._initializing.add(sid)
         try:
             return self._finish_creation(sess, cancel_event=cancel_event)
@@ -703,18 +716,16 @@ class SessionStore:
                     raise RuntimeError("Trusted session creation requires its lifecycle observer")
                 self._observe_lifecycle("session.created", sess)
                 if trusted:
-                    with self._lock:
+                    with ExitStack() as after_unlock, self._lock:
                         sess.creation_lifecycle_confirmed = True
-                        self._persist(sess)
+                        self._persist(sess, after_unlock=after_unlock, lifecycle=True)
         except BaseException:
             # Trusted task creation can already have a confirmed Core event
             # whose reply was lost. Retain its stable address for reconciliation.
             if trusted:
                 raise
             # No session exists that clio-core has no record of.
-            with self._lock:
-                self._records.delete(sid)
-                self._forget(sid)
+            self._remove(sid, rollback_creation=True)
             raise
         # Reuse known-unattempted initialization. An admitted hook with no
         # completion receipt is uncertain and must never be replayed by reuse.
@@ -722,21 +733,23 @@ class SessionStore:
             raise HookCancelled("session-start")
         # No hook can run: no 'started' receipt, so a crash here leaves 'pending' (re-run).
         receipted = not trusted or hooks.session_start_may_run_hooks(sid)
-        if trusted:
-            with self._lock:
-                if sess.creation_hook_state != "pending":
-                    raise RuntimeError(
-                        f"SessionStart effects are unconfirmed for {sid}; inspect before retrying"
-                    )
-                try:
-                    if receipted:
-                        sess.creation_hook_state = "started"
-                        self._persist(sess)
-                except BaseException:
-                    # This process knows the hook was never called. A restart
-                    # seeing a persisted 'started' receipt remains uncertain.
-                    sess.creation_hook_state = "pending"
-                    raise
+        if trusted and sess.creation_hook_state != "pending":
+            raise RuntimeError(
+                f"SessionStart effects are unconfirmed for {sid}; inspect before retrying"
+            )
+        if trusted and receipted:
+            try:
+                with ExitStack() as after_unlock, self._lock:
+                    sess.creation_hook_state = "started"
+                    self._persist(sess, after_unlock=after_unlock, lifecycle=True)
+            except BaseException:
+                # No dispatch happened. Order the correction after any late 'started'
+                # write; a restart that sees only 'started' still refuses replay.
+                with self._lock:
+                    current = self._identity.get(sid, sess)
+                    current.creation_hook_state = "pending"
+                    self._queue(current, lifecycle=True)
+                raise
         try:
             hooks.dispatch_session_start(
                 session_id=sid,
@@ -751,16 +764,16 @@ class SessionStore:
             )
         except HookCancelled as error:
             if trusted and error.cleanup_confirmed:
-                with self._lock:
+                with ExitStack() as after_unlock, self._lock:
                     sess.creation_hook_state = (
                         "pending" if error.invocation_started is False else "interrupted"
                     )
-                    self._persist(sess)
+                    self._persist(sess, after_unlock=after_unlock, lifecycle=True)
             raise
         if trusted:
-            with self._lock:
+            with ExitStack() as after_unlock, self._lock:
                 sess.creation_hook_state = "completed"
-                self._persist(sess)
+                self._persist(sess, after_unlock=after_unlock, lifecycle=True)
         return sess
 
     def get(self, sid: str) -> Optional[Session]:
@@ -834,14 +847,34 @@ class SessionStore:
             sid = self._records.most_recent_id()
             return None if sid is None else self._row(sid)
 
-    def delete(self, sid: str) -> bool:
+    def _remove(self, sid: str, *, rollback_creation: bool = False) -> Session | None:
+        """Hide the queued deletion from writers, retaining its row for a failed erase."""
         with self._lock:
             existing = self._row(sid)
-            existed = existing is not None
-            if existed:
-                self._records.delete(sid)
+            if existing is None:
+                return None
+            if sid in self._initializing:
+                raise RuntimeError("Session initialization is still running")
+            tickets = self._records.submit_delete(sid)
+            self._deleting.add(sid)
             self._forget(sid)
-        if existed:
+        try:
+            self._records.settle_write(tickets)
+        except BaseException:
+            if not rollback_creation:
+                # The writer keeps retrying. Supersede even a late delete with the
+                # original row and the current bucket so the erase can be retried.
+                with self._lock:
+                    self._queue(existing, lifecycle=True)
+            raise
+        finally:
+            with self._lock:
+                self._deleting.discard(sid)
+        return existing
+
+    def delete(self, sid: str) -> bool:
+        existing = self._remove(sid)
+        if existing is not None:
             from clio_agent import run_secrets  # noqa: PLC0415
 
             run_secrets.forget(sid)  # what a script gave this conversation ends with it
@@ -850,9 +883,8 @@ class SessionStore:
             from clio_agent.gact.hooks import dispatch_session_end  # noqa: PLC0415
 
             dispatch_session_end(session_id=sid)
-            assert existing is not None
             self._observe_lifecycle("session.deleted", existing)
-        return existed
+        return existing is not None
 
     def move_workspace(
         self, target: str, moves: Mapping[str, dict[str, Any] | None]
@@ -1062,12 +1094,12 @@ class SessionStore:
         A row that gained a real interaction time meanwhile (a new message) keeps it.
         """
 
-        with self._lock:
-            for sid, when in times.items():
+        for sid, when in times.items():
+            with ExitStack() as after_unlock, self._lock:
                 session = self._row(sid)
                 if session is not None and not session.last_interaction_at and when:
                     session.last_interaction_at = when
-                    self._persist(session)
+                    self._persist(session, after_unlock=after_unlock)
 
     # ---- introspection hooks (for /v1/memory/stats + tests) ----------
 
