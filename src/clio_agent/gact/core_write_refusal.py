@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from clio_agent.arc.clio_core_disk_guard import DISK_LOW
 from clio_agent.arc.clio_core_retry import last_lost_put_write, last_lost_put_write_ever
 from clio_agent.gact.session_records import WRITE_FAILED_REASON
+from clio_agent.gact.transcript_file import erase_failure_message
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.runtime import trace
 
@@ -170,6 +171,7 @@ def unhandled_refusal(
     info = _refusal(str(scope.get("path") or ""))
     if info is not None and erase_details is not None:
         info.details["session_erase"] = erase_details
+        info.message = erase_failure_message(info.message, erase_details)
     return _response(info) if info is not None else None
 
 

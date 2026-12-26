@@ -75,12 +75,10 @@ class TranscriptNotReadyError(ClioError):
 
 
 class TranscriptEraseError(ClioError):
-    """clio-core could not erase a session's transcript; nothing else was removed.
+    """A transcript erase failed before removing this session's record.
 
-    Raised by the delete seam (``DELETE /v1/sessions/{id}``, ``/clear``) before the
-    session row, the in-memory ledger or the file copy is touched, so the session
-    stays and repeating the request finishes the erase (every step is idempotent).
-    Served as a 503 with ``recoverable: true``.
+    Other sessions in the request may already be gone. Repeating the request
+    finishes the erase (every step is idempotent). Served as a recoverable 503.
     """
 
     def __init__(self, session_id: str, cause: BaseException) -> None:
@@ -93,6 +91,15 @@ class TranscriptEraseError(ClioError):
             details=details,
         )
         self.session_id = session_id
+
+
+def erase_failure_message(message: str, details: dict[str, Any]) -> str:
+    """Distinguish records already deleted in this request from the failed session."""
+    if not (deleted := details.get("deleted_session_ids")):
+        return message
+    count = len(deleted)
+    removed = "1 session was" if count == 1 else f"{count} sessions were"
+    return f"{removed} already deleted by this request. {message}"
 
 
 def resolve_transcript_file() -> bool:
@@ -420,17 +427,19 @@ def install_transcript_error_handler(app: "FastAPI") -> None:
                 f"{record} Messages and other data may already have been removed. "
                 "Retry deletion when storage is available."
             )
-        else:
-            kept = "the session was kept"
-            if exc.error_type != "session_erase_failed":
-                kept += " and nothing else was deleted"
+        elif exc.error_type == "session_erase_failed":
             message = (
-                "The conversation could not be removed: clio-core did not finish erasing "
-                f"it, so {kept}. Retry to finish."
+                "CLIO kept the session record, but messages and other data may already "
+                "have been removed. Retry deletion when storage is available."
+            )
+        else:
+            message = (
+                "CLIO could not finish erasing the transcript. The session record was kept. "
+                "Retry to finish."
             )
         info = ErrorInfo(
             error=exc.error_type,
-            message=message,
+            message=erase_failure_message(message, exc.details),
             details={**exc.details, "detail": exc.message},
             recoverable=True,
         )

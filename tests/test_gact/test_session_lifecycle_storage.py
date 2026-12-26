@@ -15,8 +15,10 @@ from fastapi.testclient import TestClient
 from clio_agent.arc.batch_put import PutRecord
 from clio_agent.gact import hooks
 from clio_agent.gact.routes.sessions import register_sessions_routes
+from clio_agent.gact.routes.workspaces import register_workspaces_routes
 from clio_agent.gact.sessions import SessionStore
-from clio_agent.gact.transcript_file import install_transcript_error_handler
+from clio_agent.gact.transcript_file import TranscriptEraseError, install_transcript_error_handler
+from clio_agent.gact.turn_runner import install_turn_runner
 from clio_agent.tools.servers.shell_spill_store import spill_directory
 
 
@@ -137,3 +139,55 @@ def test_child_delete_receipt_failure_is_retryable(
         assert not ended and sessions.get(child.id) and saved.read_bytes() == b"saved"
         assert client.delete(url).status_code == 204
         assert ended == [child.id, parent.id] and not saved.exists()
+
+
+@pytest.mark.parametrize("workspace", [False, True])
+def test_partial_delete_reports_progress_and_reopens_only_survivors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workspace: bool
+) -> None:
+    app = FastAPI()
+    sessions = app.state.sessions = SessionStore()
+    app.state.workspaces = Mock(get=Mock(return_value=SimpleNamespace(root_path=str(tmp_path))))
+    app.state.task_history = Mock(tree_handles=Mock(return_value=[]))
+    app.state.a2ui_catalogs = app.state.a2ui_store = Mock()
+    runner = install_turn_runner(app)
+    parent = sessions.create(workspace_id="w")
+    child = sessions.create(
+        workspace_id="w", parent_session_id=parent.id, metadata={"session_type": "agent_task"}
+    )
+    branch = sessions.create(
+        workspace_id="other", parent_session_id=parent.id, metadata={"session_kind": "branch"}
+    )
+    running = {parent.id, child.id}
+
+    async def stop(app: FastAPI, deps: object, sid: str, children: str) -> None:
+        running.remove(sid)
+
+    monkeypatch.setattr(runner, "busy", running.__contains__)
+    monkeypatch.setattr(
+        "clio_agent.gact.routes.session_cancellation.cancel_session_state_async", stop
+    )
+    monkeypatch.setattr("clio_agent.gact.routes.session_delete.erase_session_stores", Mock())
+    deps = Mock()
+    deps.delete_session_messages.side_effect = [
+        None,
+        TranscriptEraseError(parent.id, OSError("transcript unavailable")),
+        None,
+    ]
+    register_sessions_routes(app, deps)
+    register_workspaces_routes(app, deps)
+    install_transcript_error_handler(app)
+    url = "/v1/workspaces/w" if workspace else f"/v1/sessions/{parent.id}"
+    with TestClient(app) as client:
+        response = client.delete(url)
+        assert response.status_code == 503
+        error = response.json()["error"]
+        assert error["error"] == "transcript_erase_failed" and error["recoverable"]
+        assert error["details"]["session_id"] == parent.id
+        assert error["details"]["cause"] == "OSError"
+        assert error["details"]["deleted_session_ids"] == [child.id]
+        assert sessions.get(child.id) is None and runner.retired(child.id)
+        assert sessions.get(parent.id) and not runner.retired(parent.id)
+        app.state.workspaces.delete.assert_not_called()
+        assert client.delete(url).status_code == 204
+        assert sessions.get(parent.id) is None and sessions.get(branch.id)

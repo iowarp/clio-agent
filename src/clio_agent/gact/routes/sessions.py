@@ -199,25 +199,13 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
         from clio_agent.gact.routes.session_delete import (  # noqa: PLC0415
             REASON_FLEET_SESSION_DELETED,
-            active_work,
             close_workspace_fleet,
-            session_has_active_work,
-            stop_for_delete,
         )
         from clio_agent.gact.routes.session_delete import (  # noqa: PLC0415
             delete_conversation as delete_session_record,
         )
 
-        blocked, active = await active_work(app, sid)
-        if blocked:
-            blocked, active = await stop_for_delete(app, deps, sid)
-        if blocked:
-            raise session_has_active_work(sid, active)
-        try:
-            existed = await delete_session_record(app, deps, sid, sess.workspace_id)
-        except BaseException:
-            app.state.turn_runner.reopen_admission(sid)  # it stays: usable again
-            raise
+        existed = await delete_session_record(app, deps, sid, sess.workspace_id)
         if not existed:
             raise HTTPException(
                 status_code=404,

@@ -82,6 +82,15 @@ at the destination. Deletion uses each session's own workspace, even before
 repair. In other move locations it removes only matching hard links, not
 independent files with the same name or contents.
 
+Conversation and workspace deletion check for active work before erasing any
+sessions. An erase failure can still leave a partial deletion. On
+`503 transcript_erase_failed`, `503 session_erase_failed` or
+`502 mcp_app_cleanup_failed`, `details.session_id`
+identifies the failed session. When present, `details.deleted_session_ids`
+lists records already deleted by this request, in deletion order. Retrying the
+original deletion finishes the remaining work; it does not restore those
+records. Surviving sessions can accept new turns.
+
 If storage does not confirm the final session deletion, `503 session_erase_failed`
 identifies the affected session (possibly a child) and `store: session_records`.
 `restore_unconfirmed: false` confirms restoration of the session record and
