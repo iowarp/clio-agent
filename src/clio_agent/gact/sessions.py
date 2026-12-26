@@ -21,6 +21,7 @@ import uuid
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -356,6 +357,9 @@ class SessionStore:
         # Lightweight rollback stamp per seen session so evicted sessions need no
         # cold re-read to check whether they have rewound history.
         self._rollback_stamps: OrderedDict[str, tuple[int, str, str, int] | None] = OrderedDict()
+        self._rollback_guards: weakref.WeakValueDictionary[str, threading.RLock] = (
+            weakref.WeakValueDictionary()
+        )
 
     # ---- lifecycle ----------------------------------------------------
 
@@ -517,6 +521,11 @@ class SessionStore:
                 ancestors.append(parent_sid)
                 cur_sid = parent_sid
             return True, tuple(ancestors)
+
+    def rollback_guard(self, sid: str) -> threading.RLock:
+        """Order final publication against rollback metadata changes for this session only."""
+        with self._lock:
+            return self._rollback_guards.setdefault(sid, threading.RLock())
 
     def rollback_stamp(self, sid: str) -> tuple[int, str, str, int] | None:
         """Return ``sid``'s rollback stamp using cached state or one point read."""
@@ -864,7 +873,11 @@ class SessionStore:
         finalized turn to retry a failed flush without accumulating twice.
         """
 
-        with self._lock:
+        changes_branch = metadata_patch is not None and (
+            "last_rollback" in metadata_patch or "rollback_history" in metadata_patch
+        )
+        guard = self.rollback_guard(sid) if changes_branch else nullcontext()
+        with guard, self._lock:
             sess = self._row(sid)
             if sess is None:
                 return None

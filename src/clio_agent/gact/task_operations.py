@@ -7,7 +7,8 @@ import json
 import logging
 import math
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 
@@ -374,10 +375,28 @@ class TaskOperations:
             return None
         app = self.app
 
+        @contextmanager
+        def publication() -> Iterator[None]:
+            if before_save is None:
+                yield
+                return
+            sessions = app.state.sessions
+            sid = caller.session_id
+            # Resolve the active branch outside the guard; only the final renames
+            # need to exclude a concurrent rollback of this parent.
+            stamp = sessions.rollback_stamp(sid)
+            before_save()
+            with sessions.rollback_guard(sid):
+                if sessions.rollback_stamp(sid) != stamp:
+                    raise TaskAccessDenied("Task result history changed; restart this read")
+                yield
+
         def save(value: Any, encoded: str) -> dict[str, Any]:
             if before_save is not None:
                 before_save()
-            return save_task_result(app, caller.session_id, handle, value, encoded)
+            return save_task_result(
+                app, caller.session_id, handle, value, encoded, publication=publication()
+            )
 
         return save
 

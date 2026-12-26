@@ -21,7 +21,8 @@ A string result is saved as text; any other result as indented JSON whose parse
 equals the result, and each long multi-line text field in it (a child's report) is
 also saved beside it as its own text file, so the report reads as written instead of
 as one escaped JSON line. The file name carries a digest of the content, so reading
-the same result again reuses the file; the handle is in the trace.
+the same result again reuses the file; the handle is in the trace. New files are
+staged together before the parent's retained history is checked for publication.
 """
 
 from __future__ import annotations
@@ -30,7 +31,8 @@ import hashlib
 import json
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -57,24 +59,7 @@ def _workspace_root(app: Any, session_id: str) -> Path:
     return Path(root) if root else spill_root(Path.cwd())
 
 
-def _write_once(path: Path, data: bytes) -> None:
-    target = win_extended_path(path)  # a deep home passes MAX_PATH; no-op off win32
-    # Older Windows writes expanded LF to CRLF under the same content digest.
-    if os.path.isfile(target) and os.path.getsize(target) == len(data):
-        return
-    folder = win_extended_path(path.parent)
-    os.makedirs(folder, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=folder, prefix=".partial-")
-    try:
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(data)
-        os.replace(temporary, target)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-
-
-def _text_fields(path: Path, value: Any) -> dict[str, str]:
+def _text_fields(path: Path, value: Any, stage: Callable[[Path, bytes], None]) -> dict[str, str]:
     """Write each long multi-line text field of a mapping result beside its JSON file."""
     if not isinstance(value, Mapping):
         return {}
@@ -86,13 +71,51 @@ def _text_fields(path: Path, value: Any) -> dict[str, str]:
     for key, field in value.items():
         if isinstance(field, str) and "\n" in field and len(field) > RESULT_EXCERPT_CHARS:
             target = path.with_name(f"{path.stem}-{positions[key]}.md")
-            _write_once(target, field.encode("utf-8"))
+            stage(target, field.encode("utf-8"))
             texts[str(key)] = str(target)
     return texts
 
 
+def _write_once(
+    path: Path, data: bytes, value: Any, publication: AbstractContextManager[None] | None
+) -> dict[str, str]:
+    """Stage the entire result outside the session's exportable folder before disclosure."""
+    pending: list[tuple[str, str]] = []
+    with ExitStack() as cleanup:
+
+        def stage(destination: Path, content: bytes) -> None:
+            target = win_extended_path(destination)
+            # Older Windows writes expanded LF to CRLF under the same content digest.
+            if os.path.isfile(target) and os.path.getsize(target) == len(content):
+                return
+            if not pending:
+                os.makedirs(win_extended_path(path.parent), exist_ok=True)
+            handle, temporary = tempfile.mkstemp(
+                dir=win_extended_path(path.parent.parent), prefix=".partial-"
+            )
+            cleanup.callback(Path(temporary).unlink, missing_ok=True)
+            with os.fdopen(handle, "wb") as stream:
+                stream.write(content)
+            pending.append((temporary, target))
+
+        stage(path, data)
+        texts = _text_fields(path, value, stage)
+        if pending:
+            with publication if publication is not None else nullcontext():
+                for temporary, target in pending:
+                    os.replace(temporary, target)
+            cleanup.pop_all()
+        return texts
+
+
 def save_task_result(
-    app: Any, session_id: str, handle: str, value: Any, encoded: str
+    app: Any,
+    session_id: str,
+    handle: str,
+    value: Any,
+    encoded: str,
+    *,
+    publication: AbstractContextManager[None] | None = None,
 ) -> dict[str, Any]:
     """Save ``value`` for ``session_id`` and return the fields that replace the result.
 
@@ -102,6 +125,7 @@ def save_task_result(
         handle: The task handle, traced with the file.
         value: The (selected) result.
         encoded: ``value`` as the compact JSON the size bound was measured on.
+        publication: Revalidate the read after staging and guard only the final renames.
 
     Returns:
         ``result`` (``None``), ``result_file`` (path, size, reason) and
@@ -127,8 +151,7 @@ def save_task_result(
         "reason": TASK_RESULT_SAVED_REASON,
     }
     try:
-        _write_once(path, data)
-        texts = _text_fields(path, value)
+        texts = _write_once(path, data, value, publication)
         if texts:
             saved["text_files"] = texts
         # A report reads as written from its own text file; JSON is written line by line.

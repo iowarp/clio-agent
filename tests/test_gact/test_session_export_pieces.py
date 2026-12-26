@@ -9,6 +9,8 @@ import io
 import json
 import re
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -29,6 +31,7 @@ from clio_agent.gact.session_export_pieces import (
     viewer_loader_script,
 )
 from clio_agent.gact.session_export_viewer import write_archive_review
+from clio_agent.gact.task_access import TaskAccessDenied
 from clio_agent.gact.task_result_spill import save_task_result
 from clio_agent.tools.servers.shell_spill_store import spill_directory
 
@@ -124,6 +127,41 @@ def test_export_preserves_distinct_task_reports_and_exact_line_endings(
             assert len(exported(saved["path"])) == saved["bytes"]
         assert json.loads(exported(report["result_file"]["path"])) == fields
         assert exported(plain["result_file"]["path"]) == fields["Summary"].encode()
+
+
+def test_refused_task_publication_leaves_only_previously_saved_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_AGENT_STATE_DIR", str(tmp_path / "state"))
+    app = FastAPI()
+    app.state.workspaces = {"ws": SimpleNamespace(root_path=str(tmp_path))}
+    app.state.sessions = {"sess_root": SimpleNamespace(workspace_id="ws")}
+    folder = spill_directory(tmp_path, session_id="sess_root")
+
+    @contextmanager
+    def publication(allowed: bool) -> Iterator[None]:
+        if not allowed:
+            assert set(folder.iterdir()) == set(prior)
+            raise TaskAccessDenied("Task result history changed")
+        yield
+
+    retained = {"body": "retained\n" * 500}
+    save_task_result(
+        app, "sess_root", "task", retained, json.dumps(retained), publication=publication(True)
+    )
+    prior = {file: file.read_bytes() for file in folder.iterdir()}
+    assert len(prior) == 2
+    discarded = {"body": "discarded\n" * 500}
+    with pytest.raises(TaskAccessDenied):
+        save_task_result(
+            app,
+            "sess_root",
+            "task",
+            discarded,
+            json.dumps(discarded),
+            publication=publication(False),
+        )
+    assert {file: file.read_bytes() for file in folder.parent.rglob("*") if file.is_file()} == prior
 
 
 def _make_message(
