@@ -1,5 +1,5 @@
 # Files a CLIO server start opens, relative to their import-path folder.
-# Written by scripts/record_server_imports.py; read by runtime/document_install.
+# Written by scripts/record_server_imports.py; read by runtime/prewarm.
 __future__.py
 _ast_unparse.py
 _asyncio.pyd

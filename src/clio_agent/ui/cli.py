@@ -819,15 +819,12 @@ def run_serve(
     # Bundled runtimes omit __pycache__ to keep unpack small; skip writing ~2,000
     # .pyc files on the first-launch import path (synchronous writes + AV scans).
     sys.dont_write_bytecode = True
-    # Pre-zipped runtimes already ship compiled bytecode in clio-pure.zip; avoid
-    # importing document_install (and its document/office graph) on every serve.
+    # Pre-zipped runtimes already ship compiled bytecode in clio-pure.zip.
     if sys.platform == "win32" and not any(p.endswith("clio-pure.zip") for p in sys.path):
         from clio_agent import paths  # noqa: PLC0415
 
         if not paths.runtime_prewarm_marker_path().is_file():
-            from clio_agent.runtime.document_install import (  # noqa: PLC0415
-                prewarm_runtime_if_cold,
-            )
+            from clio_agent.runtime.prewarm import prewarm_runtime_if_cold  # noqa: PLC0415
 
             prewarm_runtime_if_cold()
     from clio_agent.gact.app import run_server
