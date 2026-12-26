@@ -21,7 +21,6 @@ import logging
 import threading
 import weakref
 from collections.abc import Callable, Mapping
-from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -144,7 +143,7 @@ class _Refresh:
 class _PendingAction:
     """One delivery shared by the requests still waiting for this click."""
 
-    task: asyncio.Task[dict[str, Any]]
+    task: asyncio.Task[dict[str, Any]] = field(init=False)
     waiters: int = 0
 
 
@@ -812,7 +811,12 @@ class PluginTabs:
     # -- actions -----------------------------------------------------------------
 
     def _apply_result(
-        self, key: TabKey, opening: str, raw_result: Any
+        self,
+        key: TabKey,
+        opening: str,
+        raw_result: Any,
+        *,
+        still_pending: Callable[[], bool] | None = None,
     ) -> builtins.list[PayloadOutcome] | None:
         """Apply a server result's A2UI to the tab (HS2 for tab surfaces)."""
 
@@ -821,6 +825,13 @@ class PluginTabs:
         resources = a2ui_resources(result_blocks(raw_result))
         if not resources:
             return None
+
+        def current() -> TabState | None:
+            state = self._open.get(key)
+            if state is None or state.opening_id != opening:
+                return None
+            return state if still_pending is None or still_pending() else None
+
         lifecycle = new_lifecycle()
         outcomes: list[PayloadOutcome] = []
         for resource in resources:
@@ -828,8 +839,8 @@ class PluginTabs:
             try:
                 messages = payload_messages(resource)
                 with self._lock:
-                    state = self._open.get(key)
-                    if state is None or state.opening_id != opening:
+                    state = current()
+                    if state is None:
                         return outcomes or None
                     before = state.surfaces
                     after, applied = apply_batch(
@@ -859,8 +870,8 @@ class PluginTabs:
                 outcome.reason, outcome.detail = refusal.reason, refusal.detail
             if outcome.reason:
                 with self._lock:
-                    state = self._open.get(key)
-                    if state is None or state.opening_id != opening:
+                    state = current()
+                    if state is None:
                         return outcomes or None
                     publish_refusal(
                         self._app, state.session_id, state.scope, tool="", outcome=outcome
@@ -878,6 +889,7 @@ class PluginTabs:
             new_record_id,
         )
         from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
+        from clio_agent.gact.view_call_cancel import report_late_failure  # noqa: PLC0415
         from clio_agent.gact.view_call_ledger import tab_action  # noqa: PLC0415
 
         key: TabKey = (session_id, plugin, tab)
@@ -926,7 +938,10 @@ class PluginTabs:
             context,
         )
 
-        async def deliver() -> dict[str, Any]:
+        async def deliver(owner: _PendingAction) -> dict[str, Any]:
+            def still_pending() -> bool:
+                return actions.get(idempotency_key) is owner
+
             action_id = new_record_id()
             provider = login_provider(name)
             if provider:
@@ -942,6 +957,9 @@ class PluginTabs:
                 }
             else:
                 await egress_declared.approve_click(self._app, session_id, state, surface, action)
+                with self._lock:
+                    if not still_pending():
+                        raise asyncio.CancelledError
                 with tab_action(opening):
                     outcome = await deliver_server_action(
                         self._app,
@@ -949,7 +967,9 @@ class PluginTabs:
                         state.scope,
                         name,
                         context,
-                        apply=lambda raw: self._apply_result(key, opening, raw),
+                        apply=lambda raw: self._apply_result(
+                            key, opening, raw, still_pending=still_pending
+                        ),
                         place="page" if state.declared.get("placement") == "primary" else "tab",
                         place_title=request_locale.localized(
                             state.declared.get("titles"),
@@ -960,6 +980,8 @@ class PluginTabs:
                 result = outcome.wire(action_id)
             # A cancellation during the instruction refresh must not replay the click.
             with self._lock:
+                if not still_pending():
+                    raise asyncio.CancelledError
                 actions[idempotency_key] = dict(result)
             if not provider:
                 await refresh_server(self._app, state.scope.namespace)
@@ -970,14 +992,21 @@ class PluginTabs:
             if isinstance(pending, dict):
                 return dict(pending)
             if pending is None:
-                task = asyncio.create_task(deliver())
-                self._tasks.add(task)
-                task.add_done_callback(self._tasks.discard)
-                pending = _PendingAction(task)
+                pending = _PendingAction()
                 actions[idempotency_key] = pending
+                pending.task = asyncio.create_task(deliver(pending))
+                self._tasks.add(pending.task)
+                pending.task.add_done_callback(self._tasks.discard)
             pending.waiters += 1
         try:
-            return dict(await asyncio.shield(pending.task))
+            # A cancelled waiter must neither cancel a sibling's delivery nor
+            # leave a shield reporting its eventual exception as unhandled.
+            await asyncio.wait({pending.task})
+            return dict(pending.task.result())
+        except asyncio.CancelledError:
+            if pending.waiters == 1:
+                pending.task.add_done_callback(report_late_failure)
+            raise
         except ServerActionError as exc:
             raise PluginTabError(exc.status, exc.reason, str(exc)) from exc
         finally:
@@ -986,8 +1015,7 @@ class PluginTabs:
                 if not pending.waiters and actions.get(idempotency_key) is pending:
                     del actions[idempotency_key]
             if not pending.waiters and pending.task.cancel():
-                with suppress(asyncio.CancelledError):
-                    await pending.task
+                await asyncio.wait({pending.task})
 
     def apply_task_result(self, session_id: str, opening: str, result: Any) -> None:
         """Apply a terminal result only to the opening that submitted its task."""

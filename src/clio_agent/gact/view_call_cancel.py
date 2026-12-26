@@ -135,7 +135,7 @@ async def open_while_connected(
             watcher.result()
 
 
-def _report_late_failure(work: asyncio.Future[Any]) -> None:
+def report_late_failure(work: asyncio.Future[Any]) -> None:
     """A shielded worker can fail after the request that awaited it has gone."""
 
     if not work.cancelled() and (error := work.exception()) is not None:
@@ -166,7 +166,7 @@ async def run(app: Any, invoke: Callable[[], Any], *, request: Any = None) -> An
     except asyncio.CancelledError:
         logger.info("%s reason=caller_cancelled", VIEW_CALL_CANCELLED)
         event.set()
-        work.add_done_callback(_report_late_failure)
+        work.add_done_callback(report_late_failure)
         raise
     finally:
         if watcher is not None:
@@ -183,6 +183,7 @@ __all__ = [
     "cancel_all",
     "event",
     "open_while_connected",
+    "report_late_failure",
     "requested",
     "run",
 ]
