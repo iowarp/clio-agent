@@ -221,19 +221,9 @@ async def start(app: Any) -> None:
             raise PermissionError("Execution permissions changed; obtain new approval")
 
     async def cancel_owner(task: TaskSnapshot, caller: TaskCaller) -> dict[str, Any]:
+        if task.kind in {"Session", "Subagent"}:
+            return await app.state.conversations.cancel_task(caller, task)
         current = TaskAccess(history, caller).require(task.handle, "control")
-        if current.kind in {"Session", "Subagent"}:
-            ext_mgr = getattr(app.state, "external_agents", None)
-            if ext_mgr is not None and (
-                binding := ext_mgr.session_binding(current.owner.session_id)
-            ):
-                result = await ext_mgr.cancel(current.owner.session_id)
-                if binding.get("protocol") == "a2a" and not result.get("cancelled"):
-                    return {
-                        "handle": current.handle,
-                        "error": result.get("reason") or "a2a_cancellation_unconfirmed",
-                    }
-            return await app.state.conversations.cancel(caller, current.handle)
         if current.kind == "Question":
             settled = await history.io.run(
                 app.state.questions.cancel, current.handle, caller=caller

@@ -17,6 +17,7 @@ from clio_agent.arc.task_types import (
 )
 from clio_agent.gact.assignment_pending import uncertain_call
 from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.session_input import withdraw_assignment_input
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_publication import publish_control_outcome, publish_task_notice
@@ -248,6 +249,54 @@ def _members_at_request(
             and (row.terminal_at is None or row.terminal_at > stamp)
         )
     )
+
+
+async def cancel_task(
+    self: Conversations, caller: TaskCaller, selected: TaskSnapshot
+) -> dict[str, Any]:
+    """Pin the selected turn through peer confirmation and local cancellation admission."""
+    handle = selected.handle
+    reserved = False
+
+    def reserve() -> TaskSnapshot | str:
+        nonlocal reserved
+        # Serialize with follow-up admission, never hold the history lock across peer I/O.
+        with self.history.serialized():
+            current = TaskAccess(self.history, caller).require(handle, "control")
+            self.require_execution_owner(current)
+            if current.turn != selected.turn:
+                return "stale_task_turn"
+            if current.terminal_at is not None:
+                return current
+            if handle in self._pending_task_cancels:
+                return "task_cancellation_pending"
+            self._pending_task_cancels.add(handle)
+            reserved = True
+            return current
+
+    try:
+        if selected.kind == "Subagent":
+            current = await join_off_loop(reserve)
+            if isinstance(current, str):
+                return {"handle": handle, "error": current}
+        else:
+            current = TaskAccess(self.history, caller).require(handle, "control")
+            self.require_execution_owner(current)
+        if current.terminal_at is not None:
+            return {"handle": handle, "cancellation_requested": False, "status": current.status}
+        sid = current.owner.session_id
+        ext_mgr = getattr(self.app.state, "external_agents", None)
+        if ext_mgr is not None and (binding := ext_mgr.session_binding(sid)):
+            result = await ext_mgr.cancel(sid)
+            if binding.get("protocol") == "a2a" and not result.get("cancelled"):
+                return {
+                    "handle": handle,
+                    "error": result.get("reason") or "a2a_cancellation_unconfirmed",
+                }
+        return await self.cancel(caller, handle)
+    finally:
+        if reserved:
+            self._pending_task_cancels.discard(handle)
 
 
 async def cancel(

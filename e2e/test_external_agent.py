@@ -335,6 +335,12 @@ def test_weather_task(weather_server: Clio, weather: Weather) -> None:
 
     parent, child, handle = delegate()
     pending = next(iter(weather.tasks))
+    mismatch = clio.post(
+        f"/v1/sessions/{parent}/async-tasks/cancel",
+        {"tasks": [handle], "expected_turns": {handle: 2}},
+    )
+    assert mismatch == {"results": [], "errors": [{"handle": handle, "error": "stale_task_turn"}]}
+    assert pending in weather.tasks and not weather.cancelled
     cancelled = clio.post(f"/v1/sessions/{parent}/tasks/cancel", {"tasks": [handle]})
     assert not cancelled["errors"] and weather.cancelled == [pending]
     wait_for(

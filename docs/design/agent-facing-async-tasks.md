@@ -189,6 +189,14 @@ is `POST /v1/sessions/{sid}/async-tasks/cancel`, and explicit result readback is
 retain the conversation to-do contract. Dismissed task records remain readable
 through shared controls and result readback, while UI listings hide their cards.
 
+Both `POST /v1/sessions/{sid}/async-tasks/cancel` and its `/tasks/cancel` alias
+accept `{"tasks":["child"],"expected_turns":{"child":2}}`. Each optional map
+entry pins the selected handle to a positive integer turn. A mismatch returns
+`{"handle":"child","error":"stale_task_turn"}` in `errors` without contacting
+the peer or recording an intervention. Other members proceed independently;
+handles without an entry retain handle-only cancellation. While a peer confirms
+cancellation, a new follow-up on that handle is busy, not yet cancelled.
+
 ## Change delivery for observed external jobs
 
 An external job, such as a relay run that lasts hours, used to wake its owner

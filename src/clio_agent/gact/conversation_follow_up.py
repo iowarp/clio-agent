@@ -223,6 +223,13 @@ async def follow_up(
                     "reused": True,
                 }
 
+            if task.handle in self._pending_task_cancels:
+                raise FollowUpError(
+                    "child_busy",
+                    f"Child task {task.handle!r} has a cancellation in progress",
+                    handle=task.handle,
+                    status=task.status,
+                )
             if (
                 task.status == "cancelled"
                 or task.cancellation_requested_at is not None

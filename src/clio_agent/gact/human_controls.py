@@ -104,6 +104,7 @@ async def intervene(
     *,
     message: str = "",
     reason: str = "",
+    expected_turn: int | None = None,
     stop_reservation: threading.Event | None = None,
     stop_reservation_captured: bool = False,
 ) -> dict[str, Any]:
@@ -136,7 +137,14 @@ async def intervene(
 
     if action == "cancel":
         named = replace(caller, intent=reason) if reason else caller
-        effect = (await app.state.task_operations.cancel(named, handle))["outcomes"][0]
+        if expected_turn is not None and current.turn != expected_turn:
+            raise ValueError("stale_task_turn")
+        response = await app.state.task_operations.cancel(
+            named, handle, expected_turns={handle: current.turn}
+        )
+        effect = response["outcomes"][0]
+        if effect.get("error") in {"stale_task_turn", "task_cancellation_pending"}:
+            return effect  # Rejected before admission: no intervention or parent notice.
     elif action in {"pause", "resume", "restart"}:
         effect = await getattr(app.state.conversations, action)(caller, handle)
     elif action == "stop":

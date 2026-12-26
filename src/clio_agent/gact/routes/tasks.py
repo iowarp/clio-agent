@@ -45,6 +45,14 @@ class SelectedTasks(BaseModel):
     tasks: str | list[str]
 
 
+class CancelRequest(SelectedTasks):
+    """Optionally bind each cancellation to the turn the person confirmed."""
+
+    expected_turns: dict[str, Annotated[int, Field(strict=True, gt=0)]] = Field(
+        default_factory=dict
+    )
+
+
 class ObserveRequest(SelectedTasks):
     """The shared observation contract; omission preserves subscription policy."""
 
@@ -531,13 +539,15 @@ def register_task_routes(app: FastAPI) -> None:
 
     @app.post("/v1/sessions/{sid}/tasks/cancel")
     @app.post("/v1/sessions/{sid}/async-tasks/cancel")
-    async def cancel(sid: str, body: SelectedTasks) -> dict[str, Any]:
+    async def cancel(sid: str, body: CancelRequest) -> dict[str, Any]:
         caller(sid)
         selected = [body.tasks] if isinstance(body.tasks, str) else body.tasks
         results, errors = [], []
         for handle in selected:
             try:
-                effect = await intervene(app, handle, "cancel")
+                effect = await intervene(
+                    app, handle, "cancel", expected_turn=body.expected_turns.get(handle)
+                )
                 if "error" in effect:
                     errors.append({"handle": handle, "error": effect["error"]})
                 else:

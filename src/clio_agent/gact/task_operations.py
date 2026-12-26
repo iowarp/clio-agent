@@ -947,12 +947,21 @@ class TaskOperations:
                             self.history.withdraw_mail(caller.session_id, item.id)
         return errors
 
-    async def cancel(self, caller: TaskCaller, tasks: str | list[str]) -> dict[str, Any]:
+    async def cancel(
+        self,
+        caller: TaskCaller,
+        tasks: str | list[str],
+        *,
+        expected_turns: dict[str, int] | None = None,
+    ) -> dict[str, Any]:
         """Authorize and independently request each task's owner to cancel it."""
         outcomes = []
         for handle in _handles(tasks):
             try:
                 current = TaskAccess(self.history, caller).require(handle, "control")
+                if expected_turns and expected_turns.get(handle, current.turn) != current.turn:
+                    outcomes.append({"handle": handle, "error": "stale_task_turn"})
+                    continue
                 outcomes.append(await self.cancel_owner(current, caller))
             except Exception as error:
                 logger.exception(

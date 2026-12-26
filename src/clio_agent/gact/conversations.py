@@ -98,6 +98,7 @@ class Conversations:
         self._controls: dict[str, asyncio.Task[None]] = {}
         self._cancel_watches: dict[str, Callable[[], None]] = {}
         self._control_holds: set[str] = set()
+        self._pending_task_cancels: set[str] = set()
         self._closed_spawn_invocations: set[tuple[str, str]] = set()
         self._model_recording: dict[str, set[str]] = {}
         self._paused: dict[str, str] = {}
@@ -846,6 +847,7 @@ class Conversations:
     resume = on_owner_loop(conversation_controls.resume)
 
     cancel = on_owner_loop(conversation_controls.cancel)
+    cancel_task = on_owner_loop(conversation_controls.cancel_task)
 
     spawn = conversation_assignments.spawn
     follow_up = conversation_follow_up.follow_up
