@@ -62,12 +62,16 @@ marker; it does not pretend a partial excerpt is the entire match. No background
 poller or mutable cursor store is added.
 
 Historical IDs resolve only when unambiguous. Result reads return pending state
-or the stored content with its exact reference. A result whose JSON is larger
-than `limits.agent_task_output_digest_chars` is not returned inline: it is
+or the stored content with its exact reference. A result too large for the
+parent's remaining context is not returned inline: it is
 written once to the reading session's spill folder (deleted with the session)
 and the read returns `result_file` (path, size, media type, typed `reason`)
 and the head of the content in `result_excerpt`, with `result: null` (#1844).
-A string result is saved as text, anything else as indented JSON. Version-1
+A string result is saved as text, anything else as indented JSON. Long multiline
+fields also get Markdown files in `result_file.text_files`. After a workspace
+move the model sees the current `path`, `text_files` and `read_with` for those
+saved results. Recorded observations retain the original paths. Ordinary file
+references and read permissions do not change. Version-1
 `next_cursor` values from earlier releases still read paginated fragments at
 `result.preview`, identified by `chunk_field`; no new cursors are issued. Explicit
 collection is acknowledged through the recipient-input commitment used by

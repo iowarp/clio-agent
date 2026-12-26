@@ -31,6 +31,7 @@ import filecmp
 import hashlib
 import json
 import os
+import re
 import stat
 import tempfile
 from collections.abc import Callable, Mapping
@@ -145,6 +146,54 @@ def _write_once(
         return primary, texts
 
 
+def _read_hint(path: str) -> str:
+    return f'fs_read_file(path="{path}", offset=1)'
+
+
+def _moved_row(app: Any, session_id: str, row: Any) -> Any:
+    from clio_agent.gact.session_tool_output import task_result_location
+
+    saved = row.get("result_file") if isinstance(row, dict) else None
+    if not isinstance(saved, dict) or saved.get("reason") != TASK_RESULT_SAVED_REASON:
+        return row
+    original = Path(str(saved.get("path") or ""))
+    current = task_result_location(app, original, session_id=session_id)
+    if current is None or current == original:
+        return row
+    # Sidecars are versioned independently of the JSON. Keep the exact field
+    # selected by the producer even if persistence reordered the mapping.
+    moved = {**saved, "path": str(current), "read_with": _read_hint(str(current))}
+    texts = saved.get("text_files")
+    if isinstance(texts, dict) and original.suffix == ".json":
+        digest = original.stem.split("-v", 1)[0]
+        moved["text_files"] = dict(texts)
+        for key, name in texts.items():
+            path = Path(str(name))
+            if path.parent == original.parent and re.fullmatch(
+                rf"{digest}-[0-9]+(?:-v[1-9][0-9]*)?\.md", path.name
+            ):
+                target = str(current.with_name(path.name))
+                moved["text_files"][key] = target
+                if saved.get("read_with") == _read_hint(str(path)):
+                    moved["read_with"] = _read_hint(target)
+    return {**row, "result_file": moved}
+
+
+def current_task_links(app: Any, session_id: str, value: dict[str, Any]) -> dict[str, Any]:
+    """Project only saved task links, never paths inside a task's own payload."""
+    sessions = getattr(app.state, "sessions", None)
+    session = sessions.get(session_id) if sessions is not None else None
+    if not getattr(session, "metadata", {}).get("last_workspace_move"):
+        return value
+    for key in ("outcomes", "results"):  # wait_tasks and its compatibility name
+        rows = value.get(key)
+        if isinstance(rows, list):
+            moved = [_moved_row(app, session_id, row) for row in rows]
+            if any(new is not old for new, old in zip(moved, rows, strict=True)):
+                return {**value, key: moved}
+    return _moved_row(app, session_id, value)
+
+
 def save_task_result(
     app: Any,
     session_id: str,
@@ -194,7 +243,7 @@ def save_task_result(
             saved["text_files"] = texts
         # A report reads as written from its own text file; JSON is written line by line.
         first = next(iter(texts.values()), saved["path"])
-        saved["read_with"] = f'fs_read_file(path="{first}", offset=1)'
+        saved["read_with"] = _read_hint(first)
     except OSError as exc:
         saved = {**saved, "reason": TASK_RESULT_SAVE_FAILED_REASON, "error": str(exc)}
     trace.event(
@@ -245,6 +294,7 @@ def saved_result_block(row: Mapping[str, Any], index: int) -> dict[str, Any] | N
 __all__ = [
     "RESULT_EXCERPT_CHARS",
     "TASK_RESULT_SAVED_REASON",
+    "current_task_links",
     "TASK_RESULT_SAVE_FAILED_REASON",
     "save_task_result",
     "saved_result_block",

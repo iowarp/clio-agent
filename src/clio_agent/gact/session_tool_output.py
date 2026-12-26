@@ -45,12 +45,12 @@ def prior_output_keys(app: Any, session: Any) -> set[str]:
     return {workspace_key(prior.root_path)} if prior and prior.root_path else set()
 
 
-def task_result_path(
+def task_result_location(
     app: Any, requested: Path, *, workspace_id: str | None = None, session_id: str | None = None
 ) -> Path | None:
-    """Resolve a recorded primary link only inside the current owner's spill folder.
+    """Locate a recorded primary link in the current owner's store, not a read grant.
 
-    A preview supplies its authorized workspace, a citation the recorded call's session.
+    A preview supplies its authorized workspace, a citation or model read its session.
     Prior workspace paths identify links; they are never opened or searched.
     """
     if (
@@ -77,7 +77,17 @@ def task_result_path(
         return None
     if requested.parent != folder and key not in prior_output_keys(app, session):
         return None
-    current = folder / requested.name
+    return folder / requested.name
+
+
+def task_result_path(
+    app: Any, requested: Path, *, workspace_id: str | None = None, session_id: str | None = None
+) -> Path | None:
+    """Openable primary path for previews and citations; reject redirected storage."""
+    current = task_result_location(app, requested, workspace_id=workspace_id, session_id=session_id)
+    if current is None:
+        return None
+    state = user_state_dir()
     target = resolve_existing_path(current)
     if target != resolve_existing_path(state) / current.relative_to(state):
         raise PermissionError("Managed result path is redirected")
@@ -115,5 +125,6 @@ __all__ = [
     "NO_WORKSPACE_ROOT_REASON",
     "delete_session_tool_output",
     "prior_output_keys",
+    "task_result_location",
     "task_result_path",
 ]

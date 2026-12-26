@@ -21,6 +21,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from clio_agent.arc.schema import Segment
+from clio_agent.gact import context
+from clio_agent.gact.agents.context_reader import model_context_segments
 from clio_agent.gact.agents.native_presenters import native_presentation
 from clio_agent.gact.events import EventBus
 from clio_agent.gact.legacy_transcript_bound import bound_legacy_chunk_segments
@@ -147,6 +149,12 @@ def test_saved_result_follows_session_without_overwriting_a_conflict(
     register_workspaces_routes(app, Mock(spec=GactDeps))
     sid = app.state.sessions.create(workspace_id="before").id
     result = save_task_result(app, sid, "task", "original", '"original"')
+    value = {"detail": "line\n" * 500}
+    report = save_task_result(app, sid, "report", value, json.dumps(value))
+    sidecar = Path(report["result_file"]["text_files"]["detail"])
+    sidecar.write_text("edited", encoding="utf-8")
+    report = save_task_result(app, sid, "report", value, json.dumps(value))
+    recorded = json.dumps(report)
     path = Path(result["result_file"]["path"])
     target = spill_directory(tmp_path / "after", session_id=sid) / path.name
     target.parent.mkdir(parents=True)
@@ -164,6 +172,32 @@ def test_saved_result_follows_session_without_overwriting_a_conflict(
         params = {"path": path.as_posix()}
         assert client.get("/v1/workspaces/after/files/read", params=params).content == b"original"
         assert client.get("/v1/workspaces/before/files/read", params=params).status_code == 403
+
+        observation = SimpleNamespace(
+            id="obs",
+            kind="observation",
+            content={"call_id": "call", "task_read_handles": ["report"], "text": report},
+        )
+        history = Mock()
+        history.committed_observations.return_value = {"obs"}
+        token = context.set_app(app)
+        try:
+            shown = model_context_segments([observation], history, sid, "main")[0]
+            history.committed_observations.return_value = set()
+            assert model_context_segments([observation], history, sid, "main")[0].content[
+                "is_error"
+            ]
+        finally:
+            context.reset(token)
+        saved = shown.content["text"]["result_file"]
+        current = Path(saved["text_files"]["detail"])
+        assert (
+            current.parent == target.parent
+            and current.read_text(encoding="utf-8") == value["detail"]
+        )
+        assert str(current) in saved["read_with"]
+        assert json.loads(Path(saved["path"]).read_bytes()) == value
+        assert json.dumps(observation.content["text"]) == recorded
 
 
 def test_export_preserves_distinct_task_reports_and_exact_line_endings(
