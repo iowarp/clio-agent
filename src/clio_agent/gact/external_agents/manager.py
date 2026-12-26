@@ -967,9 +967,11 @@ class ExternalAgentManager:
                     raise ExternalAgentError("Recovery state changed", reason="checkpoint_busy")
                 await join_off_loop(recover_transcript, self._app, sid, pending)
                 if pending.get("before"):
-                    current = await agent.prepare_rewind(sid)
-                    await agent.rewind(sid, pending["before"], "files", before=current["id"])
-                    await self.settle_workspace(agent, binding)
+                    current = await join_cleanup(agent.prepare_rewind(sid))
+                    await join_cleanup(
+                        agent.rewind(sid, pending["before"], "files", before=current["id"])
+                    )
+                    await join_cleanup(self.settle_workspace(agent, binding))
                 await join_cleanup(self._finish_rewind(sid, agent, binding, recovering=True))
                 yield {"mode": mode, "archive_id": pending["archive_id"]}
             return
@@ -990,11 +992,12 @@ class ExternalAgentManager:
                 or binding.get("pending_rewind")
             ):
                 raise ExternalAgentError("Cannot rewind this session", reason="rewind_unsupported")
+            before = await join_cleanup(agent.prepare_rewind(sid)) if mode != "summary" else {}
             pending = {
                 "message_id": target.id,
                 "mode": mode,
                 "previous_session": binding["remote_session_id"],
-                "before": await agent.prepare_rewind(sid) if mode != "summary" else {},
+                "before": before,
             }
             pending["archive_id"] = await join_off_loop(
                 archive_continuation, self._app, sid, pending
@@ -1003,8 +1006,8 @@ class ExternalAgentManager:
                 self._persist_binding, sid, binding={**binding, "pending_rewind": pending}
             )
             try:
-                result = await agent.rewind(
-                    sid, point, mode, before=pending["before"].get("id", "")
+                result = await join_cleanup(
+                    agent.rewind(sid, point, mode, before=before.get("id", ""))
                 )
             except ExternalAgentError as exc:
                 if exc.reason == "rpc_error" and not as_mapping(exc.details.get("data")).get(
@@ -1014,7 +1017,7 @@ class ExternalAgentManager:
                         self._persist_binding, sid, binding={**binding, "pending_rewind": None}
                     )
                 raise
-            await self.settle_workspace(agent, binding)
+            await join_cleanup(self.settle_workspace(agent, binding))
             if mode != "files":
                 binding["remote_session_id"] = result["remote_session_id"]
                 binding["rewind_seed"] = ""

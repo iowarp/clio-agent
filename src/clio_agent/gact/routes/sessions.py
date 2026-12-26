@@ -1,7 +1,8 @@
 """Session lifecycle routes for the GACT server (#714); turn retry lives in turn_retry.
 
 * CRUD creates, lists, patches, and permission-gates session deletion.
-* Undo/rewind drop trailing messages and publish their lifecycle events.
+* Undo/rewind drop trailing messages and publish their lifecycle events. Peer checkpoint
+  rewinds reserve the same session slot as Land, including preparation and recovery.
 * Fork/import/export provide branching and portable JSON transfer.
 * Compaction retains the transcript; ``gact.compaction`` shrinks model-facing context.
 * Cancel cooperatively stops an in-flight turn and publishes its status.
@@ -25,7 +26,7 @@ from clio_agent.gact.events import Event
 from clio_agent.gact.message_marks import validated_session_metadata
 from clio_agent.gact.message_submission_errors import session_not_found
 from clio_agent.gact.model_policy import require_model_ref
-from clio_agent.gact.off_loop import join_off_loop, run_off_loop
+from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes._body import NonObjectBodyError, json_body
 from clio_agent.gact.routes.session_a2ui_preservation import preserve_a2ui, split_preserved_a2ui
@@ -33,6 +34,7 @@ from clio_agent.gact.routes.session_creation import register_session_creation_ro
 from clio_agent.gact.routes.session_import import register_session_import_route
 from clio_agent.gact.routes.session_list import register_session_list_route
 from clio_agent.gact.routes.side_sessions import register_side_session_routes
+from clio_agent.gact.turn_runner import TurnAdmissionError
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -42,7 +44,9 @@ from clio_agent.gact.types import (
 )
 
 if TYPE_CHECKING:
+    from clio_agent.gact.external_agents.manager import ExternalAgentManager
     from clio_agent.gact.routes.deps import GactDeps
+    from clio_agent.gact.sessions import Session as StoredSession
 
 logger = logging.getLogger(__name__)
 
@@ -473,6 +477,47 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                 ).model_dump(exclude_none=True),
             )
         include_target = bool(body.get("include_target", False))
+        manager = getattr(app.state, "external_agents", None)
+        binding = manager.session_binding(sid) if manager else None
+        mode = str(body.get("mode") or "")
+        if manager is None or not binding or not mode:
+            return await _rewind_to_message(
+                sid, sess, target_message_id, include_target, mode, manager if binding else None
+            )
+
+        from clio_agent.gact.external_agents.types import ExternalAgentError
+        from clio_agent.gact.routes.external_agents import _http_error
+
+        runner = app.state.turn_runner
+        await runner.settle_admission(sid)
+        try:
+            with runner.session_change(sid):
+                sess = app.state.sessions.get(sid)
+                if sess is None:
+                    raise session_not_found(sid)
+                if (
+                    sess.status in {"running", "stopping", "waiting_permission", "waiting_user"}
+                    or manager.session_binding(sid) != binding
+                ):
+                    raise TurnAdmissionError(sid)
+                return await _rewind_to_message(
+                    sid, sess, target_message_id, include_target, mode, manager
+                )
+        except TurnAdmissionError as exc:
+            raise _http_error(
+                ExternalAgentError("Rewind requires an idle session", reason="session_busy")
+            ) from exc
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+
+    async def _rewind_to_message(
+        sid: str,
+        sess: StoredSession,
+        target_message_id: str,
+        include_target: bool,
+        mode: str,
+        manager: ExternalAgentManager | None,
+    ) -> dict[str, Any]:
         messages = list(app.state.messages.get(sid, []))
         target_index = next(
             (index for index, message in enumerate(messages) if message.id == target_message_id),
@@ -493,10 +538,11 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         keep_end = target_index if include_target else target_index + 1
         kept = messages[:keep_end]
         deleted = messages[keep_end:]
-        manager = getattr(app.state, "external_agents", None)
-        binding = manager.session_binding(sid) if manager else None
-        mode = str(body.get("mode") or "")
-        if binding and binding.get("checkpoints") and not mode:
+        if (
+            manager is not None
+            and not mode
+            and (manager.session_binding(sid) or {}).get("checkpoints")
+        ):
             raise HTTPException(status_code=422, detail="Choose paired, files or summary rewind")
         deps.guard_direct_destructive_action(
             app,
@@ -513,21 +559,18 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             + (f" ({mode})" if mode else ""),
             reason="user_requested_session_rewind",
         )
-        if manager is not None and binding and mode:
-            from clio_agent.gact.external_agents.types import ExternalAgentError
-            from clio_agent.gact.routes.external_agents import _http_error
-
-            try:
-                async with manager.rewind(sid, kept, mode) as rewind:
-                    if mode == "recover":
-                        return {
-                            "session_id": sid,
-                            "memory_scope": "restored_continuation",
-                            **rewind,
-                        }
-                    if mode == "files":
-                        return {"session_id": sid, "memory_scope": "files_only", **rewind}
-                    result = await _commit_rollback(
+        if manager is not None and mode:
+            async with manager.rewind(sid, kept, mode) as rewind:
+                if mode == "recover":
+                    return {
+                        "session_id": sid,
+                        "memory_scope": "restored_continuation",
+                        **rewind,
+                    }
+                if mode == "files":
+                    return {"session_id": sid, "memory_scope": "files_only", **rewind}
+                result = await join_cleanup(
+                    _commit_rollback(
                         sid,
                         operation="rewind",
                         kept_messages=kept,
@@ -536,10 +579,9 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                         include_target=include_target,
                         memory_scope="peer_and_transcript",
                     )
-                result["session"] = app.state.sessions.get(sid).to_wire()
-                return {**result, **rewind}
-            except ExternalAgentError as exc:
-                raise _http_error(exc) from exc
+                )
+            result["session"] = app.state.sessions.get(sid).to_wire()
+            return {**result, **rewind}
         return await _commit_rollback(
             sid,
             operation="rewind",
