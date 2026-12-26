@@ -66,6 +66,7 @@ class ConversationOutcome:
     input_hold: str | None = None
     waiting_for_input: bool = False
     status_after_recording: Literal["idle", "error"] | None = None
+    error_status: Literal["failed", "cancelled"] = "failed"
 
 
 def note_startup_interruption(self: Conversations, sid: str) -> None:
@@ -421,7 +422,8 @@ def _finish_segment(
             and outcome.error.get("error") == "empty_response"
             and outcome.error.get("recoverable") is True
         )
-        execution_failed = outcome.error is not None and not presentation_only
+        has_error = outcome.error is not None and not presentation_only
+        terminal_status = outcome.error_status if has_error else "completed"
         output = self.history.write_content(
             segment.session_id,
             assignment_failure(self.history, details, outcome.error, outcome.outputs)
@@ -430,14 +432,14 @@ def _finish_segment(
         )
         stamp = now()
         settled_terminal = (
-            not startup_error and not gated and (execution_failed or disposition == "complete")
+            not startup_error and not gated and (has_error or disposition == "complete")
         )
         updated_turns = details.turns
         if settled_terminal and (current.turn > 1 or details.turns):
             settled_entry = AssignmentTurn(
                 turn=current.turn,
                 invocation_id=details.active_turn_invocation or current.invocation_id,
-                status="failed" if execution_failed else "completed",
+                status=terminal_status,
                 started_at=details.active_turn_started_at or current.created_at,
                 terminal_at=stamp,
                 result=output,
@@ -468,23 +470,23 @@ def _finish_segment(
         if startup_error:
             updates.update(
                 status="task_state_uncertain",
-                raw_status="failed" if execution_failed else current.raw_status,
+                raw_status=terminal_status if has_error else current.raw_status,
                 settlement="unknown",
                 progress=current.progress.model_copy(update={"message": startup_error}),
                 attention_episode=current.attention_episode or uuid4().hex,
             )
         elif settled_terminal:
             updates.update(
-                status="failed" if execution_failed else "completed",
-                raw_status="failed" if execution_failed else "completed",
+                status=terminal_status,
+                raw_status=terminal_status,
                 activity="",
                 settlement="confirmed",
                 terminal_at=stamp,
                 result=output,
                 supported_actions=("get_result", "message", "restart"),
             )
-            if execution_failed and outcome.error is not None:
-                # A failed task's progress message is its reason; without this the last
+            if has_error and outcome.error is not None:
+                # An unsuccessful task's progress message is its reason; without this the last
                 # live label (e.g. "Working") reaches the owner's wait as the cause.
                 error_details = outcome.error.get("details")
                 reason = str(

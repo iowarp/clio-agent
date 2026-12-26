@@ -1510,6 +1510,7 @@ class ExternalAgentManager:
             return ConversationOutcome(
                 outputs=outputs,
                 disposition="complete",
+                error_status="cancelled",
                 error={
                     **outputs,
                     "error": "cancelled",
