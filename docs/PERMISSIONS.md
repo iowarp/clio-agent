@@ -108,9 +108,14 @@ The gate decides in this order:
    fence blocks paths, not parts of files, so every stored secret lives under
    the secret store `storage-auth` (`paths.secret_store_dir()`): the connected
    storage vault (the GitHub account Copilot signs in with), provider API keys,
-   CLIO's Codex sign-in and MCP sign-ins. `:stored_secrets` expands to that
-   folder plus the Globus and Obsidian sign-ins CLIO relies on. A credential
-   written inline in the user `mcp.yaml` (an `env` or `headers` value under a
+   CLIO's Codex sign-in and MCP sign-ins. `:stored_secrets` covers both the
+   local `storage-auth` and any `CLIO_HOME_VAULT_DIR` override, token vaults,
+   and the Globus and Obsidian sign-ins CLIO relies on. On Windows, discovering
+   these paths leaves their permissions unchanged. Accessing the stores still
+   applies their private ACLs. Checking tool read access does not provision
+   Windows short paths for caches, plugins or services.
+
+   A credential written inline in the user `mcp.yaml` (an `env` or `headers` value under a
    key, token or `Authorization` name) is moved into the store on every write
    and once at boot over an existing file, and the declaration keeps
    `${secret.<key>}`, filled only when the server starts

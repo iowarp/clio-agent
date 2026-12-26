@@ -137,8 +137,8 @@ class AgentEntry:
         return data
 
 
-def plugin_store_root() -> Path:
-    """``<config>/plugins``; ``plugins.store_root`` overrides it (tests, isolated runs)."""
+def plugin_store_root(*, provision: bool = True) -> Path:
+    """Resolve ``plugins.store_root`` or the default, without provisioning for policy reads."""
 
     from clio_agent import conf, paths  # noqa: PLC0415 - avoid import cycle at module load
 
@@ -147,7 +147,7 @@ def plugin_store_root() -> Path:
     ).strip()
     if override:
         return Path(override).expanduser()
-    return paths.plugin_store_dir()
+    return paths.plugin_store_dir(provision=provision)
 
 
 def default_marketplace_source() -> str:

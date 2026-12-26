@@ -200,30 +200,36 @@ def user_config_dir_for(home: Path, env: Mapping[str, str]) -> Path:
     return _root("config", home=home, env=env)
 
 
-def vault_dir() -> Path:
-    """Return the home CLIO token vault directory (``<user_config_dir>/vault``)."""
-    target = user_config_dir() / "vault"
+def vault_path() -> Path:
+    """Locate the home token vault without changing its permissions."""
+    return user_config_dir() / "vault"
+
+
+def site_vault_path() -> Path:
+    """Locate the local site token vault without changing its permissions."""
+    return user_config_dir() / "site-vault"
+
+
+def _private_store_dir(target: Path, failure_reason: str) -> Path:
+    """Harden an existing Windows store on access, never during policy discovery."""
     if os.name == "nt" and target.is_dir():
         from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
 
         try:
             restrict_to_current_user(target)
         except OSError as exc:
-            logger.warning("reason=vault_dir_acl_failed path=%s error=%s", target, exc)
+            logger.warning("reason=%s path=%s error=%s", failure_reason, target, exc)
     return target
+
+
+def vault_dir() -> Path:
+    """Return the home CLIO token vault directory for access."""
+    return _private_store_dir(vault_path(), "vault_dir_acl_failed")
 
 
 def site_vault_dir() -> Path:
-    """Return the local site token vault directory (``<user_config_dir>/site-vault``)."""
-    target = user_config_dir() / "site-vault"
-    if os.name == "nt" and target.is_dir():
-        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
-
-        try:
-            restrict_to_current_user(target)
-        except OSError as exc:
-            logger.warning("reason=site_vault_dir_acl_failed path=%s error=%s", target, exc)
-    return target
+    """Return the local site token vault directory for access."""
+    return _private_store_dir(site_vault_path(), "site_vault_dir_acl_failed")
 
 
 def active_vault_dir() -> Path:
@@ -234,26 +240,23 @@ def active_vault_dir() -> Path:
     return vault_dir()
 
 
-def secret_store_dir() -> Path:
-    """Return the folder every stored sign-in token and API key lives in (``storage-auth``).
+def secret_store_path() -> Path:
+    """Locate the secret store without changing its permissions.
 
     ``CLIO_HOME_VAULT_DIR`` puts it elsewhere, for a home that uses another home's vault
-    (:func:`clio_agent.vault.default_home_vault_dir` is the standalone twin). One folder, so one read rule (``read-stored-secrets``) keeps every secret from tools.
+    (:func:`clio_agent.vault.default_home_vault_dir` is the standalone twin).
     """
     shared = None
     if os.environ.get("CLIO_HOME_VAULT_DIR", "").strip():
         from clio_agent.vault.paths_internal import home_vault_override  # noqa: PLC0415
 
         shared = home_vault_override()
-    target = shared or user_config_dir() / "storage-auth"
-    if os.name == "nt" and target.is_dir():
-        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
+    return shared or user_config_dir() / "storage-auth"
 
-        try:
-            restrict_to_current_user(target)
-        except OSError as exc:
-            logger.warning("reason=secret_dir_acl_failed path=%s error=%s", target, exc)
-    return target
+
+def secret_store_dir() -> Path:
+    """Return the folder for stored sign-in tokens and API keys (``storage-auth``) for access."""
+    return _private_store_dir(secret_store_path(), "secret_dir_acl_failed")
 
 
 def secret_file(name: str) -> Path:
@@ -414,15 +417,17 @@ def _windows_short_path(long_root: Path, tag: str, env: Mapping[str, str] | None
 
 
 def _windows_short_root(
-    long_root: Path, tag: str, env: Mapping[str, str] | None = None
+    long_root: Path, tag: str, env: Mapping[str, str] | None = None, *, provision: bool
 ) -> Path | None:
     """The short folder standing in for ``long_root``, or ``None`` when it is not shorter.
 
-    An ``owner.txt`` inside it names ``long_root``, the folder it stands in for.
+    Only provision the folder and its ``owner.txt`` on use, not for read-rule discovery.
     """
     short = _windows_short_path(long_root, tag, env)
     if len(str(short)) >= len(str(long_root)):
         return None
+    if not provision:
+        return short
     owner = short / "owner.txt"
     if not owner.is_file():
         try:
@@ -434,7 +439,7 @@ def _windows_short_root(
     return short
 
 
-def mcp_build_cache_dir(env: Mapping[str, str] | None = None) -> Path:
+def mcp_build_cache_dir(env: Mapping[str, str] | None = None, *, provision: bool = True) -> Path:
     """Return the root MCP server environments are built under (uv caches, venvs).
 
     This is :func:`user_cache_dir` except on Windows when that root is longer than
@@ -445,10 +450,10 @@ def mcp_build_cache_dir(env: Mapping[str, str] | None = None) -> Path:
     cache = _root("cache", env=env) if env is not None else user_cache_dir()
     if _platform() != "windows" or len(str(cache)) <= WINDOWS_MCP_BUILD_ROOT_MAX:
         return cache
-    return _windows_short_root(cache, _WINDOWS_MCP_BUILD_DIR, env) or cache
+    return _windows_short_root(cache, _WINDOWS_MCP_BUILD_DIR, env, provision=provision) or cache
 
 
-def plugin_store_dir(env: Mapping[str, str] | None = None) -> Path:
+def plugin_store_dir(env: Mapping[str, str] | None = None, *, provision: bool = True) -> Path:
     """Return the default plugin store, ``<config>/plugins``, kept within MAX_PATH on Windows.
 
     On Windows a ``<config>\\plugins`` longer than :data:`WINDOWS_PLUGIN_STORE_ROOT_MAX`
@@ -464,11 +469,11 @@ def plugin_store_dir(env: Mapping[str, str] | None = None) -> Path:
         if (store / "state.json").is_file():
             return store
         previous = _windows_local_base(env) / _WINDOWS_PLUGIN_STORE_DIR / short.name
-        if previous != short and (previous / "state.json").is_file():
+        if provision and previous != short and (previous / "state.json").is_file():
             from clio_agent.plugins.store_relocation import adopt_short_store  # noqa: PLC0415
 
             adopt_short_store(previous, short, store)
-    return _windows_short_root(store, _WINDOWS_PLUGIN_STORE_DIR, env) or store
+    return _windows_short_root(store, _WINDOWS_PLUGIN_STORE_DIR, env, provision=provision) or store
 
 
 #: Longest data root that keeps local managed services (``services\<host>\<name>``) in place
@@ -477,7 +482,7 @@ WINDOWS_SERVICE_DATA_ROOT_MAX = 72
 _WINDOWS_SERVICE_DATA_DIR = "clio-s"
 
 
-def service_data_root(env: Mapping[str, str] | None = None) -> Path:
+def service_data_root(env: Mapping[str, str] | None = None, *, provision: bool = True) -> Path:
     """Return the root this machine's managed services install under (``services\\...``).
 
     This is :func:`user_data_dir` except on Windows when that root is longer than
@@ -491,7 +496,7 @@ def service_data_root(env: Mapping[str, str] | None = None) -> Path:
     short = _windows_short_path(data, _WINDOWS_SERVICE_DATA_DIR, env)
     if not (short / "services").is_dir() and (data / "services").is_dir():
         return data
-    return _windows_short_root(data, _WINDOWS_SERVICE_DATA_DIR, env) or data
+    return _windows_short_root(data, _WINDOWS_SERVICE_DATA_DIR, env, provision=provision) or data
 
 
 def server_state_dir() -> Path:
@@ -534,7 +539,7 @@ def workspace_cache_dir(root: str | Path) -> Path:
     return user_cache_dir() / "sandbox" / workspace_key(root)
 
 
-def shared_uv_cache_dir() -> Path:
+def shared_uv_cache_dir(*, provision: bool = True) -> Path:
     """Return the one uv cache every workspace's shells share.
 
     A sibling of the per-workspace ``sandbox`` caches, never the cache root itself: a
@@ -547,7 +552,7 @@ def shared_uv_cache_dir() -> Path:
     shared = user_cache_dir() / "uv-shared"
     if _platform() != "windows" or len(str(shared)) <= WINDOWS_MCP_BUILD_ROOT_MAX:
         return shared
-    return _windows_short_root(shared, _WINDOWS_UV_CACHE_DIR) or shared
+    return _windows_short_root(shared, _WINDOWS_UV_CACHE_DIR, provision=provision) or shared
 
 
 def shared_uv_python_dir() -> Path:

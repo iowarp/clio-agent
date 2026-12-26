@@ -450,7 +450,7 @@ class FileAccessPolicy:
         resolved = path.resolve(strict=False)
         # Installed plugin content (its commands and skills name its own files) is
         # readable, never writable: snapshots are content-addressed copies.
-        if resolved.is_relative_to((plugin_store_root() / "snapshots").resolve()):
+        if resolved.is_relative_to((plugin_store_root(provision=False) / "snapshots").resolve()):
             return True
         return any(
             resolved.is_relative_to(approved)
