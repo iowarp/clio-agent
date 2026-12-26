@@ -346,20 +346,18 @@ def register_boot_health_route(app: FastAPI) -> None:
     from clio_agent.gact.capabilities_snapshot import inputs_for  # noqa: PLC0415
     from clio_agent.gact.protocol.v3 import project_for_request  # noqa: PLC0415
     from clio_agent.gact.protocol.v3.capabilities import capabilities_to_v3  # noqa: PLC0415
-    from clio_agent.gact.protocol.v3.session import session_to_v3  # noqa: PLC0415
     from clio_agent.gact.protocol.v3.workspace import workspace_to_v3  # noqa: PLC0415
+    from clio_agent.gact.routes.session_list import register_session_list_route  # noqa: PLC0415
     from clio_agent.gact.runtime.constants import (  # noqa: PLC0415
         CONTRACT_VERSION,
         GACT_BACKEND_VERSION,
     )
-    from clio_agent.gact.session_records import PageQuery  # noqa: PLC0415
     from clio_agent.gact.types import (  # noqa: PLC0415
         AuthInfo,
         BackendInfo,
         Capabilities,
         CapabilityFlags,
         HealthResponse,
-        ListSessionsResponse,
         ListWorkspacesResponse,
         TransportFlags,
         Workspace,
@@ -416,56 +414,7 @@ def register_boot_health_route(app: FastAPI) -> None:
             payload["startup_failure"] = health.failure
         return JSONResponse(status_code=200 if health.healthy else 503, content=payload)
 
-    @app.get("/v1/sessions", name="_clio_boot_sessions")
-    async def _boot_sessions(
-        request: Request,
-        workspace_id: str | None = None,
-        include_all_workspaces: bool = False,
-        archived: bool | None = None,
-        parent_session_id: str | None = None,
-        kinds: str | None = None,
-        ids: str | None = None,
-        q: str | None = None,
-        limit: int | None = None,
-        cursor: str | None = None,
-    ) -> Any:
-        store = app.state.sessions
-        all_workspaces = include_all_workspaces or bool(ids)
-        effective_workspace_id = workspace_id or (None if all_workspaces else "ws_default")
-        parsed_kinds = (
-            frozenset(part.strip() for part in kinds.split(",") if part.strip()) if kinds else None
-        )
-        query = PageQuery(
-            workspace_id=effective_workspace_id,
-            archived=bool(archived),
-            kinds=parsed_kinds,
-            parent_session_id=parent_session_id or None,
-            ids=frozenset(part for part in (ids or "").split(",") if part) if ids else None,
-            search=(q or "").strip() or None,
-            limit=limit or 50,
-            cursor=cursor,
-        )
-        from clio_agent.gact.routes.session_rows import rows_to_wire
-
-        next_cursor: str | None = None
-        total: int | None = None
-        if limit is not None or cursor is not None:
-            rows, next_cursor, total = store.page(query)
-        else:
-            rows = store.select(query)
-        return project_for_request(
-            request,
-            v3=lambda: JSONResponse(
-                content={
-                    "sessions": [session_to_v3(row) for row in rows],
-                    "next_cursor": next_cursor,
-                    "total": total,
-                }
-            ),
-            v2=lambda: ListSessionsResponse(
-                sessions=rows_to_wire(rows), next_cursor=next_cursor, total=total
-            ),
-        )
+    register_session_list_route(app, name="_clio_boot_sessions")
 
     @app.get("/v1/workspaces", name="_clio_boot_workspaces")
     async def _boot_workspaces(request: Request) -> Any:

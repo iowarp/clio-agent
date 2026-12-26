@@ -38,7 +38,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from clio_agent.gact.off_loop import run_off_loop
-from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
+from clio_agent.gact.protocol.v3 import project_for_request
+from clio_agent.gact.protocol.v3.session import session_to_v3
 from clio_agent.gact.routes.session_rows import rows_to_wire
 from clio_agent.gact.session_records import InvalidCursorError, PageQuery
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, ListSessionsResponse
@@ -72,10 +73,10 @@ def _parse_kinds(kinds: Optional[str]) -> Optional[frozenset[str]]:
     return parsed or None
 
 
-def register_session_list_route(app: FastAPI) -> None:
-    """Register ``GET /v1/sessions`` on ``app``."""
+def register_session_list_route(app: FastAPI, *, name: str | None = None) -> None:
+    """Register ``GET /v1/sessions`` with a distinct name for the replaceable boot route."""
 
-    @app.get("/v1/sessions", response_model=ListSessionsResponse)
+    @app.get("/v1/sessions", name=name, response_model=ListSessionsResponse)
     async def list_sessions(
         request: Request,
         workspace_id: Optional[str] = None,
