@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from clio_agent.gact.owner_loop import on_owner_loop
 from clio_agent.gact.turn_revision_gate import TurnRevisionGate
@@ -61,6 +61,7 @@ DRAIN_REASON_SERVER_SHUTDOWN = "server_shutdown"
 # overwriting the first (which orphaned it, uncancellable, both writing the same
 # session + ARC).
 BUSY_ERROR_CODE = "session_busy"
+InputRefusal = Literal["session_deleting", "transcript_changing"]
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,7 @@ class _TurnResources:
     # The pump holds the slot while it checks for pending input; nothing runs yet.
     probing: bool = False
     probed: asyncio.Event = field(default_factory=asyncio.Event)
+    replacing_transcript: bool = False
 
 
 def _was_stopped(resources: _TurnResources) -> bool:
@@ -163,8 +165,8 @@ class TurnRunner:
             return sid in self._retired
 
     @contextmanager
-    def input_commit(self, sid: str) -> Iterator[bool]:
-        """Register a Core input writer with deletion, without occupying the turn slot.
+    def input_commit(self, sid: str) -> Iterator[InputRefusal | None]:
+        """Register a Core input writer or yield the reason it cannot commit.
 
         Enter only after preflight. Core's reentrant writer means an existing
         registration here is this same acceptance staging its message, even if
@@ -173,13 +175,18 @@ class TurnRunner:
         with self.app.state.task_history.serialized():
             with self._lock:
                 nested = sid in self._input_commits
-                admitted = nested or sid not in self._retired
-                if admitted and not nested:
+                resources = self._turns.get(sid)
+                refusal: InputRefusal | None = None
+                if not nested and sid in self._retired:
+                    refusal = "session_deleting"
+                elif resources is not None and resources.replacing_transcript:
+                    refusal = "transcript_changing"
+                elif not nested:
                     self._input_commits[sid] = Future()
             try:
-                yield admitted
+                yield refusal
             finally:
-                if admitted and not nested:
+                if refusal is None and not nested:
                     with self._lock:
                         done = self._input_commits.pop(sid)
                     done.set_result(None)
@@ -485,16 +492,25 @@ class TurnRunner:
             await asyncio.sleep(0)  # let the pump release or admit before re-checking
 
     @contextmanager
-    def session_change(self, sid: str) -> Iterator[None]:
+    def session_change(self, sid: str, *, replace_transcript: bool = False) -> Iterator[None]:
         """Reserve the existing session slot while a finite runtime change settles.
 
         Stop/shutdown waits for release. Callers must join any off-loop mutation
         before leaving this boundary, including when their HTTP waiter is cancelled.
+        Only a transcript replacement excludes input commits in both directions:
+        other empty reservations still accept mail, as do live turns.
         """
         with self._lock:
-            if self._closing or sid in self._turns or sid in self._retired:
+            if (
+                self._closing
+                or sid in self._turns
+                or sid in self._retired
+                or (replace_transcript and sid in self._input_commits)
+            ):
                 raise TurnAdmissionError(sid)
-            resources = _TurnResources(TurnHandle(sid, "", time.time()))
+            resources = _TurnResources(
+                TurnHandle(sid, "", time.time()), replacing_transcript=replace_transcript
+            )
             self._turns[sid] = resources
         try:
             yield

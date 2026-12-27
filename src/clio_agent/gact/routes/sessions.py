@@ -26,6 +26,7 @@ from clio_agent.gact.context_rollback import follow_rollback
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_marks import validated_session_metadata
 from clio_agent.gact.message_submission_errors import session_not_found
+from clio_agent.gact.metrics_counters import conversation_count
 from clio_agent.gact.model_policy import require_model_ref
 from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
@@ -410,9 +411,10 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             getattr(current_sess, "metadata", None),
             rollback_record,
         )
+        count = conversation_count(replacement_messages)
         updated = app.state.sessions.update(
             sid,
-            message_count=len(replacement_messages),
+            message_count=count,
             status="idle",
             metadata_patch=metadata_patch,
         )
@@ -435,7 +437,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             "deleted_message_ids": deleted_ids,
             "deleted_messages": deleted_ids,
             "reverted_message_ids": deleted_ids,
-            "message_count": len(replacement_messages),
+            "message_count": count,
             "memory_scope": memory_scope,
             "session": session_payload,
         }

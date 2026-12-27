@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from clio_agent.arc.task_types import CoreReference, MailItem, argument_digest
 from clio_agent.gact.context_references import authorize_context_reference_parts_sync
 from clio_agent.gact.events import Event
-from clio_agent.gact.message_commit import SessionDeleting, message_commit, require_input_session
+from clio_agent.gact.message_commit import SessionInputBusy, message_commit, require_input_session
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.session_input import HELD_BY_STOP
@@ -245,12 +245,12 @@ def promote_next(app: Any, sid: str) -> None:
         return
     try:
         promote(app, sid, item.id, item.revision, automatic=True)
-    except SessionDeleting:
-        return  # Leave the item eligible if deletion is refused.
+    except SessionInputBusy:
+        return  # A temporary refusal must not mark a queued item invalid.
     except HTTPException as error:
         history = app.state.task_history
-        with app.state.turn_runner.input_commit(sid) as admitted:
-            if not admitted or app.state.sessions.get(sid) is None:
+        with app.state.turn_runner.input_commit(sid) as refusal:
+            if refusal is not None or app.state.sessions.get(sid) is None:
                 return
             value = history.read_content(item.content)
             reason = {"status_code": error.status_code, "detail": error.detail}

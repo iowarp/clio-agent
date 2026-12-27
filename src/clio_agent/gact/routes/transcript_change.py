@@ -1,4 +1,4 @@
-"""Order command receipts with replacement of the visible transcript."""
+"""Order accepted input and command receipts with replacement of the visible transcript."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -31,10 +31,10 @@ async def drain_transcript_writers(app: FastAPI, sid: str) -> None:
 
 @asynccontextmanager
 async def transcript_slot(app: FastAPI, sid: str) -> AsyncIterator[None]:
-    """Exclude turns and drain in-turn command writers before taking a snapshot."""
+    """Exclude turns and input commits, then drain commands before taking a snapshot."""
     runner = app.state.turn_runner
     await runner.settle_admission(sid)
-    with runner.session_change(sid):
+    with runner.session_change(sid, replace_transcript=True):
         async with _transcript_lock(app, sid):
             yield
 

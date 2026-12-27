@@ -73,16 +73,21 @@ def project_committed_feedback(
 
 def pending_input_message_ids(history: "TaskHistory", session_id: str) -> set[str]:
     """Message ids of accepted person inputs not yet given to the model (nor withdrawn)."""
-    ids: set[str] = set()
+    return set(pending_input_messages(history, session_id).values())
+
+
+def pending_input_messages(history: "TaskHistory", session_id: str) -> dict[str, str]:
+    """Map pending mail keys to transcript ids, excluding unpromoted drafts."""
+    ids: dict[str, str] = {}
     for item in history.pending_mail(session_id):
         if item.kind not in {"human", "composer"} or item.delivery == "queued":
             continue
         if item.kind == "human":
-            ids.add(item.id)  # A direct message's mail item carries the message's id.
+            ids[item.id] = item.id
             continue
         content = history.read_content(item.content)
         if isinstance(content, dict) and content.get("message_id"):
-            ids.add(str(content["message_id"]))
+            ids[item.id] = str(content["message_id"])
     return ids
 
 

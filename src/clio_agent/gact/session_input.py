@@ -183,13 +183,16 @@ def withdraw_assignment_input(history: TaskHistory, session_id: str, handle: str
 
 def withdraw_message_inputs(app: Any, session_id: str, message_ids: list[str]) -> None:
     """Withdraw only pending human/composer inputs removed by an explicit human edit."""
+    from clio_agent.gact.session_store import pending_input_messages
+
+    removed = set(message_ids)
+    if not removed:
+        return
     history = app.state.task_history
     with history.serialized():
-        pending = {item.id: item for item in history.pending_mail(session_id)}
-        for identity in message_ids:
-            item = pending.get(identity)
-            if item is not None and item.kind in {"human", "composer"}:
-                history.withdraw_mail(session_id, identity)
+        for mail_id, message_id in pending_input_messages(history, session_id).items():
+            if message_id in removed:
+                history.withdraw_mail(session_id, mail_id)
 
 
 def coalesce_pending_inputs(history: TaskHistory, session_id: str) -> None:
