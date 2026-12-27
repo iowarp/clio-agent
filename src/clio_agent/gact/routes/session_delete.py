@@ -235,12 +235,20 @@ async def delete_session(
 async def _settle_for_delete(
     app: Any, deps: "GactDeps", targets: list[str], workspace_id: str
 ) -> None:
-    """Stop active work and drain admitted controls, never holding a writer lock over Stop."""
+    """Settle input before counting work, then stop it and drain admitted controls."""
     busy = {}
     for sid in targets:
-        blocked, handles = await active_work(app, sid)
-        if blocked:
-            blocked, handles = await stop_for_delete(app, deps, sid)
+        # A synchronous producer can still be opening an assignment. The active
+        # tree is a read view, not a barrier on Core's confirmed writer.
+        try:
+            async with asyncio.timeout(delete_settle_s()):
+                await app.state.turn_runner.drain_input_commit(sid)
+        except TimeoutError:
+            blocked, handles = True, []
+        else:
+            blocked, handles = await active_work(app, sid)
+            if blocked:
+                blocked, handles = await stop_for_delete(app, deps, sid)
         if not blocked:
             try:
                 async with asyncio.timeout(delete_settle_s()):

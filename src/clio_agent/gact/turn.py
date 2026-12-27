@@ -656,10 +656,11 @@ def _start_background_user_turn(
     if owner is None:
         raise RuntimeError("Core conversation admission is not ready")
     from clio_agent.arc.task_types import MailItem
+    from clio_agent.gact.message_commit import message_commit
 
     # This finite request boundary persists input only. TurnRunner owns the
     # decision to inject it into a busy segment or admit an idle session.
-    with owner.history.serialized():
+    with message_commit(app, sid):
         from clio_agent.gact.session_input import capture_retry_input
 
         retry_binding = capture_retry_input(

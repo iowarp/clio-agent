@@ -8,6 +8,7 @@ import logging
 import threading
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -128,6 +129,7 @@ class TurnRunner:
         self._closing = False
         #: Sessions being deleted: nothing admits a turn for them (a wake, an outcome).
         self._retired: set[str] = set()
+        self._input_commits: dict[str, Future[None]] = {}
         self._released: dict[str, list[Callable[[], None]]] = {}
 
     @property
@@ -159,6 +161,35 @@ class TurnRunner:
         """Whether ``sid``'s admission is closed for its deletion."""
         with self._lock:
             return sid in self._retired
+
+    @contextmanager
+    def input_commit(self, sid: str) -> Iterator[bool]:
+        """Register a Core input writer with deletion, without occupying the turn slot.
+
+        Enter only after preflight. Core's reentrant writer means an existing
+        registration here is this same acceptance staging its message, even if
+        deletion closed admission after it opened the assignment.
+        """
+        with self.app.state.task_history.serialized():
+            with self._lock:
+                nested = sid in self._input_commits
+                admitted = nested or sid not in self._retired
+                if admitted and not nested:
+                    self._input_commits[sid] = Future()
+            try:
+                yield admitted
+            finally:
+                if admitted and not nested:
+                    with self._lock:
+                        done = self._input_commits.pop(sid)
+                    done.set_result(None)
+
+    async def drain_input_commit(self, sid: str) -> None:
+        """After retirement, wait only for this conversation's admitted input."""
+        with self._lock:
+            done = self._input_commits.get(sid)
+        if done is not None:
+            await asyncio.shield(asyncio.wrap_future(done))
 
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         """Bind application-owned admission before producers can signal work."""

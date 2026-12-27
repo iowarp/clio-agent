@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException
 from clio_agent.gact import context_reference_retry, run_clock, run_trace
 from clio_agent.gact.agents.typed_output import repeated_request
 from clio_agent.gact.events import Event
+from clio_agent.gact.message_commit import message_commit, require_input_session
 from clio_agent.gact.message_submission import (
     PreparedReferences,
     _apply_a2ui_client_metadata_guards,
@@ -87,9 +88,7 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
         status_code=202,
     )
     async def retry_turn(sid: str, message_id: str, req: RetryTurnRequest) -> TurnAttempt:
-        sess = app.state.sessions.get(sid)
-        if sess is None:
-            raise session_not_found(sid)
+        sess = require_input_session(app, sid)
         messages = app.state.messages.get(sid, [])
         source = next((m for m in messages if m.id == message_id), None)
         if source is None:
@@ -133,9 +132,7 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                         app, sess, source_user, req.notes
                     )
                     await prepare_message_runtime(app, sid, submission)
-                    sess = app.state.sessions.get(sid)
-                    if sess is None:
-                        raise session_not_found(sid)
+                    sess = require_input_session(app, sid)
                     if app.state.turn_runner.busy(sid):
                         execution_blocked_reason = "session_busy"
 
@@ -223,7 +220,7 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                     if not _model_ref_is_empty(session.model)
                     else "global_active"
                 )
-                with owner.history.serialized():
+                with message_commit(app, sid):
                     active_ids = {m.id for m in app.state.messages.get(sid, [])}
                     if source_id not in active_ids or message_id not in active_ids:
                         raise HTTPException(
@@ -283,6 +280,7 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
             # Without a limit too: an earlier run's must not end or explain this one.
             await run_clock.start(app, sid, assignment_handle, req.timeout_s)
         else:
+            require_input_session(app, sid)
             record_attempt(attempt)
         return attempt
 

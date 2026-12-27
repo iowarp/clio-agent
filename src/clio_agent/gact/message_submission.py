@@ -27,14 +27,12 @@ from clio_agent.gact.context_reference_delivery import (
 from clio_agent.gact.context_references import authorize_context_reference_parts_sync
 from clio_agent.gact.events import Event
 from clio_agent.gact.human_controls import relay_confirmed_human_input
+from clio_agent.gact.message_commit import message_commit, require_input_session
 from clio_agent.gact.message_submission_errors import (
     a2ui_client_metadata_error as _a2ui_client_metadata_error,
 )
 from clio_agent.gact.message_submission_errors import (
     bootstrap_syncing as _bootstrap_syncing,
-)
-from clio_agent.gact.message_submission_errors import (
-    session_not_found as _session_not_found,
 )
 from clio_agent.gact.messaging import _user_message_parts, raise_on_reserved_metadata
 from clio_agent.gact.modality_evidence import (
@@ -289,9 +287,7 @@ def _validate_provider_and_payload(
     override_source: str = "per_message",
     unsupported_details: dict[str, Any] | None = None,
 ) -> tuple[Session, ModelRef, str, list[Part], list[Part]]:
-    sess = app.state.sessions.get(sid)
-    if sess is None:
-        raise _session_not_found(sid)
+    sess = require_input_session(app, sid)
 
     raise_on_reserved_metadata(sid, req.metadata)
     _apply_a2ui_client_metadata_guards(app, sid, req.metadata)
@@ -606,9 +602,7 @@ def _expand_comments(
 async def prepare_references(app: FastAPI, sid: str, req: PostMessageRequest) -> PreparedReferences:
     """Off-loop entry point for the async producers (POST /messages, promote)."""
 
-    session = app.state.sessions.get(sid)
-    if session is None:
-        raise _session_not_found(sid)
+    session = require_input_session(app, sid)
     return await asyncio.to_thread(prepare_references_sync, app, session, req)
 
 
@@ -717,9 +711,7 @@ def accept_message(
     if owner is None:
         raise HTTPException(status_code=503, detail="Core conversation runtime is not ready")
     if prepared is None:
-        source_session = app.state.sessions.get(sid)
-        if source_session is None:
-            raise _session_not_found(sid)
+        source_session = require_input_session(app, sid)
         prepared = prepare_references_sync(app, source_session, req)
     if internal_model_text is not None:
         prepared = replace(prepared, model_text=internal_model_text)
@@ -727,7 +719,7 @@ def accept_message(
         app, deps, sid, req, prepared=prepared
     )
     identity = _message_identity(sid, req)
-    with owner.history.serialized():
+    with message_commit(app, sid):
         previous = next(
             (row for row in app.state.messages.get(sid, []) if row.id == identity), None
         )
@@ -845,6 +837,7 @@ async def accept_message_async(
     from clio_agent.gact.off_loop import join_off_loop
 
     typed_output.request_metadata(req)  # a schema that cannot be used: a typed 422
+    require_input_session(app, sid)
     summons = await summon.plan_for_request(app, sid, req)
     await prepare_message_runtime(app, sid, req)
     prepared = await prepare_references(app, sid, req)
