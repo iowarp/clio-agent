@@ -7,7 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, unquote
+from urllib.parse import parse_qs, quote, unquote
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -47,10 +47,10 @@ def _project(
         return [part for _, _, part in sorted(stamped, key=lambda item: (item[0], item[1]))]
 
     batches = ordered("a2ui")
-    if not batches:
-        return {}, []
-    surfaces, degradations = project_a2ui_parts(
-        batches, sid, catalogs=session_catalog_resolver(app, sid)
+    surfaces, degradations = (
+        project_a2ui_parts(batches, sid, catalogs=session_catalog_resolver(app, sid))
+        if batches
+        else ({}, [])
     )
     if live is not None:
         degradations.extend(fold_action_records(ordered("a2ui_action"), sid, surfaces))
@@ -123,8 +123,12 @@ def active_visuals(
     surfaces, issues = _project(
         app, sid, retained, live=[part for part in live if part.id not in discarded]
     )
+    load_issue = getattr(getattr(app.state, "a2ui_store", None), "load_degradation", None)
     return retained, replace(
-        scope, export_surfaces=surfaces, ambiguous_issues=(*scope.ambiguous_issues, *issues)
+        scope,
+        export_surfaces=surfaces,
+        export_visual_issues=(load_issue, *issues) if load_issue else tuple(issues),
+        ambiguous_issues=(*scope.ambiguous_issues, *issues),
     )
 
 
@@ -178,6 +182,8 @@ def reconcile_review_snapshot(
     """Refresh both cached surface lists and retire only their unshared dependencies."""
     if not any(scope.export_surfaces is not None for scope in scopes.values()):
         return snapshot
+    from clio_agent.gact.routes.interaction_surface_projection import interaction_surface_issues
+
     removed: set[tuple[str, str]] = set()
     kept: set[tuple[str, str]] = set()
 
@@ -212,6 +218,7 @@ def reconcile_review_snapshot(
         return result
 
     updated = dict(snapshot)
+    diagnostics: dict[str, list[dict[str, str]]] = {}
     sessions = snapshot.get("sessions")
     if isinstance(sessions, Mapping):
         updated["sessions"] = {
@@ -227,12 +234,66 @@ def reconcile_review_snapshot(
             path = key.removeprefix("GET ").partition("?")[0]
             match = re.fullmatch(r"/v1/sessions/([^/]+)/a2ui/surfaces", path)
             payload = entry.get("json")
-            if match and isinstance(payload, Mapping) and isinstance(payload.get("surfaces"), list):
-                rows = reconcile(unquote(match[1]), payload["surfaces"])
-                cleaned[key] = {**entry, "json": {**payload, "surfaces": rows}}
+            if match and isinstance(payload, Mapping):
+                sid = unquote(match[1])
+                refreshed = dict(payload)
+                if isinstance(payload.get("surfaces"), list):
+                    refreshed["surfaces"] = reconcile(sid, payload["surfaces"])
+                scope = scopes.get(sid)
+                if scope and scope.export_surfaces is not None:
+                    # A current store notice may include a local path. Never add
+                    # it to a capture that did not already contain that notice.
+                    captured = payload.get("degradations")
+                    diagnostics[sid] = [
+                        issue
+                        for issue in scope.export_visual_issues
+                        if "part_id" in issue or (isinstance(captured, list) and issue in captured)
+                    ]
+                    refreshed["degradations"] = diagnostics[sid]
+                cleaned[key] = {**entry, "json": refreshed}
+            elif match := re.fullmatch(r"/v1/sessions/([^/]+)/interactions", path):
+                scope = scopes.get(unquote(match[1]))
+                if not scope or scope.export_surfaces is None or not isinstance(payload, Mapping):
+                    continue
+                warnings = payload.get("degradations")
+                if not isinstance(warnings, list) or payload.get("include_children"):
+                    continue
+                other = [
+                    item
+                    for item in warnings
+                    if not (
+                        isinstance(item, Mapping)
+                        and "code" in item
+                        and "part_id" in item
+                        and item.get("owner_session_id", scope.session_id) == scope.session_id
+                    )
+                ]
+                current = interaction_surface_issues(
+                    issue for issue in scope.export_visual_issues if "part_id" in issue
+                )
+                cleaned[key] = {**entry, "json": {**payload, "degradations": other + current}}
             elif dashboard := re.fullmatch(r"/v1/sessions/([^/]+)/dashboards/[^/]+", path):
                 kept.update((unquote(dashboard[1]), uri) for uri in _references(payload))
         updated["responses"] = cleaned
+    # Web stores both a concatenated fallback notice and individual serialized
+    # failures at this exact path. Neither is a reliable source of part ownership.
+    failures = snapshot.get("failures")
+    remaining = []
+    for failure in failures if isinstance(failures, list) else []:
+        path = str(failure.get("path") or "") if isinstance(failure, Mapping) else ""
+        match = re.fullmatch(r"/v1/sessions/([^/]+)/a2ui/surfaces", path)
+        scope = scopes.get(unquote(match[1])) if match else None
+        if scope is None or scope.export_surfaces is None:
+            remaining.append(failure)
+        elif scope.session_id not in diagnostics:
+            diagnostics[scope.session_id] = [
+                issue for issue in scope.export_visual_issues if "part_id" in issue
+            ]
+    if diagnostics:
+        for sid, issues in diagnostics.items():
+            path = f"/v1/sessions/{quote(sid, safe='')}/a2ui/surfaces"
+            remaining.extend({"path": path, "message": json.dumps(issue)} for issue in issues)
+        updated["failures"] = remaining
     if removed - kept:
         for row in [transcript, *transcript.get("children", [])]:
             sid = row["session"]["id"]

@@ -1120,6 +1120,88 @@ def test_visual_capture_before_rewind_and_clear_uses_export_time_surfaces(
         assert REMOVED_MARKER in json.dumps(snapshot)
 
 
+def test_empty_visual_capture_replays_only_retained_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable batch leaves warnings even though it creates no surface."""
+    from io import BytesIO
+
+    from clio_agent.arc.clock import utcnow_iso
+    from clio_agent.gact.types import Part
+
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+    with TestClient(app) as client:
+        sid = app.state.sessions.create(workspace_id="ws_default", title="Warnings").id
+        prefix = f"/v1/sessions/{sid}"
+        path = f"{prefix}/a2ui/surfaces"
+        interactions = f"{prefix}/interactions?include_recent_resolved=true&resolved_limit=100"
+        messages = []
+        for mid, version in (("kept", "future"), ("removed", REMOVED_MARKER)):
+            message = _msg(sid, mid, "assistant", "reply", turn_id=mid, created_at=utcnow_iso())
+            message.parts.append(Part(id=f"part_{mid}", type="a2ui", a2ui_protocol_version=version))
+            messages.append(message)
+        app.state.gact_deps.replace_session_messages(app, sid, messages)
+        captured = client.get(path).json()
+        assert captured["surfaces"] == []
+        issues = captured["degradations"]
+        assert [row["part_id"] for row in issues] == ["part_kept", "part_removed"]
+        attention = client.get(interactions).json()
+        assert REMOVED_MARKER in json.dumps(attention["degradations"])
+        unrelated = {"reason": "projection_limit", "owner_session_id": sid, "detail": "partial"}
+        attention["degradations"].append(unrelated)
+        controls = [
+            {"path": f"{prefix}/dashboards/artifact_one", "message": "dashboard unavailable"},
+            {"path": "/v1/sessions/other/a2ui/surfaces", "message": "other warning"},
+        ]
+        snapshot = {
+            "sessions": {sid: []},
+            "responses": {
+                f"GET {path}": {"json": captured},
+                f"GET {interactions}": {"json": attention},
+            },
+            "failures": [
+                *controls,
+                {"path": path, "message": "Live projection unavailable. " + json.dumps(issues)},
+                *({"path": path, "message": json.dumps(issue)} for issue in issues),
+            ],
+        }
+        review = {"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot}
+        assert client.delete(f"{prefix}/messages/removed").status_code == 204
+        for mode in ("transcript", "effects"):
+            if mode == "effects":
+                assert client.post(f"{prefix}/commands/clear", json={}).status_code == 200
+            ticket = client.post(
+                f"{prefix}/export-download", json={"mode": mode, "visual_review": review}
+            )
+            assert ticket.status_code == 200
+            download = client.get(ticket.json()["download_path"])
+            assert download.status_code == 200
+            if mode == "transcript":
+                html = download.text
+            else:
+                with zipfile.ZipFile(BytesIO(download.content)) as archive:
+                    html = archive.read("index.html").decode()
+            pieces = parse_pieces_from_html(html)
+            saved = json.loads(pieces["archive-index"])["snapshot"]
+            expected = issues[:1] if mode == "transcript" else []
+            assert saved["responses"][f"GET {path}"]["json"]["degradations"] == expected
+            warnings = saved["responses"][f"GET {interactions}"]["json"]["degradations"]
+            assert unrelated in warnings
+            assert [row["part_id"] for row in warnings if "part_id" in row] == [
+                row["part_id"] for row in expected
+            ]
+            assert [row for row in saved["failures"] if row["path"] != path] == controls
+            assert [
+                json.loads(row["message"]) for row in saved["failures"] if row["path"] == path
+            ] == expected
+            assert "part_removed" not in json.dumps(saved)
+            assert all(REMOVED_MARKER.encode() not in piece for piece in pieces.values())
+            if mode == "transcript":
+                assert REMOVED_MARKER in json.dumps(client.get(path).json())
+
+
 def test_excluded_follow_up_requires_input_turn_attribution() -> None:
     """A prepared locator cannot establish which turn consumed an input on its own."""
     excluded = ExcludedFollowUps(turn_ids={"removed"})

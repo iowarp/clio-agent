@@ -37,6 +37,7 @@ from clio_agent.gact.routes.interaction_surface_projection import (
 from clio_agent.gact.routes.interaction_surface_projection import (
     _task_id_for_owner as _task_id_for_owner,
 )
+from clio_agent.gact.routes.interaction_surface_projection import interaction_surface_issues
 from clio_agent.gact.routes.plan_interactions import is_plan_exit_question, plan_exit_payload
 from clio_agent.gact.routes.session_question_helpers import (
     answer_question_response,
@@ -262,16 +263,7 @@ def _a2ui_interactions(
         surfaces, quarantined = app.state.a2ui_store.list_wire_with_degradations(owner)
     except ClioError as error:
         return [], [{"reason": error.error_type, "owner_session_id": owner, "detail": str(error)}]
-    # The store's quarantine rows are ``{code, reason}``; this route's rows are
-    # ``{reason, detail}`` like every other degradation it returns.
-    quarantined = [
-        {
-            **row,
-            "reason": str(row.get("code") or row.get("reason")),
-            "detail": str(row.get("reason")),
-        }
-        for row in quarantined
-    ]
+    quarantined = interaction_surface_issues(quarantined)
     rows: list[PendingInteraction] = []
     if not surfaces:
         return rows, quarantined

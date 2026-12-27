@@ -1,6 +1,6 @@
 """Read actions from folded A2UI surfaces for the interaction projection."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -55,6 +55,18 @@ def _task_id_for_owner(app: "FastAPI", owner: str) -> str:
     """Resolve the session's finite assignment through the passive Core index."""
     assignment = app.state.task_history.latest_assignment(owner)
     return assignment.handle if assignment is not None else ""
+
+
+def interaction_surface_issues(issues: Iterable[dict[str, str]]) -> list[dict[str, str]]:
+    """Translate surface quarantine rows into the interactions reason/detail shape."""
+    return [
+        {
+            **row,
+            "reason": str(row.get("code") or row.get("reason")),
+            "detail": str(row.get("reason")),
+        }
+        for row in issues
+    ]
 
 
 def _surface_actions(surface: Mapping[str, Any]) -> list[str]:

@@ -319,6 +319,7 @@ class ActiveBranchScope:
     # Set only on a completed export walk, not on independently resolved session rows.
     excluded_descendants: frozenset[str] | None = None
     export_surfaces: Mapping[str, dict[str, Any]] | None = None
+    export_visual_issues: tuple[dict[str, str], ...] = ()
     discarded_visual_parts: frozenset[str] = frozenset()
 
     def discarded_visual_owner(self, owner: Mapping[str, Any]) -> bool:
