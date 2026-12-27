@@ -35,7 +35,7 @@ from clio_agent.gact.routes.session_creation import register_session_creation_ro
 from clio_agent.gact.routes.session_import import register_session_import_route
 from clio_agent.gact.routes.session_list import register_session_list_route
 from clio_agent.gact.routes.side_sessions import register_side_session_routes
-from clio_agent.gact.routes.transcript_change import transcript_change
+from clio_agent.gact.routes.transcript_change import transcript_change, transcript_slot
 from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.side_sessions import (
     is_read_only_side_session,
@@ -577,10 +577,8 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         from clio_agent.gact.external_agents.types import ExternalAgentError
         from clio_agent.gact.routes.external_agents import _http_error
 
-        runner = app.state.turn_runner
-        await runner.settle_admission(sid)
         try:
-            with runner.session_change(sid):
+            async with transcript_slot(app, sid):
                 sess = app.state.sessions.get(sid)
                 if sess is None:
                     raise session_not_found(sid)

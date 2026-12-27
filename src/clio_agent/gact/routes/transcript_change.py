@@ -1,7 +1,9 @@
-"""Reserve the conversation while replacing its visible transcript."""
+"""Order command receipts with replacement of the visible transcript."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, HTTPException
 
@@ -11,22 +13,41 @@ from clio_agent.gact.turn_runner import TurnAdmissionError
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 
+def _transcript_lock(app: FastAPI, sid: str) -> asyncio.Lock:
+    """Order app-loop writers that can run even during a turn, such as /goal."""
+    locks: WeakValueDictionary[str, asyncio.Lock] | None = getattr(
+        app.state, "transcript_locks", None
+    )
+    if locks is None:
+        locks = app.state.transcript_locks = WeakValueDictionary()
+    return locks.setdefault(sid, asyncio.Lock())
+
+
 @asynccontextmanager
-async def transcript_change(app: FastAPI, sid: str) -> AsyncIterator[Session]:
-    """Read the current session under the turn slot; callers join writes before release."""
+async def transcript_slot(app: FastAPI, sid: str) -> AsyncIterator[None]:
+    """Exclude turns and drain in-turn command writers before taking a snapshot."""
     runner = app.state.turn_runner
     await runner.settle_admission(sid)
+    with runner.session_change(sid):
+        async with _transcript_lock(app, sid):
+            yield
+
+
+@asynccontextmanager
+async def transcript_change(
+    app: FastAPI, sid: str, *, require_idle: bool = True
+) -> AsyncIterator[Session]:
+    """Only non-destructive controls can write without reserving the turn slot."""
+    guard = transcript_slot(app, sid) if require_idle else _transcript_lock(app, sid)
     try:
-        with runner.session_change(sid):
+        async with guard:
             session = app.state.sessions.get(sid)
             if session is None:
                 raise session_not_found(sid)
-            if runner.retired(sid) or session.status in {
-                "running",
-                "stopping",
-                "waiting_permission",
-                "waiting_user",
-            }:
+            if app.state.turn_runner.retired(sid) or (
+                require_idle
+                and session.status in {"running", "stopping", "waiting_permission", "waiting_user"}
+            ):
                 raise TurnAdmissionError(sid)
             yield session
     except TurnAdmissionError as exc:

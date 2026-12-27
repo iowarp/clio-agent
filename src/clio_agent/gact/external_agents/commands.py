@@ -7,7 +7,8 @@ import logging
 import os
 import shlex
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import AsyncExitStack, contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from typing import Any
 from clio_agent.gact.auth import has_valid_bearer, is_loopback_address, peer_address_from_scope
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
 from clio_agent.gact.external_agents.types import ExternalAgentError, ExternalAgentTurnOutcome
-from clio_agent.gact.off_loop import join_cleanup, join_off_loop
+from clio_agent.gact.off_loop import join_cleanup, run_off_loop
 from clio_agent.gact.peer_user import loopback_peer_is_server_user
 from clio_agent.gact.runtime.command_table import command_cwd_for_request, command_row
 from clio_agent.gact.turn_runner import TurnAdmissionError
@@ -158,64 +159,75 @@ def _run_confined(
 
 
 async def run_command(
-    app: Any, deps: Any, request: Any, sid: str, row: Mapping[str, Any], text: str
+    app: Any,
+    deps: Any,
+    request: Any,
+    sid: str,
+    row: Mapping[str, Any],
+    text: str,
+    *,
+    record: Callable[[str], Awaitable[Any]],
 ) -> dict[str, Any]:
-    """Recheck the binding under the turn and launch gates before running the command."""
+    """Hold the turn and launch gates through publication, not through prompt dispatch."""
     _authorize(request, app.state)
     manager = app.state.external_agents
     runner = app.state.turn_runner
     await runner.settle_admission(sid)
-    try:
-        with runner.session_change(sid):
-            async with manager._registry.session(sid, row["external_agent_id"]):
-                session = app.state.sessions.get(sid)
-                binding = manager.session_binding(sid) or {}
-                if (
-                    not session
-                    or binding.get("id") != row["external_agent_id"]
-                    or binding.get("plugin_id") != row["plugin"]
-                    or binding.get("pending_rewind")
-                    or session.status
-                    in {"running", "stopping", "waiting_permission", "waiting_user"}
-                ):
-                    raise ExternalAgentError(
-                        "Command requires an idle bound session", reason="session_busy"
-                    )
-                agent, launcher = _owner(manager, binding)
-                command = row["handler"]
-                spec = _specs(agent, launcher, binding).get(command)
-                if not spec or spec.get("disabled_reason"):
-                    raise ExternalAgentError("Command is unavailable", reason="command_unavailable")
-                if len(text.encode()) > 32768:
-                    raise ValueError("Command input exceeds 32 KiB.")
-                words = shlex.split(text) or ["list"]
-                modifying = words[0] not in spec.get("read_only", ())
-                if modifying:
-                    action = spec.get("mutations", {}).get(words[0])
-                    if not action:
-                        raise ValueError(spec["argument_hint"])
-                    deps.guard_direct_destructive_action(
-                        app,
-                        session_id=sid,
-                        workspace_id=session.workspace_id,
-                        tool_name=action,
-                        args={"session_id": sid},
-                        summary=f"Change /{command} in this thread",
-                        reason=spec["change_reason"],
-                    )
-                    await join_cleanup(agent.stop_worker(sid))
-                    await manager._release_grants(sid)
-                cwd = Path(binding["cwd"]).resolve()
-                workspace = command_cwd_for_request(app, sid)
+    async with AsyncExitStack() as gates:
+        with _command_errors():
+            gates.enter_context(runner.session_change(sid))
+            await gates.enter_async_context(
+                manager._registry.session(sid, row["external_agent_id"])
+            )
+            session = app.state.sessions.get(sid)
+            binding = manager.session_binding(sid) or {}
+            if (
+                not session
+                or binding.get("id") != row["external_agent_id"]
+                or binding.get("plugin_id") != row["plugin"]
+                or binding.get("pending_rewind")
+                or session.status in {"running", "stopping", "waiting_permission", "waiting_user"}
+            ):
+                raise ExternalAgentError(
+                    "Command requires an idle bound session", reason="session_busy"
+                )
+            agent, launcher = _owner(manager, binding)
+            command = row["handler"]
+            spec = _specs(agent, launcher, binding).get(command)
+            if not spec or spec.get("disabled_reason"):
+                raise ExternalAgentError("Command is unavailable", reason="command_unavailable")
+            if len(text.encode()) > 32768:
+                raise ValueError("Command input exceeds 32 KiB.")
+            words = shlex.split(text) or ["list"]
+            modifying = words[0] not in spec.get("read_only", ())
+            if modifying:
+                action = spec.get("mutations", {}).get(words[0])
+                if not action:
+                    raise ValueError(spec["argument_hint"])
+                deps.guard_direct_destructive_action(
+                    app,
+                    session_id=sid,
+                    workspace_id=session.workspace_id,
+                    tool_name=action,
+                    args={"session_id": sid},
+                    summary=f"Change /{command} in this thread",
+                    reason=spec["change_reason"],
+                )
+                await join_cleanup(agent.stop_worker(sid))
+                await manager._release_grants(sid)
+            cwd = Path(binding["cwd"]).resolve()
+            workspace = command_cwd_for_request(app, sid)
 
-                def folder(path: str) -> str:
-                    target = cwd / path
-                    with tool_workspace_context(
-                        cwd if target.resolve().is_relative_to(cwd) else workspace or cwd
-                    ):
-                        return str(FileAccessPolicy.from_env().validate_read_directory(str(target)))
+        def folder(path: str) -> str:
+            target = cwd / path
+            with tool_workspace_context(
+                cwd if target.resolve().is_relative_to(cwd) else workspace or cwd
+            ):
+                return str(FileAccessPolicy.from_env().validate_read_directory(str(target)))
 
-                result = await join_off_loop(
+        async def finish() -> dict[str, Any]:
+            with _command_errors():
+                result = await run_off_loop(
                     launcher.run_session_command,
                     command,
                     words,
@@ -231,12 +243,23 @@ async def run_command(
                         "Unexpected command result", reason="launcher_invalid_response"
                     )
                 if "profile" in result:
-                    await join_off_loop(
+                    await run_off_loop(
                         manager._persist_binding,
                         sid,
                         binding={**binding, "command_profile": result["profile"]},
                     )
-                return result
+            if "prompt" not in result:
+                await record(result["text"])
+            return result
+
+        return await join_cleanup(finish())
+
+
+@contextmanager
+def _command_errors() -> Iterator[None]:
+    """Map launcher failures, never failures from recording a successful command."""
+    try:
+        yield
     except TurnAdmissionError as exc:
         raise ExternalAgentError("Command requires an idle session", reason="session_busy") from exc
     except FilePolicyError as exc:
