@@ -297,14 +297,14 @@ def _last_prompt_tokens() -> int:
         last = last_call()
         messages = last.get("messages") if last else None
         if messages:
-            # Only spend litellm's tiktoken counter for models it counts EXACTLY
-            # (OpenAI). Every other model would just pin the ~40 MB cl100k vocab to
-            # produce an approximate count; the heuristic gives the same non-zero,
-            # monotonic signal the threshold needs (#930).
+            # Only spend tiktoken for models it counts EXACTLY (OpenAI). Every
+            # other model would pin an OpenAI vocab to produce an approximate
+            # count; the heuristic gives the same non-zero, monotonic signal
+            # the threshold needs (#930).
             if _model_uses_tiktoken(model):
-                import litellm  # noqa: PLC0415
+                from clio_agent.lm.tiktoken_count import count_message_tokens  # noqa: PLC0415
 
-                return int(litellm.token_counter(model=model, messages=messages))
+                return int(count_message_tokens(model, messages))
             return _heuristic_message_tokens(messages)
     except Exception:  # noqa: BLE001,S110 - litellm token_counter optional; returns 0
         pass
@@ -356,13 +356,13 @@ def _estimate_text_tokens(text: str) -> int:
         # ``ambient_lm_default`` reason) outside one — never a silent ambient read.
         lm = resolve_active_lm(site="context_tokens._estimate_text_tokens")
         model = str(getattr(lm, "model", "") or "")
-        # Resolve the model FIRST, then decide — importing litellm only when its
-        # tiktoken count is authoritative keeps the OpenAI vocab out of memory for
-        # every other provider.
+        # Resolve the model FIRST, then decide — loading tiktoken only when its
+        # count is authoritative keeps the OpenAI vocab out of memory for every
+        # other provider (and avoids importing litellm purely to count).
         if model and _model_uses_tiktoken(model):
-            import litellm  # noqa: PLC0415
+            from clio_agent.lm.tiktoken_count import count_text_tokens  # noqa: PLC0415
 
-            return int(litellm.token_counter(model=model, text=text))
+            return int(count_text_tokens(model, text))
     except Exception:  # noqa: BLE001,S110 - tokenizer optional; falls back to ~4-chars/token
         pass
     return _heuristic_text_tokens(text)

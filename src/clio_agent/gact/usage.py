@@ -203,9 +203,11 @@ def _last_prompt_usage_from_turn_calls(start: int) -> dict[str, Any]:
 
             if model and _model_uses_tiktoken(model):
                 try:
-                    import litellm  # noqa: PLC0415
+                    from clio_agent.lm.tiktoken_count import (  # noqa: PLC0415
+                        count_message_tokens,
+                    )
 
-                    used_tokens = int(litellm.token_counter(model=model, messages=messages))
+                    used_tokens = int(count_message_tokens(model, messages))
                 except Exception:  # noqa: BLE001 - explicit heuristic fallback below
                     used_tokens = _heuristic_message_tokens(messages)
             else:
@@ -246,9 +248,9 @@ def _estimated_prompt_usage(prompt: str, model: str) -> dict[str, Any]:
     used_tokens = 0
     if model and _model_uses_tiktoken(model):
         try:
-            import litellm  # noqa: PLC0415
+            from clio_agent.lm.tiktoken_count import count_text_tokens  # noqa: PLC0415
 
-            used_tokens = int(litellm.token_counter(model=model, text=prompt))
+            used_tokens = int(count_text_tokens(model, prompt))
         except Exception:  # noqa: BLE001 - explicit heuristic fallback below
             used_tokens = 0
     if used_tokens <= 0:
