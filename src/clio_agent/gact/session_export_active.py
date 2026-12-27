@@ -314,6 +314,7 @@ class ActiveBranchScope:
     active_question_ids: frozenset[str] = frozenset()
     discarded_question_ids: frozenset[str] = frozenset()
     discarded_task_handles: frozenset[str] = frozenset()
+    unobserved_discarded_turn_ids: frozenset[str] = frozenset()
 
 
 def _parse_iso_ts(value: Any) -> float | None:
@@ -1636,6 +1637,15 @@ def resolve_active_branch(
         active_question_ids=frozenset(active_qids),
         discarded_question_ids=frozenset(discarded_qids),
         discarded_task_handles=frozenset(discarded_task_handles),
+        # Only supplement input attribution where events have expired. Recovery
+        # restores assistant rows without erasing the rollback audit; a retained
+        # prompt alone, however, does not undo an assistant-only deletion.
+        unobserved_discarded_turn_ids=frozenset(
+            (explicit_deleted_tids | explicit_deleted_asst_tids)
+            - all_event_turns
+            - retained_asst_turns
+            - live_turns
+        ),
     )
 
 
@@ -2464,6 +2474,7 @@ class _SessionTaskRollbackSummary:
     discarded_message_ids: frozenset[str]
     dropped_artifact_ids: frozenset[str]
     excluded_children: frozenset[str]
+    discarded_input_ids: frozenset[str] = frozenset()
 
 
 _MAX_TASK_ROLLBACK_CACHE = 256
@@ -2657,13 +2668,15 @@ def _cached_session_task_rollback_summary(app: Any, sid: str) -> _SessionTaskRol
                 app, item, scope
             ):
                 excluded_children.add(item.session_id)
+        discarded = (
+            scope.discarded_message_ids | scope.discarded_turn_ids | scope.discarded_call_ids
+        )
         summary = _SessionTaskRollbackSummary(
             stamp=stamp,
             has_discarded_history=True,
             discarded_handles=scope.discarded_task_handles,
-            discarded_invocations=(
-                scope.discarded_message_ids | scope.discarded_turn_ids | scope.discarded_call_ids
-            ),
+            discarded_invocations=discarded,
+            discarded_input_ids=discarded | scope.unobserved_discarded_turn_ids,
             discarded_call_ids=scope.discarded_call_ids,
             discarded_turn_ids=scope.discarded_turn_ids,
             discarded_message_ids=scope.discarded_message_ids,
@@ -3015,12 +3028,9 @@ class TaskRollbackFilter:
         return self._follow_ups[key]
 
     def discarded_input_ids(self, sid: str) -> frozenset[str]:
-        """Include explicit rewind tombstones even if the turn's events have expired."""
+        """Use active-branch exclusions, including deleted turns whose events expired."""
         summary = self._summary(sid)
-        if summary is None or self._sessions is None:
-            return frozenset()
-        _, messages, turns, assistants, _ = _collect_rollback_records(self._sessions.get(sid), ())
-        return summary.discarded_invocations.union(messages, turns, assistants)
+        return summary.discarded_input_ids if summary else frozenset()
 
     def discarded_follow_ups(self, task: Any, sid: str) -> set[int]:
         """Return only the child turns discarded by this specific parent."""
