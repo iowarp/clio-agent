@@ -1045,7 +1045,25 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
             raise RuntimeError("Study report session identity changed before cleanup")
         await delete_conversation(app, app.state.gact_deps, target.id, target.workspace_id)
 
+    retirement_error: Exception | None = None
+
+    async def finish_writer(writer: Session) -> None:
+        nonlocal retirement_error
+        try:
+            await _retire(writer)
+        except Exception as exc:  # noqa: BLE001
+            # Defer the error so it cannot replace a writer failure or cancellation.
+            retirement_error = exc
+            trace.event(
+                "SCIENCE-REPORT",
+                "report_side_retire_failed session=%s side=%s error=%s",
+                session_id,
+                writer.id,
+                exc,
+            )
+
     started: Session | None = None
+    saved: dict[str, Any] | None = None
     try:
         publish(await run_off_loop(report_status, app, session_id, study))
         try:
@@ -1118,7 +1136,10 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                     side_id,
                     study,
                 )
-                saved = await run_off_loop(save_study_report, app, session_id, study, fallback_text)
+                # Keep the study claimed until both the file write and version mint settle.
+                saved = await join_off_loop(
+                    save_study_report, app, session_id, study, fallback_text
+                )
 
             entries_after = len(await run_off_loop(log.study_entries, study))
             if entries_after != entries_before:
@@ -1133,35 +1154,42 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
         finally:
             try:
                 if started is not None:
-                    await join_cleanup(_retire(started))
-            except Exception as exc:  # noqa: BLE001
-                trace.event(
-                    "SCIENCE-REPORT",
-                    "report_side_retire_failed session=%s side=%s error=%s",
-                    session_id,
-                    attempt.side_id,
-                    exc,
-                )
+                    await join_cleanup(finish_writer(started))
             finally:
                 _SIDE_TURN_RESULTS.pop(attempt.side_id, None)
-
-        attempt.phase = "complete"
     except (Exception, asyncio.CancelledError) as exc:
         attempt.error = (
             "Report writing was cancelled."
             if isinstance(exc, asyncio.CancelledError)
             else str(exc) or type(exc).__name__
         )
+        if retirement_error is not None:
+            exc.add_note(f"report_side_retire_failed: {type(retirement_error).__name__}")
+            attempt.error += " Cleanup of the temporary writer session also failed."
         attempt.phase = "failed"
         raise
+    else:
+        if retirement_error is not None:
+            attempt.error = "The report was saved, but the temporary writer could not be closed."
+            attempt.phase = "failed"
+            raise RuntimeError(attempt.error) from retirement_error
+        attempt.phase = "complete"
     finally:
         try:
             final_status = await run_off_loop(report_status, app, session_id, study)
         except Exception as exc:  # noqa: BLE001
             trace.event("SCIENCE-REPORT", "report_status_failed study=%s error=%s", study, exc)
-            publish({"writing": False, "error": attempt.error or str(exc)})
-            raise
-        publish(final_status)
+            final_status = {
+                **(saved or {}),
+                "writing": False,
+                "phase": "failed",
+                "error": attempt.error or str(exc),
+            }
+            publish(final_status)
+            if attempt.error is None:
+                raise
+        else:
+            publish(final_status)
     return final_status
 
 
