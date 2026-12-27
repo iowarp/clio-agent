@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +22,8 @@ from clio_agent.gact.native_work import now
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 
 if TYPE_CHECKING:
+    from concurrent.futures import Future
+
     from clio_agent.gact.conversations import Conversations
 
 
@@ -107,6 +110,23 @@ async def follow_up(
     :class:`AdmissionClosed` when the caller's own lineage is stopping/out of time) whenever
     the target handle cannot accept another turn.
     """
+    receipt = await self.submit_follow_up(
+        caller, handle, message, invocation_id=invocation_id, input_task_ids=input_task_ids
+    )
+    return await asyncio.wrap_future(receipt)
+
+
+async def submit_follow_up(
+    self: Conversations,
+    caller: TaskCaller,
+    handle: str,
+    message: str,
+    *,
+    invocation_id: str,
+    input_task_ids: list[str] | None = None,
+    parent_handle: str | None = None,
+) -> Future[dict[str, Any]]:
+    """Expose the CoreIO receipt so a flow can distinguish queued from committing work."""
     if not isinstance(handle, str) or not handle.strip():
         raise FollowUpError("invalid_handle", "Follow-up requires a child task handle")
     if not isinstance(message, str) or not message.strip():
@@ -223,6 +243,15 @@ async def follow_up(
                     "reused": True,
                 }
 
+            if (parent_handle is not None and caller_parent.handle != parent_handle) or (
+                caller_parent.handle,
+                invocation_id,
+            ) in self._closed_spawn_invocations:
+                raise FollowUpError(
+                    "admission_closed",
+                    "Follow-up invocation was closed before acceptance",
+                    handle=task.handle,
+                )
             if task.handle in self._pending_task_cancels:
                 raise FollowUpError(
                     "child_busy",
@@ -383,4 +412,4 @@ async def follow_up(
                 "reused": False,
             }
 
-    return await self.history.io.run(admit)
+    return self.history.io.submit(admit)

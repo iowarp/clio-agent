@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.flows.call_wait import cancel_pending
+from clio_agent.flows.call_wait import cancel_pending, join_retirement
 from clio_agent.gact.conversation_dispatch_fence import (
     close_spawn_invocations,
     release_spawn_invocations,
@@ -82,6 +82,16 @@ async def quiesce_gather(
     children = confirmed_children or {}
     cancel_pending(tasks)
     _, pending_calls = await asyncio.wait(tasks, timeout=5)
+    # A committing follow-up owns its receipt until the folded row is recorded.
+    # Do not inspect the journal or release its fence ahead of that handoff.
+    committing = [
+        task
+        for call, task in zip(calls, tasks, strict=True)
+        if call.kind == "follow_up" and task in pending_calls
+    ]
+    if committing:
+        await join_retirement(*committing)
+        pending_calls = {task for task in pending_calls if not task.done()}
 
     for call in dispatches.values():
         follow_up = call.kind == "follow_up"

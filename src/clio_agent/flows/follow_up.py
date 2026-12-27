@@ -8,9 +8,11 @@ so earlier turns remain deterministic even after later turns settle on the same 
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.arc.task_types import AssignmentDetails
+from clio_agent.flows.call_wait import join_retirement
 from clio_agent.flows.outcomes import (
     CallCancelled,
     CallInterrupted,
@@ -103,14 +105,29 @@ async def _admit_follow_up(
 ) -> tuple[str, int, str, str]:
     """Submit only after the journal can hold the accepted turn."""
     conversations = ctx.app.state.conversations
+    stopped: asyncio.CancelledError | None = None
     try:
-        accepted = await conversations.follow_up(
+        receipt = await conversations.submit_follow_up(
             ctx.caller,
             handle,
             prompt,
             invocation_id=call.invocation,
             input_task_ids=call.evidence or None,
+            parent_handle=ctx.root_handle,
         )
+        pending: asyncio.Future[dict[str, Any]] = asyncio.wrap_future(receipt)
+        try:
+            await asyncio.wait([pending])
+        except asyncio.CancelledError as stop:
+            if receipt.cancel():
+                raise
+            # CoreIO has started admission. Keep the slot until its real outcome
+            # is known; cancelling the asyncio wrapper cannot undo that write.
+            await join_retirement(pending)
+            if isinstance(refusal := pending.exception(), ValueError):
+                raise stop from refusal
+            stopped = stop
+        accepted = pending.result()
     except FollowUpError as error:
         raise _map_follow_up_error(error) from error
     except AdmissionClosed as error:
@@ -127,15 +144,25 @@ async def _admit_follow_up(
         str(origin[1].get("target") or resolved_handle) if origin is not None else resolved_handle
     )
     child_kind = str(origin[1].get("kind") or "subagent") if origin is not None else "subagent"
-    await ctx.journal.record_follow_up(
-        resolved_handle,
-        call.invocation,
-        turn=turn,
-        status="accepted",
-        started_at=now(),
-        target=target_name,
-        kind=child_kind,
+    recording = asyncio.create_task(
+        ctx.journal.record_follow_up(
+            resolved_handle,
+            call.invocation,
+            turn=turn,
+            status="accepted",
+            started_at=now(),
+            target=target_name,
+            kind=child_kind,
+        )
     )
+    try:
+        await asyncio.wait([recording])
+    except asyncio.CancelledError as stop:
+        stopped = stopped or stop
+        await join_retirement(recording)
+    recording.result()
+    if stopped is not None:
+        raise stopped
     return resolved_handle, turn, target_name, child_kind
 
 

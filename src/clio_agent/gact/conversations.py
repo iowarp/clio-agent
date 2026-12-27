@@ -851,6 +851,7 @@ class Conversations:
 
     spawn = conversation_assignments.spawn
     follow_up = conversation_follow_up.follow_up
+    submit_follow_up = conversation_follow_up.submit_follow_up
 
     restart = on_owner_loop(to_latest_flow_assignment(conversation_controls.restart))
 
