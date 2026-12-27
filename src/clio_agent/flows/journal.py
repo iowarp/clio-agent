@@ -177,13 +177,13 @@ class FlowJournal:
     # ------------------------------------------------------------- entries
     def call(self, invocation: str) -> dict[str, Any] | None:
         direct = self.content["calls"].get(invocation)
+        if direct is not None and not invocation.startswith(f"{self.run_id}:follow_up:"):
+            return direct
         # Without a local spawn, the first follow-up also keys the latest-turn summary.
         rows = ((invocation, direct),) if direct is not None else self.content["calls"].items()
         for origin_invocation, row in rows:
             for entry in row.get("turns") or ():
                 if isinstance(entry, dict) and entry.get("invocation") == invocation:
-                    if direct is not None and entry.get("turn") == 1:
-                        return direct
                     return {
                         **entry,
                         "handle": row.get("handle", ""),
@@ -193,7 +193,7 @@ class FlowJournal:
                         "follow_up": True,
                     }
         # A restart can retain later completed turns but drop this unfinished one.
-        if direct and direct.get("turns") and invocation.startswith(f"{self.run_id}:follow_up:"):
+        if direct and direct.get("turns"):
             return None
         return direct
 
