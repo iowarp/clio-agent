@@ -336,6 +336,7 @@ async def cancel(
         if current.terminal_at is not None:
             return {"handle": handle, "cancellation_requested": False, "status": current.status}
         self._control_holds.add(handle)
+        selected_turn = current.turn
         requested_at = current.cancellation_requested_at or now()
         members = _members_at_request(self, current, requested_at)
 
@@ -344,6 +345,10 @@ async def cancel(
             current = self.history.task_snapshot(handle)
             if current is None:
                 raise ValueError("Cancellation assignment is unavailable")
+            # Recovery and subtree completion can confirm in either order. A
+            # follow-up may already own the handle and its own cancellation hold.
+            if current.turn != selected_turn:
+                return
             if current.terminal_at is not None or current.cancellation_requested_at is not None:
                 self._control_holds.discard(handle)
                 return
@@ -456,8 +461,19 @@ async def _cancel_subtree(
     orphaned = await self.history.io.run(
         lambda: {h for h in handles if uncertain_call(self.history.task_snapshot(h))}
     )
+
+    async def stop_selected() -> None:
+        # A delayed cascade or watcher may reach the runner after a follow-up.
+        with self.history.read_view():
+            current = self.history.task_snapshot(assignment.handle)
+            if current is not None and current.turn != assignment.turn:
+                return
+            reservation = self.runner.request_stop(sid)
+        if reservation is not None:
+            await self.runner.stop(sid, reservation=reservation)
+
     changed, loop = asyncio.Event(), asyncio.get_running_loop()
-    retirement = asyncio.create_task(self.runner.stop(sid))
+    retirement = asyncio.create_task(stop_selected())
 
     def retired(_task: asyncio.Task[None]) -> None:
         loop.call_soon_threadsafe(changed.set)
@@ -495,7 +511,11 @@ async def _cancel_subtree(
                     latest = await self.history.io.run(
                         self.history.task_snapshot, assignment.handle
                     )
-                    if latest is None or latest.terminal_at is not None:
+                    if (
+                        latest is None
+                        or latest.turn != assignment.turn
+                        or latest.terminal_at is not None
+                    ):
                         return True
                     await request_member(handle)
                     return handle not in errors
@@ -569,7 +589,11 @@ async def _cancel_subtree(
                     def record() -> None:
                         with self.history.serialized():
                             current = self.history.task_snapshot(assignment.handle)
-                            if current is None or current.terminal_at is not None:
+                            if (
+                                current is None
+                                or current.turn != assignment.turn
+                                or current.terminal_at is not None
+                            ):
                                 return
                             if not unconfirmed and any(
                                 self.history.task_snapshot(handle) != state
@@ -709,7 +733,7 @@ async def _cancel_subtree(
                 if confirm_request is not None:
                     confirm_request()
                 current = self.history.task_snapshot(assignment.handle)
-                if current is None:
+                if current is None or current.turn != assignment.turn:
                     return None
                 if current.terminal_at is None or current.status == "cancelled":
                     withdraw_assignment_input(
