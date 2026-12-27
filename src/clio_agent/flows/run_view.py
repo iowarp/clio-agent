@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 #: Call statuses after which the call no longer waits on anything.
 _SETTLED = frozenset({"completed", "failed", "cancelled", "task_state_uncertain"})
 
+# FlowContext.call targets that dispatch through Conversations.spawn, all as Subagent tasks.
+_SPAWN_KINDS = ("agent", "subagent", "flow")
+
 
 def flow_run(
     history: Any,
@@ -54,16 +57,17 @@ def flow_run(
             continue
         if not turns:
             # Until the first follow-up the spawn receipt itself is turn one.
-            # A follow-up without a local spawn also has kind "subagent", but a different key.
+            # A follow-up can inherit the spawn's kind, but has a different invocation key.
+            kind = row.get("kind")
             turn = row.get("turn", 1)
             if (
                 access is None
                 or rollback is None
-                or row.get("kind") != "subagent"
+                or kind not in _SPAWN_KINDS
                 or not row.get("handle")
                 or type(turn) is not int
                 or turn != 1
-                or not invocation.startswith(f"{checkpoint.execution_id}:subagent:")
+                or not invocation.startswith(f"{checkpoint.execution_id}:{kind}:")
             ):
                 continue
             row = {**row, "turn": turn}
@@ -234,7 +238,7 @@ def _confirmed_children(
             "target": child.label,
             "handle": child.handle,
             "status": child.status,
-            **({"turn": child.turn} if kind == "subagent" else {}),
+            **({"turn": child.turn} if kind in _SPAWN_KINDS else {}),
             "recovered": True,
             "returned_after_stop": (
                 child.status == "completed"
