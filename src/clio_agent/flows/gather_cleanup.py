@@ -9,6 +9,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.flows.call_wait import cancel_pending, join_retirement
+from clio_agent.flows.follow_up import resolve_legacy_turn
 from clio_agent.gact.conversation_dispatch_fence import (
     close_spawn_invocations,
     release_spawn_invocations,
@@ -106,6 +107,10 @@ async def quiesce_gather(
             logger.error("gather cleanup reason=missing_turn invocation=%s", call.invocation)
             continue
         try:
+            if follow_up and turn == 1:
+                turn = await asyncio.wait_for(
+                    history.io.run(resolve_legacy_turn, ctx, handle, call.invocation), timeout=5
+                )
             selected = children.get(call.invocation, ())
             if not selected and handle:
                 receipt = await asyncio.wait_for(

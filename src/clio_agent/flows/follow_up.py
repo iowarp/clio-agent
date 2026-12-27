@@ -58,7 +58,7 @@ def _map_follow_up_error(error: FollowUpError) -> Exception:
     )
 
 
-def _legacy_turn(ctx: FlowContext, handle: str, invocation: str) -> int:
+def resolve_legacy_turn(ctx: FlowContext, handle: str, invocation: str) -> int:
     """Recover a synthetic turn 1 only from an exact child invocation in this lineage."""
     history = ctx.app.state.task_history
     with history.serialized():
@@ -104,7 +104,7 @@ async def accept_follow_up(ctx: FlowContext, call: FlowCall) -> tuple[str, int, 
         turn = int(recorded["turn"])
         if turn == 1:
             turn = await ctx.app.state.task_history.io.run(
-                _legacy_turn, ctx, handle, call.invocation
+                resolve_legacy_turn, ctx, handle, call.invocation
             )
         return (
             handle,
