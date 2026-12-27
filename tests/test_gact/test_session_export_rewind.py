@@ -890,6 +890,91 @@ def test_clear_separates_unfinished_history_from_active_export(
         assert "last_rollback" not in app.state.sessions.get(sid).metadata
 
 
+def test_peer_recovery_is_not_parent_export_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recovery and its descendants stay local even without a rollback or command profile."""
+    from clio_agent.arc.clock import utcnow_iso
+    from clio_agent.gact.conversation_copy import create_branch
+    from clio_agent.gact.external_agents.rewind import archive_continuation
+
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+    with TestClient(app):
+        sessions = app.state.sessions
+        binding = {"id": "peer", "rewind_seed": "PRIVATE_REWIND_EXCERPT"}
+        parent = sessions.create(
+            workspace_id="ws_default", title="Peer", metadata={"external_agent": binding}
+        )
+        sid = parent.id
+        app.state.messages[sid] = [
+            _msg(sid, "old", "user", REMOVED_MARKER, turn_id="old", created_at=utcnow_iso())
+        ]
+        copy_id = archive_continuation(app, sid, {"message_id": "old", "mode": "summary"})
+        nested = create_branch(app, sessions.get(copy_id), title="Recovery child")
+        app.state.gact_deps.replace_session_messages(
+            app,
+            sid,
+            [_msg(sid, "new", "user", KEPT_AFTER_MARKER, turn_id="new", created_at=utcnow_iso())],
+        )
+        fork = create_branch(app, parent, title=sessions.get(copy_id).title)
+        sessions.update(fork.id, archived=True)
+        transcript, scopes = session_export_mod.build_transcript_with_scopes(app, sid)
+        assert [child["session"]["id"] for child in transcript["children"]] == [fork.id]
+        assert transcript["session"]["metadata"]["external_agent"] == {"id": "peer"}
+        assert KEPT_AFTER_MARKER in json.dumps(transcript["messages"])
+        assert REMOVED_MARKER not in json.dumps(transcript)
+
+        rows = [sessions.get(key).to_wire() for key in (sid, copy_id, nested.id, fork.id)]
+        snapshot = {
+            "sessions": {copy_id: [REMOVED_MARKER], fork.id: [KEPT_BEFORE_MARKER]},
+            "tables": {"artifact_old": {"rows": [REMOVED_MARKER]}},
+            "responses": {
+                f"GET /v1/sessions/{sid}": {"json": rows[0]},
+                "GET /v1/sessions": {"json": {"sessions": rows, "total": len(rows)}},
+                f"GET /v1/sessions/{nested.id}/messages": {"json": [REMOVED_MARKER]},
+                "GET /v1/artifacts/artifact_old": {
+                    "json": {"artifact_id": "artifact_old", "producer": {"session_id": nested.id}}
+                },
+            },
+            "failures": [{"path": f"/v1/sessions/{copy_id}/tasks", "message": REMOVED_MARKER}],
+        }
+        review = {"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot}
+        for mode in ("transcript", "effects"):
+            path, _ = build_session_export_with_summary(
+                app,
+                transcript,
+                mode,
+                review,
+                active_scopes=scopes if mode == "transcript" else None,
+            )
+            try:
+                if mode == "transcript":
+                    html = path.read_text(encoding="utf-8")
+                else:
+                    with zipfile.ZipFile(path) as archive:
+                        html = archive.read("index.html").decode()
+                        assert KEPT_AFTER_MARKER.encode() in archive.read("transcript.json")
+                        assert not any(
+                            REMOVED_MARKER.encode() in archive.read(n) for n in archive.namelist()
+                        )
+                pieces = parse_pieces_from_html(html)
+                saved = json.loads(pieces["archive-index"])["snapshot"]
+                assert saved["sessions"] == {fork.id: [KEPT_BEFORE_MARKER]}
+                assert saved["responses"][f"GET /v1/sessions/{sid}"]["json"]["id"] == sid
+                listing = saved["responses"]["GET /v1/sessions"]["json"]
+                assert [row["id"] for row in listing["sessions"]] == [sid, fork.id]
+                assert listing["total"] == 2
+                for marker in (REMOVED_MARKER, binding["rewind_seed"], copy_id, nested.id):
+                    assert marker not in html
+                    assert not any(marker.encode() in piece for piece in pieces.values())
+            finally:
+                path.unlink(missing_ok=True)
+        assert sessions.get(sid).metadata["external_agent"] == binding
+        assert REMOVED_MARKER in json.dumps(build_transcript(app, copy_id)["messages"])
+
+
 def test_excluded_follow_up_requires_input_turn_attribution() -> None:
     """A prepared locator cannot establish which turn consumed an input on its own."""
     excluded = ExcludedFollowUps(turn_ids={"removed"})

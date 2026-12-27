@@ -1316,7 +1316,6 @@ def build_archive_with_summary(
                 snapshot = review_payload["snapshot"]
                 excluded_by_sid: dict[str, frozenset[str]] = {}
                 retained_context_by_wid: dict[str, list[dict[str, Any]]] = {}
-                any_discarded = False
                 for row in [transcript, *transcript.get("children", [])]:
                     row_sid = row["session"]["id"]
                     row_wid = str(row["session"].get("workspace_id") or "")
@@ -1327,7 +1326,6 @@ def build_archive_with_summary(
                     row_scope = scopes[row_sid]
                     if not row_scope.has_discarded_history:
                         continue
-                    any_discarded = True
                     _, _, excluded_ids = filter_session_interactions(
                         row_scope, recorded_session_interactions(app, row_sid)
                     )
@@ -1339,10 +1337,8 @@ def build_archive_with_summary(
                     snapshot,
                     scopes=scopes,
                     excluded_ids_by_session=excluded_by_sid,
-                    excluded_session_ids=(
-                        excluded_descendant_ids(app, transcript["session"]["id"], scopes)
-                        if any_discarded
-                        else frozenset()
+                    excluded_session_ids=excluded_descendant_ids(
+                        app, transcript["session"]["id"], scopes
                     ),
                     app=app,
                     registry=registry,

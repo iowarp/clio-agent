@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -303,6 +303,7 @@ def _session_transcript(
         filter_session_artifact_metadata,
         filter_session_interactions,
         resolve_active_branch,
+        strip_export_session_metadata,
     )
 
     scope = resolve_active_branch(
@@ -348,11 +349,8 @@ def _session_transcript(
     session_wire = session.to_wire()
     binding = session_wire.get("metadata", {}).get("external_agent")
     if isinstance(binding, dict) and "command_profile" in binding:
-        session_wire["metadata"] = {
-            **session_wire["metadata"],
-            "external_agent": {k: v for k, v in binding.items() if k != "command_profile"},
-        }
         issues.append({"reason": "command_profile_not_portable"})
+    session_wire, _ = strip_export_session_metadata(session_wire)
     if scope.has_discarded_history:
         session_wire, _ = filter_session_artifact_metadata(
             session_wire,
@@ -381,6 +379,7 @@ def build_transcript_with_scopes(
     """Export recorded messages, full events, tools and skills plus each session's active scope."""
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
         is_descendant_active_for_parent,
+        is_peer_continuation,
     )
 
     root, root_scope = _session_transcript(app, sid)
@@ -399,10 +398,14 @@ def build_transcript_with_scopes(
         ):
             excluded_sessions.add(item.session_id)
             continue
-        if app.state.sessions.get(item.session_id) is None:
+        session = app.state.sessions.get(item.session_id)
+        if session is None:
             root["recording"]["issues"].append(
                 {"reason": "child_session_unavailable", "session_id": item.session_id}
             )
+            continue
+        if is_peer_continuation(session):
+            excluded_sessions.add(item.session_id)
             continue
         excluded = None
         if item.task_id and parent_scope and parent_scope.has_discarded_history:
@@ -420,6 +423,7 @@ def build_transcript_with_scopes(
         scopes[item.session_id] = child_scope
         retained_rows[item.session_id] = child
         children.append({**child, "relationship": asdict(item)})
+    scopes[sid] = replace(root_scope, excluded_descendants=frozenset(excluded_sessions))
     if truncated:
         root["recording"]["issues"].append({"reason": "descendant_depth_limit"})
     from clio_agent.gact.routes.science_log import science_log_view  # noqa: PLC0415

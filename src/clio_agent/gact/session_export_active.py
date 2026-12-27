@@ -316,6 +316,8 @@ class ActiveBranchScope:
     discarded_task_handles: frozenset[str] = frozenset()
     unobserved_discarded_turn_ids: frozenset[str] = frozenset()
     cleared_artifact_ids: frozenset[str] = frozenset()
+    # Set only on a completed export walk, not on independently resolved session rows.
+    excluded_descendants: frozenset[str] | None = None
 
 
 def _parse_iso_ts(value: Any) -> float | None:
@@ -2266,6 +2268,12 @@ def discarded_tool_outputs(scope: ActiveBranchScope) -> ReferencedToolOutputs:
     return referenced_tool_outputs([synthetic_row]).get(scope.session_id, ReferencedToolOutputs())
 
 
+def is_peer_continuation(session: Any) -> bool:
+    """Identify checkpoint recovery copies, not user branches or merely archived chats."""
+    metadata = getattr(session, "metadata", None)
+    return isinstance(metadata, Mapping) and isinstance(metadata.get("peer_continuation"), Mapping)
+
+
 def excluded_descendant_ids(
     app: Any,
     root_sid: str,
@@ -2274,6 +2282,9 @@ def excluded_descendant_ids(
     """Return descendant session IDs excluded from ``scopes`` by active-branch filtering."""
     from clio_agent.gact.session_descendants import descendant_walk  # noqa: PLC0415
 
+    cached = scopes[root_sid].excluded_descendants
+    if cached is not None:
+        return cached
     walk, _ = descendant_walk(app, root_sid)
     excluded: set[str] = set()
     for item in walk:
@@ -2283,18 +2294,23 @@ def excluded_descendant_ids(
             excluded.add(item.session_id)
             continue
         parent_scope = scopes.get(item.parent_session_id)
-        if parent_scope is not None and parent_scope.has_discarded_history:
+        if (
+            parent_scope is not None and parent_scope.has_discarded_history
+        ) or is_peer_continuation(app.state.sessions.get(item.session_id)):
             excluded.add(item.session_id)
     return frozenset(excluded)
 
 
 def _snapshot_url_session_id(key: str) -> str:
+    # Review keys may append a JSON request body. Only the request path owns the response.
+    parts = key.split(" ", 2)
+    path = parts[1] if len(parts) > 1 and parts[0].isalpha() else parts[0]
+    path = path.partition("?")[0]
     marker = "/v1/sessions/"
-    idx = key.find(marker)
+    idx = path.find(marker)
     if idx < 0:
         return ""
-    rest = key[idx + len(marker) :]
-    return rest.split("/", 1)[0].split("?", 1)[0]
+    return path[idx + len(marker) :].partition("/")[0]
 
 
 def _snapshot_task_is_discarded(
@@ -3527,16 +3543,36 @@ def _filter_artifact_list(
     return kept, changed
 
 
-def _strip_private_metadata_from_session_list(
-    rows: Sequence[Any],
-) -> tuple[list[Any], bool]:
+def strip_export_session_metadata(session_wire: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Keep local peer commands and conversation excerpts out of portable session records."""
     from clio_agent.gact.sessions import strip_private_session_metadata  # noqa: PLC0415
 
+    updated, changed = strip_private_session_metadata(session_wire)
+    metadata = updated.get("metadata")
+    if not isinstance(metadata, Mapping):
+        return updated, changed
+    binding = metadata.get("external_agent")
+    private = {"command_profile", "rewind_seed"}
+    if not isinstance(binding, Mapping) or private.isdisjoint(binding):
+        return updated, changed
+    updated["metadata"] = {
+        **metadata,
+        "external_agent": {key: value for key, value in binding.items() if key not in private},
+    }
+    return updated, True
+
+
+def _strip_private_metadata_from_session_list(
+    rows: Sequence[Any], excluded: frozenset[str]
+) -> tuple[list[Any], bool]:
     cleaned: list[Any] = []
     changed = False
     for item in rows:
         if isinstance(item, Mapping):
-            next_item, item_changed = strip_private_session_metadata(item)
+            if str(item.get("id") or "") in excluded:
+                changed = True
+                continue
+            next_item, item_changed = strip_export_session_metadata(item)
             cleaned.append(next_item if item_changed else item)
             changed = changed or item_changed
         else:
@@ -3545,22 +3581,29 @@ def _strip_private_metadata_from_session_list(
 
 
 def _strip_private_metadata_from_snapshot_payload(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, Any], excluded: frozenset[str]
 ) -> tuple[dict[str, Any], bool]:
-    from clio_agent.gact.sessions import strip_private_session_metadata  # noqa: PLC0415
-
-    updated, changed = strip_private_session_metadata(payload)
+    updated, changed = strip_export_session_metadata(payload)
     nested_session = updated.get("session")
     if isinstance(nested_session, Mapping):
-        cleaned_session, session_changed = strip_private_session_metadata(nested_session)
-        if session_changed:
-            updated["session"] = cleaned_session
+        if str(nested_session.get("id") or "") in excluded:
+            del updated["session"]
             changed = True
+        else:
+            cleaned_session, session_changed = strip_export_session_metadata(nested_session)
+            if session_changed:
+                updated["session"] = cleaned_session
+                changed = True
     nested_sessions = updated.get("sessions")
     if isinstance(nested_sessions, list):
-        cleaned_sessions, list_changed = _strip_private_metadata_from_session_list(nested_sessions)
+        cleaned_sessions, list_changed = _strip_private_metadata_from_session_list(
+            nested_sessions, excluded
+        )
         if list_changed:
             updated["sessions"] = cleaned_sessions
+            removed = len(nested_sessions) - len(cleaned_sessions)
+            if removed and isinstance(updated.get("total"), int):
+                updated["total"] = max(len(cleaned_sessions), updated["total"] - removed)
             changed = True
     return updated, changed
 
@@ -3879,24 +3922,23 @@ def filter_snapshot_for_active_branch(
     retained_tool_outputs: Mapping[str, ReferencedToolOutputs] | None = None,
     retained_context_files: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    """Strip rolled-back items and private server-owned offer metadata from export snapshots."""
-    from clio_agent.gact.sessions import strip_private_session_metadata  # noqa: PLC0415
-
-    updated_snapshot: dict[str, Any] = dict(snapshot)
-    changed = False
-
-    raw_session = updated_snapshot.get("session")
-    if isinstance(raw_session, Mapping):
-        cleaned_session, session_changed = strip_private_session_metadata(raw_session)
-        if session_changed:
-            updated_snapshot["session"] = cleaned_session
-            changed = True
-    raw_sessions = updated_snapshot.get("sessions")
-    if isinstance(raw_sessions, list):
-        cleaned_sessions, list_changed = _strip_private_metadata_from_session_list(raw_sessions)
-        if list_changed:
-            updated_snapshot["sessions"] = cleaned_sessions
-            changed = True
+    """Strip inactive sessions, rolled-back items and private metadata from export snapshots."""
+    updated_snapshot, changed = _strip_private_metadata_from_snapshot_payload(
+        snapshot, excluded_session_ids
+    )
+    surfaces = updated_snapshot.get("sessions")
+    if excluded_session_ids and isinstance(surfaces, Mapping):
+        updated_snapshot["sessions"] = {
+            sid: rows for sid, rows in surfaces.items() if sid not in excluded_session_ids
+        }
+    failures = updated_snapshot.get("failures")
+    if excluded_session_ids and isinstance(failures, list):
+        updated_snapshot["failures"] = [
+            row
+            for row in failures
+            if not isinstance(row, Mapping)
+            or _snapshot_url_session_id(str(row.get("path") or "")) not in excluded_session_ids
+        ]
 
     raw_responses = updated_snapshot.get("responses")
     rewound_scopes = {sid: sc for sid, sc in scopes.items() if sc.has_discarded_history}
@@ -3982,12 +4024,20 @@ def filter_snapshot_for_active_branch(
         if not isinstance(key, str) or not isinstance(entry, Mapping):
             updated_responses[key] = entry
             continue
+        url_sid = _snapshot_url_session_id(key)
+        if url_sid in excluded_session_ids or (
+            isinstance(alias := entry.get("same_as"), str)
+            and _snapshot_url_session_id(alias) in excluded_session_ids
+        ):
+            changed = True
+            continue
         payload = entry.get("json")
         if not isinstance(payload, Mapping):
             updated_responses[key] = entry
             continue
-        updated_payload, entry_changed = _strip_private_metadata_from_snapshot_payload(payload)
-        url_sid = _snapshot_url_session_id(key)
+        updated_payload, entry_changed = _strip_private_metadata_from_snapshot_payload(
+            payload, excluded_session_ids
+        )
 
         # 1. Interactions lists (/v1/sessions/{sid}/interactions)
         # Classify supplied snapshot rows directly against each owning session's active scope
@@ -4210,6 +4260,12 @@ def filter_snapshot_for_active_branch(
             if list_changed:
                 updated_snapshot["sessions"] = next_list
                 changed = True
+
+        tables = updated_snapshot.get("tables")
+        if dropped_artifact_ids and isinstance(tables, Mapping):
+            updated_snapshot["tables"] = {
+                aid: table for aid, table in tables.items() if aid not in dropped_artifact_ids
+            }
 
         final_responses: dict[str, Any] = {}
         for key, entry in updated_responses.items():
