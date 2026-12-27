@@ -36,7 +36,12 @@ from clio_agent.gact.routes.session_import import register_session_import_route
 from clio_agent.gact.routes.session_list import register_session_list_route
 from clio_agent.gact.routes.side_sessions import register_side_session_routes
 from clio_agent.gact.session_kind import session_kind
-from clio_agent.gact.side_sessions import is_read_only_side_session, side_session_guard
+from clio_agent.gact.side_sessions import (
+    is_read_only_side_session,
+    is_report_writer_side_session,
+    same_report_writer,
+    side_session_guard,
+)
 from clio_agent.gact.turn_runner import TurnAdmissionError
 from clio_agent.gact.types import (
     ErrorEnvelope,
@@ -190,6 +195,17 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         sess = app.state.sessions.get(sid)
         if sess is None:
             raise session_not_found(sid)
+        if (
+            is_report_writer_side_session(sess)
+            and sess.parent_session_id
+            and session_kind(sess) == "lookup"
+        ):
+            # The store publishes this row before the creation worker returns its ID.
+            async with side_session_guard(app, sess.parent_session_id):
+                current = await run_off_loop(app.state.sessions.get, sid)
+                if current is None or not same_report_writer(current, sess):
+                    raise session_not_found(sid)
+                return await delete_record(sid, current)
         if (
             is_read_only_side_session(sess)
             and sess.parent_session_id
