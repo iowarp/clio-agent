@@ -1166,7 +1166,7 @@ class ExternalAgentManager:
                 return await self._settle_uncommitted(
                     sid=sid, agent_id=agent_id, status="withdrawn"
                 )
-            state = await run_off_loop(self._commit_segment_input, segment, model_text)
+            state = await join_off_loop(self._commit_segment_input, segment, model_text)
             if state != "committed":
                 return await self._settle_uncommitted(sid=sid, agent_id=agent_id, status=state)
             with peer_transcript(self._app, sid, turn_id) as ledger:
@@ -1186,7 +1186,7 @@ class ExternalAgentManager:
 
         if seed := binding.get("rewind_seed"):
             model_text = f"{seed}\n\n{model_text}"
-        commit_state = await run_off_loop(self._commit_segment_input, segment, model_text)
+        commit_state = await join_off_loop(self._commit_segment_input, segment, model_text)
         if commit_state != "committed":
             return await self._settle_uncommitted(
                 sid=sid,
@@ -1276,7 +1276,7 @@ class ExternalAgentManager:
         status: Literal["withdrawn", "recheck", "already_consumed", "denied", "unavailable"],
     ) -> ConversationOutcome:
         """Restore idle session status and return control to Core without peer dispatch."""
-        await run_off_loop(self._app.state.sessions.update, sid, status="idle")
+        await join_off_loop(self._app.state.sessions.update, sid, status="idle")
         self._app.state.bus.publish(
             Event(
                 type="session.status_changed",
@@ -1547,7 +1547,8 @@ class ExternalAgentManager:
                 if isinstance(evidence.get("code"), Mapping):
                     assistant_msg.metadata["external_agent"]["report"] = evidence["code"]
 
-        recorded = await run_off_loop(append_confirmed_message, self._app, sid, assistant_msg)
+        # Stop must not release the session to a transcript replacement ahead of this write.
+        recorded = await join_off_loop(append_confirmed_message, self._app, sid, assistant_msg)
         completed_payload: dict[str, Any] = {
             "turn_id": assistant_msg.turn_id,
             "message_id": assistant_msg.id,

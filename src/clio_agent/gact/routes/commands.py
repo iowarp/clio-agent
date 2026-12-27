@@ -17,8 +17,9 @@ from typing import TYPE_CHECKING, Any, NoReturn, Optional
 from fastapi import FastAPI, HTTPException, Request
 
 from clio_agent.gact.events import Event
-from clio_agent.gact.off_loop import emit_semantic_event_async, run_off_loop
+from clio_agent.gact.off_loop import emit_semantic_event_async, join_cleanup, run_off_loop
 from clio_agent.gact.routes._body import json_body
+from clio_agent.gact.routes.transcript_change import transcript_change
 from clio_agent.gact.runtime.command_handlers import HANDLERS
 from clio_agent.gact.runtime.command_table import (
     command_table,
@@ -104,6 +105,10 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         body = await json_body(request, route="POST /v1/sessions/{sid}/commands/{cmd}")
         if row["kind"] == "builtin":
+            if row["source"] == "builtin" and row["handler"] == "clear":
+                # The result append and event belong to the clear, not the next turn.
+                async with transcript_change(app, sid) as current:
+                    return await join_cleanup(_run_builtin(current, row, body, request))
             return await _run_builtin(sess, row, body, request)
         user_input = _user_input(body)
         if row["kind"] == "skill":

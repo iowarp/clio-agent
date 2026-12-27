@@ -64,9 +64,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable
 
+from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.turn_finalize import settle_failed_finalize
 from clio_agent.gact.turn_finalize_goal import finalize_turn_async
-from clio_agent.gact.turn_forward import _run_turn_setup_off_loop
 from clio_agent.gact.turn_state import (
     PROLOGUE_COMPLETED,
     PROLOGUE_FAILED,
@@ -141,20 +141,19 @@ async def settle_finalize_crash(
     from clio_agent.gact.transcript_recording import TranscriptRecordingPending, resume_recording
 
     try:
-        await _run_turn_setup_off_loop(
-            state,
-            lambda: settle_failed_finalize(
-                state.app,
-                state.sid,
-                turn_id=state.turn_id,
-                trace_id=state.trace_id,
-                turn_tokens=state.turn_tokens,
-                turn_cost=state.turn_cost if state.turn_cost_known else None,
-                turn_cancel_event=state.turn_cancel_event,
-                update_retry_attempt=update_retry_attempt,
-                exc=exc,
-                outcome=outcome,
-            ),
+        # Like normal finalization, this writes the transcript; it is not detachable setup.
+        await join_off_loop(
+            settle_failed_finalize,
+            state.app,
+            state.sid,
+            turn_id=state.turn_id,
+            trace_id=state.trace_id,
+            turn_tokens=state.turn_tokens,
+            turn_cost=state.turn_cost if state.turn_cost_known else None,
+            turn_cancel_event=state.turn_cancel_event,
+            update_retry_attempt=update_retry_attempt,
+            exc=exc,
+            outcome=outcome,
         )
     except TranscriptRecordingPending as pending:
         await resume_recording(state.app, pending)

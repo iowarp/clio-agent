@@ -1,8 +1,8 @@
 """Session lifecycle routes for the GACT server (#714); turn retry lives in turn_retry.
 
 * CRUD creates, lists, patches, and permission-gates session deletion.
-* Undo/rewind drop trailing messages and publish their lifecycle events. Peer checkpoint
-  rewinds reserve the same session slot as Land, including preparation and recovery.
+* Undo/rewind reserve the session through transcript replacement and publication.
+  Peer checkpoint rewinds also hold it through preparation and recovery.
 * Fork/import/export provide branching and portable JSON transfer.
 * Compaction retains the transcript; ``gact.compaction`` shrinks model-facing context.
 * Cancel cooperatively stops an in-flight turn and publishes its status.
@@ -35,6 +35,7 @@ from clio_agent.gact.routes.session_creation import register_session_creation_ro
 from clio_agent.gact.routes.session_import import register_session_import_route
 from clio_agent.gact.routes.session_list import register_session_list_route
 from clio_agent.gact.routes.side_sessions import register_side_session_routes
+from clio_agent.gact.routes.transcript_change import transcript_change
 from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.side_sessions import (
     is_read_only_side_session,
@@ -439,16 +440,19 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             "session": session_payload,
         }
 
+    def _require_undoable(sess: StoredSession) -> None:
+        if (sess.metadata.get("external_agent") or {}).get("checkpoints"):
+            raise HTTPException(
+                status_code=409, detail="Use a peer checkpoint to rewind this session"
+            )
+
     @app.post("/v1/sessions/{sid}/undo")
     async def undo_session(sid: str, request: Request) -> dict[str, Any]:
         sess = app.state.sessions.get(sid)
         if sess is None:
             raise session_not_found(sid)
         _reject_rollback_while_active(sid, sess)
-        if (sess.metadata.get("external_agent") or {}).get("checkpoints"):
-            raise HTTPException(
-                status_code=409, detail="Use a peer checkpoint to rewind this session"
-            )
+        _require_undoable(sess)
         # Malformed/``null`` body is ``{}`` (traced); a non-object JSON payload is a
         # 422 -- undo is destructive and must not proceed on a coerced body.
         try:
@@ -484,24 +488,28 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        messages, carried = split_preserved_a2ui(list(app.state.messages.get(sid, [])))
-        deleted = messages[-count:]
-        kept = [*messages[: max(0, len(messages) - count)], *carried]
-        deps.guard_direct_destructive_action(
-            app,
-            session_id=sid,
-            workspace_id=sess.workspace_id,
-            tool_name="gact.session.undo",
-            args={"session_id": sid, "count": count},
-            summary=f"undo last {count} message(s) in session {sid}",
-            reason="user_requested_session_undo",
-        )
-        return await _commit_rollback(
-            sid,
-            operation="undo",
-            kept_messages=kept,
-            deleted_messages=deleted,
-        )
+        async with transcript_change(app, sid) as current:
+            _require_undoable(current)
+            messages, carried = split_preserved_a2ui(list(app.state.messages.get(sid, [])))
+            deleted = messages[-count:]
+            kept = [*messages[: max(0, len(messages) - count)], *carried]
+            deps.guard_direct_destructive_action(
+                app,
+                session_id=sid,
+                workspace_id=current.workspace_id,
+                tool_name="gact.session.undo",
+                args={"session_id": sid, "count": count},
+                summary=f"undo last {count} message(s) in session {sid}",
+                reason="user_requested_session_undo",
+            )
+            return await join_cleanup(
+                _commit_rollback(
+                    sid,
+                    operation="undo",
+                    kept_messages=kept,
+                    deleted_messages=deleted,
+                )
+            )
 
     @app.post("/v1/sessions/{sid}/rewind")
     async def rewind_session(sid: str, request: Request) -> dict[str, Any]:
@@ -554,9 +562,17 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         binding = manager.session_binding(sid) if manager else None
         mode = str(body.get("mode") or "")
         if manager is None or not binding or not mode:
-            return await _rewind_to_message(
-                sid, sess, target_message_id, include_target, mode, manager if binding else None
-            )
+            async with transcript_change(app, sid) as current:
+                if manager is not None and manager.session_binding(sid) != binding:
+                    raise TurnAdmissionError(sid)
+                return await _rewind_to_message(
+                    sid,
+                    current,
+                    target_message_id,
+                    include_target,
+                    mode,
+                    manager if binding else None,
+                )
 
         from clio_agent.gact.external_agents.types import ExternalAgentError
         from clio_agent.gact.routes.external_agents import _http_error
@@ -664,13 +680,15 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                 )
             result["session"] = app.state.sessions.get(sid).to_wire()
             return {**result, **rewind}
-        return await _commit_rollback(
-            sid,
-            operation="rewind",
-            kept_messages=kept,
-            deleted_messages=deleted,
-            target_message_id=target_message_id,
-            include_target=include_target,
+        return await join_cleanup(
+            _commit_rollback(
+                sid,
+                operation="rewind",
+                kept_messages=kept,
+                deleted_messages=deleted,
+                target_message_id=target_message_id,
+                include_target=include_target,
+            )
         )
 
     # ---- /v1/sessions/{sid}/compact ----------------------------------
