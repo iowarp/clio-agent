@@ -766,6 +766,113 @@ def test_future_rewind_and_delete_record_rollback_and_keep_audit_intact(
         assert "call_keep" in session_after.metadata["last_rollback"]["deleted_call_ids"]
 
 
+def test_clear_separates_unfinished_history_from_active_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The receipt and subsequent activity survive, not old input, calls or late results."""
+    from clio_agent.arc.clock import utcnow_iso
+    from clio_agent.gact.artifacts.records import (
+        ArtifactKind,
+        Custody,
+        EvidenceClass,
+        IdentityEvidence,
+        Mechanism,
+    )
+    from clio_agent.gact.artifacts.registry_index import patch_session_index
+
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+    with TestClient(app) as client:
+        wid = client.post(
+            "/v1/workspaces", json={"name": "ClearWS", "root_path": str(workspace)}
+        ).json()["id"]
+        sid = client.post(
+            "/v1/sessions", json={"title": "Clear history", "workspace_id": wid}
+        ).json()["id"]
+        before = utcnow_iso()
+        output = workspace / "unfinished.txt"
+        raw = REMOVED_MARKER.encode()
+        output.write_bytes(raw)
+        registry = get_registry(app)
+        version = registry.mint(
+            workspace_id=wid,
+            name=output.name,
+            event_id="ev_unfinished",
+            kind=ArtifactKind.OTHER,
+            custody=Custody.WORKSPACE_REFERENCED,
+            mechanism=Mechanism.HARNESS,
+            evidence=IdentityEvidence(
+                evidence_class=EvidenceClass.HASHED_AT_USE,
+                sha256=hashlib.sha256(raw).hexdigest(),
+                size_bytes=len(raw),
+            ),
+            producer={"session_id": sid, "turn_id": "unfinished"},
+            path=str(output),
+            created_at=before,
+            annotation="pack output",
+            session_id=sid,
+        ).version
+        patch_session_index(app, sid, registry, wid)
+        app.state.messages[sid] = [
+            _msg(sid, "pending", "user", REMOVED_MARKER, turn_id="pending", created_at=before)
+        ]
+        assert client.post(f"/v1/sessions/{sid}/commands/clear", json={}).status_code == 200
+        receipt = build_transcript(app, sid)["messages"][-1]
+        assert receipt["metadata"]["command"] == "/clear"
+        audit = [
+            {
+                "event_type": "session.mail.accepted",
+                "payload": {"record": {"kind": "human", "id": "pending"}},
+            },
+            {
+                "event_type": "tool.call.started",
+                "turn_id": "unfinished",
+                "payload": {"call_id": "old_call", "args": {"code": REMOVED_MARKER}},
+            },
+            {
+                "event_type": "task.observed",
+                "payload": {"record": {"handle": "old_task", "invocation_id": "pending"}},
+            },
+            {
+                "event_type": "session.mail.accepted",
+                "payload": {"record": {"kind": "task_result", "id": "late", "handle": "old_task"}},
+            },
+            {"event_type": "session.mail.accepted", "payload": {"record": {"id": "new"}}},
+        ]
+        path = _write_trace(
+            app,
+            sid,
+            [
+                {
+                    **event,
+                    "session_id": sid,
+                    "event_id": f"event_{i}",
+                    "occurred_at": before if i < 3 else utcnow_iso(),
+                }
+                for i, event in enumerate(audit)
+            ],
+        )
+        transcript, scopes = session_export_mod.build_transcript_with_scopes(app, sid)
+        assert transcript["messages"] == [receipt]
+        assert [ev["event_id"] for ev in transcript["semantic_events"]] == ["event_4"]
+        assert not transcript["tool_records"]
+        assert "old_call" in scopes[sid].discarded_call_ids
+        assert REMOVED_MARKER not in json.dumps(transcript)
+        assert version.artifact_id not in json.dumps(transcript)
+        archive, _ = build_archive_with_summary(app, transcript, "effects")
+        try:
+            with zipfile.ZipFile(archive) as exported:
+                assert version.artifact_id not in exported.read("manifest.json").decode()
+        finally:
+            archive.unlink(missing_ok=True)
+        assert registry.get_by_artifact_id(version.artifact_id) is not None
+        assert REMOVED_MARKER in path.read_text(encoding="utf-8")
+        assert "last_rollback" not in app.state.sessions.get(sid).metadata
+
+
 def test_excluded_follow_up_requires_input_turn_attribution() -> None:
     """A prepared locator cannot establish which turn consumed an input on its own."""
     excluded = ExcludedFollowUps(turn_ids={"removed"})

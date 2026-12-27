@@ -197,7 +197,10 @@ def _effects(
             )
         for record in registry.list_for_workspace(row["session"]["workspace_id"]):
             for v in record.versions:
-                if v.producer.get("session_id") != sid:
+                if (
+                    v.producer.get("session_id") != sid
+                    or v.artifact_id in scope.cleared_artifact_ids
+                ):
                     continue
                 pcid = str(v.producer.get("call_id") or "")
                 if pcid in scope.discarded_call_ids or (pcid and pcid not in retained_cids):

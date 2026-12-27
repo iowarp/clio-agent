@@ -1,6 +1,6 @@
 """Active-branch scoping for session exports, interactions, archives, and /capture.
 
-Undo, rewind, and message deletion mutate the authoritative active message
+Clear, undo, rewind, and message deletion mutate the authoritative active message
 ledger (``app.state.messages[sid]``) while intentionally preserving durable
 append-only audit logs (``{sid}.semantic.jsonl``, ARC history,
 ``app.state.permissions``, ``TaskHistory``, and the artifact registry).
@@ -315,6 +315,7 @@ class ActiveBranchScope:
     discarded_question_ids: frozenset[str] = frozenset()
     discarded_task_handles: frozenset[str] = frozenset()
     unobserved_discarded_turn_ids: frozenset[str] = frozenset()
+    cleared_artifact_ids: frozenset[str] = frozenset()
 
 
 def _parse_iso_ts(value: Any) -> float | None:
@@ -833,6 +834,68 @@ def _child_result_origin(
     return _assignment_parent_turn(history, task)
 
 
+def _export_clear_boundary(
+    session: Any, events: Sequence[Mapping[str, Any]]
+) -> tuple[float | None, int]:
+    """Locate cleared history without depending on an evicted message ledger.
+
+    A delayed trace write can follow the receipt, so compare event creation times.
+    Older native sessions only have the ordered command receipt. An external
+    launcher could also register a handler named clear, so don't infer one there.
+    """
+    meta = _msg_field(session, "metadata")
+    meta = meta if isinstance(meta, Mapping) else {}
+    cutoff = _parse_iso_ts(meta.get("transcript_cleared_at"))
+    if not meta.get("external_agent"):
+        for i in reversed(range(len(events))):
+            ev = events[i]
+            payload = ev.get("payload")
+            if (
+                ev.get("event_type") == "command.invocation.completed"
+                and ev.get("status") == "completed"
+                and isinstance(payload, Mapping)
+                and payload.get("handler") == "clear"
+            ):
+                return (cutoff if cutoff is not None else _event_ts(ev)), i
+    return cutoff, -1
+
+
+def export_artifact_registry(app: Any) -> Any:
+    """Resolve the registry before classifying versions, including on a cold export."""
+    registry = getattr(app.state, "artifact_registry", None)
+    if registry is not None:
+        return registry
+    from clio_agent.gact.artifacts.registry import RegistryFoldOnLoopError, get_registry
+
+    try:
+        return get_registry(app)
+    except RegistryFoldOnLoopError:
+        return None
+
+
+def _cleared_artifacts(
+    app: Any, sid: str, session: Any, cutoff: float | None
+) -> tuple[set[str], frozenset[str]]:
+    """Recover producers even if the trace expired. Pack outputs can lack a call ID."""
+    wid = _msg_field(session, "workspace_id")
+    calls: set[str] = set()
+    versions: set[str] = set()
+    if cutoff is not None and wid and (registry := export_artifact_registry(app)) is not None:
+        for artifact in registry.list_for_workspace(wid):
+            for version in artifact.versions:
+                producer = version.producer or {}
+                if producer.get("session_id") != sid:
+                    continue
+                created = _parse_iso_ts(version.created_at)
+                if created is None or created >= cutoff:
+                    continue
+                if producer.get("call_id"):
+                    calls.add(str(producer["call_id"]))
+                elif producer.get("turn_id"):
+                    versions.add(version.artifact_id)
+    return calls, frozenset(versions)
+
+
 def resolve_active_branch(
     app: Any,
     sid: str,
@@ -841,6 +904,7 @@ def resolve_active_branch(
     messages: Sequence[Any],
     raw_events: Sequence[dict[str, Any]],
     excluded: ExcludedFollowUps | None = None,
+    for_export: bool = False,
 ) -> ActiveBranchScope:
     """Classify turns, calls, events, and time windows into active vs discarded history.
 
@@ -876,6 +940,38 @@ def resolve_active_branch(
         explicit_deleted_asst_tids,
         explicit_deleted_cids,
     ) = _collect_rollback_records(session, raw_events)
+    # Runtime task queries also call this resolver. Never turn /clear into a
+    # task rollback, even when the session had an earlier Undo.
+    cutoff, receipt_index = (
+        _export_clear_boundary(session, raw_events) if for_export else (None, -1)
+    )
+    cleared = cutoff is not None or receipt_index >= 0
+    cleared_indices: set[int] = set()
+    cleared_artifact_ids: frozenset[str] = frozenset()
+    if cleared:
+        cleared_calls, cleared_artifact_ids = _cleared_artifacts(app, sid, session, cutoff)
+        explicit_deleted_cids.update(cleared_calls)
+        for i, ev in enumerate(raw_events):
+            ts = _event_ts(ev)
+            before_clear = i < receipt_index or (
+                cutoff is not None and ts is not None and ts < cutoff
+            )
+            if not before_clear:
+                continue
+            cleared_indices.add(i)
+            explicit_deleted_mids.update(_event_message_ids(ev))
+            explicit_deleted_cids.update(_event_call_ids(ev))
+            if ev.get("turn_id"):
+                explicit_deleted_tids.add(str(ev["turn_id"]))
+            if ev.get("event_type") in _MAIL_EVENTS:
+                payload = ev.get("payload")
+                record = payload.get("record") if isinstance(payload, Mapping) else None
+                if (
+                    isinstance(record, Mapping)
+                    and record.get("id")
+                    and record.get("delivery") != "queued"
+                ):
+                    explicit_deleted_mids.add(str(record["id"]))
     explicit_deleted_mids -= retained_mids
     explicit_deleted_cids -= retained_call_ids
     if excluded:
@@ -1013,7 +1109,9 @@ def resolve_active_branch(
     discarded_pids -= active_pids
     discarded_qids -= active_qids
 
-    has_discarded = bool(has_rollback_meta or discarded_turns or discarded_mids or discarded_cids)
+    has_discarded = bool(
+        cleared or has_rollback_meta or discarded_turns or discarded_mids or discarded_cids
+    )
     history = getattr(getattr(app, "state", None), "task_history", None)
     sessions = _sessions_registry(app)
     resolving_sids = _RESOLVING_ROLLBACK_SIDS.get() | {sid}
@@ -1381,9 +1479,12 @@ def resolve_active_branch(
         _RESOLVING_ROLLBACK_SIDS.reset(token)
     obs_prev_state: dict[str, tuple[bool, Mapping[str, Any] | None]] = {}
 
-    for ev in raw_events:
+    for index, ev in enumerate(raw_events):
         etype = str(ev.get("event_type") or "")
         if etype == ROLLBACK_EVENT_TYPE:
+            continue
+        if index in cleared_indices:
+            dropped_events.append(ev)
             continue
         tid = str(ev.get("turn_id") or "")
         mids = _event_message_ids(ev)
@@ -1637,6 +1738,7 @@ def resolve_active_branch(
         active_question_ids=frozenset(active_qids),
         discarded_question_ids=frozenset(discarded_qids),
         discarded_task_handles=frozenset(discarded_task_handles),
+        cleared_artifact_ids=cleared_artifact_ids,
         # Only supplement input attribution where events have expired. Recovery
         # restores assistant rows without erasing the rollback audit; a retained
         # prompt alone, however, does not undo an assistant-only deletion.
@@ -2116,6 +2218,7 @@ def scope_for_session_row(app: Any, row: Mapping[str, Any]) -> ActiveBranchScope
         session=session,
         messages=messages,
         raw_events=raw_events,
+        for_export=True,
     )
 
 
@@ -2242,7 +2345,10 @@ def _artifact_version_is_discarded(
     discarded_calls_by_sid: Mapping[str, frozenset[str]],
     all_discarded_calls: frozenset[str],
     excluded_sessions: frozenset[str],
+    cleared_artifact_ids: Collection[str],
 ) -> bool:
+    if str(version.get("artifact_id") or version.get("id") or "") in cleared_artifact_ids:
+        return True
     producer = version.get("producer")
     if not isinstance(producer, Mapping):
         return False
@@ -3188,6 +3294,7 @@ def filter_session_artifact_metadata(
     excluded_ids = set(dropped_artifact_ids)
     if scope is not None and scope.has_discarded_history:
         excluded_ids.update(_discarded_artifact_ids_from_scope(scope))
+        excluded_ids.update(scope.cleared_artifact_ids)
     has_scope_rewinds = scope is not None and scope.has_discarded_history
     if not has_scope_rewinds and not excluded_ids and not rolled_back_heads:
         if usage_changed:
@@ -3203,7 +3310,7 @@ def filter_session_artifact_metadata(
         and registry is not None
         and wid
         and sid
-        and scope.discarded_call_ids
+        and (scope.discarded_call_ids or scope.cleared_artifact_ids)
     ):
         from clio_agent.gact.artifacts.registry_index import (  # noqa: PLC0415
             build_session_index,
@@ -3217,6 +3324,7 @@ def filter_session_artifact_metadata(
                 wid,
                 sid,
                 exclude_call_ids=scope.discarded_call_ids,
+                exclude_artifact_ids=scope.cleared_artifact_ids,
             )
             if excluded_ids and isinstance(rebuilt.get("names"), dict):
                 filtered_names = {
@@ -3273,6 +3381,7 @@ def filter_session_artifact_metadata(
 def _filter_artifact_list(
     records: Sequence[Any],
     *,
+    cleared_artifact_ids: frozenset[str],
     discarded_calls_by_sid: Mapping[str, frozenset[str]],
     all_discarded_calls: frozenset[str],
     excluded_sessions: frozenset[str],
@@ -3314,6 +3423,7 @@ def _filter_artifact_list(
             for ver in versions:
                 if isinstance(ver, Mapping) and _artifact_version_is_discarded(
                     ver,
+                    cleared_artifact_ids=cleared_artifact_ids,
                     discarded_calls_by_sid=discarded_calls_by_sid,
                     all_discarded_calls=all_discarded_calls,
                     excluded_sessions=excluded_sessions,
@@ -3389,6 +3499,7 @@ def _filter_artifact_list(
             continue
         if _artifact_version_is_discarded(
             record,
+            cleared_artifact_ids=cleared_artifact_ids,
             discarded_calls_by_sid=discarded_calls_by_sid,
             all_discarded_calls=all_discarded_calls,
             excluded_sessions=excluded_sessions,
@@ -3584,6 +3695,7 @@ def _collect_registry_artifact_paths(
     app: Any,
     registry: Any,
     workspace_roots: Mapping[str, str],
+    cleared_artifact_ids: frozenset[str],
     discarded_calls_by_sid: Mapping[str, frozenset[str]],
     all_discarded_calls: frozenset[str],
     excluded_sessions: frozenset[str],
@@ -3605,7 +3717,8 @@ def _collect_registry_artifact_paths(
         for record in registry.list_for_workspace(wid):
             for ver in record.versions:
                 is_disc = _artifact_version_is_discarded(
-                    {"producer": ver.producer},
+                    {"producer": ver.producer, "artifact_id": ver.artifact_id},
+                    cleared_artifact_ids=cleared_artifact_ids,
                     discarded_calls_by_sid=discarded_calls_by_sid,
                     all_discarded_calls=all_discarded_calls,
                     excluded_sessions=excluded_sessions,
@@ -3821,13 +3934,17 @@ def filter_snapshot_for_active_branch(
     discarded_paths_by_wid: dict[str, set[str]] = {}
     retained_paths_by_wid: dict[str, set[str]] = {}
     rolled_back_heads_by_wid: dict[str, dict[str, dict[str, Any]]] = {}
-    dropped_artifact_ids: set[str] = set()
+    cleared_artifact_ids = frozenset(
+        aid for sc in rewound_scopes.values() for aid in sc.cleared_artifact_ids
+    )
+    dropped_artifact_ids = set(cleared_artifact_ids)
 
     if rewound_scopes or excluded_session_ids:
         _collect_registry_artifact_paths(
             app=app,
             registry=registry,
             workspace_roots=workspace_roots,
+            cleared_artifact_ids=cleared_artifact_ids,
             discarded_calls_by_sid=discarded_calls_by_sid,
             all_discarded_calls=all_discarded_calls,
             excluded_sessions=excluded_session_ids,
@@ -3981,13 +4098,14 @@ def filter_snapshot_for_active_branch(
                     )
 
         # 3. Artifact lists (/artifacts -> artifacts[], used[])
-        if discarded_calls_by_sid or excluded_session_ids:
+        if discarded_calls_by_sid or excluded_session_ids or cleared_artifact_ids:
             art_url_wid = _snapshot_url_workspace_id(key)
             for list_key in ("artifacts", "used"):
                 raw_list = payload.get(list_key)
                 if isinstance(raw_list, list):
                     kept_list, list_changed = _filter_artifact_list(
                         raw_list,
+                        cleared_artifact_ids=cleared_artifact_ids,
                         discarded_calls_by_sid=discarded_calls_by_sid,
                         all_discarded_calls=all_discarded_calls,
                         excluded_sessions=excluded_session_ids,
@@ -4008,6 +4126,7 @@ def filter_snapshot_for_active_branch(
                 and isinstance(payload.get("producer"), Mapping)
                 and _artifact_version_is_discarded(
                     payload,
+                    cleared_artifact_ids=cleared_artifact_ids,
                     discarded_calls_by_sid=discarded_calls_by_sid,
                     all_discarded_calls=all_discarded_calls,
                     excluded_sessions=excluded_session_ids,

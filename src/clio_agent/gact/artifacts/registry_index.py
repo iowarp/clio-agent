@@ -45,6 +45,7 @@ def build_session_index(
     session_id: str,
     *,
     exclude_call_ids: Collection[str] = (),
+    exclude_artifact_ids: Collection[str] = (),
 ) -> dict[str, Any]:
     """Build the bounded badge index of ``session_id``'s artifacts.
 
@@ -57,12 +58,13 @@ def build_session_index(
 
     When ``exclude_call_ids`` is non-empty, versions produced by ``session_id``
     under any excluded call ID are omitted from the projection without mutating
-    the underlying append-only registry.
+    the underlying append-only registry. ``exclude_artifact_ids`` also handles
+    individual turn-produced versions without a call ID.
     """
     excluded = frozenset(exclude_call_ids)
     kept: list[tuple[str, Any]] = []
     for record in registry.list_for_workspace(workspace_id):
-        if not excluded:
+        if not excluded and not exclude_artifact_ids:
             if not produced_by(record, {session_id}):
                 continue
             head = record.head
@@ -72,7 +74,8 @@ def build_session_index(
         kept_versions = [
             version
             for version in record.versions
-            if not (
+            if version.artifact_id not in exclude_artifact_ids
+            and not (
                 str((version.producer or {}).get("call_id") or "") in excluded
                 and str((version.producer or {}).get("session_id") or "") in ("", session_id)
             )

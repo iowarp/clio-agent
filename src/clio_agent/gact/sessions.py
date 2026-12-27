@@ -171,6 +171,7 @@ PRIVATE_WIRE_METADATA_KEYS: frozenset[str] = frozenset(
     {
         "pending_detached_offers",
         "resolved_connector_offers",
+        "transcript_cleared_at",
     }
 )
 

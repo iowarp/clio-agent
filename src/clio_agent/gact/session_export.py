@@ -299,6 +299,7 @@ def _session_transcript(
     raw_events, source = _events(app, sid)
     from clio_agent.gact.session_export_active import (  # noqa: PLC0415
         _event_permission_id,
+        export_artifact_registry,
         filter_session_artifact_metadata,
         filter_session_interactions,
         resolve_active_branch,
@@ -311,6 +312,7 @@ def _session_transcript(
         messages=messages,
         raw_events=raw_events,
         excluded=excluded,
+        for_export=True,
     )
     raw_interactions = recorded_session_interactions(app, sid)
     interactions, interaction_issues, excluded_interaction_ids = filter_session_interactions(
@@ -352,21 +354,10 @@ def _session_transcript(
         }
         issues.append({"reason": "command_profile_not_portable"})
     if scope.has_discarded_history:
-        registry = getattr(app.state, "artifact_registry", None)
-        if registry is None:
-            from clio_agent.gact.artifacts.registry import (  # noqa: PLC0415
-                RegistryFoldOnLoopError,
-                get_registry,
-            )
-
-            try:
-                registry = get_registry(app)
-            except RegistryFoldOnLoopError:
-                registry = None
         session_wire, _ = filter_session_artifact_metadata(
             session_wire,
             scope=scope,
-            registry=registry,
+            registry=export_artifact_registry(app),
         )
     return (
         {
