@@ -43,6 +43,7 @@ from clio_agent.gact.child_wait_notice import (
 )
 from clio_agent.gact.legacy_transcript_bound import legacy_spill_dir
 from clio_agent.gact.session_descendants import AGENT_TASK_ATTRIBUTION, SessionDescendant
+from clio_agent.gact.session_export_review import SharedVisualReads
 from clio_agent.gact.session_export_tool_outputs import (
     ReferencedToolOutputs,
     referenced_tool_outputs,
@@ -2372,9 +2373,12 @@ def excluded_descendant_ids(
             excluded.add(item.session_id)
             continue
         parent_scope = scopes.get(item.parent_session_id)
+        session = app.state.sessions.get(item.session_id)
         if (
-            parent_scope is not None and parent_scope.has_discarded_history
-        ) or is_peer_continuation(app.state.sessions.get(item.session_id)):
+            session is None
+            or (parent_scope is not None and parent_scope.has_discarded_history)
+            or is_peer_continuation(session)
+        ):
             excluded.add(item.session_id)
     return frozenset(excluded)
 
@@ -3995,12 +3999,14 @@ def filter_snapshot_for_active_branch(
     scopes: Mapping[str, ActiveBranchScope],
     excluded_ids_by_session: Mapping[str, frozenset[str]] | None = None,
     excluded_session_ids: frozenset[str] = frozenset(),
+    shared_reads: SharedVisualReads | None = None,
     app: Any = None,
     registry: Any = None,
     retained_tool_outputs: Mapping[str, ReferencedToolOutputs] | None = None,
     retained_context_files: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Strip inactive sessions, rolled-back items and private metadata from export snapshots."""
+    shared_reads = shared_reads or SharedVisualReads()
     updated_snapshot, changed = _strip_private_metadata_from_snapshot_payload(
         snapshot, excluded_session_ids
     )
@@ -4342,7 +4348,9 @@ def filter_snapshot_for_active_branch(
         tables = updated_snapshot.get("tables")
         if dropped_artifact_ids and isinstance(tables, Mapping):
             updated_snapshot["tables"] = {
-                aid: table for aid, table in tables.items() if aid not in dropped_artifact_ids
+                aid: table
+                for aid, table in tables.items()
+                if aid not in dropped_artifact_ids or aid in shared_reads.artifact_ids
             }
 
         final_responses: dict[str, Any] = {}
@@ -4353,12 +4361,23 @@ def filter_snapshot_for_active_branch(
             if dropped_artifact_ids and "/v1/artifacts/" in key:
                 rest = key.split("/v1/artifacts/", 1)[1]
                 aid = rest.split("/", 1)[0].split("?", 1)[0]
-                if aid in dropped_artifact_ids:
+                # A retained view can use an excluded producer's immutable data.
+                # Keep only the viewer reads, never the producer or artifact listing.
+                shared_read = aid in shared_reads.artifact_ids and (
+                    key == f"GET /v1/artifacts/{aid}/bytes"
+                    or key.startswith(f"POST /v1/artifacts/{aid}/table-query ")
+                )
+                if aid in dropped_artifact_ids and not shared_read:
                     changed = True
                     continue
 
             url_wid = _snapshot_url_workspace_id(key)
             if url_wid and "/files/read" in key:
+                shared_bytes = (
+                    "bytes" in entry
+                    and key.startswith("GET ")
+                    and key.removeprefix("GET ") in shared_reads.paths
+                )
                 parsed_url = urlsplit(key)
                 read_candidates = list(parse_qs(parsed_url.query).get("path") or [])
                 entry_payload = entry.get("json")
@@ -4372,7 +4391,11 @@ def filter_snapshot_for_active_branch(
                     _should_drop_workspace_entry(
                         norm_path=_normalize_workspace_relpath(raw_candidate, ws_root),
                         entry_type="file",
-                        discarded_only_keys=discarded_only_keys_by_wid.get(url_wid, frozenset()),
+                        discarded_only_keys=(
+                            frozenset()
+                            if shared_bytes
+                            else discarded_only_keys_by_wid.get(url_wid, frozenset())
+                        ),
                         case_insensitive=ci,
                         excluded_sessions=excluded_session_ids,
                         rewound_scopes=rewound_scopes,

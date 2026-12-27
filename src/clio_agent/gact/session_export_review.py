@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, quote, unquote
 
@@ -174,20 +174,34 @@ def _references(value: Any) -> set[str]:
     return found
 
 
+@dataclass(frozen=True)
+class SharedVisualReads:
+    """Recorded reads used by both a discarded and a retained view."""
+
+    artifact_ids: frozenset[str] = frozenset()
+    paths: frozenset[str] = frozenset()
+
+
 def reconcile_review_snapshot(
     snapshot: dict[str, Any],
     transcript: dict[str, Any],
     scopes: Mapping[str, ActiveBranchScope],
-) -> dict[str, Any]:
+    excluded_sessions: frozenset[str],
+) -> tuple[dict[str, Any], SharedVisualReads]:
     """Refresh both cached surface lists and retire only their unshared dependencies."""
-    if not any(scope.export_surfaces is not None for scope in scopes.values()):
-        return snapshot
+    if not excluded_sessions and not any(
+        scope.export_surfaces is not None for scope in scopes.values()
+    ):
+        return snapshot, SharedVisualReads()
     from clio_agent.gact.routes.interaction_surface_projection import interaction_surface_issues
 
     removed: set[tuple[str, str]] = set()
     kept: set[tuple[str, str]] = set()
 
     def reconcile(sid: str, rows: list[Any]) -> list[Any]:
+        if sid in excluded_sessions:
+            removed.update((sid, uri) for uri in _references(rows))
+            return []
         scope = scopes.get(sid)
         current = scope.export_surfaces if scope else None
         result = []
@@ -231,7 +245,7 @@ def reconcile_review_snapshot(
         for key, entry in responses.items():
             if not isinstance(entry, Mapping):
                 continue
-            path = key.removeprefix("GET ").partition("?")[0]
+            path, _, query = key.removeprefix("GET ").partition("?")
             match = re.fullmatch(r"/v1/sessions/([^/]+)/a2ui/surfaces", path)
             payload = entry.get("json")
             if match and isinstance(payload, Mapping):
@@ -273,7 +287,15 @@ def reconcile_review_snapshot(
                 )
                 cleaned[key] = {**entry, "json": {**payload, "degradations": other + current}}
             elif dashboard := re.fullmatch(r"/v1/sessions/([^/]+)/dashboards/[^/]+", path):
-                kept.update((unquote(dashboard[1]), uri) for uri in _references(payload))
+                sid = unquote(dashboard[1])
+                refs = removed if sid in excluded_sessions else kept
+                refs.update((sid, uri) for uri in _references(payload))
+            elif resolution := re.fullmatch(r"/v1/sessions/([^/]+)/references/resolve", path):
+                # An excluded message's image or inline link need not be in any
+                # surface. Its recorded lookup still names the owning session.
+                sid = unquote(resolution[1])
+                if sid in excluded_sessions:
+                    removed.update((sid, uri) for uri in parse_qs(query).get("uri", ()))
         updated["responses"] = cleaned
     # Web stores both a concatenated fallback notice and individual serialized
     # failures at this exact path. Neither is a reliable source of part ownership.
@@ -304,14 +326,14 @@ def reconcile_review_snapshot(
                         # Web also captures these explicit inline artifact links.
                         links = re.findall(r"""artifact://[^\s)<>"']+""", part.get("text") or "")
                         kept.update((sid, uri) for uri in links)
-        _prune_visual_references(updated, removed - kept, kept)
-    return updated
+        return updated, _prune_visual_references(updated, removed - kept, kept)
+    return updated, SharedVisualReads()
 
 
 def _prune_visual_references(
     snapshot: dict[str, Any], removed: set[tuple[str, str]], kept: set[tuple[str, str]]
-) -> None:
-    """Follow recorded resolution edges only. Never resolve today's alias or read a path."""
+) -> SharedVisualReads:
+    """Prune recorded edges only. Never read a path or resolve today's alias."""
     from clio_agent.gact.artifacts.references import ARTIFACT_ID_PATTERN
 
     responses = snapshot.get("responses")
@@ -335,9 +357,12 @@ def _prune_visual_references(
         if not match:
             continue
         uri = parse_qs(match[2]).get("uri", [""])[0]
-        stale = (unquote(match[1]), uri) in removed
+        ref = (unquote(match[1]), uri)
+        stale = ref in removed
         if stale:
             stale_keys.add(key)
+        else:
+            kept.add(ref)
         payload = entry.get("json")
         if not isinstance(payload, Mapping):
             continue
@@ -363,6 +388,12 @@ def _prune_visual_references(
                 and str(details.get("fetch_via")).startswith("/v1/")
             ):
                 paths.add(str(details["fetch_via"]))
+    shared = SharedVisualReads(
+        artifact_ids=frozenset(
+            aid for aid in stale_tables & live_tables if aid.startswith("artifact_")
+        ),
+        paths=frozenset(stale_paths & live_paths),
+    )
     stale_tables -= live_tables
     stale_paths -= live_paths
     for key in responses:
@@ -395,3 +426,4 @@ def _prune_visual_references(
             for row in failures
             if not isinstance(row, Mapping) or str(row.get("path")) not in stale_uris
         ]
+    return shared

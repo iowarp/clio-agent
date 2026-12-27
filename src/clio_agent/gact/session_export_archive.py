@@ -979,15 +979,29 @@ def build_archive_with_summary(
     active_scopes: Mapping[str, ActiveBranchScope] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Write an archive to a temporary file and return ``(path, document_omissions)``."""
-    from clio_agent.gact.session_export_active import resolve_export_scopes  # noqa: PLC0415
-    from clio_agent.gact.session_export_review import reconcile_review_snapshot
+    from clio_agent.gact.session_export_active import excluded_descendant_ids, resolve_export_scopes
+    from clio_agent.gact.session_export_review import SharedVisualReads, reconcile_review_snapshot
 
     scopes = resolve_export_scopes(app, transcript, active_scopes=active_scopes)
+    excluded_sessions: frozenset[str] = frozenset()
+    shared_reads = SharedVisualReads()
     if visual_review and isinstance(visual_review.get("snapshot"), dict):
-        visual_review = {
-            **visual_review,
-            "snapshot": reconcile_review_snapshot(visual_review["snapshot"], transcript, scopes),
-        }
+        snapshot = visual_review["snapshot"]
+        root_sid = transcript["session"]["id"]
+        excluded_sessions = excluded_descendant_ids(app, root_sid, scopes)
+        # Web captures exactly the review family, including empty surface lists.
+        # A child erased since capture may no longer have even a lineage edge.
+        captured_family = snapshot.get("sessions")
+        if isinstance(captured_family, dict) and root_sid in captured_family:
+            excluded_sessions |= frozenset(
+                sid
+                for sid, rows in captured_family.items()
+                if sid and sid not in scopes and isinstance(rows, list)
+            )
+        snapshot, shared_reads = reconcile_review_snapshot(
+            snapshot, transcript, scopes, excluded_sessions
+        )
+        visual_review = {**visual_review, "snapshot": snapshot}
     registry = get_registry(app)
     ids, transforms = (
         _effects(app, transcript, active_scopes=scopes) if mode != "transcript" else (set(), [])
@@ -1314,7 +1328,6 @@ def build_archive_with_summary(
                     recorded_session_interactions,
                 )
                 from clio_agent.gact.session_export_active import (  # noqa: PLC0415
-                    excluded_descendant_ids,
                     filter_session_interactions,
                     filter_snapshot_for_active_branch,
                 )
@@ -1343,9 +1356,8 @@ def build_archive_with_summary(
                     snapshot,
                     scopes=scopes,
                     excluded_ids_by_session=excluded_by_sid,
-                    excluded_session_ids=excluded_descendant_ids(
-                        app, transcript["session"]["id"], scopes
-                    ),
+                    excluded_session_ids=excluded_sessions,
+                    shared_reads=shared_reads,
                     app=app,
                     registry=registry,
                     retained_tool_outputs=tool_output_refs,

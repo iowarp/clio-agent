@@ -894,6 +894,8 @@ def test_peer_recovery_is_not_parent_export_history(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Recovery and its descendants stay local even without a rollback or command profile."""
+    from urllib.parse import urlencode
+
     from clio_agent.arc.clock import utcnow_iso
     from clio_agent.gact.conversation_copy import create_branch
     from clio_agent.gact.external_agents.rewind import archive_continuation
@@ -901,7 +903,7 @@ def test_peer_recovery_is_not_parent_export_history(
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
     app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
-    with TestClient(app):
+    with TestClient(app) as client:
         sessions = app.state.sessions
         binding = {"id": "peer", "rewind_seed": "PRIVATE_REWIND_EXCERPT"}
         parent = sessions.create(
@@ -920,26 +922,78 @@ def test_peer_recovery_is_not_parent_export_history(
         )
         fork = create_branch(app, parent, title=sessions.get(copy_id).title)
         sessions.update(fork.id, archived=True)
+        erased = create_branch(app, parent, title="Deleted after capture")
+
+        def lookup(owner: str, uri: str) -> str:
+            return f"GET /v1/sessions/{owner}/references/resolve?{urlencode({'uri': uri})}"
+
+        rows = [sessions.get(key).to_wire() for key in (sid, copy_id, nested.id, fork.id)]
+        old = "study://study_one/records/old"
+        shared = "study://study_one/entries"
+        resource = "/v1/workspaces/ws_default/resources/res_old/content"
+        stream = "/v1/streams/stream_old/content"
+        fallback = "/v1/workspaces/ws_default/files/read?path=old.png"
+        image = "artifact://artifact_image"
+        retained = "artifact://artifact_shared"
+        retained_warning = {"path": shared, "message": "shared warning"}
+        snapshot = {
+            "sessions": {
+                sid: [],
+                copy_id: [{"dataUri": shared, "source": retained}],
+                nested.id: [{"image": "res_old"}],
+                erased.id: [],
+                fork.id: [KEPT_BEFORE_MARKER],
+            },
+            "tables": {
+                old: {"rows": [REMOVED_MARKER]},
+                shared: {"rows": [1]},
+                "artifact_old": {"rows": [REMOVED_MARKER]},
+                "artifact_shared": {"rows": [2]},
+            },
+            "responses": {
+                f"GET /v1/sessions/{sid}": {"json": rows[0]},
+                "GET /v1/sessions": {"json": {"sessions": rows, "total": len(rows)}},
+                f"GET /v1/sessions/{nested.id}/messages": {"json": [REMOVED_MARKER]},
+                f"GET /v1/sessions/{fork.id}/dashboards/artifact_report": {
+                    "json": {"dataUri": shared, "source": retained}
+                },
+                f"GET /v1/sessions/{erased.id}/dashboards/artifact_old": {"json": {"dataUri": old}},
+                'POST /v1/studies/study_one/table-query {"source":"records/old"}': {
+                    "json": [REMOVED_MARKER]
+                },
+                'POST /v1/studies/study_one/table-query {"source":"entries"}': {"json": [1]},
+                lookup(nested.id, "res_old"): {"json": {"fetch_path": resource}},
+                f"GET {resource}": {"bytes": "QUJD"},
+                lookup(erased.id, image): {"json": {"artifact_id": "artifact_image"}},
+                "GET /v1/artifacts/artifact_image/bytes": {
+                    "error": {"code": "custody_not_cas", "details": {"fetch_via": fallback}}
+                },
+                f"GET {fallback}": {"bytes": "REVG"},
+                lookup(copy_id, "artifact://artifact_stream"): {
+                    "json": {"stream": {"content_path": stream}}
+                },
+                f"GET {stream}": {"json": {"content": REMOVED_MARKER}},
+                "GET /v1/artifacts/artifact_old": {
+                    "json": {"artifact_id": "artifact_old", "producer": {"session_id": nested.id}}
+                },
+                "GET /v1/artifacts/artifact_shared": {
+                    "json": {"artifact_id": "artifact_shared", "producer": {"session_id": copy_id}}
+                },
+                "POST /v1/artifacts/artifact_shared/table-query {}": {"json": [2]},
+            },
+            "failures": [
+                {"path": f"/v1/sessions/{copy_id}/tasks", "message": REMOVED_MARKER},
+                {"path": old, "message": REMOVED_MARKER},
+                {"path": image, "message": REMOVED_MARKER},
+                retained_warning,
+            ],
+        }
+        assert client.delete(f"/v1/sessions/{erased.id}").status_code == 204
         transcript, scopes = session_export_mod.build_transcript_with_scopes(app, sid)
         assert [child["session"]["id"] for child in transcript["children"]] == [fork.id]
         assert transcript["session"]["metadata"]["external_agent"] == {"id": "peer"}
         assert KEPT_AFTER_MARKER in json.dumps(transcript["messages"])
         assert REMOVED_MARKER not in json.dumps(transcript)
-
-        rows = [sessions.get(key).to_wire() for key in (sid, copy_id, nested.id, fork.id)]
-        snapshot = {
-            "sessions": {copy_id: [REMOVED_MARKER], fork.id: [KEPT_BEFORE_MARKER]},
-            "tables": {"artifact_old": {"rows": [REMOVED_MARKER]}},
-            "responses": {
-                f"GET /v1/sessions/{sid}": {"json": rows[0]},
-                "GET /v1/sessions": {"json": {"sessions": rows, "total": len(rows)}},
-                f"GET /v1/sessions/{nested.id}/messages": {"json": [REMOVED_MARKER]},
-                "GET /v1/artifacts/artifact_old": {
-                    "json": {"artifact_id": "artifact_old", "producer": {"session_id": nested.id}}
-                },
-            },
-            "failures": [{"path": f"/v1/sessions/{copy_id}/tasks", "message": REMOVED_MARKER}],
-        }
         review = {"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot}
         for mode in ("transcript", "effects"):
             path, _ = build_session_export_with_summary(
@@ -961,12 +1015,27 @@ def test_peer_recovery_is_not_parent_export_history(
                         )
                 pieces = parse_pieces_from_html(html)
                 saved = json.loads(pieces["archive-index"])["snapshot"]
-                assert saved["sessions"] == {fork.id: [KEPT_BEFORE_MARKER]}
+                assert saved["sessions"] == {sid: [], fork.id: [KEPT_BEFORE_MARKER]}
+                assert saved["tables"] == {shared: {"rows": [1]}, "artifact_shared": {"rows": [2]}}
+                assert saved["failures"] == [retained_warning]
+                assert (
+                    'POST /v1/studies/study_one/table-query {"source":"entries"}'
+                    in saved["responses"]
+                )
+                assert "POST /v1/artifacts/artifact_shared/table-query {}" in saved["responses"]
+                for url in (resource, stream, fallback, "/v1/artifacts/artifact_image/bytes"):
+                    assert f"GET {url}" not in saved["responses"]
                 assert saved["responses"][f"GET /v1/sessions/{sid}"]["json"]["id"] == sid
                 listing = saved["responses"]["GET /v1/sessions"]["json"]
                 assert [row["id"] for row in listing["sessions"]] == [sid, fork.id]
                 assert listing["total"] == 2
-                for marker in (REMOVED_MARKER, binding["rewind_seed"], copy_id, nested.id):
+                for marker in (
+                    REMOVED_MARKER,
+                    binding["rewind_seed"],
+                    copy_id,
+                    nested.id,
+                    erased.id,
+                ):
                     assert marker not in html
                     assert not any(marker.encode() in piece for piece in pieces.values())
             finally:
@@ -1927,11 +1996,32 @@ def test_retained_child_rewind_excludes_discarded_grandchild_and_prefix_mentions
         assert REMOVED_MARKER not in json.dumps(transcript)
         assert KEPT_AFTER_MARKER in json.dumps(transcript)
 
-        html_path, _ = build_session_export_with_summary(app, transcript, "transcript")
+        # Even a partial capture with just the GET cache can identify a
+        # discarded descendant via the task walk. A sibling still reads one URI.
+        old = "study://study_one/measurements"
+        shared = "study://study_one/checks"
+        snapshot = {
+            "responses": {
+                f"GET /v1/sessions/{ggc_discarded}/a2ui/surfaces": {
+                    "json": {"surfaces": [{"dataUri": old}, {"dataUri": shared}]}
+                },
+                f"GET /v1/sessions/{gc_sibling}/a2ui/surfaces": {
+                    "json": {"surfaces": [{"dataUri": shared}]}
+                },
+            },
+            "tables": {old: {"rows": [REMOVED_MARKER]}, shared: {"rows": [1]}},
+        }
+        review = {"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot}
+        html_path, _ = build_session_export_with_summary(app, transcript, "transcript", review)
         try:
             html_text = html_path.read_text(encoding="utf-8")
             assert REMOVED_MARKER not in html_text
             assert KEPT_AFTER_MARKER in html_text
+            pieces = parse_pieces_from_html(html_text)
+            assert json.loads(pieces["archive-index"])["snapshot"]["tables"] == {
+                shared: {"rows": [1]}
+            }
+            assert all(REMOVED_MARKER.encode() not in piece for piece in pieces.values())
         finally:
             html_path.unlink(missing_ok=True)
 

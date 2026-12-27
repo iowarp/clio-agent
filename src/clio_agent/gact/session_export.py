@@ -425,7 +425,14 @@ def build_transcript_with_scopes(
         scopes[item.session_id] = child_scope
         retained_rows[item.session_id] = child
         children.append({**child, "relationship": asdict(item)})
-    scopes[sid] = replace(root_scope, excluded_descendants=frozenset(excluded_sessions))
+    # A durable task edge can outlive its session. Keep the missing child's
+    # capture out of the review without changing the walk of its descendants.
+    scopes[sid] = replace(
+        root_scope,
+        excluded_descendants=frozenset(
+            item.session_id for item in walk if item.session_id not in scopes
+        ),
+    )
     if truncated:
         root["recording"]["issues"].append({"reason": "descendant_depth_limit"})
     from clio_agent.gact.routes.science_log import science_log_view  # noqa: PLC0415
