@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from clio_agent.flows.call_wait import CallWaiter
 
 OUTCOME_FIELD_SPEC: tuple[str, str, Any] = (
     "outcome",
@@ -65,7 +69,6 @@ async def run_tracked_step(
 
     import asyncio  # noqa: PLC0415
     import contextvars  # noqa: PLC0415
-    import inspect  # noqa: PLC0415
 
     import dspy  # noqa: PLC0415
 
@@ -130,6 +133,7 @@ class FlowCall:
         self.workflow_step: dict[str, Any] | None = None
         self.execution_deadline: str | None = None
         self._task: Any = None
+        self._waiter: CallWaiter[Any] | None = None
 
     def _future(self) -> Any:
         import asyncio  # noqa: PLC0415
@@ -139,6 +143,12 @@ class FlowCall:
         return self._task
 
     def __await__(self) -> Any:
+        if self.kind == "tool" and inspect.iscoroutinefunction(getattr(self.target, "func", None)):
+            from clio_agent.flows.call_wait import CallWaiter  # noqa: PLC0415
+
+            if self._waiter is None:
+                self._waiter = CallWaiter(self._future())
+            return self._waiter.wait().__await__()
         return self._future().__await__()
 
     def __repr__(self) -> str:
