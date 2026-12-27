@@ -21,8 +21,10 @@ from contextvars import ContextVar
 from typing import Any
 
 from fastapi import HTTPException, Request
+from starlette.requests import ClientDisconnect
 
 from clio_agent.errors import CancellationError
+from clio_agent.gact.request_disconnect import while_connected
 
 logger = logging.getLogger(__name__)
 
@@ -105,34 +107,11 @@ async def open_while_connected(
 ) -> dict[str, Any]:
     """Cancel just this open, including context lookup and folding, on HTTP disconnect."""
 
-    task = asyncio.create_task(opening)
-    disconnected = False
-
-    async def watch() -> None:
-        nonlocal disconnected
-        # These routes have no body reader. As in script_calls, receive through
-        # the middleware rather than polling is_disconnected() with a zero timeout.
-        try:
-            while (await request.receive())["type"] != "http.disconnect":
-                pass
-            disconnected = True
-        finally:
-            task.cancel()
-
-    watcher = asyncio.create_task(watch())
     try:
-        return await task
-    except asyncio.CancelledError as exc:
-        caller = asyncio.current_task()
-        if not disconnected or (caller is not None and caller.cancelling()):
-            raise
+        return await while_connected(request, opening)
+    except ClientDisconnect as exc:
         logger.info("%s reason=request_disconnected", VIEW_CALL_CANCELLED)
         raise HTTPException(status_code=409, detail=VIEW_CALL_CANCELLED_TEXT) from exc
-    finally:
-        watcher.cancel()
-        await asyncio.wait({watcher})
-        if not watcher.cancelled():
-            watcher.result()
 
 
 def report_late_failure(work: asyncio.Future[Any]) -> None:

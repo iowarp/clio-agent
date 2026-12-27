@@ -11,6 +11,7 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.requests import ClientDisconnect
 
 from clio_agent.arc.task_types import (
     CoordinationGrant,
@@ -29,6 +30,7 @@ from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.permission_evidence import pending_approval_assignments, waiting_for_approval
 from clio_agent.gact.question_surface import question_view
+from clio_agent.gact.request_disconnect import while_connected
 from clio_agent.gact.routes.session_question_helpers import (
     answer_question_response,
     normalize_question_options,
@@ -283,11 +285,27 @@ def register_task_routes(app: FastAPI) -> None:
             raise HTTPException(400, str(error)) from error
 
     @app.post("/v1/sessions/{sid}/tasks/wait")
-    async def wait(sid: str, body: WaitRequest) -> dict[str, Any]:
-        try:
+    async def wait(sid: str, body: WaitRequest, request: Request) -> dict[str, Any]:
+        async def observation() -> dict[str, Any]:
             return await app.state.task_operations.wait(
                 await app.state.task_history.io.run(caller, sid), **body.model_dump()
             )
+
+        try:
+            if body.timeout_s == 0:
+                return await observation()
+            return await while_connected(request, observation())
+        except ClientDisconnect as error:
+            raise HTTPException(
+                499,
+                detail={
+                    "error": {
+                        "error": "client_disconnected",
+                        "message": "The client disconnected while waiting for tasks.",
+                        "recoverable": True,
+                    }
+                },
+            ) from error
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 
