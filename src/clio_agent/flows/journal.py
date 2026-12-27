@@ -216,6 +216,7 @@ class FlowJournal:
         completed_at: str = "",
         target: str = "",
         kind: str = "subagent",
+        cleanup_outcome: list[dict[str, Any]] | None = None,
     ) -> None:
         """Journal a follow-up turn under the existing child call row (same handle)."""
         found = self.find_call_by_handle(handle)
@@ -272,6 +273,7 @@ class FlowJournal:
             if reason:
                 entry_dict["reason"] = reason
             turns.append(entry_dict)
+            existing = entry_dict
         else:
             existing["status"] = status
             if started_at and not existing.get("started_at"):
@@ -286,6 +288,8 @@ class FlowJournal:
                 existing["reason"] = reason
             else:
                 existing.pop("reason", None)
+        if cleanup_outcome is not None:
+            existing["cleanup_outcome"] = cleanup_outcome
         turns.sort(key=lambda item: int(item.get("turn") or 0))
         row["turns"] = turns
         latest = turns[-1]

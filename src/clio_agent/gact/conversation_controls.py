@@ -252,7 +252,11 @@ def _members_at_request(
 
 
 async def cancel_task(
-    self: Conversations, caller: TaskCaller, selected: TaskSnapshot
+    self: Conversations,
+    caller: TaskCaller,
+    selected: TaskSnapshot,
+    *,
+    flow_invocation: str | None = None,
 ) -> dict[str, Any]:
     """Pin the selected turn through peer confirmation and local cancellation admission."""
     handle = selected.handle
@@ -266,6 +270,19 @@ async def cancel_task(
             self.require_execution_owner(current)
             if current.turn != selected.turn:
                 return "stale_task_turn"
+            if flow_invocation is not None:
+                if current.handle != handle or current.kind != "Subagent":
+                    return "stale_task_turn"
+                invocation = current.invocation_id
+                if current.turn > 1:
+                    if current.details is None:
+                        return "stale_task_turn"
+                    details = AssignmentDetails.model_validate(
+                        self.history.read_content(current.details)
+                    )
+                    invocation = details.active_turn_invocation or ""
+                if invocation != flow_invocation:
+                    return "stale_task_turn"
             if current.terminal_at is not None:
                 return current
             if handle in self._pending_task_cancels:
@@ -275,7 +292,7 @@ async def cancel_task(
             return current
 
     try:
-        if selected.kind == "Subagent":
+        if selected.kind == "Subagent" or flow_invocation is not None:
             current = await join_off_loop(reserve)
             if isinstance(current, str):
                 return {"handle": handle, "error": current}
@@ -284,6 +301,8 @@ async def cancel_task(
             self.require_execution_owner(current)
         if current.terminal_at is not None:
             return {"handle": handle, "cancellation_requested": False, "status": current.status}
+        if flow_invocation is not None:
+            return await self.cancel(caller, handle, cascade=True)
         sid = current.owner.session_id
         ext_mgr = getattr(self.app.state, "external_agents", None)
         if ext_mgr is not None and (binding := ext_mgr.session_binding(sid)):

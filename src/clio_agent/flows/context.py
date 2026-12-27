@@ -1008,7 +1008,13 @@ class FlowContext:
                 # A concurrent Stop must not leave the last durable checkpoint running.
                 recording = asyncio.create_task(self._finish_failure(error))
                 await join_retirement(recording)
-                recording.result()
+                try:
+                    recording.result()
+                except Exception as persistence_error:
+                    raise ExceptionGroup(
+                        "Flow failed and its terminal checkpoint could not be confirmed",
+                        [error, persistence_error],
+                    ) from None
             raise
         if self._opened:
             await self.journal.finish("completed", _plain(value))
