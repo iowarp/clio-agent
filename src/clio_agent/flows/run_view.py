@@ -49,15 +49,39 @@ def flow_run(
         calls = _confirmed_children(history, handle, content, calls)
     runs = None
     for invocation, row in calls.items():
-        if not isinstance(row.get("turns"), list) or not row["turns"]:
+        turns = row.get("turns", [])
+        if not isinstance(turns, list):
             continue
+        if not turns:
+            # Until the first follow-up the spawn receipt itself is turn one.
+            # A follow-up without a local spawn also has kind "subagent", but a different key.
+            turn = row.get("turn", 1)
+            if (
+                access is None
+                or rollback is None
+                or row.get("kind") != "subagent"
+                or not row.get("handle")
+                or type(turn) is not int
+                or turn != 1
+                or not invocation.startswith(f"{checkpoint.execution_id}:subagent:")
+            ):
+                continue
+            row = {**row, "turn": turn}
+            turns = [
+                {
+                    "turn": turn,
+                    "invocation": invocation,
+                    "status": row.get("status"),
+                    "outcome": row.get("outcome"),
+                }
+            ]
         if runs is None and access is not None and rollback is not None:
             from clio_agent.flows.turn_runs import TurnRuns
 
             runs = TurnRuns(access, rollback, checkpoint, content)
         calls[invocation] = {
             **row,
-            "turns": _project_turns(history, str(row.get("handle") or ""), row["turns"], runs),
+            "turns": _project_turns(history, str(row.get("handle") or ""), turns, runs),
         }
     events = list((content.get("events") or {}).values())
     view = content.get("view")
@@ -204,11 +228,13 @@ def _confirmed_children(
             or child.invocation_id in result
         ):
             continue
+        kind = child.invocation_id[len(run_id) + 1 :].partition(":")[0]
         result[child.invocation_id] = {
-            "kind": child.invocation_id[len(run_id) + 1 :].partition(":")[0],
+            "kind": kind,
             "target": child.label,
             "handle": child.handle,
             "status": child.status,
+            **({"turn": child.turn} if kind == "subagent" else {}),
             "recovered": True,
             "returned_after_stop": (
                 child.status == "completed"
@@ -256,7 +282,7 @@ def _forks(history: Any, step: dict[str, Any]) -> list[dict[str, Any]]:
 def _project_turns(
     history: Any, handle: str, raw_turns: list[Any], runs: TurnRuns | None
 ) -> list[dict[str, Any]]:
-    """Project journaled follow-up turns of one handle, enriching timestamps from task details."""
+    """Project the spawn and follow-up turns of one handle, joining authorized task evidence."""
     from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
 
     recorded_by_turn: dict[int, tuple[str, str]] = {}
@@ -330,12 +356,13 @@ def _project_turns(
 def _step(row: dict[str, Any], calls: dict[str, dict[str, Any]]) -> dict[str, Any]:
     call = calls.get(str(row.get("invocation") or "")) or {}
     handle = row.get("handle") or call.get("handle", "")
-    turns = call.get("turns") if handle == call.get("handle") else None
+    matched = handle == call.get("handle")
+    turns = call.get("turns") if matched else None
     return {
         **{key: value for key, value in row.items() if key != "turns"},
         "handle": handle,
         "task_status": call.get("status", ""),
-        **({"turn": int(call["turn"])} if call.get("turn") else {}),
+        **({"turn": int(call["turn"])} if matched and call.get("turn") else {}),
         **({"turns": turns} if isinstance(turns, list) and turns else {}),
     }
 
