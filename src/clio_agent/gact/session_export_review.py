@@ -188,19 +188,19 @@ def reconcile_review_snapshot(
     scopes: Mapping[str, ActiveBranchScope],
     excluded_sessions: frozenset[str],
 ) -> tuple[dict[str, Any], SharedVisualReads]:
-    """Refresh both cached surface lists and retire only their unshared dependencies."""
+    """Reconcile captured views and message links with the retained export family."""
     if not excluded_sessions and not any(
         scope.export_surfaces is not None for scope in scopes.values()
     ):
         return snapshot, SharedVisualReads()
     from clio_agent.gact.routes.interaction_surface_projection import interaction_surface_issues
 
-    removed: set[tuple[str, str]] = set()
+    candidates: set[tuple[str, str]] = set()
     kept: set[tuple[str, str]] = set()
 
     def reconcile(sid: str, rows: list[Any]) -> list[Any]:
         if sid in excluded_sessions:
-            removed.update((sid, uri) for uri in _references(rows))
+            candidates.update((sid, uri) for uri in _references(rows))
             return []
         scope = scopes.get(sid)
         current = scope.export_surfaces if scope else None
@@ -227,7 +227,7 @@ def reconcile_review_snapshot(
             ):
                 result.append(row)
                 continue
-            removed.update((sid, uri) for uri in _references(row))
+            candidates.update((sid, uri) for uri in _references(row))
         kept.update((sid, uri) for uri in _references(result))
         return result
 
@@ -288,14 +288,24 @@ def reconcile_review_snapshot(
                 cleaned[key] = {**entry, "json": {**payload, "degradations": other + current}}
             elif dashboard := re.fullmatch(r"/v1/sessions/([^/]+)/dashboards/[^/]+", path):
                 sid = unquote(dashboard[1])
-                refs = removed if sid in excluded_sessions else kept
+                refs = candidates if sid in excluded_sessions else kept
                 refs.update((sid, uri) for uri in _references(payload))
             elif resolution := re.fullmatch(r"/v1/sessions/([^/]+)/references/resolve", path):
-                # An excluded message's image or inline link need not be in any
-                # surface. Its recorded lookup still names the owning session.
+                # Web resolves the union of views, dashboards and message links,
+                # even for an empty surface list. Only consider this lookup stale
+                # after subtracting all retained uses below.
                 sid = unquote(resolution[1])
-                if sid in excluded_sessions:
-                    removed.update((sid, uri) for uri in parse_qs(query).get("uri", ()))
+                scope = scopes.get(sid)
+                if sid in excluded_sessions or (
+                    scope is not None
+                    and scope.export_surfaces is not None
+                    and isinstance(sessions, Mapping)
+                    and isinstance(sessions.get(sid), list)
+                    and key.startswith("GET ")
+                    and query.startswith("uri=")
+                    and "&" not in query
+                ):
+                    candidates.update((sid, uri) for uri in parse_qs(query).get("uri", ()))
         updated["responses"] = cleaned
     # Web stores both a concatenated fallback notice and individual serialized
     # failures at this exact path. Neither is a reliable source of part ownership.
@@ -316,17 +326,20 @@ def reconcile_review_snapshot(
             path = f"/v1/sessions/{quote(sid, safe='')}/a2ui/surfaces"
             remaining.extend({"path": path, "message": json.dumps(issue)} for issue in issues)
         updated["failures"] = remaining
-    if removed - kept:
+    if candidates - kept:
         for row in [transcript, *transcript.get("children", [])]:
             sid = row["session"]["id"]
             for message in row["messages"]:
-                kept.update((sid, uri) for uri in _references(message["parts"]))
+                # Match the export-review wire, not arbitrary tool or producer
+                # metadata that happens to mention the same immutable ID.
                 for part in message["parts"]:
-                    if part["type"] == "text":
-                        # Web also captures these explicit inline artifact links.
+                    if part["type"] == "image" and part.get("url"):
+                        kept.add((sid, part["url"]))
+                    elif part["type"] == "text":
                         links = re.findall(r"""artifact://[^\s)<>"']+""", part.get("text") or "")
                         kept.update((sid, uri) for uri in links)
-        return updated, _prune_visual_references(updated, removed - kept, kept)
+        if stale := candidates - kept:
+            return updated, _prune_visual_references(updated, stale, kept)
     return updated, SharedVisualReads()
 
 

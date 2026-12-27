@@ -1271,6 +1271,102 @@ def test_empty_visual_capture_replays_only_retained_diagnostics(
                 assert REMOVED_MARKER in json.dumps(client.get(path).json())
 
 
+def test_message_only_capture_retires_unlinked_reads_after_delete_and_clear(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lookup belongs to its consumers, not necessarily to the turn that produced the file."""
+    from base64 import b64encode
+    from io import BytesIO
+    from urllib.parse import urlencode
+
+    from clio_agent.arc.clock import utcnow_iso
+    from clio_agent.gact.types import Part
+
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+    with TestClient(app) as client:
+        sid = app.state.sessions.create(workspace_id="ws_default", title="Links").id
+        prefix = f"/v1/sessions/{sid}"
+
+        def lookup(uri: str) -> str:
+            return f"GET {prefix}/references/resolve?{urlencode({'uri': uri})}"
+
+        old = "artifact://ws_default/old+table@latest"
+        image = "resource://ws_default/res_old"
+        failed = "artifact://artifact_missing"
+        shared = "artifact://artifact_shared"
+        saved = "artifact://artifact_saved"
+        kept_image = "https://example.invalid/image.png"
+        messages = []
+        for mid, text, url in (
+            ("keep", f"[data]({shared})", kept_image),
+            ("drop", f"[data]({old}) {failed} {shared} {saved}", image),
+        ):
+            message = _msg(sid, mid, "assistant", text, turn_id=mid, created_at=utcnow_iso())
+            message.parts.append(Part(id=f"{mid}_image", type="image", url=url))
+            messages.append(message)
+        app.state.gact_deps.replace_session_messages(app, sid, messages)
+        before = client.get(f"{prefix}/export-review").json()
+        assert before["surfaces"] == []
+        assert before["messages"][-1]["parts"][-1]["url"] == image
+        resource = "/v1/workspaces/ws_default/resources/res_old/content"
+        query = 'POST /v1/artifacts/artifact_table/table-query {"offset":0}'
+        retained_failure = {"path": kept_image, "message": "unavailable"}
+        snapshot = {
+            "sessions": {sid: []},
+            "responses": {
+                f"GET {prefix}/a2ui/surfaces": {"json": {"surfaces": []}},
+                f"GET {prefix}/dashboards/artifact_report": {"json": {"image": saved}},
+                lookup(old): {"json": {"artifact_id": "artifact_table"}},
+                query: {"json": {"rows": [REMOVED_MARKER]}},
+                lookup(image): {"json": {"fetch_path": resource}},
+                f"GET {resource}": {"bytes": b64encode(REMOVED_MARKER.encode() * 200).decode()},
+                lookup(failed): {"error": {"message": REMOVED_MARKER}},
+                lookup(kept_image): {"error": {"message": "unavailable"}},
+                lookup(shared): {"json": {"artifact_id": "artifact_shared"}},
+                "GET /v1/artifacts/artifact_shared/bytes": {"bytes": "QUJD"},
+                lookup(saved): {"json": {"artifact_id": "artifact_saved"}},
+                "GET /v1/artifacts/artifact_saved/bytes": {"bytes": "REVG"},
+            },
+            "tables": {"artifact_table": {"rows": [REMOVED_MARKER]}},
+            "failures": [{"path": failed, "message": REMOVED_MARKER}, retained_failure],
+        }
+        review = {"javascript": "/*v*/", "stylesheet": "", "snapshot": snapshot}
+        assert client.delete(f"{prefix}/messages/drop").status_code == 204
+        for mode in ("transcript", "effects"):
+            if mode == "effects":
+                assert client.post(f"{prefix}/commands/clear", json={}).status_code == 200
+            ticket = client.post(
+                f"{prefix}/export-download", json={"mode": mode, "visual_review": review}
+            )
+            assert ticket.status_code == 200
+            download = client.get(ticket.json()["download_path"])
+            assert download.status_code == 200
+            if mode == "transcript":
+                html = download.text
+            else:
+                with zipfile.ZipFile(BytesIO(download.content)) as archive:
+                    html = archive.read("index.html").decode()
+            pieces = parse_pieces_from_html(html)
+            captured = json.loads(pieces["archive-index"])["snapshot"]
+            responses = captured["responses"]
+            assert captured["tables"] == {}
+            assert captured["failures"] == ([retained_failure] if mode == "transcript" else [])
+            for key in (lookup(old), lookup(image), lookup(failed), query, f"GET {resource}"):
+                assert key not in responses
+            for key in (
+                lookup(shared),
+                lookup(kept_image),
+                "GET /v1/artifacts/artifact_shared/bytes",
+            ):
+                assert (key in responses) == (mode == "transcript")
+            assert lookup(saved) in responses
+            assert "GET /v1/artifacts/artifact_saved/bytes" in responses
+            assert REMOVED_MARKER not in html
+            assert all(REMOVED_MARKER.encode() not in piece for piece in pieces.values())
+
+
 def test_excluded_follow_up_requires_input_turn_attribution() -> None:
     """A prepared locator cannot establish which turn consumed an input on its own."""
     excluded = ExcludedFollowUps(turn_ids={"removed"})
