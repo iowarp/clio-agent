@@ -24,7 +24,9 @@ async def quiesce_gather(
 ) -> None:
     """Cancel and confirm only accepted direct children of a failed all-gather."""
     history = ctx.app.state.task_history
-    invocation_ids = tuple(call.invocation for call in calls if call.kind != "tool")
+    # Repeated awaits have separate local tasks but share one dispatch and receipt.
+    dispatches = {call.invocation: call for call in calls if call.kind != "tool"}
+    invocation_ids = tuple(dispatches)
     fence_confirmed = False
     try:
         fence_future = history.io.submit(
@@ -46,9 +48,7 @@ async def quiesce_gather(
     _, pending_calls = await asyncio.wait(tasks, timeout=5)
 
     caller = ctx.caller
-    for call in calls:
-        if call.kind == "tool":
-            continue
+    for call in dispatches.values():
         try:
             row = ctx.journal.call(call.invocation) or {}
             handles = confirmed_children.get(call.invocation, ())
