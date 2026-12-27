@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections.abc import Coroutine
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
@@ -275,26 +276,13 @@ def register_task_routes(app: FastAPI) -> None:
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 
-    @app.post("/v1/sessions/{sid}/tasks/observe")
-    async def observe(sid: str, body: ObserveRequest) -> dict[str, Any]:
+    async def task_observation(
+        request: Request, operation: Coroutine[Any, Any, dict[str, Any]], *, blocking: bool
+    ) -> dict[str, Any]:
         try:
-            return await app.state.task_operations.observe(
-                await app.state.task_history.io.run(caller, sid), **body.model_dump()
-            )
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-
-    @app.post("/v1/sessions/{sid}/tasks/wait")
-    async def wait(sid: str, body: WaitRequest, request: Request) -> dict[str, Any]:
-        async def observation() -> dict[str, Any]:
-            return await app.state.task_operations.wait(
-                await app.state.task_history.io.run(caller, sid), **body.model_dump()
-            )
-
-        try:
-            if body.timeout_s == 0:
-                return await observation()
-            return await while_connected(request, observation())
+            if blocking:
+                return await while_connected(request, operation)
+            return await operation
         except ClientDisconnect as error:
             raise HTTPException(
                 499,
@@ -308,6 +296,25 @@ def register_task_routes(app: FastAPI) -> None:
             ) from error
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
+
+    @app.post("/v1/sessions/{sid}/tasks/observe")
+    async def observe(sid: str, body: ObserveRequest, request: Request) -> dict[str, Any]:
+        async def observation() -> dict[str, Any]:
+            return await app.state.task_operations.observe(
+                await app.state.task_history.io.run(caller, sid), **body.model_dump()
+            )
+
+        blocking = body.view == "progress" and body.pattern is not None and body.timeout_s != 0
+        return await task_observation(request, observation(), blocking=blocking)
+
+    @app.post("/v1/sessions/{sid}/tasks/wait")
+    async def wait(sid: str, body: WaitRequest, request: Request) -> dict[str, Any]:
+        async def observation() -> dict[str, Any]:
+            return await app.state.task_operations.wait(
+                await app.state.task_history.io.run(caller, sid), **body.model_dump()
+            )
+
+        return await task_observation(request, observation(), blocking=body.timeout_s != 0)
 
     @app.get("/v1/sessions/{sid}/tasks/{handle}/result")
     async def result(

@@ -41,7 +41,7 @@ Query and observe do not consume completion. Mixed waits return individual outco
 
 Snapshot waits install no listeners. A blocking wait watches each outstanding cancellation job and retiring segment at most once, since either can finish without a history write. These wake hints belong to the waiter, not the task: exiting the wait detaches them without changing the work or another waiter's subscriptions.
 
-For `POST /v1/sessions/{sid}/tasks/wait`, disconnecting ends only that request's blocking wait, even when `timeout_s` is omitted. Other callers can keep waiting on the same tasks.
+Disconnecting ends only the blocking wait for `POST /v1/sessions/{sid}/tasks/wait` or a progress `pattern` on `POST /v1/sessions/{sid}/tasks/observe`, even when `timeout_s` is omitted. Other callers keep waiting on the same tasks. Removing the request's temporary listener does not undo a recorded `notify` choice. Context reads, observations without a pattern and zero-time polls do not watch for disconnects.
 
 ## 2. Execution, context and recovery
 
