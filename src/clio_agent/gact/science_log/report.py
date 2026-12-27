@@ -1064,6 +1064,7 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
 
     started: Session | None = None
     saved: dict[str, Any] | None = None
+    failure: str | None = None
     try:
         publish(await run_off_loop(report_status, app, session_id, study))
         try:
@@ -1158,37 +1159,40 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
             finally:
                 _SIDE_TURN_RESULTS.pop(attempt.side_id, None)
     except (Exception, asyncio.CancelledError) as exc:
-        attempt.error = (
+        failure = (
             "Report writing was cancelled."
             if isinstance(exc, asyncio.CancelledError)
             else str(exc) or type(exc).__name__
         )
         if retirement_error is not None:
             exc.add_note(f"report_side_retire_failed: {type(retirement_error).__name__}")
-            attempt.error += " Cleanup of the temporary writer session also failed."
-        attempt.phase = "failed"
+            failure += " Cleanup of the temporary writer session also failed."
         raise
     else:
         if retirement_error is not None:
-            attempt.error = "The report was saved, but the temporary writer could not be closed."
-            attempt.phase = "failed"
-            raise RuntimeError(attempt.error) from retirement_error
-        attempt.phase = "complete"
+            failure = "The report was saved, but the temporary writer could not be closed."
+            raise RuntimeError(failure) from retirement_error
     finally:
+        # report_status looks up the current attempt. Keep this one claimed through
+        # the read, then release and publish together without yielding to a retry.
+        final_status = dict(saved or {})
         try:
-            final_status = await run_off_loop(report_status, app, session_id, study)
-        except Exception as exc:  # noqa: BLE001
+            final_status = await join_off_loop(report_status, app, session_id, study)
+        except (Exception, asyncio.CancelledError) as exc:
             trace.event("SCIENCE-REPORT", "report_status_failed study=%s error=%s", study, exc)
-            final_status = {
-                **(saved or {}),
-                "writing": False,
-                "phase": "failed",
-                "error": attempt.error or str(exc),
-            }
-            publish(final_status)
-            if attempt.error is None:
+            if failure is None:
+                failure = (
+                    "The report was saved, but its status could not be refreshed."
+                    if saved is not None
+                    else "The report status could not be refreshed."
+                )
                 raise
-        else:
+        finally:
+            attempt.error = failure
+            attempt.phase = "failed" if failure is not None else "complete"
+            final_status.update(
+                writing=False, phase=attempt.phase, error=failure, started_at=attempt.started_at
+            )
             publish(final_status)
     return final_status
 
