@@ -35,6 +35,8 @@ from clio_agent.gact.routes.session_creation import register_session_creation_ro
 from clio_agent.gact.routes.session_import import register_session_import_route
 from clio_agent.gact.routes.session_list import register_session_list_route
 from clio_agent.gact.routes.side_sessions import register_side_session_routes
+from clio_agent.gact.session_kind import session_kind
+from clio_agent.gact.side_sessions import is_read_only_side_session, side_session_guard
 from clio_agent.gact.turn_runner import TurnAdmissionError
 from clio_agent.gact.types import (
     ErrorEnvelope,
@@ -188,6 +190,29 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         sess = app.state.sessions.get(sid)
         if sess is None:
             raise session_not_found(sid)
+        if (
+            is_read_only_side_session(sess)
+            and sess.parent_session_id
+            and session_kind(sess) == "lookup"
+        ):
+            async with side_session_guard(app, sess.parent_session_id):
+                return await join_cleanup(delete_aside(sid, expected=sess))
+        return await delete_record(sid, sess)
+
+    async def delete_aside(sid: str, *, expected: StoredSession | None = None) -> Response:
+        """Already under the parent guard. Never redirect a stale close to its successor."""
+        sess = app.state.sessions.get(sid)
+        if (
+            sess is None
+            or sess.id != sid
+            or not is_read_only_side_session(sess)
+            or session_kind(sess) != "lookup"
+            or (expected is not None and sess.created_at != expected.created_at)
+        ):
+            raise session_not_found(sid)
+        return await delete_record(sid, sess)
+
+    async def delete_record(sid: str, sess: StoredSession) -> Response:
         deps.guard_direct_destructive_action(
             app,
             session_id=sid,
@@ -229,7 +254,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         return await join_off_loop(copy_conversation, app, src, dst, at)
 
     register_side_session_routes(
-        app, copy_context=copy_session_context, delete_session=delete_session
+        app, copy_context=copy_session_context, delete_session=delete_aside
     )
 
     # ---- Rollback (undo / rewind) -----------------------------------

@@ -21,8 +21,9 @@ never change it:
   not pass through the gate (spawn and workflow control, parent messaging) are
   not offered to the aside at all (:func:`is_read_only_side_session` is the
   predicate the tool assembly consults).
-* **Ephemeral.** One aside per parent: opening a new one retires the previous
-  one through the ordinary session-delete path. The server retires an aside
+* **Ephemeral.** One aside per parent: the server orders opens and closes for
+  that parent across clients. Opening a new one retires the previous one
+  through the ordinary session-delete path. The server retires an aside
   that fails to open; the client deletes it when its panel closes.
   Its ``metadata.side_session.ephemeral`` marker distinguishes it from a
   conversation the person started.
@@ -32,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import weakref
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -194,10 +196,21 @@ def side_sessions_of(app: "FastAPI", parent_session_id: str) -> list["Session"]:
     ]
 
 
-async def _retire_failed_aside(
-    app: "FastAPI", side: "Session", retire: Callable[[str], Awaitable[Any]]
+def side_session_guard(app: "FastAPI", parent_id: str) -> asyncio.Lock:
+    """Order one parent's aside operations on the app loop, only while in use."""
+    guards: weakref.WeakValueDictionary[str, asyncio.Lock] | None = getattr(
+        app.state, "side_session_guards", None
+    )
+    if guards is None:
+        guards = app.state.side_session_guards = weakref.WeakValueDictionary()
+    # Both the holder and queued callers keep the same lock alive across handoff.
+    return guards.setdefault(parent_id, asyncio.Lock())
+
+
+async def _retire_aside(
+    app: "FastAPI", side: "Session", retire: Callable[[str], Awaitable[Any]], *, reason: str
 ) -> None:
-    """Retire this creation only; a concurrent open may already have superseded it."""
+    """Retire this creation only, tolerating a confirmed prior deletion."""
     from fastapi import HTTPException  # noqa: PLC0415
 
     from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
@@ -229,9 +242,10 @@ async def _retire_failed_aside(
             raise
     trace.event(
         "SIDE-SESSION",
-        "side_session_retired parent=%s side=%s reason=initialization_failed",
+        "side_session_retired parent=%s side=%s reason=%s",
         side.parent_session_id,
         side.id,
+        reason,
     )
 
 
@@ -258,17 +272,40 @@ async def open_side_session(
     """
 
     from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
+    from clio_agent.gact.off_loop import join_cleanup, run_off_loop  # noqa: PLC0415
+
+    async def current_parent() -> Session:
+        current = await run_off_loop(app.state.sessions.get, parent.id)
+        if current is None or current.id != parent.id or current.created_at != parent.created_at:
+            raise session_not_found(parent.id)
+        refuse_side_session_write(current, "open another side conversation")
+        return current
+
+    async with side_session_guard(app, parent.id):
+        await current_parent()
+        for previous in await run_off_loop(side_sessions_of, app, parent.id):
+            await join_cleanup(_retire_aside(app, previous, retire, reason="superseded"))
+        return await _create_aside(
+            app,
+            await current_parent(),
+            selection=selection,
+            copy_context=copy_context,
+            retire=retire,
+        )
+
+
+async def _create_aside(
+    app: "FastAPI",
+    parent: "Session",
+    *,
+    selection: Any,
+    copy_context: Callable[[str, str], Awaitable[int]],
+    retire: Callable[[str], Awaitable[Any]],
+) -> "Session":
+    """Keep creation, context copying and any rollback inside the parent's guard."""
+    from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
     from clio_agent.gact.off_loop import join_cleanup  # noqa: PLC0415
 
-    # The asides' rows are clio-core reads: off the server loop.
-    for previous in await asyncio.to_thread(side_sessions_of, app, parent.id):
-        trace.event(
-            "SIDE-SESSION",
-            "side_session_retired parent=%s side=%s reason=superseded",
-            parent.id,
-            previous.id,
-        )
-        await retire(previous.id)
     chosen = _selection(selection)
     side = app.state.sessions.create(
         workspace_id=parent.workspace_id,
@@ -295,7 +332,7 @@ async def open_side_session(
 
         async def rollback(original: BaseException) -> None:
             try:
-                await _retire_failed_aside(app, side, retire)
+                await _retire_aside(app, side, retire, reason="initialization_failed")
             except (Exception, asyncio.CancelledError) as cleanup_error:
                 reason = "side_session_cleanup_failed"
                 original.add_note(f"{reason} side={side.id} error={type(cleanup_error).__name__}")
@@ -402,5 +439,6 @@ __all__ = [
     "policy_mode",
     "refuse_side_session_write",
     "report_side_sessions_of",
+    "side_session_guard",
     "side_sessions_of",
 ]
